@@ -5,8 +5,8 @@ The `v1-mails` queue's worker in Rust: renders email templates and delivers mail
 ## Build and test
 
 ```sh
-cargo build -p worker-mails
-cargo test -p worker-mails
+cargo build --manifest-path apps/worker-mails/Cargo.toml
+cargo test --manifest-path apps/worker-mails/Cargo.toml
 ```
 
 ## Configuration
@@ -20,7 +20,8 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_CONNECTIONS_QUEUE` | `connections.queue` | | Shared queue connections, `name=dsn[,name=dsn]`; the `queue` one unless the variable above names another |
 | `_APP_CONNECTIONS_CACHE` | `cache.dsn` | `_APP_REDIS_*` | Redis DSN for project SMTP circuit breaker (`none://` disables) |
 | `_APP_REDIS_HOST` / `_APP_REDIS_PORT` / `_APP_REDIS_USER` / `_APP_REDIS_PASS` | `redis.*` (`_APP_REDIS_PASS` env-only) | `redis:6379` | Self-hosted Redis fallback for queue and cache |
-| `_APP_SMTP_HOST` / `_APP_SMTP_PORT` / `_APP_SMTP_USERNAME` / `_APP_SMTP_PASSWORD` / `_APP_SMTP_SECURE` | `smtp.*` (`_APP_SMTP_PASSWORD` env-only) | `""` / `25` | Platform/default SMTP server |
+| `_APP_SMTP_HOST` / `_APP_SMTP_PORT` / `_APP_SMTP_USERNAME` / `_APP_SMTP_PASSWORD` | `smtp.*` (`_APP_SMTP_PASSWORD` env-only) | `""` / `25` | Platform/default SMTP server |
+| `_APP_SMTP_SECURE` | `smtp.secure` | `""` | `tls` (STARTTLS), `ssl` (implicit TLS) or `none` (plaintext). Empty is deprecated plaintext |
 | `_APP_SYSTEM_EMAIL_ADDRESS` / `_APP_SYSTEM_EMAIL_NAME` | `mail.*` | `team@localhost.test` / `Appwrite Server` | Default sender address and display name |
 | `_APP_CONSOLE_DOMAIN` | `mail.console_domain` | `""` | Hostname used for `{{host}}` |
 | `_APP_OPTIONS_FORCE_HTTPS` | `options.force_https` | `enabled` | `disabled` uses `http://` for `{{host}}` |

@@ -31,12 +31,19 @@ ENV VITE_PRIVACY_EMAIL=${VITE_PRIVACY_EMAIL}
 
 RUN bun install --frozen-lockfile
 COPY . .
-# FOR_SITES=true disables client/server sourcemaps and prerenders marketing pages at build time.
+# Prerender scope (`none`, `core`, `full`) and concurrency are build-only args
+# placed after `bun install` so changing scope preserves the dependency layer.
+ARG SITES_PRERENDER_SCOPE=core
+ARG SITES_PRERENDER_CONCURRENCY=1
+# FOR_SITES=true disables client/server sourcemaps and enables build-time prerendering.
 # SKIP_SPECS_COPY=1 avoids duplicating @appwrite.io/specs (~885 MB) into dist/specs
 # because prod-deps already ships it at /app/node_modules/@appwrite.io/specs.
 RUN --mount=type=secret,id=sentry_auth_token \
     SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token 2>/dev/null || true)" \
-    SKIP_SPECS_COPY=1 FOR_SITES=true bun run build:node
+    SKIP_SPECS_COPY=1 FOR_SITES=true \
+    SITES_PRERENDER_SCOPE="${SITES_PRERENDER_SCOPE}" \
+    SITES_PRERENDER_CONCURRENCY="${SITES_PRERENDER_CONCURRENCY}" \
+    bun run build:node
 
 FROM base AS prod-deps
 

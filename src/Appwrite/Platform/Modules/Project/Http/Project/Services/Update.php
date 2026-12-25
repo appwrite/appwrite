@@ -73,12 +73,15 @@ class Update extends Action
         Authorization $authorization,
         Event $queueForEvents
     ): void {
-        $services = $project->getAttribute('services', []);
-        $services[$serviceId] = $enabled;
+        $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $serviceId, $enabled): Document {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
+            $services = $project->getAttribute('services', []);
+            $services[$serviceId] = $enabled;
 
-        $project = $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-            'services' => $services,
-        ])));
+            return $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                'services' => $services,
+            ])));
+        });
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents->setParam('serviceId', $serviceId);

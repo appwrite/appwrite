@@ -1,8 +1,4 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { resolvePostAuthOrganizationId } from '@/lib/ensure-personal-org'
-import { organizationAppQueryOptions } from '@/lib/react-query/hooks'
-import { prefetchOrganizationOverviewData } from '@/lib/organization-overview-prefetch'
-import { ensureConsoleAccountQueryData } from '@/lib/react-query/hooks/auth'
 
 /**
  * Org-agnostic share URL for a marketplace app. Resolves the visitor's own
@@ -19,6 +15,17 @@ export const Route = createFileRoute('/_public/marketplace/$appId')({
     if (typeof window === 'undefined') return
 
     const { queryClient } = context
+    const [
+      { organizationAppQueryOptions },
+      { ensureConsoleAccountQueryData },
+      { resolvePostAuthOrganizationId },
+      { prefetchOrganizationOverviewData },
+    ] = await Promise.all([
+      import('@/lib/react-query/hooks/apps'),
+      import('@/lib/react-query/hooks/console-account'),
+      import('@/lib/ensure-personal-org'),
+      import('@/lib/organization-overview-prefetch'),
+    ])
 
     // Depends only on the app id, so it overlaps account/org resolution and the
     // destination's route chunk load instead of queueing behind the redirect.

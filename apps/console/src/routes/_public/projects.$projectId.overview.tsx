@@ -28,71 +28,8 @@ import {
 import { pageTitle } from '@/lib/utils/page-title'
 import { resolveUsageChartFiltersFromPrefs } from '@/lib/usage/usage-chart-filters'
 import { getUsageLogRetentionHoursFromPlan } from '@/lib/usage/usage-log-retention'
-import type { UsageChartInterval } from '@/lib/usage/chart-interval'
+import { canShowBandwidthUsageBreakdown } from '@/lib/usage/aggregate-only-metrics'
 import type { UserPrefs } from '@/lib/user-prefs-keys'
-
-const OVERVIEW_CHART_PREFETCH_BY_TAB: Record<
-  OverviewChartTabId,
-  (
-    projectId: string,
-    parsedRange: { from: Date; to: Date },
-    chartInterval: UsageChartInterval,
-    includeBreakdown: boolean,
-    logRetentionHours: number,
-  ) => ReturnType<
-    | typeof bandwidthOverviewQueryOptions
-    | typeof requestsOverviewQueryOptions
-    | typeof executionsOverviewQueryOptions
-    | typeof gbHoursOverviewQueryOptions
-    | typeof overviewStorageOverviewQueryOptions
-  >
-> = {
-  bandwidth: (projectId, parsedRange, chartInterval, includeBreakdown, logRetentionHours) =>
-    bandwidthOverviewQueryOptions(
-      projectId,
-      parsedRange,
-      chartInterval,
-      includeBreakdown,
-      undefined,
-      logRetentionHours,
-    ),
-  requests: (projectId, parsedRange, chartInterval, includeBreakdown, logRetentionHours) =>
-    requestsOverviewQueryOptions(
-      projectId,
-      parsedRange,
-      chartInterval,
-      includeBreakdown,
-      undefined,
-      logRetentionHours,
-    ),
-  executions: (projectId, parsedRange, chartInterval, includeBreakdown, logRetentionHours) =>
-    executionsOverviewQueryOptions(
-      projectId,
-      parsedRange,
-      chartInterval,
-      includeBreakdown,
-      undefined,
-      logRetentionHours,
-    ),
-  gbhours: (projectId, parsedRange, chartInterval, includeBreakdown, logRetentionHours) =>
-    gbHoursOverviewQueryOptions(
-      projectId,
-      parsedRange,
-      chartInterval,
-      includeBreakdown,
-      undefined,
-      logRetentionHours,
-    ),
-  storage: (projectId, parsedRange, chartInterval, includeBreakdown, logRetentionHours) =>
-    overviewStorageOverviewQueryOptions(
-      projectId,
-      parsedRange,
-      chartInterval,
-      includeBreakdown,
-      undefined,
-      logRetentionHours,
-    ),
-}
 
 export const Route = createFileRoute('/_public/projects/$projectId/overview')({
   head: () => ({ meta: [{ title: pageTitle('Dashboard') }] }),
@@ -154,9 +91,8 @@ export const Route = createFileRoute('/_public/projects/$projectId/overview')({
               .ensureQueryData(organizationPlanQueryOptions(project.teamId))
               .catch(() => null)
           : null
-        const logRetentionHours = getUsageLogRetentionHoursFromPlan(
-          organizationPlan,
-        )
+        const logRetentionHours =
+          getUsageLogRetentionHoursFromPlan(organizationPlan)
         const usageChartFilters = resolveUsageChartFiltersFromPrefs(
           account?.prefs as UserPrefs | undefined,
           organizationPlan,
@@ -168,17 +104,57 @@ export const Route = createFileRoute('/_public/projects/$projectId/overview')({
         const chartInterval = usageChartFilters.chartInterval
 
         // Usage is non-critical: prefetch in background; page renders with chart skeletons.
-        const usagePrefetchTasks = OVERVIEW_CHART_TAB_ORDER.map((tabId) =>
-          queryClient.prefetchQuery(
-            OVERVIEW_CHART_PREFETCH_BY_TAB[tabId](
-              projectId,
-              parsedRange,
-              chartInterval,
-              tabId === 'bandwidth',
-              logRetentionHours,
+        const chartArgs = [
+          projectId,
+          parsedRange,
+          chartInterval,
+          false,
+          undefined,
+          logRetentionHours,
+        ] as const
+        const prefetch: Record<OverviewChartTabId, () => Promise<void>> = {
+          bandwidth: () =>
+            queryClient.prefetchQuery(
+              bandwidthOverviewQueryOptions(...chartArgs),
             ),
-          ),
+          requests: () =>
+            queryClient.prefetchQuery(
+              requestsOverviewQueryOptions(...chartArgs),
+            ),
+          storage: () =>
+            queryClient.prefetchQuery(
+              overviewStorageOverviewQueryOptions(...chartArgs),
+            ),
+          executions: () =>
+            queryClient.prefetchQuery(
+              executionsOverviewQueryOptions(...chartArgs),
+            ),
+          gbhours: () =>
+            queryClient.prefetchQuery(
+              gbHoursOverviewQueryOptions(...chartArgs),
+            ),
+        }
+        const usagePrefetchTasks = OVERVIEW_CHART_TAB_ORDER.map((tabId) =>
+          prefetch[tabId](),
         )
+        // The default tab's top consumers are their own query: grouping by
+        // path is far slower than the chart and must not hold it.
+        if (canShowBandwidthUsageBreakdown(organizationPlan)) {
+          usagePrefetchTasks.push(
+            queryClient.prefetchQuery(
+              bandwidthOverviewQueryOptions(
+                projectId,
+                parsedRange,
+                chartInterval,
+                true,
+                undefined,
+                logRetentionHours,
+                undefined,
+                false,
+              ),
+            ),
+          )
+        }
 
         void Promise.all(usagePrefetchTasks).catch(() => undefined)
       }

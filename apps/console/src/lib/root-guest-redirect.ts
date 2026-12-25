@@ -17,7 +17,13 @@ export const CONSOLE_ENTRY_PATH = '/' as const
 /** Route id of `/`: the marketing homepage for guests, a console hop otherwise. */
 export const ROOT_HOME_ROUTE_ID = '/_marketing/'
 
-export type RootHomeLoaderData = { view: 'home' | 'console' }
+export type RootHomeLoaderData = {
+  view: 'home' | 'console'
+  /** The guest's homepage hero test variant (`HOME_HERO_TEST`). */
+  hero?: string
+  /** The guest's homepage products section test variant (`HOME_PRODUCTS_TEST`). */
+  products?: string
+}
 
 export type RootDocumentRedirectPath = RootGuestRedirectPath
 

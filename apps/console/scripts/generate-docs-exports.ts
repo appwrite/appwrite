@@ -393,7 +393,9 @@ async function buildMarkdownTwins(clientDir: string): Promise<ExportFile[]> {
   const twins: ExportFile[] = []
   for (const page of MARKDOWN_TWIN_PAGES) {
     const segment = page.slice(1)
-    const html = join(clientDir, `${segment}.html`)
+    const subfolderHtml = join(clientDir, segment, 'index.html')
+    const flatHtml = join(clientDir, `${segment}.html`)
+    const html = existsSync(subfolderHtml) ? subfolderHtml : flatHtml
     if (!existsSync(html)) continue
     twins.push({
       relativePath: `${segment}.md`,

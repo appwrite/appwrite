@@ -405,10 +405,8 @@ function UsageLayoutContent({
   const t = useT()
   const location = useLocation()
   const navigate = useNavigate()
-  const categoryId = resolveUsageCategoryId(
-    getUsageCategoryIdFromPathname(location.pathname),
-    plan,
-  )
+  const pathCategoryId = getUsageCategoryIdFromPathname(location.pathname)
+  const categoryId = resolveUsageCategoryId(pathCategoryId, plan)
   const { features, isCloud, isSelfHosted } = useConsoleProfile()
   const [filtersOpen, setFiltersOpen] = useState(false)
   const filterAvailability = useMemo(
@@ -488,6 +486,9 @@ function UsageLayoutContent({
   )
 
   useEffect(() => {
+    // The location changes before this page is left: the filters in the URL are
+    // the next page's then.
+    if (!pathCategoryId) return
     if (!showUsageFilters) {
       if (usageQueryParam) {
         navigateUsageFilters(undefined)
@@ -499,7 +500,13 @@ function UsageLayoutContent({
     if (sanitizedQuery !== (usageQueryParam ?? undefined)) {
       navigateUsageFilters(sanitizedQuery)
     }
-  }, [navigateUsageFilters, showUsageFilters, usageFilterMap, usageQueryParam])
+  }, [
+    navigateUsageFilters,
+    pathCategoryId,
+    showUsageFilters,
+    usageFilterMap,
+    usageQueryParam,
+  ])
 
   const applyUsageFilter = useCallback(
     (
@@ -663,11 +670,10 @@ function UsageLayoutContent({
   const { triggerRefresh, hasRefreshHandler, isRefreshing } = useRefresh()
 
   const categories = useMemo(() => getUsageCategories(plan), [plan])
-  const showVideos = Boolean(features.videos)
   const showAI = planSupportsAI(organizationPlan)
   const navGroups = useMemo(
-    () => getUsageNavGroups(plan, { videos: showVideos, ai: showAI }),
-    [plan, showVideos, showAI],
+    () => getUsageNavGroups(plan, { ai: showAI }),
+    [plan, showAI],
   )
   const activeCategoryData = findUsageCategory(categories, categoryId)
   const isRequestsCategory = categoryId === 'requests'
@@ -771,7 +777,7 @@ function UsageLayoutContent({
                 {t('Usage')}
               </h1>
 
-              <div className="flex flex-wrap items-center justify-end gap-3">
+              <div className="flex flex-wrap items-center gap-2 sm:justify-end sm:gap-3">
                 {showUsageFilters ? (
                   <FiltersPopover
                     open={filtersOpen}

@@ -7,12 +7,13 @@
 //! limits, ClickHouse HTTP settings, and deduplicated retries.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
-use utopia_client::{Client as HttpClient, Error as HttpError};
+use utopia_client::{Client as HttpClient, Error as HttpError, HyperAdapter};
 use utopia_dsn::Dsn;
 use utopia_query::Value;
 use utopia_query::builder::{ClickHouse as Builder, Format, FormattedInsertStatement};
@@ -144,7 +145,23 @@ impl Client {
         let password = text(parsed.password());
 
         let base_url = format!("{}://{authority_host}:{port}/", if secure { "https" } else { "http" });
-        let http = HttpClient::new()
+        // ClickHouse prepends URL SQL to the body, so even a SELECT body
+        // can complete an INSERT. Allow only bound parameters and a read-only mode in the URL.
+        let adapter = HyperAdapter::retry_reused(|request| {
+            let read_only = request.uri().query().is_none_or(|query| {
+                query
+                    .split('&')
+                    .all(|field| field.starts_with("param_") || matches!(field, "readonly=1" | "readonly=2"))
+            });
+            read_only
+                && request
+                    .body()
+                    .trim_ascii_start()
+                    .split(|b| b.is_ascii_whitespace())
+                    .next()
+                    .is_some_and(|word| word.eq_ignore_ascii_case(b"SELECT"))
+        });
+        let http = HttpClient::with_adapter(adapter)
             .with_base_uri(&base_url)
             .map_err(|error| Error::Dsn(error.to_string()))?
             .with_timeout(DEFAULT_TIMEOUT)
@@ -260,7 +277,8 @@ impl Client {
 
     /// Runs a read query and returns ClickHouse's response body. `sql` is sent as the request
     /// body; each `(name, value)` of `params` fills the query parameter `{name:Type}`
-    /// (`param_<name>=<value>`). Reads are never retried.
+    /// (`param_<name>=<value>`). A SELECT with only bindings and `readonly=1` or
+    /// `readonly=2` in the URL retries once on a reused connection reset or closed before headers.
     pub async fn select(&self, sql: &str, params: &[(String, String)]) -> Result<Bytes> {
         let mut query: Vec<(String, &str)> = Vec::with_capacity(params.len() + self.settings.len());
         for (name, value) in params {
@@ -488,6 +506,161 @@ mod tests {
         let invalid = Client::from_dsn("clickhouse://localhost:8123/123bad").unwrap_err();
         assert!(matches!(invalid, Error::Dsn(_)));
         assert!(matches!(client.with_database("123bad"), Err(Error::Dsn(_))));
+    }
+
+    #[tokio::test]
+    async fn only_a_read_reset_on_a_reused_socket_is_replayed() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Client::from_dsn(&format!("clickhouse://{}", listener.local_addr().unwrap())).unwrap();
+        let server = tokio::spawn(async move {
+            let (mut first, _) = listener.accept().await.unwrap();
+            read_request(&mut first).await;
+            first.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+            let read = read_request(&mut first).await;
+            assert!(read.ends_with("SELECT {p0:String}"));
+            first.set_zero_linger().unwrap();
+            drop(first);
+
+            let (mut fresh, _) = listener.accept().await.unwrap();
+            assert_eq!(read_request(&mut fresh).await, read);
+            fresh.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await.unwrap();
+            assert!(read_request(&mut fresh).await.contains("INSERT"));
+            fresh.set_zero_linger().unwrap();
+            drop(fresh);
+
+            let (mut last, _) = listener.accept().await.unwrap();
+            assert!(read_request(&mut last).await.ends_with("SELECT 3"));
+            last.set_zero_linger().unwrap();
+            drop(last);
+            assert!(tokio::time::timeout(Duration::from_millis(200), listener.accept()).await.is_err());
+        });
+        client.select("SELECT 1", &[]).await.unwrap();
+        let body = client.select("SELECT {p0:String}", &[("p0".into(), "a b".into())]).await.unwrap();
+        assert_eq!(body, "ok");
+        assert!(client.insert_json_each_row("events", "{}").await.is_err());
+        assert!(client.select("SELECT 3", &[]).await.is_err());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_a_read_only_setting_keeps_the_replay() {
+        for (key, value, replayed) in [
+            ("readonly", "1", true),
+            ("readonly", "2", true),
+            ("readonly", "0", false),
+            ("readonly", "20", false),
+            ("max_threads", "1", false),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let client = Client::from_dsn(&format!("clickhouse://{}", listener.local_addr().unwrap()))
+                .unwrap()
+                .with_setting(key, value);
+            let server = tokio::spawn(async move {
+                let (mut reused, _) = listener.accept().await.unwrap();
+                read_request(&mut reused).await;
+                reused.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+                let read = read_request(&mut reused).await;
+                assert!(read.starts_with(&format!("POST /?param_p0=a%20b&{key}={value} ")), "{read}");
+                reused.set_zero_linger().unwrap();
+                drop(reused);
+                let Ok(second) = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await else {
+                    return false;
+                };
+                let (mut fresh, _) = second.unwrap();
+                assert_eq!(read_request(&mut fresh).await, read);
+                fresh.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await.unwrap();
+                true
+            });
+            client.select("SELECT 1", &[]).await.unwrap();
+            let answer = client.select("SELECT {p0:String}", &[("p0".into(), "a b".into())]).await;
+            assert_eq!(server.await.unwrap(), replayed, "{key}={value}");
+            assert_eq!(answer.ok().as_deref(), replayed.then_some(b"ok".as_slice()), "{key}={value}");
+        }
+    }
+
+    /// Serves connections in order: each is answered `answers` times, then closed cleanly after
+    /// one more request, `partial` being what it still sends. Returns the requests per connection.
+    async fn closing(connections: &'static [(usize, &'static str)]) -> (Client, Arc<Mutex<Vec<usize>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Client::from_dsn(&format!("clickhouse://{}", listener.local_addr().unwrap())).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let counts = seen.clone();
+        tokio::spawn(async move {
+            let mut connections = connections.iter();
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let (answers, partial) = connections.next().copied().unwrap_or((0, ""));
+                let index = {
+                    let mut counts = counts.lock().unwrap();
+                    counts.push(0);
+                    counts.len() - 1
+                };
+                for request in 0..=answers {
+                    read_request(&mut socket).await;
+                    counts.lock().unwrap()[index] += 1;
+                    let answer =
+                        if request < answers { "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok" } else { partial };
+                    socket.write_all(answer.as_bytes()).await.unwrap();
+                }
+            }
+        });
+        (client, seen)
+    }
+
+    #[tokio::test]
+    async fn only_a_read_closed_on_a_reused_socket_is_replayed() {
+        // The reused connection closes, the new one answers.
+        let (client, seen) = closing(&[(1, ""), (1, "")]).await;
+        client.select("SELECT 1", &[]).await.unwrap();
+        assert_eq!(client.select("SELECT 2", &[]).await.unwrap(), "ok");
+        assert_eq!(*seen.lock().unwrap(), [2, 1]);
+
+        // Headers cut off halfway are no answer yet either.
+        let (client, seen) = closing(&[(1, "HTTP/1.1 200 OK\r\nContent-"), (1, "")]).await;
+        client.select("SELECT 1", &[]).await.unwrap();
+        assert_eq!(client.select("SELECT 2", &[]).await.unwrap(), "ok");
+        assert_eq!(*seen.lock().unwrap(), [2, 1]);
+
+        // Both close: there is no third try.
+        let (client, seen) = closing(&[(1, "")]).await;
+        client.select("SELECT 1", &[]).await.unwrap();
+        assert!(matches!(client.select("SELECT 2", &[]).await, Err(Error::Http(_))));
+        assert_eq!(*seen.lock().unwrap(), [2, 1]);
+
+        // A new connection that closes is an error.
+        let (client, seen) = closing(&[]).await;
+        assert!(matches!(client.select("SELECT 1", &[]).await, Err(Error::Http(_))));
+        assert_eq!(*seen.lock().unwrap(), [1]);
+
+        // So is a write, and an answer cut off in its body.
+        let (client, seen) = closing(&[(1, "")]).await;
+        client.select("SELECT 1", &[]).await.unwrap();
+        assert!(client.insert_json_each_row("events", "{}").await.is_err());
+        assert_eq!(*seen.lock().unwrap(), [2]);
+        let (client, seen) = closing(&[(1, "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nok")]).await;
+        client.select("SELECT 1", &[]).await.unwrap();
+        assert!(matches!(client.select("SELECT 2", &[]).await, Err(Error::Http(_))));
+        assert_eq!(*seen.lock().unwrap(), [2]);
+    }
+
+    #[tokio::test]
+    async fn a_select_body_with_sql_in_the_url_is_sent_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Client::from_dsn(&format!("clickhouse://{}", listener.local_addr().unwrap())).unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            read_request(&mut socket).await;
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+            let request = read_request(&mut socket).await;
+            assert!(request.starts_with("POST /?query=INSERT%20INTO%20events "));
+            assert!(request.ends_with("SELECT 2"));
+            socket.set_zero_linger().unwrap();
+            drop(socket);
+            assert!(tokio::time::timeout(Duration::from_millis(200), listener.accept()).await.is_err());
+        });
+        client.select("SELECT 1", &[]).await.unwrap();
+        let split = client.with_setting("query", "INSERT INTO events");
+        assert!(split.select("SELECT 2", &[]).await.is_err());
+        server.await.unwrap();
     }
 
     #[tokio::test]

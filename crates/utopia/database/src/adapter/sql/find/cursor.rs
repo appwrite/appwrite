@@ -167,7 +167,10 @@ impl Sql {
 
     /// `getVectorCursorCondition()`: the rows after a vector cursor, by
     /// distance and then by the order attributes.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn vector_cursor_condition(
         &self,
         vector: &Expression,
@@ -235,7 +238,10 @@ impl Sql {
 
     /// `applyFindCursor()`: the rows after the cursor, in the order's
     /// direction.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn apply_find_cursor(
         &self,
         builder: &mut SqlBuilder,
@@ -342,7 +348,10 @@ impl Sql {
 
     /// `applyFindPage()`: the order, limit and offset; after a union, the
     /// union read as one table (ordered by the columns its halves project).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn apply_find_page(
         &self,
         builder: &mut SqlBuilder,
@@ -554,10 +563,41 @@ impl Sql {
         statement.query = statement.query.replacen(&from, &format!("{from} IGNORE INDEX FOR ORDER BY (PRIMARY)"), 1);
     }
 
+    /// The index a locking read of `queries` must use on MariaDB and MySQL
+    /// (`lockingIndex()`). InnoDB locks every row it examines, and for many
+    /// ids the optimizer prefers an index on the tenant or a scan of the
+    /// table: the read then locks rows no id asked for, in shared tables
+    /// also those of other tenants.
+    pub(crate) fn locking_index(&self, queries: &[Query]) -> Option<&'static str> {
+        if !matches!(self.engine, Engine::MariaDb | Engine::MySql) {
+            return None;
+        }
+        let equals = |keys: [&str; 2]| {
+            queries.iter().any(|query| query.method() == Method::Equal && keys.contains(&query.attribute()))
+        };
+        if equals([document::SEQUENCE, storage::SEQUENCE]) {
+            Some("PRIMARY")
+        } else if equals([document::ID, storage::UID]) {
+            Some(storage::UID)
+        } else {
+            None
+        }
+    }
+
+    /// Reads `statement`, a read of `name` as `alias`, through `index`
+    /// (`FORCE INDEX`).
+    pub(crate) fn force_index(&self, statement: &mut Statement, name: &str, alias: &str, index: &str) {
+        let from = format!("FROM {} AS {}", self.table(name), self.quote(alias));
+        statement.query = statement.query.replacen(&from, &format!("{from} FORCE INDEX ({})", self.quote(index)), 1);
+    }
+
     /// `boundedPage()`: the main rows a left-joined read ordered by a
     /// unique main prefix can take its page from, or `None` when its rows
     /// are not bounded so.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn bounded_page(
         &self,
         collection: &Collection,
@@ -630,7 +670,10 @@ impl Sql {
 
     /// `joinFromBoundedPage()`: the read joins from a derived table of the
     /// main rows its page can come from.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn join_from_bounded_page(
         &self,
         builder: &mut SqlBuilder,

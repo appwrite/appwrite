@@ -2,6 +2,8 @@ import { useEffect } from 'react'
 import {
   type AnalyticsEventName,
   type AnalyticsProps,
+  HISTORY_ACTION,
+  UNTAGGED_ACTION,
   getSafeInternalPathParts,
   rememberAnalyticsAction,
 } from '@/lib/analytics'
@@ -32,6 +34,9 @@ const CHANGE_SELECTOR = [
   '[role="switch"]',
   '[role="checkbox"]',
 ].join(',')
+
+/** Buttons that open a menu, such as a Radix `DropdownMenuTrigger`. */
+const MENU_TRIGGER_SELECTOR = '[aria-haspopup="menu"]'
 
 const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]'
 const DIALOG_ATTR_FILTER = ['aria-hidden', 'data-state', 'inert']
@@ -133,7 +138,7 @@ function getLinkProps(element: HTMLAnchorElement): AnalyticsProps {
 
 function getClickProps(
   element: HTMLElement,
-  event: MouseEvent,
+  event: MouseEvent | KeyboardEvent,
 ): AnalyticsProps {
   const role = getElementRole(element)
   const props: AnalyticsProps = {
@@ -217,6 +222,17 @@ function getDialogProps(element: HTMLElement): AnalyticsProps {
 export function useGlobalAnalyticsTracker() {
   const { track } = useAnalytics()
 
+  // Back and forward open pages without a click. The router renders the page
+  // it goes to within this same event, so this listens in the capture phase,
+  // before the router, and stays attached across route changes.
+  useEffect(() => {
+    const handlePopState = () => {
+      rememberAnalyticsAction(HISTORY_ACTION)
+    }
+    window.addEventListener('popstate', handlePopState, true)
+    return () => window.removeEventListener('popstate', handlePopState, true)
+  }, [])
+
   useEffect(() => {
     const activeDialogs = new Set<HTMLElement>()
     const dialogObservers = new Map<HTMLElement, MutationObserver>()
@@ -267,9 +283,36 @@ export function useGlobalAnalyticsTracker() {
     }
 
     const handleClick = (event: MouseEvent) => {
-      if (!isHTMLElement(event.target)) return
-      const element = event.target.closest<HTMLElement>(CLICK_SELECTOR)
-      if (!element || shouldSkipAnalytics(element)) return
+      // A click on an icon targets the SVG inside the control: it counts too.
+      if (!(event.target instanceof Element)) return
+      const element = event.target.closest(CLICK_SELECTOR)
+      if (!(element instanceof HTMLElement)) return
+      // Counted when pressed instead (see handlePointerDown).
+      if (element.matches(MENU_TRIGGER_SELECTOR)) return
+      trackPress(element, event)
+    }
+
+    // A menu opens when its trigger is pressed, and the open menu stops
+    // pointer events on the rest of the page, so the click that follows
+    // lands on <html>. Its keys open it without a click at all.
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.button !== 0 || event.ctrlKey) return
+      if (!(event.target instanceof Element)) return
+      const trigger = event.target.closest(MENU_TRIGGER_SELECTOR)
+      if (trigger instanceof HTMLElement) trackPress(trigger, event)
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return
+      if (!(event.target instanceof Element)) return
+      const trigger = event.target.closest(MENU_TRIGGER_SELECTOR)
+      if (trigger instanceof HTMLElement) trackPress(trigger, event)
+    }
+
+    const trackPress = (
+      element: HTMLElement,
+      event: MouseEvent | KeyboardEvent,
+    ) => {
       if (
         element instanceof HTMLButtonElement &&
         (element.disabled || element.ariaDisabled === 'true')
@@ -277,12 +320,18 @@ export function useGlobalAnalyticsTracker() {
         return
       }
 
+      const skip = shouldSkipAnalytics(element)
       const baseEventName = getBaseClickEventName(element)
       const dynamic = getDynamicEvent(element, baseEventName)
       // Before the click navigates, so the page it opens can read its source.
-      if (typeof dynamic.props.action === 'string') {
-        rememberAnalyticsAction(dynamic.props.action)
-      }
+      // Every control counts, so an older tagged click never takes credit;
+      // one tracked by hand remembers its own action after this.
+      rememberAnalyticsAction(
+        !skip && typeof dynamic.props.action === 'string'
+          ? dynamic.props.action
+          : UNTAGGED_ACTION,
+      )
+      if (skip) return
       const props = { ...getClickProps(element, event), ...dynamic.props }
       deferAfterPaint(() => {
         track(dynamic.eventName, props)
@@ -309,7 +358,11 @@ export function useGlobalAnalyticsTracker() {
       })
     }
 
-    document.addEventListener('click', handleClick)
+    // Capture: before the app's own handlers, so a control tracked by hand
+    // can remember its action after this one.
+    document.addEventListener('click', handleClick, true)
+    document.addEventListener('pointerdown', handlePointerDown, true)
+    document.addEventListener('keydown', handleKeyDown, true)
     document.addEventListener('change', handleChange)
     document.addEventListener('submit', handleSubmit)
 
@@ -345,7 +398,9 @@ export function useGlobalAnalyticsTracker() {
 
     return () => {
       observeCancelled = true
-      document.removeEventListener('click', handleClick)
+      document.removeEventListener('click', handleClick, true)
+      document.removeEventListener('pointerdown', handlePointerDown, true)
+      document.removeEventListener('keydown', handleKeyDown, true)
       document.removeEventListener('change', handleChange)
       document.removeEventListener('submit', handleSubmit)
       domObserver.disconnect()

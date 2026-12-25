@@ -79,6 +79,7 @@ impl Database {
                         let result =
                             authorization.skip(self.inner.adapter.delete_document(collection, &stored)).await?;
                         if result {
+                            self.observe_written(collection.id(), &document);
                             self.join(Event::DocumentDelete, || Domain::DocumentDeleted {
                                 collection: collection.id().to_owned(),
                                 document: document.clone(),
@@ -232,6 +233,8 @@ impl Database {
         let mut found = 0;
         let mut modified = 0;
         let mut ids: Vec<String> = Vec::new();
+        // Read now: a deadlock ends the transaction, and the batches with it.
+        let enclosed = adapter.in_transaction();
 
         loop {
             if limit != 0 && limit < batch_size && limit > 0 {
@@ -246,8 +249,9 @@ impl Database {
             }
             new.extend(queries.iter().cloned());
 
-            let batch =
-                self.silent(self.skip_query_hooks(self.fetch(&collection, new, PermissionType::Delete, false))).await?;
+            let batch = self
+                .silent(self.skip_query_hooks(self.fetch(&collection, new, PermissionType::Delete, false, false)))
+                .await?;
 
             if batch.is_empty() {
                 break;
@@ -272,7 +276,7 @@ impl Database {
             let deleted = match deleted {
                 Ok(deleted) => deleted,
                 Err(e) if e.is_a(Kind::Contention) => {
-                    if modified > 0 && !adapter.in_transaction() {
+                    if modified > 0 && !enclosed {
                         self.announce_batch_deleted(&collection, modified, ids).await?;
                     }
                     return Err(e);
@@ -398,7 +402,7 @@ impl Database {
 
         let stored = self
             .silent(self.skip_query_hooks(self.skip_validation(self.skip_relationships(
-                self.authorization().skip(self.fetch(collection, queries, PermissionType::Delete, false)),
+                self.authorization().skip(self.fetch(collection, queries, PermissionType::Delete, false, false)),
             ))))
             .await?;
         let stored: Vec<String> = stored.iter().map(|d| d.sequence().map(to_text).unwrap_or_default()).collect();
@@ -440,6 +444,8 @@ impl Database {
                 queries,
                 PermissionType::Delete,
                 false,
+                // Keep the rechecked image stable through the conditional batch delete.
+                self.adapter().locks_rows(),
             ))))
             .await?;
 

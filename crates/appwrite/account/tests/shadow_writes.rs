@@ -20,7 +20,7 @@ use support::{
 };
 use utopia_database::Database;
 
-/// The shadow process's key ([`appwrite_core::shadow::key`] of `_APP_OPENSSL_KEY_V1`).
+/// The shadow process's key ([`appwrite_core::shadow::key`] of the signing key).
 const SHADOW_KEY: &str = "shadow-key";
 
 /// The headers of a dry run from the current state that asks for its effects.
@@ -208,6 +208,11 @@ impl Rig {
 
 #[utopia_async::test]
 async fn every_account_write_dry_runs_as_the_write_it_precedes() {
+    // The story's future holds every write it awaits: on the heap, not the test thread's stack.
+    Box::pin(account_writes_story()).await;
+}
+
+async fn account_writes_story() {
     let auths =
         r#"{"mockNumbers": [{"phone": "+15550001111", "otp": "123456"}, {"phone": "+15550002222", "otp": "654321"}]}"#;
     let mut rig = Rig::new("shadow_writes", auths).await;
@@ -328,12 +333,11 @@ async fn every_account_write_dry_runs_as_the_write_it_precedes() {
     rig.write("PATCH", route, route, &[CY], Some(json!({"status": false})), 200).await;
     rig.write("DELETE", "/v1/account", "/v1/account", &[("cookie", &anonymous)], None, 204).await;
 
-    // Every write route of the module was dry-run.
+    // Every Rust-served write was dry-run.
     let writes: BTreeSet<String> = appwrite_account::Account
-        .routes()
-        .iter()
-        .filter(|route| route.method.as_str() != "GET")
-        .map(|route| format!("{} {}", route.method, route.path))
+        .rust_routes()
+        .filter(|route| route.method().as_str() != "GET")
+        .map(|route| format!("{} {}", route.method(), route.path()))
         .collect();
     assert_eq!(rig.checked, writes);
     remove_databases("shadow_writes");

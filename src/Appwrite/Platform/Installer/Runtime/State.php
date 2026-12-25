@@ -6,11 +6,8 @@ use Appwrite\Platform\Installer\Server;
 
 class State
 {
-    private const string PATTERN_DIGITS_ONLY = '/^\d+$/';
-    private const string PATTERN_HAS_NON_WHITESPACE = '/\S/';
-    private const string PATTERN_LINE_BREAKS = '/\r\n|\n|\r/';
-    private const string PATTERN_INSTALL_ID_SANITIZE = '/[^a-zA-Z0-9_-]/';
-    private const string PATTERN_IPV6_WITH_PORT = '/^\[(.+)](?::(\d+))?$/';
+    private const string WHITESPACE = " \t\n\r\v\f";
+    private const string INSTALL_ID_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
 
     private const int CONFIG_FILE_PERMISSION = 0600;
     private const int GLOBAL_LOCK_TIMEOUT_SECONDS = 300;
@@ -117,10 +114,10 @@ class State
             return '';
         }
 
-        $clean = preg_replace(self::PATTERN_INSTALL_ID_SANITIZE, '', $value);
-        if (!is_string($clean)) {
-            return '';
-        }
+        $clean = implode('', array_filter(
+            str_split($value),
+            fn (string $character) => str_contains(self::INSTALL_ID_CHARACTERS, $character),
+        ));
 
         return substr($clean, 0, 64);
     }
@@ -137,7 +134,7 @@ class State
     public function isValidPort($value): bool
     {
         $string = (string) $value;
-        if ($string === '' || !preg_match(self::PATTERN_DIGITS_ONLY, $string)) {
+        if (!ctype_digit($string)) {
             return false;
         }
         $port = (int) $string;
@@ -151,7 +148,7 @@ class State
 
     public function isValidPassword(string $value): bool
     {
-        return strlen($value) >= 8 && preg_match(self::PATTERN_HAS_NON_WHITESPACE, $value) === 1;
+        return strlen($value) >= 8 && trim($value, self::WHITESPACE) !== '';
     }
 
     public function isValidSecretKey(string $value): bool
@@ -175,11 +172,18 @@ class State
         $port = null;
 
         if (str_starts_with($value, '[')) {
-            if (!preg_match(self::PATTERN_IPV6_WITH_PORT, $value, $matches)) {
+            $close = strrpos($value, ']');
+            if ($close === false || $close === 1) {
                 return false;
             }
-            $host = $matches[1];
-            $port = $matches[2] ?? null;
+            $host = substr($value, 1, $close - 1);
+            $rest = substr($value, $close + 1);
+            if ($rest !== '') {
+                if ($rest[0] !== ':' || !ctype_digit(substr($rest, 1))) {
+                    return false;
+                }
+                $port = substr($rest, 1);
+            }
         } else {
             $parts = explode(':', $value);
             if (count($parts) > 2) {
@@ -376,7 +380,7 @@ class State
     private function parseEnvFile(string $contents): array
     {
         $vars = [];
-        foreach ((array) preg_split(self::PATTERN_LINE_BREAKS, $contents) as $line) {
+        foreach (explode("\n", str_replace(["\r\n", "\r"], "\n", $contents)) as $line) {
             $line = trim($line);
             if ($line === '' || $line[0] === '#') {
                 continue;

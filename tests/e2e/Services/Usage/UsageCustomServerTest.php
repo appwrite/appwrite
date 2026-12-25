@@ -11,6 +11,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
+use Tests\E2E\Services\Functions\FunctionsBase;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
@@ -27,6 +28,7 @@ final class UsageCustomServerTest extends Scope
 {
     use ProjectCustom;
     use SideServer;
+    use FunctionsBase;
     private const string USAGE_EVENTS_TABLE = 'projects_usage_events';
 
     public function testListEventsReturnsRequestedEmptySeries(): void
@@ -615,6 +617,7 @@ final class UsageCustomServerTest extends Scope
                 'port' => $port,
                 'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
                 'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+                'autoTLS' => false,
                 'fromName' => 'Appwrite',
                 'fromEmail' => 'usage@appwrite.io',
                 'enabled' => true,
@@ -764,6 +767,59 @@ final class UsageCustomServerTest extends Scope
             $this->assertGreaterThanOrEqual($size, $inbound, 'network.inbound must count the uploaded file');
             $this->assertLessThan(2 * $size, $inbound, 'network.inbound must count the uploaded file once');
         }, 60_000, 500);
+    }
+
+    public function testListEventsRanksTopPaths(): void
+    {
+        self::$project = $this->getProject(true);
+        $this->waitForUsageStats();
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $users = [];
+        foreach (['busy' => 3, 'quiet' => 1] as $name => $reads) {
+            $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+                'userId' => Id::unique(),
+                'email' => \uniqid() . '@appwrite.io',
+                'password' => 'password',
+            ]);
+            $this->assertSame(201, $response['headers']['status-code']);
+            $users[$name] = $response['body']['$id'];
+
+            for ($i = 0; $i < $reads; $i++) {
+                $response = $this->client->call(Client::METHOD_GET, '/users/' . $users[$name], $headers);
+                $this->assertSame(200, $response['headers']['status-code']);
+            }
+        }
+
+        $usageHeaders = \array_merge($headers, ['x-appwrite-key' => $this->getNewKey(['usage.read'])]);
+        $topPaths = function (int $limit, int $offset) use ($usageHeaders): array {
+            $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usageHeaders, [
+                'metrics' => ['network.requests'],
+                'dimensions' => ['path'],
+                // Only filters the path projection holds, so the read ranks on the hash.
+                'queries' => [
+                    Query::startsWith('path', '/v1/users/')->toString(),
+                ],
+                'limit' => $limit,
+                'offset' => $offset,
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+
+            return \array_column($response['body']['metrics'][0]['points'], 'value', 'path');
+        };
+
+        $this->assertEventually(function () use ($topPaths, $users) {
+            $this->assertSame([
+                '/v1/users/' . $users['busy'] => 3,
+                '/v1/users/' . $users['quiet'] => 1,
+            ], $topPaths(2, 0));
+        }, 60_000, 500);
+
+        $this->assertSame(['/v1/users/' . $users['quiet'] => 1], $topPaths(1, 1));
     }
 
     public function testDeletedResourceStorageGaugeIsZeroed(): void
@@ -1002,5 +1058,58 @@ final class UsageCustomServerTest extends Scope
             'x-appwrite-project' => $project['$id'],
             'x-appwrite-key' => $key,
         ], $parameters);
+    }
+
+    public function testDeploymentUsageIsAttributedToItsFunction(): void
+    {
+        if (System::getEnv('_APP_USAGE_STATS', 'enabled') === 'disabled') {
+            $this->markTestSkipped('Usage stats are disabled on this stack');
+        }
+
+        self::$project = $this->getProject(true);
+        $project = $this->getProject();
+        $healthKey = $this->getNewKey(['health.read']);
+
+        $this->assertEventually(function () use ($project, $healthKey) {
+            $response = $this->client->call(Client::METHOD_GET, '/health/usage', [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $project['$id'],
+                'x-appwrite-key' => $healthKey,
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code'], 'Usage storage must be ready before the deployment is created');
+        }, 60_000, 500);
+
+        $function = $this->createFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Deployment usage attribution',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+        ]);
+        $this->assertSame(201, $function['headers']['status-code']);
+
+        $deployment = $this->createDeployment($function['body']['$id'], [
+            'code' => $this->packageFunction('basic'),
+            'activate' => 'false',
+        ]);
+        $this->assertSame(202, $deployment['headers']['status-code']);
+
+        $usageHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $this->getNewKey(['usage.read']),
+        ];
+
+        $this->assertEventually(function () use ($usageHeaders) {
+            $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usageHeaders, [
+                'metrics' => ['functions.deployments'],
+                'dimensions' => ['resourceType'],
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $points = $response['body']['metrics'][0]['points'];
+            $this->assertSame(['function'], \array_column($points, 'resourceType'), 'Deployment usage must be attributed to the owning function, not the project');
+            $this->assertSame(1, (int) $points[0]['value']);
+        }, 60_000, 500);
     }
 }

@@ -6,5 +6,5 @@ type SqlEditorProps = {
 
 /** @deprecated SQL editor is rendered by the postgres database layout. */
 export function View({ databaseId }: SqlEditorProps) {
-  return <PostgresSqlWorkbench databaseId={databaseId} databaseTab="sql" />
+  return <PostgresSqlWorkbench databaseId={databaseId} />
 }

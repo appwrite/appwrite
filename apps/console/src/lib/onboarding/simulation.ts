@@ -27,6 +27,8 @@ export type OnboardingSimulationScenario = {
   hasProjects: boolean
   /** An MCP client is already authorized, so the connect step shows it connected. */
   agentConnected: boolean
+  /** The project has received its first API request. */
+  firstRequest: boolean
 }
 
 export type OnboardingSimulatedProject = {
@@ -48,6 +50,7 @@ export const DEFAULT_ONBOARDING_SIMULATION_SCENARIO: OnboardingSimulationScenari
   {
     hasProjects: false,
     agentConnected: false,
+    firstRequest: false,
   }
 
 /** Shown on the project step when the scenario has existing projects. */
@@ -84,6 +87,7 @@ function parseSimulation(raw: string | null): OnboardingSimulation | null {
       scenario: {
         hasProjects: scenario.hasProjects === true,
         agentConnected: scenario.agentConnected === true,
+        firstRequest: scenario.firstRequest === true,
       },
       createdProjects: Array.isArray(parsed.createdProjects)
         ? (parsed.createdProjects as OnboardingSimulatedProject[]).filter(

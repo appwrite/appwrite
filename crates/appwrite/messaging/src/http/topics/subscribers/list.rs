@@ -1,61 +1,53 @@
 //! `GET /v1/messaging/topics/:topicId/subscribers`:
 //! `Modules/Messaging/Http/Topics/Subscribers/XList.php`.
 
-use utopia_database::{PermissionType, Query};
+use futures_util::{StreamExt, TryStreamExt};
 use utopia_http::Response;
-use utopia_validators::object::Text;
 
-use appwrite_core::database::cursor::{cursor_id, set_cursor};
-use appwrite_core::database::{LIMIT_COUNT, collections};
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::database::collections;
+use appwrite_core::platform::params::{Bool, ProjectUid, QueryList, Text};
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::{Result, ok, params};
 
-use super::with_target;
 use crate::SUBSCRIBERS_READ;
-use crate::http::{sequence, uid};
-use crate::model::{self, SUBSCRIBER};
+use crate::model::{Subscriber, SubscriberList, Topic};
+
+params! { Params {
+    topic_id: param!("topicId", ProjectUid, "Topic ID. The topic ID subscribed to."),
+    queries: param!("queries", QueryList(&collections::SUBSCRIBERS, "Subscribers"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: targetId, topicId, userId, providerType"),
+    search: param!("search", Text(256, ""), "Search term to filter your list results. Max length: 256 chars."),
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+} }
 
 pub const ROUTE: Route = route!(
     GET "/v1/messaging/topics/:topicId/subscribers",
     name: "listSubscribers",
     scopes: SUBSCRIBERS_READ,
     resource: "subscribers",
-    action: action
+    summary: "List subscribers",
+    description: "Get a list of all subscribers from the current Appwrite project.",
+    group: "subscribers",
+    params: Params,
+    responses: &[ok!("subscriberList")],
+    serve: Rust(action)
 );
 
-/// `GET /v1/messaging/topics/:topicId/subscribers`: the topic's subscribers, each with its target
-/// and its user's name, read together (`batch()`).
-pub async fn action(context: &mut Context) -> Result<Response> {
+/// The most subscribers whose target and user are read at once; all but one take a branch of the
+/// database's `fan_out`.
+const READ_AT_ONCE: usize = 8;
+
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let db = context.db()?;
-    let topic_id = context.required_str("topicId", &uid(&db))?;
-    let mut queries = context.queries(&collections::SUBSCRIBERS)?;
-    let search = context.optional_str("search", "", &Text::new(256))?.unwrap_or_default();
-    let include_total = context.optional_bool("total", true)?;
-
-    if !search.is_empty() {
-        queries.push(Query::search("search", &search));
-    }
-    let topic = db.authorization().skip(db.get_document("topics", &topic_id, Vec::new(), false)).await?;
-    if topic.is_empty() {
-        return Err(Error::new(ErrorType::TopicNotFound));
-    }
-    queries.push(Query::equal("topicInternalId", [sequence(&topic)]));
-
-    if let Some(id) = cursor_id(&queries)? {
-        let cursor = db.authorization().skip(db.get_document("subscribers", &id, Vec::new(), false)).await?;
-        if cursor.is_empty() {
-            return Err(Error::with_message(
-                ErrorType::GeneralCursorNotFound,
-                format!("Subscriber '{id}' for the 'cursor' value not found."),
-            ));
-        }
-        set_cursor(&mut queries, cursor);
-    }
-    let filters = Query::group_by_type(&queries)?.filters;
-    let subscribers = db.find("subscribers", queries, PermissionType::Read).await?;
-    let subscribers =
-        futures_util::future::try_join_all(subscribers.into_iter().map(|subscriber| with_target(&db, subscriber)))
-            .await?;
-    let total = if include_total { db.count("subscribers", filters, Some(LIMIT_COUNT)).await? } else { 0 };
-    model::list(&SUBSCRIBER, total, &subscribers)
+    let topic = Topic::for_subscribers(&db, &params.topic_id).await?;
+    let mut queries = params.queries;
+    queries.search(&params.search);
+    queries.push(topic.subscriber_filter());
+    db.authorization().skip(queries.resolve_cursor::<Subscriber>(&db, "subscribers", "Subscriber", |_| true)).await?;
+    let (subscribers, total) = context.search_page::<Subscriber>(&db, "subscribers", queries, params.total).await?;
+    let branches = db.fan_out(subscribers.len().min(READ_AT_ONCE).saturating_sub(1));
+    let width = 1 + branches.as_ref().map_or(0, |branches| branches.num_permits());
+    let reads = subscribers.into_iter().map(|subscriber| subscriber.with_target(&db));
+    let subscribers = futures_util::stream::iter(reads).buffered(width).try_collect().await?;
+    drop(branches);
+    Ok(context.ok(&SubscriberList { total, subscribers }))
 }

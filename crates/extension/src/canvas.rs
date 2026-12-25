@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use crate::libraries::Library;
 use ext_php_rs::binary::Binary;
+use ext_php_rs::binary_slice::BinarySlice;
 use ext_php_rs::exception::PhpException;
 use ext_php_rs::flags::ClassFlags;
 use ext_php_rs::prelude::*;
@@ -123,8 +124,10 @@ fn drawing(object: &ZendObject) -> Result<Drawing, Error> {
         invalid(format!("Expected {NAMESPACE}Path or {NAMESPACE}Text, {given} given"))
     })?;
     let font = property::<&ZendObject>(object, "font")?;
-    let font =
-        ZendClassObject::<Font>::from_zend_obj(font).ok_or_else(|| invalid("$font must be a Utopia\\Image\\Font"))?;
+    let font = ZendClassObject::<Font>::from_zend_obj(font)
+        .ok_or_else(|| invalid("$font must be a Utopia\\Image\\Font"))?
+        .try_borrow()
+        .map_err(|error| invalid(error.to_string()))?;
     Ok(Drawing::Text {
         text: property(object, "text")?,
         font: Arc::clone(&font.0),
@@ -241,6 +244,13 @@ impl Canvas {
                 self.0.encode(format, quality)
             });
         encoded.map(Binary::from).map_err(thrown)
+    }
+
+    /// `stripMetadata(string $data): string`: removes metadata without re-encoding pixels,
+    /// keeping the ICC colour profile and orientation.
+    #[php(name = "stripMetadata")]
+    pub fn strip_metadata(data: BinarySlice<u8>) -> PhpResult<Binary<u8>> {
+        utopia_image::strip_metadata(&data).map(Binary::from).map_err(thrown)
     }
 }
 

@@ -18,6 +18,7 @@ use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Query\Cursor;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Query\Method as QueryMethod;
 use Utopia\Validator\Boolean;
 
 class XList extends Action
@@ -43,7 +44,7 @@ class XList extends Action
                 group: 'platforms',
                 name: 'listPlatforms',
                 description: <<<EOT
-                Get a list of all platforms in the project. This endpoint returns an array of all platforms and their configurations.
+                List the platforms and their configurations for the current project. A platform ID missing from this list may still be in use by another project.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -79,11 +80,7 @@ class XList extends Action
             throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
         }
 
-        foreach ($queries as $query) {
-            if (\in_array($query->getAttribute(), ['bundleIdentifier', 'applicationId', 'packageIdentifierName', 'packageName'])) {
-                $query->setAttribute('key');
-            }
-        }
+        $this->toStoredAttributes($queries);
 
         $queries[] = Query::equal('projectInternalId', [$project->getSequence()]);
 
@@ -126,5 +123,25 @@ class XList extends Action
             'platforms' => $platforms,
             'total' => $total,
         ]), Response::MODEL_PLATFORM_LIST);
+    }
+
+    /**
+     * Logical queries hold their children in their values.
+     *
+     * @param array<Query> $queries
+     */
+    private function toStoredAttributes(array $queries): void
+    {
+        foreach ($queries as $query) {
+            if (\in_array($query->getMethod(), [QueryMethod::And, QueryMethod::Or], true)) {
+                $this->toStoredAttributes($query->getValues());
+                continue;
+            }
+
+            $attribute = Platforms::ALIASES[$query->getAttribute()] ?? null;
+            if ($attribute !== null) {
+                $query->setAttribute($attribute);
+            }
+        }
     }
 }

@@ -31,7 +31,7 @@ export function DatabaseMonitorHeaderActions({
   isRefreshing,
 }: DatabaseMonitorHeaderActionsProps) {
   return (
-    <div className="flex shrink-0 items-center gap-2 @[560px]:gap-3">
+    <div className="flex min-w-0 flex-wrap items-center gap-2 @[560px]:gap-3">
       {chartInterval && onChartIntervalChange ? (
         <UsageChartIntervalToggle
           value={chartInterval}

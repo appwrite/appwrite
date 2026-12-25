@@ -1,0 +1,2 @@
+<!-- Markup in the CDATA of a stylesheet -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><style><![CDATA[</style><script>alert(1)</script><img src=x onerror=alert(1)>]]></style></svg>

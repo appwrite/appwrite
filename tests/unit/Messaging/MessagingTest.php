@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Messaging;
 
+use Appwrite\Event\Event;
 use Appwrite\Messaging\Adapter\Realtime;
 use Appwrite\Utopia\Database\RuntimeQuery;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -1504,6 +1505,30 @@ final class MessagingTest extends TestCase
         $this->assertSame([Role::team(Id::custom('team_id'))->toString()], $mismatch['roles']);
     }
 
+    public function testEventNamesKeepIdsThatContainParamNames(): void
+    {
+        // An id may hold dots and the name of another param. The event name must carry it whole.
+        $params = [
+            'teamId' => 'acme.membershipId',
+            'membershipId' => 'm.teamId',
+            'userId' => 'john.membershipId',
+        ];
+        $events = Event::generateEvents('teams.[teamId].memberships.[membershipId].create', $params);
+
+        $this->assertSame('teams.acme.membershipId.memberships.m.teamId.create', $events[0]);
+
+        $result = Realtime::fromPayload(
+            event: $events[0],
+            payload: new Document(['$id' => 'm.teamId', 'teamId' => 'acme.membershipId']),
+            teamId: 'acme.membershipId',
+            membershipId: 'm.teamId',
+        );
+
+        $this->assertSame([Role::team(Id::custom('acme.membershipId'))->toString()], $result['roles']);
+        $this->assertContains('memberships.m.teamId', $result['channels']);
+        $this->assertNotEmpty($result['permissionsChanged']);
+    }
+
     public function testMembershipDeleteReachesSubjectAfterTeamRoleIsRevoked(): void
     {
         // Delete is published with permissionsChanged, and the realtime worker
@@ -1679,6 +1704,21 @@ final class MessagingTest extends TestCase
         $this->assertContains('presences', $result['channels']);
         $this->assertContains('presences.' . $presenceId, $result['channels']);
         $this->assertContains(Role::any()->toString(), $result['roles']);
+    }
+
+    public function testFromPayloadQRTokenChannel(): void
+    {
+        $tokenId = Id::custom('token123');
+
+        $result = Realtime::fromPayload(
+            event: 'qrTokens.' . $tokenId . '.update',
+            payload: new Document(['tokenId' => $tokenId, 'status' => 'approved']),
+        );
+
+        // Open to guests, so only the channel that names the token: never one for all of them
+        $this->assertSame(['qrTokens.' . $tokenId, 'qrTokens.' . $tokenId . '.update'], $result['channels']);
+        $this->assertSame([Role::any()->toString()], $result['roles']);
+        $this->assertFalse($result['permissionsChanged']);
     }
 
     public function testFromPayloadVideoRenditionChannels(): void

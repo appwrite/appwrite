@@ -187,6 +187,10 @@ pub struct RedisConfig {
     #[key(env = "_APP_CACHE_NAMESPACE", path = "redis.cache_namespace", default = "")]
     pub cache_namespace: String,
 
+    /// The shared cache's writer (`utopia_cache::AnyCodec::named`): igbinary when empty.
+    #[key(env = "_APP_CACHE_CODEC", path = "redis.cache_codec", default = "")]
+    pub cache_codec: String,
+
     #[key(env = "_APP_CONNECTIONS_LOCKS", path = "redis.locks")]
     pub locks: Option<Secret<String>>,
 
@@ -204,11 +208,12 @@ pub struct NamedDsn {
 impl Config {
     /// Fallback Redis URL constructed from `_APP_REDIS_*`.
     pub fn fallback_redis_url(&self) -> String {
+        let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
         let auth = match (self.redis.user.as_str(), self.redis.pass.expose().as_str()) {
             ("", "") => String::new(),
-            ("", pass) => format!(":{}@", percent_encode_userinfo(pass)),
-            (user, "") => format!("{}@", percent_encode_userinfo(user)),
-            (user, pass) => format!("{}:{}@", percent_encode_userinfo(user), percent_encode_userinfo(pass)),
+            ("", pass) => format!(":{}@", encode(pass)),
+            (user, "") => format!("{}@", encode(user)),
+            (user, pass) => format!("{}:{}@", encode(user), encode(pass)),
         };
         format!("redis://{}{}:{}", auth, self.redis.host, self.redis.port)
     }
@@ -223,18 +228,18 @@ impl Config {
         let shared = self.queue.default_dsn.as_ref().map(|s| s.expose().trim()).unwrap_or("");
         if let Some(raw) = override_dsn.map(|s| s.expose().trim()).filter(|s| !s.is_empty()) {
             if raw.contains("://") {
-                return extract_named_connection(raw, "queue");
+                return utopia_dsn::list::named(raw, "queue").to_owned();
             }
             if !shared.is_empty()
-                && let Some(found) = find_named_connection(shared, raw)
+                && let Some(found) = utopia_dsn::list::find(shared, raw)
             {
-                return found;
+                return found.to_owned();
             }
         }
         if !shared.is_empty() {
-            let resolved = extract_named_connection(shared, "queue");
+            let resolved = utopia_dsn::list::named(shared, "queue");
             if !resolved.is_empty() {
-                return resolved;
+                return resolved.to_owned();
             }
         }
         self.fallback_redis_url()
@@ -255,7 +260,7 @@ impl Config {
         let raw = override_dsn
             .map(|s| s.expose().trim())
             .filter(|s| !s.is_empty())
-            .map(|s| extract_named_connection(s, ""))
+            .map(|s| utopia_dsn::list::named(s, "").to_owned())
             .unwrap_or_else(|| self.fallback_redis_url());
         normalize_redis_url(&raw)
     }
@@ -269,7 +274,7 @@ impl Config {
             .as_ref()
             .map(|s| s.expose().trim())
             .filter(|s| !s.is_empty())
-            .map(|s| extract_named_connection(s, "pubsub"))
+            .map(|s| utopia_dsn::list::named(s, "pubsub").to_owned())
             .unwrap_or_else(|| self.fallback_redis_url());
         if raw.starts_with("none://") || raw.eq_ignore_ascii_case("none") {
             return None;
@@ -280,14 +285,15 @@ impl Config {
     /// Console database DSN (`_APP_CONNECTIONS_DB_CONSOLE` or `_APP_DB_*`).
     pub fn console_db_dsn(&self) -> String {
         if let Some(raw) = self.database.console.as_ref().map(|s| s.expose().trim()).filter(|s| !s.is_empty()) {
-            return extract_named_connection(raw, "console");
+            return utopia_dsn::list::named(raw, "console").to_owned();
         }
         let adapter = self.database.adapter.trim();
+        let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
         let auth = match (self.database.user.as_str(), self.database.pass.expose().as_str()) {
             ("", "") => String::new(),
-            ("", pass) => format!(":{}@", percent_encode_userinfo(pass)),
-            (user, "") => format!("{}@", percent_encode_userinfo(user)),
-            (user, pass) => format!("{}:{}@", percent_encode_userinfo(user), percent_encode_userinfo(pass)),
+            ("", pass) => format!(":{}@", encode(pass)),
+            (user, "") => format!("{}@", encode(user)),
+            (user, pass) => format!("{}:{}@", encode(user), encode(pass)),
         };
         format!("{adapter}://{auth}{}:{}/{}", self.database.host, self.database.port, self.database.schema)
     }
@@ -297,10 +303,11 @@ impl Config {
     pub fn project_db_dsns(&self) -> Vec<NamedDsn> {
         let mut out = Vec::new();
         if let Some(raw) = self.database.project.as_ref().map(|s| s.expose().trim()).filter(|s| !s.is_empty()) {
-            for (idx, entry) in split_connection_entries(raw).into_iter().enumerate() {
-                let (name, dsn) = split_named_dsn(entry, &format!("db_{idx}"));
+            for (idx, entry) in utopia_dsn::list::entries(raw).enumerate() {
+                let (name, dsn) = utopia_dsn::list::split(entry);
+                let name = name.map_or_else(|| format!("db_{idx}"), str::to_owned);
                 let pool_name = if name.starts_with("database_") { name } else { format!("database_{name}") };
-                out.push(NamedDsn { name: pool_name, dsn });
+                out.push(NamedDsn { name: pool_name, dsn: dsn.to_owned() });
             }
         }
         if out.is_empty() {
@@ -359,12 +366,13 @@ impl Config {
     }
 }
 
-/// Loads all `_APP_OPENSSL_KEY_V<n>` environment variables and resolves the active key for
-/// `_APP_OPENSSL_KEY_CURRENT`.
+/// Loads all `_APP_OPENSSL_KEY_V<n>` environment variables, which decrypt stored values, and
+/// the key tokens are signed with, which must be set.
 #[derive(Debug, Clone)]
 pub struct OpenSslKeys {
-    pub current: String,
     pub versions: HashMap<String, String>,
+    /// `SigningKey::current()`: `_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`, required.
+    pub signing: String,
 }
 
 impl OpenSslKeys {
@@ -374,21 +382,32 @@ impl OpenSslKeys {
 
     pub fn from_iter(current_version: &str, vars: impl IntoIterator<Item = (String, String)>) -> Result<Self, String> {
         let mut versions = HashMap::new();
+        let mut signing_versions = HashMap::new();
+        let mut signing_version = "1".to_owned();
         for (k, v) in vars {
             if let Some(ver) = k.strip_prefix("_APP_OPENSSL_KEY_V")
                 && !ver.is_empty()
                 && !v.is_empty()
             {
                 versions.insert(ver.to_owned(), v);
+            } else if let Some(ver) = k.strip_prefix("_APP_SIGNING_KEY_V")
+                && !ver.is_empty()
+                && !v.is_empty()
+            {
+                signing_versions.insert(ver.to_owned(), v);
+            } else if k == "_APP_SIGNING_KEY_CURRENT" && !v.is_empty() && v != "0" {
+                signing_version = v;
             }
         }
-        let current = versions
+        versions
             .get(current_version)
             .or_else(|| versions.get("1"))
-            .cloned()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| format!("missing _APP_OPENSSL_KEY_V{current_version}"))?;
-        Ok(Self { current, versions })
+        let signing = signing_versions
+            .remove(&signing_version)
+            .ok_or_else(|| format!("_APP_SIGNING_KEY_V{signing_version} is not set. Set it to sign tokens."))?;
+        Ok(Self { versions, signing })
     }
 }
 
@@ -415,78 +434,6 @@ pub fn parse_sample_rates(raw: &str) -> Result<HashMap<i64, f64>, String> {
     Ok(rates)
 }
 
-/// Splits a comma-separated Appwrite `_APP_CONNECTIONS_*` list into entries without splitting
-/// commas inside query parameters such as `backoff=30,120,600`.
-pub fn split_connection_entries(raw: &str) -> Vec<&str> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Vec::new();
-    }
-    let mut entries = Vec::new();
-    let mut start = 0usize;
-    let bytes = trimmed.as_bytes();
-    for i in 0..bytes.len() {
-        if bytes[i] == b',' {
-            let rest = trimmed[i + 1..].trim_start();
-            let starts_new = rest.find("://").is_some_and(|s| !rest[..s].contains([',', '&', '?', ' ']));
-            if starts_new {
-                let entry = trimmed[start..i].trim();
-                if !entry.is_empty() {
-                    entries.push(entry);
-                }
-                start = i + 1;
-            }
-        }
-    }
-    if start < trimmed.len() {
-        let entry = trimmed[start..].trim();
-        if !entry.is_empty() {
-            entries.push(entry);
-        }
-    }
-    entries
-}
-
-/// Finds an entry with exact name `target_name` in a comma-separated `_APP_CONNECTIONS_*` list.
-pub fn find_named_connection(raw: &str, target_name: &str) -> Option<String> {
-    for entry in split_connection_entries(raw) {
-        let (name, dsn) = split_named_dsn(entry, "");
-        if name == target_name && !dsn.is_empty() {
-            return Some(dsn);
-        }
-    }
-    None
-}
-
-/// Extracts `preferred_name=dsn` from a comma-separated `_APP_CONNECTIONS_*` list, falling back to
-/// the first entry if `preferred_name` is empty or absent.
-pub fn extract_named_connection(raw: &str, preferred_name: &str) -> String {
-    let mut first: Option<String> = None;
-    for entry in split_connection_entries(raw) {
-        let (name, dsn) = split_named_dsn(entry, "");
-        if !preferred_name.is_empty() && name == preferred_name && !dsn.is_empty() {
-            return dsn;
-        }
-        if !dsn.is_empty() {
-            first.get_or_insert(dsn);
-        }
-    }
-    first.unwrap_or_default()
-}
-
-/// Splits an optional `name=scheme://...` entry into `(name, dsn)`.
-pub fn split_named_dsn(entry: &str, default_name: &str) -> (String, String) {
-    if let Some(scheme_pos) = entry.find("://") {
-        let prefix = &entry[..scheme_pos];
-        if let Some(eq_pos) = prefix.find('=') {
-            let name = entry[..eq_pos].trim();
-            let dsn = entry[eq_pos + 1..].trim();
-            return (if name.is_empty() { default_name.to_owned() } else { name.to_owned() }, dsn.to_owned());
-        }
-    }
-    (default_name.to_owned(), entry.trim().to_owned())
-}
-
 /// Normalizes Appwrite's `redis-multiplexing://` scheme (and strips query params unknown to `redis-rs`)
 /// into a standard `redis://` connection URL.
 pub fn normalize_redis_url(raw: &str) -> String {
@@ -502,30 +449,15 @@ pub fn normalize_redis_url(raw: &str) -> String {
         "rediss" | "tls" => "rediss",
         _ => "redis",
     };
+    let encode = |bytes: &[u8]| php_std::encoding::rawurlencode(bytes);
     let auth = match (dsn.user(), dsn.password()) {
         (None, None) => String::new(),
-        (None, Some(pass)) => format!(":{}@", percent_encode_userinfo(&String::from_utf8_lossy(pass))),
-        (Some(user), None) => format!("{}@", percent_encode_userinfo(&String::from_utf8_lossy(user))),
-        (Some(user), Some(pass)) => format!(
-            "{}:{}@",
-            percent_encode_userinfo(&String::from_utf8_lossy(user)),
-            percent_encode_userinfo(&String::from_utf8_lossy(pass))
-        ),
+        (None, Some(pass)) => format!(":{}@", encode(pass)),
+        (Some(user), None) => format!("{}@", encode(user)),
+        (Some(user), Some(pass)) => format!("{}:{}@", encode(user), encode(pass)),
     };
     let port = dsn.port().unwrap_or(6379);
     format!("{scheme}://{auth}{}:{port}", dsn.host())
-}
-
-fn percent_encode_userinfo(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -549,6 +481,7 @@ mod tests {
             ("_APP_CONNECTIONS_QUEUE_WEBHOOKS", "queue-nats-t2"),
             ("_APP_CONNECTIONS_CACHE", "cache=redis-multiplexing://:s%40cret@cache:6379?readTimeout=0.1"),
             ("_APP_CACHE_NAMESPACE", "v2:"),
+            ("_APP_CACHE_CODEC", "msgpack"),
             ("_APP_CONNECTIONS_DB_PROJECT", "db_a=mysql://u:p@h1:3306/appwrite,db_b=mysql://u:p@h2:3306/appwrite"),
             ("_APP_DATABASE_SHARED_TABLES", "database_db_a,db_b"),
             ("_APP_DATABASE_MIGRATION_MAPPING", "db_a=db_b"),
@@ -567,6 +500,7 @@ mod tests {
         assert_eq!(config.resolve_redis_dsn(config.redis.cache.as_ref()), "redis://:s%40cret@cache:6379");
         assert_eq!(config.resolve_pubsub_dsn().as_deref(), Some("redis://redis:6379"));
         assert_eq!(config.redis.cache_namespace, "v2:");
+        assert_eq!(config.redis.cache_codec, "msgpack");
         assert_eq!(config.platform_namespace(), "console15x");
         assert_eq!(
             config.project_db_dsns(),
@@ -598,13 +532,32 @@ mod tests {
     }
 
     #[test]
-    fn loads_openssl_keys_and_selects_current_version() {
-        let keys = OpenSslKeys::from_iter(
+    fn refuses_to_start_without_a_signing_key() {
+        let error = OpenSslKeys::from_iter(
             "2",
             vec![("_APP_OPENSSL_KEY_V1".into(), "key-one".into()), ("_APP_OPENSSL_KEY_V2".into(), "key-two".into())],
         )
+        .unwrap_err();
+        assert_eq!(error, "_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.");
+    }
+
+    #[test]
+    fn signs_with_the_current_signing_key() {
+        let keys = OpenSslKeys::from_iter(
+            "1",
+            vec![
+                ("_APP_OPENSSL_KEY_V1".into(), "key-one".into()),
+                ("_APP_SIGNING_KEY_V1".into(), "signing-one".into()),
+                ("_APP_SIGNING_KEY_V2".into(), "signing-two".into()),
+                ("_APP_SIGNING_KEY_CURRENT".into(), "2".into()),
+            ],
+        )
         .unwrap();
-        assert_eq!(keys.current, "key-two");
-        assert_eq!(keys.versions.get("1").map(String::as_str), Some("key-one"));
+        assert_eq!(keys.signing, "signing-two");
+        assert_eq!(
+            keys.versions.get("1").map(String::as_str),
+            Some("key-one"),
+            "Data keeps decrypting with the encryption key"
+        );
     }
 }

@@ -76,8 +76,8 @@ const DOCS_TOOLING_SECTION_NAV: DocsNavTree = [
             href: '/docs/tooling/ai/agents/codex',
           },
           {
-            label: 'Cursor',
-            href: '/docs/tooling/ai/agents/cursor',
+            label: 'Grok Build',
+            href: '/docs/tooling/ai/agents/grok-build',
           },
           {
             label: 'VS Code',
@@ -94,10 +94,6 @@ const DOCS_TOOLING_SECTION_NAV: DocsNavTree = [
           {
             label: 'Google Antigravity',
             href: '/docs/tooling/ai/agents/antigravity',
-          },
-          {
-            label: 'Grok Build',
-            href: '/docs/tooling/ai/agents/grok-build',
           },
           {
             label: 'Pi',
@@ -127,6 +123,10 @@ const DOCS_TOOLING_SECTION_NAV: DocsNavTree = [
           {
             label: 'Zenflow',
             href: '/docs/tooling/ai/vibe-coding/zenflow',
+          },
+          {
+            label: 'Autohive',
+            href: '/docs/tooling/ai/vibe-coding/autohive',
           },
         ],
       },

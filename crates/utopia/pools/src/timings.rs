@@ -18,7 +18,7 @@
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 utopia_async::task_local! {
     static CURRENT: Arc<Timings>;
@@ -33,6 +33,88 @@ pub struct Timings {
     held: AtomicU64,
     pools: Mutex<Vec<PoolTimings>>,
     calls: Mutex<Vec<CallTimings>>,
+    phases: Mutex<Vec<PhaseTimings>>,
+    seconds: Mutex<Vec<HeldSecond>>,
+}
+
+/// What a connection was held for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    /// A read, outside a transaction.
+    Read,
+    /// A write, outside a transaction.
+    Write,
+    /// A transaction, from its start to its end, with the time between its statements.
+    Transaction,
+}
+
+/// How long connections of one pool were held within one second of the clock: twice the second
+/// for two of them held throughout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldSecond {
+    pool: Arc<str>,
+    hold: Hold,
+    second: u64,
+    held: Duration,
+}
+
+impl HeldSecond {
+    /// The pool's name.
+    pub fn pool(&self) -> &str {
+        &self.pool
+    }
+
+    /// What the connections were held for.
+    pub fn hold(&self) -> Hold {
+        self.hold
+    }
+
+    /// The second, since the Unix epoch.
+    pub fn second(&self) -> u64 {
+        self.second
+    }
+
+    /// The time held, without the wait for a connection.
+    pub fn held(&self) -> Duration {
+        self.held
+    }
+}
+
+/// The stretches of one kind (`phase`, such as `bind` or `decode`) a unit of work ran: how many,
+/// their total time and the longest. A phase names a step of a call, never what it was given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PhaseTimings {
+    phase: &'static str,
+    count: u64,
+    took: Duration,
+    longest: Duration,
+}
+
+impl PhaseTimings {
+    /// `count` stretches of `phase`, `took` in all, the longest `longest`.
+    pub fn new(phase: &'static str, count: u64, took: Duration, longest: Duration) -> Self {
+        Self { phase, count, took, longest }
+    }
+
+    /// The phase.
+    pub fn phase(&self) -> &'static str {
+        self.phase
+    }
+
+    /// How many stretches.
+    pub fn count(&self) -> u64 {
+        self.count
+    }
+
+    /// Their total time.
+    pub fn took(&self) -> Duration {
+        self.took
+    }
+
+    /// The longest stretch's time.
+    pub fn longest(&self) -> Duration {
+        self.longest
+    }
 }
 
 /// The calls of one kind (`event`, such as `find`) made on the connections of one pool: how
@@ -86,13 +168,21 @@ pub struct PoolTimings {
     pops: u64,
     wait: Duration,
     held: Duration,
+    /// The part of `wait` spent by pops that took no connection, which `held` leaves out.
+    failed_wait: Duration,
 }
 
 impl PoolTimings {
     /// A share: `pops` connections taken from the pool named `name`, held for `held`, of
     /// which `wait` was spent waiting for them.
     pub fn new(name: &str, pops: u64, wait: Duration, held: Duration) -> Self {
-        Self { name: name.into(), pops, wait, held }
+        Self { name: name.into(), pops, wait, held, failed_wait: Duration::ZERO }
+    }
+
+    /// Time waited by pops that took no connection: part of [`PoolTimings::wait`], not of
+    /// [`PoolTimings::held`].
+    pub fn failed_wait(&self) -> Duration {
+        self.failed_wait
     }
 
     /// The pool's name.
@@ -163,6 +253,54 @@ impl Timings {
         });
     }
 
+    /// The time connections were held in each second ([`Timings::held_for`]).
+    pub fn seconds(&self) -> Vec<HeldSecond> {
+        self.seconds.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Counts a connection of the pool named `pool`, held for `hold` until now for `held`, in the
+    /// seconds it was held in, when timings are current.
+    pub fn held_for(pool: &str, hold: Hold, held: Duration) {
+        let _ = CURRENT.try_with(|t| {
+            let end = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+            t.spread(pool, hold, end.saturating_sub(held), end);
+        });
+    }
+
+    fn spread(&self, pool: &str, hold: Hold, start: Duration, end: Duration) {
+        let mut seconds = self.seconds.lock().unwrap_or_else(|e| e.into_inner());
+        for second in start.as_secs()..=end.as_secs() {
+            let from = start.max(Duration::from_secs(second));
+            let held = end.min(Duration::from_secs(second + 1)).saturating_sub(from);
+            // A unit of work goes forward in time: the second is among the last.
+            match seconds.iter_mut().rev().find(|s| s.second == second && s.hold == hold && &*s.pool == pool) {
+                Some(entry) => entry.held += held,
+                None if held.is_zero() => {}
+                None => seconds.push(HeldSecond { pool: pool.into(), hold, second, held }),
+            }
+        }
+    }
+
+    /// Each phase, in the order first run.
+    pub fn phases(&self) -> Vec<PhaseTimings> {
+        self.phases.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Counts a stretch of `phase` that took `took`, when timings are current.
+    pub fn phased(phase: &'static str, took: Duration) {
+        let _ = CURRENT.try_with(|t| {
+            let mut phases = t.phases.lock().unwrap_or_else(|e| e.into_inner());
+            match phases.iter_mut().find(|p| p.phase == phase) {
+                Some(p) => {
+                    p.count += 1;
+                    p.took += took;
+                    p.longest = p.longest.max(took);
+                }
+                None => phases.push(PhaseTimings::new(phase, 1, took, took)),
+            }
+        });
+    }
+
     pub(crate) fn popped(pool: &Arc<str>, waited: Duration, took: bool) {
         let _ = CURRENT.try_with(|t| {
             if took {
@@ -172,6 +310,9 @@ impl Timings {
             t.pool(pool, |p| {
                 p.pops += u64::from(took);
                 p.wait += waited;
+                if !took {
+                    p.failed_wait += waited;
+                }
             });
         });
     }
@@ -187,7 +328,13 @@ impl Timings {
     fn pool(&self, name: &Arc<str>, update: impl FnOnce(&mut PoolTimings)) {
         let mut pools = self.pools.lock().unwrap_or_else(|e| e.into_inner());
         let at = pools.iter().position(|p| p.name == *name).unwrap_or_else(|| {
-            pools.push(PoolTimings { name: name.clone(), pops: 0, wait: Duration::ZERO, held: Duration::ZERO });
+            pools.push(PoolTimings {
+                name: name.clone(),
+                pops: 0,
+                wait: Duration::ZERO,
+                held: Duration::ZERO,
+                failed_wait: Duration::ZERO,
+            });
             pools.len() - 1
         });
         update(&mut pools[at]);
@@ -226,6 +373,25 @@ mod tests {
     }
 
     #[utopia_async::test]
+    async fn phases_are_counted_by_kind_within_their_scope_only() {
+        let ms = Duration::from_millis;
+        let timings = Arc::new(Timings::default());
+        timings
+            .clone()
+            .scope(async {
+                Timings::phased("bind", ms(30));
+                Timings::phased("decode", ms(5));
+                Timings::phased("bind", ms(10));
+            })
+            .await;
+        Timings::phased("bind", ms(1000));
+        assert_eq!(
+            timings.phases(),
+            [PhaseTimings::new("bind", 2, ms(40), ms(30)), PhaseTimings::new("decode", 1, ms(5), ms(5))]
+        );
+    }
+
+    #[utopia_async::test]
     async fn calls_are_counted_by_pool_and_kind_within_their_scope_only() {
         let ms = Duration::from_millis;
         let timings = Arc::new(Timings::default());
@@ -247,6 +413,42 @@ mod tests {
                 CallTimings::new("project", "count", 1, ms(7), ms(7)),
             ]
         );
+    }
+
+    #[utopia_async::test]
+    async fn a_held_connection_counts_in_each_second_it_was_held_in() {
+        let ms = Duration::from_millis;
+        let timings = Timings::default();
+        timings.spread("project", Hold::Read, ms(10_400), ms(12_300));
+        timings.spread("project", Hold::Read, ms(11_000), ms(12_000));
+        timings.spread("project", Hold::Write, ms(12_100), ms(12_200));
+        timings.spread("console", Hold::Read, ms(12_000), ms(12_000));
+        let seconds: Vec<_> =
+            timings.seconds().iter().map(|s| (s.pool().to_owned(), s.hold(), s.second(), s.held())).collect();
+        let project = || "project".to_owned();
+        assert_eq!(
+            seconds,
+            [
+                (project(), Hold::Read, 10, ms(600)),
+                (project(), Hold::Read, 11, ms(2000)),
+                (project(), Hold::Read, 12, ms(300)),
+                (project(), Hold::Write, 12, ms(100)),
+            ]
+        );
+    }
+
+    /// Work that runs on in a task of its own is not the scope's, however long it holds a connection.
+    #[utopia_async::test]
+    async fn a_connection_held_beyond_the_scope_by_a_task_is_not_counted() {
+        let timings = Arc::new(Timings::default());
+        let mut task = None;
+        let scoped = timings.clone().scope(async {
+            let held = async { Timings::held_for("project", Hold::Write, Duration::from_millis(5)) };
+            task = Some(utopia_async::spawn(held));
+        });
+        scoped.await;
+        task.unwrap().await.unwrap();
+        assert_eq!(timings.seconds(), []);
     }
 
     /// A call still running when its unit of work is dropped is counted by whatever ends it on drop.

@@ -9,10 +9,29 @@ export function isMarketingDocumentScroll(): boolean {
 
 export function setMarketingDocumentScroll(enabled: boolean) {
   if (typeof document === 'undefined') return
-  document.documentElement.classList.toggle(
+  const root = document.documentElement
+  const currentlyEnabled = root.classList.contains(
     MARKETING_DOCUMENT_SCROLL_CLASS,
-    enabled,
   )
+  if (currentlyEnabled === enabled) return
+
+  if (enabled) {
+    // Safety net when toggling on client-side (e.g. client-rendered `/` home):
+    // preserve any scroll offset already accumulated inside `#main-content`.
+    const main = document.getElementById('main-content')
+    const prevTop = main ? main.scrollTop : 0
+    root.classList.add(MARKETING_DOCUMENT_SCROLL_CLASS)
+    if (main && prevTop > 0) {
+      main.scrollTop = 0
+      window.scrollTo({ top: prevTop, behavior: 'auto' })
+    }
+    return
+  }
+
+  root.classList.remove(MARKETING_DOCUMENT_SCROLL_CLASS)
+  if (typeof window !== 'undefined' && window.scrollY > 0) {
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }
 }
 
 /** Offset of `el` from the top of the surface Plausible (and hash scroll) use. */

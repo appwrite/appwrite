@@ -82,62 +82,10 @@ export async function submitFeedback(
 /** What someone deletes when the Console asks them why. */
 export type DeletionSubject = 'account' | 'organization'
 
-/** Why someone deletes their account or an organization. Fixed values, safe for analytics. */
-export const DELETION_REASONS = [
-  'switching',
-  'missing-features',
-  'too-expensive',
-  'hard-to-use',
-  'reliability',
-  'no-longer-needed',
-  'other',
-] as const
-
-export type DeletionReason = (typeof DELETION_REASONS)[number]
-
-/** English labels: rendered through `t()` and sent to the team as written here. */
-export const DELETION_REASON_LABELS: Record<DeletionReason, string> = {
-  switching: "I'm moving to another service",
-  'missing-features': "It's missing features I need",
-  'too-expensive': "It's too expensive",
-  'hard-to-use': "It's hard to use",
-  reliability: 'Performance or reliability problems',
-  'no-longer-needed': "I don't need it anymore",
-  other: 'Something else',
-}
-
-/** A question that fits each reason, shown as the comment placeholder. */
-export const DELETION_REASON_PROMPTS: Record<DeletionReason, string> = {
-  switching: 'Which service are you moving to, and why?',
-  'missing-features': 'Which features do you need?',
-  'too-expensive': 'What would a fair price look like for you?',
-  'hard-to-use': 'What was hard to use?',
-  reliability: 'What problems did you run into?',
-  'no-longer-needed': 'What did you use Appwrite for?',
-  other: 'Tell us what happened.',
-}
-
-export const MIN_DELETION_FEEDBACK_LENGTH = 10
 export const MAX_DELETION_FEEDBACK_LENGTH = 2000
-
-export interface DeletionFeedbackDraft {
-  reason: DeletionReason | null
-  message: string
-}
-
-/** A reason and a short comment are required before anything is deleted. */
-export function isDeletionFeedbackReady(draft: DeletionFeedbackDraft): boolean {
-  const length = draft.message.trim().length
-  return (
-    draft.reason !== null &&
-    length >= MIN_DELETION_FEEDBACK_LENGTH &&
-    length <= MAX_DELETION_FEEDBACK_LENGTH
-  )
-}
 
 export interface SubmitDeletionFeedbackParams {
   subject: DeletionSubject
-  reason: DeletionReason
   message: string
   /** The account email; the server reads it from the session when there is one. */
   email: string
@@ -161,11 +109,98 @@ export async function submitDeletionFeedback(
     email: params.email,
     name: params.name,
     subject: `feedback-${params.subject}-deletion`,
-    message: `Reason: ${DELETION_REASON_LABELS[params.reason]}\n\n${params.message.trim()}`,
+    message: params.message.trim(),
     organizationId: params.organizationId,
     attributes: {
       route: params.route,
       source: `${params.subject}-deletion`,
+    },
+  })
+}
+
+/**
+ * Longest answer to one roadmap question. Three full answers stay well under
+ * the 16,384 characters the conversation message accepts.
+ */
+export const MAX_ROADMAP_ANSWER_LENGTH = 2000
+
+export interface RoadmapFeedbackAnswers {
+  /** What in Appwrite was most useful in 2026. */
+  useful: string
+  /** What is missing, or harder than it should be. */
+  missing: string
+  /** The one thing to build or fix in 2027. */
+  priority: string
+}
+
+/**
+ * Headings the answers are filed under. They are read by the Appwrite team,
+ * so they stay in English whatever language the form was shown in.
+ */
+const ROADMAP_FEEDBACK_HEADINGS: Record<keyof RoadmapFeedbackAnswers, string> =
+  {
+    useful: 'Most useful in 2026',
+    missing: 'Missing or harder than it should be',
+    priority: 'One thing to build or fix in 2027',
+  }
+
+/**
+ * Whether roadmap feedback can be sent: every question is optional, but at
+ * least one needs an answer.
+ */
+export function isRoadmapFeedbackReady(
+  answers: RoadmapFeedbackAnswers,
+): boolean {
+  const values = Object.values(answers)
+  return (
+    values.some((value) => value.trim().length > 0) &&
+    values.every((value) => value.length <= MAX_ROADMAP_ANSWER_LENGTH)
+  )
+}
+
+/** The answers as one message, with skipped questions marked as such. */
+export function formatRoadmapFeedbackMessage(
+  answers: RoadmapFeedbackAnswers,
+): string {
+  const sections = (
+    Object.keys(ROADMAP_FEEDBACK_HEADINGS) as (keyof RoadmapFeedbackAnswers)[]
+  ).map(
+    (question) =>
+      `${ROADMAP_FEEDBACK_HEADINGS[question]}:\n${answers[question].trim() || 'No answer'}`,
+  )
+  return ['[2027 roadmap feedback]', ...sections].join('\n\n')
+}
+
+export interface SubmitRoadmapFeedbackParams {
+  answers: RoadmapFeedbackAnswers
+  /** The account email; the server reads it from the session when there is one. */
+  email: string
+  name?: string
+  /** The organization the answers are filed under. */
+  organizationId?: string
+  /** Page the feedback was sent from. */
+  route: string
+}
+
+/**
+ * Files answers to the 2027 roadmap questions with the Appwrite team. The
+ * subject keeps them apart from general console feedback.
+ *
+ * @throws GrowthError when the server rejects the request.
+ */
+export async function submitRoadmapFeedback(
+  params: SubmitRoadmapFeedbackParams,
+): Promise<void> {
+  await createConversation({
+    type: ConversationType.Feedback,
+    email: params.email,
+    name: params.name,
+    subject: 'feedback-roadmap-2027',
+    message: formatRoadmapFeedbackMessage(params.answers),
+    organizationId: params.organizationId,
+    attributes: {
+      route: params.route,
+      source: 'roadmap-2027',
     },
   })
 }

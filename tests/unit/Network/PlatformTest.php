@@ -41,4 +41,38 @@ final class PlatformTest extends TestCase
 
         $this->assertSame([Platform::SCHEME_ANDROID], \array_values($schemes));
     }
+
+    public function testLoopbackHostnames(): void
+    {
+        foreach (['localhost', 'LocalHost', 'app.localhost', '127.0.0.1', '[::1]'] as $hostname) {
+            $this->assertTrue(Platform::isLoopback($hostname), $hostname);
+        }
+
+        foreach (['', 'example.com', 'xlocalhost', 'localhost.example.com', '127.0.0.1.example.com', '[::1].evil.com', '127.0.0.2'] as $hostname) {
+            $this->assertFalse(Platform::isLoopback($hostname), $hostname);
+        }
+    }
+
+    public function testConsoleOnPublicDomainDropsLoopback(): void
+    {
+        $hostnames = Platform::getConsoleHostnames(
+            ['appwrite.io', 'localhost', 'cloud.appwrite.io', '127.0.0.1', 'dev.localhost'],
+            ['cloud.appwrite.io', 'cloud.appwrite.io'],
+        );
+
+        $this->assertSame(['appwrite.io', 'cloud.appwrite.io'], $hostnames);
+    }
+
+    public function testConsoleOnLoopbackKeepsLoopback(): void
+    {
+        $hostnames = ['appwrite.test', 'localhost'];
+
+        $this->assertSame($hostnames, Platform::getConsoleHostnames($hostnames, ['localhost', 'appwrite.test']));
+        $this->assertSame($hostnames, Platform::getConsoleHostnames($hostnames, ['', 'localhost']));
+    }
+
+    public function testConsoleWithoutKnownHostDropsLoopback(): void
+    {
+        $this->assertSame(['example.com'], Platform::getConsoleHostnames(['localhost', 'example.com'], ['', '']));
+    }
 }

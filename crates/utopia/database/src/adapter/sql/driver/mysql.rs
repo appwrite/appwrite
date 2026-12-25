@@ -6,6 +6,8 @@
 //! queries runs whole: its first result is returned and any query's failure
 //! fails it. The server sends every value as its text, and so it comes.
 
+use std::borrow::Cow;
+
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn as Connection, OptsBuilder, QueryResult, TextProtocol};
 
@@ -32,14 +34,22 @@ pub(crate) struct Conn {
     last_insert_id: u64,
     /// The size of the largest row read, in bytes of its values.
     largest_row: usize,
+    /// Why the connection is lost, once it is ([`Conn::cause`]).
+    cause: Cow<'static, str>,
 }
+
+/// The cause of a statement whose caller stopped waiting, which closes its connection
+/// ([`InFlight`]).
+const ABANDONED: &str = "Abandoned";
+
+/// The cause of a connection that closed without a failed statement.
+const CLOSED: &str = "ConnectionClosed";
 
 impl Conn {
     /// Connects over TCP with utf8mb4, the configured database selected.
     pub(crate) async fn connect(config: &Config) -> Result<Conn> {
-        let host = if config.host.is_empty() { "localhost".to_owned() } else { config.host.clone() };
         let opts = OptsBuilder::default()
-            .ip_or_hostname(host)
+            .ip_or_hostname(config.server())
             .tcp_port(config.port.unwrap_or(3306))
             .user(config.user.clone())
             .pass(config.password.clone())
@@ -55,7 +65,7 @@ impl Conn {
         };
         // The status the handshake reported: `NO_BACKSLASH_ESCAPES` before any statement runs.
         let status = conn.last_ok_packet().map_or(0, |ok| ok.status_flags().bits());
-        Ok(Conn { conn: Some(conn), status, last_insert_id: 0, largest_row: 0 })
+        Ok(Conn { conn: Some(conn), status, last_insert_id: 0, largest_row: 0, cause: Cow::Borrowed(CLOSED) })
     }
 
     /// Whether the server reported an open transaction with its last result.
@@ -67,6 +77,12 @@ impl Conn {
     /// reported `NO_BACKSLASH_ESCAPES` with its last result.
     pub(crate) fn no_backslash_escapes(&self) -> bool {
         self.status & SERVER_STATUS_NO_BACKSLASH_ESCAPES != 0
+    }
+
+    /// Why the connection was lost, as one fixed word: how the last statement that reached the
+    /// server failed ([`cause`]), or [`ABANDONED`].
+    pub(crate) fn cause(&self) -> &str {
+        &self.cause
     }
 
     /// The id the last statement's insert generated (0 for none).
@@ -86,11 +102,14 @@ impl Conn {
     pub(crate) async fn query(&mut self, sql: &[u8]) -> Result<Rows> {
         let Some(conn) = self.conn.take() else { return Err(gone()) };
         let mut flight = InFlight(Some(conn));
-        let conn = flight.0.as_mut().expect("the connection is in flight");
+        let Some(conn) = flight.0.as_mut() else { return Err(gone()) };
+        self.cause = Cow::Borrowed(ABANDONED);
         let outcome = match conn.query_iter(sql).await {
             Ok(result) => read(result, &mut self.largest_row).await,
-            Err(e) => Err(error_of(e)),
+            Err(e) => Err(e),
         };
+        self.cause = outcome.as_ref().err().map_or(Cow::Borrowed(CLOSED), cause);
+        let outcome = outcome.map_err(error_of);
         self.conn = flight.0.take();
         self.settle();
         let rows = outcome?;
@@ -158,7 +177,7 @@ fn tls(_opts: OptsBuilder) -> Result<OptsBuilder> {
 /// Reads every result of a statement: the first one's rows; the failure of
 /// any query fails it. Raises `largest_row` to the size of the largest row
 /// of any result.
-async fn read(mut result: QueryResult<'_, '_, TextProtocol>, largest_row: &mut usize) -> Result<Rows> {
+async fn read(mut result: QueryResult<'_, '_, TextProtocol>, largest_row: &mut usize) -> mysql_async::Result<Rows> {
     let mut first: Option<Rows> = None;
     loop {
         let affected = result.affected_rows();
@@ -175,7 +194,7 @@ async fn read(mut result: QueryResult<'_, '_, TextProtocol>, largest_row: &mut u
                     }
                 }
                 Ok(None) => break,
-                Err(e) => return Err(error_of(e)),
+                Err(e) => return Err(e),
             }
         }
         if first.is_none() {
@@ -191,9 +210,7 @@ async fn read(mut result: QueryResult<'_, '_, TextProtocol>, largest_row: &mut u
         if result.columns().is_none() {
             // No further result: a query failing after the last one leaves
             // its error on the connection.
-            if let Err(e) = result.next().await {
-                return Err(error_of(e));
-            }
+            result.next().await?;
             break;
         }
     }
@@ -203,6 +220,22 @@ async fn read(mut result: QueryResult<'_, '_, TextProtocol>, largest_row: &mut u
 /// `CR_SERVER_GONE_ERROR`.
 fn gone() -> Error {
     error("HY000", Some(2006), "MySQL server has gone away")
+}
+
+/// The kind of `e` as one fixed word, never its text, which may quote a statement's values.
+fn cause(e: &mysql_async::Error) -> Cow<'static, str> {
+    use mysql_async::{DriverError, Error, IoError};
+    Cow::Borrowed(match e {
+        Error::Io(IoError::Io(io)) => return Cow::Owned(format!("{:?}", io.kind())),
+        Error::Io(_) => "Tls",
+        Error::Driver(DriverError::ConnectionClosed) => CLOSED,
+        Error::Driver(DriverError::PacketOutOfOrder) => "PacketOutOfOrder",
+        Error::Driver(DriverError::PacketTooLarge) => "PacketTooLarge",
+        Error::Driver(DriverError::UnexpectedPacket { .. }) => "UnexpectedPacket",
+        Error::Driver(_) => "Driver",
+        Error::Server(_) => "Server",
+        _ => "Other",
+    })
 }
 
 /// The error of a failed statement: the server's SQLSTATE, number and

@@ -1,4 +1,5 @@
 import { jaDatabasesDictionary } from './databases'
+import { jaMongoDictionary } from './mongodb'
 import { jaSitesDictionary } from './sites'
 import { jaFunctionsDictionary } from './functions'
 import { jaAuthStorageDictionary } from './auth-storage'
@@ -11,7 +12,9 @@ import { jaProductPagesDictionary } from './product-pages'
 import { jaPricingDictionary } from './pricing'
 import { jaVideosDictionary } from './videos'
 import { jaReviewsDictionary } from './reviews'
+import { jaRewindDictionary } from './rewind'
 import { jaSandboxesDictionary } from './sandboxes'
+import { jaAIDictionary } from './ai'
 import { jaAlternativesDictionary } from './alternatives'
 import { jaEnterpriseDictionary } from './enterprise'
 import { jaSolutionsDictionary } from './solutions'
@@ -23,6 +26,7 @@ import { jaOnboardingDictionary } from './onboarding'
  * Later entries override earlier ones on key collisions.
  */
 export const jaDictionary: Record<string, string> = {
+  ...jaRewindDictionary,
   ...jaCampaignsDictionary,
   ...jaEnterpriseDictionary,
   ...jaSolutionsDictionary,
@@ -38,8 +42,10 @@ export const jaDictionary: Record<string, string> = {
   ...jaFunctionsDictionary,
   ...jaSitesDictionary,
   ...jaDatabasesDictionary,
+  ...jaMongoDictionary,
   ...jaVideosDictionary,
   ...jaReviewsDictionary,
   ...jaOnboardingDictionary,
   ...jaSandboxesDictionary,
+  ...jaAIDictionary,
 }

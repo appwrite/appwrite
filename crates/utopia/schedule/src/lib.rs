@@ -15,11 +15,16 @@
 //! Moments are [`time::OffsetDateTime`]s and spans [`std::time::Duration`]s; the loop runs on
 //! tokio. The scheduler keeps moments to the microsecond.
 //!
-//! The design is `utopia-php/schedule`'s, and the two share what leaves the process: the claim
-//! record a [`RedisStore`] keeps and the identity [`Occurrence::key`] derives, so schedulers of
-//! both kinds can stand by for one another during a migration. The API is Rust's own.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/schedule`.
+//!
+//! The design is that library's, and the two share what leaves the process: the claim record a
+//! [`RedisStore`] keeps and the identity [`Occurrence::key`] derives, so schedulers of both kinds
+//! can stand by for one another during a migration. The API is Rust's own.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod clock;
 mod error;
@@ -35,7 +40,7 @@ pub use error::{BoxError, Error};
 pub use occurrence::Occurrence;
 pub use scheduler::{Options, Scheduler};
 pub use source::{Entry, Row, Source};
-pub use store::{Claim, MemoryStore, RedisStore, Store};
+pub use store::{Claim, MemoryStore, RedisConfig, RedisStore, Store};
 pub use trigger::{At, Cron, Interval, Shifted, Trigger};
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.

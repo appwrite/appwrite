@@ -2,22 +2,51 @@
 //! documents with permissions, queries, relationships, tenancy and caching,
 //! over pluggable storage adapters.
 //!
-//! The crate reads and writes the same tables, rows and metadata as
-//! `utopia-php/database`, so PHP and Rust services share one dataset.
+//! A [`Database`] holds collections ([`Collection`]) with their attributes
+//! ([`Attribute`]), indexes ([`Index`]) and relationships ([`Relationship`]),
+//! and the [`Document`]s in them. It checks documents and queries with the
+//! [`validator`]s, checks each document's permissions against the current
+//! roles ([`Authorization`]), and keeps a document cache and a query cache
+//! ([`cache`]). Hooks extend its operations ([`hook`]):
+//! [`hook::Permissions`] stores each document's permissions for the SQL
+//! adapters, and [`hook::relationships::Relationships`] writes, deletes and
+//! reads related documents.
 //!
-//! PHP: `utopia-php/database` 10.2.5, built on `utopia-php/query`
-//! ([`utopia_query`]): a database [`Query`] is a query of that library, and
-//! the SQL adapters compile statements with its builders.
+//! A [`Query`] is a query of [`utopia_query`], and the SQL adapters compile
+//! statements with that crate's builders.
 //!
-//! # Port status
+//! An [`Adapter`] stores the data. Each adapter is a Cargo feature:
+//! PostgreSQL (`postgres`, default), MariaDB (`mariadb`), MySQL (`mysql`),
+//! SQLite (`sqlite`), MongoDB (`mongo`), Redis (`redis`) and in memory
+//! (`memory`, default). `pool` runs each call on an adapter checked out of a
+//! pool, or sends reads to replicas, and `overlay` runs writes as a dry run
+//! over another adapter. A [`mirror::Mirror`] replicates a database's writes
+//! to a second database.
 //!
-//! The 10.x library is ported in full: the foundation (the
+//! Without the `engine` feature (on by default), the crate keeps only its
+//! I/O-free parts: [`id`], [`Role`], [`Permission`], [`datetime`] and the
+//! key, label and UID checks in [`validator`].
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/database`. It reads and writes the same
+//! tables, rows and metadata, so PHP and Rust services share one dataset.
+//!
+//! It ports `utopia-php/database` 10.2.5, with the relationship indexes of
+//! 10.5.0 and 10.5.1, the 10.5.1 rollback of a failed relationship update, and
+//! the 10.5.2 deadlocks of a delete and writes to a linked document.
+//! The PHP library is built on `utopia-php/query`, as this crate is on
+//! [`utopia_query`].
+//!
+//! ## Port status
+//!
+//! The 10.2.5 library is ported in full: the foundation (the
 //! model, the adapter contract, the validators), the adapters (Memory,
 //! Redis, Pool, ReadWritePool, MongoDB and the SQL ones), and the core: the [`Database`] type with its
 //! caches ([`cache`]) and the hooks it implements ([`hook::Permissions`],
 //! [`hook::relationships::Relationships`]), and the mirror ([`mirror::Mirror`]).
 //!
-//! # PHP classes and their Rust items
+//! ## PHP classes and their Rust items
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -65,6 +94,7 @@
 //! | PHP values (`mixed`) | [`Value`] (`php_std::Value` with [`value::Ext`]); query values are [`utopia_query::Value`] (see [`value`]) |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 #[cfg(feature = "engine")]
 mod macros;
@@ -88,6 +118,8 @@ pub mod collection;
 #[cfg(feature = "engine")]
 pub mod connection;
 #[cfg(feature = "engine")]
+pub mod cooperative;
+#[cfg(feature = "engine")]
 pub mod database;
 pub mod datetime;
 #[cfg(feature = "engine")]
@@ -109,6 +141,8 @@ pub mod mirror;
 #[cfg(feature = "engine")]
 pub mod operator;
 pub mod permission;
+#[cfg(feature = "engine")]
+pub mod phase;
 #[cfg(feature = "engine")]
 pub mod profiler;
 #[cfg(feature = "engine")]
@@ -141,7 +175,7 @@ pub use change::Change;
 #[cfg(feature = "engine")]
 pub use collection::Collection;
 #[cfg(feature = "engine")]
-pub use database::{Database, WeakDatabase};
+pub use database::{Database, WeakDatabase, set_model_cache_enabled};
 #[cfg(feature = "engine")]
 pub use document::Document;
 pub use error::{Error, Kind, Result};

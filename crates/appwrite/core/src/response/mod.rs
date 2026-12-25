@@ -6,6 +6,8 @@
 //! built.
 
 mod models;
+pub(crate) mod project;
+pub mod rules;
 
 pub use models::*;
 
@@ -64,6 +66,7 @@ impl Version {
         Version(2, 4, 0),
         Version(2, 5, 0),
         Version(2, 8, 0),
+        Version(2, 9, 0),
     ];
 }
 
@@ -219,6 +222,11 @@ thread_local! {
     static CURRENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Encode response models and event payloads with the PHP string and number formatter.
+pub(crate) fn encode<T: serde::Serialize + ?Sized>(model: &T) -> Result<Vec<u8>, serde_json::Error> {
+    php_std::json::to_vec(model, Flags::UNESCAPED_UNICODE)
+}
+
 /// `model` as the latest format renders it, whatever the client's: the
 /// event payload an action sets in PHP (`$response->output()`, before the
 /// format filters; without one, events carry the filtered response).
@@ -231,7 +239,7 @@ pub fn current<T: serde::Serialize>(model: &T) -> Vec<u8> {
     }
     CURRENT.with(|c| c.set(true));
     let _reset = Reset;
-    php_std::json::to_vec(model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec())
+    encode(model).unwrap_or_else(|_| b"{}".to_vec())
 }
 
 /// Datetime field (`''` when unset).

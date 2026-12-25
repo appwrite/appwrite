@@ -4,13 +4,12 @@
 //! impersonation, products and service toggles, the scope check, blocked
 //! users and MFA.
 
-mod access;
+pub(in crate::platform) mod access;
 mod admin;
 mod keys;
 
 use http::Method;
 use php_std::json::Flags;
-use serde_json::Value;
 use utopia_database::Database;
 
 use self::access::track_access;
@@ -21,6 +20,7 @@ use crate::auth::{KeyType, roles};
 use crate::database::Project;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::{Context, Mode};
+use crate::platform::hooks::resources;
 use crate::platform::{Group, Impersonation};
 
 /// The `api` group's authentication: `team_sequence` is the sequence of the
@@ -35,7 +35,7 @@ pub(in crate::platform) async fn auth(
     // -- auth (shared/api.php) -----------------------------------------------
     // Project management under `/v1/projects/:projectId` acts on the project
     // in the path: no other project may be named.
-    let path_project = project_id_from_path(context);
+    let path_project = resources::project::from_path(context);
     if !path_project.is_empty() {
         for named in [header_project, context.project.id.as_str()] {
             if !named.is_empty() && named != Project::CONSOLE && named != path_project {
@@ -58,11 +58,12 @@ pub(in crate::platform) async fn auth(
     let mut actor_email: Option<String> =
         context.user.as_ref().map(|u| u.email.clone().unwrap_or_else(|| "User".to_owned()));
     let mut key_actor = false;
+    let mut deferred_owner = None;
 
     if !context.request.header_or_empty("x-appwrite-key").is_empty() && context.key.is_none() {
         return Err(Error::new(ErrorType::UserUnauthorized));
     }
-    if let Some(key) = context.key.clone() {
+    if let Some(key) = &context.key {
         if key.expired {
             return Err(Error::new(ErrorType::ProjectKeyExpired));
         }
@@ -100,7 +101,7 @@ pub(in crate::platform) async fn auth(
             key_actor = true;
         }
         if matches!(key.kind, KeyType::Standard | KeyType::Organization | KeyType::Account) {
-            let Some(stored) = key.stored.clone() else {
+            let Some(stored) = &key.stored else {
                 return Err(Error::new(ErrorType::UserUnauthorized));
             };
             let owner = if !key.project_id.is_empty() {
@@ -113,7 +114,11 @@ pub(in crate::platform) async fn auth(
             } else {
                 KeyOwner::Team { id: key.team_id.clone(), sequence: team_sequence.to_owned() }
             };
-            track_key_usage(context, owner, stored).await;
+            if context.route.labels().before_abuse.is_some() {
+                deferred_owner = Some(owner);
+            } else {
+                track_key_usage(context, owner, stored).await;
+            }
         }
         // An organization key acts as the organization's owner.
         if key.kind == KeyType::Organization {
@@ -133,31 +138,22 @@ pub(in crate::platform) async fn auth(
             return Err(Error::new(ErrorType::UserUnauthorized));
         }
         // On the console, project routes act on the project in the path.
-        let project_id = if context.project.is_console() && context.route.path.starts_with("/v1/projects/:projectId") {
+        let project_id = if context.project.is_console() && context.route.path().starts_with("/v1/projects/:projectId")
+        {
             path_project.clone()
         } else {
             context.project.id.clone()
         };
         scopes = vec!["teams.read".to_owned(), "projects.read".to_owned()];
-        let project_prefix = format!("project-{project_id}");
-        for admin_role in admin_roles {
-            let team_wide = !admin_role.starts_with("project-");
-            // Role names carry no '-', so everything before the last '-'
-            // must be exactly `project-{projectId}`: a prefix match would
-            // leak a grant on project `app2` to project `app`.
-            let scope = admin_role.rfind('-').map_or("", |at| &admin_role[..at]);
-            if team_wide || (project_id != Project::CONSOLE && scope == project_prefix) {
-                let r =
-                    if team_wide { admin_role.clone() } else { admin_role.rsplit('-').next().unwrap_or("").to_owned() };
-                scopes.extend(role_scopes(&r));
-                extra_roles.push(r.clone());
-                role = r;
-            }
+        for (name, granted) in admin::granted(&admin_roles, &project_id, role_scopes) {
+            scopes.extend(granted);
+            extra_roles.push(name.clone());
+            role = name;
         }
         // The console's project list and project read the platform
         // database, where permissions limit an admin to their projects.
         let projects =
-            context.project.is_console() && matches!(context.route.path, "/v1/projects" | "/v1/projects/:projectId");
+            context.project.is_console() && matches!(context.route.path(), "/v1/projects" | "/v1/projects/:projectId");
         if !projects {
             authorization = false;
         }
@@ -173,7 +169,7 @@ pub(in crate::platform) async fn auth(
 
     // Impersonators may discover users (list and get).
     let discovery =
-        context.request.method() == Method::GET && matches!(context.route.path, "/v1/users" | "/v1/users/:userId");
+        context.request.method() == Method::GET && matches!(context.route.path(), "/v1/users" | "/v1/users/:userId");
     if discovery
         && !key_actor
         && let Some(user) = &context.user
@@ -208,7 +204,7 @@ pub(in crate::platform) async fn auth(
         }
     }
     context.roles = all_roles;
-    context.role = role.clone();
+    context.role = role;
     context.scopes = scopes;
     for r in &context.roles {
         context.authorization.add_role(r);
@@ -230,30 +226,66 @@ pub(in crate::platform) async fn auth(
         }
     }
 
-    track_access(context).await;
+    let Some(check) = context.route.labels().before_abuse else {
+        track_access(context).await;
+        return authorize(context, key_actor, actor_email);
+    };
 
+    // Only an authorized caller may run the route's check. If PHP will serve the request,
+    // leave all access timestamps and key SDKs to PHP too. An auth error stays local and
+    // still records access as it did before this check.
+    let allowed = authorize(context, key_actor, actor_email);
+    if allowed.is_ok() {
+        check(context).await?;
+    }
+    if let Some(owner) = deferred_owner
+        && let Some(stored) = context.key.as_ref().and_then(|key| key.stored.as_ref())
+    {
+        track_key_usage(context, owner, stored).await;
+    }
+    track_access(context).await;
+    allowed
+}
+
+fn authorize(context: &Context, key_actor: bool, actor_email: Option<String>) -> Result<()> {
+    let state = &context.state;
+    let role = &context.role;
     // Impersonation shows the target's account without letting the
     // impersonator change it: account writes are refused unless the route
     // allows them, and `deny` refuses a route on any method.
-    if context.target_user.is_some() && !context.route.namespace.is_empty() {
-        let impersonation = context.route.labels.impersonation;
-        let account_write = context.route.namespace == "account" && context.request.method() != Method::GET;
+    if context.target_user.is_some() && !context.route.namespace().is_empty() {
+        let impersonation = context.route.labels().impersonation;
+        let account_write = context.route.namespace() == "account" && context.request.method() != Method::GET;
         if impersonation == Some(Impersonation::Deny) || (account_write && impersonation != Some(Impersonation::Allow))
         {
             return Err(Error::new(ErrorType::UserImpersonationReadOnly));
         }
     }
 
+    // Account changes are refused in admin mode on a project, unless the
+    // route's label allows them.
+    if context.mode == Mode::Admin
+        && !context.project.is_console()
+        && context.user.is_some()
+        && context.route.namespace() == "account"
+        && *context.route.method() != Method::GET
+        && !context.route.labels().admin_mode
+    {
+        return Err(Error::with_message(ErrorType::GeneralBadRequest, "Admin mode is not allowed for account changes"));
+    }
+
     // Products an operator provisions (DocumentsDB, VectorsDB, embeddings)
     // are closed to everyone, keys included, until turned on.
-    if !context.route.namespace.is_empty() && !product_enabled(&state.config.products, context.route.namespace) {
+    if !context.route.namespace().is_empty() && !product_enabled(&state.config.products, context.route.namespace()) {
         return Err(Error::new(ErrorType::GeneralServiceDisabled));
     }
 
     // Service and API toggles.
     let privileged_or_key = context.is_privileged() || context.is_key();
-    if !context.route.namespace.is_empty()
-        && context.project.service_disabled(&context.route.namespace.to_lowercase())
+    let mut services =
+        std::iter::once(context.route.namespace()).chain(context.route.labels().services.iter().copied());
+    if !context.route.namespace().is_empty()
+        && services.any(|service| context.project.service_disabled(&service.to_lowercase()))
         && !privileged_or_key
     {
         return Err(Error::new(ErrorType::GeneralServiceDisabled));
@@ -263,9 +295,9 @@ pub(in crate::platform) async fn auth(
     }
 
     // Scopes.
-    if !context.route.scopes.iter().any(|s| context.scopes.iter().any(|x| x == s)) {
-        let label = roles::label(&role).or_else(|| state.hooks.role_label(&role)).unwrap_or("").to_lowercase();
-        let allowed = php_std::json::to_string(&context.route.scopes, Flags::UNESCAPED_UNICODE)
+    if !context.route.scopes().iter().any(|s| context.scopes.iter().any(|x| x == s)) {
+        let label = roles::label(role).or_else(|| state.hooks.role_label(role)).unwrap_or("").to_lowercase();
+        let allowed = php_std::json::to_string(&context.route.scopes(), Flags::UNESCAPED_UNICODE)
             .unwrap_or_else(|_| "{}".to_owned());
         let email = actor_email.unwrap_or_else(|| "User".to_owned());
         return Err(Error::with_message(
@@ -297,24 +329,6 @@ pub(in crate::platform) async fn auth(
     Ok(())
 }
 
-/// The `projectIdFromPath` resource: the route's `projectId` when the
-/// request path is under `/v1/projects`.
-fn project_id_from_path(context: &Context) -> String {
-    let path = context.request.route_path();
-    path_project(&path, &context.path_params)
-}
-
-fn path_project(path: &str, params: &[(String, Value)]) -> String {
-    let mut segments = path.split('/').filter(|s| !s.is_empty());
-    if segments.next() != Some("v1") || segments.next() != Some("projects") {
-        return String::new();
-    }
-    match params.iter().find(|(k, _)| k == "projectId") {
-        Some((_, Value::String(id))) => id.clone(),
-        _ => String::new(),
-    }
-}
-
 /// Whether the product behind an SDK namespace is on (any namespace but
 /// the operator's products is).
 fn product_enabled(products: &[(&str, bool)], namespace: &str) -> bool {
@@ -325,15 +339,6 @@ fn product_enabled(products: &[(&str, bool)], namespace: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn project_from_path_only_under_projects() {
-        let params = vec![("projectId".to_owned(), Value::String("p1".to_owned()))];
-        assert_eq!(path_project("/v1/projects/p1/keys", &params), "p1");
-        assert_eq!(path_project("//v1//projects/p1", &params), "p1");
-        assert_eq!(path_project("/v1/users", &params), "");
-        assert_eq!(path_project("/v1/projects", &[]), "");
-    }
 
     #[test]
     fn products_are_closed_until_enabled() {

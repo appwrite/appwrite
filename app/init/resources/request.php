@@ -3,15 +3,18 @@
 use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
 use Appwrite\Auth\AuthDevice;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Auth\Validator\PasswordPwned\Appwrite as PasswordPwnedAppwrite;
 use Appwrite\Auth\Validator\PasswordPwned\HIBP as PasswordPwnedHIBP;
 use Appwrite\Auth\Validator\PasswordPwned\Mock as PasswordPwnedMock;
 use Appwrite\Auth\Validator\PasswordPwned\None as PasswordPwnedNone;
 use Appwrite\Database\Factory as DatabaseFactory;
+use Appwrite\Database\Searches;
 use Appwrite\Databases\TransactionState;
 use Appwrite\Deployment\Deployments;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
@@ -20,7 +23,6 @@ use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
 use Appwrite\Extend\Exception;
 use Appwrite\Functions\EventProcessor;
-use Appwrite\Geo\Client as GeoClient;
 use Appwrite\Geo\Geo;
 use Appwrite\GraphQL\Complexity;
 use Appwrite\GraphQL\ResolverLock;
@@ -28,12 +30,14 @@ use Appwrite\GraphQL\Schema;
 use Appwrite\Locking\Lock;
 use Appwrite\Network\Cors;
 use Appwrite\Network\Platform;
+use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\Origin;
 use Appwrite\Network\Validator\Redirect;
 use Appwrite\Usage\Connection as UsageConnection;
 use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Usage\Operations;
 use Appwrite\Usage\Policy as UsagePolicy;
+use Appwrite\Utopia\Cache\ResponseCache;
 use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Database\Hook\FunctionCache;
@@ -44,7 +48,6 @@ use Appwrite\Utopia\Database\Hook\UserEvents;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use OpenRuntimes\Orchestrator\Jobs;
-use Swoole\Table;
 use Utopia\Agents\Adapters\Appwrite as AppwriteAdapter;
 use Utopia\Audit\Adapter\Database as AdapterDatabase;
 use Utopia\Audit\Audit;
@@ -54,8 +57,6 @@ use Utopia\Auth\Proofs\Code;
 use Utopia\Auth\Proofs\Password;
 use Utopia\Auth\Proofs\Token;
 use Utopia\Auth\Store;
-use Utopia\Cache\Adapter\Filesystem;
-use Utopia\Cache\Adapter\Storage;
 use Utopia\Cache\Cache;
 use Utopia\Client\Pool as HttpClientPool;
 use Utopia\Config\Config;
@@ -98,6 +99,8 @@ return function (Container $context): void {
             $project
         );
     }, ['pools', 'telemetry', 'project']);
+
+    $context->set('searches', fn (): Searches => new Searches(), []);
 
     $context->set('authorization', fn () => new Authorization(), []);
 
@@ -224,13 +227,8 @@ return function (Container $context): void {
         $publisher,
         new Queue(System::getEnv('_APP_FUNCTIONS_QUEUE_NAME', Event::FUNCTIONS_QUEUE_NAME), 'utopia-queue', Event::FUNCTIONS_QUEUE_TTL)
     ), ['publisher']);
-    // Builds a Deployments bound to a given project — webhook handlers resolve
-    // their tenant projects mid-request, after this container is initialized.
-    $context->set('deploymentsFactory', function (Jobs $jobs, array $platform, BuildPublisher $publisherForBuilds) {
-        return fn (Database $dbForProject, Document $project): Deployments => new Deployments($jobs, $dbForProject, $project, $platform, $publisherForBuilds);
-    }, ['jobs', 'platform', 'publisherForBuilds']);
     $context->set('buildTimeout', fn () => (int) System::getEnv('_APP_COMPUTE_BUILD_TIMEOUT', 900));
-    $context->set('deployments', fn (callable $deploymentsFactory, Database $dbForProject, Document $project) => $deploymentsFactory($dbForProject, $project), ['deploymentsFactory', 'dbForProject', 'project']);
+    $context->set('deployments', fn (Jobs $jobs, Database $dbForProject, Document $project, array $platform, BuildPublisher $publisherForBuilds) => new Deployments($jobs, $dbForProject, $project, $platform, $publisherForBuilds), ['jobs', 'dbForProject', 'project', 'platform', 'publisherForBuilds']);
     $context->set('eventProcessor', fn () => new EventProcessor(), []);
     $context->set('databaseFactory', fn (Registry $register, Group $pools, Cache $cache, Authorization $authorization) => $register->get('databaseFactory')(
         $pools,
@@ -238,15 +236,18 @@ return function (Container $context): void {
         $authorization
     ), ['register', 'pools', 'cache', 'authorization']);
 
-    $context->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(
+    $context->set('dbForPlatform', fn (DatabaseFactory $databaseFactory, Request $request) => $databaseFactory->platform(
         APP_DATABASE_TIMEOUT_MILLISECONDS_API,
         APP_DATABASE_QUERY_MAX_VALUES,
-        ['host' => \gethostname(), 'project' => 'console']
-    ), ['databaseFactory']);
+        ['host' => \gethostname(), 'project' => 'console', 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
+    ), ['databaseFactory', 'request']);
 
-    $context->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform) {
+    // Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
+    $context->set('projectKeys', fn (Database $dbForPlatform) => new Keys($dbForPlatform, new Env()), ['dbForPlatform']);
 
-        return function (Document $project) use ($databaseFactory, $dbForPlatform) {
+    $context->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform, Request $request) {
+
+        return function (Document $project) use ($databaseFactory, $dbForPlatform, $request) {
             if ($project->isEmpty() || $project->getId() === 'console') {
                 return $dbForPlatform;
             }
@@ -260,10 +261,10 @@ return function (Container $context): void {
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_API,
                 APP_DATABASE_QUERY_MAX_VALUES,
-                ['host' => \gethostname(), 'project' => $project->getId()]
+                ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
             );
         };
-    }, ['databaseFactory', 'dbForPlatform']);
+    }, ['databaseFactory', 'dbForPlatform', 'request']);
 
     /**
      * List of allowed request hostnames for the request: where it may come from and redirect to.
@@ -272,8 +273,14 @@ return function (Container $context): void {
     $context->set('allowedHostnames', function (array $platform, Document $project, Document $rule, Request $request, string $mode): array {
         $allowed = [...($platform['hostnames'] ?? [])];
 
-        /* Add the console host, the default OAuth2 redirects land on it even when _APP_CONSOLE_URL points elsewhere */
         $consoleHostname = \parse_url($platform['consoleUrl'] ?? '', PHP_URL_HOST);
+
+        /* The console session reaches loopback pages only when the console itself runs there */
+        if ($project->getId() === 'console' || $mode === APP_MODE_ADMIN) {
+            $allowed = Platform::getConsoleHostnames($allowed, [$platform['consoleHostname'] ?? '', (string) $consoleHostname]);
+        }
+
+        /* Add the console host, the default OAuth2 redirects land on it even when _APP_CONSOLE_URL points elsewhere */
         if (! empty($consoleHostname)) {
             $allowed[] = $consoleHostname;
         }
@@ -327,6 +334,12 @@ return function (Container $context): void {
 
         return array_unique($allowed);
     }, ['platform', 'project', 'mode']);
+
+    /**
+     * Hosts of this deployment a caller may name as a source. The internal migration host is left
+     * out, so only the worker, which fills it in itself, reaches the API over the internal network.
+     */
+    $context->set('deploymentHostname', fn () => new DeploymentHostname(System::getEnv('_APP_DOMAIN', ''), ''), []);
 
     /**
      * Whether the request origin is verified against the request hostname.
@@ -544,7 +557,7 @@ return function (Container $context): void {
             }
 
             try {
-                $payload = EncryptionKey::decode($authJWT);
+                $payload = SigningKey::decode($authJWT);
             } catch (JWTException $error) {
                 throw new Exception(Exception::USER_JWT_INVALID, 'Failed to verify JWT. ' . $error->getMessage());
             }
@@ -624,7 +637,7 @@ return function (Container $context): void {
 
     /**
      * The ID of the project the request names: a `project` query parameter or the X-Appwrite-Project
-     * header, else the access key of an S3 request or the path of a deprecated project alias.
+     * header, else the path of a deprecated project alias.
      * Empty, or `console`, for the console. Kept apart from the project document so that a
      * comparison with what the client sent never depends on how the document was looked up.
      */
@@ -632,23 +645,6 @@ return function (Container $context): void {
         $projectId = $request->getProject();
 
         $route = $utopia->match($request)?->route;
-
-        // S3 uses the Appwrite project ID as its SigV4 access key. Header-signed
-        // requests carry the credential scope in Authorization; presigned URLs
-        // carry it in the X-Amz-Credential query parameter.
-        if ($projectId === '' && \in_array('s3', $route?->getGroups() ?? [], true)) {
-            $credential = '';
-            $authorizationHeader = $request->getHeaderLine('authorization', '');
-            if (\preg_match('/Credential=([^\s,]+)/', $authorizationHeader, $matches) === 1) {
-                $credential = $matches[1];
-            } else {
-                $credential = $request->getQuery('X-Amz-Credential', '');
-            }
-
-            if (\is_string($credential)) {
-                $projectId = \explode('/', $credential, 2)[0];
-            }
-        }
 
         // Backwards compatibility for new services, originally project resources
         // These endpoints moved from /v1/projects/:projectId/<resource> to /v1/<resource>
@@ -699,7 +695,7 @@ return function (Container $context): void {
         $authJWT = $request->getHeaderLine('x-appwrite-jwt', '');
         if (! $sessionId && ! empty($authJWT)) {
             try {
-                $payload = EncryptionKey::decode($authJWT);
+                $payload = SigningKey::decode($authJWT);
             } catch (JWTException) {
                 return;
             }
@@ -833,7 +829,7 @@ return function (Container $context): void {
             $project,
             APP_DATABASE_TIMEOUT_MILLISECONDS_API,
             APP_DATABASE_QUERY_MAX_VALUES,
-            ['host' => \gethostname(), 'project' => $project->getId()]
+            ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
         );
 
         $queueForEventsClone = new Event($publisher);
@@ -1090,79 +1086,6 @@ return function (Container $context): void {
         return $key;
     }, ['request', 'project', 'team', 'user']);
 
-    $context->set('resourceToken', function ($project, $dbForProject, $request, Authorization $authorization) {
-        $tokenJWT = $request->getParam('token');
-
-        if (! \is_string($tokenJWT)) {
-            return new Document([]);
-        }
-
-        if (! empty($tokenJWT) && ! $project->isEmpty()) { // JWT authentication
-            // Use a large but reasonable maxAge to avoid auto-exp when token has no expiry
-            try {
-                $payload = EncryptionKey::decode($tokenJWT, RESOURCE_TOKEN_ALGORITHM, RESOURCE_TOKEN_MAX_AGE, RESOURCE_TOKEN_LEEWAY);
-            } catch (JWTException $error) {
-                return new Document([]);
-            }
-
-            $tokenId = $payload['tokenId'] ?? '';
-            if (empty($tokenId)) {
-                return new Document([]);
-            }
-
-            try {
-                $token = $authorization->skip(fn () => $dbForProject->getDocument('resourceTokens', $tokenId));
-            } catch (\Utopia\Database\Exception\NotFound) {
-                return new Document([]);
-            }
-
-            if ($token->isEmpty()) {
-                return new Document([]);
-            }
-
-            $expiry = $token->getAttribute('expire');
-
-            if ($expiry !== null) {
-                $now = new \DateTime();
-                $expiryDate = new \DateTime($expiry);
-
-                if ($expiryDate < $now) {
-                    return new Document([]);
-                }
-            }
-
-            return match ($token->getAttribute('resourceType')) {
-                TOKENS_RESOURCE_TYPE_FILES => (function () use ($token, $dbForProject, $authorization) {
-                    $sequences = explode(':', $token->getAttribute('resourceInternalId'));
-                    $ids = explode(':', $token->getAttribute('resourceId'));
-
-                    if (count($sequences) !== 2 || count($ids) !== 2) {
-                        return new Document([]);
-                    }
-
-                    $accessedAt = $token->getAttribute('accessedAt', 0);
-                    if (empty($accessedAt) || DatabaseDateTime::formatTz(DatabaseDateTime::addSeconds(new \DateTime(), -APP_RESOURCE_TOKEN_ACCESS)) > $accessedAt) {
-                        $token->setAttribute('accessedAt', DatabaseDateTime::now());
-                        $authorization->skip(fn () => $dbForProject->updateDocument('resourceTokens', $token->getId(), new Document([
-                            'accessedAt' => $token->getAttribute('accessedAt')
-                        ])));
-                    }
-
-                    return new Document([
-                        'bucketId' => $ids[0],
-                        'fileId' => $ids[1],
-                        'bucketInternalId' => $sequences[0],
-                        'fileInternalId' => $sequences[1],
-                    ]);
-                })(),
-
-                default => throw new Exception(Exception::TOKEN_RESOURCE_TYPE_INVALID),
-            };
-        }
-
-        return new Document([]);
-    }, ['project', 'dbForProject', 'request', 'authorization']);
-
     $context->set('operations', fn (): Operations => new Operations(), []);
 
     $context->set('getDatabasesDB', function (DatabaseFactory $databaseFactory, Document $project, Request $request, Database $dbForProject, Operations $operations, User $user, Authorization $authorization, Http $utopia) {
@@ -1179,7 +1102,7 @@ return function (Container $context): void {
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_API,
                 APP_DATABASE_QUERY_MAX_VALUES,
-                ['host' => \gethostname(), 'project' => $project->getId()]
+                ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
             );
 
             $timeout = \intval($request->getHeaderLine('x-appwrite-timeout'));
@@ -1236,30 +1159,17 @@ return function (Container $context): void {
     $context->set('deviceForBuilds', fn ($project, Telemetry $telemetry) => new Device\Telemetry($telemetry, getDevice(APP_STORAGE_BUILDS . '/app-' . $project->getId())), ['project', 'telemetry']);
     $context->set('deviceForVideos', fn ($project, Telemetry $telemetry) => new Device\Telemetry($telemetry, getDevice(APP_STORAGE_VIDEOS . '/app-' . $project->getId())), ['project', 'telemetry']);
 
-    // Where a route's cached response lives: [the cache for this key, what to read on its miss].
-    // Without a connection every key stays on the filesystem; with one, every key goes to the device
-    // by default. The hash keeps a key on one side, so raising the percentage from a lower value moves
-    // keys over gradually; a filesystem entry is copied to the device on its first miss there.
-    $context->set('responseCache', fn (Document $project, HttpClientPool $cacheClient) => function (string $key) use ($project, $cacheClient): array {
-        $root = APP_STORAGE_CACHE . DIRECTORY_SEPARATOR . 'app-' . $project->getId();
-        $filesystem = new Cache(new Filesystem($root));
-        $connection = System::getEnv('_APP_CONNECTIONS_STORAGE_CACHE', '');
-
-        if ($connection === '' || \crc32($key) % 100 >= (int) System::getEnv('_APP_STORAGE_CACHE_PERCENT', '100')) {
-            return [$filesystem, null];
-        }
-
-        return [new Cache(new Storage(getDevice($root, $connection, $cacheClient))), $filesystem];
-    }, ['project', 'cacheClient']);
+    $context->set('responseCache', fn (Document $project, HttpClientPool $cacheClient) => new ResponseCache(
+        APP_STORAGE_CACHE . DIRECTORY_SEPARATOR . 'app-' . $project->getId(),
+        System::getEnv('_APP_CONNECTIONS_STORAGE_CACHE', ''),
+        (int) System::getEnv('_APP_STORAGE_CACHE_PERCENT', '100'),
+        $cacheClient,
+    ), ['project', 'cacheClient']);
 
     $context->set('embedder', fn () => new AppwriteAdapter(
         endpoint: System::getEnv('_APP_EMBEDDING_ENDPOINT', 'http://appwrite-embedding:3000/embed'),
         timeout: (int) System::getEnv('_APP_EMBEDDING_TIMEOUT', '30000'),
     ));
 
-    $context->set('geo', fn (Locale $locale, ?GeoClient $geoClient, Table $geoRecords) => new Geo(
-        $geoClient,
-        $locale,
-        $geoRecords
-    ), ['locale', 'geoClient', 'geoRecords']);
+    $context->set('geo', fn (Locale $locale) => new Geo(null, $locale), ['locale']);
 };

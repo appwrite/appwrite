@@ -36,10 +36,14 @@ Utopia\Detector\Detection\Framework
 Utopia\Detector\Detection\Framework\Analog
 Utopia\Detector\Detection\Framework\Angular
 Utopia\Detector\Detection\Framework\Astro
+Utopia\Detector\Detection\Framework\Django
+Utopia\Detector\Detection\Framework\Express
+Utopia\Detector\Detection\Framework\Flask
 Utopia\Detector\Detection\Framework\Flutter
 Utopia\Detector\Detection\Framework\JS
 Utopia\Detector\Detection\Framework\Jaspr
 Utopia\Detector\Detection\Framework\Lynx
+Utopia\Detector\Detection\Framework\NestJs
 Utopia\Detector\Detection\Framework\NextJs
 Utopia\Detector\Detection\Framework\Nuxt
 Utopia\Detector\Detection\Framework\React
@@ -81,6 +85,7 @@ Utopia\Emails\Validator\EmailCorporate
 Utopia\Emails\Validator\EmailDomain
 Utopia\Emails\Validator\EmailLocal
 Utopia\Emails\Validator\EmailNotDisposable
+Utopia\Geo\Database
 Utopia\Http\Router
 Utopia\Image\Canvas
 Utopia\Image\Font

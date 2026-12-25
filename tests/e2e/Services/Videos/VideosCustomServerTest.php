@@ -318,6 +318,33 @@ final class VideosCustomServerTest extends Scope
         $this->assertNotContains('vp9', $ids);
     }
 
+    public function testListCodecsWithQueries(): void
+    {
+        $list = fn (array $queries) => $this->client->call(Client::METHOD_GET, '/videos/codecs', $this->headers(), [
+            'queries' => \array_map(fn (Query $query) => $query->toString(), $queries),
+        ]);
+
+        // Test for SUCCESS
+        $match = $list([Query::equal('name', ['H.264'])]);
+        $this->assertEquals(200, $match['headers']['status-code']);
+        $this->assertEquals(['h264'], \array_column($match['body']['codecs'], '$id'));
+        $this->assertEquals(1, $match['body']['total']);
+
+        $none = $list([Query::equal('name', ['VP9'])]);
+        $this->assertEquals(200, $none['headers']['status-code']);
+        $this->assertCount(0, $none['body']['codecs']);
+        $this->assertEquals(0, $none['body']['total']);
+
+        $uncounted = $this->client->call(Client::METHOD_GET, '/videos/codecs', $this->headers(), ['total' => false]);
+        $this->assertEquals(200, $uncounted['headers']['status-code']);
+        $this->assertEquals(0, $uncounted['body']['total']);
+        $this->assertCount(1, $uncounted['body']['codecs']);
+
+        // Test for FAILURE
+        $unknown = $list([Query::equal('enabled', [true])]);
+        $this->assertEquals(400, $unknown['headers']['status-code']);
+    }
+
     /**
      * The list returns every codec; one ladder is a Query.equal('codec', [...])
      * filter. Only h264 is enabled here, so no hevc or vp9 profile can exist.
@@ -821,10 +848,9 @@ final class VideosCustomServerTest extends Scope
         $xywh = \explode(',', \explode("\n", \explode('#xywh=', (string) $response['body'], 2)[1], 2)[0]);
         $this->assertSame(480, (int) $xywh[2], 'timeline thumbnails should be 480px wide');
 
-        $video = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->headers());
-        $this->assertEquals(200, $video['headers']['status-code']);
-        $this->assertSame('ready', $video['body']['timelineStatus']);
-        $this->assertSame('', $video['body']['timelineError']);
+        $video = $this->waitForTimelineTerminalState($videoId);
+        $this->assertSame('ready', $video['timelineStatus']);
+        $this->assertSame('', $video['timelineError']);
 
         $thumbnailId = $this->playlistToken(
             (string) $response['body'],
@@ -1376,6 +1402,58 @@ final class VideosCustomServerTest extends Scope
         $body = $this->waitForRenditionTerminalState($video['$id'], $rendition['body']['$id']);
         $this->assertEquals('ready', $body['status'], 'Short silence rendition did not finish');
         $this->assertSame(100, $body['progress']);
+    }
+
+    /**
+     * loudnorm works at 192 kHz and hands that on, so without a resample after
+     * it AAC writes 96 kHz audio. A rendition's audio is served at 48 kHz.
+     */
+    public function testRenditionAudioIs48kHz(): void
+    {
+        $videoId = $this->createReadyVideo()['$id'];
+        $this->createReadyRendition($videoId, 'hls');
+
+        $master = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/hls/master.m3u8', $this->headers());
+        $this->assertEquals(200, $master['headers']['status-code']);
+
+        $uri = '';
+        foreach (\explode("\n", (string) $master['body']) as $line) {
+            if (\str_starts_with($line, '#EXT-X-MEDIA:TYPE=AUDIO')) {
+                $uri = $this->attributeValue($line, 'URI');
+                break;
+            }
+        }
+        $this->assertNotSame('', $uri, 'The master names no audio playlist');
+
+        $playlist = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($uri), $this->headers());
+        $this->assertEquals(200, $playlist['headers']['status-code'], 'Audio playlist unreachable: ' . $uri);
+        $segmentUri = $this->firstPlaylistSegmentUri((string) $playlist['body']);
+        $this->assertNotSame('', $segmentUri, 'Audio playlist has no segment: ' . $uri);
+
+        $segment = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($segmentUri), $this->headers());
+        $this->assertEquals(200, $segment['headers']['status-code'], 'Audio segment unreachable: ' . $segmentUri);
+
+        // The segment goes in on stdin, so ffprobe reads it wherever this test runs.
+        $stdout = '';
+        $stderr = '';
+        $code = Console::execute(
+            (new Command('docker'))
+                ->argument('exec')
+                ->flag('-i')
+                ->argument('appwrite')
+                ->argument('ffprobe')
+                ->argument('-v')->argument('error')
+                ->argument('-select_streams')->argument('a:0')
+                ->argument('-show_entries')->argument('stream=sample_rate')
+                ->argument('-of')->argument('default=noprint_wrappers=1:nokey=1')
+                ->argument('pipe:0'),
+            (string) $segment['body'],
+            $stdout,
+            $stderr
+        );
+        $this->assertSame(0, $code, "ffprobe failed with code $code: $stderr");
+        // MPEG-TS lists the stream under its program as well, so the rate comes twice.
+        $this->assertSame('48000', \explode("\n", \trim($stdout))[0], 'Rendition audio sample rate');
     }
 
     /**
@@ -4104,7 +4182,7 @@ final class VideosCustomServerTest extends Scope
         $this->assertNotNull($embedded, 'Expected an auto-extracted caption after timeline');
         $this->assertEquals('ready', $embedded['status']);
         $this->assertEquals('eng', $embedded['language']);
-        $this->assertTrue(($embedded['fileId'] ?? '') === '' || ($embedded['fileId'] ?? null) === null);
+        $this->assertSame('', $embedded['fileId'] ?? '');
 
         // GET list: confirm the extracted track is registered on the video.
         $list = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/captions', $this->headers());
@@ -4256,7 +4334,7 @@ final class VideosCustomServerTest extends Scope
         foreach ($embedded as $caption) {
             $byCode[$caption['language']] = $caption;
             $this->assertEquals('ready', $caption['status']);
-            $this->assertTrue(($caption['fileId'] ?? '') === '' || ($caption['fileId'] ?? null) === null);
+            $this->assertSame('', $caption['fileId'] ?? '');
         }
 
         $this->assertArrayHasKey('eng', $byCode);

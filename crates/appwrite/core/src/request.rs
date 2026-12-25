@@ -2,12 +2,12 @@
 //! for an older API version, rewritten to the current one before the route
 //! reads them.
 //!
-//! PHP: `Appwrite\Utopia\Request\Filters` (`V16` ... `V27`), which
+//! PHP: `Appwrite\Utopia\Request\Filters` (`V16` ... `V29`), which
 //! `app/controllers/general.php` adds by `X-Appwrite-Response-Format`, each
 //! rewriting the routes (SDK models) it names: a service ported later gets
 //! its filters with no change here.
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use utopia_database::{Database, Document};
 
 use crate::response::Version;
@@ -68,6 +68,9 @@ pub async fn apply(
     }
     if format < Version(2, 8, 0) {
         v28(model, params);
+    }
+    if format < Version(2, 9, 0) {
+        v29(model, params);
     }
     Ok(())
 }
@@ -173,10 +176,13 @@ fn v17(model: &str, params: &mut Map<String, Value>) -> Result<(), Error> {
     // `isset($content['queries'])`
     let Some(queries) = params.get("queries").filter(|q| !q.is_null()) else { return Ok(()) };
     let mut parsed = Vec::new();
-    // `foreach` over anything but an array warns and runs no iteration.
-    let items: &[Value] = match queries {
-        Value::Array(items) => items,
-        _ => &[],
+    // A list arrives as a JSON array and an array with other keys (`queries[1]=…`) as a JSON
+    // object, whose values `foreach` reads in their order. Any other value is left for the
+    // route's validator to refuse.
+    let items: Vec<&Value> = match queries {
+        Value::Array(items) => items.iter().collect(),
+        Value::Object(items) => items.values().collect(),
+        _ => return Ok(()),
     };
     for item in items {
         let query = v17_query(item).map_err(|message| Error::with_message(ErrorType::GeneralQueryInvalid, message))?;
@@ -581,8 +587,13 @@ fn v19(model: &str, params: &mut Map<String, Value>) {
 /// `V19::convertQueryAttribute()`: each query decoded, its attribute
 /// renamed, and encoded again (an undecodable one becomes `null`).
 fn v19_attribute(params: &mut Map<String, Value>, old: &str, new: &str) {
-    let Some(Value::Array(queries)) = params.get_mut("queries") else { return };
-    for query in queries.iter_mut() {
+    // Rewritten in place: a JSON object (`queries[1]=…`) keeps its keys.
+    let queries: Vec<&mut Value> = match params.get_mut("queries") {
+        Some(Value::Array(items)) => items.iter_mut().collect(),
+        Some(Value::Object(items)) => items.values_mut().collect(),
+        _ => return,
+    };
+    for query in queries {
         let text = php_string(query).unwrap_or_default();
         let mut decoded = php_std::json::decode(
             text.as_bytes(),
@@ -616,7 +627,12 @@ async fn v20(model: &str, params: &mut Map<String, Value>, related: Option<Relat
         return Ok(());
     }
     let queries = params.entry("queries").or_insert_with(|| Value::Array(Vec::new()));
-    let Value::Array(items) = queries else { return Ok(()) };
+    // A JSON object (`queries[1]=…`) is read in its order, as `parseQueries()` reads it.
+    let mut items: Vec<Value> = match queries {
+        Value::Array(items) => std::mem::take(items),
+        Value::Object(items) => std::mem::take(items).into_iter().map(|(_, q)| q).collect(),
+        _ => return Ok(()),
+    };
     // `array_filter()`: empty objects, blank strings and empty values out.
     items.retain(|q| match q {
         Value::Object(map) => !map.is_empty(),
@@ -674,7 +690,10 @@ async fn related_keys(related: &Related<'_>) -> Vec<String> {
 }
 
 /// `V20::walkRelatedCollectionKeys()`, appending to `out`.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+)]
 fn walk<'a>(
     db: &'a Database,
     namespace: &'a str,
@@ -956,12 +975,63 @@ fn v28(model: &str, params: &mut Map<String, Value>) {
     {
         params.insert("tokenId".to_owned(), user_id);
     }
+    // `severity` replaced the `critical` flag. Only an explicit `true` sets a severity, unless
+    // one is sent as well: any other value is dropped, so an update cannot lower a severity.
+    if matches!(model, "monitors.createUsageMonitor" | "monitors.updateUsageMonitor")
+        && let Some(critical) = params.remove("critical")
+        && critical == Value::Bool(true)
+        && !isset(params, "severity")
+    {
+        params.insert("severity".to_owned(), Value::String("critical".to_owned()));
+    }
+}
+
+/// `V29::parse()`: 2.8.x params to 2.9.0. `queries` replaced the template lists' own filters,
+/// `limit` and `offset`. Only params that were sent are converted.
+fn v29(model: &str, params: &mut Map<String, Value>) {
+    let filter = match model {
+        "functions.listTemplates" => "runtimes",
+        "sites.listTemplates" => "frameworks",
+        _ => return,
+    };
+
+    let mut queries = Vec::new();
+    for attribute in ["useCases", filter] {
+        let values = match params.remove(attribute) {
+            Some(value) if php_std::value::empty(&value) => continue,
+            Some(Value::Array(values)) => values,
+            Some(Value::Object(values)) => values.into_iter().map(|(_, value)| value).collect(),
+            Some(value) => vec![value],
+            None => continue,
+        };
+        queries.push(json!({"method": "containsAny", "attribute": attribute, "values": values}));
+    }
+    for method in ["limit", "offset"] {
+        if let Some(value) = params.remove(method).filter(|value| !value.is_null()) {
+            queries.push(json!({"method": method, "values": [php_std::format::Arg::from(&value).to_int()]}));
+        }
+    }
+    if queries.is_empty() {
+        return;
+    }
+
+    let queries = queries.into_iter().map(|query| Value::String(query.to_string()));
+    match params.get_mut("queries") {
+        Some(Value::Array(sent)) => sent.extend(queries),
+        Some(Value::Object(sent)) => {
+            let sent: Vec<Value> = std::mem::take(sent).into_iter().map(|(_, value)| value).chain(queries).collect();
+            params.insert("queries".to_owned(), Value::Array(sent));
+        }
+        Some(sent) if !sent.is_null() => {}
+        _ => {
+            params.insert("queries".to_owned(), queries.collect());
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     /// Every query of `tests/fixtures/request-v17.json`, which PHP's own
     /// `V17::parse()` produced (see that file's generator in the test).
@@ -1019,6 +1089,22 @@ mod tests {
         let mut p = params(json!({"userId": "u1"}));
         assert!(!unversioned("users.get", &mut p));
         assert_eq!(Value::Object(p), json!({"userId": "u1"}));
+    }
+
+    #[utopia_async::test]
+    async fn v29_turns_template_filters_into_queries() {
+        let sent = json!({"useCases": ["starter"], "runtimes": ["node-22"], "limit": "1", "queries": ["{}"]});
+        assert_eq!(
+            filtered(Version(2, 8, 0), "functions.listTemplates", sent.clone()).await,
+            json!({"queries": [
+                "{}",
+                r#"{"method":"containsAny","attribute":"useCases","values":["starter"]}"#,
+                r#"{"method":"containsAny","attribute":"runtimes","values":["node-22"]}"#,
+                r#"{"method":"limit","values":[1]}"#,
+            ]})
+        );
+        assert_eq!(filtered(Version(2, 9, 0), "functions.listTemplates", sent.clone()).await, sent);
+        assert_eq!(filtered(Version(2, 8, 0), "sites.listTemplates", json!({"useCases": []})).await, json!({}));
     }
 
     #[utopia_async::test]
@@ -1103,6 +1189,67 @@ mod tests {
         let mut invalid = params(json!({"queries": ["{"]}));
         let error = apply(Version(1, 7, 0), "databases.listDocuments", &mut invalid, None).await.unwrap_err();
         assert_eq!(error.kind, ErrorType::GeneralQueryInvalid);
+    }
+
+    /// `queries[3]=…&queries[a]=…` arrives as a JSON object: each filter reads its values in their
+    /// order, as PHP's `V17`, `V19` and `V20` do (their output, run in PHP, is asserted here).
+    #[utopia_async::test]
+    async fn keyed_queries_keep_every_filter() {
+        let keyed = json!({"queries": {"3": "equal(\"name\", [\"x\"])", "a": "limit(1)", "1": "orderDesc(\"name\")"}});
+        let converted = json!([
+            "{\"method\":\"equal\",\"attribute\":\"name\",\"values\":[\"x\"]}",
+            "{\"method\":\"limit\",\"values\":[1]}",
+            "{\"method\":\"orderDesc\",\"attribute\":\"name\"}"
+        ]);
+        for model in ["users.list", "storage.listFiles", "teams.list", "databases.listCollections"] {
+            for format in [Version(1, 4, 0), Version(1, 3, 0), Version(0, 15, 0)] {
+                let got = filtered(format, model, keyed.clone()).await;
+                assert_eq!(got["queries"], converted, "{model} {format:?}");
+            }
+        }
+        // `listDocuments` then goes through V20, which encodes each query again and adds its select.
+        let got = filtered(Version(1, 4, 0), "databases.listDocuments", keyed.clone()).await;
+        assert_eq!(
+            got["queries"],
+            json!([
+                "{\"method\":\"equal\",\"attribute\":\"name\",\"values\":[\"x\"]}",
+                "{\"method\":\"limit\",\"values\":[1]}",
+                "{\"method\":\"orderDesc\",\"attribute\":\"name\",\"values\":[]}",
+                "{\"method\":\"select\",\"values\":[\"*\"]}"
+            ])
+        );
+
+        // V20 alone (1.5 to 1.7): a keyed array is filtered and read in order.
+        let got = filtered(
+            Version(1, 7, 0),
+            "databases.listDocuments",
+            json!({"queries": {"2": "{\"method\":\"equal\",\"attribute\":\"name\",\"values\":[\"x\"]}", "k": "", "0": "{\"method\":\"limit\",\"values\":[1]}"}}),
+        )
+        .await;
+        assert_eq!(
+            got["queries"],
+            json!([
+                "{\"method\":\"equal\",\"attribute\":\"name\",\"values\":[\"x\"]}",
+                "{\"method\":\"limit\",\"values\":[1]}",
+                "{\"method\":\"select\",\"values\":[\"*\"]}"
+            ])
+        );
+
+        // V19 renames in place, keeping the keys.
+        let got = filtered(
+            Version(1, 6, 0),
+            "functions.list",
+            json!({"queries": {"2": "{\"method\":\"equal\",\"attribute\":\"deployment\",\"values\":[\"x\"]}", "0": "{\"method\":\"limit\",\"values\":[1]}"}}),
+        )
+        .await;
+        assert_eq!(
+            got["queries"],
+            json!({"2": "{\"method\":\"equal\",\"attribute\":\"deploymentId\",\"values\":[\"x\"]}", "0": "{\"method\":\"limit\",\"values\":[1]}"})
+        );
+
+        // A scalar is left for the route's validator to refuse, not emptied.
+        let got = filtered(Version(1, 4, 0), "users.list", json!({"queries": "limit(1)"})).await;
+        assert_eq!(got["queries"], "limit(1)");
     }
 
     #[utopia_async::test]

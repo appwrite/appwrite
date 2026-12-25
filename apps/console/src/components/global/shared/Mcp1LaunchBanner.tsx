@@ -16,11 +16,8 @@ import {
 } from '@/lib/console-banners'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
-import { useDismissConsoleBanner } from '@/lib/react-query/hooks'
-import {
-  isConsoleBannerDismissed,
-  type UserPrefs,
-} from '@/lib/user-prefs-keys'
+import { useLazyDismissConsoleBanner } from '@/lib/console-banners/use-dismiss-console-banner'
+import { isConsoleBannerDismissed } from '@/lib/console-banners/dismissed-prefs'
 
 const MCP1_LAUNCH_BANNER = getConsoleBannerById(MCP1_LAUNCH_BANNER_ID)!
 const MCP1_URL =
@@ -46,13 +43,15 @@ export function Mcp1LaunchBanner() {
   const { account, isAuthenticated } = useAuth()
   const { isScreenshotModeActive } = useScreenshotMode()
   const { isPreviewEnabled } = useDebugConsoleBannerPreviews()
-  const dismissBanner = useDismissConsoleBanner()
+  const dismissBanner = useLazyDismissConsoleBanner()
   const [optimisticDismissed, setOptimisticDismissed] = useState(false)
   const [guestDismissed, setGuestDismissed] = useState(() =>
     isGuestConsoleBannerDismissed(MCP1_LAUNCH_BANNER_ID),
   )
 
-  const prefs = (account as { prefs?: UserPrefs } | null | undefined)?.prefs
+  const prefs = (
+    account as { prefs?: Record<string, unknown> } | null | undefined
+  )?.prefs
   const dismissedFromPrefs = useMemo(
     () => isConsoleBannerDismissed(prefs, MCP1_LAUNCH_BANNER_ID),
     [prefs],

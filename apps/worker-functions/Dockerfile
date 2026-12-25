@@ -6,41 +6,28 @@
 #
 # The build context is filtered by apps/worker-functions/Dockerfile.dockerignore.
 
-# Matches rust-toolchain.toml and the workspace rust-version.
 ARG RUST_VERSION=1.100.0
 
-# cargo-chef builds the dependencies in a layer of their own, which changes only with the
-# manifests and Cargo.lock: a change to the source rebuilds the workspace's crates alone.
-FROM rust:${RUST_VERSION}-alpine AS chef
-
-RUN cargo install cargo-chef --locked --version 0.1.78
+FROM rust:${RUST_VERSION}-alpine AS builder
 
 WORKDIR /usr/src/appwrite
 
-# The whole Rust workspace: crates/ and the workers under apps/.
-FROM chef AS planner
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install
 
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-COPY apps ./apps
+COPY apps/worker-functions ./apps/worker-functions
 
-RUN cargo chef prepare --recipe-path recipe.json
-
-FROM chef AS builder
-
-# Unset, Cargo.toml's release profile applies. CI sets these on pull requests.
+# Unset, apps/worker-functions/Cargo.toml's release profile applies. CI sets these on pull requests.
 ARG CARGO_PROFILE_RELEASE_LTO
 ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
 
-COPY --from=planner /usr/src/appwrite/recipe.json recipe.json
-RUN cargo chef cook --release --locked -p worker-functions --recipe-path recipe.json
-
-COPY Cargo.toml Cargo.lock ./
-COPY crates ./crates
-COPY apps ./apps
-
-RUN cargo build --release --locked -p worker-functions \
-    && cp target/release/worker-functions /usr/local/bin/worker-functions
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=private \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=private \
+    --mount=type=cache,target=/usr/src/appwrite/apps/worker-functions/target \
+    cargo build --release --locked --manifest-path apps/worker-functions/Cargo.toml \
+    && cp apps/worker-functions/target/release/worker-functions /usr/local/bin/worker-functions
 
 FROM gcr.io/distroless/static-debian12:nonroot AS production
 

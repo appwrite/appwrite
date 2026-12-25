@@ -7,18 +7,22 @@ import { useI18n } from '@/lib/i18n'
 import {
   getAnalyticsPlanFromBillingId,
   getAnalyticsRoutePath,
+  getAnalyticsRouteTemplate,
   getAnalyticsSurface,
+  noteAnalyticsRoute,
   setAnalyticsSessionProps,
+  trackEvent,
   trackPageView,
 } from '@/lib/analytics'
 import { loadPlausibleScript } from '@/lib/cookie-consent/load-tracking-scripts'
-import { useProject } from '@/lib/react-query/hooks'
-import { organizationPlanQueryOptions } from '@/lib/react-query/hooks/organizations'
+import { LONG_STALE_TIME } from '@/lib/react-query/hooks/constants'
+import { REWIND_EVENTS, takeRewindSignUp } from '@/lib/rewind/analytics'
 import { getConsoleRouteIds } from '@/lib/utils/page-title'
 
 /**
- * Keeps Plausible session custom properties (auth, plan, lang) in sync and
- * records pageviews.
+ * Keeps Plausible session custom properties (auth, plan, lang) in sync,
+ * records pageviews, and notes every page change so a page can say which one
+ * came before it.
  *
  * Marketing and docs must not wait on `account.get`. That 401 round trip
  * delayed the first `/home` pageview until after most bounce visitors had
@@ -36,7 +40,20 @@ export function AnalyticsSessionPropsSync() {
   const { projectId, orgId: orgIdFromUrl } = getConsoleRouteIds(
     location.pathname,
   )
-  const { project, isLoading: projectLoading } = useProject(projectId)
+  const { data: project, isLoading: projectLoading } = useQuery({
+    queryKey: ['project', projectId],
+    queryFn: async () => {
+      const { fetchProject } = await import('@/lib/react-query/hooks/projects')
+      return fetchProject(projectId!)
+    },
+    enabled: !!projectId && typeof window !== 'undefined',
+    staleTime: LONG_STALE_TIME,
+    gcTime: LONG_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
 
   const currentOrgId = projectId
     ? (project?.teamId ?? undefined)
@@ -47,12 +64,24 @@ export function AnalyticsSessionPropsSync() {
   const orgIdResolved = !projectId || !isAuthenticated || !projectLoading
 
   const { data: orgPlan } = useQuery({
-    ...organizationPlanQueryOptions(currentOrgId),
+    queryKey: ['organization', 'plan', currentOrgId],
+    queryFn: async () => {
+      const { fetchOrganizationPlan } = await import(
+        '@/lib/react-query/hooks/organizations'
+      )
+      return fetchOrganizationPlan(currentOrgId!)
+    },
     enabled:
       isAuthenticated &&
       orgIdResolved &&
       !!currentOrgId &&
       typeof window !== 'undefined',
+    staleTime: LONG_STALE_TIME,
+    gcTime: LONG_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
 
   const auth = isFetched && isAuthenticated ? 'user' : 'guest'
@@ -71,10 +100,20 @@ export function AnalyticsSessionPropsSync() {
     leafRoute?.routeId,
     location.pathname,
   )
+  const routeTemplate = getAnalyticsRouteTemplate(
+    leafRoute?.routeId,
+    location.pathname,
+  )
   const surface = getAnalyticsSurface(routePath)
   const waitForAuth =
     surface === 'console' || surface === 'account' || surface === 'auth'
   const authGate = waitForAuth ? isFetched : true
+
+  // Not behind the auth gate: a page opened before auth loads still came
+  // from somewhere.
+  useEffect(() => {
+    noteAnalyticsRoute(routeTemplate)
+  }, [routeTemplate])
 
   useEffect(() => {
     loadPlausibleScript()
@@ -84,6 +123,14 @@ export function AnalyticsSessionPropsSync() {
     // being configured; trackPageView skips Plausible itself when it isn't.
     trackPageView(routePath)
   }, [authGate, routePath])
+
+  // Wherever the sign-up ends up, not only back on Rewind.
+  const createdAt = isAuthenticated ? accountUser?.$createdAt : undefined
+  useEffect(() => {
+    if (!createdAt) return
+    const from = takeRewindSignUp(createdAt)
+    if (from) trackEvent(REWIND_EVENTS.signedUp, { from }, { routePath })
+  }, [createdAt, routePath])
 
   return null
 }

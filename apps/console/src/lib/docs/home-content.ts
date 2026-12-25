@@ -140,9 +140,9 @@ export const DOCS_HOME_IDE_AI_TOOLS: DocsHomeToolCard[] = [
     badges: [OFFICIAL_TOOL_BADGE],
   },
   {
-    title: 'Cursor',
-    href: '/docs/tooling/ai/agents/cursor',
-    iconSrc: '/icons/cursor-ai.svg',
+    title: 'Grok Build',
+    href: '/docs/tooling/ai/agents/grok-build',
+    iconSrc: '/icons/grok-build.svg',
     badges: [OFFICIAL_TOOL_BADGE],
   },
   {
@@ -164,11 +164,6 @@ export const DOCS_HOME_IDE_AI_TOOLS: DocsHomeToolCard[] = [
     title: 'Google Antigravity',
     href: '/docs/tooling/ai/agents/antigravity',
     iconSrc: '/icons/google-antigravity.svg',
-  },
-  {
-    title: 'Grok Build',
-    href: '/docs/tooling/ai/agents/grok-build',
-    iconSrc: '/icons/grok-build.svg',
   },
   {
     title: 'Pi',
@@ -202,6 +197,11 @@ export const DOCS_HOME_VIBE_AI_TOOLS: DocsHomeToolCard[] = [
     title: 'Zenflow',
     href: '/docs/tooling/ai/vibe-coding/zenflow',
     iconSrc: '/icons/zenflow.svg',
+  },
+  {
+    title: 'Autohive',
+    href: '/docs/tooling/ai/vibe-coding/autohive',
+    iconSrc: '/icons/autohive.svg',
   },
 ]
 

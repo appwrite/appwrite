@@ -39,7 +39,7 @@ describe('marketing pages behind a launch flag', () => {
   })
 })
 
-const ALL_OFF = { videos: false, zero: false, alerts: false, beep: false }
+const ALL_OFF = { zero: false, beep: false }
 
 describe('Zero release gate', () => {
   test('hides Zero while the flag is off and shows it when on', () => {
@@ -62,11 +62,8 @@ describe('Init 5 product pages', () => {
     expect(UNLAUNCHED_MARKETING_PATHS).not.toContain('/products/reviews')
   })
 
-  test('each follows its own launch flag', () => {
-    expect(isProductReleased('monitors', ALL_OFF)).toBe(false)
-    expect(isProductReleased('monitors', { ...ALL_OFF, alerts: true })).toBe(
-      true,
-    )
+  test('Beep follows its own flag; Monitors and Reviews have none', () => {
+    expect(isProductReleased('monitors', ALL_OFF)).toBe(true)
     expect(isProductReleased('beep', ALL_OFF)).toBe(false)
     expect(isProductReleased('beep', { ...ALL_OFF, beep: true })).toBe(true)
     expect(isProductReleased('reviews', ALL_OFF)).toBe(true)

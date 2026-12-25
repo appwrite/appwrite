@@ -32,11 +32,21 @@ pub fn set_cursor(queries: &mut [Query], document: Document) {
 /// `collection`, or fails with `general_cursor_not_found` naming the
 /// cursor as a `label`.
 pub async fn resolve_cursor(db: &Database, collection: &str, queries: &mut [Query], label: &str) -> Result<()> {
+    resolve_visible_cursor(db, collection, queries, label, |_| true).await
+}
+
+pub(crate) async fn resolve_visible_cursor(
+    db: &Database,
+    collection: &str,
+    queries: &mut [Query],
+    label: &str,
+    visible: impl FnOnce(&Document) -> bool,
+) -> Result<()> {
     let Some(id) = cursor_id(queries)? else {
         return Ok(());
     };
     let document = db.get_document(collection, &id, Vec::new(), false).await?;
-    if document.is_empty() {
+    if document.is_empty() || !visible(&document) {
         return Err(Error::with_message(
             ErrorType::GeneralCursorNotFound,
             format!("{label} '{id}' for the 'cursor' value not found."),

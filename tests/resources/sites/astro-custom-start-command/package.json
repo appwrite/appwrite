@@ -4,6 +4,7 @@
   "version": "0.0.1",
   "scripts": {
     "dev": "astro dev",
+    "prebuild": "node -e \"import('rolldown')\" || npm ci",
     "build": "astro build && cp custom-server.js dist/custom-server.js && rm -rf node_modules && npm install --production",
     "preview": "astro preview",
     "astro": "astro"
@@ -14,6 +15,8 @@
   },
   "overrides": {
     "rollup": ">=4.58.1",
-    "svgo": ">=4.0.1"
+    "svgo": ">=4.0.1",
+    "css-what@^7.0.0": "^8.1.0",
+    "domutils@^3.2.2": "^4.1.2"
   }
 }

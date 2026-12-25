@@ -1,6 +1,5 @@
 import { Link } from '@tanstack/react-router'
 import {
-  ArrowRight,
   BadgeCheck,
   ChevronRight,
   DatabaseBackup,
@@ -8,12 +7,12 @@ import {
   HeartPulse,
   LockKeyhole,
   Pentagon,
-  Megaphone,
   Scale,
   ShieldCheck,
 } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { AiSection } from '@/components/pages/home/AiSection'
+import { HomeProducts } from '@/components/pages/home/HomeProducts'
 import { InitSection } from '@/components/pages/home/InitSection'
 import { NetworkSection } from '@/components/pages/home/NetworkSection'
 import { PricingSection } from '@/components/pages/home/PricingSection'
@@ -24,13 +23,29 @@ import { TestimonialsSection } from '@/components/pages/home/TestimonialsSection
 import { ConsoleSection } from '@/components/pages/home/ConsoleSection'
 import { FactoryHero } from '@/components/pages/home/FactoryHero'
 import { HomeAgentZeroFlow } from '@/components/pages/home/HomeAgentZeroFlow'
-import { ProductBoardSection } from '@/components/pages/home/ProductBoardSection'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { Button } from '@/components/ui/button'
 import { SpriteIcon } from '@/components/ui/sprite-icon'
+import {
+  HOME_HERO_TEST,
+  HOME_PRODUCTS_TEST,
+  claimAbTestExposure,
+  getAbTestControl,
+  isAbTestRunning,
+  useAbTestOverride,
+  type AbTest,
+} from '@/lib/ab-tests'
+import { setAnalyticsPageProps, type AnalyticsProps } from '@/lib/analytics'
 import { analyticsAttrs } from '@/lib/analytics-actions'
+import { useAnalytics } from '@/hooks/use-analytics'
 import { getEnglishCatalog, useI18n } from '@/lib/i18n'
-import { HOME_HERO_DARK_SRC, HOME_HERO_LIGHT_SRC } from './head'
+import {
+  HOME_HERO_DARK_SRC,
+  HOME_HERO_DARK_SRCSET,
+  HOME_HERO_LIGHT_SRC,
+  HOME_HERO_LIGHT_SRCSET,
+  HOME_HERO_SIZES,
+} from './head'
 
 const HOME_COPY = getEnglishCatalog().website.home
 
@@ -45,7 +60,7 @@ const frameworkTools = [
   { name: HOME_COPY.frameworkTools.flutter, icon: '/icons/flutter.svg', href: '/docs/quick-starts/flutter' },
   { name: HOME_COPY.frameworkTools.claude, icon: '/icons/claude.svg', href: '/docs/tooling/ai/agents/claude-code' },
   { name: HOME_COPY.frameworkTools.chatgpt, icon: '/icons/chatgpt.svg', href: '/docs/tooling/ai/agents/chatgpt' },
-  { name: HOME_COPY.frameworkTools.cursor, icon: '/icons/cursor-ai.svg', href: '/docs/tooling/ai/agents/cursor' },
+  { name: HOME_COPY.frameworkTools.grokBuild, icon: '/icons/grok-build.svg', href: '/docs/tooling/ai/agents/grok-build' },
   { name: HOME_COPY.frameworkTools.lovable, icon: '/icons/lovable.svg', href: '/docs/tooling/ai/vibe-coding/lovable' },
   { name: HOME_COPY.frameworkTools.opencode, icon: '/icons/opencode.svg', href: '/docs/tooling/ai/agents/opencode' },
   { name: HOME_COPY.frameworkTools.bun, icon: '/icons/bun.svg', href: '/docs/products/functions/runtimes' },
@@ -111,10 +126,74 @@ function getSecurityItems(homeCopy: HomeCopy) {
 /** `factory` swaps the dashboard hero for the 3D software factory. */
 export type HomeVariant = 'default' | 'factory'
 
-export function View({ variant = 'default' }: { variant?: HomeVariant }) {
+type HeroTitleVariant = keyof HomeCopy['heroTitleVariants']
+
+function getHeroTitle(homeCopy: HomeCopy, hero: string) {
+  const title = homeCopy.heroTitleVariants[hero as HeroTitleVariant]
+  return title
+    ? [title.lineOne, title.lineTwo]
+    : [homeCopy.heroTitleLineOne, homeCopy.heroTitleLineTwo]
+}
+
+/**
+ * The variant of a homepage test: one picked in Debug → A/B tests, else the
+ * guest's (from the `/` loader), else control. A guest in the test reports the
+ * exposure once per session.
+ */
+function useHomeTest(test: AbTest, assigned: string | undefined) {
+  const override = useAbTestOverride(test.id)
+  const { track } = useAnalytics()
+
+  useEffect(() => {
+    if (!assigned || !claimAbTestExposure(test)) return
+    // Plausible groups custom events by `action`, not by name.
+    track('Experiment Exposed', {
+      action: 'experiment-exposed',
+      experiment: test.id,
+      variant: assigned,
+    })
+  }, [test, assigned, track])
+
+  return override ?? assigned ?? getAbTestControl(test)
+}
+
+/**
+ * While a guest has the homepage open, every event it sends carries the running
+ * tests: `experiment` and `variant` for the hero title, and `products_variant`
+ * for the products section, since an event holds one value per prop.
+ */
+function useHomeTestProps(isGuest: boolean, hero: string, products: string) {
+  useEffect(() => {
+    if (!isGuest) return
+    const props: AnalyticsProps = {}
+    if (isAbTestRunning(HOME_HERO_TEST)) {
+      props.experiment = HOME_HERO_TEST.id
+      props.variant = hero
+    }
+    if (isAbTestRunning(HOME_PRODUCTS_TEST)) props.products_variant = products
+    setAnalyticsPageProps(props)
+    return () => setAnalyticsPageProps(null)
+  }, [isGuest, hero, products])
+}
+
+export function View({
+  variant = 'default',
+  hero: assignedHero,
+  products: assignedProducts,
+}: {
+  variant?: HomeVariant
+  /** The guest's `HOME_HERO_TEST` variant; only `/` runs the test. */
+  hero?: string
+  /** The guest's `HOME_PRODUCTS_TEST` variant; only `/` runs the test. */
+  products?: string
+}) {
   const { catalog } = useI18n()
   const homeCopy = catalog.website.home
   const factory = variant === 'factory'
+  const hero = useHomeTest(HOME_HERO_TEST, assignedHero)
+  const products = useHomeTest(HOME_PRODUCTS_TEST, assignedProducts)
+  useHomeTestProps(Boolean(assignedHero), hero, products)
+  const [heroTitleLineOne, heroTitleLineTwo] = getHeroTitle(homeCopy, hero)
   const securityItems = useMemo(
     () => getSecurityItems(homeCopy),
     [homeCopy],
@@ -129,27 +208,10 @@ export function View({ variant = 'default' }: { variant?: HomeVariant }) {
           <section className="relative isolate overflow-hidden border-b border-border bg-background">
             <HomeSoftLights variant="home" />
             <div className="relative z-[1] mx-auto flex w-full max-w-7xl flex-col items-center px-4 pb-0 pt-14 text-center sm:px-6 sm:pt-20">
-              <Button
-                variant="outline"
-                size="sm"
-                className="group h-7 rounded-full bg-background/70 px-3 text-[12px] backdrop-blur-sm"
-                asChild
-              >
-                <MarketingSiteLink href="/init">
-                  <SpriteIcon icon={Megaphone} className="size-3.5" />
-                  <span className="text-[var(--brand-cta)]">{homeCopy.announcementNew}</span>
-                  {homeCopy.announcementText}
-                  <SpriteIcon
-                    icon={ArrowRight}
-                    className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5"
-                  />
-                </MarketingSiteLink>
-              </Button>
-
-              <h1 className="font-aeonik-pro text-gradient-brand mt-6 max-w-6xl text-balance text-[48px] font-normal leading-[1.04] tracking-[-0.022em] lg:text-[76px]">
-                {homeCopy.heroTitleLineOne}
+              <h1 className="font-aeonik-pro text-gradient-brand max-w-6xl text-balance text-[48px] font-normal leading-[1.04] tracking-[-0.022em] lg:text-[76px]">
+                {heroTitleLineOne}
                 <br />
-                {homeCopy.heroTitleLineTwo}
+                {heroTitleLineTwo}
                 <span aria-hidden="true" className="heading-cursor" />
               </h1>
 
@@ -208,21 +270,25 @@ export function View({ variant = 'default' }: { variant?: HomeVariant }) {
                   <div className="relative z-10 aspect-[148/65] w-full overflow-hidden">
                     <img
                       src={HOME_HERO_LIGHT_SRC}
+                      srcSet={HOME_HERO_LIGHT_SRCSET}
+                      sizes={HOME_HERO_SIZES}
                       alt={homeCopy.heroImageAlt}
                       width={1920}
                       height={1234}
-                      fetchPriority="high"
+                      loading="lazy"
                       decoding="async"
-                      className="block h-full w-full rounded-t-md object-cover object-top opacity-95 dark:hidden sm:rounded-t-lg"
+                      className="block h-full w-full rounded-t-md object-cover object-top opacity-95 sm:rounded-t-lg dark:hidden"
                     />
                     <img
                       src={HOME_HERO_DARK_SRC}
+                      srcSet={HOME_HERO_DARK_SRCSET}
+                      sizes={HOME_HERO_SIZES}
                       alt={homeCopy.heroImageAlt}
                       width={1920}
                       height={1234}
                       fetchPriority="high"
                       decoding="async"
-                      className="hidden h-full w-full rounded-t-md object-cover object-top opacity-95 dark:block sm:rounded-t-lg"
+                      className="hidden h-full w-full rounded-t-md object-cover object-top opacity-95 sm:rounded-t-lg dark:block"
                     />
                   </div>
                 </div>
@@ -261,7 +327,7 @@ export function View({ variant = 'default' }: { variant?: HomeVariant }) {
 
         {/* Top customer logos - hidden for now. Restore from git history when needed. */}
 
-        <ProductBoardSection />
+        <HomeProducts variant={products} />
 
         <AiSection />
 

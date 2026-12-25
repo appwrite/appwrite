@@ -34,8 +34,6 @@ const APP_LIMIT_USERS = 10_000;
 const APP_LIMIT_USER_PASSWORD_HISTORY = 20;
 const APP_LIMIT_USER_SESSIONS_MAX = 100;
 const APP_LIMIT_USER_SESSIONS_DEFAULT = 10;
-const APP_LIMIT_ANTIVIRUS = 20_000_000; //20MB
-const APP_LIMIT_COMPRESSION = 20_000_000; //20MB
 const APP_LIMIT_ARRAY_PARAMS_SIZE = 100; // Default maximum of how many elements can there be in API parameter that expects array value
 const APP_LIMIT_ARRAY_LABELS_SIZE = 1000; // Default maximum of how many labels elements can there be in API parameter that expects array value
 const APP_LIMIT_ARRAY_SCOPES_SIZE = 200; // Default maximum of how many scope elements can there be in API parameter that expects array value
@@ -117,10 +115,9 @@ const APP_KEY_ACCESS = 24 * 60 * 60; // 24 hours
 const APP_USER_ACCESS = 24 * 60 * 60; // 24 hours
 const APP_PROJECT_ACCESS = 24 * 60 * 60; // 24 hours
 const APP_RESOURCE_TOKEN_ACCESS = 24 * 60 * 60; // 24 hours
-const APP_FILE_ACCESS = 24 * 60 * 60; // 24 hours
 const APP_CACHE_UPDATE = 24 * 60 * 60; // 24 hours
 const APP_CACHE_BUSTER = 4327;
-const APP_VERSION_STABLE = '2.7.5';
+const APP_VERSION_STABLE = '2.8.2';
 const APP_READINESS_MARKER = '/tmp/.appwrite-ready';
 const APP_DATABASE_ATTRIBUTE_EMAIL = 'email';
 const APP_DATABASE_ATTRIBUTE_ENUM = 'enum';
@@ -135,6 +132,7 @@ const APP_DATABASE_ATTRIBUTE_LINE = 'line';
 const APP_DATABASE_ATTRIBUTE_POLYGON = 'polygon';
 const APP_DATABASE_ATTRIBUTE_STRING_MAX_LENGTH = 1_073_741_824; // 2^32 bits / 4 bits per char
 const APP_DATABASE_TIMEOUT_MILLISECONDS_API = 15 * 1000; // 15 seconds
+const APP_DATABASE_TIMEOUT_MILLISECONDS_SEARCH = 8 * 1000; // 8 seconds
 const APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER = 300 * 1000; // 5 minutes
 const APP_DATABASE_TIMEOUT_MILLISECONDS_TASK = 300 * 1000; // 5 minutes
 const APP_DATABASE_QUERY_MAX_VALUES = 500;
@@ -216,6 +214,7 @@ const TOKEN_EXPIRATION_RECOVERY = 3600;            /* 1 hour */
 const TOKEN_EXPIRATION_CONFIRM = 3600 * 1;         /* 1 hour */
 const TOKEN_EXPIRATION_OTP = 60 * 15;            /* 15 minutes */
 const TOKEN_EXPIRATION_GENERIC = 60 * 15;        /* 15 minutes */
+const TOKEN_EXPIRATION_QR = 60 * 5;              /* 5 minutes */
 
 /**
  * Token Lengths.
@@ -224,6 +223,7 @@ const TOKEN_LENGTH_MAGIC_URL = 64;
 const TOKEN_LENGTH_VERIFICATION = 256;
 const TOKEN_LENGTH_RECOVERY = 256;
 const TOKEN_LENGTH_OAUTH2 = 64;
+const TOKEN_LENGTH_QR = 64;
 const TOKEN_LENGTH_SESSION = 256;
 
 /**
@@ -241,6 +241,20 @@ const TOKEN_TYPE_EMAIL = 9; // OTP
 const TOKEN_TYPE_VERIFICATION_OTP = 10;
 const TOKEN_TYPE_RECOVERY_OTP = 11;
 const TOKEN_TYPE_PASSKEY = 12;
+const TOKEN_TYPE_QR = 13;
+
+/**
+ * Type of the challenge a QR token is stored as until it is decided.
+ */
+const CHALLENGE_TYPE_QR = 'qr';
+
+/**
+ * QR Token Statuses.
+ */
+const QR_TOKEN_STATUS_PENDING = 'pending';
+const QR_TOKEN_STATUS_APPROVED = 'approved';
+const QR_TOKEN_STATUS_REJECTED = 'rejected';
+const QR_TOKEN_STATUS_EXPIRED = 'expired'; // Never stored: a pending token past its expiry reads as expired
 
 /**
  * Session Providers.
@@ -253,6 +267,7 @@ const SESSION_PROVIDER_OAUTH2 = 'oauth2';
 const SESSION_PROVIDER_TOKEN = 'token';
 const SESSION_PROVIDER_SERVER = 'server';
 const SESSION_PROVIDER_PASSKEY = 'passkey';
+const SESSION_PROVIDER_QR = 'qr';
 
 /**
  * Actor that performed the request (user, admin, guest, or API key).
@@ -277,6 +292,7 @@ const ONBOARDING_STATUS_SKIPPED = 'skipped';
 const MFA_RECENT_DURATION = 1800; // 30 mins
 const PASSKEY_TOKEN_DURATION = 60;
 const APP_LIMIT_USER_PASSKEYS = 10;
+const APP_LIMIT_MOCK_PHONES = 10;
 const SESSION_RECENT_DURATION = 600; // 10 mins
 
 
@@ -376,6 +392,7 @@ const APP_AUTH_TYPE_ORGANIZATION = 'Organization';
 const MAX_OUTPUT_CHUNK_SIZE = 10 * 1024 * 1024; // 10MB
 const APP_LIMIT_UPLOAD_CHUNK_SIZE = 5 * 1024 * 1024; // 5MB
 const APP_STORAGE_UPLOAD_RETENTION = 60 * 60 * 24 * 7; // Chunked uploads idle for longer are aborted by maintenance
+const APP_QUEUE_FAILED_RETENTION = 60 * 60 * 24 * 7; // Failed queue jobs published longer ago are dropped by the workers' broker maintenance
 const APP_LOG_LENGTH_LIMIT = 1000000; // Single source of truth for log/error length limits (matches the related attribute sizes)
 const APP_FUNCTION_LOG_LENGTH_LIMIT = APP_LOG_LENGTH_LIMIT;
 const APP_FUNCTION_ERROR_LENGTH_LIMIT = APP_LOG_LENGTH_LIMIT;

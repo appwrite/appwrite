@@ -318,6 +318,8 @@ export const jaReviewsDictionary: Record<string, string> = {
     '後から 設定 > Git で有効にできます。',
   'Code review is already on for this repository.':
     'このリポジトリではコードレビューがすでに有効です。',
+  'It applies to the whole repository, including here. Turn it off from Settings > Git.':
+    'この設定はリポジトリ全体に適用され、ここでも有効になります。無効にするには 設定 > Git を開きます。',
   'Appwrite reviews each pull request when it is opened or gets new commits, and comments on it.':
     'Appwrite はプルリクエストが作成されたときや新しいコミットが追加されたときにレビューし、コメントします。',
   "Reviews use your organization's review credits.":
@@ -407,9 +409,9 @@ export const jaReviewsDictionary: Record<string, string> = {
     'スキルは git と GitHub CLI(または別の GitHub クライアント)を使うため、リポジトリでレビューをオンにしておく必要があります:',
   'Or run /plugins in Codex, open the OpenAI Curated marketplace, and install Appwrite.':
     'または Codex で /plugins を実行し、OpenAI Curated マーケットプレイスを開いて Appwrite をインストールします。',
-  'Install the Appwrite plugin from the Cursor Marketplace.':
-    'Cursor Marketplace から Appwrite プラグインをインストールします。',
-  'Open Cursor Marketplace': 'Cursor Marketplace を開く',
+  'Open the Appwrite plugin in the Marketplace and choose Add to Grok Build.':
+    'Marketplace で Appwrite プラグインを開き、Add to Grok Build を選択します。',
+  'Open Marketplace': 'Marketplace を開く',
   'Installs one skill without a plugin. Replace appwrite-review-loop with any skill below.':
     'プラグインなしでスキルを 1 つインストールします。appwrite-review-loop は下のどのスキルにも置き換えられます。',
   'Skills in the docs': 'ドキュメントのスキル',

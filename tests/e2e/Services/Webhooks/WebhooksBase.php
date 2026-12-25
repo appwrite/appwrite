@@ -6,6 +6,7 @@ use Appwrite\Event\Event;
 use Appwrite\Tests\Async;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
@@ -14,6 +15,7 @@ use Utopia\Database\Validator\Datetime as DatetimeValidator;
 trait WebhooksBase
 {
     use Async;
+    use WithoutHandover;
 
     /**
      * Asserts the delivery carries a fresh timestamp and a valid HMAC-SHA256
@@ -622,6 +624,21 @@ trait WebhooksBase
         $this->assertEquals(true, $updated['body']['tls']);
         $this->assertIsBool($updated['body']['tls']);
 
+        // An update that omits tls keeps certificate verification on
+        $updated = $this->updateWebhook(
+            $webhookId,
+            'Renamed Webhook',
+            ['users.*.create'],
+            null,
+            'https://appwrite.io',
+            null,
+            null,
+            null
+        );
+
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertTrue($updated['body']['tls']);
+
         // Cleanup
         $this->deleteWebhook($webhookId);
     }
@@ -664,6 +681,21 @@ trait WebhooksBase
         $get = $this->getWebhook($webhookId);
         $this->assertEquals(200, $get['headers']['status-code']);
         $this->assertEquals('newuser', $get['body']['authUsername']);
+
+        // An update that omits the user keeps it
+        $updated = $this->updateWebhook(
+            $webhookId,
+            'Renamed Webhook',
+            ['users.*.create'],
+            null,
+            'https://appwrite.io',
+            null,
+            null,
+            null
+        );
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame('newuser', $updated['body']['authUsername']);
+        $this->assertTrue($updated['body']['tls']);
 
         // 4-byte characters are the worst case for the encrypted size of the longest accepted password.
         $longest = $this->updateWebhook(
@@ -741,6 +773,21 @@ trait WebhooksBase
         $this->assertEquals(200, $updated['headers']['status-code']);
         $this->assertEquals(false, $updated['body']['enabled']);
         $this->assertIsBool($updated['body']['enabled']);
+
+        // An update that omits enabled keeps the webhook disabled
+        $updated = $this->updateWebhook(
+            $webhookId,
+            'Renamed Webhook',
+            ['users.*.create'],
+            null,
+            'https://appwrite.io',
+            null,
+            null,
+            null
+        );
+
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertFalse($updated['body']['enabled']);
 
         // Re-enable the webhook (should reset attempts to 0)
         $updated = $this->updateWebhook(
@@ -1067,8 +1114,10 @@ trait WebhooksBase
         $userId1 = $user1['body']['$id'];
 
         // Verify webhook delivery is signed with the original secret
-        $this->assertEventually(function () use ($userId1, $originalSecret) {
-            $delivery = $this->getLastRequest(function (array $request) use ($userId1) {
+        $this->assertEventually(function () use ($userId1, $originalSecret, $webhookId) {
+            // The project's own webhook delivers the same event to the same address, signed with its own secret.
+            $delivery = $this->getLastRequest(function (array $request) use ($userId1, $webhookId) {
+                $this->assertSame($webhookId, $request['headers']['X-Appwrite-Webhook-Id'] ?? '');
                 $this->assertStringContainsString(
                     "users.{$userId1}.create",
                     $request['headers']['X-Appwrite-Webhook-Events'] ?? ''
@@ -1107,8 +1156,10 @@ trait WebhooksBase
         $userId2 = $user2['body']['$id'];
 
         // Verify webhook delivery is signed with the new rotated secret
-        $this->assertEventually(function () use ($userId2, $newSecret) {
-            $delivery = $this->getLastRequest(function (array $request) use ($userId2) {
+        $this->assertEventually(function () use ($userId2, $newSecret, $webhookId) {
+            // The project's own webhook delivers the same event to the same address, signed with its own secret.
+            $delivery = $this->getLastRequest(function (array $request) use ($userId2, $webhookId) {
+                $this->assertSame($webhookId, $request['headers']['X-Appwrite-Webhook-Id'] ?? '');
                 $this->assertStringContainsString(
                     "users.{$userId2}.create",
                     $request['headers']['X-Appwrite-Webhook-Events'] ?? ''
@@ -1164,8 +1215,10 @@ trait WebhooksBase
         $userId = $user['body']['$id'];
 
         // Verify webhook delivery is signed with the custom secret
-        $this->assertEventually(function () use ($userId, $customSecret) {
-            $delivery = $this->getLastRequest(function (array $request) use ($userId) {
+        $this->assertEventually(function () use ($userId, $customSecret, $webhookId) {
+            // The project's own webhook delivers the same event to the same address, signed with its own secret.
+            $delivery = $this->getLastRequest(function (array $request) use ($userId, $webhookId) {
+                $this->assertSame($webhookId, $request['headers']['X-Appwrite-Webhook-Id'] ?? '');
                 $this->assertStringContainsString(
                     "users.{$userId}.create",
                     $request['headers']['X-Appwrite-Webhook-Events'] ?? ''
@@ -2279,6 +2332,35 @@ trait WebhooksBase
 
     // Delete webhook tests
 
+    public function testWebhookOldPaths(): void
+    {
+        $webhook = $this->createWebhook(Id::unique(), 'Old path', ['users.*.create'], null, 'https://appwrite.io', true, null, null);
+        $this->assertSame(201, $webhook['headers']['status-code']);
+        $webhookId = $webhook['body']['$id'];
+
+        $projectId = $this->getProject()['$id'];
+        // The path names the project, the console names itself.
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders(), $this->getSide() === 'console' ? ['x-appwrite-project' => 'console'] : []);
+        $path = '/projects/' . $projectId . '/webhooks';
+
+        $client = $this->clientWithoutHandover();
+
+        $list = $client->call(Client::METHOD_GET, $path, $headers);
+        $this->assertSame(200, $list['headers']['status-code']);
+        $this->assertContains($webhookId, \array_column($list['body']['webhooks'], '$id'));
+
+        $get = $client->call(Client::METHOD_GET, $path . '/' . $webhookId, $headers);
+        $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertSame($webhookId, $get['body']['$id']);
+
+        $delete = $client->call(Client::METHOD_DELETE, $path . '/' . $webhookId, $headers);
+        $this->assertSame(204, $delete['headers']['status-code']);
+        $this->assertSame(404, $this->getWebhook($webhookId)['headers']['status-code']);
+    }
+
     public function testDeleteWebhook(): void
     {
         $webhook = $this->createWebhook(
@@ -2668,10 +2750,17 @@ trait WebhooksBase
      */
     protected function webhookDeliveries(string $webhookId): array
     {
-        $response = @\file_get_contents('http://request-catcher-webhook:5000/__find_request__?' . \http_build_query([
+        $url = 'http://request-catcher-webhook:5000/__find_request__?' . \http_build_query([
             'header_X-Appwrite-Webhook-Id' => $webhookId,
-        ]));
-        $requests = \is_string($response) ? \json_decode($response, true) : [];
+        ]);
+
+        // The request catcher answers 500 when a request arrives while it searches.
+        $response = false;
+        $this->assertEventually(function () use ($url, &$response) {
+            $response = @\file_get_contents($url);
+            $this->assertIsString($response, 'The request catcher did not answer the lookup');
+        }, 5000, 100);
+        $requests = \json_decode($response, true);
 
         return \array_map($this->decodeRequestData(...), \is_array($requests) ? $requests : []);
     }
@@ -2691,7 +2780,7 @@ trait WebhooksBase
      */
     protected function listWebhooks(?array $queries, ?bool $total): mixed
     {
-        $webhooks = $this->client->call(Client::METHOD_GET, '/webhooks', array_merge([
+        $webhooks = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/webhooks', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
@@ -2704,7 +2793,7 @@ trait WebhooksBase
 
     protected function getWebhook(string $webhookId): mixed
     {
-        $webhook = $this->client->call(Client::METHOD_GET, '/webhooks/' . $webhookId, array_merge([
+        $webhook = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/webhooks/' . $webhookId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));
@@ -2797,7 +2886,7 @@ trait WebhooksBase
 
     protected function deleteWebhook(string $webhookId): mixed
     {
-        $webhook = $this->client->call(Client::METHOD_DELETE, '/webhooks/' . $webhookId, array_merge([
+        $webhook = $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/webhooks/' . $webhookId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));

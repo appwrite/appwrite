@@ -35,12 +35,7 @@ export function readInitTicketStorageConfigFromEnv(
 }
 
 export function getInitTicketStorageConfig(): InitTicketStorageConfig {
-  if (typeof import.meta !== 'undefined' && import.meta.env) {
-    return readInitTicketStorageConfigFromEnv(
-      import.meta.env as unknown as EnvRecord,
-    )
-  }
-  return readInitTicketStorageConfigFromEnv(process.env as EnvRecord)
+  return readInitTicketStorageConfigFromEnv(import.meta.env ?? process.env)
 }
 
 export function isInitTicketStorageConfigured(): boolean {

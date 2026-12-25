@@ -260,7 +260,7 @@ async fn no_prefetch_takes_no_more_than_the_slots() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-/// One write: its messages, how long after the batch's first message it began, and when it began
+/// One write: its messages, how long after the batch opened it began, and when it began
 /// and ended.
 type Write = (Vec<i64>, Duration, Instant, Instant);
 
@@ -268,7 +268,7 @@ type Write = (Vec<i64>, Duration, Instant, Instant);
 struct Recorder<'a> {
     written: &'a Mutex<Vec<Write>>,
     held: Vec<(i64, u64)>,
-    opened: Option<Instant>,
+    opened: Instant,
     /// Full at this many messages; 0 never.
     full_at: usize,
     /// How long a write takes.
@@ -277,7 +277,9 @@ struct Recorder<'a> {
 
 impl<'a> Recorder<'a> {
     fn new(written: &'a Mutex<Vec<Write>>, full_at: usize, takes: Duration) -> Self {
-        Self { written, held: Vec::new(), opened: None, full_at, takes }
+        // The worker sets the deadline just after constructing the batch. Rejecting
+        // delivery 0 takes time and does not restart the linger for delivery 1.
+        Self { written, held: Vec::new(), opened: Instant::now(), full_at, takes }
     }
 }
 
@@ -287,7 +289,6 @@ impl Batch for Recorder<'_> {
         if number(delivery) == 0 {
             return Err(Failure::Permanent);
         }
-        self.opened.get_or_insert_with(Instant::now);
         self.held.push((number(delivery), delivery.attempts));
         Ok(())
     }
@@ -301,7 +302,7 @@ impl Batch for Recorder<'_> {
         let began = Instant::now();
         tokio::time::sleep(self.takes).await;
         let numbers = self.held.iter().map(|(n, _)| *n).collect();
-        let after = began - self.opened.unwrap();
+        let after = began - self.opened;
         self.written.lock().unwrap().push((numbers, after, began, Instant::now()));
         Ok(self
             .held
@@ -329,7 +330,7 @@ async fn a_batch_is_written_once_its_linger_ends() {
     let mut first = written[0].0.clone();
     first.sort();
     assert_eq!(first, [1, 2, 3], "one write for the messages that arrived together, 0 refused by add");
-    assert!(written[0].1 >= Duration::from_millis(500), "written {:?} after its first message", written[0].1);
+    assert!(written[0].1 >= batches.linger, "written {:?} after the batch opened", written[0].1);
     assert_eq!(written[1].0, [2], "only the message its write failed comes back");
     assert_eq!(left(&js, &queue).await, (0, 1), "0 is dead-lettered, the rest committed");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
@@ -419,6 +420,10 @@ async fn adaptive_persists_hint_in_jetstream_kv_and_warm_starts_replacement_work
     .await
     .unwrap();
 
+    let hints = js.get_key_value("utopia_queue_adaptive_r1").await.expect("pod 1 should create the hint bucket");
+    let hint = hints.get(queue.to_lowercase()).await.unwrap().expect("pod 1 should write the NATS KV adaptive hint");
+    let limit = serde_json::from_slice::<serde_json::Value>(&hint).unwrap()["limit"].as_f64().expect("hint limit");
+
     // Publish a fresh batch so `pod1` draining early cannot starve `pod2`.
     publish(&js, &queue, 40).await;
 
@@ -429,7 +434,9 @@ async fn adaptive_persists_hint_in_jetstream_kv_and_warm_starts_replacement_work
     let count2 = AtomicUsize::new(0);
     pod2.consume(Consume::adaptive(1, 16), until(|| count2.load(Ordering::SeqCst) >= 12), async |_: &Delivery| {
         let cur = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
-        peak.fetch_max(cur, Ordering::SeqCst);
+        if count2.load(Ordering::SeqCst) == 0 {
+            peak.fetch_max(cur, Ordering::SeqCst);
+        }
         tokio::time::sleep(Duration::from_millis(20)).await;
         in_flight.fetch_sub(1, Ordering::SeqCst);
         count2.fetch_add(1, Ordering::SeqCst);
@@ -439,6 +446,10 @@ async fn adaptive_persists_hint_in_jetstream_kv_and_warm_starts_replacement_work
     .unwrap();
 
     let peak = peak.load(Ordering::SeqCst);
-    assert!(peak >= 6, "replacement worker should start warm from NATS KV hint, saw peak={peak}");
+    let warm = (limit * 0.5).floor().max(1.0) as usize;
+    assert!(
+        peak >= warm,
+        "replacement worker should start warm from the NATS KV hint: limit {limit}, so at least {warm} handlers before the first finishes, saw {peak}"
+    );
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }

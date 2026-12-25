@@ -20,11 +20,12 @@
 //! and kept for every handle over it while the pool lives: the capabilities, each feature,
 //! the limits per shared-tables mode, and [`Capability::DefinedAttributes`] per schema mode
 //! this handle set (a connection with a schema mode of its own is asked every time while the
-//! handle leaves the mode unset). Timeouts are this handle's own state: setting one
-//! opens no connection; each checkout is put in them.
+//! handle leaves the mode unset, or answers as one last did when none is free). Timeouts are
+//! this handle's own state: setting one opens no connection; each checkout is put in them.
 //!
-//! The synchronous methods of the contract (capabilities, limits, casting,
-//! builders) check a connection out too, and take one that is free at once.
+//! The synchronous methods of the contract (capabilities, limits, builders,
+//! and casting that names no [`Conversion`]) check a connection out too, and
+//! take one that is free at once.
 //! When none is, on a multi-threaded runtime one call at a time waits for it
 //! in place ([`IN_PLACE_WAITS`]); the others fail. Each wait in place holds a
 //! thread of the runtime, so letting every call wait lets a burst that has
@@ -48,17 +49,18 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
-use utopia_pools::{Connection as Lent, Resource, Stack};
+use utopia_pools::{Channel, Connection as Lent, Hold, Resource, Stack};
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::{
-    Adapter, Casting, Connection, Feature, Features, Find, Geometry, Limits, QueryBuilder, RawQuery, Relationships,
-    Schemaless, Spare, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody, Upserts,
+    Adapter, Casting, Connection, Conversion, ExtraConnection, Feature, Features, Find, Geometry, Limits, QueryBuilder,
+    RawQuery, Relationships, Schemaless, Spare, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody,
+    TransactionEnd, Upserts,
 };
 use crate::attribute::Attribute;
 use crate::capability::{Capabilities, Capability};
@@ -168,6 +170,9 @@ struct Answers {
     /// The form the connections return geometries in, once asked; `Some(None)` when decoding one
     /// needs a connection.
     geometry: Mutex<Option<Option<Geometry>>>,
+    /// The conversions of the connections, once asked; `Some(None)` when casting needs a
+    /// connection.
+    conversion: Mutex<Option<Option<&'static dyn Conversion>>>,
 }
 
 impl Answers {
@@ -179,6 +184,14 @@ impl Answers {
         let mut known = lock(&self.limits);
         if !known.iter().any(|(mode, _)| *mode == shared_tables) {
             known.push((shared_tables, limits));
+        }
+    }
+
+    fn keep_defined_attributes(&self, mode: i8, answer: bool) {
+        let mut known = lock(&self.defined_attributes);
+        match known.iter_mut().find(|(m, _)| *m == mode) {
+            Some((_, kept)) => *kept = answer,
+            None => known.push((mode, answer)),
         }
     }
 }
@@ -223,7 +236,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// A pool failure as a database error: PHP lets the pool's exception
-/// through (`Exception`, or `InvalidArgumentException`).
+/// through (`Exception`, or `InvalidArgumentException`). A pool that lent no
+/// connection in time is told apart by its [`EXHAUSTED_STATE`] ([`is_exhausted`]).
 fn pool_error(error: utopia_pools::Error) -> Error {
     match error {
         utopia_pools::Error::Init(cause) => match cause.downcast::<Error>() {
@@ -231,8 +245,67 @@ fn pool_error(error: utopia_pools::Error) -> Error {
             Err(cause) => Error::new(Kind::Exception, cause.to_string()),
         },
         utopia_pools::Error::InvalidArgument(message) => Error::new(Kind::InvalidArgument, message),
+        utopia_pools::Error::Exhausted(message) => {
+            Error::new(Kind::Exception, message).with_string_code(EXHAUSTED_STATE.as_bytes())
+        }
         other => Error::new(Kind::Exception, other.to_string()),
     }
+}
+
+utopia_async::task_local! {
+    static APPLIED: Arc<AtomicBool>;
+}
+
+/// `future`, telling apart whether a call of it may have applied something to a pooled
+/// database ([`may_have_applied`]): an API request.
+pub async fn tracking_writes<F: Future>(future: F) -> F::Output {
+    APPLIED.scope(Arc::new(AtomicBool::new(false)), future).await
+}
+
+/// Whether, in [`tracking_writes`], a write outside a transaction got a pooled connection (a read
+/// is none, also one that locks or goes to the write pool), or a
+/// transaction committed or could not confirm its commit; `true` outside it. A transaction that
+/// was rolled back, or never sent its commit, leaves it as it was, except for its schema changes,
+/// which MySQL and MariaDB commit at once. Overstates doubt (a write that failed), never
+/// understates it, as Cloud's `Pool::$applied` does.
+pub fn may_have_applied() -> bool {
+    APPLIED.try_with(|applied| applied.load(Ordering::Relaxed)).unwrap_or(true)
+}
+
+/// The calls [`Pool::is_write`] counts as writes that apply nothing.
+const NOT_APPLYING: [&str; 4] = ["getSequences", "reconnect", "rollbackTransaction", "analyzeCollection"];
+
+/// The calls that apply nothing before the transaction they run in commits. Any other write, such
+/// as a schema change, may apply at once.
+const TRANSACTIONAL: [&str; 12] = [
+    "startTransaction",
+    "commitTransaction",
+    "createDocument",
+    "createDocuments",
+    "updateDocument",
+    "updateDocuments",
+    "increaseDocumentAttribute",
+    "deleteDocument",
+    "deleteDocuments",
+    "deleteDocumentsMatching",
+    "upsertDocument",
+    "upsertDocuments",
+];
+
+/// A call of the current [`tracking_writes`] may have applied something.
+fn applied() {
+    let _ = APPLIED.try_with(|applied| applied.store(true, Ordering::Relaxed));
+}
+
+/// The [`Error::state`] of a call whose pool lent it no connection in time
+/// ([`utopia_pools::Error::Exhausted`]).
+pub const EXHAUSTED_STATE: &str = "exhausted";
+
+/// Whether `error` is a call's pool lending it no connection in time: PHP's
+/// `Pool '...' could not provide a connection ...` `\Exception`, which Cloud's
+/// `Failure::isRefusal()` tells apart by its message.
+pub fn is_exhausted(error: &Error) -> bool {
+    error.kind() == Kind::Exception && error.state() == Some(EXHAUSTED_STATE)
 }
 
 /// The message of a call to a feature the pooled adapter lacks
@@ -383,19 +456,30 @@ impl Lane {
 
 /// A connection checked out for one call: destroyed (its capacity freed)
 /// when the call's future is dropped before it ends.
-struct Checkout(Option<Lent<Pooled>>);
+/// Its time counts in the request's timings either way.
+struct Checkout<'a> {
+    connection: Option<Lent<Pooled>>,
+    pool: &'a str,
+    hold: Hold,
+    since: Instant,
+}
 
-impl Checkout {
+impl<'a> Checkout<'a> {
+    fn new(connection: &Lent<Pooled>, pool: &'a str, hold: Hold) -> Self {
+        Checkout { connection: Some(connection.clone()), pool, hold, since: Instant::now() }
+    }
+
     fn done(mut self) {
-        self.0 = None;
+        self.connection = None;
     }
 }
 
-impl Drop for Checkout {
+impl Drop for Checkout<'_> {
     fn drop(&mut self) {
-        if let Some(connection) = self.0.take() {
+        if let Some(connection) = self.connection.take() {
             connection.destroy();
         }
+        utopia_pools::Timings::held_for(self.pool, self.hold, self.since.elapsed());
     }
 }
 
@@ -473,6 +557,99 @@ impl<S> std::fmt::Debug for Pool<S> {
     }
 }
 
+/// Settings for [`Pool::from_dsn`] and [`Pool::connect`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PoolOptions {
+    /// Pool name reported in pool errors and telemetry (default `"database"`).
+    pub name: String,
+    /// Maximum number of concurrent connections in the pool (clamped to at least 1; default `4`).
+    pub size: usize,
+    /// How long a checkout waits for a free connection before failing (default `10s`).
+    pub timeout: Duration,
+}
+
+impl Default for PoolOptions {
+    fn default() -> Self {
+        Self { name: "database".to_owned(), size: 4, timeout: Duration::from_secs(10) }
+    }
+}
+
+impl PoolOptions {
+    /// Pool options named `name`, with default size (`4`) and checkout timeout (`10s`).
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into(), ..Self::default() }
+    }
+
+    /// Sets the maximum number of connections in the pool (minimum `1`).
+    #[must_use]
+    pub fn size(mut self, size: usize) -> Self {
+        self.size = size.max(1);
+        self
+    }
+
+    /// Sets how long a checkout waits for a free connection.
+    #[must_use]
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+}
+
+impl Pool<Channel<Pooled>> {
+    /// Validates `dsn` and builds a lazy [`Pool`] drawing connections via [`super::connect`].
+    ///
+    /// No network connection is opened until [`Pool::warm`] or the first operation runs. If `dsn`
+    /// carries a database/schema name in its path, it is applied to the returned handle.
+    // Without an engine no DSN parses, so the connection closure never runs.
+    #[cfg_attr(
+        not(any(feature = "postgres", feature = "mariadb", feature = "sqlite", feature = "mongo")),
+        allow(unused_variables)
+    )]
+    pub fn from_dsn(dsn: &str, options: PoolOptions) -> Result<Self> {
+        let parsed = super::dsn::ParsedDsn::parse(dsn)?;
+        let database = parsed.database().map(str::to_owned);
+        let timeout = options.timeout.as_secs_f64();
+        let inner = utopia_pools::Pool::new(
+            Channel::new(),
+            &options.name,
+            options.size.max(1),
+            move || {
+                let parsed = parsed.clone();
+                async move { Ok::<_, Error>(Pooled(parsed.connect().await?)) }
+            },
+            timeout,
+        )
+        .map_err(pool_error)?;
+        inner.fail_fast();
+        let pool = Self::new(inner);
+        if let Some(db) = database {
+            pool.set_database(&db);
+        }
+        Ok(pool)
+    }
+
+    /// Builds a [`Pool`] via [`Pool::from_dsn`] and warms capability/limit metadata immediately.
+    ///
+    /// ```no_run
+    /// # async fn demo() -> utopia_database::Result<()> {
+    /// use std::sync::Arc;
+    /// use utopia_cache::Cache;
+    /// use utopia_database::Database;
+    /// use utopia_database::adapter::pool::{Pool, PoolOptions};
+    ///
+    /// let pool = Pool::connect("mysql://root:pass@localhost:3306/appwrite", PoolOptions::new("console")).await?;
+    /// let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::None)));
+    /// let db = Database::new(Arc::new(pool), cache);
+    /// # let _ = db;
+    /// # Ok(()) }
+    /// ```
+    pub async fn connect(dsn: &str, options: PoolOptions) -> Result<Self> {
+        let pool = Self::from_dsn(dsn, options)?;
+        pool.warm().await?;
+        Ok(pool)
+    }
+}
+
 impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
     /// A pooled adapter drawing its connections from `pool`. Building it
     /// opens no connection.
@@ -534,6 +711,27 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         &self.pool
     }
 
+    /// A fresh handle over the same underlying connection pool(s), lane, and warmed metadata,
+    /// carrying this handle's database name so callers can scope independent namespaces or tenants
+    /// concurrently.
+    pub fn handle(&self) -> Self {
+        let mut handle = match &self.replica {
+            Some(replica) => {
+                let rw = Pool::read_write(self.pool.clone(), replica.read.clone());
+                rw.set_sticky(replica.sticky.load(Ordering::Relaxed));
+                rw.set_sticky_duration(replica.sticky_ms.load(Ordering::Relaxed));
+                rw
+            }
+            None => Pool::new(self.pool.clone()),
+        };
+        handle.lane = self.lane.clone();
+        let db = self.database();
+        if !db.is_empty() {
+            handle.set_database(&db);
+        }
+        handle
+    }
+
     /// How long reads stay on the write pool after a write
     /// (`ReadWritePool::setStickyDuration()`; no effect on a plain pool).
     pub fn set_sticky_duration(&self, milliseconds: i64) -> &Self {
@@ -558,7 +756,8 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
     /// Not in PHP, whose synchronous calls check a connection out.
     pub async fn warm(&self) -> Result<()> {
         let shared_tables = self.shared_tables();
-        let (capabilities, features, limits, other_limits, geometry) = self
+        let mode = lock(&self.schemaless).map_or(FIXED_SCHEMA, i8::from);
+        let (capabilities, features, limits, other_limits, geometry, conversion, defined) = self
             .delegate("capabilities", false, |a| async move {
                 let features: Vec<(Feature, bool)> = Feature::ALL.iter().map(|f| (*f, a.has_feature(*f))).collect();
                 let geometry = geometry_of(&*a);
@@ -568,10 +767,13 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
                 a.set_shared_tables(!shared_tables);
                 let other_limits = a.limits();
                 a.set_shared_tables(shared_tables);
-                Ok((a.capabilities(), features, limits, other_limits, geometry))
+                let defined = a.supports(Capability::DefinedAttributes);
+                Ok((a.capabilities(), features, limits, other_limits, geometry, conversion_of(&*a), defined))
             })
             .await?;
         *lock(&self.answers.geometry) = Some(geometry);
+        *lock(&self.answers.conversion) = Some(conversion);
+        self.answers.keep_defined_attributes(mode, defined);
         self.answers.keep_limits(shared_tables, limits.clone());
         self.answers.keep_limits(!shared_tables, other_limits);
         *lock(&self.answers.capabilities) = Some(capabilities);
@@ -701,9 +903,36 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
                 || WRITE_POOL_METADATA_METHODS.contains(&method))
     }
 
+    fn hold(method: &str) -> Hold {
+        if Self::is_write(method, false) { Hold::Write } else { Hold::Read }
+    }
+
     /// Runs `f` on a connection (`delegate()` / `borrowAndInvoke()`): the
     /// pinned one, else one checked out of the pool the call goes to.
+    /// A write that got a connection may have applied something ([`may_have_applied`]); in a
+    /// transaction its commit decides.
     async fn delegate<R, F, Fut>(&self, method: &'static str, decides_write: bool, f: F) -> Result<R>
+    where
+        F: FnOnce(Arc<dyn Adapter>) -> Fut + Send,
+        Fut: Future<Output = Result<R>> + Send,
+        R: Send,
+    {
+        let awaits_commit = self.pin().is_some() && TRANSACTIONAL.contains(&method);
+        let result = self.route(method, decides_write, f).await;
+        // A read stores nothing, whichever pool it goes to.
+        if Self::is_write(method, decides_write)
+            && !READ_METHODS.contains(&method)
+            && !NOT_APPLYING.contains(&method)
+            && !awaits_commit
+            && !result.as_ref().is_err_and(is_exhausted)
+        {
+            applied();
+        }
+        result
+    }
+
+    /// [`Pool::delegate`]'s call, on the pool it goes to.
+    async fn route<R, F, Fut>(&self, method: &'static str, decides_write: bool, f: F) -> Result<R>
     where
         F: FnOnce(Arc<dyn Adapter>) -> Fut + Send,
         Fut: Future<Output = Result<R>> + Send,
@@ -718,12 +947,16 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             replica.stick();
             return result;
         }
-        if self.pin().is_some() || replica.is_sticky() || WRITE_POOL_METADATA_METHODS.contains(&method) {
+        if self.pin().is_some()
+            || replica.is_sticky()
+            || WRITE_POOL_METADATA_METHODS.contains(&method)
+            || crate::database::readback::WRITER_READBACK.try_with(|_| ()).is_ok()
+        {
             replica.record(method, false);
             return self.borrow_and_invoke(method, f).await;
         }
         replica.record(method, true);
-        self.checkout(method, &replica.read, f).await
+        self.checkout(method, &replica.read, f).await.map_err(|e| e.of_pool(replica.read.name()))
     }
 
     /// `Pool::borrowAndInvoke()`: the pinned connection under the caller's
@@ -739,9 +972,9 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             let tenant = self.tenant();
             let _called = Called::new(self.pool.name(), method);
             let call = self.invoke(pinned.clone(), f);
-            return pinned.state().tenant().with(tenant, call).await;
+            return pinned.state().tenant().with(tenant, call).await.map_err(|e| e.of_pool(self.pool.name()));
         }
-        self.checkout(method, &self.pool, f).await
+        self.checkout(method, &self.pool, f).await.map_err(|e| e.of_pool(self.pool.name()))
     }
 
     /// Runs `f` on a connection of `pool`, handed back after
@@ -753,7 +986,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         R: Send,
     {
         let connection = pool.pop().await.map_err(pool_error)?;
-        let checkout = Checkout(Some(connection.clone()));
+        let checkout = Checkout::new(&connection, pool.name(), Self::hold(method));
         let adapter = connection.resource().0.clone();
         *lock(&self.last) = Some(adapter.clone());
         let called = Called::new(pool.name(), method);
@@ -790,7 +1023,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             Some(replica) => {
                 if Self::is_write(method, false) {
                     replica.record(method, false);
-                    let result = self.borrow_sync(pinned, &self.pool, f);
+                    let result = self.borrow_sync(method, pinned, &self.pool, f);
                     replica.stick();
                     return result;
                 }
@@ -800,8 +1033,8 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             }
         };
         match (&self.replica, read) {
-            (Some(replica), true) => self.borrow_sync(None, &replica.read, f),
-            _ => self.borrow_sync(pinned, &self.pool, f),
+            (Some(replica), true) => self.borrow_sync(method, None, &replica.read, f),
+            _ => self.borrow_sync(method, pinned, &self.pool, f),
         }
     }
 
@@ -823,6 +1056,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
 
     fn borrow_sync<R>(
         &self,
+        method: &'static str,
         pinned: Option<Arc<dyn Adapter>>,
         pool: &utopia_pools::Pool<Pooled, S>,
         f: impl FnOnce(&dyn Adapter) -> Result<R>,
@@ -846,7 +1080,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
                 ));
             }
         };
-        let checkout = Checkout(Some(connection.clone()));
+        let checkout = Checkout::new(&connection, pool.name(), Self::hold(method));
         let adapter = connection.resource().0.clone();
         *lock(&self.last) = Some(adapter.clone());
         let result = self.sync_borrowed(&*adapter).and_then(|()| invoke(&*adapter, Box::new(f)));
@@ -862,23 +1096,47 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
 
     /// `supports(DefinedAttributes)`: asked every time while the handle
     /// leaves the schema mode unset over connections with a mode of their
-    /// own; otherwise once per pool and mode.
+    /// own; otherwise once per pool and mode. While no connection is free to
+    /// ask, the answer follows the mode this handle set, else it is the one a
+    /// connection last gave.
     fn supports_defined_attributes(&self) -> bool {
         let mode = *lock(&self.schemaless);
-        if mode.is_none() && self.has_feature(Feature::Schemaless) {
-            return self.delegate_sync("supports", |a| Ok(a.supports(Capability::DefinedAttributes))).unwrap_or(false);
+        let key = mode.map_or(FIXED_SCHEMA, i8::from);
+        let kept = lock(&self.answers.defined_attributes).iter().find(|(m, _)| *m == key).map(|(_, known)| *known);
+        let has_mode = self.has_feature(Feature::Schemaless);
+        if let Some(kept) = kept
+            && (mode.is_some() || !has_mode)
+        {
+            return kept;
         }
-        let mode = mode.map_or(FIXED_SCHEMA, i8::from);
-        if let Some((_, known)) = lock(&self.answers.defined_attributes).iter().find(|(m, _)| *m == mode) {
-            return *known;
+        let unasked = if has_mode { mode.map_or(kept, |schemaless| Some(!schemaless)) } else { None };
+        if let Some(unasked) = unasked
+            && self.pin().is_none()
+            && self.read_pool().count() == 0
+        {
+            return unasked;
         }
         match self.delegate_sync("supports", |a| Ok(a.supports(Capability::DefinedAttributes))) {
             Ok(answer) => {
-                lock(&self.answers.defined_attributes).push((mode, answer));
+                self.answers.keep_defined_attributes(key, answer);
                 answer
             }
-            Err(_) => false,
+            Err(_) => unasked.unwrap_or(false),
         }
+    }
+
+    /// The conversions to cast with outside a transaction, whose pinned connection casts itself:
+    /// kept per pool, else asked of one connection ([`Pool::warm`] asks it ahead).
+    fn known_conversion(&self) -> Result<Option<&'static dyn Conversion>> {
+        if self.pin().is_some() {
+            return Ok(None);
+        }
+        if let Some(known) = *lock(&self.answers.conversion) {
+            return Ok(known);
+        }
+        let answer = self.delegate_sync("castBefore", |a| Ok(conversion_of(a)))?;
+        *lock(&self.answers.conversion) = Some(answer);
+        Ok(answer)
     }
 
     /// The hostname of the connections, unless this handle was given one
@@ -935,6 +1193,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
 
     fn as_any(&self) -> &dyn Any {
         self
+    }
+
+    fn pool_name(&self) -> Option<&str> {
+        Some(self.pool.name())
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -1062,14 +1324,45 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         }
     }
 
+    fn locks_rows(&self) -> bool {
+        self.pin().is_some_and(|pinned| pinned.locks_rows())
+    }
+
+    /// The pinned connection's engine inside a transaction, else the last one lent, else `pool`.
+    fn engine_name(&self) -> &'static str {
+        if let Some(pinned) = self.pin() {
+            return pinned.engine_name();
+        }
+        lock(&self.last).as_ref().map_or("pool", |last| last.engine_name())
+    }
+
     fn spare_connections(&self) -> Option<Spare> {
-        // A read goes to the replicas unless the handle sticks to the write pool.
-        let pool = match &self.replica {
-            Some(replica) if !replica.is_sticky() => &replica.read,
-            _ => &self.pool,
-        };
+        let pool = self.read_pool();
         let free = if self.pin().is_some() { 0 } else { pool.count() };
-        Some(Spare { free, size: pool.size() })
+        Some(Spare {
+            free,
+            size: pool.size(),
+            waiting: pool.waiting(),
+            longest_wait: pool.longest_wait(),
+            pool: pool.identity(),
+        })
+    }
+
+    fn connection_timeout(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs_f64(self.read_pool().timeout().clamp(0.0, 1e9)))
+    }
+
+    fn extra_connection(&self, most: fn(usize) -> usize) -> Option<ExtraConnection> {
+        if self.pin().is_some() {
+            return None;
+        }
+        let write = self.pool.extra(most(self.pool.size()))?;
+        match &self.replica {
+            Some(replica) => {
+                replica.read.extra(most(replica.read.size())).map(|read| ExtraConnection::new((write, read)))
+            }
+            None => Some(ExtraConnection::new(write)),
+        }
     }
 
     fn is_retryable(&self, failure: &Error) -> bool {
@@ -1190,6 +1483,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         delegate!(self, "deleteIndex", |a| a.delete_index(collection, key).await)
     }
 
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        delegate!(self, "getSharedIndexes", |a| a.shared_indexes(collection, owner).await)
+    }
+
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         delegate!(self, "renameIndex", |a| a.rename_index(collection, old, new).await)
     }
@@ -1220,6 +1517,19 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         skip_permissions: bool,
     ) -> Result<Document> {
         delegate!(self, "updateDocument", |a| a.update_document(collection, id, document, skip_permissions).await)
+    }
+
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        skip_permissions: bool,
+    ) -> Result<Document> {
+        delegate!(self, "updateDocument", |a| a
+            .update_document_fields(collection, id, document, requested, skip_permissions)
+            .await)
     }
 
     async fn update_documents(
@@ -1280,7 +1590,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     }
 
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
-        let decides_write = options.for_permission != PermissionType::Read;
+        let decides_write = options.for_permission != PermissionType::Read || options.for_update;
         let _slot = self.slot("find").await?;
         delegate!(self, "find", write: decides_write, |a| a.find(collection, queries, options).await)
     }
@@ -1344,18 +1654,26 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
 }
 
 impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
+    /// The pool a read goes to: the replicas unless the handle sticks to the write pool.
+    fn read_pool(&self) -> &utopia_pools::Pool<Pooled, S> {
+        match &self.replica {
+            Some(replica) if !replica.is_sticky() => &replica.read,
+            _ => &self.pool,
+        }
+    }
+
     async fn transaction(&self, body: TransactionBody<'_>) -> Result<()> {
         if let Some(pinned) = self.pin() {
             body(pinned).await;
             return Ok(());
         }
         let connection = self.pool.pop().await.map_err(pool_error)?;
-        let checkout = Checkout(Some(connection.clone()));
+        let checkout = Checkout::new(&connection, self.pool.name(), Hold::Transaction);
         let adapter = connection.resource().0.clone();
         *lock(&self.last) = Some(adapter.clone());
         // The body's own failure reaches the caller through `with_transaction`;
         // here it only decides how the connection is handed back.
-        let (succeeded, refused) = match self.sync_borrowed(&*adapter) {
+        let (end, refused) = match self.sync_borrowed(&*adapter) {
             Ok(()) => {
                 let run = body(adapter.clone());
                 let ignoring = self.state.ignoring_duplicates().get();
@@ -1364,10 +1682,13 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
                 });
                 (pinned.await, None)
             }
-            Err(e) => (false, Some(e)),
+            Err(e) => (TransactionEnd { succeeded: false, applied: false }, Some(e)),
         };
+        if end.applied {
+            applied();
+        }
         self.release_borrowed(&*adapter);
-        self.pool.release(&connection, !succeeded).await;
+        self.pool.release(&connection, !end.succeeded).await;
         checkout.done();
         match refused {
             Some(e) => Err(e),
@@ -1378,18 +1699,27 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
 
 impl<S: utopia_pools::Adapter<Pooled>> Casting for Pool<S> {
     fn cast_before(&self, collection: &Collection, document: Document) -> Result<Document> {
+        if let Some(conversion) = self.known_conversion()? {
+            return conversion.cast_before(self.supports_defined_attributes(), collection, document);
+        }
         self.delegate_sync("castBefore", move |a| {
             feature(a.casting(), Feature::Casting)?.cast_before(collection, document)
         })
     }
 
     fn cast_after(&self, collection: &Collection, documents: Vec<Document>) -> Result<Vec<Document>> {
+        if let Some(conversion) = self.known_conversion()? {
+            return conversion.cast_after(self.supports_defined_attributes(), collection, documents);
+        }
         self.delegate_sync("castAfter", move |a| {
             feature(a.casting(), Feature::Casting)?.cast_after(collection, documents)
         })
     }
 
     fn cast_datetime(&self, value: &str) -> Result<Value> {
+        if let Some(conversion) = self.known_conversion()? {
+            return conversion.cast_datetime(value);
+        }
         self.delegate_sync("castDatetime", |a| feature(a.casting(), Feature::Casting)?.cast_datetime(value))
     }
 }
@@ -1529,6 +1859,11 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         *lock(&self.answers.geometry) = Some(answer);
         Ok(answer)
     }
+}
+
+/// The conversions of an adapter that casts without a connection.
+fn conversion_of(adapter: &dyn Adapter) -> Option<&'static dyn Conversion> {
+    adapter.casting().and_then(|c| c.conversion())
 }
 
 /// The form an adapter's engine returns geometries in, when it names one.

@@ -2,41 +2,52 @@
 
 use utopia_auth::hashes::Scrypt;
 use utopia_http::Response;
-use utopia_validators::object::{Range, Text};
 
 use appwrite_core::Result;
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::validators::Password;
+use appwrite_core::params;
+use appwrite_core::platform::params::{RequiredText, RoleId, Text};
+use appwrite_core::platform::{ActionContext, Route};
 
+use crate::http::users::import_user;
+use crate::http::users::inputs::{Email, HashKind, ImportedPassword, ScryptCost};
 use crate::http::users::scrypt::argument;
-use crate::http::users::{common, finish, name};
 use crate::{WRITE, audit};
+
+params! { Params {
+    user_id: param!("userId", RoleId, "User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+    email: param!("email", Email, "User email."),
+    password: param!("password", ImportedPassword(HashKind::Other), "User password hashed using Scrypt."),
+    password_salt: param!("passwordSalt", RequiredText(128), "Optional salt used to hash password."),
+    password_cpu: param!("passwordCpu", ScryptCost(2, 65536, 8), "Optional CPU cost used to hash password. Must be a power of two, at most 65536."),
+    password_memory: param!("passwordMemory", ScryptCost(1, 16, 14), "Optional memory cost used to hash password. Maximum is 16."),
+    password_parallel: param!("passwordParallel", ScryptCost(1, 4, 1), "Optional parallelization cost used to hash password. Maximum is 4."),
+    password_length: param!("passwordLength", ScryptCost(16, 128, 64), "Optional hash length used to hash password. Must be between 16 and 128."),
+    name: param!("name", Text(128, ""), "User name. Max length: 128 chars."),
+} }
 
 pub const ROUTE: Route = route!(
     POST "/v1/users/scrypt",
     name: "createScryptUser",
     sdk: "createScryptUser",
     scopes: WRITE,
+    summary: "Create user with Scrypt password",
+    description: "Create a new user. Password provided must be hashed with the [Scrypt](https://github.com/Tarsnap/scrypt) algorithm. Use the [POST /users](https://appwrite.io/docs/server/users#usersCreate) endpoint to create users with a plain text password.",
+    group: "users",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[(201, "user")],
     audit: audit("user.create", "user/{response.$id}"),
     dry_run: true,
-    action: action
+    serve: Rust(action)
 );
 
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let c = common(context, &Password::default())?;
-    let salt = context.required_str("passwordSalt", &Text::new(128))?;
-    let cpu = context.required("passwordCpu", &Range::new(2, 65536))?;
-    let memory = context.required("passwordMemory", &Range::new(1, 16))?;
-    let parallel = context.required("passwordParallel", &Range::new(1, 4))?;
-    let length = context.required("passwordLength", &Range::new(16, 128))?;
-    let n = name(context)?;
-    let as_int = |v: &serde_json::Value| Range::value(v).unwrap_or(0);
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let mut hash = Scrypt::new();
-    hash.set_salt(salt.as_bytes())
-        .and_then(|h| h.set_cpu_cost(as_int(&cpu)))
-        .and_then(|h| h.set_memory_cost(as_int(&memory)))
-        .and_then(|h| h.set_parallel_cost(as_int(&parallel)))
-        .and_then(|h| h.set_length(as_int(&length)))
+    hash.set_salt(params.password_salt.as_bytes())
+        .and_then(|h| h.set_cpu_cost(params.password_cpu))
+        .and_then(|h| h.set_memory_cost(params.password_memory))
+        .and_then(|h| h.set_parallel_cost(params.password_parallel))
+        .and_then(|h| h.set_length(params.password_length))
         .map_err(argument)?;
-    finish(context, c, n, Box::new(hash)).await
+    import_user(context, params.user_id, params.email, params.password, params.name, Box::new(hash)).await
 }

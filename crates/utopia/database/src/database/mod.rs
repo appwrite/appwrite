@@ -54,6 +54,7 @@ mod keys;
 mod memo;
 mod queries;
 mod raw;
+pub mod readback;
 mod relationships;
 mod retry;
 mod scopes;
@@ -101,9 +102,25 @@ pub use futures_util::future::BoxFuture;
 pub use futures_util::stream::BoxStream;
 
 pub use consts::*;
+pub(crate) use documents::{Given, Working};
 pub use filters::Filter;
 pub use hooks::Hook;
-pub use transactions::Context;
+pub use transactions::{CommitOutcome, Context};
+
+/// Enables or disables the process-wide in-memory caches of parsed collection
+/// definitions, collections, and built documents.
+///
+/// Enabled by default for high-QPS servers. Low-frequency background tasks and
+/// schedulers can pass `false` at startup to avoid retaining built model copies
+/// in RAM between ticks while still using the external cache backend. Passing
+/// `false` also drops any models already kept.
+pub fn set_model_cache_enabled(enabled: bool) {
+    memo::set_enabled(enabled);
+    if !enabled {
+        collections::clear_memos();
+        documents::cached::clear_memos();
+    }
+}
 
 use crate::adapter::{Adapter, Profile};
 use crate::cache::{Invalidator, Query as QueryCache};
@@ -207,6 +224,8 @@ pub(crate) struct Inner {
     /// id; a scope is open from the outermost `withInvalidationScope()` to
     /// its end).
     pub(crate) context: Scoped<Option<Arc<Context>>>,
+    /// An opt-in observer scoped to a single document mutation.
+    write_observer: Scoped<Option<Arc<transactions::WriteObserver>>>,
     /// The source, destination, write filters and error callbacks of a
     /// database that is a [`crate::mirror::Mirror`], set once by
     /// [`crate::mirror::Mirror::new`].
@@ -228,7 +247,7 @@ pub(crate) struct Toggles {
     pub(crate) filtering: Scoped<bool>,
     /// `$filterExclusions`: the names of the filters turned off (with
     /// whether each is), `None` for PHP's `null`.
-    #[allow(clippy::type_complexity)]
+    #[expect(clippy::type_complexity, reason = "spells out PHP's nullable, shared filter list where it is declared")]
     pub(crate) filter_exclusions: Scoped<Option<Arc<Vec<(String, bool)>>>>,
     /// `$validation`.
     pub(crate) validation: Scoped<bool>,
@@ -242,6 +261,9 @@ pub(crate) struct Toggles {
     pub(crate) grant_checking: Scoped<bool>,
     /// `$rewriting`: whether query hooks rewrite the queries of reads.
     pub(crate) rewriting: Scoped<bool>,
+    /// Whether a read may select a relationship attribute's stored column (internal: the
+    /// relationship hook's own reads, which skip population).
+    pub(crate) relationship_columns: Scoped<bool>,
 }
 
 impl Default for Toggles {
@@ -258,6 +280,7 @@ impl Default for Toggles {
             ignoring_duplicates: Scoped::new(false),
             grant_checking: Scoped::new(false),
             rewriting: Scoped::new(true),
+            relationship_columns: Scoped::new(false),
         }
     }
 }
@@ -377,6 +400,7 @@ impl Database {
                 toggles: Toggles::default(),
                 replays_reads: AtomicBool::new(false),
                 context: Scoped::new(None),
+                write_observer: Scoped::new(None),
                 mirror: OnceLock::new(),
             }),
         }
@@ -459,8 +483,6 @@ impl Database {
             None => Vec::new(),
         }
     }
-
-    // ---- Adapter passthroughs ------------------------------------------
 
     /// `setDatabase()`.
     pub fn set_database(&self, name: &str) -> &Self {

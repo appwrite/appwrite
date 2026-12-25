@@ -9,7 +9,10 @@ license.workspace = true
 publish = false
 
 [dependencies]
+appwrite-compute.workspace = true
 appwrite-core.workspace = true
+appwrite-executor.workspace = true
+appwrite-runtimes = { path = "../runtimes" }
 bytes.workspace = true
 php-std.workspace = true
 serde_json.workspace = true
@@ -26,3 +29,6 @@ utopia-cache.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 utopia-pools.workspace = true
 utopia-telemetry.workspace = true
+
+[lints]
+workspace = true

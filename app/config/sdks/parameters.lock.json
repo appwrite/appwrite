@@ -85,6 +85,10 @@
             "bundleId",
             "environment"
         ],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -128,6 +132,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -224,6 +235,10 @@
             "identifier",
             "bundleId",
             "environment"
+        ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
         ],
         "account.updateRecovery": [
             "userId",
@@ -557,25 +572,32 @@
         ],
         "locale.get": [],
         "locale.listCodes": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listContinents": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountries": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesEU": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesPhones": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCurrencies": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listLanguages": [
-            "total"
+            "total",
+            "queries"
         ],
         "messaging.createSubscriber": [
             "topicId",
@@ -987,7 +1009,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",
@@ -1105,6 +1130,10 @@
             "bundleId",
             "environment"
         ],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -1149,6 +1178,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -1241,6 +1277,10 @@
             "identifier",
             "bundleId",
             "environment"
+        ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
         ],
         "account.updateRecovery": [
             "userId",
@@ -1390,13 +1430,16 @@
             "type"
         ],
         "console.listOAuth2Providers": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.listOrganizationScopes": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.listProjectScopes": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.variables": [],
         "databases.create": [
@@ -2191,7 +2234,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.createDeployment": [
             "functionId",
@@ -2292,18 +2336,20 @@
             "queries",
             "total"
         ],
-        "functions.listRuntimes": [
+        "functions.listFrameworks": [
+            "queries",
             "total"
+        ],
+        "functions.listRuntimes": [
+            "total",
+            "queries"
         ],
         "functions.listSpecifications": [
             "type",
             "total"
         ],
         "functions.listTemplates": [
-            "runtimes",
-            "useCases",
-            "limit",
-            "offset",
+            "queries",
             "total"
         ],
         "functions.listVariables": [
@@ -2338,7 +2384,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.updateDeploymentStatus": [
             "functionId",
@@ -2369,25 +2416,32 @@
         ],
         "locale.get": [],
         "locale.listCodes": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listContinents": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountries": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesEU": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesPhones": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCurrencies": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listLanguages": [
-            "total"
+            "total",
+            "queries"
         ],
         "messaging.createAPNSProvider": [
             "providerId",
@@ -2597,6 +2651,13 @@
             "name",
             "from",
             "customerId",
+            "apiKey",
+            "enabled"
+        ],
+        "messaging.createTelnyxProvider": [
+            "providerId",
+            "name",
+            "from",
             "apiKey",
             "enabled"
         ],
@@ -2890,6 +2951,13 @@
             "apiKey",
             "from"
         ],
+        "messaging.updateTelnyxProvider": [
+            "providerId",
+            "name",
+            "enabled",
+            "apiKey",
+            "from"
+        ],
         "messaging.updateTextmagicProvider": [
             "providerId",
             "name",
@@ -3070,6 +3138,10 @@
         "notifications.update": [
             "notificationId",
             "read"
+        ],
+        "notifications.updateMany": [
+            "read",
+            "queries"
         ],
         "organization.createEphemeralProjectKey": [
             "projectId",
@@ -4117,22 +4189,24 @@
             "total"
         ],
         "sites.listFrameworks": [
-            "total"
+            "total",
+            "queries"
         ],
         "sites.listLogs": [
             "siteId",
             "queries",
             "total"
         ],
+        "sites.listRuntimes": [
+            "total",
+            "queries"
+        ],
         "sites.listSpecifications": [
             "type",
             "total"
         ],
         "sites.listTemplates": [
-            "frameworks",
-            "useCases",
-            "limit",
-            "offset",
+            "queries",
             "total"
         ],
         "sites.listVariables": [
@@ -5556,7 +5630,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",
@@ -5704,6 +5781,10 @@
             "phone"
         ],
         "account.createPhoneVerification": [],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -5744,6 +5825,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -5834,6 +5922,10 @@
         ],
         "account.updatePrefs": [
             "prefs"
+        ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
         ],
         "account.updateRecovery": [
             "userId",
@@ -6770,7 +6862,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.createDeployment": [
             "functionId",
@@ -6868,8 +6961,13 @@
             "queries",
             "total"
         ],
-        "functions.listRuntimes": [
+        "functions.listFrameworks": [
+            "queries",
             "total"
+        ],
+        "functions.listRuntimes": [
+            "total",
+            "queries"
         ],
         "functions.listSpecifications": [
             "type",
@@ -6907,7 +7005,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.updateDeploymentStatus": [
             "functionId",
@@ -6938,25 +7037,32 @@
         ],
         "locale.get": [],
         "locale.listCodes": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listContinents": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountries": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesEU": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesPhones": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCurrencies": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listLanguages": [
-            "total"
+            "total",
+            "queries"
         ],
         "messaging.createAPNSProvider": [
             "providerId",
@@ -7166,6 +7272,13 @@
             "name",
             "from",
             "customerId",
+            "apiKey",
+            "enabled"
+        ],
+        "messaging.createTelnyxProvider": [
+            "providerId",
+            "name",
+            "from",
             "apiKey",
             "enabled"
         ],
@@ -7456,6 +7569,13 @@
             "name",
             "enabled",
             "customerId",
+            "apiKey",
+            "from"
+        ],
+        "messaging.updateTelnyxProvider": [
+            "providerId",
+            "name",
+            "enabled",
             "apiKey",
             "from"
         ],
@@ -8610,12 +8730,17 @@
             "total"
         ],
         "sites.listFrameworks": [
-            "total"
+            "total",
+            "queries"
         ],
         "sites.listLogs": [
             "siteId",
             "queries",
             "total"
+        ],
+        "sites.listRuntimes": [
+            "total",
+            "queries"
         ],
         "sites.listSpecifications": [
             "type",
@@ -9956,7 +10081,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",

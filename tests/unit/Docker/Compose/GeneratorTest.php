@@ -32,6 +32,22 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('appwrite-mariadb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mongodb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-postgresql', $compose['volumes']);
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
+
+        $compose = $this->render([
+            'database' => 'mongodb',
+        ]);
+
+        $this->assertArrayHasKey('mongodb', $compose['services']);
+        // The Rust API runs on MongoDB installations too, on the same module-prefix routing.
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
+        $this->assertArrayHasKey('mongodb', $compose['services']['appwrite-rust']['depends_on']);
+        // Only the modules the MongoDB lane tests run on Rust; PHP serves the rest that it still has.
+        // Teams has no PHP code left, so it stays on Rust.
+        $this->assertContains(
+            '_APP_RUST_ROUTES_DISABLED=${_APP_RUST_ROUTES_DISABLED:-account,databases,messaging,functions,sites}',
+            $compose['services']['appwrite-rust']['environment'],
+        );
     }
 
     public function testDefaultsToPostgreSQL(): void
@@ -44,6 +60,9 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('appwrite-postgresql', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mongodb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mariadb', $compose['volumes']);
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
+        // Every routed module runs on Rust where every lane covers it.
+        $this->assertContains('_APP_RUST_ROUTES_DISABLED', $compose['services']['appwrite-rust']['environment']);
     }
 
     public function testKeepsProductionWorkers(): void
@@ -55,7 +74,6 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('appwrite-task-interval', $compose['services']);
         $this->assertArrayHasKey('appwrite-embedding', $compose['services']);
         $this->assertArrayHasKey('appwrite-autogravity', $compose['services']);
-        $this->assertArrayHasKey('appwrite-exiftool', $compose['services']);
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-worker']);
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-task-scheduler']);
     }
@@ -75,7 +93,7 @@ final class GeneratorTest extends TestCase
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-worker-functions']);
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-task-scheduler-functions']);
 
-        foreach (['appwrite-worker-stats-usage', 'appwrite-worker-stats-resources', 'appwrite-task-stats-resources'] as $name) {
+        foreach (['appwrite-worker-stats-usage', 'appwrite-worker-stats-resources', 'appwrite-task-stats-resources', 'appwrite-task-schedule-maintenance'] as $name) {
             $this->assertArrayHasKey($name, $compose['services']);
             $this->assertArrayNotHasKey('extends', $compose['services'][$name]);
             $this->assertArrayNotHasKey('profiles', $compose['services'][$name]);

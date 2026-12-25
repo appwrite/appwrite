@@ -1,6 +1,7 @@
 //! [`Pool`] and the [`Connection`]s it lends.
 
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
@@ -116,7 +117,59 @@ struct Inner<T, A> {
     book: Mutex<Book<T>>,
     wait_time: Histogram,
     use_time: Histogram,
+    /// Callers holding an [`Extra`] of this pool now.
+    extras: Arc<AtomicUsize>,
+    /// Callers waiting for a connection to be handed back now, by when each asked
+    /// ([`Pool::waiting`], [`Pool::longest_wait`]).
+    waiting: Mutex<Waiters>,
+    /// Whether a pop fails at once while the pool is stuck ([`Pool::fail_fast`]).
+    fail_fast: AtomicBool,
+    /// When a pop last waited its whole timeout in vain ([`Pool::is_stuck`]).
+    timed_out_at: Mutex<Option<Instant>>,
     me: Weak<Inner<T, A>>,
+}
+
+/// A caller's leave to take a second connection of a pool beside the one it uses
+/// ([`Pool::extra`]), given back when dropped.
+#[derive(Debug)]
+pub struct Extra(Arc<AtomicUsize>);
+
+impl Drop for Extra {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// The callers of a pool waiting for a connection, each with when it asked.
+#[derive(Default)]
+struct Waiters {
+    next: u64,
+    since: Vec<(u64, Instant)>,
+}
+
+/// A caller counted in a pool's [`Waiters`] while it waits, also when its pop is dropped.
+struct Waiting<'a> {
+    waiters: &'a Mutex<Waiters>,
+    id: u64,
+}
+
+impl<'a> Waiting<'a> {
+    fn enter(waiters: &'a Mutex<Waiters>, since: Instant) -> Self {
+        let mut book = lock(waiters);
+        let id = book.next;
+        book.next += 1;
+        book.since.push((id, since));
+        Waiting { waiters, id }
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        let mut book = lock(self.waiters);
+        if let Some(i) = book.since.iter().position(|(id, _)| *id == self.id) {
+            book.since.swap_remove(i);
+        }
+    }
 }
 
 /// A slot reserved for a resource being created: freed on drop unless kept.
@@ -303,6 +356,10 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
             book: Mutex::new(Book { active: Vec::new(), reserved: 0, checked_out_at: Vec::new() }),
             wait_time,
             use_time,
+            extras: Arc::new(AtomicUsize::new(0)),
+            waiting: Mutex::new(Waiters::default()),
+            fail_fast: AtomicBool::new(false),
+            timed_out_at: Mutex::new(None),
             me: me.clone(),
         });
         type Sample<T, A> = fn(&Inner<T, A>) -> i64;
@@ -325,6 +382,14 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
             });
         }
         Ok(Pool { inner })
+    }
+
+    /// What tells this pool apart: the same for every clone of it, and for no other pool
+    /// alive at the same time.
+    ///
+    /// Not in PHP.
+    pub fn identity(&self) -> usize {
+        Arc::as_ptr(&self.inner) as *const () as usize
     }
 
     /// The pool's name: in errors, connection ids and metrics.
@@ -378,6 +443,7 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
 
     async fn acquire(&self, start: Instant, deadline: Instant) -> Result<Connection<T>, Error> {
         let inner = &*self.inner;
+        let mut waiting = None;
         loop {
             let slot = inner.adapter.synchronized(|| {
                 let mut book = lock(&inner.book);
@@ -409,7 +475,11 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
                     }
                 };
             }
+            if waiting.is_none() && inner.fail_fast.load(Ordering::Relaxed) && self.is_stuck() {
+                return Err(self.exhausted(": its pops time out"));
+            }
             let left = deadline.saturating_duration_since(Instant::now());
+            waiting.get_or_insert_with(|| Waiting::enter(&inner.waiting, start));
             if let Some(connection) = inner.adapter.pop(left).await {
                 inner.track(&connection, start);
                 return Ok(connection);
@@ -418,13 +488,42 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
                 break;
             }
         }
+        *lock(&inner.timed_out_at) = Some(Instant::now());
+        Err(self.exhausted(&format!(" within {}s", php_std::number::to_string(inner.timeout))))
+    }
+
+    /// The [`Error::Exhausted`] of a pop that got no connection, `why`.
+    fn exhausted(&self, why: &str) -> Error {
+        let inner = &*self.inner;
         let (active, idle) = (lock(&inner.book).active.len(), inner.adapter.count());
-        Err(Error::Exhausted(format!(
-            "Pool '{}' could not provide a connection within {}s (size {}, active {active}, idle {idle})",
-            inner.name,
-            php_std::number::to_string(inner.timeout),
-            inner.size,
-        )))
+        Error::Exhausted(format!(
+            "Pool '{}' could not provide a connection{why} (size {}, active {active}, idle {idle})",
+            inner.name, inner.size,
+        ))
+    }
+
+    /// Fail a pop that finds no connection to take with [`Error::Exhausted`] at once, while the
+    /// pool is stuck ([`Pool::is_stuck`]), instead of holding its caller for the whole timeout:
+    /// the callers ahead of it are waiting that long in vain. A pop that is already waiting
+    /// waits on. Off unless set; the same for every clone.
+    ///
+    /// Not in PHP: `pop()` always waits up to the timeout.
+    pub fn fail_fast(&self) -> &Self {
+        self.inner.fail_fast.store(true, Ordering::Relaxed);
+        self
+    }
+
+    /// Whether a pop that finds no connection to take now would most likely wait its whole
+    /// timeout in vain: one timed out within the last timeout, and a quarter of the pool's size
+    /// (at least one) waits now, the longest for half the timeout or more. Connections handed
+    /// back to the waiters end it, as the last timeout ages past the timeout does.
+    ///
+    /// Not in PHP.
+    pub fn is_stuck(&self) -> bool {
+        let inner = &*self.inner;
+        let timeout = Duration::from_secs_f64(inner.timeout.min(1e9));
+        let timed_out = lock(&inner.timed_out_at).is_some_and(|at| at.elapsed() < timeout);
+        timed_out && self.waiting() >= (inner.size / 4).max(1) && self.longest_wait() >= timeout / 2
     }
 
     /// Hands a connection back to the idle set without inspecting it.
@@ -535,6 +634,35 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
         let reserved = lock(&self.inner.book).reserved;
         let count = self.inner.adapter.count() as i64 + self.inner.size as i64 - reserved;
         usize::try_from(count).unwrap_or(0)
+    }
+
+    /// Leave to take a second connection beside the one the caller uses, while fewer than
+    /// `most` callers hold one; `None` when `most` already do. It bounds how many connections
+    /// callers running two statements at once add to the pool's demand, whatever each saw of
+    /// [`Pool::count`] when it decided.
+    ///
+    /// Not in PHP.
+    pub fn extra(&self, most: usize) -> Option<Extra> {
+        let extras = &self.inner.extras;
+        extras.try_update(Ordering::AcqRel, Ordering::Acquire, |held| (held < most).then_some(held + 1)).ok()?;
+        Some(Extra(extras.clone()))
+    }
+
+    /// Callers waiting for a connection to be handed back now: none is idle and every one the
+    /// pool may hold is open.
+    ///
+    /// Not in PHP.
+    pub fn waiting(&self) -> usize {
+        lock(&self.inner.waiting).since.len()
+    }
+
+    /// How long the caller waiting longest for a connection has waited, counted from its pop;
+    /// zero while none waits.
+    ///
+    /// Not in PHP.
+    pub fn longest_wait(&self) -> Duration {
+        let book = lock(&self.inner.waiting);
+        book.since.iter().map(|(_, since)| since.elapsed()).max().unwrap_or_default()
     }
 
     /// No connection can be had until one is handed back.

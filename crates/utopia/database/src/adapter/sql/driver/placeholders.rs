@@ -10,6 +10,7 @@
 //! rewrites them and lists the value each one takes, in order.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use super::{Param, invalid_parameter};
 use crate::error::Result;
@@ -253,6 +254,15 @@ pub(crate) fn bind<'a>(
     if named && positional {
         return Err(invalid_parameter("mixed named and positional parameters"));
     }
+    // Each parameter's first slot, so a statement of many values is written in one pass.
+    let mut positions: HashMap<usize, usize> = HashMap::with_capacity(params.len());
+    let mut names: HashMap<&str, usize> = HashMap::new();
+    for (slot, (param, _)) in params.iter().enumerate() {
+        match param {
+            Param::Position(n) => positions.entry(*n).or_insert(slot),
+            Param::Name(name) => names.entry(name.as_str()).or_insert(slot),
+        };
+    }
     let mut values = Vec::with_capacity(found.len());
     let mut used = vec![false; params.len()];
     let mut out = Vec::with_capacity(sql.len() + 8);
@@ -268,12 +278,9 @@ pub(crate) fn bind<'a>(
         let slot = match placeholder.kind {
             Kind::Positional => {
                 position += 1;
-                params.iter().position(|(p, _)| *p == Param::Position(position))
+                positions.get(&position).copied()
             }
-            _ => {
-                let name = &sql[placeholder.start..placeholder.end];
-                params.iter().position(|(p, _)| matches!(p, Param::Name(n) if n == name))
-            }
+            _ => names.get(&sql[placeholder.start..placeholder.end]).copied(),
         };
         let Some(slot) = slot else {
             return Err(invalid_parameter("parameter was not defined"));
@@ -466,6 +473,25 @@ mod tests {
                 .unwrap()
                 .unwrap();
         assert_eq!(&*sql, br"SELECT 'a\' AS a, '?' AS b, -3 AS c");
+    }
+
+    // Not in PHP: a relationship filter matching many documents becomes an
+    // `IN` of every id, one placeholder each. Each placeholder finds its
+    // value without scanning the others.
+    #[test]
+    fn many_placeholders_are_written_in_one_pass() {
+        let count = 200_000;
+        let sql = format!("SELECT * FROM t WHERE a IN ({})", vec!["?"; count].join(", "));
+        let params: Vec<(Param, Value)> = (1..=count).map(|n| (Param::Position(n), Value::Int(n as i64))).collect();
+        let started = std::time::Instant::now();
+        let (written, _) = bind(&sql, Dialect::Mysql, &params, true).unwrap().unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+        assert!(written.ends_with(b", 199999, 200000)"));
+        let named: Vec<(Param, Value)> = (0..count).map(|n| named(&format!(":v{n}"), "x")).collect();
+        let sql = format!("SELECT {}", (0..count).map(|n| format!(":v{n}")).collect::<Vec<_>>().join(", "));
+        let started = std::time::Instant::now();
+        bind(&sql, Dialect::Mysql, &named, true).unwrap().unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
     }
 
     #[test]

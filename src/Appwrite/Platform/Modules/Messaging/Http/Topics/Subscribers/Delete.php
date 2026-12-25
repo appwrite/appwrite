@@ -14,6 +14,7 @@ use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Limit as LimitException;
+use Utopia\Database\Exception\NotFound as NotFoundException;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
@@ -37,7 +38,7 @@ class Delete extends Action
             ->desc('Delete subscriber')
             ->groups(['api', 'messaging'])
             ->label('audits.event', 'subscriber.delete')
-            ->label('audits.resource', 'subscriber/{request.$subscriberId}')
+            ->label('audits.resource', 'subscriber/{request.subscriberId}')
             ->label('event', 'topics.[topicId].subscribers.[subscriberId].delete')
             ->label('scope', 'subscribers.write')
             ->label('resourceType', RESOURCE_TYPE_SUBSCRIBERS)
@@ -76,23 +77,22 @@ class Delete extends Action
 
         $subscriber = $dbForProject->getDocument('subscribers', $subscriberId);
 
-        if ($subscriber->isEmpty() || $subscriber->getAttribute('topicId') !== $topicId) {
+        if ($subscriber->isEmpty() || (string) $subscriber->getAttribute('topicInternalId') !== (string) $topic->getSequence()) {
             throw new Exception(Exception::SUBSCRIBER_NOT_FOUND);
         }
 
-        $target = $dbForProject->getDocument('targets', $subscriber->getAttribute('targetId'));
-
-        $totalAttribute = match ($target->getAttribute('providerType')) {
+        // The subscriber's own type: its target may already be deleted
+        $totalAttribute = match ($subscriber->getAttribute('providerType')) {
             MESSAGE_TYPE_EMAIL => 'emailTotal',
             MESSAGE_TYPE_SMS => 'smsTotal',
             MESSAGE_TYPE_PUSH => 'pushTotal',
             default => throw new Exception(Exception::TARGET_PROVIDER_INVALID_TYPE),
         };
 
-        $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $subscriberId, $topicId, $totalAttribute) {
+        $removed = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $subscriberId, $topicId, $totalAttribute): bool {
             // Only the request that removed the row uncounts it, so concurrent deletes count once
             if (!$dbForProject->deleteDocument('subscribers', $subscriberId)) {
-                return;
+                return false;
             }
 
             try {
@@ -105,10 +105,16 @@ class Delete extends Action
                     ),
                     APP_TOPICS_SUBQUERIES
                 ));
-            } catch (LimitException) {
-                // Already 0 after drift; the unsubscribe must still go through
+            } catch (LimitException|NotFoundException) {
+                // Already 0 after drift, or the topic was deleted meanwhile; the unsubscribe must still go through
             }
+
+            return true;
         });
+
+        if (!$removed) {
+            throw new Exception(Exception::SUBSCRIBER_NOT_FOUND);
+        }
 
         // Drop the user's live MQTT subscription once they hold no other subscriber row for the topic,
         // matching the subscribe gate (membership is per user, not per target).

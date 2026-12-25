@@ -4,7 +4,7 @@
 
 mod support;
 
-use support::{Stack, key, remove_databases, stack};
+use support::{Stack, key, remove_databases, stack, stack_of};
 
 const P1: &str = "/v1/databases/legacy/collections/posts/documents/p1";
 const POSTS: &str = "/v1/databases/legacy/collections/posts/documents";
@@ -73,6 +73,28 @@ async fn a_list_of_related_documents_counts_each() {
     assert_eq!(none.body["posts"], serde_json::json!([]), "{}", none.raw);
     assert_eq!(none.headers.get("x-debug-operations").map(String::as_str), Some("2"));
     remove_databases("many");
+}
+
+/// With a connection to spare, the relationships of one level (an author's posts and publisher)
+/// are read at the same time, and each is loaded and stamped as when they are read one by one.
+#[utopia_async::test]
+async fn the_relationships_of_a_level_read_at_once_are_loaded_and_stamped() {
+    for size in [1, 4] {
+        let test = format!("level-{size}");
+        let stack = stack_of(&test, size).await;
+        let answer = keyed(&stack, &select(A1, &["*", "posts.*", "publisher.*"])).await;
+        assert_eq!(answer.status, 200, "size {size}: {}", answer.raw);
+        let posts = answer.body["posts"].as_array().unwrap_or_else(|| panic!("{}", answer.raw));
+        assert_eq!(posts.len(), 2, "size {size}: {}", answer.raw);
+        assert!(posts.iter().all(|post| post["$collectionId"] == "posts" && post["$databaseId"] == "legacy"));
+        let publisher = &answer.body["publisher"];
+        assert_eq!(publisher["$id"], "pub1", "size {size}: {}", answer.raw);
+        assert_eq!(publisher["$collectionId"], "publishers", "size {size}: {}", answer.raw);
+        assert_eq!(publisher["$databaseId"], "legacy");
+        assert_eq!(answer.body["$collectionId"], "authors");
+        assert_eq!(answer.headers.get("x-debug-operations").map(String::as_str), Some("4"), "size {size}");
+        remove_databases(&test);
+    }
 }
 
 /// Without a `select`, relationships are not loaded (`skipRelationships()`), and each document

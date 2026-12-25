@@ -5,10 +5,10 @@ pub mod hash;
 
 use std::collections::HashSet;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 use utopia_database::validator::key::Key;
 use utopia_database::validator::uid::Uid;
-use utopia_validators::object::Validator;
+use utopia_validators::object::{Url, Validator};
 
 /// Maximum UID length for SQL adapters.
 pub const MAX_UID: i64 = 36;
@@ -19,14 +19,44 @@ pub struct CustomId;
 
 impl Validator for CustomId {
     fn description(&self) -> String {
-        Key::new(false, MAX_UID).description()
+        ProjectCustomId(MAX_UID).description()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        ProjectCustomId(MAX_UID).is_valid(value)
+    }
+}
+
+/// `CustomId(false, $dbForProject->getMaxUidLength())`: a [`CustomId`] as long as the project's
+/// database allows.
+#[derive(Debug, Clone, Copy)]
+pub struct ProjectCustomId(pub i64);
+
+impl Validator for ProjectCustomId {
+    fn description(&self) -> String {
+        Key::new(false, self.0).description()
     }
 
     fn is_valid(&self, value: &Value) -> bool {
         match value {
-            Value::String(s) => s == "unique()" || Key::new(false, MAX_UID).accepts(s.as_bytes()),
+            Value::String(s) => s == "unique()" || Key::new(false, self.0).accepts(s.as_bytes()),
             _ => false,
         }
+    }
+}
+
+/// `RoleId`: a [`CustomId`] a role can name, as a user's and a team's must. A role leaves out the
+/// identifier `0`, which PHP takes as empty.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RoleId;
+
+impl Validator for RoleId {
+    fn description(&self) -> String {
+        CustomId.description()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        value != "0" && CustomId.is_valid(value)
     }
 }
 
@@ -64,18 +94,59 @@ pub fn uid() -> Uid {
     Uid::new(MAX_UID)
 }
 
-/// `KeywordId($keyword)`: the keyword or a valid UID.
+/// `new UID($dbForProject->getMaxUidLength())`: the modules that size ids by the project's adapter
+/// (Functions, Sites, Messaging) rather than the fixed 36 of [`uid`].
+pub fn uid_for(db: &utopia_database::Database) -> Uid {
+    Uid::new(db.max_uid_length())
+}
+
+/// `timezone_identifiers_list()`, which leaves out the aliases kept for backward compatibility.
+pub fn timezones() -> Vec<&'static str> {
+    let current = |name: &&str| php_std::datetime::TzInfo::get(name).is_some_and(|zone| zone.data().bc);
+    php_std::datetime::identifiers().filter(current).collect()
+}
+
+/// `Appwrite\Network\Validator\PublicURL` without its DNS lookup, which a validator cannot await
+/// (`utopia_dns::lookup::PublicHostname`): an http(s) URL whose host is a known public domain or
+/// an IP address.
 #[derive(Debug, Clone, Copy)]
-pub struct KeywordId(pub &'static str);
+pub struct PublicUrl;
+
+impl Validator for PublicUrl {
+    fn description(&self) -> String {
+        "Value must be a valid URL (http, https) whose hostname is a known public domain".to_owned()
+    }
+
+    fn check(&self, value: &Value) -> Result<(), String> {
+        let url = Url { allowed_schemes: vec!["http".to_owned(), "https".to_owned()], ..Url::default() };
+        url.check(value)?;
+        let url = value.as_str().and_then(|url| php_std::url::parse_url(url.as_bytes()));
+        let host = url.and_then(|url| url.host().map(|host| String::from_utf8_lossy(&host).into_owned()));
+        let host = host.unwrap_or_default();
+        let is_address = host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok();
+        if is_address || utopia_domains::Domain::new(&host).is_ok_and(|domain| domain.is_known()) {
+            return Ok(());
+        }
+        Err(format!("Hostname '{host}' is not a known public domain."))
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        self.check(value).is_ok()
+    }
+}
+
+/// `KeywordId($keyword, $maxLength)`: the keyword or a valid UID of at most so many characters.
+#[derive(Debug, Clone, Copy)]
+pub struct KeywordId(pub &'static str, pub i64);
 
 impl Validator for KeywordId {
     fn description(&self) -> String {
-        format!("{}. Can also be the keyword {}", uid().description(), self.0)
+        format!("{}. Can also be the keyword {}", Uid::new(self.1).description(), self.0)
     }
 
     fn is_valid(&self, value: &Value) -> bool {
         match value {
-            Value::String(s) => s == self.0 || Key::new(false, MAX_UID).accepts(s.as_bytes()),
+            Value::String(s) => s == self.0 || Key::new(false, self.1).accepts(s.as_bytes()),
             _ => false,
         }
     }
@@ -86,14 +157,14 @@ const CALLING_CODES: &[&str] = &[
     "49", "51", "52", "53", "54", "55", "56", "57", "58", "60", "61", "62", "63", "64", "65", "66", "81", "82", "84",
     "86", "90", "91", "94", "95", "98", "212", "213", "216", "218", "220", "221", "222", "223", "224", "226", "227",
     "228", "229", "231", "232", "233", "234", "236", "237", "238", "239", "240", "241", "242", "244", "245", "248",
-    "249", "250", "251", "252", "253", "254", "255", "256", "257", "258", "260", "261", "263", "264", "265", "266",
-    "267", "268", "269", "290", "291", "297", "298", "299", "350", "351", "352", "353", "354", "356", "357", "358",
-    "359", "370", "371", "372", "373", "374", "375", "376", "377", "378", "380", "381", "385", "386", "387", "389",
-    "420", "421", "423", "500", "501", "502", "503", "504", "505", "506", "507", "509", "590", "591", "592", "593",
-    "594", "595", "596", "597", "598", "670", "671", "672", "673", "674", "675", "676", "677", "678", "679", "680",
-    "681", "682", "683", "686", "687", "688", "689", "691", "692", "850", "852", "853", "855", "856", "880", "886",
-    "960", "961", "962", "963", "964", "965", "966", "967", "968", "971", "972", "973", "974", "975", "976", "977",
-    "994", "995", "996",
+    "249", "250", "251", "252", "253", "254", "255", "256", "257", "258", "260", "261", "262", "263", "264", "265",
+    "266", "267", "268", "269", "290", "291", "297", "298", "299", "350", "351", "352", "353", "354", "356", "357",
+    "358", "359", "370", "371", "372", "373", "374", "375", "376", "377", "378", "380", "381", "385", "386", "387",
+    "389", "420", "421", "423", "500", "501", "502", "503", "504", "505", "506", "507", "509", "590", "591", "592",
+    "593", "594", "595", "596", "597", "598", "670", "671", "672", "673", "674", "675", "676", "677", "678", "679",
+    "680", "681", "682", "683", "686", "687", "688", "689", "691", "692", "850", "852", "853", "855", "856", "880",
+    "886", "960", "961", "962", "963", "964", "965", "966", "967", "968", "971", "972", "973", "974", "975", "976",
+    "977", "994", "995", "996",
 ];
 
 /// `CallingCode::fromPhoneNumber`.
@@ -327,14 +398,6 @@ pub fn load_dictionary(path: &std::path::Path) -> HashSet<String> {
     }
 }
 
-/// `Assoc` helper re-export for prefs.
-pub fn object_or_list(value: &Value) -> Map<String, Value> {
-    match value {
-        Value::Object(m) => m.clone(),
-        _ => Map::new(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,9 +419,13 @@ mod tests {
         assert!(CustomId.is_valid(&json!("unique()")));
         assert!(CustomId.is_valid(&json!("user1")));
         assert!(!CustomId.is_valid(&json!("_x")));
-        assert!(KeywordId("recent()").is_valid(&json!("recent()")));
+        assert!(CustomId.is_valid(&json!("0")));
+        for (id, valid) in [("0", false), ("", false), ("_x", false), ("00", true), ("0a", true), ("unique()", true)] {
+            assert_eq!(RoleId.is_valid(&json!(id)), valid, "{id}");
+        }
+        assert!(KeywordId("recent()", MAX_UID).is_valid(&json!("recent()")));
         assert_eq!(
-            KeywordId("recent()").description(),
+            KeywordId("recent()", MAX_UID).description(),
             "UID must contain at most 36 chars. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a leading period, hyphen, or underscore. Can also be the keyword recent()"
         );
     }
@@ -417,5 +484,29 @@ mod tests {
         assert!(validator.is_valid(&json!("acmecorp12")));
         validator.enabled = false;
         assert!(validator.is_valid(&json!("acmecorp1")));
+    }
+
+    #[test]
+    fn a_public_url_names_a_known_domain_or_an_address() {
+        for url in [
+            "https://appwrite.io/a?b=c",
+            "http://example.co.uk:8080",
+            "http://93.184.216.34/",
+            "http://[2606:4700::1]/",
+        ] {
+            assert_eq!(PublicUrl.check(&url.into()), Ok(()), "{url}");
+        }
+        for (url, host) in [
+            ("http://localhost/", "localhost"),
+            ("http://appwrite/v1", "appwrite"),
+            ("http://db.internal", "db.internal"),
+            ("http://metadata.svc.cluster.local", "metadata.svc.cluster.local"),
+        ] {
+            let reason = format!("Hostname '{host}' is not a known public domain.");
+            assert_eq!(PublicUrl.check(&url.into()), Err(reason), "{url}");
+        }
+        for url in ["", "example.com", "ftp://example.com/a", "file:///etc/passwd", "javascript:alert(1)"] {
+            assert!(PublicUrl.check(&url.into()).is_err_and(|reason| reason.contains("URL")), "{url}");
+        }
     }
 }

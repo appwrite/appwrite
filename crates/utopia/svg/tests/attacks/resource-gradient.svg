@@ -1,0 +1,2 @@
+<!-- Another file in a gradient or pattern -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><linearGradient id="g" href="http://evil.test/a.svg#g"/><pattern id="p" href="http://evil.test/b.svg#p" width="9" height="9"/><rect width="99" height="99" fill="url(#g)" stroke="url(#p)"/><textPath href="http://evil.test/c.svg#t">x</textPath></svg>

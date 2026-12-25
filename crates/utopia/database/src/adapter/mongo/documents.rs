@@ -142,14 +142,18 @@ impl Mongo {
             .map_err(|e| self.mongo(e))?;
         let (rows, _) = batch(&reply, "firstBatch");
         let Some(row) = rows.into_iter().next() else { return Ok(Document::empty()) };
-        let record = replace_characters("_", "$", bson::to_array(&row));
-        let document = Document::from_storage(record)?;
-        let mut document =
-            Self::cast_read(&read_casts(collection)?, self.supports(Capability::DefinedAttributes), document)?;
+        let mut document = self.document_from_row(collection, &row)?;
         if !projection {
             Self::ensure_relationship_defaults(collection, &mut document)?;
         }
         Ok(document)
+    }
+
+    /// `documentFromRow($collection, $row)`: a stored row of `collection` as
+    /// a document, its values read back by type.
+    pub(crate) fn document_from_row(&self, collection: &Collection, row: &Value) -> Result<Document> {
+        let document = Document::from_storage(replace_characters("_", "$", bson::to_array(row)))?;
+        Self::cast_read(&read_casts(collection)?, self.supports(Capability::DefinedAttributes), document)
     }
 
     /// `createDocument($collection, $document)`: the document as stored.
@@ -480,7 +484,14 @@ impl Mongo {
             if !empty(sequence.as_ref()) {
                 attributes.set(key(storage::SEQUENCE), sequence.clone().unwrap_or(Value::Null));
             }
-            let mut filters = map([(storage::UID, text(document.id()))]);
+            let creating = change.old.is_empty();
+            let mut filters = if creating {
+                let seeded =
+                    sequence.clone().filter(|s| !empty(Some(s))).unwrap_or_else(|| text(&self.driver.create_uuid()));
+                map([(storage::SEQUENCE, seeded), (storage::UID, assoc([("$exists", Value::Bool(false))]))])
+            } else {
+                map([(storage::UID, text(document.id()))])
+            };
             if self.shared_tables() {
                 let tenant = document.tenant().unwrap_or_else(|| self.tenant());
                 attributes.set(key(storage::TENANT), tenant.clone());
@@ -508,7 +519,7 @@ impl Mongo {
                     },
                     _ => Array::new(),
                 };
-                if empty(sequence.as_ref()) {
+                if !creating && empty(sequence.as_ref()) {
                     set.set(
                         key(storage::SEQUENCE),
                         assoc([("$ifNull", list(vec![text("$_id"), text(&self.driver.create_uuid())]))]),
@@ -527,7 +538,7 @@ impl Mongo {
                 if !unset.is_empty() {
                     update.set(key("$unset"), Value::Array(unset));
                 }
-                if empty(sequence.as_ref()) {
+                if !creating && empty(sequence.as_ref()) {
                     update.set(key("$setOnInsert"), assoc([(storage::SEQUENCE, text(&self.driver.create_uuid()))]));
                 }
                 Value::Array(update)
@@ -612,7 +623,10 @@ impl Mongo {
     /// `increaseDocumentAttribute(...)`: `value` added to the attribute
     /// (missing counts as 0) by a pipeline update, only while the current
     /// value is within `min` and `max`, and `_updatedAt` set.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn increase_document_attribute_impl(
         &self,
         collection: &Collection,

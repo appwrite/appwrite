@@ -17,13 +17,16 @@ mod github;
 mod google;
 mod microsoft;
 mod mock;
+#[cfg(test)]
+mod requests;
 
 use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use serde_json::{Map, Value as Json};
-use utopia_client::{Client, IpRange, Method, PublicInternet};
+use utopia_client::{Client, Method};
 
+use appwrite_core::network::public_internet;
 use appwrite_core::{Error, ErrorType};
 
 /// `Appwrite\Auth\OAuth2\Exception`: a provider refused a request, or answered one with an error.
@@ -86,6 +89,29 @@ impl Exception {
             _ => ErrorType::UserOauth2ProviderError,
         }
     }
+
+    /// The provider's error where it is one of the names RFC 6749 (section 5.2) or GitHub's
+    /// documentation lists, or the adapter's own, else `other`; `unreadable` for an answer that is
+    /// no JSON. Safe to log, unlike the provider's own words.
+    pub(crate) fn known(&self) -> &'static str {
+        const ERRORS: [&str; 11] = [
+            "invalid_request",
+            "invalid_client",
+            "invalid_grant",
+            "unauthorized_client",
+            "unsupported_grant_type",
+            "invalid_scope",
+            "incorrect_client_credentials",
+            "redirect_uri_mismatch",
+            "bad_verification_code",
+            "unverified_user_email",
+            "access_token_missing",
+        ];
+        if self.error.is_empty() {
+            return "unreadable";
+        }
+        ERRORS.into_iter().find(|error| *error == self.error).unwrap_or("other")
+    }
 }
 
 impl From<Exception> for Error {
@@ -128,14 +154,8 @@ pub(crate) fn client() -> Result<Client, Error> {
         if let Some(client) = INSTALLED.get() {
             return Ok(client.clone());
         }
-        let raw = utopia_system::env_or("_APP_ALLOWED_INTERNAL_ADDRESSES", "");
-        let mut allowed = Vec::new();
-        for entry in raw.split(',').map(str::trim).filter(|entry| !entry.is_empty()) {
-            allowed.push(IpRange::parse(entry).map_err(|error| error.to_string())?);
-        }
-        Ok(Client::new()
-            .with_destinations(Arc::new(PublicInternet::with_allowed(allowed)))
-            .with_trace_propagation(false))
+        let destinations = public_internet().map_err(|error| error.to_string())?;
+        Ok(Client::new().with_destinations(Arc::new(destinations)).with_trace_propagation(false))
     });
     built.clone().map_err(Error::internal)
 }
@@ -455,6 +475,22 @@ pub(crate) const POST: Method = Method::POST;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_known_error_of_a_provider_is_named() {
+        for (answer, known) in [
+            (r#"{"error":"invalid_client"}"#, "invalid_client"),
+            (r#"{"error":"bad_verification_code","error_description":"secret-word"}"#, "bad_verification_code"),
+            (r#"{"error":"invalid_client secret-word"}"#, "other"),
+            (r#"{"error":"INVALID_CLIENT"}"#, "other"),
+            (r#"{"error":{"status":"secret-word"}}"#, "other"),
+            (r#"{"error_description":"secret-word"}"#, "other"),
+            ("secret-word", "unreadable"),
+            ("", "unreadable"),
+        ] {
+            assert_eq!(Exception::new(answer, 400).known(), known, "{answer}");
+        }
+    }
 
     #[test]
     fn a_claim_is_true_only_as_true() {

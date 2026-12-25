@@ -3,6 +3,7 @@
 use std::net::IpAddr;
 
 use php_std::filter::{FILTER_VALIDATE_IP, Options, Value, filter_var};
+use utopia_client::{IpRange, PublicInternet};
 use utopia_validators::object::Hostname;
 
 use crate::database::project::Platform;
@@ -12,6 +13,23 @@ pub const CORS_ALLOW_HEADERS: &str = "Accept, Origin, Cookie, Set-Cookie, Conten
 pub const CORS_EXPOSE_HEADERS: &str = "X-Appwrite-Session, X-Fallback-Cookies";
 
 const LOOPBACK_ALIASES: [&str; 2] = ["127.0.0.1", "[::1]"];
+
+/// Where Appwrite may connect to on a user's behalf: public addresses, plus the private or reserved
+/// ranges `_APP_ALLOWED_INTERNAL_ADDRESSES` lists.
+pub fn public_internet() -> Result<PublicInternet, utopia_client::Error> {
+    let allowed = utopia_system::env_or("_APP_ALLOWED_INTERNAL_ADDRESSES", "");
+    let allowed = allowed.split(',').map(str::trim).filter(|range| !range.is_empty());
+    Ok(PublicInternet::with_allowed(allowed.map(IpRange::parse).collect::<Result<Vec<_>, _>>()?))
+}
+
+/// `APP_USERAGENT`: what Appwrite calls itself to the servers it fetches from.
+pub fn user_agent() -> String {
+    let version = utopia_system::env_or("_APP_VERSION", "UNKNOWN");
+    let email = utopia_system::env("_APP_EMAIL_SECURITY")
+        .or_else(|| utopia_system::env("_APP_SYSTEM_SECURITY_EMAIL_ADDRESS"))
+        .unwrap_or_default();
+    format!("Appwrite-Server v{version}. Please report abuse at {email}")
+}
 
 /// Host of a URL (`parse_url($url, PHP_URL_HOST)`), lower-cased.
 pub fn url_host(url: &str) -> Option<String> {
@@ -28,6 +46,15 @@ pub fn url_host(url: &str) -> Option<String> {
         authority.split(':').next().unwrap_or("")
     };
     if host.is_empty() { None } else { Some(host.to_lowercase()) }
+}
+
+/// The host an `Origin` names. PHP: `Usage\Context::setHostname()`, which also takes a value that
+/// is no URL (the `null` of a sandboxed page) and finds no host in a URL without one.
+pub fn origin_hostname(origin: &str) -> String {
+    if origin.contains("://") {
+        return url_host(origin).unwrap_or_default();
+    }
+    origin.split(['/', '?', ':']).next().unwrap_or_default().to_lowercase()
 }
 
 /// Scheme of a URL.
@@ -142,6 +169,19 @@ pub fn cors_headers(origin: &str, allowed_hosts: &[String], additions: CorsAddit
     headers
 }
 
+/// The CORS headers for a permissive `origin: '*'` route: any origin is echoed back
+/// with credentials disabled (Cloud's `origin: '*'` override in `app/init/resources/request.php`).
+pub fn permissive_cors_headers(origin: &str, additions: CorsAdditions) -> Vec<(&'static str, String)> {
+    vec![
+        ("access-control-allow-methods", CORS_ALLOW_METHODS.to_owned()),
+        ("access-control-allow-headers", joined(CORS_ALLOW_HEADERS, additions.allowed)),
+        ("access-control-expose-headers", joined(CORS_EXPOSE_HEADERS, additions.exposed)),
+        ("access-control-allow-credentials", "false".to_owned()),
+        ("access-control-max-age", "86400".to_owned()),
+        ("access-control-allow-origin", origin.to_owned()),
+    ]
+}
+
 /// The CORS headers for a request a bearer credential authenticates, from an origin
 /// [`cors_headers`] did not allow: the origin's host is allowed, without credentials (Cloud's
 /// `cors` with a bearer key). An origin with no host keeps `headers`.
@@ -192,6 +232,16 @@ fn platform_name(scheme: &str) -> Option<&'static str> {
 /// subdomain of it, or one of its address spellings.
 fn is_loopback(host: &str) -> bool {
     host == "localhost" || host.ends_with(".localhost") || LOOPBACK_ALIASES.contains(&host)
+}
+
+/// The platform hostnames a request carrying the console session may come from
+/// (`Platform::getConsoleHostnames`): loopback ones are left out unless the
+/// console itself is served from loopback (`console_hosts`).
+pub fn console_hostnames(hostnames: Vec<String>, console_hosts: &[&str]) -> Vec<String> {
+    if console_hosts.iter().any(|host| is_loopback(&host.to_lowercase())) {
+        return hostnames;
+    }
+    hostnames.into_iter().filter(|host| !is_loopback(&host.to_lowercase())).collect()
 }
 
 /// The host of a plain `http` URL a deployment that forces HTTPS refuses
@@ -397,6 +447,35 @@ mod tests {
     }
 
     #[test]
+    fn a_public_console_drops_loopback_hostnames() {
+        let hostnames = ["appwrite.io", "localhost", "cloud.appwrite.io", "127.0.0.1", "dev.localhost", "[::1]"];
+        let hostnames: Vec<String> = hostnames.map(str::to_owned).to_vec();
+        let console = console_hostnames(hostnames.clone(), &["cloud.appwrite.io", "cloud.appwrite.io"]);
+        assert_eq!(console, ["appwrite.io", "cloud.appwrite.io"]);
+        // No known console host is not a loopback console.
+        assert_eq!(console_hostnames(vec!["LocalHost".into(), "example.com".into()], &["", ""]), ["example.com"]);
+        // A console served from loopback keeps them, however it is named.
+        assert_eq!(console_hostnames(hostnames.clone(), &["localhost", "appwrite.test"]), hostnames);
+        assert_eq!(console_hostnames(hostnames.clone(), &["", "LocalHost"]), hostnames);
+        assert_eq!(console_hostnames(hostnames.clone(), &["127.0.0.1", ""]), hostnames);
+
+        // The refused shape: a loopback origin, by name or by address, on a public console.
+        for origin in [
+            "http://localhost",
+            "http://localhost:3000",
+            "https://dev.localhost",
+            "http://127.0.0.1:8080",
+            "http://[::1]",
+        ] {
+            assert!(validate_origin(origin, &console, &[], false).is_err(), "{origin}");
+            assert!(validate_origin(origin, &hostnames, &[], false).is_ok(), "{origin}");
+        }
+        for origin in ["https://cloud.appwrite.io", "https://appwrite.io"] {
+            assert!(validate_origin(origin, &console, &[], false).is_ok(), "{origin}");
+        }
+    }
+
+    #[test]
     fn hosts_and_origin() {
         assert_eq!(url_host("http://localhost:3000/path").as_deref(), Some("localhost"));
         assert_eq!(url_host("https://user@Example.com").as_deref(), Some("example.com"));
@@ -553,5 +632,23 @@ mod tests {
         assert_eq!(forwarded(&h, "x-forwarded-host").as_deref(), Some("Example.com:8443"));
         assert_eq!(forwarded(&h, "x-forwarded-port"), None);
         assert_eq!(forwarded(&h, "x-missing"), None);
+    }
+
+    /// Each host is what PHP's `setHostname()` keeps of the origin.
+    #[test]
+    fn an_origin_s_hostname_is_php_s() {
+        for (origin, hostname) in [
+            ("https://EXAMPLE.test:443/path", "example.test"),
+            ("https://user@Example.com", "example.com"),
+            ("appwrite-ios://com.app", "com.app"),
+            ("null", "null"),
+            ("Example.com", "example.com"),
+            ("example.com:3000/path", "example.com"),
+            ("example.com?x", "example.com"),
+            ("http://", ""),
+            ("file://", ""),
+        ] {
+            assert_eq!(origin_hostname(origin), hostname, "{origin}");
+        }
     }
 }

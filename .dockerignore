@@ -11,6 +11,12 @@ packages/*/docs
 packages/*/docker-compose.yml
 packages/*/vendor
 apps/*
-# The Rust workers are members of the Cargo workspace the extension builds from.
-!apps/worker-*
 target
+!apps/task-schedule-alerts/Cargo.toml
+!apps/task-schedule-alerts/src/lib.rs
+!apps/task-schedule-executions/Cargo.toml
+!apps/task-schedule-executions/src/lib.rs
+!apps/task-schedule-functions/Cargo.toml
+!apps/task-schedule-functions/src/lib.rs
+!apps/task-stats-resources/Cargo.toml
+!apps/task-stats-resources/src/lib.rs

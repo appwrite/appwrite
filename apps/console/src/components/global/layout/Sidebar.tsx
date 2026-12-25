@@ -15,13 +15,11 @@ import {
   secondarySidebarNavLinkClassName,
 } from '@/lib/layout/secondary-sidebar-nav'
 import { useAuth } from '@/components/global/auth/RequireAuth'
-import {
-  useSidebarCollapsed,
-  useProject,
-  useOrganizationScopes,
-  useAccountConsents,
-  useConsoleVariables,
-} from '@/lib/react-query/hooks'
+import { useAccountConsents } from '@/lib/react-query/hooks/account-applications'
+import { useSidebarCollapsed } from '@/lib/react-query/hooks/auth'
+import { useConsoleVariables } from '@/lib/react-query/hooks/console-variables'
+import { useOrganizationScopes } from '@/lib/react-query/hooks/organizations'
+import { useProject } from '@/lib/react-query/hooks/projects'
 import {
   canSeeProjectNavItem,
   canSeeUsageNav,
@@ -40,13 +38,14 @@ import {
 } from '@/lib/analytics-actions'
 import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
+import { SANDBOXES_PRODUCT_ICON } from '@/lib/sandboxes/product-icon'
+import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
 import {
   LayoutDashboard,
   Database,
   Users,
   Folder,
   Zap,
-  SquareTerminal,
   MessageSquare,
   Settings,
   BarChart3,
@@ -63,7 +62,6 @@ import {
   FileText,
   AlertTriangle,
   GitPullRequest,
-  Joystick,
   type LucideIcon,
 } from 'lucide-react'
 import { ProjectSelector } from '@/components/pages/projects/$projectId/shared/ProjectSelector'
@@ -112,6 +110,9 @@ const INIT_5_LAUNCHES = {
   reviews: '2026-12-04',
 } as const
 
+/** First Console release with the AI service. */
+const AI_LAUNCHED_ON = '2026-12-18'
+
 const isNewItem = (item: NavItem, now: Date) => {
   if (!item.launchedOn) return false
   const [year, month, day] = item.launchedOn.split('-').map(Number)
@@ -138,13 +139,13 @@ interface SidebarCopy {
     apps: string
     agents: string
     apiKeys: string
-    playground: string
     auth: string
     databases: string
     storage: string
     functions: string
     messaging: string
     videos: string
+    ai: string
     sandboxes: string
     reviews: string
     sites: string
@@ -203,12 +204,6 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           icon: Key,
           path: `/projects/${projectId}/api-keys`,
         },
-        {
-          id: 'playground',
-          label: sidebarCopy.items.playground,
-          icon: Joystick,
-          path: `/projects/${projectId}/playground`,
-        },
       ],
     },
     {
@@ -241,7 +236,7 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
         {
           id: 'sandboxes',
           label: sidebarCopy.items.sandboxes,
-          icon: SquareTerminal,
+          icon: SANDBOXES_PRODUCT_ICON,
           path: `/projects/${projectId}/sandboxes`,
         },
         {
@@ -256,6 +251,13 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           icon: VIDEOS_PRODUCT_ICON,
           path: `/projects/${projectId}/videos`,
           launchedOn: INIT_5_LAUNCHES.videos,
+        },
+        {
+          id: 'ai',
+          label: sidebarCopy.items.ai,
+          icon: AI_PRODUCT_ICON,
+          path: `/projects/${projectId}/ai`,
+          launchedOn: AI_LAUNCHED_ON,
         },
       ],
     },
@@ -298,7 +300,6 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           label: sidebarCopy.items.logs,
           icon: FileText,
           path: `/projects/${projectId}/logs`,
-          comingSoon: true,
         },
         {
           id: 'usage',
@@ -395,18 +396,7 @@ export function ConsoleSidebar({
 
   const visibleCategories = useMemo(() => {
     const { navCategories: categories } = getNavItems(projectId, sidebarCopy)
-    // Logs leaves "Soon" once runtime logs are on. Cloud only: self-hosted
-    // doesn't serve `/v1/logs`.
-    const logsReady = isCloudProfile() && features.runtimeLogs
     return categories
-      .map((cat) => ({
-        ...cat,
-        items: cat.items.map((item) =>
-          item.id === 'logs' && logsReady
-            ? { ...item, comingSoon: false }
-            : item,
-        ),
-      }))
       .map((cat) => ({
         ...cat,
         items: (isDebugModeOpen
@@ -417,7 +407,8 @@ export function ConsoleSidebar({
             return features.usageStats && canSeeUsageNav(access, features)
           if (item.id === 'activity')
             return features.activity && canSeeActivityNav(access, features)
-          if (item.id === 'firewall')
+          // Cloud only: self-hosted has no Firewall or `/v1/logs`.
+          if (item.id === 'firewall' || item.id === 'logs')
             return (
               isCloudProfile() &&
               canSeeProjectNavItem(access, features, item.id)
@@ -427,18 +418,14 @@ export function ConsoleSidebar({
               features.analytics &&
               canSeeProjectNavItem(access, features, item.id)
             )
-          if (item.id === 'monitors')
-            return (
-              features.alerts && canSeeProjectNavItem(access, features, item.id)
-            )
-          if (item.id === 'videos')
-            return (
-              features.videos && canSeeProjectNavItem(access, features, item.id)
-            )
           if (item.id === 'sandboxes')
             return (
               features.sandboxes &&
               canSeeProjectNavItem(access, features, item.id)
+            )
+          if (item.id === 'ai')
+            return (
+              features.ai && canSeeProjectNavItem(access, features, item.id)
             )
           if (item.id === 'reviews')
             return (

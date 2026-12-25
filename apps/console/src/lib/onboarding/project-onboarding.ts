@@ -105,11 +105,7 @@ export type ProductGroupId =
   | 'review'
 
 /** Console feature flags that gate a product group, as in the sidebar. */
-export type OnboardingProductFeature =
-  | 'videos'
-  | 'analytics'
-  | 'alerts'
-  | 'reviews'
+export type OnboardingProductFeature = 'analytics' | 'reviews'
 
 export interface OnboardingSubStepDef {
   id: string
@@ -179,7 +175,7 @@ export const ONBOARDING_CONNECT: OnboardingConnectStepDef[] = [
   {
     id: 'mcp',
     label: 'Connect your coding agent',
-    hint: 'Install Appwrite MCP in Cursor, Claude Code, Codex, or VS Code so your agent can manage this project.',
+    hint: 'Install Appwrite MCP in Claude Code, Codex, Grok Build, or VS Code so your agent can manage this project.',
     cta: 'Install MCP',
     ctaDone: 'Open MCP',
     connectTab: 'mcp',
@@ -393,7 +389,6 @@ const GROUP_SITE: OnboardingProductGroupDef = {
 const GROUP_VIDEO: OnboardingProductGroupDef = {
   id: 'video',
   label: 'Videos',
-  feature: 'videos',
   description:
     'Upload video once and stream it everywhere, with adaptive renditions and captions.',
   subSteps: [
@@ -466,7 +461,6 @@ const GROUP_ANALYTICS: OnboardingProductGroupDef = {
 const GROUP_MONITOR: OnboardingProductGroupDef = {
   id: 'monitor',
   label: 'Monitors',
-  feature: 'alerts',
   description:
     'Watch your endpoints and usage, and get alerted the moment something needs you.',
   subSteps: [

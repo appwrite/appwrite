@@ -27,7 +27,7 @@ pub(in crate::platform) async fn auth_methods(context: &Context) -> Result<()> {
     }
     // `app/config/auth.php`: the method, its `auths` key, the default and
     // the message when it is off.
-    let (key, default, name) = match context.route.labels.authentication {
+    let (key, default, name) = match context.route.labels().authentication {
         Some(Authentication::EmailPassword) => ("emailPassword", true, "Email / Password"),
         Some(Authentication::MagicUrl) => ("usersAuthMagicURL", true, "Magic URL"),
         Some(Authentication::Anonymous) => ("anonymous", true, "Anonymous"),
@@ -36,6 +36,7 @@ pub(in crate::platform) async fn auth_methods(context: &Context) -> Result<()> {
         Some(Authentication::Jwt) => ("JWT", true, "JWT"),
         Some(Authentication::EmailOtp) => ("emailOtp", true, "Email OTP"),
         Some(Authentication::Passkey) => ("passkey", false, "Passkey"),
+        Some(Authentication::Qr) => ("qr", true, "QR code"),
         None => {
             return Err(Error::with_message(ErrorType::UserAuthMethodUnsupported, "Unsupported authentication route"));
         }

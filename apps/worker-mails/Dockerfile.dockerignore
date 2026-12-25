@@ -4,7 +4,8 @@
 *
 !Cargo.toml
 !Cargo.lock
+!rust-toolchain.toml
 !crates
 !app/config/locale/templates
-!apps/worker-*
+!apps/worker-mails
 **/target

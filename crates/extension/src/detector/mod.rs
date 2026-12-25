@@ -390,9 +390,8 @@ fn function_name(ex: &ExecuteData) -> String {
 /// and its methods are these.
 #[inline(always)]
 fn native(ce: &ClassEntry) -> bool {
-    /// `ZEND_INTERNAL_CLASS`. `zend_class_entry.type` is a C `char`: signed on x86-64, unsigned on aarch64.
-    const INTERNAL_CLASS: std::ffi::c_char = 1;
-    ce.type_ == INTERNAL_CLASS
+    // `ZEND_INTERNAL_CLASS`; `zend_class_entry.type` is a C `char` up to PHP 8.5 and an enum in 8.6.
+    ce.type_ == 1
 }
 
 /// `look` run on `$this->property` (declared by the class at `declared_in`) where it lies: in
@@ -407,6 +406,7 @@ fn peek<R>(this: &mut ZendObject, declared_in: usize, property: &Property, look:
     {
         let value = slot.dereference();
         // `IS_UNDEF`: uninitialized, which the engine reports.
+        // SAFETY: the members of `u1` are integers over the same bytes, so reading `type_info` is defined.
         if unsafe { value.u1.type_info } != 0 {
             return Some(look(value));
         }

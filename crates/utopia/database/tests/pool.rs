@@ -15,7 +15,8 @@
 //! `PoolDelegationTest::testQueryBuilderReadsTheRowsOfTheBorrowedAdapter`,
 //! `PoolHostnameTest::testADatabaseOverAPoolNamesThePoolsHostname`,
 //! `PoolAlterLockTest`, `PoolCastingTest`, `ReadWritePoolTest`'s database
-//! and cache tests, `ReadWritePoolMetadataTest`, `ReadWritePoolWriteDecisionTest`).
+//! and cache tests, `ReadWritePoolMetadataTest`, `ReadWritePoolWriteDecisionTest`
+//! but its locking find, ported over probes).
 //! `PoolParityTest` and `ReadWritePoolRoutingTest` scan PHP sources.
 //!
 //! Not matched: a capability question on a pool whose first checkout fails
@@ -34,7 +35,7 @@ use std::time::Duration;
 use probe::Probe;
 use utopia_database::adapter::pool::{Lane, Pool, Pooled, ReadWritePool};
 use utopia_database::adapter::{
-    Adapter, Connection, Feature, Find, Geometry, Schemaless, Spare, Spatial, Timeouts, with_transaction,
+    Adapter, Casting, Connection, Feature, Find, Geometry, Schemaless, Spare, Spatial, Timeouts, with_transaction,
 };
 use utopia_database::capability::Capability;
 use utopia_database::change::Change;
@@ -79,6 +80,11 @@ impl utopia_pools::Adapter<Pooled> for Backing {
 }
 
 type Connections = utopia_pools::Pool<Pooled, Backing>;
+
+/// How many connections of `connections` wait to be used again.
+fn idle(connections: &Connections) -> usize {
+    utopia_pools::Adapter::count(connections.adapter())
+}
 
 /// A pool of `size` connections, each the adapter `make` gives.
 fn connections_of(
@@ -173,6 +179,94 @@ async fn test_transaction_replaces_stateful_write_hook_on_reused_adapter() {
     assert_eq!(probe.tenant_hook().unwrap().column(), "new_tenant_column");
 }
 
+/// A transaction's `BEGIN` and `COMMIT`, which no delegated call times, are counted as their
+/// own phases in the request's timings (`commit_ms` on the slow-request line).
+#[utopia_async::test]
+async fn test_transaction_begin_and_commit_are_timed_as_phases() {
+    let probe = Arc::new(Probe::new("memory"));
+    let pool = pool(&probe);
+    let timings = Arc::new(utopia_pools::Timings::default());
+    timings.clone().scope(async { with_transaction(&pool, || async { Ok(()) }).await.unwrap() }).await;
+    let phases: Vec<(&str, u64)> = timings.phases().iter().map(|p| (p.phase(), p.count())).collect();
+    assert!(phases.contains(&(utopia_database::phase::SQL_BEGIN, 1)), "{phases:?}");
+    assert!(phases.contains(&(utopia_database::phase::SQL_COMMIT, 1)), "{phases:?}");
+}
+
+/// A connection goes back to its pool after a call that failed, and its place is free again after
+/// a call dropped while it ran, in a transaction and outside one.
+#[utopia_async::test]
+async fn test_a_failed_or_dropped_call_leaves_its_pool_whole() {
+    let probe = Arc::new(Probe::new("memory"));
+    let (connections, _) = connections(&probe);
+    let pool = handle(connections.clone());
+    let size = connections.size();
+
+    pool.list().await.unwrap();
+    assert_eq!((connections.count(), idle(&connections)), (size, 1));
+
+    let refused = || async { Err::<(), _>(utopia_database::Error::database("refused")) };
+    with_transaction(&pool, refused).await.unwrap_err();
+    assert_eq!((connections.count(), idle(&connections)), (size, 1));
+
+    let endless = || std::future::pending::<utopia_database::Result<()>>();
+    let dropped = utopia_async::timeout(Duration::from_millis(20), with_transaction(&pool, endless)).await;
+    assert!(dropped.is_err());
+    assert_eq!((connections.count(), idle(&connections)), (size, 0));
+
+    probe.slow_reads(Duration::from_secs(5));
+    let dropped =
+        utopia_async::timeout(Duration::from_millis(20), pool.count(&collection("movies"), vec![], None)).await;
+    assert!(dropped.is_err());
+    assert_eq!((connections.count(), idle(&connections)), (size, 0));
+}
+
+/// A request's connections count for the time they were held: a transaction from its start to
+/// its end, whatever it calls, a call that fails, and one dropped while it runs.
+#[utopia_async::test]
+async fn test_held_connections_are_timed_by_what_they_were_held_for() {
+    let ms = Duration::from_millis;
+    let probe = Arc::new(Probe::new("memory"));
+    let pool = pool(&probe);
+    let held = |timings: &utopia_pools::Timings, hold: utopia_pools::Hold| -> Duration {
+        timings.seconds().iter().filter(|second| second.hold() == hold).map(|second| second.held()).sum()
+    };
+
+    let timings = Arc::new(utopia_pools::Timings::default());
+    let body = || async {
+        pool.list().await?;
+        utopia_async::sleep(ms(30)).await;
+        Err::<(), _>(utopia_database::Error::database("refused"))
+    };
+    timings.clone().scope(async { with_transaction(&pool, body).await.unwrap_err() }).await;
+    assert!(held(&timings, utopia_pools::Hold::Transaction) >= ms(30), "{:?}", timings.seconds());
+    assert_eq!(held(&timings, utopia_pools::Hold::Read), Duration::ZERO, "{:?}", timings.seconds());
+
+    let timings = Arc::new(utopia_pools::Timings::default());
+    let endless = || std::future::pending::<utopia_database::Result<()>>();
+    let dropped = timings.clone().scope(with_transaction(&pool, endless));
+    assert!(utopia_async::timeout(ms(30), dropped).await.is_err());
+    assert!(held(&timings, utopia_pools::Hold::Transaction) >= ms(20), "{:?}", timings.seconds());
+
+    let timings = Arc::new(utopia_pools::Timings::default());
+    timings.clone().scope(async { pool.list().await.unwrap() }).await;
+    assert!(held(&timings, utopia_pools::Hold::Read) > Duration::ZERO, "{:?}", timings.seconds());
+    assert!(timings.seconds().iter().all(|second| second.pool() == timings.pools()[0].name()));
+}
+
+/// A transaction's phases on an adapter running one transaction per attempt (Mongo's sessions).
+#[utopia_async::test]
+async fn test_session_transaction_begin_and_commit_are_timed_as_phases() {
+    let mut probe = Probe::new("memory");
+    probe.with_sessions = true;
+    let probe = Arc::new(probe);
+    let pool = pool(&probe);
+    let timings = Arc::new(utopia_pools::Timings::default());
+    timings.clone().scope(async { with_transaction(&pool, || async { Ok(()) }).await.unwrap() }).await;
+    let phases: Vec<(&str, u64)> = timings.phases().iter().map(|p| (p.phase(), p.count())).collect();
+    assert!(phases.contains(&(utopia_database::phase::SQL_BEGIN, 1)), "{phases:?}");
+    assert!(phases.contains(&(utopia_database::phase::SQL_COMMIT, 1)), "{phases:?}");
+}
+
 #[utopia_async::test]
 async fn test_delegate_and_transaction_remove_a_write_hook_removed_from_the_pool() {
     let probe = Arc::new(Probe::new("memory"));
@@ -223,6 +317,27 @@ async fn test_pinned_adapter_resyncs_tenant_and_database_before_delegated_call()
 async fn test_memory_pool_delegates_without_requiring_timeouts() {
     let probe = Arc::new(Probe::new("memory"));
     assert!(pool(&probe).list().await.unwrap().is_empty());
+}
+
+#[utopia_async::test]
+async fn test_shared_indexes_are_the_borrowed_adapters() {
+    let probe = Arc::new(Probe::new("memory"));
+    let pool = pool(&probe);
+    pool.set_shared_tables(true);
+    pool.set_tenant(Value::Int(1));
+    pool.create_collection("_metadata", &[], &[]).await.unwrap();
+    for (tenant, indexes) in [(1, r#"[{"$id":"own"}]"#), (2, r#"[{"$id":"Listed"},{"$id":"titled"}]"#)] {
+        let mut definition = Array::new();
+        definition.set(ArrayKey::from("$id"), Value::Str(Str::from("books")));
+        definition.set(ArrayKey::from("$tenant"), Value::Int(tenant));
+        definition.set(ArrayKey::from("indexes"), Value::Str(Str::from(indexes)));
+        pool.create_document(&collection("_metadata"), Document::new(definition).unwrap()).await.unwrap();
+    }
+    probe.clear_calls();
+
+    assert_eq!(pool.shared_indexes("books", &Value::Int(1)).await.unwrap(), ["listed", "titled"]);
+    assert_eq!(pool.shared_indexes("books", &Value::Int(2)).await.unwrap(), ["own"]);
+    assert_eq!(probe.calls(), ["getSharedIndexes", "getSharedIndexes"]);
 }
 
 #[utopia_async::test]
@@ -299,6 +414,138 @@ async fn test_borrowed_and_pinned_adapters_do_not_keep_the_profiler() {
     assert!(with_transaction(&pool, || pool.ping()).await.unwrap());
     assert!(Arc::ptr_eq(probe.last().profiler.as_ref().unwrap(), &profiler));
     assert!(probe.profiler().is_none());
+}
+
+/// A pool that lends no connection in time fails the call with its `\Exception` as PHP lets it
+/// through, marked so the API can tell it apart; a backing that refuses a new connection does not.
+#[utopia_async::test]
+async fn test_an_exhausted_pool_fails_the_call_with_its_exception_marked() {
+    let probe = Arc::new(Probe::new("memory"));
+    let (connections, down) = connections_of("busy", 1, move || probe.clone() as Arc<dyn Adapter>);
+    let held = connections.pop().await.unwrap();
+    let pool = handle(connections.clone());
+    let error = pool.list().await.unwrap_err();
+    assert_eq!(error.kind(), Kind::Exception);
+    assert_eq!(error.code(), 0);
+    assert_eq!(error.message(), "Pool 'busy' could not provide a connection within 0s (size 1, active 1, idle 0)");
+    assert!(utopia_database::adapter::pool::is_exhausted(&error));
+    assert_eq!(error.pool(), Some("busy"));
+    connections.destroy(&held);
+    down.store(true, Ordering::SeqCst);
+    let refused = pool.list().await.unwrap_err();
+    assert!(!utopia_database::adapter::pool::is_exhausted(&refused));
+    let wrapped = utopia_database::Error::database("list failed").with_previous(refused);
+    assert_eq!(wrapped.pool(), Some("busy"), "a wrapped failure still names its pool");
+}
+
+/// Within a request's [`tracking_writes`], a read leaves it clean, a write that got a connection
+/// may have applied something, and one refused for an exhausted pool did not; outside one, every
+/// call may have.
+#[utopia_async::test]
+async fn test_a_write_that_got_a_connection_may_have_applied() {
+    use utopia_database::adapter::pool::{may_have_applied, tracking_writes};
+    let probe = Arc::new(Probe::new("memory"));
+    let (connections, _) = connections_of("tracked", 1, move || probe.clone() as Arc<dyn Adapter>);
+    let pool = handle(connections.clone());
+    assert!(may_have_applied());
+    tracking_writes(async {
+        pool.list().await.unwrap();
+        assert!(!may_have_applied(), "a read");
+        let held = connections.pop().await.unwrap();
+        pool.delete("gone").await.unwrap_err();
+        assert!(!may_have_applied(), "refused for an exhausted pool");
+        connections.reclaim(&held);
+        let _ = pool.delete("gone").await;
+        assert!(may_have_applied(), "a write that got a connection");
+    })
+    .await;
+}
+
+/// A read that goes to the write pool stores nothing: one for another permission than read, or
+/// one that locks what it reads, leaves the request clean, and a write after it does not.
+#[utopia_async::test]
+async fn test_a_read_on_the_write_pool_has_applied_nothing() {
+    use utopia_database::PermissionType;
+    use utopia_database::adapter::pool::{may_have_applied, tracking_writes};
+    let probe = Arc::new(Probe::new("memory"));
+    let (connections, _) = connections_of("read-for-update", 1, move || probe.clone() as Arc<dyn Adapter>);
+    let pool = handle(connections);
+    let books = collection("books");
+    tracking_writes(async {
+        let _ = pool.find(&books, vec![], Find { for_permission: PermissionType::Update, ..Find::default() }).await;
+        assert!(!may_have_applied(), "a find for update permission");
+        let _ = pool.find(&books, vec![], Find { for_update: true, ..Find::default() }).await;
+        assert!(!may_have_applied(), "a find that locks");
+        let _ = pool.get_document(&books, "b", vec![], true).await;
+        assert!(!may_have_applied(), "a document read that locks");
+        let _ = pool.delete_document(&books, "b").await;
+        assert!(may_have_applied(), "a write that got a connection");
+    })
+    .await;
+}
+
+/// In a transaction the outermost commit decides: a rollback leaves the request as it was, also
+/// one of a nested call, and a commit that may be stored is never forgotten.
+#[utopia_async::test]
+async fn test_a_transaction_may_have_applied_once_it_commits() {
+    use utopia_database::Error;
+    use utopia_database::adapter::pool::{may_have_applied, tracking_writes};
+    let probe = Arc::new(Probe::new("memory"));
+    let pool = pool(&probe);
+    let books = collection("books");
+    let refused = || Error::new(Kind::Runtime, "refused");
+    let rolled_back = || {
+        with_transaction(&pool, || async {
+            let _ = pool.delete_document(&books, "b").await;
+            assert!(pool.in_transaction());
+            Err::<(), _>(refused())
+        })
+    };
+
+    tracking_writes(async {
+        rolled_back().await.unwrap_err();
+        assert!(!may_have_applied(), "a rollback");
+
+        let nested = with_transaction(&pool, || async {
+            with_transaction(&pool, || async {
+                let _ = pool.delete_document(&books, "b").await;
+                Ok(())
+            })
+            .await?;
+            assert!(!may_have_applied(), "a nested transaction");
+            Err::<(), _>(refused())
+        });
+        nested.await.unwrap_err();
+        assert!(!may_have_applied(), "a rollback around a nested transaction");
+
+        probe.fail_commits(vec![Error::transaction("the connection no longer holds the transaction"); 3]);
+        with_transaction(&pool, || async { Ok(()) }).await.unwrap_err();
+        assert!(!may_have_applied(), "commits that stored nothing");
+
+        with_transaction(&pool, || async { Ok(()) }).await.unwrap();
+        assert!(may_have_applied(), "a commit");
+        rolled_back().await.unwrap_err();
+        assert!(may_have_applied(), "a rollback after a commit");
+    })
+    .await;
+
+    tracking_writes(async {
+        probe.fail_commits(vec![Error::unconfirmed("the commit could not be confirmed")]);
+        let error = with_transaction(&pool, || async { Ok(()) }).await.unwrap_err();
+        assert_eq!(error.kind(), Kind::Unconfirmed);
+        assert!(may_have_applied(), "an unconfirmed commit");
+    })
+    .await;
+
+    tracking_writes(async {
+        let schema = with_transaction(&pool, || async {
+            let _ = pool.create("schema").await;
+            Err::<(), _>(refused())
+        });
+        schema.await.unwrap_err();
+        assert!(may_have_applied(), "a schema change, which MySQL and MariaDB commit at once");
+    })
+    .await;
 }
 
 // PoolTimeoutTest
@@ -1084,6 +1331,33 @@ async fn test_tasks_on_the_pinned_connection_keep_their_own_tenant() {
     assert_eq!(pings, [(Value::Int(1), Value::Int(1)), (Value::Int(2), Value::Int(2))]);
 }
 
+/// A pool with replicas takes its extra connection on both sides, each bounded by its own size:
+/// a write that makes the reads sticky while a list runs sends them to a side whose leave is
+/// already taken.
+#[utopia_async::test]
+async fn test_an_extra_connection_of_a_replicated_pool_is_taken_on_both_sides() {
+    let (write, read) = (Arc::new(Probe::new("write")), Arc::new(Probe::new("read")));
+    let made = write.clone();
+    let write_side = connections_of("memory", 4, move || made.clone() as Arc<dyn Adapter>).0;
+    let made = read.clone();
+    let read_side = connections_of("memory", 24, move || made.clone() as Arc<dyn Adapter>).0;
+    let pool = Pool::read_write(write_side.clone(), read_side.clone());
+    pool.set_sticky(true).set_sticky_duration(5000);
+    let quarter = |size: usize| size / 4;
+    let lease = pool.extra_connection(quarter).unwrap();
+    pool.create_collection("posts", &[], &[]).await.unwrap();
+    assert!(write_side.extra(1).is_none(), "the write side of 4 lends one");
+    assert!(pool.extra_connection(quarter).is_none());
+    let held: Vec<_> = (0..5).map(|_| read_side.extra(6).unwrap()).collect();
+    assert!(read_side.extra(6).is_none(), "the read side of 24 lends six");
+    drop(lease);
+    let sixth = read_side.extra(6).unwrap();
+    assert!(pool.extra_connection(quarter).is_none());
+    assert!(write_side.extra(1).is_some(), "a refused lease keeps nothing of the write side");
+    drop((held, sixth));
+    assert!(pool.extra_connection(quarter).is_some());
+}
+
 // ReadWritePoolTest (routing)
 
 fn read_write() -> (ReadWritePool<Backing>, Arc<Probe>, Arc<Probe>) {
@@ -1156,6 +1430,16 @@ async fn test_writes_route_to_the_write_pool_and_make_reads_sticky() {
 }
 
 #[utopia_async::test]
+async fn test_the_first_cast_leaves_the_reads_on_the_read_pool() {
+    let (pool, write, read) = read_write();
+    pool.set_sticky(true).set_sticky_duration(5000);
+    Casting::cast_datetime(&pool, "2026-01-01 00:00:00").unwrap_err();
+    pool.ping().await.unwrap();
+    assert!(read.calls().contains(&"ping"));
+    assert_eq!(checkouts(&write), 0, "a cast is no write");
+}
+
+#[utopia_async::test]
 async fn test_sticky_duration_expiry_and_disabled_stickiness_route_reads_normally() {
     let (pool, write, read) = read_write();
     pool.set_sticky_duration(1);
@@ -1195,6 +1479,35 @@ async fn test_reads_that_decide_a_write_and_reads_after_a_transaction_go_to_the_
         "reads inside and right after a transaction stay on the primary: {:?}",
         read.calls()
     );
+}
+
+/// PHP: `ReadWritePoolWriteDecisionTest::testALockingFindReadsThePrimary`.
+#[utopia_async::test]
+async fn test_a_locking_find_reads_the_primary() {
+    let (pool, write, read) = read_write();
+    pool.set_sticky(false);
+    let sessions = collection("sessions");
+    for (probe, expiry) in [(&write, "2099"), (&read, "2025")] {
+        probe.memory().create_collection("sessions", &[], &[]).await.unwrap();
+        let mut session = Array::new();
+        session.set(ArrayKey::from("$id"), Value::Str(Str::from("session")));
+        session.set(ArrayKey::from("expiry"), Value::Str(Str::from(expiry)));
+        probe.memory().create_document(&sessions, Document::new(session).unwrap()).await.unwrap();
+    }
+    write.clear_calls();
+    read.clear_calls();
+
+    let options = Find { for_update: true, ..Find::default() };
+    let documents = pool.authorization().skip(pool.find(&sessions, vec![], options)).await.unwrap();
+
+    assert_eq!(documents.len(), 1, "The locking find should return the session");
+    assert_eq!(
+        documents[0].get("expiry").map(utopia_database::value::to_text).as_deref(),
+        Some("2099"),
+        "The locking find was routed to a replica that has not seen the renewal"
+    );
+    assert_eq!(write.calls(), ["find"]);
+    assert!(read.calls().is_empty(), "a locking find never reaches the replica: {:?}", read.calls());
 }
 
 #[utopia_async::test]
@@ -1352,6 +1665,28 @@ fn test_engine_answers_need_no_connection_once_a_handle_checked_one_out() {
         assert_eq!(checkouts(&probe), checked_out, "an engine answer was asked of a connection");
         release_tx.send(()).unwrap();
         holder.await.unwrap();
+    });
+}
+
+/// A handle that never set the schema mode keeps the connections' own while every connection is
+/// out, instead of taking the pool for one without defined attributes.
+#[test]
+fn test_the_schema_mode_of_the_connections_is_known_while_every_connection_is_out() {
+    without_freezing(|| async {
+        for schemaless in [false, true] {
+            let probe = Arc::new(Probe::new("mongo").schemaless());
+            probe.set_own_schemaless(schemaless);
+            let connections = waiting_pool(&probe);
+            Pool::new(connections.clone()).warm().await.unwrap();
+            let (entered_tx, entered_rx) = utopia_async::sync::oneshot::channel();
+            let (release_tx, release_rx) = utopia_async::sync::oneshot::channel();
+            let holder = hold(&connections, entered_tx, release_rx);
+            entered_rx.await.unwrap();
+
+            assert_eq!(Pool::new(connections).supports(Capability::DefinedAttributes), !schemaless);
+            release_tx.send(()).unwrap();
+            holder.await.unwrap();
+        }
     });
 }
 
@@ -1554,7 +1889,8 @@ async fn test_spare_connections_are_those_a_read_could_have_at_once() {
     let made = probe.clone();
     let (connections, _) = connections_of("memory", 2, move || made.clone() as Arc<dyn Adapter>);
     let pool = handle(connections.clone());
-    let spare = |free| Some(Spare { free, size: 2 });
+    let spare =
+        |free| Some(Spare { free, size: 2, waiting: 0, longest_wait: Duration::ZERO, pool: connections.identity() });
     assert_eq!(pool.spare_connections(), spare(2));
     let lent = connections.pop().await.unwrap();
     assert_eq!(pool.spare_connections(), spare(1));
@@ -1563,4 +1899,77 @@ async fn test_spare_connections_are_those_a_read_could_have_at_once() {
     let inside = with_transaction(&pool, || async { Ok(pool.spare_connections()) }).await.unwrap();
     assert_eq!(inside, spare(0));
     assert_eq!(probe.spare_connections(), None);
+}
+
+/// A pool counts the callers waiting for a connection to be handed back, and how long the
+/// longest of them has waited; another pool's waiters are not its own.
+#[utopia_async::test]
+async fn test_spare_connections_count_the_callers_waiting() {
+    let probe = Arc::new(Probe::new("memory"));
+    let of = |name: &str| {
+        let made = probe.clone();
+        let connections = utopia_pools::Pool::new(
+            utopia_pools::Channel::new(),
+            name,
+            1,
+            move || {
+                let adapter = made.clone() as Arc<dyn Adapter>;
+                async move { Ok::<_, utopia_database::Error>(Pooled(adapter)) }
+            },
+            5.0,
+        )
+        .unwrap();
+        (Pool::new(connections.clone()), connections)
+    };
+    let (pool, connections) = of("memory");
+    let (other, _) = of("other");
+    let lent = connections.pop().await.unwrap();
+    assert_eq!(
+        pool.spare_connections(),
+        Some(Spare { free: 0, size: 1, waiting: 0, longest_wait: Duration::ZERO, pool: connections.identity() })
+    );
+    let waiter = utopia_async::spawn({
+        let connections = connections.clone();
+        async move { connections.pop().await.map(|connection| connections.reclaim(&connection).count()) }
+    });
+    while pool.spare_connections().is_some_and(|spare| spare.waiting == 0) {
+        utopia_async::yield_now().await;
+    }
+    utopia_async::sleep(Duration::from_millis(20)).await;
+    let spare = pool.spare_connections().unwrap();
+    assert_eq!((spare.free, spare.waiting), (0, 1));
+    assert!(spare.longest_wait >= Duration::from_millis(20), "{spare:?}");
+    let idle = other.spare_connections().unwrap();
+    assert_eq!((idle.free, idle.waiting, idle.longest_wait), (1, 0, Duration::ZERO));
+    assert_ne!(idle.pool, spare.pool);
+    assert_eq!(Pool::new(connections.clone()).spare_connections().map(|again| again.pool), Some(spare.pool));
+    connections.reclaim(&lent);
+    assert_eq!(waiter.await.unwrap().unwrap(), 1);
+    assert_eq!(
+        pool.spare_connections(),
+        Some(Spare { free: 1, size: 1, waiting: 0, longest_wait: Duration::ZERO, pool: connections.identity() })
+    );
+}
+
+/// Handles over one pool share its extra connections: at most `most` at once, each given back
+/// when dropped. None inside a transaction, nor from an adapter that is no pool.
+#[utopia_async::test]
+async fn test_extra_connections_are_bounded_per_pool() {
+    let probe = Arc::new(Probe::new("memory"));
+    let made = probe.clone();
+    let (connections, _) = connections_of("memory", 4, move || made.clone() as Arc<dyn Adapter>);
+    let (one, other) = (handle(connections.clone()), handle(connections.clone()));
+    let first = one.extra_connection(|_| 2).unwrap();
+    let second = other.extra_connection(|_| 2).unwrap();
+    assert!(one.extra_connection(|_| 2).is_none());
+    drop(first);
+    assert!(other.extra_connection(|_| 2).is_some());
+    drop(second);
+    let inside = with_transaction(&one, || async { Ok(one.extra_connection(|_| 2).is_none()) }).await.unwrap();
+    assert!(inside);
+    assert!(probe.extra_connection(|_| 2).is_none());
+    assert_eq!(
+        one.spare_connections(),
+        Some(Spare { free: 4, size: 4, waiting: 0, longest_wait: Duration::ZERO, pool: connections.identity() })
+    );
 }

@@ -4,6 +4,7 @@ import type {
   ConsoleBannerCardSize,
 } from '@/lib/console-banners/floating-card-layout'
 import { START_PLAN_ELIGIBLE_COUNTRIES } from '@/lib/pricing/start-plan'
+import { REWIND_END_MS } from '@/lib/rewind/schedule'
 
 export type ConsoleBannerScope = 'project' | 'console'
 export type ConsoleBannerPlacement =
@@ -11,6 +12,8 @@ export type ConsoleBannerPlacement =
   | 'bottom-left'
   | 'fullscreen'
   | 'overlay'
+  /** Card anchored to a header control, such as the Connect button. */
+  | 'popover'
 
 export type ConsoleBannerDefinition = {
   id: string
@@ -48,10 +51,18 @@ export const FIREWALL_PROMO_BANNER_ID = 'firewall-promo-2026-09'
 export const FIREWALL_SPIDER_PROMO_BANNER_ID = 'firewall-spider-promo-2026-10'
 export const GITHUB_STAR_WIZARD_BANNER_ID = 'github-star-wizard-2026'
 export const MCP1_LAUNCH_BANNER_ID = 'mcp1-launch-2026-11'
+/** Terraform provider card under the project header's Connect button. */
+export const TERRAFORM_PROMO_BANNER_ID = 'terraform-promo-2026-12'
 /** Appwrite Beep promotion at the foot of the notifications popover. */
 export const BEEP_PROMO_BANNER_ID = 'beep-promo-2026-11'
+/** A small phone in the console header that buzzes, promoting Appwrite Beep. */
+export const BEEP_HEADER_PROMO_BANNER_ID = 'beep-header-promo-2026-12'
+/** Asks long-standing customers, on any plan, about the 2027 roadmap. */
+export const ROADMAP_FEEDBACK_BANNER_ID = 'roadmap-feedback-2026-12'
 /** GPU compute for video renditions, on a video's Renditions page. */
 export const VIDEOS_GPU_BANNER_ID = 'videos-gpu-renditions-2026-11'
+/** Header strip that opens Appwrite Rewind, the 2026 year in review. */
+export const REWIND_PROMO_BANNER_ID = 'rewind-2026-12'
 export const HALLOWEEN_BANNER_ID = 'halloween-2026-10'
 export const HANUKKAH_BANNER_ID = 'hanukkah-2026-12'
 export const CHRISTMAS_BANNER_ID = 'christmas-2026-12'
@@ -254,6 +265,56 @@ export const GITHUB_STAR_WIZARD_END_MS = Date.UTC(2099, 11, 31, 23, 59, 59, 999)
 export const MCP1_LAUNCH_BANNER_START_MS = Date.UTC(2026, 10, 9, 0, 0, 0, 0)
 export const MCP1_LAUNCH_BANNER_END_MS = Date.UTC(2026, 10, 11, 23, 59, 59, 999)
 
+/** Terraform provider promo: Mon 14 through Sun 20 Dec 2026 (inclusive, UTC). */
+export const TERRAFORM_PROMO_BANNER_START_MS = Date.UTC(2026, 11, 14, 0, 0, 0, 0)
+export const TERRAFORM_PROMO_BANNER_END_MS = Date.UTC(
+  2026,
+  11,
+  20,
+  23,
+  59,
+  59,
+  999,
+)
+
+/**
+ * Beep header phone: three weeks, Fri 11 through Thu 31 Dec 2026 (inclusive,
+ * UTC). The holiday lights hang off the header's edge, so they share it.
+ */
+export const BEEP_HEADER_PROMO_BANNER_START_MS = Date.UTC(2026, 11, 11, 0, 0, 0, 0)
+export const BEEP_HEADER_PROMO_BANNER_END_MS = Date.UTC(
+  2026,
+  11,
+  31,
+  23,
+  59,
+  59,
+  999,
+)
+
+/**
+ * 2027 roadmap feedback: one month, Thu 17 Dec 2026 through Sun 17 Jan 2027
+ * (inclusive, UTC), while next year's plan is still open.
+ */
+export const ROADMAP_FEEDBACK_BANNER_START_MS = Date.UTC(
+  2026,
+  11,
+  17,
+  0,
+  0,
+  0,
+  0,
+)
+export const ROADMAP_FEEDBACK_BANNER_END_MS = Date.UTC(
+  2027,
+  0,
+  17,
+  23,
+  59,
+  59,
+  999,
+)
+
 /**
  * Halloween console decorations (header cobwebs, sidebar scene, terminal tape).
  * Seven days ending on Halloween (inclusive, UTC).
@@ -291,8 +352,21 @@ export const FOURTH_OF_JULY_BANNER_END_MS = Date.UTC(
   999,
 )
 
+/** Appwrite Rewind 2026: stays until someone dismisses it, or until Rewind closes. */
+export const REWIND_PROMO_BANNER_START_MS = Date.UTC(2026, 11, 24, 0, 0, 0, 0)
+export const REWIND_PROMO_BANNER_END_MS = REWIND_END_MS
+
 /** Registered console promo banners (header strips, floating cards, takeovers). */
 export const CONSOLE_BANNERS: readonly ConsoleBannerDefinition[] = [
+  {
+    id: REWIND_PROMO_BANNER_ID,
+    title: 'Appwrite Rewind 2026',
+    scope: 'console',
+    placement: 'header',
+    startMs: REWIND_PROMO_BANNER_START_MS,
+    endMs: REWIND_PROMO_BANNER_END_MS,
+    cloudOnly: true,
+  },
   {
     id: INIT_RECAP_PROMO_BANNER_ID,
     title: 'Catch up on Init',
@@ -402,6 +476,36 @@ export const CONSOLE_BANNERS: readonly ConsoleBannerDefinition[] = [
     endMs: MCP1_LAUNCH_BANNER_END_MS,
     cloudOnly: true,
     event: 'mcp1-launch-banner-try',
+  },
+  {
+    id: TERRAFORM_PROMO_BANNER_ID,
+    title: 'Manage Appwrite with Terraform',
+    scope: 'project',
+    placement: 'popover',
+    startMs: TERRAFORM_PROMO_BANNER_START_MS,
+    endMs: TERRAFORM_PROMO_BANNER_END_MS,
+    cloudOnly: true,
+    event: 'terraform-promo-set-up',
+  },
+  {
+    id: BEEP_HEADER_PROMO_BANNER_ID,
+    title: 'Appwrite Beep in the header',
+    scope: 'console',
+    placement: 'header',
+    startMs: BEEP_HEADER_PROMO_BANNER_START_MS,
+    endMs: BEEP_HEADER_PROMO_BANNER_END_MS,
+    cloudOnly: true,
+    event: 'beep-header-promo-phone',
+  },
+  {
+    id: ROADMAP_FEEDBACK_BANNER_ID,
+    title: '2027 roadmap feedback',
+    scope: 'console',
+    placement: 'header',
+    startMs: ROADMAP_FEEDBACK_BANNER_START_MS,
+    endMs: ROADMAP_FEEDBACK_BANNER_END_MS,
+    cloudOnly: true,
+    event: 'roadmap-feedback-banner-open',
   },
   {
     id: HALLOWEEN_BANNER_ID,

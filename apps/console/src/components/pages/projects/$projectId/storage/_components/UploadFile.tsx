@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useState, useEffect, useRef } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
@@ -102,11 +103,11 @@ export function UploadFile({
       bucket?.allowedFileExtensions &&
       bucket.allowedFileExtensions.length > 0
     ) {
+      const allowed = bucket.allowedFileExtensions.map((ext) =>
+        ext.trim().replace(/^\./, '').toLowerCase(),
+      )
       const fileExtension = fileToValidate.name.split('.').pop()?.toLowerCase()
-      if (
-        !fileExtension ||
-        !bucket.allowedFileExtensions.includes(fileExtension)
-      ) {
+      if (!fileExtension || !allowed.includes(fileExtension)) {
         return `${t('Only')} ${bucket.allowedFileExtensions.join(', ')} ${t('files allowed')}`
       }
     }
@@ -136,7 +137,7 @@ export function UploadFile({
     return { valid, invalid }
   }
 
-  const handleFileSelect = (selectedFiles: File[]) => {
+  const handleFileSelect = useEventCallback((selectedFiles: File[]) => {
     const { valid, invalid } = validateFiles(selectedFiles)
     setFiles(valid)
     setInvalidFiles(invalid)
@@ -144,14 +145,19 @@ export function UploadFile({
     if (valid.length !== 1) {
       setFileId(undefined)
     }
-  }
+  })
 
+  const appliedPrefill = useRef<File[] | null>(null)
   useEffect(() => {
-    if (!open || !prefillFiles?.length) return
+    if (!open || !prefillFiles?.length) {
+      appliedPrefill.current = null
+      return
+    }
+    if (appliedPrefill.current === prefillFiles) return
+    appliedPrefill.current = prefillFiles
     handleFileSelect(prefillFiles)
     onPrefillConsumed?.()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- apply external file list once per open + prefill payload
-  }, [open, prefillFiles])
+  }, [open, prefillFiles, handleFileSelect, onPrefillConsumed])
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFiles = Array.from(e.target.files ?? [])

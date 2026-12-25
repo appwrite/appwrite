@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::adapter::{Adapter, DynAdapter, Fields, Snapshot, now};
+use crate::read_ahead::ReadAhead;
 use crate::{Native, Result};
 use utopia_telemetry::{Counter, Histogram, NoTelemetry, Telemetry, Value as Attribute};
 
@@ -238,6 +239,18 @@ impl<A: Adapter + ?Sized> Cache<A> {
         Cow::Owned(self.fold(&format!("{}{key}", self.namespace)).into_owned())
     }
 
+    /// The adapter's address: loads started ahead serve loads of the same adapter only.
+    fn address(&self) -> usize {
+        Arc::as_ptr(&self.adapter).cast::<()>() as usize
+    }
+
+    /// Drops the loads of `key` started ahead and not yet served: a write to it.
+    fn forget_ahead(&self, key: &str) {
+        if ReadAhead::active() {
+            ReadAhead::forget(self.address(), &self.key(key));
+        }
+    }
+
     fn record(&self, start: Instant, operation: &str, key: Option<&str>) {
         let duration = start.elapsed().as_secs_f64();
         let name = self.adapter.name(key);
@@ -253,9 +266,67 @@ impl<A: Adapter + ?Sized> Cache<A> {
         let key = self.key(key);
         let hash = self.fold(hash);
         let start = Instant::now();
-        let result = self.adapter.load(&key, ttl, &hash).await?;
+        let ahead = ReadAhead::take(&(self.address(), key.to_string(), hash.to_string(), ttl));
+        let result = match ahead {
+            Some(ahead) => match ahead.await {
+                Ok(result) => result?,
+                Err(_) => self.adapter.load(&key, ttl, &hash).await?,
+            },
+            None => self.adapter.load(&key, ttl, &hash).await?,
+        };
         self.record_load(start, "load", &key, !matches!(result, None | Some(Value::Bool(false))));
         Ok(result)
+    }
+
+    /// Starts loading the entry for `key` (and `hash`) now, for the [`Cache::load`] of the same
+    /// key, hash and `ttl` that the running [`ReadAhead`](crate::ReadAhead) scope makes later,
+    /// so it does not wait on a round trip of its own. Each load started ahead serves one load:
+    /// start it twice for a slot read twice. Nothing outside a scope.
+    ///
+    /// For loads whose keys are known, or can be guessed, before what decides they are made:
+    /// one never served costs a round trip run alongside, and nothing else.
+    pub fn read_ahead(&self, key: &str, ttl: i64, hash: &str)
+    where
+        A: 'static,
+    {
+        if !ReadAhead::active() {
+            return;
+        }
+        let key = self.key(key).into_owned();
+        let hash = self.fold(hash).into_owned();
+        let (sender, receiver) = utopia_async::sync::oneshot::channel();
+        let slot = (self.address(), key.clone(), hash.clone(), ttl);
+        let adapter = self.adapter.clone();
+        ReadAhead::start(
+            slot,
+            receiver,
+            Box::pin(async move {
+                let _ = sender.send(adapter.load(&key, ttl, &hash).await);
+            }),
+        );
+    }
+
+    /// Starts reading the version of `key` now, for the [`Cache::lease`] of it that the running
+    /// [`ReadAhead`](crate::ReadAhead) scope makes later, as [`Cache::read_ahead`] does for a
+    /// load. Nothing outside a scope, or for adapters without versions.
+    pub fn read_ahead_lease(&self, key: &str)
+    where
+        A: 'static,
+    {
+        if !ReadAhead::active() || !self.supports_versioning() {
+            return;
+        }
+        let key = self.key(key).into_owned();
+        let (sender, receiver) = utopia_async::sync::oneshot::channel();
+        let slot = (self.address(), key.clone());
+        let adapter = self.adapter.clone();
+        ReadAhead::start_lease(
+            slot,
+            receiver,
+            Box::pin(async move {
+                let _ = sender.send(adapter.version(&key).await);
+            }),
+        );
     }
 
     /// Records a load's duration and whether it hit.
@@ -303,6 +374,7 @@ impl<A: Adapter + ?Sized> Cache<A> {
     /// also gives the key an expiry where the adapter supports it. Returns
     /// whether it was stored; fails when `data` cannot be encoded.
     pub async fn save_native<T: Serialize + ?Sized>(&self, key: &str, data: &T, hash: &str, ttl: i64) -> Result<bool> {
+        self.forget_ahead(key);
         let key = self.key(key);
         let hash = self.fold(hash);
         let start = Instant::now();
@@ -322,6 +394,7 @@ impl<A: Adapter + ?Sized> Cache<A> {
         hash: &str,
         version: &str,
     ) -> Result<bool> {
+        self.forget_ahead(key);
         if crate::adapter::blank(key) || !self.supports_versioning() || version.is_empty() {
             return Ok(false);
         }
@@ -337,6 +410,7 @@ impl<A: Adapter + ?Sized> Cache<A> {
     /// Saves `data` under `key` (and `hash`); `ttl > 0` also gives the key an
     /// expiry where the adapter supports it. Returns whether it was stored.
     pub async fn save(&self, key: &str, data: &Value, hash: &str, ttl: i64) -> Result<bool> {
+        self.forget_ahead(key);
         let key = self.key(key);
         let hash = self.fold(hash);
         let start = Instant::now();
@@ -361,6 +435,7 @@ impl<A: Adapter + ?Sized> Cache<A> {
     /// Writes every field of `data` in one round trip; `ttl > 0` gives the
     /// key an expiry. `false` on failure or for adapters without fields.
     pub async fn save_many(&self, key: &str, data: &Fields, ttl: i64) -> Result<bool> {
+        self.forget_ahead(key);
         let key = self.key(key);
         let start = Instant::now();
         let result = if self.case_sensitive() {
@@ -385,6 +460,12 @@ impl<A: Adapter + ?Sized> Cache<A> {
         self.adapter.supports_versioning()
     }
 
+    /// Whether another reader's leased fill would currently be refused.
+    /// The result never substitutes for the version check at save time.
+    pub async fn refill_blocked(&self, key: &str) -> Result<bool> {
+        self.adapter.refill_blocked(&self.key(key)).await
+    }
+
     /// The key's version, captured before reading the source of truth and
     /// presented to [`Cache::save_with_lease`]; `""` for adapters without
     /// versions.
@@ -394,7 +475,13 @@ impl<A: Adapter + ?Sized> Cache<A> {
         if !self.supports_versioning() {
             return Ok(String::new());
         }
-        self.adapter.version(&self.key(key)).await
+        let key = self.key(key);
+        if let Some(ahead) = ReadAhead::take_lease(&(self.address(), key.to_string()))
+            && let Ok(version) = ahead.await
+        {
+            return version;
+        }
+        self.adapter.version(&key).await
     }
 
     /// The key's version and value in one atomic read. Fails with
@@ -412,6 +499,7 @@ impl<A: Adapter + ?Sized> Cache<A> {
     ///
     /// PHP: `compareAndSwap`, which returns `false` on a conflict.
     pub async fn compare_and_swap(&self, key: &str, data: &Value, version: &str) -> Result<Option<String>> {
+        self.forget_ahead(key);
         let data = crate::adapter::coerce(data, "Utopia\\Cache\\Cache::compareAndSwap(): Argument #2 ($data)")?;
         self.adapter.compare_and_swap(&self.key(key), &data, "", version).await
     }
@@ -423,6 +511,7 @@ impl<A: Adapter + ?Sized> Cache<A> {
     ///
     /// PHP: `saveWithLease`.
     pub async fn save_with_lease(&self, key: &str, data: &Value, hash: &str, version: &str) -> Result<bool> {
+        self.forget_ahead(key);
         let data = crate::adapter::coerce(data, "Utopia\\Cache\\Cache::saveWithLease(): Argument #2 ($data)")?;
         if crate::adapter::blank(key)
             || crate::adapter::empty_string(&data)
@@ -438,6 +527,7 @@ impl<A: Adapter + ?Sized> Cache<A> {
 
     /// Refreshes an entry's timestamp without replacing its data.
     pub async fn touch(&self, key: &str, hash: &str) -> Result<bool> {
+        self.forget_ahead(key);
         let key = self.key(key);
         let hash = self.fold(hash);
         let start = Instant::now();
@@ -457,6 +547,7 @@ impl<A: Adapter + ?Sized> Cache<A> {
 
     /// Removes the entry for `key` (or one `hash` of it).
     pub async fn purge(&self, key: &str, hash: &str) -> Result<bool> {
+        self.forget_ahead(key);
         let hash = self.fold(hash);
         let logical = self.fold(key);
         for purges in self.recordings.running().values_mut() {
@@ -518,6 +609,7 @@ impl<A: Adapter + ?Sized> Cache<A> {
 
     /// Removes every entry.
     pub async fn flush(&self) -> Result<bool> {
+        ReadAhead::forget_all();
         let start = Instant::now();
         let result = self.adapter.flush().await?;
         self.record(start, "flush", None);

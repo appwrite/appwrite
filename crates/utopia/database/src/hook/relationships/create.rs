@@ -462,13 +462,16 @@ impl Relationships {
     ) -> BoxFuture<'a, Result<Document>> {
         Box::pin(async move {
             let entry = (collection.id().to_owned(), document.id().to_owned());
+            // Boxed here and in `relate_attributes()`: every nested document runs through both, and
+            // inline, unoptimized builds copy the future into every layer around it
+            let related = Box::pin(self.relate_attributes(collection, document, prepared));
             let relating = self.relating.get();
             if relating.contains(&entry) {
-                return self.relate_attributes(collection, document, prepared).await;
+                return related.await;
             }
             let mut relating = relating.as_ref().clone();
             relating.push(entry);
-            self.relating.with(Arc::new(relating), self.relate_attributes(collection, document, prepared)).await
+            self.relating.with(Arc::new(relating), related).await
         })
     }
 
@@ -504,7 +507,14 @@ impl Relationships {
 
             self.in_write(
                 collection.id(),
-                self.relate_value(&db, collection, &related_collection, &relation, &mut document, prepared.as_ref()),
+                Box::pin(self.relate_value(
+                    &db,
+                    collection,
+                    &related_collection,
+                    &relation,
+                    &mut document,
+                    prepared.as_ref(),
+                )),
             )
             .await?;
         }
@@ -621,7 +631,10 @@ impl Relationships {
     /// with its junction document for a many-to-many relationship
     /// (`relateDocuments()`); returns its id. `linked` documents are linked
     /// already and not checked for update permission.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(super) async fn relate_documents(
         &self,
         db: &Database,
@@ -665,12 +678,13 @@ impl Relationships {
             }
             db.create_document(related_collection.id(), relation).await?
         } else if attributes_differ(&related, &relation) {
-            let mut related = related;
+            // Only what the caller sent: `related` was read without a lock, so
+            // writing it back would undo another write to it.
+            let mut changes = Document::default();
             for (key, value) in relation.attributes() {
-                related.as_array_mut().set(key, value);
+                changes.as_array_mut().set(key, value);
             }
-            let id = related.id().to_owned();
-            db.update_document(related_collection.id(), &id, related).await?
+            db.update_linked_document(related_collection.id(), related.id(), changes).await?
         } else {
             related
         };
@@ -690,7 +704,10 @@ impl Relationships {
     /// Prepares a related document as new, with its junction document
     /// (`prepareRelated()`): `relatePrepared()` found none of the related
     /// documents stored.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn prepare_related(
         &self,
         db: &Database,
@@ -719,7 +736,10 @@ impl Relationships {
 
     /// Relates the related document `relation_id`, given by id, to the
     /// document `document_id` (`relateDocumentsById()`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn relate_documents_by_id(
         &self,
         db: &Database,
@@ -746,7 +766,7 @@ impl Relationships {
             self.write_prepared(db, prepared).await?;
         }
 
-        let mut related = db
+        let related = db
             .skip_relationships(db.skip_query_hooks(db.get_document(
                 related_collection.id(),
                 relation_id,
@@ -779,9 +799,8 @@ impl Relationships {
                 false
             }
         };
-        if back {
-            related.put(two_way_key, value::string(document_id));
-            db.skip_relationships(db.update_document(related_collection.id(), relation_id, related)).await?;
+        if back && !related.is_empty() {
+            self.link_related_document(db, related_collection, relation_id, two_way_key, document_id).await?;
         }
         Ok(())
     }

@@ -143,6 +143,7 @@ if (!function_exists('getConsoleDB')) {
         return $ctx['dbForPlatform'] = (new DatabaseFactory($pools, getCache(), new Authorization()))->platform(APP_DATABASE_TIMEOUT_MILLISECONDS_API, metadata: [
             'host' => \gethostname(),
             'project' => '_console',
+            'scope' => 'realtime',
         ]);
     }
 }
@@ -173,6 +174,7 @@ if (!function_exists('getProjectDB')) {
         return $ctx['dbForProject'][$project->getSequence()] = (new DatabaseFactory($pools, getCache(), new Authorization()))->project($project, APP_DATABASE_TIMEOUT_MILLISECONDS_API, metadata: [
             'host' => \gethostname(),
             'project' => $project->getId(),
+            'scope' => 'realtime',
         ]);
     }
 }
@@ -927,15 +929,7 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
                 throw new AppwriteException(AppwriteException::PROJECT_NOT_FOUND);
             }
 
-            $adminRoles = [];
-            foreach ($membershipRoles as $membershipRole) {
-                if (!\str_starts_with($membershipRole, 'project-')) {
-                    $adminRoles[] = $membershipRole;
-                } elseif (\substr($membershipRole, 0, (int) \strrpos($membershipRole, '-')) === 'project-' . $project->getId()) {
-                    $adminRoles[] = \substr($membershipRole, \strrpos($membershipRole, '-') + 1);
-                }
-            }
-            $adminRoles = \array_values(\array_unique($adminRoles));
+            $adminRoles = User::getOrganizationRoles($membershipRoles, $project->getId(), Config::getParam('roles', []));
             // Console events about this user re-check the access, as they are not published to this project.
             $admin = [
                 'userId' => $targetUser->getId(),

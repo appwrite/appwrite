@@ -1,10 +1,17 @@
 //! The API's metrics, under PHP's instrument names, and its slow-request log.
 
+use std::collections::VecDeque;
 use std::fmt::{self, Write as _};
-use std::sync::Arc;
-use std::time::Duration;
+use std::future::Future;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
 
-use utopia_telemetry::{Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
+use utopia_cache::redis;
+use utopia_cache::redis::aio::{ConnectionLike, ConnectionManager};
+use utopia_telemetry::{Counter, Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
 use crate::config::Config;
 use crate::database::documents::User;
@@ -20,6 +27,7 @@ pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
     let instance = utopia_system::env("HOSTNAME").unwrap_or_else(|| "localhost".to_owned());
     match utopia_telemetry::OpenTelemetry::new(endpoint, &config.edition, &config.telemetry_service, &instance) {
         Ok(telemetry) => {
+            telemetry.install();
             tracing::info!(
                 endpoint,
                 namespace = config.edition,
@@ -35,13 +43,56 @@ pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
     }
 }
 
+/// The operation whose timeout was returned to the list caller.
+#[derive(Clone, Copy)]
+pub enum ListTimeoutStage {
+    Parent,
+    Tenant,
+    Graph,
+    Cursor,
+    Page,
+    Count,
+    Refusal,
+}
+
 /// utopia-php/http's server instruments.
 #[derive(Clone)]
 pub struct HttpInstruments {
     request_duration: Histogram,
+    /// `http.server.request.pool_wait`: how long a request waited for database connections,
+    /// all its pops together. Not in PHP.
+    pool_wait: Histogram,
     active_requests: UpDownCounter,
     request_body_size: Histogram,
     response_body_size: Histogram,
+    /// 401s by route and the kinds of credential the request carried ([`auth_scheme`]), so the
+    /// share a credential kind is refused can be compared with PHP's. Not in PHP.
+    unauthorized: Counter,
+    /// Where a write's time went ([`WritePart`]), by method and route. Not in PHP.
+    write_parts: Histogram,
+    pub(crate) list_timeouts: Option<utopia_telemetry::Counter>,
+}
+
+/// The error type an error response answered (`ErrorType::name`), left in the response's
+/// extensions for the metrics layer.
+#[derive(Clone, Copy)]
+pub struct ErrorKind(pub &'static str);
+
+/// The credential headers by kind, in the order and with the names PHP's shadow transport logs
+/// them (`Transport::CREDENTIALS`): the kinds name the header present, never its value.
+const CREDENTIALS: [(&str, &[&str]); 4] = [
+    ("key", &["x-appwrite-key"]),
+    ("jwt", &["x-appwrite-jwt"]),
+    ("session", &["x-appwrite-session", "cookie", "x-fallback-cookies"]),
+    ("bearer", &["authorization"]),
+];
+
+/// The kinds of credential a request carries, by header presence, joined with `+`
+/// (`bearer`, `key+session`, ...), or `none`. At most 15 values.
+pub fn auth_scheme(header: impl Fn(&str) -> bool) -> String {
+    let kinds: Vec<&str> =
+        CREDENTIALS.iter().filter(|(_, names)| names.iter().any(|name| header(name))).map(|(kind, _)| *kind).collect();
+    if kinds.is_empty() { "none".to_owned() } else { kinds.join("+") }
 }
 
 /// Left in the response's extensions by the lifecycle for the metrics layer.
@@ -52,6 +103,22 @@ pub struct Matched {
     pub project: String,
     /// The request's user, for the slow-request log.
     pub user: UserSize,
+    /// `default` or `admin` (`X-Appwrite-Mode`); empty before the mode is resolved.
+    pub mode: &'static str,
+    /// The route logs the refusals it answers ([`log_refused`]).
+    pub log_refusals: bool,
+    /// The stored password, on a password sign-in that looked for one.
+    pub password: Option<PasswordCheck>,
+}
+
+/// What a password sign-in logs of the stored password it checked.
+#[derive(Clone, Copy)]
+pub struct PasswordCheck {
+    /// A name of [`crate::auth::proofs::hash_kind`], never the row's own text.
+    pub kind: &'static str,
+    /// Why the password was refused without being compared: `missing` for a row that stores
+    /// none, `unreadable` for one that does not decrypt, `failed` for a check that failed.
+    pub check: Option<&'static str>,
 }
 
 /// A request's user as the slow-request log names it: its ID and how many
@@ -84,21 +151,61 @@ pub struct Served<'a> {
     pub request_size: usize,
     pub response_size: usize,
     pub duration: Duration,
+    /// How long it waited for database connections.
+    pub pool_wait: Duration,
+    /// Why this process declined it, when PHP answered it ([`crate::fallback::Forwarded`]).
+    pub forwarded: Option<&'a str>,
+    /// Why this process declined it, when PHP never answered it.
+    pub undelivered: Option<&'a crate::fallback::Undelivered>,
+    /// The kinds of credential it carried ([`auth_scheme`]).
+    pub auth: &'a str,
 }
 
 impl HttpInstruments {
     pub fn new(telemetry: &dyn Telemetry) -> Self {
         Self {
+            list_timeouts: None,
             request_duration: telemetry.histogram(
                 "http.server.request.duration",
                 Some("s"),
                 None,
                 Some(&DURATION_BUCKETS),
             ),
+            pool_wait: telemetry.histogram("http.server.request.pool_wait", Some("s"), None, Some(&DURATION_BUCKETS)),
             active_requests: telemetry.up_down_counter("http.server.active_requests", Some("{request}"), None),
             request_body_size: telemetry.histogram("http.server.request.body.size", Some("By"), None, None),
             response_body_size: telemetry.histogram("http.server.response.body.size", Some("By"), None, None),
+            unauthorized: telemetry.counter("http.server.unauthorized", Some("{request}"), None),
+            write_parts: telemetry.histogram("http.server.write.part.duration", Some("s"), None, Some(&PART_BUCKETS)),
         }
+    }
+
+    pub fn list_timeouts_enabled(&self) -> bool {
+        self.list_timeouts.is_some()
+    }
+
+    pub(crate) fn list_timeout(&self, served: &Served<'_>, stage: Option<ListTimeoutStage>) {
+        let Some(counter) = &self.list_timeouts else { return };
+        if served.method != "GET"
+            || served.route != Some("/v1/databases/:databaseId/collections/:collectionId/documents")
+        {
+            return;
+        }
+        let source = if served.forwarded.is_some() {
+            "forwarded"
+        } else {
+            match stage {
+                Some(ListTimeoutStage::Parent) => "parent",
+                Some(ListTimeoutStage::Tenant) => "tenant",
+                Some(ListTimeoutStage::Graph) => "graph",
+                Some(ListTimeoutStage::Cursor) => "cursor",
+                Some(ListTimeoutStage::Page) => "page",
+                Some(ListTimeoutStage::Count) => "count",
+                Some(ListTimeoutStage::Refusal) => "refusal",
+                None => "unknown",
+            }
+        };
+        counter.add(1, &[("source", Value::from(source))]);
     }
 
     /// The request stays active until the guard drops, completed or cancelled.
@@ -115,9 +222,162 @@ impl HttpInstruments {
         }
         attributes.push(("http.response.status_code", Value::Int(i64::from(served.status))));
         self.request_duration.record(served.duration.as_secs_f64(), &attributes);
+        self.pool_wait.record(served.pool_wait.as_secs_f64(), &attributes);
         self.request_body_size.record(served.request_size as f64, &attributes);
         self.response_body_size.record(served.response_size as f64, &attributes);
+        if served.status == 401 {
+            let mut attributes = vec![("http.request.method", Value::from(served.method))];
+            if let Some(route) = served.route {
+                attributes.push(("http.route", Value::from(route)));
+            }
+            attributes.push(("auth.scheme", Value::from(served.auth)));
+            self.unauthorized.add(1, &attributes);
+        }
     }
+
+    /// Records where a write's time went ([`write_parts`]): a `POST`, `PUT`, `PATCH` or
+    /// `DELETE` this process answered (not one PHP answered).
+    pub fn write_ended(&self, served: &Served<'_>, pools: &utopia_pools::Timings) {
+        if !matches!(served.method, "POST" | "PUT" | "PATCH" | "DELETE") || served.forwarded.is_some() {
+            return;
+        }
+        let Some(route) = served.route else { return };
+        for (part, took) in write_parts(served.duration, pools) {
+            let attributes = [
+                ("http.request.method", Value::from(served.method)),
+                ("http.route", Value::from(route)),
+                ("part", Value::from(part.name())),
+            ];
+            self.write_parts.record(took.as_secs_f64(), &attributes);
+        }
+    }
+}
+
+/// `http.server.write.part.duration`'s buckets: finer than [`DURATION_BUCKETS`] under 250 ms,
+/// where a write's parts fall.
+const PART_BUCKETS: [f64; 12] = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.15, 0.25, 0.5, 1.0];
+
+/// The console's pool: the platform's documents (projects, keys, platforms, ...).
+const CONSOLE_POOL: &str = "console";
+
+/// A part of a write's time ([`write_parts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WritePart {
+    /// Waiting for a connection, any pool.
+    PoolWait,
+    /// Holding a console connection: the platform's documents.
+    Console,
+    /// The project's database calls (`createDocuments`, `getSequences`, ...), each until it ends.
+    Queries,
+    /// `BEGIN` and `COMMIT`, which no call times.
+    Commit,
+    /// Holding a project database connection outside its calls and the commit: the work done
+    /// between statements of a transaction.
+    Held,
+    /// The rest: holding no connection.
+    Other,
+}
+
+impl WritePart {
+    pub fn name(self) -> &'static str {
+        match self {
+            WritePart::PoolWait => "pool_wait",
+            WritePart::Console => "console",
+            WritePart::Queries => "queries",
+            WritePart::Commit => "commit",
+            WritePart::Held => "held",
+            WritePart::Other => "other",
+        }
+    }
+}
+
+/// How long `commit_ms` on the slow line names: `BEGIN` and `COMMIT`.
+fn commit(pools: &utopia_pools::Timings) -> Duration {
+    pools
+        .phases()
+        .iter()
+        .filter(|p| matches!(p.phase(), utopia_database::phase::SQL_BEGIN | utopia_database::phase::SQL_COMMIT))
+        .map(|p| p.took())
+        .sum()
+}
+
+/// A request's `total` time in [`WritePart`]s. Connections held at once (a console read beside
+/// a project's) overlap, so the parts can add up to more than `total`; `other` is what no
+/// connection was held for.
+pub fn write_parts(total: Duration, pools: &utopia_pools::Timings) -> [(WritePart, Duration); 6] {
+    let (mut console, mut project, mut wait, mut covered) =
+        (Duration::ZERO, Duration::ZERO, Duration::ZERO, Duration::ZERO);
+    for pool in pools.pools() {
+        wait += pool.wait();
+        // `held` counts the wait of the pops that took a connection only: a failed pop's wait
+        // is in `wait` alone.
+        covered += pool.held() + pool.failed_wait();
+        let held = pool.held().saturating_sub(pool.wait().saturating_sub(pool.failed_wait()));
+        if pool.name() == CONSOLE_POOL { console += held } else { project += held }
+    }
+    let queries: Duration = pools.calls().iter().filter(|c| c.pool() != CONSOLE_POOL).map(|c| c.took()).sum();
+    let commit = commit(pools);
+    let queries = queries.min(project);
+    let commit = commit.min(project - queries);
+    let held = project - queries - commit;
+    [
+        (WritePart::PoolWait, wait),
+        (WritePart::Console, console),
+        (WritePart::Queries, queries),
+        (WritePart::Commit, commit),
+        (WritePart::Held, held),
+        (WritePart::Other, total.saturating_sub(covered)),
+    ]
+}
+
+/// How many [`log_unauthorized`] lines a process writes a second at most: any client can send
+/// a credential header, so the lines are bounded; the counter still counts every 401.
+const UNAUTHORIZED_LOGS: u64 = 10;
+
+/// The second [`log_unauthorized`] last wrote in (high 44 bits, since [`EPOCH`]) and how many
+/// lines it wrote in it (low 20).
+static UNAUTHORIZED_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static EPOCH: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+
+/// Whether a line may be written in the second `now` (seconds since [`EPOCH`]): at most
+/// `most` a second.
+fn within_budget(logged: &std::sync::atomic::AtomicU64, now: u64, most: u64) -> bool {
+    use std::sync::atomic::Ordering;
+    let mut current = logged.load(Ordering::Relaxed);
+    loop {
+        let (second, count) = (current >> 20, current & 0xF_FFFF);
+        // A caller that read the clock before another wrote a later second counts against that
+        // second: the stored second never goes back.
+        let (second, next) = if now > second { (now, 1) } else { (second, count + 1) };
+        if next > most {
+            return false;
+        }
+        match logged.compare_exchange_weak(current, (second << 20) | next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return true,
+            Err(actual) => current = actual,
+        }
+    }
+}
+
+/// Logs a 401 answered to a request that carried a credential (a guest's are only counted),
+/// with the kinds it carried and the error type: never a credential's value. At most
+/// [`UNAUTHORIZED_LOGS`] a second.
+pub fn log_unauthorized(served: &Served<'_>, project: &str, request_mode: &str, error: Option<ErrorKind>) {
+    if served.status != 401 || served.auth == "none" {
+        return;
+    }
+    if !within_budget(&UNAUTHORIZED_LOGGED, EPOCH.elapsed().as_secs(), UNAUTHORIZED_LOGS) {
+        return;
+    }
+    tracing::info!(
+        method = served.method,
+        route = served.route.unwrap_or(""),
+        project,
+        request_mode,
+        auth = served.auth,
+        error = error.map_or("", |e| e.0),
+        "unauthorized"
+    );
 }
 
 pub struct Active {
@@ -136,10 +396,124 @@ fn active<'a>(method: &'a str, scheme: &'a str) -> [(&'static str, Value<'a>); 2
     [("http.request.method", Value::from(method)), ("url.scheme", Value::from(scheme))]
 }
 
+/// How many [`log_refused`] lines a process writes a second at most for each error type: any
+/// client can cause refusals, and a flood of one type must not hide another. The dropped ones are
+/// counted, and `rust.writes.results` still counts every refused write.
+const REFUSED_LOGS: u64 = 10;
+
+static REFUSED_LOGGED: std::sync::Mutex<Refusals> =
+    std::sync::Mutex::new(Refusals { second: 0, seen: std::collections::BTreeMap::new() });
+
+/// The refusals seen in one second (since [`EPOCH`]), by error type.
+struct Refusals {
+    second: u64,
+    seen: std::collections::BTreeMap<&'static str, u64>,
+}
+
+impl Refusals {
+    /// Counts a refusal with `error` in the second `now`: whether its line may be written, and
+    /// the types the last counted second dropped lines of, with how many and how many seconds ago
+    /// that was. A stale `now` counts against the current second, as in [`within_budget`].
+    fn admit(&mut self, error: &'static str, now: u64) -> (bool, Vec<(&'static str, u64, u64)>) {
+        let mut dropped = Vec::new();
+        if now > self.second {
+            let ago = now - self.second;
+            self.second = now;
+            dropped = std::mem::take(&mut self.seen)
+                .into_iter()
+                .filter(|(_, seen)| *seen > REFUSED_LOGS)
+                .map(|(error, seen)| (error, seen - REFUSED_LOGS, ago))
+                .collect();
+        }
+        let seen = self.seen.entry(error).or_default();
+        *seen += 1;
+        (*seen <= REFUSED_LOGS, dropped)
+    }
+}
+
+/// Logs a 4xx or 5xx this process answered itself, by its error type (`unknown` for a response
+/// that carries none): never the error's message or anything of the request but its project. A
+/// password sign-in adds the kind of the stored password, and whether its check failed. At most [`REFUSED_LOGS`] a second for
+/// each type; the next refusal in a later second logs how many were dropped, and how long ago.
+pub fn log_refused(
+    served: &Served<'_>,
+    project: &str,
+    request_mode: &str,
+    error: Option<ErrorKind>,
+    password: Option<PasswordCheck>,
+) {
+    if served.status < 400 || served.forwarded.is_some() {
+        return;
+    }
+    let error = error.map_or("unknown", |e| e.0);
+    let (admitted, dropped) = REFUSED_LOGGED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .admit(error, EPOCH.elapsed().as_secs());
+    for (error, count, seconds_ago) in dropped {
+        tracing::info!(error, count, seconds_ago, "refusal lines dropped");
+    }
+    if !admitted {
+        return;
+    }
+    tracing::info!(
+        method = served.method,
+        route = served.route.unwrap_or(""),
+        project,
+        request_mode,
+        status = served.status,
+        error,
+        password_kind = password.map(|check| check.kind),
+        password_check = password.and_then(|check| check.check),
+        "request refused"
+    );
+}
+
+/// How many [`log_signed_in`] lines a process writes a second at most.
+const SIGNED_IN_LOGS: u64 = 10;
+
+/// The second [`log_signed_in`] last wrote in, as [`UNAUTHORIZED_LOGGED`].
+static SIGNED_IN_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Logs a password sign-in this process completed, by its project: nothing of the user. At most
+/// [`SIGNED_IN_LOGS`] a second; `rust.writes.results` counts them all.
+pub fn log_signed_in(served: &Served<'_>, project: &str) {
+    if served.status >= 400 || served.forwarded.is_some() {
+        return;
+    }
+    if within_budget(&SIGNED_IN_LOGGED, EPOCH.elapsed().as_secs(), SIGNED_IN_LOGS) {
+        tracing::info!(route = served.route.unwrap_or(""), project, "password sign-in completed");
+    }
+}
+
+/// What makes an answer slow ([`slow`]). PHP: `SLOW_REQUEST_THRESHOLD`.
+pub const SLOW_ANSWER: Duration = Duration::from_secs(15);
+
+/// How long the request held database connections, without its waits for them: added up over
+/// those held at once.
+pub fn connected(pools: &utopia_pools::Timings) -> Duration {
+    pools.held().saturating_sub(pools.wait())
+}
+
+/// The longest call the request made on a database connection.
+pub fn longest_call(pools: &utopia_pools::Timings) -> Duration {
+    pools.calls().iter().map(|call| call.longest()).max().unwrap_or_default()
+}
+
+/// Whether an answer after `total` was slow: it took over [`SLOW_ANSWER`] and held database
+/// connections ([`connected`]) for as long, or (`timed_out`) the database stopped it at `limit`,
+/// the limit every statement has. A request that only waited for a connection is not, nor one a
+/// shorter limit of its own stopped: its [`longest_call`] ended before `limit`, of which 1 % is
+/// left for the clocks.
+pub fn slow(total: Duration, connected: Duration, longest: Duration, timed_out: bool, limit: Duration) -> bool {
+    (total > SLOW_ANSWER && connected > SLOW_ANSWER) || (timed_out && !limit.is_zero() && longest >= limit * 99 / 100)
+}
+
 pub fn log_if_slow(
     threshold: Duration,
     served: &Served<'_>,
     project: &str,
+    request_mode: &str,
     user: &UserSize,
     pools: &utopia_pools::Timings,
 ) {
@@ -155,18 +529,24 @@ pub fn log_if_slow(
         method = served.method,
         route = served.route.unwrap_or(""),
         project,
+        request_mode,
         user = user.id,
         user_sessions = user.sessions,
         user_targets = user.targets,
         user_memberships = user.memberships,
         status = served.status,
+        forwarded = served.forwarded.unwrap_or(""),
+        undelivered = served.undelivered.map(|undelivered| undelivered.reason.as_str()),
+        undelivered_kind = served.undelivered.map(|undelivered| undelivered.kind),
         total_ms = millis(total),
         pool_wait_ms = millis(wait),
         database_ms = millis(database),
         other_ms = millis(other),
+        commit_ms = millis(commit(pools)),
         connections = pools.pops(),
         pools = %ByPool(&pools.pools()),
         calls = %ByCall(&pools.calls()),
+        phases = %ByPhase(&pools.phases()),
         "slow request"
     );
 }
@@ -196,6 +576,7 @@ pub fn log_unfinished(
         connections = pools.pops(),
         pools = %ByPool(&pools.pools()),
         calls = %ByCall(&pools.calls()),
+        phases = %ByPhase(&pools.phases()),
         "slow request dropped unfinished"
     );
 }
@@ -253,6 +634,26 @@ impl fmt::Display for ByCall<'_> {
     }
 }
 
+/// The steps of the request's reads, as `sql_bind{count:1,ms:2,max_ms:2},sql_decode{...}`, in the
+/// order first run: writing statements' values in, waiting for their rows, turning rows into
+/// documents, resolving relationship filters, populating relationships, and casting and decoding
+/// documents (the last three include the reads they make). A step holding the thread shows here
+/// with the time it held it.
+struct ByPhase<'a>(&'a [utopia_pools::PhaseTimings]);
+
+impl fmt::Display for ByPhase<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, phase) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(",")?;
+            }
+            name(f, phase.phase())?;
+            write!(f, "{{count:{},ms:{},max_ms:{}}}", phase.count(), millis(phase.took()), millis(phase.longest()))?;
+        }
+        Ok(())
+    }
+}
+
 /// A name, with each byte other than a letter, a digit, `_`, `-` or `.` percent-encoded.
 fn name(f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
     for byte in name.bytes() {
@@ -265,8 +666,461 @@ fn name(f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
     Ok(())
 }
 
+/// How often [`RuntimeDelay`] measures the runtime.
+const DELAY_INTERVAL: Duration = Duration::from_millis(100);
+
+/// `runtime.task.delay` buckets, in seconds: a millisecond is the timer's resolution, seconds
+/// are a stalled runtime.
+const DELAY_BUCKETS: [f64; 12] = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0];
+
+/// A delay from which a stall is also logged.
+const DELAY_LOGGED: Duration = Duration::from_secs(1);
+
+/// A delay from which the stall's log names the requests whose polls held a thread during it.
+const DELAY_ATTRIBUTED: Duration = Duration::from_secs(2);
+
+/// A poll of a request from which it is kept for [`RuntimeDelay`]'s log ([`HeldPolls`]).
+const POLL_KEPT: Duration = Duration::from_millis(250);
+
+/// How many of the latest long polls are kept.
+const POLLS_KEPT: usize = 16;
+
+/// One poll of a request that held its runtime thread for [`POLL_KEPT`] or longer.
+struct HeldPoll {
+    method: String,
+    path: String,
+    /// A hash of the project's ID: enough to tell two stalls' projects apart.
+    project: u64,
+    /// `first` (the request's first poll: routing, reads started before any wait), `running`,
+    /// or `finishing` (the poll that completed it: whatever ran after its last wait, building
+    /// and serialising the response included).
+    phase: &'static str,
+    held: Duration,
+    ended: Instant,
+}
+
+/// The latest long polls, newest last.
+static HELD_POLLS: Mutex<VecDeque<HeldPoll>> = Mutex::new(VecDeque::new());
+
+/// A request's future, timing each of its polls: a poll of [`POLL_KEPT`] or longer is kept
+/// for [`RuntimeDelay`] to name the request that held a thread. Two clock reads a poll.
+pub struct HeldPolls<F> {
+    inner: Pin<Box<F>>,
+    method: String,
+    path: String,
+    project: u64,
+    polls: u32,
+}
+
+impl<F> HeldPolls<F> {
+    pub fn new(inner: F, method: &str, path: &str, project: &str) -> Self {
+        let mut hasher = DefaultHasher::new();
+        project.hash(&mut hasher);
+        Self {
+            inner: Box::pin(inner),
+            method: method.to_owned(),
+            path: path.to_owned(),
+            project: hasher.finish(),
+            polls: 0,
+        }
+    }
+}
+
+impl<F: Future> Future for HeldPolls<F> {
+    type Output = F::Output;
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
+        let this = self.get_mut();
+        let started = Instant::now();
+        let polled = this.inner.as_mut().poll(context);
+        let held = started.elapsed();
+        this.polls = this.polls.saturating_add(1);
+        if held >= POLL_KEPT {
+            let phase = match (&polled, this.polls) {
+                (Poll::Ready(_), _) => "finishing",
+                (Poll::Pending, 1) => "first",
+                (Poll::Pending, _) => "running",
+            };
+            let poll = HeldPoll {
+                method: this.method.clone(),
+                path: this.path.clone(),
+                project: this.project,
+                phase,
+                held,
+                ended: Instant::now(),
+            };
+            let mut polls = HELD_POLLS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if polls.len() == POLLS_KEPT {
+                polls.pop_front();
+            }
+            polls.push_back(poll);
+        }
+        polled
+    }
+}
+
+/// The long polls that ended within `window` of now, as
+/// `GET /v1/x{project:1a2b...,phase:finishing,held_ms:2100}`, separated by `; `.
+fn held_during(window: Duration) -> String {
+    let now = Instant::now();
+    let polls = HELD_POLLS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut out = String::new();
+    for poll in polls.iter().filter(|poll| now.saturating_duration_since(poll.ended) <= window) {
+        if !out.is_empty() {
+            out.push_str("; ");
+        }
+        let _ = write!(
+            out,
+            "{} {}{{project:{:016x},phase:{},held_ms:{}}}",
+            poll.method,
+            poll.path,
+            poll.project,
+            poll.phase,
+            millis(poll.held)
+        );
+    }
+    out
+}
+
+/// Measures how long a woken task waits for a runtime thread: every [`DELAY_INTERVAL`], how much
+/// later than due a timer's task runs, as the `runtime.task.delay` histogram (seconds), and a
+/// warning from [`DELAY_LOGGED`]. A task waits when every runtime thread is busy, or one ran
+/// a long stretch without yielding: every request ready then waits as long. Dropping it stops
+/// the measurement.
+pub struct RuntimeDelay {
+    task: utopia_async::JoinHandle<()>,
+}
+
+impl RuntimeDelay {
+    /// Starts measuring on the current runtime.
+    pub fn start(telemetry: &dyn Telemetry) -> Self {
+        let delays = telemetry.histogram(
+            "runtime.task.delay",
+            Some("s"),
+            Some("How much later than due a timer's task ran"),
+            Some(&DELAY_BUCKETS),
+        );
+        let task = utopia_async::spawn(async move {
+            loop {
+                let due = std::time::Instant::now() + DELAY_INTERVAL;
+                utopia_async::sleep(DELAY_INTERVAL).await;
+                let delay = std::time::Instant::now().saturating_duration_since(due);
+                delays.record(delay.as_secs_f64(), &[]);
+                if delay >= DELAY_ATTRIBUTED {
+                    let held = held_during(delay + DELAY_INTERVAL * 2);
+                    tracing::warn!(delay_ms = millis(delay), held = %held, "runtime stalled: a ready task waited");
+                } else if delay >= DELAY_LOGGED {
+                    tracing::warn!(delay_ms = millis(delay), "runtime stalled: a ready task waited");
+                }
+            }
+        });
+        Self { task }
+    }
+}
+
+impl Drop for RuntimeDelay {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// The `reason` a cache command failed: no reply or no new connection in time, any other failure
+/// of its connection, or anything else, such as an error the server answered with.
+const TIMEOUT: &str = "timeout";
+const CONNECTION: &str = "connection";
+const OTHER: &str = "other";
+
+/// The cache's connection, whose failed commands count in `cache.command.failures` by `reason`,
+/// each command of a pipeline on its own. Every reason starts at 0, so that its first failure is
+/// seen as a change. `NOSCRIPT` is none: the cache answers it by sending the script. Nor is a
+/// command whose request was given up while it waited. Not in PHP.
+#[derive(Clone)]
+pub struct CountedConnection<C> {
+    connection: C,
+    failures: Counter,
+}
+
+impl<C> CountedConnection<C> {
+    pub fn new(connection: C, telemetry: &dyn Telemetry) -> Self {
+        let failures =
+            telemetry.counter("cache.command.failures", Some("{command}"), Some("Cache commands that failed"));
+        for reason in [TIMEOUT, CONNECTION, OTHER] {
+            failures.add(0, &[("reason", reason.into())]);
+        }
+        Self { connection, failures }
+    }
+
+    /// Counts `commands` that failed with `error`.
+    fn failed(&self, error: &redis::RedisError, commands: usize) {
+        if !error.is_io_error() {
+            return self.refused(error.code(), commands);
+        }
+        let reason = if error.is_timeout() { TIMEOUT } else { CONNECTION };
+        self.failures.add(commands, &[("reason", reason.into())]);
+    }
+
+    /// Counts `commands` that the server answered with the error `code`.
+    fn refused(&self, code: Option<&str>, commands: usize) {
+        if code != Some("NOSCRIPT") {
+            self.failures.add(commands, &[("reason", OTHER.into())]);
+        }
+    }
+}
+
+impl<C: ConnectionLike + Send> ConnectionLike for CountedConnection<C> {
+    fn req_packed_command<'a>(&'a mut self, cmd: &'a redis::Cmd) -> redis::RedisFuture<'a, redis::Value> {
+        Box::pin(async move {
+            let answer = self.connection.req_packed_command(cmd).await;
+            match &answer {
+                Ok(redis::Value::ServerError(error)) => self.refused(Some(error.code()), 1),
+                Ok(_) => {}
+                Err(error) => self.failed(error, 1),
+            }
+            answer
+        })
+    }
+
+    fn req_packed_commands<'a>(
+        &'a mut self,
+        cmd: &'a redis::Pipeline,
+        offset: usize,
+        count: usize,
+    ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
+        Box::pin(async move {
+            let answers = self.connection.req_packed_commands(cmd, offset, count).await;
+            match &answers {
+                Ok(answers) => {
+                    for answer in answers {
+                        if let redis::Value::ServerError(error) = answer {
+                            self.refused(Some(error.code()), 1);
+                        }
+                    }
+                }
+                Err(error) => self.failed(error, cmd.len()),
+            }
+            answers
+        })
+    }
+
+    fn get_db(&self) -> i64 {
+        self.connection.get_db()
+    }
+}
+
+/// How often [`CacheConnections`] times the connections.
+const CACHE_PING_INTERVAL: Duration = Duration::from_secs(10);
+
+/// How long one `PING` of [`CacheConnections`], or opening its spare, is waited for.
+const CACHE_PING_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// The most intervals the spare of [`CacheConnections`] is left alone after it failed.
+const CACHE_PING_REST: u32 = 32;
+
+/// `cache.connection.ping` buckets, in seconds: fine around a fast network's round trip.
+const CACHE_PING_BUCKETS: [f64; 12] =
+    [0.0001, 0.00025, 0.0005, 0.00075, 0.001, 0.0015, 0.002, 0.003, 0.005, 0.01, 0.05, 0.25];
+
+/// Times the cache's connection against a second one: every [`CACHE_PING_INTERVAL`] a `PING` goes
+/// out on both at once, as the `cache.connection.ping` histogram (seconds) by `connection`:
+/// `serving` (the one the cache's commands use, the first when there are several) or `spare`,
+/// which carries nothing else. Both slow is the process, its network or the server. `serving`
+/// alone slow is that connection, or the cache's own commands its `PING` waits behind. One that
+/// fails, or takes [`CACHE_PING_TIMEOUT`], counts in `cache.connection.ping.failures` instead.
+///
+/// Temporary: it goes once the process's number of cache connections is decided.
+///
+/// Nothing waits for it but its own task, which waits for each step a bounded time. Dropping it
+/// stops the measurement and closes the spare.
+pub struct CacheConnections {
+    task: utopia_async::JoinHandle<()>,
+}
+
+impl CacheConnections {
+    /// Starts timing `serving` against a connection of `client`'s, opened by the first
+    /// measurement. A spare that fails is tried again after twice as many intervals each time,
+    /// up to [`CACHE_PING_REST`]; `serving` is timed at every one.
+    pub fn start(telemetry: &dyn Telemetry, serving: ConnectionManager, client: redis::Client) -> Self {
+        Self::every(CACHE_PING_INTERVAL, telemetry, serving, client)
+    }
+
+    pub(crate) fn every(
+        interval: Duration,
+        telemetry: &dyn Telemetry,
+        serving: ConnectionManager,
+        client: redis::Client,
+    ) -> Self {
+        let pings = telemetry.histogram(
+            "cache.connection.ping",
+            Some("s"),
+            Some("How long a PING took on the cache's connection and on a spare one"),
+            Some(&CACHE_PING_BUCKETS),
+        );
+        let failures = telemetry.counter(
+            "cache.connection.ping.failures",
+            Some("{ping}"),
+            Some("PINGs that failed or timed out on the cache's connection and on a spare one"),
+        );
+        let task = utopia_async::spawn(async move {
+            let record = |connection: &'static str, took: Option<Duration>| match took {
+                Some(took) => pings.record(took.as_secs_f64(), &[("connection", connection.into())]),
+                None => failures.add(1, &[("connection", connection.into())]),
+            };
+            // Opened again after any failure: a `ConnectionManager` would keep a refused login.
+            let mut spare = None;
+            let (mut rest, mut resting) = (1, 0);
+            loop {
+                utopia_async::sleep(interval).await;
+                if resting > 0 {
+                    resting -= 1;
+                    record("serving", ping(&serving).await);
+                    continue;
+                }
+                // Connecting is not timed.
+                if spare.is_none() {
+                    let open = client.get_multiplexed_async_connection();
+                    spare = utopia_async::timeout(CACHE_PING_TIMEOUT, open).await.ok().and_then(Result::ok);
+                }
+                let (on_serving, on_spare) = futures_util::future::join(ping(&serving), async {
+                    match &spare {
+                        Some(spare) => ping(spare).await,
+                        None => None,
+                    }
+                })
+                .await;
+                record("serving", on_serving);
+                record("spare", on_spare);
+                if on_spare.is_some() {
+                    rest = 1;
+                } else {
+                    spare = None;
+                    resting = rest;
+                    rest = (rest * 2).min(CACHE_PING_REST);
+                }
+            }
+        });
+        Self { task }
+    }
+}
+
+impl Drop for CacheConnections {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// How long a `PING` took on `connection`; `None` when it failed or took [`CACHE_PING_TIMEOUT`].
+async fn ping(connection: &(impl ConnectionLike + Clone)) -> Option<Duration> {
+    let mut connection = connection.clone();
+    let start = Instant::now();
+    let ping = redis::cmd("PING");
+    let answer = ping.query_async::<redis::Value>(&mut connection);
+    utopia_async::timeout(CACHE_PING_TIMEOUT, answer).await.ok()?.ok()?;
+    Some(start.elapsed())
+}
+
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// How far the commit of a transaction got, the `state` of `databases.transactions.commits`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommitState {
+    Claimed,
+    Committed,
+    Failed,
+    Unconfirmed,
+}
+
+impl CommitState {
+    const ALL: [Self; 4] = [Self::Claimed, Self::Committed, Self::Failed, Self::Unconfirmed];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Claimed => "claimed",
+            Self::Committed => "committed",
+            Self::Failed => "failed",
+            Self::Unconfirmed => "unconfirmed",
+        }
+    }
+}
+
+/// `databases.transactions.commits`. Each commit is counted as claimed, and once more when its end
+/// is stored or its result is unknown.
+#[derive(Clone)]
+pub struct TransactionCommits(Counter);
+
+impl TransactionCommits {
+    /// Every state starts at 0.
+    pub fn new(telemetry: &dyn Telemetry) -> Self {
+        let counter = telemetry.counter("databases.transactions.commits", Some("{commit}"), None);
+        for state in CommitState::ALL {
+            counter.add(0, &[("state", state.name().into())]);
+        }
+        Self(counter)
+    }
+
+    pub fn add(&self, state: CommitState) {
+        self.0.add(1, &[("state", state.name().into())]);
+    }
+}
+
+/// `databases.transactions.events.duration`'s buckets: past the time an answer waits.
+const COMMIT_EVENTS_BUCKETS: [f64; 14] =
+    [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 15.0, 30.0, 60.0];
+
+/// `databases.transactions.events.duration`: how long sending a commit's row events takes, by
+/// `result`. `sent`, `late` when the answer did not wait for the end, or `failed` when an event
+/// could not be sent or the job ended early.
+#[derive(Clone)]
+pub struct CommitEvents(Histogram);
+
+impl CommitEvents {
+    pub fn new(telemetry: &dyn Telemetry) -> Self {
+        let boundaries = Some(&COMMIT_EVENTS_BUCKETS[..]);
+        Self(telemetry.histogram("databases.transactions.events.duration", Some("s"), None, boundaries))
+    }
+
+    /// Measures the `events` of one commit from here until the result is dropped.
+    pub(crate) fn start(&self, limit: Duration, project: String, transaction: String, events: usize) -> SendingEvents {
+        let duration = self.0.clone();
+        SendingEvents { duration, started: Instant::now(), limit, project, transaction, events, sent: 0 }
+    }
+}
+
+/// The events of one commit being sent. Records its result once, when dropped, and logs how many
+/// events were not sent: those that failed, and those a stopping process did not get to.
+pub(crate) struct SendingEvents {
+    duration: Histogram,
+    started: Instant,
+    limit: Duration,
+    project: String,
+    transaction: String,
+    events: usize,
+    sent: usize,
+}
+
+impl SendingEvents {
+    /// One event was dealt with; `sent` when all its messages were.
+    pub(crate) fn ended(&mut self, sent: bool) {
+        self.sent += usize::from(sent);
+    }
+}
+
+impl Drop for SendingEvents {
+    fn drop(&mut self) {
+        let elapsed = self.started.elapsed();
+        let unsent = self.events - self.sent;
+        let result = match unsent {
+            0 if elapsed > self.limit => "late",
+            0 => "sent",
+            _ => "failed",
+        };
+        if unsent > 0 {
+            let (project, transaction, sent) = (&*self.project, &*self.transaction, self.sent);
+            tracing::error!(parent: None, project, transaction, unsent, sent, "a commit's events were not all sent");
+        }
+        self.duration.record(elapsed.as_secs_f64(), &[("result", result.into())]);
+    }
 }
 
 #[cfg(test)]
@@ -307,7 +1161,163 @@ mod tests {
             request_size: 0,
             response_size: 12,
             duration: Duration::from_millis(30),
+            pool_wait: Duration::ZERO,
+            forwarded: None,
+            undelivered: None,
+            auth: "none",
         }
+    }
+
+    /// Two calls at once add up to more than the answer took, and a wait for a connection is no
+    /// time on one: neither makes it slow. A call the statement limit stopped does, whatever the
+    /// limit, unless there is none; one stopped earlier, or a refusal without a call, does not.
+    #[test]
+    fn an_answer_is_slow_by_the_time_on_a_connection_or_the_statement_limit() {
+        let seconds = Duration::from_secs;
+        let took = |total, connected| slow(seconds(total), seconds(connected), seconds(total), false, seconds(15));
+        assert!(took(16, 16));
+        assert!(!took(15, 15), "over, not at");
+        assert!(!took(8, 16), "page and total at once");
+        assert!(!took(30, 1), "waited");
+
+        let low = Duration::from_millis(500);
+        let stopped = |longest, limit| slow(seconds(1), seconds(1), Duration::from_millis(longest), true, limit);
+        assert!(stopped(495, low));
+        assert!(!stopped(494, low), "a shorter limit of its own");
+        assert!(!stopped(0, low), "refused at once");
+        assert!(!stopped(500, Duration::ZERO), "no limit");
+        assert!(!slow(seconds(1), seconds(1), low, false, low), "answered");
+    }
+
+    #[test]
+    fn unauthorized_lines_are_bounded_a_second() {
+        let logged = std::sync::atomic::AtomicU64::new(0);
+        assert_eq!((0..15).filter(|_| within_budget(&logged, 7, 10)).count(), 10);
+        assert!(within_budget(&logged, 8, 10));
+        // A stale second counts against the current one and does not reset it.
+        assert_eq!((0..15).filter(|_| within_budget(&logged, 7, 10)).count(), 9);
+        assert!(!within_budget(&logged, 8, 10));
+    }
+
+    /// What `log` writes.
+    fn written(log: impl FnOnce()) -> String {
+        #[derive(Clone, Default)]
+        struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl std::io::Write for Log {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(data);
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let lines = Log::default();
+        let writer = lines.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        tracing::subscriber::with_default(subscriber, log);
+        let logged = lines.0.lock().unwrap().clone();
+        String::from_utf8(logged).unwrap()
+    }
+
+    /// What [`log_refused`] writes for an answer with `status` and `error`.
+    fn refusal_line(status: u16, error: Option<&'static str>, forwarded: Option<&str>) -> String {
+        written(|| {
+            let served = Served { method: "POST", status, forwarded, ..served(Some("/v1/account")) };
+            log_refused(&served, "p1", "default", error.map(ErrorKind), None);
+        })
+    }
+
+    #[test]
+    fn a_slow_request_php_never_answered_says_why() {
+        let undelivered = crate::fallback::Undelivered { reason: "poolWait".into(), kind: "unconfirmed" };
+        let line = |undelivered| {
+            let served = Served { status: 503, undelivered, ..served(Some("/v1/account")) };
+            let (user, pools) = (UserSize::default(), utopia_pools::Timings::default());
+            written(|| log_if_slow(Duration::from_millis(1), &served, "p1", "default", &user, &pools))
+        };
+        let failed = line(Some(&undelivered));
+        let why = " status=503 forwarded=\"\" undelivered=\"poolWait\" undelivered_kind=\"unconfirmed\" total_ms=30 ";
+        assert!(failed.contains(why), "{failed}");
+        let answered = line(None);
+        assert!(answered.contains(" status=503 forwarded=\"\" total_ms=30 "), "{answered}");
+    }
+
+    #[test]
+    fn only_a_refusal_answered_here_is_logged() {
+        let not_implemented = Some("general_not_implemented");
+        assert_eq!(refusal_line(501, not_implemented, Some("disabled")), "", "PHP answered");
+        assert_eq!(refusal_line(201, None, None), "");
+        let line = refusal_line(501, not_implemented, None);
+        assert!(line.trim_end().ends_with(
+            "request refused method=\"POST\" route=\"/v1/account\" project=\"p1\" request_mode=\"default\" status=501 error=\"general_not_implemented\""
+        ), "{line}");
+        let line = refusal_line(503, None, None);
+        assert!(line.trim_end().ends_with("status=503 error=\"unknown\""), "{line}");
+    }
+
+    #[test]
+    fn a_flood_of_one_refusal_does_not_hide_another() {
+        let mut refusals = Refusals { second: 0, seen: Default::default() };
+        let flood = (0..100).filter(|_| refusals.admit("general_rate_limit_exceeded", 7).0).count();
+        assert_eq!(flood, 10);
+        assert_eq!(refusals.admit("user_already_exists", 7), (true, Vec::new()));
+        // A stale second counts against the current one and does not reset it.
+        assert_eq!(refusals.admit("general_rate_limit_exceeded", 6), (false, Vec::new()));
+        assert_eq!(refusals.admit("user_already_exists", 12), (true, vec![("general_rate_limit_exceeded", 91, 5)]));
+        assert_eq!(refusals.admit("user_already_exists", 13), (true, Vec::new()));
+    }
+
+    /// A pop that times out waits without holding a connection: its wait is `pool_wait`, and
+    /// not `other` as well.
+    #[utopia_async::test]
+    async fn a_failed_pop_s_wait_is_counted_once() {
+        let pool = utopia_pools::Pool::new(
+            utopia_pools::Channel::new(),
+            "database_db_main",
+            1,
+            || async { Ok::<_, std::io::Error>(()) },
+            0.05,
+        )
+        .unwrap();
+        let taken = pool.pop().await.unwrap();
+        let timings = Arc::new(utopia_pools::Timings::default());
+        let started = Instant::now();
+        let refused = timings.clone().scope(async { pool.pop().await.is_err() }).await;
+        let total = started.elapsed();
+        drop(taken);
+        assert!(refused);
+        let parts: std::collections::HashMap<&str, Duration> =
+            write_parts(total, &timings).into_iter().map(|(part, took)| (part.name(), took)).collect();
+        assert!(parts["pool_wait"] >= Duration::from_millis(40), "{parts:?}");
+        assert!(parts["other"] < Duration::from_millis(10), "{parts:?}");
+        assert_eq!(parts["queries"] + parts["commit"] + parts["held"] + parts["console"], Duration::ZERO, "{parts:?}");
+    }
+
+    #[test]
+    fn credentials_are_named_by_the_headers_present_and_401s_counted_by_them() {
+        let present = |names: &'static [&'static str]| move |name: &str| names.contains(&name);
+        assert_eq!(auth_scheme(present(&[])), "none");
+        assert_eq!(auth_scheme(present(&["authorization"])), "bearer");
+        assert_eq!(auth_scheme(present(&["cookie", "x-appwrite-key"])), "key+session");
+        assert_eq!(
+            auth_scheme(present(&["x-appwrite-jwt", "authorization", "x-fallback-cookies"])),
+            "jwt+session+bearer"
+        );
+
+        let telemetry = MemoryTelemetry::new();
+        let instruments = HttpInstruments::new(&telemetry);
+        instruments.ended(&served(Some("/v1/users")));
+        assert!(telemetry.points(Kind::Counter, "http.server.unauthorized").is_none_or(|p| p.is_empty()));
+        instruments.ended(&Served { status: 401, auth: "bearer", ..served(Some("/v1/users")) });
+        let points = telemetry.points(Kind::Counter, "http.server.unauthorized").unwrap();
+        let attributes: Vec<(String, String)> =
+            points[0].attributes.iter().map(|(k, v)| (k.clone(), format!("{v:?}"))).collect();
+        assert_eq!(
+            attributes.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+            ["http.request.method", "http.route", "auth.scheme"]
+        );
+        assert!(attributes[2].1.contains("bearer"), "{attributes:?}");
     }
 
     #[test]
@@ -318,6 +1328,7 @@ mod tests {
         instruments.ended(&served(Some("/v1/users/:userId")));
         let durations = telemetry.points(Kind::Histogram, "http.server.request.duration").unwrap();
         assert_eq!(durations.len(), 1);
+        assert_eq!(telemetry.points(Kind::Histogram, "http.server.request.pool_wait").unwrap().len(), 1);
         let attributes: Vec<(String, String)> =
             durations[0].attributes.iter().map(|(k, v)| (k.clone(), format!("{v:?}"))).collect();
         let keys: Vec<&str> = attributes.iter().map(|(k, _)| k.as_str()).collect();
@@ -331,6 +1342,70 @@ mod tests {
             .sum();
         assert_eq!(active, 0.0);
         assert!(telemetry.values(Kind::Histogram, "http.server.response.body.size").is_some());
+    }
+
+    /// A request answered with 503 is recorded with that status.
+    #[test]
+    fn a_503_is_recorded_with_its_status() {
+        let telemetry = MemoryTelemetry::new();
+        HttpInstruments::new(&telemetry).ended(&Served { status: 503, ..served(Some("/v1/users")) });
+        let durations = telemetry.points(Kind::Histogram, "http.server.request.duration").unwrap();
+        assert!(durations[0].attributes.contains(&("http.response.status_code".to_owned(), Value::Int(503))));
+    }
+
+    /// The delay is measured every interval, and a runtime thread held past it shows.
+    #[utopia_async::test]
+    async fn the_runtime_delay_shows_a_thread_held_without_yielding() {
+        let telemetry = MemoryTelemetry::new();
+        let probe = RuntimeDelay::start(&telemetry);
+        utopia_async::sleep(DELAY_INTERVAL * 3 + DELAY_INTERVAL / 2).await;
+        // On a single-threaded runtime, this holds the one thread the probe runs on.
+        std::thread::sleep(DELAY_INTERVAL * 2);
+        utopia_async::sleep(DELAY_INTERVAL).await;
+        drop(probe);
+        let delays: Vec<f64> =
+            telemetry.values(Kind::Histogram, "runtime.task.delay").unwrap().into_iter().map(|n| n.as_f64()).collect();
+        assert!(delays.len() >= 3, "{delays:?}");
+        assert!(delays.iter().any(|&d| d >= DELAY_INTERVAL.as_secs_f64()), "{delays:?}");
+        assert!(delays.iter().any(|&d| d < 0.05), "{delays:?}");
+    }
+
+    /// A poll held past [`POLL_KEPT`] is kept with its request, its phase and how long it held.
+    #[utopia_async::test]
+    async fn a_long_poll_names_its_request() {
+        let path = "/v1/held-polls-test";
+        let held = HeldPolls::new(
+            async {
+                std::thread::sleep(POLL_KEPT + Duration::from_millis(10));
+                utopia_async::sleep(Duration::from_millis(1)).await;
+                std::thread::sleep(POLL_KEPT + Duration::from_millis(10));
+            },
+            "GET",
+            path,
+            "p1",
+        );
+        held.await;
+        let named = held_during(Duration::from_secs(5));
+        let mine: Vec<&str> = named.split("; ").filter(|poll| poll.contains(path)).collect();
+        assert_eq!(mine.len(), 2, "{named}");
+        assert!(mine[0].starts_with("GET /v1/held-polls-test{project:"), "{named}");
+        assert!(mine[0].contains("phase:first,held_ms:2"), "{named}");
+        assert!(mine[1].contains("phase:finishing,held_ms:2"), "{named}");
+        assert!(held_during(Duration::ZERO).split("; ").all(|poll| !poll.contains(path)), "{named}");
+    }
+
+    #[test]
+    fn each_phase_is_named_with_its_count_and_times() {
+        let ms = Duration::from_millis;
+        let phases = [
+            utopia_pools::PhaseTimings::new("sql_bind", 3, ms(15210), ms(15100)),
+            utopia_pools::PhaseTimings::new("sql_decode", 3, ms(40), ms(30)),
+        ];
+        assert_eq!(
+            ByPhase(&phases).to_string(),
+            "sql_bind{count:3,ms:15210,max_ms:15100},sql_decode{count:3,ms:40,max_ms:30}"
+        );
+        assert_eq!(ByPhase(&[]).to_string(), "");
     }
 
     #[test]

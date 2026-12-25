@@ -56,6 +56,8 @@ pub struct Probe {
     pub with_schemaless: bool,
     /// Spatial values, decoded as MariaDB's are, and the form it names (`None`: none).
     pub with_spatial: Option<Option<Geometry>>,
+    /// Answers [`TransactionStrategy::Sessions`], as Mongo does, instead of savepoints.
+    pub with_sessions: bool,
     schemaless: AtomicBool,
     /// `$timeouts` and `$timeout` of `TimeoutRecordingMemory`.
     timeouts: Mutex<(Vec<(Event, i64)>, i64)>,
@@ -65,6 +67,11 @@ pub struct Probe {
     pub checkouts: AtomicUsize,
     mutation: Mutex<Option<Mutation>>,
     pause: Mutex<Option<Pause>>,
+    commit_pause: Mutex<Option<Pause>>,
+    /// What the next commits fail with ([`Probe::fail_commits`]).
+    commit_failures: Mutex<Vec<utopia_database::Error>>,
+    /// The commit whose result stays unknown, counted down to 1 ([`Probe::unconfirm_commit`]).
+    unconfirmed_commit: AtomicUsize,
     /// How long each `find` and `count` takes before it runs ([`Probe::slow_reads`]).
     slow_reads: Mutex<std::time::Duration>,
 }
@@ -78,6 +85,7 @@ impl Probe {
             with_timeouts: false,
             with_schemaless: false,
             with_spatial: None,
+            with_sessions: false,
             schemaless: AtomicBool::new(false),
             timeouts: Mutex::new((Vec::new(), 0)),
             snapshots: Mutex::new(Vec::new()),
@@ -85,6 +93,9 @@ impl Probe {
             checkouts: AtomicUsize::new(0),
             mutation: Mutex::new(None),
             pause: Mutex::new(None),
+            commit_pause: Mutex::new(None),
+            commit_failures: Mutex::new(Vec::new()),
+            unconfirmed_commit: AtomicUsize::new(0),
             slow_reads: Mutex::new(std::time::Duration::ZERO),
         }
     }
@@ -134,6 +145,16 @@ impl Probe {
         self.calls.lock().unwrap().clear();
     }
 
+    /// The next commits fail with `errors`, the last one first.
+    pub fn fail_commits(&self, errors: Vec<utopia_database::Error>) {
+        *self.commit_failures.lock().unwrap() = errors;
+    }
+
+    /// The result of the `nth` transaction committed from here stays unknown.
+    pub fn unconfirm_commit(&self, nth: usize) {
+        self.unconfirmed_commit.store(nth, Ordering::SeqCst);
+    }
+
     pub fn mutate_on_next_ping(&self, mutation: impl FnOnce(&Probe) + Send + 'static) {
         *self.mutation.lock().unwrap() = Some(Box::new(mutation));
     }
@@ -143,6 +164,14 @@ impl Probe {
         pause: impl FnOnce() -> futures_util::future::BoxFuture<'static, ()> + Send + 'static,
     ) {
         *self.pause.lock().unwrap() = Some(Box::new(pause));
+    }
+
+    /// Runs `pause` before the next outermost commit is stored.
+    pub fn pause_next_commit(
+        &self,
+        pause: impl FnOnce() -> futures_util::future::BoxFuture<'static, ()> + Send + 'static,
+    ) {
+        *self.commit_pause.lock().unwrap() = Some(Box::new(pause));
     }
 
     /// Makes every `find` and `count` take `duration` before it runs, as a slow list does.
@@ -187,6 +216,17 @@ impl Probe {
 impl Adapter for Probe {
     fn state(&self) -> &State {
         self.inner.state()
+    }
+
+    async fn transaction_strategy(&self) -> utopia_database::Result<utopia_database::adapter::TransactionStrategy> {
+        if self.with_sessions {
+            return Ok(utopia_database::adapter::TransactionStrategy::Sessions {
+                conflict_code: 112,
+                conflict_retries: 0,
+                conflict_wait: std::time::Duration::ZERO,
+            });
+        }
+        self.inner.transaction_strategy().await
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -247,7 +287,26 @@ impl Adapter for Probe {
 
     async fn commit_transaction(&self) -> Result<bool> {
         self.log("commitTransaction");
-        self.inner.commit_transaction().await
+        if let Some(error) = self.commit_failures.lock().unwrap().pop() {
+            return Err(error);
+        }
+        if self.state().lock().in_transaction == 1 {
+            let pause = self.commit_pause.lock().unwrap().take();
+            if let Some(pause) = pause {
+                pause().await;
+            }
+        }
+        let committed = self.inner.commit_transaction().await?;
+        if self.inner.in_transaction() {
+            return Ok(committed);
+        }
+        let left = self.unconfirmed_commit.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1));
+        if left == Ok(1) {
+            // the caller still counts the transaction as open and rolls it back
+            self.inner.start_transaction().await?;
+            return Err(utopia_database::Error::unconfirmed("The commit could not be confirmed"));
+        }
+        Ok(committed)
     }
 
     async fn rollback_transaction(&self) -> Result<bool> {
@@ -383,6 +442,11 @@ impl Adapter for Probe {
     async fn delete_index(&self, collection: &str, key: &str) -> Result<bool> {
         self.log("deleteIndex");
         self.inner.delete_index(collection, key).await
+    }
+
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        self.log("getSharedIndexes");
+        self.inner.shared_indexes(collection, owner).await
     }
 
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {

@@ -10,6 +10,7 @@ import {
   useMutation,
   useQueryClient,
   queryOptions,
+  infiniteQueryOptions,
   keepPreviousData,
 } from '@tanstack/react-query'
 import { useMemo } from 'react'
@@ -50,6 +51,7 @@ import {
   LONG_STALE_TIME,
   DEFAULT_PAGE_SIZE,
 } from './constants'
+import { nextCursorAfter } from './cursor'
 import { truncateMiddle } from '@/lib/utils'
 import {
   applyProjectResumeToCache,
@@ -773,6 +775,42 @@ export function projectVariablesQueryOptions(
   })
 }
 
+/** Project variables loaded per page where functions and sites list what they inherit. */
+export const PROJECT_VARIABLES_PAGE_SIZE = 10
+
+/**
+ * Project variables by key, a page at a time with a cursor. Shares the
+ * `['variables', 'project', projectId]` prefix, so project variable
+ * mutations refetch it too.
+ */
+export function projectVariablesInfiniteQueryOptions(
+  projectId: string | null | undefined,
+) {
+  return infiniteQueryOptions({
+    queryKey: ['variables', 'project', projectId, 'pages'],
+    queryFn: async ({ pageParam }) => {
+      const queries = [
+        Query.orderAsc('key'),
+        Query.limit(PROJECT_VARIABLES_PAGE_SIZE),
+      ]
+      if (pageParam) queries.push(Query.cursorAfter(pageParam))
+      return sdk.forProject(projectId!).projectApi.listVariables({ queries })
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage, pages) => {
+      const loaded = pages.reduce((n, page) => n + page.variables.length, 0)
+      return loaded < lastPage.total
+        ? nextCursorAfter(lastPage.variables, PROJECT_VARIABLES_PAGE_SIZE)
+        : undefined
+    },
+    enabled: !!projectId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnWindowFocus: false,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
 /**
  * Query options for fetching a single project by ID
  *
@@ -849,6 +887,7 @@ export function useProject(projectId: string | undefined) {
       status: projectData.status,
       pingCount: (projectData as { pingCount?: number }).pingCount,
       pingedAt: (projectData as { pingedAt?: string }).pingedAt,
+      firstAccessedAt: projectData.firstAccessedAt,
       billingLimits: projectData.billingLimits,
     } as Project & { status?: string }
   }, [projectData])
@@ -1220,10 +1259,12 @@ export function useCreateApiKey(projectId: string | null | undefined) {
       name,
       scopes,
       expire,
+      guardrailIds,
     }: {
       name: string
       scopes?: string[]
       expire?: string
+      guardrailIds?: string[]
     }) => {
       if (!projectId) {
         throw new Error('Project ID is required')
@@ -1236,6 +1277,7 @@ export function useCreateApiKey(projectId: string | null | undefined) {
         name: name.trim(),
         scopes: (scopes ?? []) as ProjectKeyScopes[],
         expire,
+        guardrailIds,
       })
     },
     onSuccess: () => {
@@ -1264,11 +1306,13 @@ export function useUpdateApiKey(projectId: string | null | undefined) {
       name,
       scopes,
       expire,
+      guardrailIds,
     }: {
       keyId: string
       name: string
       scopes?: string[]
       expire?: string
+      guardrailIds?: string[]
     }) => {
       if (!projectId) {
         throw new Error('Project ID is required')
@@ -1284,6 +1328,7 @@ export function useUpdateApiKey(projectId: string | null | undefined) {
         name: name.trim(),
         scopes: (scopes ?? []) as ProjectKeyScopes[],
         expire,
+        guardrailIds,
       })
     },
     onSuccess: () => {
@@ -1564,8 +1609,7 @@ export function useProjectVariables(
     projectVariablesQueryOptions(projectId),
   )
 
-  const all = data?.variables ?? []
-
+  const all = useMemo(() => data?.variables ?? [], [data?.variables])
   const { variables, total } = useMemo(() => {
     const totalCount = all.length
     if (limit === undefined) {

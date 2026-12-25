@@ -156,7 +156,10 @@ class Upsert extends Action
 
         $collectionTableId = 'database_' . $database->getSequence() . '_collection_' . $collection->getSequence();
 
-        // If no permission, upsert permission from the old document if present (update scenario) else add default permission (create scenario)
+        // Without permissions, an existing document keeps the ones its stored row holds when the upsert writes it
+        // (update scenario) and a new one gets the default ones (create scenario)
+        $oldDocument = new Document();
+        $defaultPermissions = [];
         if (\is_null($permissions)) {
             if ($transactionId !== null) {
                 // Use transaction-aware document retrieval to see changes from same transaction
@@ -166,14 +169,12 @@ class Upsert extends Action
             }
             if ($oldDocument->isEmpty()) {
                 if (!empty($user->getId())) {
-                    $defaultPermissions = [];
                     foreach ($allowedPermissions as $permission) {
                         $defaultPermissions[] = (new Permission($permission->value, 'user', $user->getId()))->toString();
                     }
-                    $permissions = $defaultPermissions;
                 }
-            } else {
-                $permissions = $oldDocument->getPermissions();
+                // Empty ones are not staged: a new document has none either way
+                $permissions = $transactionId !== null && $defaultPermissions === [] ? null : $defaultPermissions;
             }
         }
 
@@ -199,7 +200,10 @@ class Upsert extends Action
         }
 
         $data['$id'] = $documentId;
-        $data['$permissions'] = $permissions ?? [];
+        unset($data['$permissions']);
+        if (!\is_null($permissions)) {
+            $data['$permissions'] = $permissions;
+        }
         $data = $this->prepareRelationships($data, $collection, $dbForProject, $database, $isAPIKey || $isPrivilegedUser, $transactionId !== null);
         $data = $this->removeReadonlyAttributes($data, $isAPIKey || $isPrivilegedUser);
         $newDocument = new Document($data);
@@ -258,6 +262,8 @@ class Upsert extends Action
                 'documentId' => $documentId,
                 'action' => 'upsert',
                 'data' => $data,
+                // Marks the permissions in the data as the default ones, which are for a new document
+                '$permissions' => $defaultPermissions,
             ]);
 
             $this->stage($dbForProject, $transactionId, [$staged], $maxBatch);
@@ -270,6 +276,7 @@ class Upsert extends Action
                 '$id' => $documentId,
                 '$' . $groupId => $collectionId,
                 '$databaseId' => $databaseId,
+                '$permissions' => $oldDocument->getPermissions(),
                 ...$data
             ]);
             $response

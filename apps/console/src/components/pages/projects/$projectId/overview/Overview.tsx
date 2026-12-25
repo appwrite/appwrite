@@ -63,6 +63,7 @@ import {
 } from '@/lib/usage/storage-usage'
 import { isUsageBreakdownResourceLookupPending } from '@/lib/usage/usage-resource-filters'
 import { formatApiEndpointDisplay, getApiEndpoint } from '@/lib/appwrite/sdk'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip,
@@ -72,7 +73,7 @@ import {
 } from '@/components/ui/tooltip'
 import type { ProjectPlatform } from '@/lib/utils/platform'
 import type { AddAppKind } from '@/lib/add-app-wizard/types'
-import { ApiKeyDrawer } from '../api-keys/ApiKeyDrawer'
+import { ApiKeyDrawer, type ApiKeyFormData } from '../api-keys/ApiKeyDrawer'
 import { PlatformDrawer } from '../apps/_components/PlatformDrawer'
 import { toast } from 'sonner'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -153,6 +154,7 @@ export function View({ projectId }: ViewProps) {
     useState<ProjectPlatform | null>(null)
   const { features, isCloud } = useConsoleProfile()
   const { project } = useProject(projectId)
+  const environmentId = useActiveEnvironmentId(projectId)
   const { plan: organizationPlan } = useOrganizationPlan(project?.teamId)
   const usageLogRetentionHours = useMemo(
     () => getUsageLogRetentionHoursFromPlan(organizationPlan),
@@ -221,7 +223,7 @@ export function View({ projectId }: ViewProps) {
     dashboardChartDateRange,
     usageStatsEnabled,
     chartInterval,
-    activeTab === 'bandwidth' && showBandwidthUsageBreakdown,
+    false,
     usageLogRetentionHours,
   )
 
@@ -238,7 +240,7 @@ export function View({ projectId }: ViewProps) {
     dashboardChartDateRange,
     usageStatsEnabled,
     chartInterval,
-    activeTab === 'requests' && showRequestsUsageBreakdown,
+    false,
     usageLogRetentionHours,
   )
 
@@ -255,7 +257,7 @@ export function View({ projectId }: ViewProps) {
     dashboardChartDateRange,
     usageStatsEnabled,
     chartInterval,
-    activeTab === 'executions',
+    false,
     usageLogRetentionHours,
   )
 
@@ -272,8 +274,49 @@ export function View({ projectId }: ViewProps) {
     dashboardChartDateRange,
     usageStatsEnabled,
     chartInterval,
-    activeTab === 'gbhours',
+    false,
     usageLogRetentionHours,
+  )
+
+  // Top-N lists are their own queries, for the open tab only: grouping by path
+  // or resource is far slower than the chart series and must not hold them.
+  const bandwidthBreakdown = useProjectBandwidthOverview(
+    projectId,
+    dashboardChartDateRange,
+    usageStatsEnabled &&
+      activeTab === 'bandwidth' &&
+      showBandwidthUsageBreakdown,
+    chartInterval,
+    true,
+    usageLogRetentionHours,
+    false,
+  )
+  const requestsBreakdown = useProjectRequestsOverview(
+    projectId,
+    dashboardChartDateRange,
+    usageStatsEnabled && activeTab === 'requests' && showRequestsUsageBreakdown,
+    chartInterval,
+    true,
+    usageLogRetentionHours,
+    false,
+  )
+  const executionsBreakdown = useProjectExecutionsOverview(
+    projectId,
+    dashboardChartDateRange,
+    usageStatsEnabled && activeTab === 'executions',
+    chartInterval,
+    true,
+    usageLogRetentionHours,
+    false,
+  )
+  const gbHoursBreakdown = useProjectGbHoursOverview(
+    projectId,
+    dashboardChartDateRange,
+    usageStatsEnabled && activeTab === 'gbhours',
+    chartInterval,
+    true,
+    usageLogRetentionHours,
+    false,
   )
 
   const {
@@ -337,6 +380,42 @@ export function View({ projectId }: ViewProps) {
         OVERVIEW_STORAGE_ERROR,
       ),
     [storageError, usageLogRetentionDays],
+  )
+  const bandwidthBreakdownErrorCopy = useMemo(
+    () =>
+      resolveUsageChartErrorCopy(
+        bandwidthBreakdown.error,
+        usageLogRetentionDays,
+        OVERVIEW_BANDWIDTH_ERROR,
+      ),
+    [bandwidthBreakdown.error, usageLogRetentionDays],
+  )
+  const requestsBreakdownErrorCopy = useMemo(
+    () =>
+      resolveUsageChartErrorCopy(
+        requestsBreakdown.error,
+        usageLogRetentionDays,
+        OVERVIEW_REQUESTS_ERROR,
+      ),
+    [requestsBreakdown.error, usageLogRetentionDays],
+  )
+  const executionsBreakdownErrorCopy = useMemo(
+    () =>
+      resolveUsageChartErrorCopy(
+        executionsBreakdown.error,
+        usageLogRetentionDays,
+        OVERVIEW_EXECUTIONS_ERROR,
+      ),
+    [executionsBreakdown.error, usageLogRetentionDays],
+  )
+  const gbHoursBreakdownErrorCopy = useMemo(
+    () =>
+      resolveUsageChartErrorCopy(
+        gbHoursBreakdown.error,
+        usageLogRetentionDays,
+        OVERVIEW_GB_HOURS_ERROR,
+      ),
+    [gbHoursBreakdown.error, usageLogRetentionDays],
   )
 
   const bandwidthChartPoints = isBandwidthError
@@ -438,8 +517,8 @@ export function View({ projectId }: ViewProps) {
   )
 
   const executionBreakdownIds = useMemo(
-    () => executionsUsage?.topConsumers.map((item) => item.id) ?? [],
-    [executionsUsage?.topConsumers],
+    () => executionsBreakdown.data?.topConsumers.map((item) => item.id) ?? [],
+    [executionsBreakdown.data?.topConsumers],
   )
 
   const storageBreakdownIds = useMemo(() => {
@@ -483,8 +562,8 @@ export function View({ projectId }: ViewProps) {
   }, [isStorageError, storageUsage?.storageBreakdown, storageBreakdownType])
 
   const gbHoursBreakdownIds = useMemo(
-    () => gbHoursUsage?.topConsumers.map((item) => item.id) ?? [],
-    [gbHoursUsage?.topConsumers],
+    () => gbHoursBreakdown.data?.topConsumers.map((item) => item.id) ?? [],
+    [gbHoursBreakdown.data?.topConsumers],
   )
 
   const executionBreakdownLookupEnabled =
@@ -752,11 +831,7 @@ export function View({ projectId }: ViewProps) {
     setCreateDrawerOpen(true)
   }
 
-  const handleCreate = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreate = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: () => {
         toast.success(t('API key created successfully'))
@@ -809,11 +884,7 @@ export function View({ projectId }: ViewProps) {
     setUpdateDrawerOpen(true)
   }
 
-  const handleUpdateSubmit = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleUpdateSubmit = (data: ApiKeyFormData) => {
     if (!selectedKeyId) return
 
     updateMutation.mutate(
@@ -908,6 +979,32 @@ export function View({ projectId }: ViewProps) {
             {/* Right: Project ID and Region/Endpoint labels */}
             <TooltipProvider delayDuration={0}>
               <div className="flex items-center gap-2 overflow-hidden">
+                {/* Environment ID first, purple like an environment's lines in code */}
+                {environmentId ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        onClick={() =>
+                          copyToClipboard(environmentId, 'environmentId')
+                        }
+                        className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-purple-500/40 bg-purple-500/15 px-2.5 py-1.5 font-mono text-[12px] text-purple-700 transition-colors hover:bg-purple-500/25 dark:text-purple-300"
+                      >
+                        <span className="truncate max-w-[120px] sm:max-w-[180px]">
+                          {environmentId}
+                        </span>
+                        {copiedField === 'environmentId' ? (
+                          <Check className="h-3 w-3 shrink-0 text-emerald-500" />
+                        ) : (
+                          <Copy className="h-3 w-3 shrink-0" />
+                        )}
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom">
+                      <p>{t('Copy environment ID')}</p>
+                    </TooltipContent>
+                  </Tooltip>
+                ) : null}
+
                 {/* Project ID Label */}
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -1082,20 +1179,18 @@ export function View({ projectId }: ViewProps) {
                     title="Top bandwidth consumers"
                     metric="bandwidth"
                     projectId={projectId}
-                    items={
-                      isBandwidthError ? [] : bandwidthUsage?.topConsumers
-                    }
+                    items={bandwidthBreakdown.data?.topConsumers}
                     formatCount={formatBandwidthValue}
-                    isLoading={showBandwidthChartLoading}
-                    isError={isBandwidthError}
+                    isLoading={bandwidthBreakdown.isPending}
+                    isError={bandwidthBreakdown.isError}
                     onRetry={
-                      shouldSuppressUsageChartRetry(bandwidthErrorCopy)
+                      shouldSuppressUsageChartRetry(bandwidthBreakdownErrorCopy)
                         ? undefined
-                        : () => void refetchBandwidth()
+                        : () => void bandwidthBreakdown.refetch()
                     }
-                    upgradeOrgId={bandwidthErrorCopy.isAddonNotFound ? project?.teamId : undefined}
-                    errorTitle={bandwidthErrorCopy.title}
-                    errorMessage={<UsageChartErrorMessage copy={bandwidthErrorCopy} />}
+                    upgradeOrgId={bandwidthBreakdownErrorCopy.isAddonNotFound ? project?.teamId : undefined}
+                    errorTitle={bandwidthBreakdownErrorCopy.title}
+                    errorMessage={<UsageChartErrorMessage copy={bandwidthBreakdownErrorCopy} />}
                   />
                 </div>
                 ) : null}
@@ -1140,20 +1235,18 @@ export function View({ projectId }: ViewProps) {
                     title="Top requested endpoints"
                     metric="requests"
                     projectId={projectId}
-                    items={
-                      isRequestsError ? [] : requestsUsage?.topEndpoints
-                    }
+                    items={requestsBreakdown.data?.topEndpoints}
                     formatCount={formatRequestsValue}
-                    isLoading={showRequestsChartLoading}
-                    isError={isRequestsError}
+                    isLoading={requestsBreakdown.isPending}
+                    isError={requestsBreakdown.isError}
                     onRetry={
-                      shouldSuppressUsageChartRetry(requestsErrorCopy)
+                      shouldSuppressUsageChartRetry(requestsBreakdownErrorCopy)
                         ? undefined
-                        : () => void refetchRequests()
+                        : () => void requestsBreakdown.refetch()
                     }
-                    upgradeOrgId={requestsErrorCopy.isAddonNotFound ? project?.teamId : undefined}
-                    errorTitle={requestsErrorCopy.title}
-                    errorMessage={<UsageChartErrorMessage copy={requestsErrorCopy} />}
+                    upgradeOrgId={requestsBreakdownErrorCopy.isAddonNotFound ? project?.teamId : undefined}
+                    errorTitle={requestsBreakdownErrorCopy.title}
+                    errorMessage={<UsageChartErrorMessage copy={requestsBreakdownErrorCopy} />}
                   />
                 </div>
                 ) : null}
@@ -1264,20 +1357,18 @@ export function View({ projectId }: ViewProps) {
                     resourceLookup={executionBreakdownResources?.resources}
                     resourceNamesResolved={executionBreakdownResourceNamesResolved}
                     itemCount={OVERVIEW_COMPUTE_BREAKDOWN_ITEM_COUNT}
-                    items={
-                      isExecutionsError ? [] : executionsUsage?.topConsumers
-                    }
+                    items={executionsBreakdown.data?.topConsumers}
                     formatCount={formatExecutionsValue}
-                    isLoading={showExecutionsChartLoading}
-                    isError={isExecutionsError}
+                    isLoading={executionsBreakdown.isPending}
+                    isError={executionsBreakdown.isError}
                     onRetry={
-                      shouldSuppressUsageChartRetry(executionsErrorCopy)
+                      shouldSuppressUsageChartRetry(executionsBreakdownErrorCopy)
                         ? undefined
-                        : () => void refetchExecutions()
+                        : () => void executionsBreakdown.refetch()
                     }
-                    upgradeOrgId={executionsErrorCopy.isAddonNotFound ? project?.teamId : undefined}
-                    errorTitle={executionsErrorCopy.title}
-                    errorMessage={<UsageChartErrorMessage copy={executionsErrorCopy} />}
+                    upgradeOrgId={executionsBreakdownErrorCopy.isAddonNotFound ? project?.teamId : undefined}
+                    errorTitle={executionsBreakdownErrorCopy.title}
+                    errorMessage={<UsageChartErrorMessage copy={executionsBreakdownErrorCopy} />}
                   />
                 </div>
             </div>
@@ -1325,20 +1416,18 @@ export function View({ projectId }: ViewProps) {
                     resourceLookup={gbHoursBreakdownResources?.resources}
                     resourceNamesResolved={gbHoursBreakdownResourceNamesResolved}
                     itemCount={OVERVIEW_COMPUTE_BREAKDOWN_ITEM_COUNT}
-                    items={
-                      isGbHoursError ? [] : gbHoursUsage?.topConsumers
-                    }
+                    items={gbHoursBreakdown.data?.topConsumers}
                     formatCount={formatGbHoursValue}
-                    isLoading={showGbHoursChartLoading}
-                    isError={isGbHoursError}
+                    isLoading={gbHoursBreakdown.isPending}
+                    isError={gbHoursBreakdown.isError}
                     onRetry={
-                      shouldSuppressUsageChartRetry(gbHoursErrorCopy)
+                      shouldSuppressUsageChartRetry(gbHoursBreakdownErrorCopy)
                         ? undefined
-                        : () => void refetchGbHours()
+                        : () => void gbHoursBreakdown.refetch()
                     }
-                    upgradeOrgId={gbHoursErrorCopy.isAddonNotFound ? project?.teamId : undefined}
-                    errorTitle={gbHoursErrorCopy.title}
-                    errorMessage={<UsageChartErrorMessage copy={gbHoursErrorCopy} />}
+                    upgradeOrgId={gbHoursBreakdownErrorCopy.isAddonNotFound ? project?.teamId : undefined}
+                    errorTitle={gbHoursBreakdownErrorCopy.title}
+                    errorMessage={<UsageChartErrorMessage copy={gbHoursBreakdownErrorCopy} />}
                   />
                 </div>
             </div>
@@ -1390,6 +1479,7 @@ export function View({ projectId }: ViewProps) {
         onOpenChange={setCreateDrawerOpen}
         onSubmit={handleCreate}
         isLoading={createMutation.isPending}
+        projectId={projectId}
       />
 
       {/* Update Drawer */}
@@ -1405,6 +1495,7 @@ export function View({ projectId }: ViewProps) {
         onSubmit={handleUpdateSubmit}
         isLoading={updateMutation.isPending}
         apiKey={updateKeyData}
+        projectId={projectId}
       />
 
       {/* Delete Confirmation Dialog */}

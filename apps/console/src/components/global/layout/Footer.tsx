@@ -73,6 +73,8 @@ type ExpandedFooterGroup = {
 
 type ConsoleFooterProps = {
   expanded?: boolean
+  /** When false, omits the top border separator. Defaults to true. */
+  separator?: boolean
 }
 
 type YoutubeChannel = {
@@ -179,13 +181,11 @@ function getExpandedFooterGroups(
     agent: boolean
     isCloud: boolean
     analytics: boolean
-    videos: boolean
     zero: boolean
-    monitors: boolean
     beep: boolean
   },
 ): readonly ExpandedFooterGroup[] {
-  const { agent, isCloud, analytics, videos, zero, monitors, beep } = options
+  const { agent, isCloud, analytics, zero, beep } = options
   return [
     {
       title: footerCopy.groups.quickStarts,
@@ -311,17 +311,12 @@ function getExpandedFooterGroups(
           marketing,
           'messaging',
         ),
-        // Videos stays out until its flag is on, as in the header's Products menu.
-        ...(videos
-          ? [
-              productFooterLink(
-                footerCopy.expanded.products.videos,
-                '/products/videos',
-                marketing,
-                'videos',
-              ),
-            ]
-          : []),
+        productFooterLink(
+          footerCopy.expanded.products.videos,
+          '/products/videos',
+          marketing,
+          'videos',
+        ),
         productFooterLink(
           footerCopy.expanded.products.realtime,
           '/products/realtime',
@@ -385,17 +380,13 @@ function getExpandedFooterGroups(
                     ),
                   ]
                 : []),
-              // Monitors, Beep, and Reviews stay out until launch, as in the header's Products menu.
-              ...(monitors
-                ? [
-                    productFooterLink(
-                      footerCopy.expanded.products.monitors,
-                      '/products/monitors',
-                      marketing,
-                      'monitors',
-                    ),
-                  ]
-                : []),
+              productFooterLink(
+                footerCopy.expanded.products.monitors,
+                '/products/monitors',
+                marketing,
+                'monitors',
+              ),
+              // Beep stays out on self-hosted, as in the header's Products menu.
               ...(beep
                 ? [
                     productFooterLink(
@@ -645,15 +636,11 @@ function getExpandedFooterGroups(
               ),
             ]
           : []),
-        ...(videos
-          ? [
-              comparisonFooterLink(
-                footerCopy.expanded.compare.vsMux,
-                'mux',
-                marketing,
-              ),
-            ]
-          : []),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsMux,
+          'mux',
+          marketing,
+        ),
         comparisonFooterLink(
           footerCopy.expanded.compare.vsCodeRabbit,
           'coderabbit',
@@ -749,8 +736,12 @@ function FooterGroupLinks({
  *
  * Usage:
  * <ConsoleFooter />
+ * <ConsoleFooter separator={false} />
  */
-export function ConsoleFooter({ expanded = false }: ConsoleFooterProps) {
+export function ConsoleFooter({
+  expanded = false,
+  separator = true,
+}: ConsoleFooterProps) {
   const t = useT()
   const currentYear = new Date().getFullYear()
   const { isCloud, features } = useConsoleProfile()
@@ -769,9 +760,7 @@ export function ConsoleFooter({ expanded = false }: ConsoleFooterProps) {
       agent: features.agent,
       isCloud,
       analytics: features.analytics,
-      videos: features.videos,
       zero: features.zero,
-      monitors: features.alerts,
       beep: features.beep,
     },
   )
@@ -852,7 +841,12 @@ export function ConsoleFooter({ expanded = false }: ConsoleFooterProps) {
   })
 
   const compactFooter = (
-    <div className="flex min-h-[54px] items-center">
+    <div
+      className={cn(
+        'flex items-center',
+        separator ? 'min-h-[54px]' : 'min-h-0 pb-3 pt-2',
+      )}
+    >
       <div
         className={cn(
           'mx-auto flex w-full max-w-7xl items-center justify-between gap-2',
@@ -1050,7 +1044,8 @@ export function ConsoleFooter({ expanded = false }: ConsoleFooterProps) {
       <footer
         className={cn(
           FOOTER_CONTAINER,
-          'w-full shrink-0 border-t border-border',
+          'w-full shrink-0',
+          separator ? 'border-t border-border' : 'border-t-0',
         )}
       >
         {compactFooter}
@@ -1062,7 +1057,8 @@ export function ConsoleFooter({ expanded = false }: ConsoleFooterProps) {
     <footer
       className={cn(
         FOOTER_CONTAINER,
-        'w-full shrink-0 border-t border-border bg-background',
+        'w-full shrink-0 bg-background',
+        separator ? 'border-t border-border' : 'border-t-0',
       )}
     >
       <div className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 sm:py-12">

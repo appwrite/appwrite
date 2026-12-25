@@ -14,34 +14,42 @@ use crate::platform::hooks::resources::string_param;
 use crate::response::Version;
 use crate::{Result, VERSION};
 
+/// The server's version, parsed once: the response formats before it get the older filters.
+static SERVER_VERSION: std::sync::LazyLock<Option<Version>> = std::sync::LazyLock::new(|| Version::parse(VERSION));
+
+/// The response format the request names, else the configured one.
+fn named_format(context: &Context) -> String {
+    let named = context.request.header("x-appwrite-response-format").map(str::to_owned);
+    named.or_else(|| context.state.config.response_format.clone()).unwrap_or_default()
+}
+
+/// The request's response format, if it is older than the server's.
+pub(in crate::platform) fn older_format(context: &Context) -> Option<Version> {
+    // `version_compare()` against each filter's version (see `Version::from_format`).
+    let format = Version::from_format(&named_format(context))?;
+    SERVER_VERSION.is_some_and(|server| format < server).then_some(format)
+}
+
 /// The response format (`X-Appwrite-Response-Format`) and the locale.
 pub(in crate::platform) fn formats(context: &mut Context) {
     let state = context.state.clone();
     // -- response format, locale -----------------------------------------
-    // `version_compare()` against each filter's version (see
-    // `Version::from_format`).
-    let format = context
-        .request
-        .header("x-appwrite-response-format")
-        .map(str::to_owned)
-        .or_else(|| state.config.response_format.clone())
-        .unwrap_or_default();
-    if let Some(f) = Version::from_format(&format) {
-        if crate::response::version_compare(&format, VERSION) == std::cmp::Ordering::Greater {
-            context.response_headers.push((
-                "x-appwrite-warning",
-                format!(
-                    "The current SDK is built for Appwrite {format}. However, the current Appwrite server version is {VERSION}. Please downgrade your SDK to match the Appwrite version: https://appwrite.io/docs/sdks"
-                ),
-            ));
-        }
-        if f < Version::parse(VERSION).expect("valid version") {
-            context.format = Some(f);
-        }
+    let format = named_format(context);
+    if Version::from_format(&format).is_some()
+        && crate::response::version_compare(&format, VERSION) == std::cmp::Ordering::Greater
+    {
+        context.response_headers.push((
+            "x-appwrite-warning",
+            format!(
+                "The current SDK is built for Appwrite {format}. However, the current Appwrite server version is {VERSION}. Please downgrade your SDK to match the Appwrite version: https://appwrite.io/docs/sdks"
+            ),
+        ));
     }
+    context.format = older_format(context);
     let locale = string_param(&context.request, "locale")
         .unwrap_or_else(|| context.request.header_or_empty("x-appwrite-locale").to_owned());
-    if !locale.is_empty() && state.translations.has(&locale) {
+    // Only a code of the catalog counts, as in PHP: `de-unknown` is not `de`.
+    if state.locale_codes.as_deref().is_some_and(|codes| crate::locale::codes::contains(codes, &locale)) {
         context.locale = locale;
     }
 }
@@ -51,9 +59,9 @@ pub(in crate::platform) async fn filters(context: &mut Context) -> Result<()> {
     // Request filters for an older response format: `general.php` adds them,
     // and the first read of the params runs them, before its headers.
     if let Some(format) = context.format
-        && !context.route.namespace.is_empty()
+        && !context.route.namespace().is_empty()
     {
-        let model = format!("{}.{}", context.route.namespace, context.route.sdk_method);
+        let model = format!("{}.{}", context.route.namespace(), context.route.sdk_method());
         let mut params = context.request.params().clone();
         // `V20` (before 1.8.0) reads the project database and the route's
         // collection.
@@ -75,8 +83,8 @@ pub(in crate::platform) async fn filters(context: &mut Context) -> Result<()> {
         });
         crate::request::apply(format, &model, &mut params, related).await?;
         set_params(context, params);
-    } else if context.format.is_none() && !context.route.namespace.is_empty() {
-        let model = format!("{}.{}", context.route.namespace, context.route.sdk_method);
+    } else if context.format.is_none() && !context.route.namespace().is_empty() {
+        let model = format!("{}.{}", context.route.namespace(), context.route.sdk_method());
         let mut params = context.request.params().clone();
         if crate::request::unversioned(&model, &mut params) {
             set_params(context, params);
@@ -115,7 +123,8 @@ pub(in crate::platform) fn force_https(context: &mut Context) -> Result<()> {
                 ));
             }
             let url = format!("https://{}{}", context.request.hostname(), context.request.uri());
-            let mut response = Response::with_body(StatusCode::MOVED_PERMANENTLY, "text/html", Bytes::new());
+            let mut response =
+                Response::with_body(StatusCode::MOVED_PERMANENTLY, "", Bytes::new()).with_default_content_type();
             response.add("location", &url);
             context.send(response);
         }

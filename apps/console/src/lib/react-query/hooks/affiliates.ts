@@ -12,7 +12,10 @@ import {
   fillChartPointsGaps,
   type UsageChartPoint,
 } from '@/lib/usage/usage-events-common'
-import { resolveUsageChartIntervalWithin } from '@/lib/usage/chart-interval'
+import {
+  resolveUsageChartIntervalWithin,
+  toUsageInterval,
+} from '@/lib/usage/chart-interval'
 import {
   getStableUsageChartDateRange,
   resolveUsageDateBounds,
@@ -196,7 +199,7 @@ export async function fetchAffiliateUsage(
       AFFILIATE_METRICS.signups,
       AFFILIATE_METRICS.conversions,
     ],
-    interval: params.interval,
+    interval: toUsageInterval(params.interval),
     startAt: params.startAt,
     endAt: params.endAt,
     queries: params.linkId
@@ -357,7 +360,7 @@ export function useAffiliateLinks(
   page: number = 0,
   limit: number = DEFAULT_PAGE_SIZE,
 ) {
-  const { data, isLoading, isFetching, error, refetch } = useQuery(
+  const { data, isLoading, isFetching, isSuccess, error, refetch } = useQuery(
     affiliateLinksQueryOptions(page, limit),
   )
 
@@ -366,6 +369,7 @@ export function useAffiliateLinks(
     total: data?.total ?? 0,
     isLoading,
     isFetching,
+    isSuccess,
     error,
     refetch,
   }
@@ -375,7 +379,7 @@ export function useAffiliateReferrals(
   page: number = 0,
   limit: number = DEFAULT_PAGE_SIZE,
 ) {
-  const { data, isLoading, isFetching, error, refetch } = useQuery(
+  const { data, isLoading, isFetching, isSuccess, error, refetch } = useQuery(
     affiliateReferralsQueryOptions(page, limit),
   )
 
@@ -384,6 +388,7 @@ export function useAffiliateReferrals(
     total: data?.total ?? 0,
     isLoading,
     isFetching,
+    isSuccess,
     error,
     refetch,
   }
@@ -393,7 +398,7 @@ export function useAffiliateRewards(
   page: number = 0,
   limit: number = DEFAULT_PAGE_SIZE,
 ) {
-  const { data, isLoading, isFetching, error, refetch } = useQuery(
+  const { data, isLoading, isFetching, isSuccess, error, refetch } = useQuery(
     affiliateRewardsQueryOptions(page, limit),
   )
 
@@ -402,6 +407,7 @@ export function useAffiliateRewards(
     total: data?.total ?? 0,
     isLoading,
     isFetching,
+    isSuccess,
     error,
     refetch,
   }

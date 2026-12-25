@@ -317,7 +317,10 @@ impl RefreshToken {
     /// `scopes` is not empty).
     ///
     /// PHP: `issue($subject, $audience, $clientId, $duration, $scopes, $jti, $claims)`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub fn issue(
         &self,
         subject: &[u8],
@@ -382,7 +385,10 @@ impl AccessToken {
     /// unless `audience` is a non-empty list of non-empty identifiers.
     ///
     /// PHP: `issue($subject, $audience, $clientId, $authTime, $duration, $scopes, $jti, $claims)`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub fn issue(
         &self,
         subject: &[u8],
@@ -437,7 +443,10 @@ impl IdToken {
     /// and `c_hash` (of `code`).
     ///
     /// PHP: `issue($subject, $audience, $authTime, $duration, $nonce, $accessToken, $code, $claims)`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub fn issue(
         &self,
         subject: &[u8],

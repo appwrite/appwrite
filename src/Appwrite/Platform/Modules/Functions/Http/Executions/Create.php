@@ -3,8 +3,8 @@
 namespace Appwrite\Platform\Modules\Functions\Http\Executions;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Bus\Events\ExecutionCompleted;
 use Appwrite\Bus\Events\ExecutionScheduled;
 use Appwrite\Deployment\Deployments;
@@ -15,6 +15,7 @@ use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Extend\Exception as AppwriteException;
+use Appwrite\Functions\Logs;
 use Appwrite\Functions\Validator\Headers;
 use Appwrite\Geo\Geo;
 use Appwrite\Platform\Modules\Compute\Base;
@@ -44,6 +45,7 @@ use Utopia\Http\Adapter\Swoole\Request;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Span\Span;
 use Utopia\System\System;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\JSON\ObjectValidator as JSONObject;
@@ -173,6 +175,15 @@ class Create extends Base
 
         $headers = Headers::stripReserved($headers);
 
+        // These wait in the queue or in a schedule, which hold only valid UTF-8. A synchronous one takes any bytes.
+        if ($async) {
+            foreach (['path' => $path, 'headers' => $headers, 'body' => $body] as $param => $value) {
+                if (!\mb_check_encoding($value, 'UTF-8')) {
+                    throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, "Invalid `{$param}` param: Value must be valid UTF-8 when the execution is asynchronous.");
+                }
+            }
+        }
+
         /* @var Document $function */
         $function = $authorization->skip(fn () => $dbForProject->getDocument('functions', $functionId));
 
@@ -229,7 +240,7 @@ class Create extends Base
 
             if (!$current->isEmpty()) {
                 $jwtExpiry = $function->getAttribute('timeout', 900) + 60; // 1min extra to account for possible cold-starts
-                $jwtObj = new JWT(EncryptionKey::current(), 'HS256', $jwtExpiry, 0);
+                $jwtObj = new JWT(SigningKey::current(), 'HS256', $jwtExpiry, 0);
                 $jwt = $jwtObj->encode([
                     'projectId' => $project->getId(),
                     'userId' => $user->getId(),
@@ -242,12 +253,13 @@ class Create extends Base
         }
 
         $jwtExpiry = $function->getAttribute('timeout', 900) + 60; // 1min extra to account for possible cold-starts
-        $jwtObj = new JWT(EncryptionKey::current(), 'HS256', $jwtExpiry, 0);
+        $jwtObj = new JWT(SigningKey::current(), 'HS256', $jwtExpiry, 0);
         $apiKey = $jwtObj->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),
             'projectSequence' => $project->getSequence(),
-            'scopes' => Deployments::scopes($function)
+            'scopes' => Deployments::scopes($function),
+            ...Deployments::claims($function),
         ]);
 
         $executionId = Id::unique();
@@ -313,7 +325,7 @@ class Create extends Base
 
         if ($async) {
             if (is_null($scheduledAt)) {
-                $publisherForFunctions->enqueue(new FunctionMessage(
+                $published = $publisherForFunctions->enqueue(new FunctionMessage(
                     project: $project,
                     user: $user,
                     function: $function,
@@ -327,6 +339,11 @@ class Create extends Base
                     headers: $headers,
                     method: $method,
                 ));
+                // A missing acknowledgement can still mean the job reached the broker.
+                // Never retry it here or publish a waiting snapshot on refusal.
+                if ($published === false) {
+                    throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Could not enqueue function execution');
+                }
             } else {
                 // The worker re-mints every reserved header when the schedule fires, so the ephemeral API key and
                 // user JWT must not sit in the client-readable schedule. Keep the client IP, the one it reads back.
@@ -371,12 +388,17 @@ class Create extends Base
             ));
 
             if ($executionsRetentionCount > 0 && ENABLE_EXECUTIONS_LIMIT_ON_ROUTE) {
-                $publisherForDeletes->enqueue(new DeleteMessage(
+                $cleanup = new DeleteMessage(
                     project: $project,
                     type: DELETE_TYPE_EXECUTIONS_LIMIT,
                     resource: (string) $function->getSequence(),
                     resourceType: RESOURCE_TYPE_FUNCTIONS,
-                ));
+                );
+                if ($scheduledAt !== null) {
+                    $publisherForDeletes->enqueue($cleanup);
+                } else {
+                    $this->publishRetention($publisherForDeletes, $cleanup);
+                }
             }
 
             $response->setStatusCode(Response::STATUS_CODE_ACCEPTED);
@@ -447,7 +469,7 @@ class Create extends Base
 
         try {
             $version = $function->getAttribute('version', 'v2');
-            $command = Deployments::startCommand($deployment, $runtime['startCommand']);
+            $command = Deployments::startCommand($deployment, Deployments::defaultStartCommand($function, $deployment, $runtime));
 
             $source = $deployment->getAttribute('buildPath', '');
             $command = $version === 'v2' ? '' : "nohup helpers/start.sh \"$command\"";
@@ -482,26 +504,8 @@ class Create extends Base
                 }
             }
 
-            $maxLogLength = APP_FUNCTION_LOG_LENGTH_LIMIT;
-            $logs = $executionResponse['logs'] ?? '';
-
-            if (\is_string($logs) && \strlen($logs) > $maxLogLength) {
-                $warningMessage = "[WARNING] Logs truncated. The output exceeded {$maxLogLength} characters.\n";
-                $warningLength = \strlen($warningMessage);
-                $maxContentLength = $maxLogLength - $warningLength;
-                $logs = $warningMessage . \substr($logs, -$maxContentLength);
-            }
-
-            // Truncate errors if they exceed the limit
-            $maxErrorLength = APP_FUNCTION_ERROR_LENGTH_LIMIT;
-            $errors = $executionResponse['errors'] ?? '';
-
-            if (\is_string($errors) && \strlen($errors) > $maxErrorLength) {
-                $warningMessage = "[WARNING] Errors truncated. The output exceeded {$maxErrorLength} characters.\n";
-                $warningLength = \strlen($warningMessage);
-                $maxContentLength = $maxErrorLength - $warningLength;
-                $errors = $warningMessage . \substr($errors, -$maxContentLength);
-            }
+            $logs = Logs::truncate('Logs', $executionResponse['logs'] ?? null, APP_FUNCTION_LOG_LENGTH_LIMIT);
+            $errors = Logs::truncate('Errors', $executionResponse['errors'] ?? null, APP_FUNCTION_ERROR_LENGTH_LIMIT);
 
             /** Update execution status */
             $status = $executionResponse['statusCode'] >= 500 ? 'failed' : 'completed';
@@ -524,7 +528,7 @@ class Create extends Base
             }
         } finally {
             $bus->dispatch(new ExecutionCompleted(
-                execution: $execution->getArrayCopy(),
+                execution: Logs::entry($execution),
                 project: $project->getArrayCopy(),
                 spec: $spec,
                 resource: $function->getArrayCopy(),
@@ -541,19 +545,23 @@ class Create extends Base
         $execution->setAttribute('responseBody', $executionResponse['body'] ?? '');
         $execution->setAttribute('responseHeaders', $headers);
 
-        $acceptTypes = \explode(', ', $request->getHeaderLine('accept'));
-        foreach ($acceptTypes as $acceptType) {
-            if (\str_starts_with($acceptType, 'application/json') || \str_starts_with($acceptType, 'application/*')) {
-                $response->setContentType(Response::CONTENT_TYPE_JSON);
-                break;
-            } elseif (\str_starts_with($acceptType, 'multipart/form-data') || \str_starts_with($acceptType, 'multipart/*')) {
-                $response->setContentType(Response::CONTENT_TYPE_MULTIPART);
-                break;
+        // GraphQL collects the answer itself, so nothing may be sent here. For the others it is JSON unless
+        // multipart is asked for, so output it cannot carry is refused the same way for every client.
+        if ($response->getContentType() !== Response::CONTENT_TYPE_NULL) {
+            $response->setContentType(Response::CONTENT_TYPE_JSON);
+            $acceptTypes = \explode(', ', $request->getHeaderLine('accept'));
+            foreach ($acceptTypes as $acceptType) {
+                if (\str_starts_with($acceptType, 'application/json') || \str_starts_with($acceptType, 'application/*')) {
+                    break;
+                } elseif (\str_starts_with($acceptType, 'multipart/form-data') || \str_starts_with($acceptType, 'multipart/*')) {
+                    $response->setContentType(Response::CONTENT_TYPE_MULTIPART);
+                    break;
+                }
             }
         }
 
         if ($executionsRetentionCount > 0 && ENABLE_EXECUTIONS_LIMIT_ON_ROUTE) {
-            $publisherForDeletes->enqueue(new DeleteMessage(
+            $this->publishRetention($publisherForDeletes, new DeleteMessage(
                 project: $project,
                 type: DELETE_TYPE_EXECUTIONS_LIMIT,
                 resource: (string) $function->getSequence(),
@@ -566,4 +574,17 @@ class Create extends Base
             ->dynamic($execution, Response::MODEL_EXECUTION);
     }
 
+    // After acceptance or execution, a cleanup failure must not encourage
+    // the caller to submit the same invocation again.
+    private function publishRetention(DeletePublisher $publisher, DeleteMessage $cleanup): void
+    {
+        try {
+            $queued = $publisher->enqueue($cleanup);
+        } catch (\Throwable) {
+            $queued = false;
+        }
+        if ($queued === false) {
+            Span::add('execution.retention.publish_failed', true);
+        }
+    }
 }

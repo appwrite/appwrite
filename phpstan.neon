@@ -1,5 +1,8 @@
 parameters:
   level: 4
+  # Each database scope analyzes the shared trait. Spread those classes across workers.
+  parallel:
+    jobSize: 1
   tmpDir: .phpstan-cache
   paths:
     - src
@@ -11,6 +14,7 @@ parameters:
   scanFiles:
     - packages/image/stubs/Canvas.php
     - crates/extension/stubs/DSN.php
+    - crates/extension/stubs/Geo.php
     - crates/extension/stubs/Locale.php
     - packages/user-agent/stubs/UserAgent.php
     - packages/domains/stubs/Domain.php

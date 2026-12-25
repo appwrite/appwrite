@@ -194,7 +194,12 @@ export function UsageLimits({
         >
           {t('View usage')}
         </Link>
-        <Button asChild size="sm" className="h-8 text-[12px]">
+        <Button
+          asChild
+          size="sm"
+          variant="brandCta"
+          className="h-8 text-[12px] font-semibold"
+        >
           <Link
             to="/upgrade"
             search={{ orgId }}
@@ -208,7 +213,8 @@ export function UsageLimits({
   )
 }
 
-function UsageLimitRow({ limit }: { limit: UsageLimit }) {
+/** One resource against its limit: name, share used and a bar. */
+export function UsageLimitRow({ limit }: { limit: UsageLimit }) {
   const t = useT()
   const name = t(limit.name)
 
