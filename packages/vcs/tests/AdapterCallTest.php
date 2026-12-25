@@ -185,6 +185,20 @@ final class AdapterCallTest extends TestCase
     /**
      * @param class-string<Git> $class
      */
+    #[DataProvider('provideAdaptersWithPlainContent')]
+    public function testReferenceIsEncodedInPath(string $class): void
+    {
+        $this->serve('server-path.php');
+
+        $commit = $this->adapter($class)->getCommit('team', 'app', 'feature/a b#1');
+
+        $this->assertIsString($commit['commitHash']);
+        $this->assertStringEndsWith('/commits/feature/a%20b%231', $commit['commitHash']);
+    }
+
+    /**
+     * @param class-string<Git> $class
+     */
     private function adapter(string $class): Git
     {
         $adapter = new $class(new Cache(new None()));
