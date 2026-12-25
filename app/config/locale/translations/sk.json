@@ -7,7 +7,7 @@
     "emails.verification.hello": "Ahoj {{user}},",
     "emails.verification.body": "Použi tento link pre overenie svojej emailovej adresy.",
     "emails.verification.footer": "Ak si nepožiadal o overenie tejto adresy, môžeš túto správu ignorovať.",
-    "emails.verification.thanks": "Ďakujeme.,",
+    "emails.verification.thanks": "Ďakujeme,",
     "emails.verification.buttonText": "Potvrďte e-mailovú adresu",
     "emails.verification.signature": "{{project}} tím",
     "emails.magicSession.subject": "Prihlásenie",
