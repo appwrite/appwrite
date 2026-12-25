@@ -28,10 +28,12 @@ trait Tables
 
         try {
             $dbForProject = $databaseFactory->provisioning($project);
-            // Only a table that was not there before is removed again
-            if (!$dbForProject->collectionExists(Database::METADATA)) {
-                $created[Database::METADATA] = Database::METADATA;
+            // A database that lost a commit gives the same number out again. The first create may still remove its tables.
+            if ($dbForProject->collectionExists(Database::METADATA)) {
+                throw new Duplicate('The tables of a new project already exist');
             }
+            // Only a table that was not there before is removed again
+            $created[Database::METADATA] = Database::METADATA;
             $dbForProject->create();
 
             $adapter = new AdapterDatabase($dbForProject);
