@@ -44,7 +44,7 @@ pub(in crate::http) async fn create(
 ) -> Result<Response> {
     let New { key, kind, columns, orders, lengths, description } = new;
     let db = context.db()?;
-    let parent = database(&db, database_id, true).await?;
+    let parent = database(&db, api, database_id, true).await?;
     let doc = collection(&db, api, &parent, group).await?;
     let owner = Owner { database: &parent, collection: &doc };
     let count = db.count("indexes", owner.queries(), Some(COUNT_LIMIT)).await?;
@@ -142,7 +142,7 @@ pub(in crate::http) async fn delete(
     key: &str,
 ) -> Result<Response> {
     let db = context.db()?;
-    let parent = database(&db, database_id, true).await?;
+    let parent = database(&db, api, database_id, true).await?;
     let doc = collection(&db, api, &parent, group).await?;
     let owner = Owner { database: &parent, collection: &doc };
     let mut index = db.get_document("indexes", &owner.id(key), Vec::new(), false).await?;
