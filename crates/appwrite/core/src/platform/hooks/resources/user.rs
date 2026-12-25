@@ -87,24 +87,14 @@ async fn load(context: &mut Context) -> Result<()> {
         if context.user.is_some() {
             return Err(Error::new(ErrorType::UserJwtAndCookieSet));
         }
-        let claims = auth::jwt::decode_accepted(&state.config.signing_keys, &jwt, 3600, 0)
-            .map_err(|e| Error::with_message(ErrorType::UserJwtInvalid, format!("Failed to verify JWT. {e}")))?;
-        let claim = |k: &str| claims.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
         let expected =
             if context.mode == Mode::Admin { Project::CONSOLE.to_owned() } else { context.project.id.clone() };
-        let project_claim = claim("projectId");
-        let session_id = claim("sessionId");
-        let bound = if !project_claim.is_empty() { project_claim == expected } else { !session_id.is_empty() };
-        let user_id = claim("userId");
-        if bound
-            && !user_id.is_empty()
-            && let Some(user) = documents::load_user(&users_db, &user_id).await?
-        {
-            if !session_id.is_empty() && !auth::session_active(&user, &session_id, invalidated_at) {
+        if let Some(token) = identity::token_user(&state.config.signing_keys, &jwt, &expected, &users_db).await? {
+            if !token.session.is_empty() && !auth::session_active(&token.user, &token.session, invalidated_at) {
                 // Session gone: authenticate nobody.
             } else {
-                context.session = user.sessions.matching(|s| s.id() == session_id).next();
-                context.user = Some(user);
+                context.session = token.user.sessions.matching(|s| s.id() == token.session).next();
+                context.user = Some(token.user);
             }
         }
     }

@@ -12,8 +12,9 @@ use utopia_database::Database;
 use utopia_http::Request;
 
 use crate::Result;
-use crate::auth;
+use crate::auth::{self, jwt};
 use crate::database::documents::{self, Session, User};
+use crate::error::{Error, ErrorType};
 
 /// The `id` and `secret` of a session store (`Utopia\Auth\Store::decode()`),
 /// empty when missing.
@@ -72,4 +73,40 @@ pub async fn session_user(
         return Ok(None);
     };
     Ok(auth::session_verify(&user.sessions, secret, invalidated_at).map(|session| (user, session)))
+}
+
+/// How long a JWT is accepted after it was issued (`SigningKey::decode()`'s `$maxAge`).
+const TOKEN_AGE: i64 = 3600;
+
+/// The user a verified JWT names.
+pub struct Token {
+    pub user: User,
+    /// The `sessionId` claim, empty when the token is bound to no session.
+    pub session: String,
+    /// The `exp` claim.
+    pub expire: Option<i64>,
+}
+
+/// The user `token` names in `users`, when it is signed by one of `keys` and bound to
+/// `project`.
+///
+/// Every project shares the signing key, and a user ID can be chosen at signup, so a token is
+/// only good for the project that minted it. One minted before the `projectId` claim existed is
+/// accepted only when bound to a session. An unbound token names nobody rather than failing.
+/// Whether the session it names still stands is the caller's check.
+pub async fn token_user(keys: &[String], token: &str, project: &str, users: &Database) -> Result<Option<Token>> {
+    let claims = jwt::decode_accepted(keys, token, TOKEN_AGE, 0)
+        .map_err(|e| Error::with_message(ErrorType::UserJwtInvalid, format!("Failed to verify JWT. {e}")))?;
+    let claim = |k: &str| claims.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
+    let project_claim = claim("projectId");
+    let session = claim("sessionId");
+    let bound = if !project_claim.is_empty() { project_claim == project } else { !session.is_empty() };
+    let user_id = claim("userId");
+    if !bound || user_id.is_empty() {
+        return Ok(None);
+    }
+    let Some(user) = documents::load_user(users, &user_id).await? else {
+        return Ok(None);
+    };
+    Ok(Some(Token { user, session, expire: claims.get("exp").and_then(Value::as_i64) }))
 }
