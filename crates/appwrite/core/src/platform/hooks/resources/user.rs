@@ -182,7 +182,7 @@ async fn account_key_user(context: &mut Context) -> Result<()> {
         return Ok(());
     };
     let keys = project::owned_keys(&platform, "users", &user.sequence.to_string()).await?;
-    let Some(stored) = keys.iter().find(|k| k.secret == key) else {
+    let Some(stored) = keys.iter().find(|k| auth::hash_equals(&k.secret, &key)) else {
         return Ok(());
     };
     if stored.expire.is_some_and(|e| e < Timestamp::now()) {
