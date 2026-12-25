@@ -13,7 +13,7 @@ use super::create::php_empty;
 use super::joins::batch_size;
 use super::numeric::document_security;
 use super::read::empty;
-use super::update::{keep_stored, undecoded};
+use super::update::{decode_failed, is_as_read, keep_stored, undecoded};
 use crate::adapter::Adapter;
 use crate::attribute::Attribute;
 use crate::cache::Target;
@@ -813,7 +813,7 @@ impl Database {
             || !extracted.operators.is_empty()
             || upsert.increase.is_some_and(|increase| !increase.is_empty())
             || !keep_permissions
-            || changes_stored(old, &updates, upsert);
+            || changes_stored(old, &updates, upsert)?;
 
         // Checked before the unchanged skip below: otherwise a caller without permission could
         // tell an unchanged copy of a document it cannot read (skipped) from any other payload
@@ -1167,20 +1167,29 @@ fn keep_stored_relationship(document: &mut Document, row: &Document, attribute: 
 
 /// Whether an upsert's `updates` differ from the stored document's
 /// attributes (`changesStored()`). Omitted declared attributes keep their
-/// stored values, so only omitted undeclared ones are removals.
-fn changes_stored(old: &Document, updates: &[(String, Value)], upsert: &Upsert<'_>) -> bool {
+/// stored values, so only omitted undeclared ones are removals. What was read
+/// of a value that does not decode only equals itself: an empty value given
+/// for it replaces it.
+fn changes_stored(old: &Document, updates: &[(String, Value)], upsert: &Upsert<'_>) -> Result<bool> {
     let stored = old.attributes();
-    let differs = updates.iter().any(|(key, value)| {
+    for (key, value) in updates {
         let previous = stored.get_str(key).cloned().unwrap_or(Value::Null);
-        !previous.loose_eq(value)
-    });
-    differs
-        || stored.keys().any(|key| {
-            let key = key_text(&key);
-            !upsert.internal.contains(&key.as_str())
-                && !upsert.attributes.iter().any(|declared| declared.key == key)
-                && !updates.iter().any(|(updated, _)| *updated == key)
-        })
+        let declared = upsert.attributes.iter().find(|declared| declared.key == *key);
+        let same = if declared.is_some_and(|attribute| decode_failed(attribute, &previous)) {
+            is_as_read(key, value, &previous)?
+        } else {
+            previous.loose_eq(value)
+        };
+        if !same {
+            return Ok(true);
+        }
+    }
+    Ok(stored.keys().any(|key| {
+        let key = key_text(&key);
+        !upsert.internal.contains(&key.as_str())
+            && !upsert.attributes.iter().any(|declared| declared.key == key)
+            && !updates.iter().any(|(updated, _)| *updated == key)
+    }))
 }
 
 /// Names each operator `document` holds that names no attribute after the
