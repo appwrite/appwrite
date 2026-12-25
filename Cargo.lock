@@ -146,6 +146,8 @@ name = "appwrite"
 version = "0.1.0"
 dependencies = [
  "appwrite-account",
+ "appwrite-advisor",
+ "appwrite-alerts",
  "appwrite-avatars",
  "appwrite-console",
  "appwrite-core",
@@ -154,9 +156,11 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-migrations",
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
+ "appwrite-project",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -166,6 +170,7 @@ dependencies = [
  "appwrite-teams",
  "appwrite-users",
  "appwrite-vcs",
+ "appwrite-webhooks",
  "appwrite-worker",
  "task-schedule-alerts",
  "task-schedule-executions",
@@ -234,6 +239,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-advisor"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+]
+
+[[package]]
+name = "appwrite-alerts"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-query",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-avatars"
 version = "0.1.0"
 dependencies = [
@@ -272,10 +301,13 @@ name = "appwrite-compute"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "futures-util",
+ "serde",
  "serde_json",
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -463,13 +495,27 @@ dependencies = [
  "tracing-subscriber",
  "utopia-async",
  "utopia-cache",
+ "utopia-client",
  "utopia-database",
  "utopia-emails",
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
+ "utopia-smtp",
  "utopia-system",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-migrations"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
 ]
 
 [[package]]
@@ -504,6 +550,23 @@ dependencies = [
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
+ "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-project"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "base64 0.22.1",
+ "hex",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-emails",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-query",
  "utopia-validators",
 ]
 
@@ -592,6 +655,8 @@ name = "appwrite-server"
 version = "0.1.0"
 dependencies = [
  "appwrite-account",
+ "appwrite-advisor",
+ "appwrite-alerts",
  "appwrite-avatars",
  "appwrite-console",
  "appwrite-core",
@@ -600,9 +665,11 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-migrations",
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
+ "appwrite-project",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -612,6 +679,7 @@ dependencies = [
  "appwrite-teams",
  "appwrite-users",
  "appwrite-vcs",
+ "appwrite-webhooks",
  "async-trait",
  "mimalloc",
  "serde_json",
@@ -739,6 +807,17 @@ dependencies = [
  "utopia-dsn",
  "utopia-http",
  "utopia-php-std",
+]
+
+[[package]]
+name = "appwrite-webhooks"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
 ]
 
 [[package]]

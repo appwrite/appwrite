@@ -59,6 +59,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           sparse-checkout: .github
@@ -102,6 +103,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
@@ -119,6 +121,7 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -199,6 +202,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -287,6 +291,7 @@ jobs:
     steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -304,6 +309,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -340,6 +346,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -413,6 +420,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -510,6 +518,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -572,6 +581,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -656,6 +666,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -801,6 +812,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -834,6 +846,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           submodules: recursive
@@ -1057,6 +1070,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1080,6 +1094,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1139,6 +1154,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1202,6 +1218,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1246,6 +1263,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1350,6 +1368,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -1365,6 +1384,7 @@ jobs:
             app/config/avatars
             app/config/scopes
             app/config/locale
+            app/config/templates
             app/config/storage/logos
             docs/references
 
@@ -1423,7 +1443,9 @@ jobs:
       matrix:
         engine: [postgresql, mariadb, mysql]
     env:
-      COMPOSE_PROFILES: ${{ matrix.engine }},rust
+      COMPOSE_PROFILES: ${{ matrix.engine }},mongodb,postgresql,rust
+      _APP_DOCUMENTSDB: enabled
+      _APP_VECTORSDB: enabled
       # The Storage suite's 100 MiB file, as the PHP E2E job permits it.
       _APP_STORAGE_LIMIT: 134217728
       _APP_DB_ADAPTER: ${{ matrix.engine }}
@@ -1521,11 +1543,76 @@ jobs:
         PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/line/:key,
         POST /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon,
         PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon/:key,
-        DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key
+        PATCH /v1/databases/:databaseId/collections/:collectionId/documents,
+        PUT /v1/databases/:databaseId/collections/:collectionId/documents,
+        DELETE /v1/databases/:databaseId/collections/:collectionId/documents,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/rows,
+        PUT /v1/tablesdb/:databaseId/tables/:tableId/rows,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/rows,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key,
+        GET /v1/documentsdb,
+        GET /v1/documentsdb/:databaseId,
+        GET /v1/documentsdb/:databaseId/collections,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId/indexes,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId/indexes/:key,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId/documents,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        POST /v1/documentsdb/:databaseId/collections/:collectionId/documents/query,
+        GET /v1/documentsdb/transactions,
+        GET /v1/documentsdb/transactions/:transactionId,
+        GET /v1/vectorsdb,
+        GET /v1/vectorsdb/:databaseId,
+        GET /v1/vectorsdb/:databaseId/collections,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId/indexes,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId/indexes/:key,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId/documents,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        POST /v1/vectorsdb/:databaseId/collections/:collectionId/documents/query,
+        GET /v1/vectorsdb/transactions,
+        GET /v1/vectorsdb/transactions/:transactionId,
+        POST /v1/documentsdb,
+        DELETE /v1/documentsdb/:databaseId,
+        PUT /v1/documentsdb/:databaseId,
+        POST /v1/documentsdb/:databaseId/collections,
+        DELETE /v1/documentsdb/:databaseId/collections/:collectionId,
+        PUT /v1/documentsdb/:databaseId/collections/:collectionId,
+        DELETE /v1/documentsdb/:databaseId/collections/:collectionId/documents,
+        PATCH /v1/documentsdb/:databaseId/collections/:collectionId/documents,
+        PUT /v1/documentsdb/:databaseId/collections/:collectionId/documents,
+        DELETE /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PATCH /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PUT /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PATCH /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement,
+        PATCH /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment,
+        POST /v1/documentsdb/:databaseId/collections/:collectionId/indexes,
+        DELETE /v1/documentsdb/:databaseId/collections/:collectionId/indexes/:key,
+        POST /v1/documentsdb/transactions,
+        DELETE /v1/documentsdb/transactions/:transactionId,
+        POST /v1/documentsdb/transactions/:transactionId/operations,
+        POST /v1/vectorsdb,
+        DELETE /v1/vectorsdb/:databaseId,
+        PUT /v1/vectorsdb/:databaseId,
+        POST /v1/vectorsdb/:databaseId/collections,
+        DELETE /v1/vectorsdb/:databaseId/collections/:collectionId,
+        PUT /v1/vectorsdb/:databaseId/collections/:collectionId,
+        DELETE /v1/vectorsdb/:databaseId/collections/:collectionId/documents,
+        PATCH /v1/vectorsdb/:databaseId/collections/:collectionId/documents,
+        PUT /v1/vectorsdb/:databaseId/collections/:collectionId/documents,
+        DELETE /v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PATCH /v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PUT /v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        POST /v1/vectorsdb/:databaseId/collections/:collectionId/indexes,
+        DELETE /v1/vectorsdb/:databaseId/collections/:collectionId/indexes/:key,
+        POST /v1/vectorsdb/transactions,
+        DELETE /v1/vectorsdb/transactions/:transactionId,
+        POST /v1/vectorsdb/transactions/:transactionId/operations
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1593,6 +1680,14 @@ jobs:
             /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
             /v1/databases/transactions /v1/tablesdb/transactions \
             /v1/databases/transactions/unknown /v1/tablesdb/transactions/unknown "${schema_paths[@]}" \
+            /v1/documentsdb /v1/documentsdb/unknown /v1/documentsdb/unknown/collections /v1/documentsdb/unknown/collections/unknown \
+            /v1/documentsdb/unknown/collections/unknown/indexes /v1/documentsdb/unknown/collections/unknown/indexes/unknown \
+            /v1/documentsdb/unknown/collections/unknown/documents /v1/documentsdb/unknown/collections/unknown/documents/unknown \
+            /v1/documentsdb/transactions /v1/documentsdb/transactions/unknown \
+            /v1/vectorsdb /v1/vectorsdb/unknown /v1/vectorsdb/unknown/collections /v1/vectorsdb/unknown/collections/unknown \
+            /v1/vectorsdb/unknown/collections/unknown/indexes /v1/vectorsdb/unknown/collections/unknown/indexes/unknown \
+            /v1/vectorsdb/unknown/collections/unknown/documents /v1/vectorsdb/unknown/collections/unknown/documents/unknown \
+            /v1/vectorsdb/transactions /v1/vectorsdb/transactions/unknown \
             /v1/proxy/rules /v1/proxy/rules/unknown \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
@@ -1601,7 +1696,12 @@ jobs:
             /v1/console/resources /v1/console/templates/email/verification /v1/console/variables /v1/console/oauth2-providers /v1/console/scopes/project /v1/console/scopes/organization \
             /v1/reviews /v1/reviews/unknown /v1/reviews/unknown/events /v1/reviews/authors \
             /v1/reviews/categories /v1/reviews/learnings /v1/reviews/repositories /v1/reviews/summary \
-            /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets; do
+            /v1/webhooks /v1/webhooks/unknown /v1/projects/unknown/webhooks /v1/projects/unknown/webhooks/unknown \
+            /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets \
+            /v1/reports /v1/reports/unknown /v1/reports/unknown/insights /v1/reports/unknown/insights/unknown \
+            /v1/alerts /v1/alerts/unknown /v1/monitors /v1/monitors/unknown \
+            /v1/organization/escalations /v1/organization/escalations/unknown \
+            /v1/migrations /v1/migrations/unknown; do
             for attempt in $(seq 1 15); do
               served="$(backend "$path")"
               [ "$served" = "rust" ] && break
@@ -1627,6 +1727,22 @@ jobs:
             "POST /v1/messaging/messages/push" "PATCH /v1/messaging/messages/push/unknown" \
             "POST /v1/messaging/messages/sms" "PATCH /v1/messaging/messages/sms/unknown" \
             "DELETE /v1/messaging/messages/unknown" "DELETE /v1/messaging/providers/unknown" \
+            "POST /v1/messaging/providers/appwrite" "PATCH /v1/messaging/providers/appwrite/unknown" \
+            "POST /v1/messaging/providers/apns" "PATCH /v1/messaging/providers/apns/unknown" \
+            "POST /v1/messaging/providers/bird-email" "PATCH /v1/messaging/providers/bird-email/unknown" \
+            "POST /v1/messaging/providers/fcm" "PATCH /v1/messaging/providers/fcm/unknown" \
+            "POST /v1/messaging/providers/mailgun" "PATCH /v1/messaging/providers/mailgun/unknown" \
+            "POST /v1/messaging/providers/resend" "PATCH /v1/messaging/providers/resend/unknown" \
+            "POST /v1/messaging/providers/sendgrid" "PATCH /v1/messaging/providers/sendgrid/unknown" \
+            "POST /v1/messaging/providers/ses" "PATCH /v1/messaging/providers/ses/unknown" \
+            "POST /v1/messaging/providers/smtp" "PATCH /v1/messaging/providers/smtp/unknown" \
+            "POST /v1/messaging/providers/bird-sms" "PATCH /v1/messaging/providers/bird-sms/unknown" \
+            "POST /v1/messaging/providers/msg91" "PATCH /v1/messaging/providers/msg91/unknown" \
+            "POST /v1/messaging/providers/telesign" "PATCH /v1/messaging/providers/telesign/unknown" \
+            "POST /v1/messaging/providers/telnyx" "PATCH /v1/messaging/providers/telnyx/unknown" \
+            "POST /v1/messaging/providers/textmagic" "PATCH /v1/messaging/providers/textmagic/unknown" \
+            "POST /v1/messaging/providers/twilio" "PATCH /v1/messaging/providers/twilio/unknown" \
+            "POST /v1/messaging/providers/vonage" "PATCH /v1/messaging/providers/vonage/unknown" \
             "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
             "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
@@ -1644,7 +1760,10 @@ jobs:
             "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/decrement" \
             "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/increment" \
             "PATCH /v1/account/email" "POST /v1/account/recovery" "PUT /v1/account/verifications/email" \
-            "PATCH /v1/account/sessions/current" "GET /v1/account/sessions/oauth2/mock"; do
+            "PATCH /v1/account/sessions/current" "GET /v1/account/sessions/oauth2/mock" \
+            "POST /v1/monitors/usage" "PATCH /v1/monitors/usage/unknown" "DELETE /v1/monitors/unknown" \
+            "POST /v1/organization/escalations" "PATCH /v1/organization/escalations/unknown" \
+            "DELETE /v1/organization/escalations/unknown"; do
             served="$(backend "${route#* }" "${route%% *}")"
             echo "$route: ${served:-php}"
             if [ "$served" != "rust" ]; then
@@ -1673,10 +1792,12 @@ jobs:
           schema+='|UpdateRelationshipAttribute(?:AliasPrecedence|WithoutOnDelete|OnDeleteReachesBothSides|TakenKey)|CreateRelationshipAttributeDefaultTwoWayKeyConflict'
           schema+='|(?:OneToOne|OneToMany|ManyToOne|ManyToMany)Relationship'
           schema+='|UpdateSpatialAttributes|SpatialAttributesMixedCollection|SpatialColCreateOnExistingData(?:WithDefaults)?'
+          schema+='|Bulk(?:Update|Upsert|Delete|Operators|WritesRequireKeyOrPrivilegedUser)|BulkUpdateIntoAUniqueIndexIsAConflict|BulkUpsertOfARepeatedIdNamesTheId'
+          schema+='|Bulk(?:Update|Delete)WithJoinQueryRejected|Bulk(?:Update|Upsert|Delete)Operations'
           schema+='|PatchAttribute|UpdateEncryptedAttributeSize|UpdateAttribute(?:ClearsDefault|RejectsMismatchedType|Description|Enum(?:ComparesDefaultExactly)?)'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
-          transactions='(?:(?:Databases|TablesDB)CustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|DatabasesCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
+          transactions='(?:(?:Databases|TablesDB)CustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|DatabasesCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes|(?:ListAndGet|UpdateDeleteAndOperations|StagedDocumentAndRowWrites|DocumentAndRowReads)StayOnCreatingFamily))$'
           filter="/$writes|$transactions|(?:Databases|TablesDB)CustomServerTest::test($schema|$strings|$numbers)$/"
           for suite in Databases TablesDB; do
             docker compose exec -T \
@@ -1711,6 +1832,26 @@ jobs:
               exit 1
             fi
           done < "$RUNNER_TEMP/schema-paths"
+
+      - name: Run DocumentsDB and VectorsDB against Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          documents='Update(?:Database|Collection)Description|ListIndexes|CreateIndexDescription|CreateQuery|GetDocument|ListDocuments(?:WithCache)?|EmptyObjectFidelity'
+          documents+='|GetDocumentsDBIndexByKeyWithLengths|CreateOperations|ListTransactions(?:Total|WithCursor)|Mixed(?:Single)?Operations'
+          documents+='|CreateDatabase|CreateCollection|UpdateCollectionKeepsOmittedFlags|DisableCollection|CreateDocumentsDBIndexes'
+          documents+='|(?:Update|Upsert|Delete)Document|DisabledCollectionBlocksIncrement|(?:Increment|Decrement)Attribute|IncrementOfAMissingRecordNamesTheRecord'
+          documents+='|Bulk(?:Update|Upsert|Delete)(?:Operations)?|(?:Create|Update|Upsert|Delete)DocumentInTransaction|IncrementDecrementOperations|TransactionExpiration|TransactionsOfOtherDatabasesAreNotFound|CommitCountsItsWritesOnce'
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/DocumentsDB/DocumentsDBCustomServerTest.php \
+            --testdox --filter "/::test(?:$documents)$/" --exclude-group abuseEnabled --fail-on-empty-test-suite
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit --testdox --filter '/::test(?!.*Embedding)/' --exclude-group abuseEnabled --fail-on-empty-test-suite \
+            /usr/src/code/tests/e2e/Services/VectorsDB/VectorsDBCustomServerTest.php
 
       - name: Run HTTP health checks on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1760,6 +1901,33 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Notifications/NotificationsConsoleClientTest.php \
             --fail-on-skipped --fail-on-empty-test-suite
 
+      - name: Run advisor reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Advisor
+
+      - name: Run alerts on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Alerts
+
+      - name: Run migration reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Migrations
+
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
@@ -1807,6 +1975,16 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Reviews \
             --filter 'testListReview|testGetReview' --fail-on-skipped --fail-on-empty-test-suite
 
+      - name: Run webhook reads and deletes on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Webhooks \
+            --filter 'testGetWebhook|testListWebhooks|testDeleteWebhook|testWebhookOldPaths|testWebhookSignIns|testWebhookSecretNotExposed|testWebhookAuthPasswordNotExposed|testReadOnlyKey' --fail-on-skipped --fail-on-empty-test-suite
+
       - name: Run static Avatar reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
@@ -1827,6 +2005,16 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Projects \
             --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation' --fail-on-skipped --fail-on-empty-test-suite
 
+      - name: Run the Project suite through Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Project \
+            --exclude-group abuseEnabled
+
       - name: Run Console reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
@@ -1843,12 +2031,27 @@ jobs:
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomClientTest.php \
             /usr/src/code/tests/e2e/Services/Sites/SitesCustomServerTest.php \
             /usr/src/code/tests/e2e/Services/Sites/SitesCustomClientTest.php \
-            --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes|ListRuntimesAndSpecificationsTotal|ListFunctionFrameworks|ListFunctionFrameworksWithQueries|GetFrameworks|ListFrameworksWithQueries|ListFrameworksAndSpecificationsTotal|ListTemplates|GetTemplate)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+            --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes|ListRuntimesAndSpecificationsTotal|ListFunctionFrameworks|ListFunctionFrameworksWithQueries|GetFrameworks|ListFrameworksWithQueries|ListFrameworksAndSpecificationsTotal|ListTemplates|ListTemplatesWithOldParams|GetTemplate)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run Functions writes through Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          timeout 180 bash -c 'until docker logs exc1 2>&1 | grep -q "Executor is ready."; do sleep 1; done'
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsConsoleClientTest.php \
+            /usr/src/code/tests/e2e/Services/FunctionsSchedule/FunctionsScheduleCustomServerTest.php \
+            --filter '/::test(DeleteFunction|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership|DeleteScheduledExecution|DeleteScheduledExecutionRequiresOwnership|CreateFunctionVariable|UpdateVariable|DeleteVariable)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2025,17 +2228,19 @@ jobs:
       - name: Verify the Rust API refused nothing as unported
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         env:
-          # `route reason` lines, each a refusal the suites are expected to reach: the Account
-          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported).
+          # `route reason` lines, each a refusal the suites are expected to reach: the Account and Project
+          # suites' OAuth2 sign-ins with providers Rust has no port of (appwrite_account::unported).
           # The filtered transaction suites also stage bulk upserts and numeric changes.
           # A commit that replays staged operations still goes to PHP; only rollback and an empty commit are served.
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
           # Bulk document and row creates share the single-create paths and still go to PHP.
           # The initials fallback test requests a glyph absent from the bundled Latin font.
           # PHP records a project's first ping. The ping test checks that Rust declines it.
+          # Scheduled executions are created by PHP. The scheduled cancel tests create one each.
           EXPECTED: |-
             /v1/avatars/initials avatar-unsupported-glyph
             /v1/ping first-ping
+            /v1/functions/:functionId/executions executionForm
             /v1/databases/:databaseId/collections/:collectionId/documents bulk
             /v1/tablesdb/:databaseId/tables/:tableId/rows bulk
             /v1/databases/transactions/:transactionId/operations bulk
@@ -2048,7 +2253,15 @@ jobs:
             /v1/tablesdb/transactions/:transactionId transactionPermissions
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
+            /v1/documentsdb/:databaseId/collections/:collectionId/documents bulk
+            /v1/vectorsdb/:databaseId/collections/:collectionId/documents bulk
+            /v1/documentsdb/transactions/:transactionId transaction
+            /v1/vectorsdb/transactions/:transactionId transaction
+            /v1/account/sessions/oauth2/:provider oauth2Provider
             /v1/account/tokens/oauth2/:provider oauth2Provider
+            /v1/project projectFormat
+            /v1/project/protocols/:protocolId projectFormat
+            /v1/project/services/:serviceId projectFormat
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
             | grep 'refused as not implemented' \
@@ -2095,6 +2308,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -2243,6 +2457,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -2318,6 +2533,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -2400,6 +2616,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -2605,6 +2822,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 1
@@ -2799,6 +3017,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 1

@@ -10,10 +10,13 @@ publish = false
 
 [dependencies]
 appwrite-core.workspace = true
+futures-util.workspace = true
 php-std.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-http.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+utopia-validators = { workspace = true, features = ["object"] }
 
 [lints]
 workspace = true

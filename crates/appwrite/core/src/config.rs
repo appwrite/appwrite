@@ -60,6 +60,22 @@ pub struct DatabaseDsn {
     pub database: String,
 }
 
+/// The databases of a product that keeps its collections apart from the projects' own.
+#[derive(Debug, Clone)]
+pub struct ProductDatabases {
+    /// `documentsdb` or `vectorsdb`: the database type, and the prefix of its pools' names.
+    pub name: &'static str,
+    pub databases: Vec<DatabaseDsn>,
+    /// The pools whose tables projects share.
+    pub shared_tables: Vec<String>,
+    /// The pools of every region, by names that carry it.
+    pub keys: Vec<String>,
+    /// The pool every new database goes to, where it is among those to choose from.
+    pub preferred: String,
+    /// The scheme of a new database's DSN.
+    pub scheme: String,
+}
+
 /// Redis connection settings.
 #[derive(Debug, Clone)]
 pub struct RedisDsn {
@@ -296,6 +312,7 @@ pub struct Config {
     pub response_format: Option<String>,
     pub databases: Vec<DatabaseDsn>,
     pub shared_tables: Vec<String>,
+    pub product_databases: Vec<ProductDatabases>,
     pub redis: RedisServers,
     /// `_APP_DATABASE_PLATFORM_NAMESPACE`: the platform database's table
     /// prefix (`_console`; Cloud's is `console15x`).
@@ -354,6 +371,8 @@ pub struct Config {
     pub telemetry_endpoint: Option<String>,
     /// `_APP_TELEMETRY_SERVICE_NAME`.
     pub telemetry_service: String,
+    /// `_APP_LIMIT_DATABASE_BATCH`: the most documents a bulk write takes or answers with, without a plan.
+    pub database_batch: i64,
     /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
     pub slow_request: Duration,
     /// Temporary Cloud create and PATCH verification fraction. Zero disables readback.
@@ -392,6 +411,9 @@ pub struct Config {
     /// `_APP_COMPUTE_RUNTIME_STAGES` and `_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES` ([`crate::runtimes::Stages`]).
     pub runtime_stages: String,
     pub runtime_stages_overrides: String,
+    /// `_APP_COMPUTE_CPUS` and `_APP_COMPUTE_MEMORY`: the largest specification offered; 0 is no limit.
+    pub compute_cpus: f64,
+    pub compute_memory: f64,
     pub queue_webhooks: String,
     pub queue_deletes: String,
     pub queue_usage: String,
@@ -451,6 +473,8 @@ pub struct Config {
     /// `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE`, else the bundled
     /// ClickHouse when `_APP_USAGE_PASS` is set; empty when there is none.
     pub executions_dsn: String,
+    /// `_APP_MAINTENANCE_RETENTION_EXECUTION`: how long an execution is kept, in seconds; 0 keeps it forever.
+    pub executions_retention: i64,
 }
 
 /// The entries of a comma-separated list of domains as `general.php` reads them: `explode(',')`
@@ -481,6 +505,7 @@ fn executions_dsn() -> String {
 fn default_port(scheme: &str) -> u16 {
     match scheme {
         "mariadb" | "mysql" => 3306,
+        "mongodb" => 27017,
         _ => 5432,
     }
 }
@@ -513,6 +538,37 @@ fn databases(main: DatabaseDsn, connections: Option<&str>) -> Vec<DatabaseDsn> {
     let mut databases = vec![main];
     databases.extend(named_databases(connections.unwrap_or("")));
     databases
+}
+
+/// A product's databases as `app/init/registers.php` reads them: the named ones, else the one of
+/// its own `_APP_DB_*` settings, whose credentials and schema default to the main database's.
+fn product(name: &'static str, suffix: &str, engine: &str) -> ProductDatabases {
+    let own = |setting: &str, default: &str| env_or(&format!("_APP_DB_{setting}_{suffix}"), default).into_owned();
+    let shared = |setting: &str| match own(setting, "") {
+        value if value.is_empty() || value == "0" => env_or(&format!("_APP_DB_{setting}"), "").into_owned(),
+        value => value,
+    };
+    let databases = match env(&format!("_APP_CONNECTIONS_DATABASE_{suffix}")) {
+        Some(connections) => named_databases(&connections),
+        None => vec![DatabaseDsn {
+            name: "db_main".to_owned(),
+            scheme: own("ADAPTER", engine),
+            host: own("HOST", engine),
+            port: env_int(&format!("_APP_DB_PORT_{suffix}"), default_port(engine).into()) as u16,
+            user: shared("USER"),
+            password: shared("PASS"),
+            database: shared("SCHEMA"),
+        }],
+    };
+    let setting = |name: &str| env(&format!("_APP_DATABASE_{suffix}_{name}"));
+    ProductDatabases {
+        name,
+        databases,
+        shared_tables: list(setting("SHARED_TABLES")),
+        keys: list(setting("KEYS")),
+        preferred: setting("OVERRIDE").unwrap_or_default().to_string(),
+        scheme: own("HOST", engine),
+    }
 }
 
 /// The first DSN supplies Console. It doubles as the project pool only on
@@ -606,6 +662,10 @@ impl Config {
             response_format: env("_APP_SYSTEM_RESPONSE_FORMAT"),
             databases,
             shared_tables: list(env("_APP_DATABASE_SHARED_TABLES")),
+            product_databases: vec![
+                product("documentsdb", "DOCUMENTSDB", "mongodb"),
+                product("vectorsdb", "VECTORSDB", "postgresql"),
+            ],
             redis: RedisServers::new(
                 RedisDsn {
                     source: "_APP_REDIS_HOST".to_owned(),
@@ -645,6 +705,7 @@ impl Config {
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
             telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
             telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
+            database_batch: env_int("_APP_LIMIT_DATABASE_BATCH", 100).max(1),
             slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
             // Read raw so the literal "0" disables sampling.
             create_readback_rate: env_raw("_APP_RUST_CREATE_READBACK_RATE")
@@ -672,6 +733,10 @@ impl Config {
                 .unwrap_or_default(),
             runtime_stages: env_or("_APP_COMPUTE_RUNTIME_STAGES", "disabled").into_owned(),
             runtime_stages_overrides: env_or("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", "").into_owned(),
+            compute_cpus: env("_APP_COMPUTE_CPUS").and_then(|cpus| cpus.trim().parse().ok()).unwrap_or_default(),
+            compute_memory: env("_APP_COMPUTE_MEMORY")
+                .and_then(|memory| memory.trim().parse().ok())
+                .unwrap_or_default(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),
             queue_usage: env_or("_APP_STATS_USAGE_QUEUE_NAME", "v1-stats-usage").into_owned(),
@@ -716,6 +781,9 @@ impl Config {
             functions_fallback_domains: domain_list(&env_or("_APP_DOMAIN_FUNCTIONS_FALLBACK", "")),
             router_protection: env_or("_APP_OPTIONS_ROUTER_PROTECTION", "disabled") == "enabled",
             executions_dsn: executions_dsn(),
+            executions_retention: php_std::format::str_to_int(
+                env_or("_APP_MAINTENANCE_RETENTION_EXECUTION", "1209600").as_bytes(),
+            ),
             domain,
             console_domain,
         }
@@ -1027,14 +1095,19 @@ mod tests {
     fn the_primary_database_stays_first_for_the_console() {
         let all = databases(
             main_dsn(),
-            Some("db_fra1_01=mysql://u:p@shard-1:3307/appwrite,db_fra1_02=mysql://u:p@shard-2/appwrite"),
+            Some(
+                "db_fra1_01=mysql://u:p@shard-1:3307/appwrite,db_fra1_02=mysql://u:p@shard-2/appwrite,db_fra1_03=mongodb://u:p@shard-3/appwrite",
+            ),
         );
         let names: Vec<&str> = all.iter().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["db_main", "db_fra1_01", "db_fra1_02"]);
-        assert_eq!(database_health_pools(&all), ["console", "database_db_fra1_01", "database_db_fra1_02"]);
+        assert_eq!(names, ["db_main", "db_fra1_01", "db_fra1_02", "db_fra1_03"]);
+        assert_eq!(
+            database_health_pools(&all),
+            ["console", "database_db_fra1_01", "database_db_fra1_02", "database_db_fra1_03"]
+        );
         assert_eq!(all[0].host, "primary");
         assert_eq!((all[1].host.as_str(), all[1].port, all[1].scheme.as_str()), ("shard-1", 3307, "mysql"));
-        assert_eq!(all[2].port, 3306, "the scheme's default port");
+        assert_eq!((all[2].port, all[3].port), (3306, 27017), "the scheme's default port");
     }
 
     #[test]
