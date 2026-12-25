@@ -657,6 +657,11 @@ pub(crate) fn refusal(api: Api, failure: Failure<'_>) -> Error {
     if error.is_a(Kind::Duplicate) || error.is_a(Kind::Conflict) {
         return Error::new(ErrorType::TransactionConflict);
     }
+    if error.is_a(Kind::Restricted) {
+        let kind =
+            if api == Api::Tables { ErrorType::RowDeleteRestricted } else { ErrorType::DocumentDeleteRestricted };
+        return Error::new(kind);
+    }
     let kind = if error.is_a(Kind::Relationship) {
         ErrorType::RelationshipValueInvalid
     } else if error.is_a(Kind::Structure) {
