@@ -568,7 +568,10 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use futures_util::FutureExt;
+    use utopia_pools::Hold;
     use utopia_telemetry::{Kind, MemoryTelemetry, Telemetry};
 
     use super::*;
@@ -618,7 +621,7 @@ mod tests {
         assert!(!crate::shadow::was_shed(), "the mark stays with its request");
     }
 
-    /// Answers once `answer` is set; until then, its future is pending.
+    /// Answers once `answer` is set; until then, its future holds a connection and is pending.
     #[derive(Clone)]
     struct Inner {
         answer: bool,
@@ -634,7 +637,13 @@ mod tests {
         }
 
         fn call(&mut self, _request: Request) -> Self::Future {
-            if self.answer { Box::pin(async { Ok(Response::new()) }) } else { Box::pin(std::future::pending()) }
+            if self.answer {
+                return Box::pin(async { Ok(Response::new()) });
+            }
+            Box::pin(async {
+                Timings::held_for("console", Hold::Read, Duration::from_millis(1));
+                std::future::pending().await
+            })
         }
     }
 
@@ -1161,16 +1170,34 @@ mod tests {
         Request::new("GET", "/v1/users", [("host", "localhost")], bytes::Bytes::new())
     }
 
+    /// The project and the pools of each request that ended.
+    #[derive(Default)]
+    struct Ended(Mutex<Vec<(String, Vec<String>)>>);
+
+    impl super::super::Hooks for Ended {
+        fn answered(&self, answered: &super::super::Answered<'_>) {
+            let mut pools: Vec<_> = answered.pools.seconds().iter().map(|second| second.pool().to_owned()).collect();
+            // A hold over the turn of a second counts in both.
+            pools.dedup();
+            self.0.lock().unwrap().push((answered.project.to_owned(), pools));
+        }
+    }
+
     #[test]
     fn a_request_dropped_mid_flight_is_no_longer_active() {
         let telemetry = MemoryTelemetry::new();
-        let mut service =
-            TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO, None).layer(Inner { answer: false });
-        let mut future = service.call(request());
+        let ended = Arc::new(Ended::default());
+        let mut service = TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO, Some(ended.clone()))
+            .layer(Inner { answer: false });
+        let mut request = request();
+        request.set_header("x-appwrite-project", "shop");
+        let mut future = service.call(request);
         assert!((&mut future).now_or_never().is_none());
         assert_eq!(active(&telemetry), 1.0);
+        assert!(ended.0.lock().unwrap().is_empty());
         drop(future);
         assert_eq!(active(&telemetry), 0.0);
+        assert_eq!(*ended.0.lock().unwrap(), [("shop".to_owned(), vec!["console".to_owned()])]);
         assert!(telemetry.values(Kind::Histogram, "http.server.request.duration").is_none());
     }
 

@@ -991,7 +991,7 @@ pub trait Hooks: Send + Sync + 'static {
     /// Runs for each request of this process once it is answered, or dropped by its client before
     /// that, with the time its database connections were held. It runs before the answer is sent,
     /// so it only takes note, and what tasks of the request do later is not in it. Not called for a
-    /// request PHP served or in shadow mode.
+    /// request PHP served or in shadow mode, but for one dropped while PHP still had it.
     fn answered(&self, _answered: &Answered<'_>) {}
 
     /// Edits a request's usage message before it is published: `message` is
