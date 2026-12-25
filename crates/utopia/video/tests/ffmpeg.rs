@@ -170,7 +170,7 @@ async fn files_stills_sheets_and_subtitles_are_pulled_out() {
     assert_eq!(anything.read(still.to_str().unwrap()).await.unwrap().video.unwrap().width, 320);
 
     let captions = bench.path("captions.vtt");
-    ffmpeg.subtitle(&film, 3, &captions).await.unwrap();
+    ffmpeg.subtitles(&film, &[(3, &captions)]).await.unwrap();
     let captions = std::fs::read_to_string(captions).unwrap();
     assert!(captions.starts_with("WEBVTT") && captions.contains("Hello"), "{captions}");
 
@@ -339,6 +339,21 @@ async fn tracks_of_different_lengths_are_described_as_they_are() {
         assert!(shipping.0.iter().all(|written| written.size > 0), "{addressing:?}: {:?}", shipping.0);
         let length: f64 = package.variants[0].segments.iter().map(|segment| segment.duration).sum();
         assert!((length - 3.0).abs() < 0.1, "{addressing:?}: {length}");
+    }
+}
+
+#[utopia_async::test]
+#[ignore = "needs ffmpeg"]
+async fn the_segments_of_a_longer_package_are_not_taken_for_new_ones() {
+    let bench = Bench::new();
+    let (long, short) = (bench.path("long.mkv"), bench.path("short.mkv"));
+    make(&[&PICTURE[..], &["-c:v", "libx264"]].concat(), &long);
+    make(&[&PICTURE[..], &["-t", "1", "-c:v", "libx264"]].concat(), &short);
+    for (source, count) in [(long, 3), (short, 1)] {
+        let output = Dash::new().addressing(Addressing::Number).segment(Duration::from_secs(1));
+        let ladder = Ladder::new(Format::x264(), output).rung(Representation::new(160, 90, 100).unwrap());
+        let package = FFmpeg::new().pack(&open(&source).await, &ladder, &bench.path("out"), &mut ()).await.unwrap();
+        assert_eq!(package.segments().filter(|segment| !segment.init).count(), count);
     }
 }
 

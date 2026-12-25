@@ -13,10 +13,10 @@ use crate::number::{count, decimal, float, round};
 use crate::output::Output;
 use crate::parser::{Disk, m3u8, mpd};
 use crate::process::{Ignore, Lines};
-use crate::watcher::{Ledger, Mark, Watcher, mark};
+use crate::watcher::{Ledger, Mark, Marks, Watcher, mark, marks};
 use crate::{
-    Cue, Error, Format, Info, Level, Manifest, Media, Package, Progress, Protocol, Representation, Result, Spritesheet,
-    Thumb, Tile, Video, Written, arguments, process,
+    Cause, Cue, Error, Format, Info, Level, Manifest, Media, Package, Progress, Protocol, Representation, Result,
+    Spritesheet, Thumb, Tile, Video, Written, arguments, process,
 };
 
 /// Hears about a job while it runs. An error returned from
@@ -213,11 +213,8 @@ impl FFmpeg {
         command.extend(arguments);
 
         directory(dir)?;
-        let watcher = if L::SEGMENTS {
-            Some(block_in_place(|| Watcher::new(dir, names)).map_err(|error| unwatchable(dir, &error))?)
-        } else {
-            None
-        };
+        let before = block_in_place(|| marks(dir)).map_err(|error| unwatchable(dir, &error))?;
+        let watcher = L::SEGMENTS.then(|| Watcher::new(dir, names, before.clone()));
 
         let mut stream = Stream::new(listener, info.duration, watcher);
         process::run(&command, &mut stream, self.timeout).await?;
@@ -225,7 +222,7 @@ impl FFmpeg {
         stream.segments(true).await?;
 
         let shipped = stream.watcher.map(Watcher::ledger).unwrap_or_default();
-        block_in_place(|| package(dir, &ladder.output, info, &shipped))
+        block_in_place(|| package(dir, &ladder.output, info, &shipped, &before))
     }
 
     /// Writes a single still. A source without video gives its cover art.
@@ -271,22 +268,28 @@ impl FFmpeg {
         wrote(output, before)
     }
 
-    /// Writes one text subtitle stream as WebVTT. `stream` is the
-    /// [`index`](crate::Track::index) of its track.
-    pub async fn subtitle(&self, media: &Media, stream: u32, output: &Path) -> Result<()> {
-        // Picture subtitles are subtitle streams too, but ffmpeg cannot turn
-        // pictures into text; that failure surfaces from the run itself.
-        if !media.info().subtitles().any(|track| track.index == stream) {
-            return Err(Error::input(format!("source \"{}\" has no subtitle stream {stream}", media.name())));
+    /// Writes text subtitle streams as WebVTT, each to a file of its own. A stream is
+    /// named by the [`index`](crate::Track::index) of its track. Subtitles are spread
+    /// over the whole source, so it is read once for all of them; one that cannot be
+    /// written fails the job.
+    pub async fn subtitles(&self, media: &Media, outputs: &[(u32, &Path)]) -> Result<()> {
+        if outputs.is_empty() {
+            return Ok(());
         }
-
         let mut command = self.command(false);
         command.extend(media.input(&[]));
-        command.extend(owned(["-map", &format!("0:{stream}"), "-c:s", "webvtt", &path(output)?]));
+        for (stream, output) in outputs {
+            // Picture subtitles are subtitle streams too, but ffmpeg cannot turn
+            // pictures into text; that failure surfaces from the run itself.
+            if !media.info().subtitles().any(|track| track.index == *stream) {
+                return Err(Error::input(format!("source \"{}\" has no subtitle stream {stream}", media.name())));
+            }
+            command.extend(owned(["-map", &format!("0:{stream}"), "-c:s", "webvtt", &path(output)?]));
+        }
 
-        let before = target(output)?;
+        let before = outputs.iter().map(|(_, output)| target(output)).collect::<Result<Vec<_>>>()?;
         process::run(&command, &mut Ignore, self.timeout).await?;
-        wrote(output, before)
+        outputs.iter().zip(before).try_for_each(|((_, output), before)| wrote(output, before))
     }
 
     /// Writes sprite sheets covering the whole timeline into `dir`. The listener hears
@@ -318,12 +321,36 @@ impl FFmpeg {
             },
         };
 
-        let mut command = self.command(true);
         // A timeline keeps one frame per interval, so decoding every frame to throw
         // nearly all of them away is most of the cost. Only keyframes are decoded,
         // and fps repeats the latest one into each slot, so a thumb shows the
         // keyframe nearest its time.
-        command.extend(media.input(&["-skip_frame", "nokey"]));
+        //
+        // A decoder told to skip frames still has each handed to one of its threads in
+        // turn, which leaves the threads idle, so the rest are dropped before they
+        // reach it. ffmpeg 6 takes no such filter on a source, and a source may not
+        // say which of its frames are keyframes: both are left to the decoder alone.
+        let skip = ["-skip_frame", "nokey", "-bsf:v", "noise=drop=not(key)"];
+        match self.sheets(media, &grid, &skip, dir, listener).await {
+            Err(Error::Runtime(failure)) if matches!(failure.cause, Cause::Exit(_) | Cause::Output) => {
+                self.sheets(media, &grid, &skip[..2], dir, listener).await
+            }
+            sheets => sheets,
+        }
+    }
+
+    /// Writes the sheets of `grid`, with `decoding` ahead of the source.
+    async fn sheets(
+        &self,
+        media: &Media,
+        grid: &Grid<'_>,
+        decoding: &[&str],
+        dir: &Path,
+        listener: &mut impl Listener,
+    ) -> Result<Spritesheet> {
+        let tile = grid.tile;
+        let mut command = self.command(true);
+        command.extend(media.input(decoding));
         command.extend(owned(["-fps_mode", "vfr", "-vf", &grid.filter()]));
         command.extend(owned(["-qscale:v", &tile.quality.to_string()]));
         // The number is the only percent sign that means anything here.
@@ -335,7 +362,7 @@ impl FFmpeg {
         // of a longer one.
         block_in_place(|| grid.sweep(dir))
             .map_err(|error| Error::runtime(format!("unable to clear \"{}\": {error}", dir.display())))?;
-        let mut stream = Stream::new(listener, Some(duration), None);
+        let mut stream = Stream::new(listener, Some(grid.duration), None);
         process::run(&command, &mut stream, self.timeout).await?;
         block_in_place(|| grid.collect(dir))
     }
@@ -569,9 +596,9 @@ fn remove(path: &Path) -> std::io::Result<()> {
 }
 
 /// Reads back what was written and describes it.
-fn package(dir: &Path, output: &Output, info: &Info, shipped: &Ledger) -> Result<Package> {
+fn package(dir: &Path, output: &Output, info: &Info, shipped: &Ledger, before: &Marks) -> Result<Package> {
     let prefix = if let Output::Hls(hls) = output { &hls.url } else { "" };
-    let disk = Disk { dir, shipped, prefix };
+    let disk = Disk { dir, shipped, before, prefix };
     let mut manifests = Vec::new();
     let mut found = |protocol, path, entry| manifests.push(Manifest { protocol, path, entry });
 

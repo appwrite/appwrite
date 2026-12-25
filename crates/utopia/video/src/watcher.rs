@@ -55,8 +55,11 @@ pub(crate) struct Watcher {
     /// file may already be gone.
     highest: HashMap<(String, String), u64>,
     /// What was in the directory before the run.
-    before: HashMap<String, Mark>,
+    before: Marks,
 }
+
+/// The state of every file in a directory, by name.
+pub(crate) type Marks = HashMap<String, Mark>;
 
 /// Enough of a file's state to tell whether it has been written since: a renamed
 /// file has another inode, and one rewritten in place another size or time.
@@ -66,6 +69,11 @@ pub(crate) fn mark(path: &Path) -> Option<(Mark, u64)> {
     let file = fs::metadata(path).ok().filter(fs::Metadata::is_file)?;
     let mark = (file.ino(), file.size(), (file.mtime(), file.mtime_nsec()), (file.ctime(), file.ctime_nsec()));
     Some((mark, file.size()))
+}
+
+/// Notes what a directory holds.
+pub(crate) fn marks(dir: &Path) -> io::Result<Marks> {
+    Ok(files(dir)?.into_iter().filter_map(|name| mark(&dir.join(&name)).map(|(mark, _)| (name, mark))).collect())
 }
 
 /// The files in a directory by name, in name order.
@@ -94,10 +102,9 @@ fn manifest(name: &str) -> bool {
 }
 
 impl Watcher {
-    pub(crate) fn new(dir: &Path, names: Names) -> io::Result<Self> {
-        let before =
-            files(dir)?.into_iter().filter_map(|name| mark(&dir.join(&name)).map(|(mark, _)| (name, mark))).collect();
-        Ok(Self { dir: dir.to_owned(), names, ledger: Ledger::new(), highest: HashMap::new(), before })
+    /// `before` is what `dir` held ahead of the run.
+    pub(crate) fn new(dir: &Path, names: Names, before: Marks) -> Self {
+        Self { dir: dir.to_owned(), names, ledger: Ledger::new(), highest: HashMap::new(), before }
     }
 
     pub(crate) fn dir(&self) -> &Path {
@@ -170,7 +177,7 @@ mod tests {
                 segments: ["a_", "b_", "s_", "source"].map(str::to_owned).into(),
                 inits: vec!["s_0.".to_owned(), "s_1.".to_owned()],
             };
-            let watcher = Watcher::new(dir.path(), names).unwrap();
+            let watcher = Watcher::new(dir.path(), names, marks(dir.path()).unwrap());
             Self { dir, watcher }
         }
 

@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use crate::watcher::Ledger;
+use crate::watcher::{Ledger, Marks, mark};
 use crate::{Error, Metadata, Result, Segment, Variant};
 
 pub(crate) mod m3u8;
@@ -26,6 +26,9 @@ pub(crate) struct Disk<'a> {
     /// Segments a listener may have moved off this disk. One of those is not
     /// missing; it is described with the size recorded before it went.
     pub(crate) shipped: &'a Ledger,
+    /// What was here ahead of the run. A file that is still as it was belongs to an
+    /// earlier package.
+    pub(crate) before: &'a Marks,
     /// What a playlist writes in front of each file name, when that is more than the
     /// path of a URL.
     pub(crate) prefix: &'a str,
@@ -45,10 +48,9 @@ impl Disk<'_> {
 
     /// The bytes of a segment that is here, or was before it was shipped.
     fn size(self, file: &str) -> Option<u64> {
-        std::fs::metadata(self.dir.join(file))
-            .ok()
-            .filter(std::fs::Metadata::is_file)
-            .map(|found| found.len())
+        mark(&self.dir.join(file))
+            .filter(|(mark, _)| self.before.get(file) != Some(mark))
+            .map(|(_, size)| size)
             .or_else(|| self.shipped.get(file).copied())
     }
 }

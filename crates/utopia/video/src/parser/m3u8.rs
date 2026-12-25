@@ -142,7 +142,7 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::watcher::Ledger;
+    use crate::watcher::{Ledger, Marks};
 
     const MASTER: &str = "#EXTM3U\r\n#EXT-X-VERSION:3\r\n\
         #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"group_audio\",NAME=\"audio_1\",LANGUAGE=\"eng\",URI=\"stream_1.m3u8\"\r\n\
@@ -175,8 +175,11 @@ mod tests {
     fn a_whole_package_is_read_from_its_master() {
         let dir = package(&["init.mp4", "v0.m4s", "v1.m4s", "a0.ts"]);
         let shipped = Ledger::new();
-        let read =
-            read(&dir.path().join("master.m3u8"), Disk { dir: dir.path(), shipped: &shipped, prefix: "" }).unwrap();
+        let read = read(
+            &dir.path().join("master.m3u8"),
+            Disk { dir: dir.path(), shipped: &shipped, before: &Marks::new(), prefix: "" },
+        )
+        .unwrap();
 
         assert_eq!(read.metadata, Metadata::Hls { target: 7.0, version: 7 });
         let [audio, video] = &read.variants[..] else { panic!("two variants") };
@@ -197,7 +200,8 @@ mod tests {
     fn a_prefix_need_not_be_a_path() {
         let dir = package(&["a0.ts"]);
         let shipped = Ledger::new();
-        let disk = Disk { dir: dir.path(), shipped: &shipped, prefix: "https://cdn/get?f=v/film-" };
+        let disk =
+            Disk { dir: dir.path(), shipped: &shipped, before: &Marks::new(), prefix: "https://cdn/get?f=v/film-" };
         let read = media("#EXTINF:6.5,\nhttps://cdn/get?f=v/film-a0.ts\n", disk).unwrap();
         assert_eq!(read.segments[0].file, "a0.ts");
     }
@@ -216,11 +220,13 @@ mod tests {
         let dir = package(&["init.mp4", "v0.m4s", "a0.ts"]);
         let master = dir.path().join("master.m3u8");
         let nothing = Ledger::new();
-        let error = read(&master, Disk { dir: dir.path(), shipped: &nothing, prefix: "" }).unwrap_err();
+        let error =
+            read(&master, Disk { dir: dir.path(), shipped: &nothing, before: &Marks::new(), prefix: "" }).unwrap_err();
         assert_eq!(error.to_string(), "Segment \"v1.m4s\" is missing from the package");
 
         let shipped = Ledger::from([("v1.m4s".to_owned(), 99)]);
-        let read = read(&master, Disk { dir: dir.path(), shipped: &shipped, prefix: "" }).unwrap();
+        let read =
+            read(&master, Disk { dir: dir.path(), shipped: &shipped, before: &Marks::new(), prefix: "" }).unwrap();
         assert_eq!(read.variants[1].segments[2].size, 99);
     }
 
@@ -229,7 +235,7 @@ mod tests {
         let dir = package(&["init.mp4", "v0.m4s", "v1.m4s", "a0.ts"]);
         fs::remove_file(dir.path().join("stream_1.m3u8")).unwrap();
         let shipped = Ledger::new();
-        let disk = Disk { dir: dir.path(), shipped: &shipped, prefix: "" };
+        let disk = Disk { dir: dir.path(), shipped: &shipped, before: &Marks::new(), prefix: "" };
         let error = read(&dir.path().join("master.m3u8"), disk).unwrap_err();
         assert_eq!(error.to_string(), "Playlist \"stream_1.m3u8\" is missing from the package");
         assert!(read(&dir.path().join("none.m3u8"), disk).is_err());

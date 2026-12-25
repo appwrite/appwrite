@@ -13,7 +13,7 @@ This library is maintained by the [Appwrite team](https://appwrite.io).
 utopia-video = { git = "https://github.com/appwrite/appwrite" }
 ```
 
-`ffmpeg` and `ffprobe` must be on the `PATH`, or named with `binary()`. Version 7.1 or later is needed to size the ranges an http(s) source is read in; everything else works on 6.1.
+`ffmpeg` and `ffprobe` must be on the `PATH`, or named with `binary()`. Version 7.1 or later is needed to size the ranges an http(s) source is read in, and makes sprite sheets several times faster; everything else works on 6.1.
 
 `utopia-video` runs ffmpeg and describes what comes out. Storing and serving the files is the caller's job.
 
@@ -82,7 +82,7 @@ impl Listener for Upload {
 
 ## Pull pictures and subtitles
 
-`grab` writes one still, `tile` writes sprite sheets with their WebVTT thumbnail track, and `subtitle` extracts a text subtitle track as WebVTT.
+`grab` writes one still, `tile` writes sprite sheets with their WebVTT thumbnail track, and `subtitles` extracts text subtitle tracks as WebVTT, reading the source once for all of them.
 
 ```rust,no_run
 use std::path::Path;

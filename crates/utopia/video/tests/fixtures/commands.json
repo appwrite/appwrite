@@ -717,7 +717,7 @@
       "2",
       "{dir}/out/a.jpg"
     ],
-    "subtitle": [
+    "subtitles": [
       "-y",
       "-hide_banner",
       "-loglevel",
@@ -728,7 +728,12 @@
       "0:4",
       "-c:s",
       "webvtt",
-      "{dir}/out/a.vtt"
+      "{dir}/out/a.vtt",
+      "-map",
+      "0:4",
+      "-c:s",
+      "webvtt",
+      "{dir}/out/b.vtt"
     ],
     "tile": [
       "-y",

@@ -177,7 +177,8 @@ async fn single_files_are_asked_for() {
     bench.assert("grab", ffmpeg().grab(&film, &Thumb::new(), &still).await);
     let sized = at.clone().width(0).and_then(|thumb| thumb.quality(4)).unwrap();
     bench.assert("grab at", ffmpeg().grab(&film, &sized, &still).await);
-    bench.assert("subtitle", ffmpeg().subtitle(&film, 4, &bench.out("a.vtt")).await);
+    let captions = [bench.out("a.vtt"), bench.out("b.vtt")];
+    bench.assert("subtitles", ffmpeg().subtitles(&film, &[(4, &captions[0]), (4, &captions[1])]).await);
     bench.assert("tile", ffmpeg().tile(&film, &Tile::new(), &bench.out(""), listener).await);
 
     let sound = bench.media("sound").await;
@@ -197,6 +198,18 @@ async fn single_files_are_asked_for() {
         "tile turned",
         ffmpeg().tile(&bench.media("turned").await, &Tile::new(), &bench.out(""), listener).await,
     );
+}
+
+#[utopia_async::test]
+async fn sheets_are_made_without_the_filter_an_older_ffmpeg_refuses() {
+    let bench = Bench::new();
+    let script =
+        r#"case "$*" in *-bsf:v*) mv "$dir/.arguments" "$dir/.refused"; exit 234;; *) : > "$dir/sprite1.jpg";; esac"#;
+    std::fs::write(bench.out("script"), script).unwrap();
+    let sheet = ffmpeg().tile(&bench.media("film").await, &Tile::new(), &bench.out(""), &mut ()).await.unwrap();
+    assert_eq!(sheet.images.len(), 1);
+    let refused = std::fs::read_to_string(bench.out(".refused")).unwrap();
+    assert!(refused.contains("\0-skip_frame\0nokey\0-bsf:v\0noise=drop=not(key)\0-i\0"), "{refused}");
 }
 
 #[utopia_async::test]
@@ -242,7 +255,7 @@ async fn a_job_that_cannot_work_never_reaches_ffmpeg() {
 
     let sound = bench.media("sound").await;
     assert!(ffmpeg().tile(&sound, &Tile::new(), &bench.out(""), &mut ()).await.is_err());
-    assert!(ffmpeg().subtitle(&film, 1, &bench.out("a.vtt")).await.is_err());
+    assert!(ffmpeg().subtitles(&film, &[(1, &bench.out("a.vtt"))]).await.is_err());
     assert!(!Path::new(&bench.out(".arguments")).exists());
 }
 

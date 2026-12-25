@@ -368,7 +368,7 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::watcher::Ledger;
+    use crate::watcher::{Ledger, Marks};
 
     /// Reads `<MPD>` holding `sets`, with every one of `files` on disk.
     fn parse(sets: &str, files: &[&str]) -> Result<Read> {
@@ -380,7 +380,7 @@ mod tests {
         let root = "type=\"static\" mediaPresentationDuration=\"PT10.0S\"";
         fs::write(&path, format!("<?xml version=\"1.0\"?>\n<MPD {root}><Period>{sets}</Period></MPD>")).unwrap();
         let shipped = Ledger::from([("gone.m4s".to_owned(), 77)]);
-        read(&path, Disk { dir: dir.path(), shipped: &shipped, prefix: "" })
+        read(&path, Disk { dir: dir.path(), shipped: &shipped, before: &Marks::new(), prefix: "" })
     }
 
     fn described(variant: &Variant) -> Vec<(&str, f64, u64)> {
