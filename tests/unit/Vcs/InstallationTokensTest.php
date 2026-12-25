@@ -329,7 +329,7 @@ final class InstallationTokensTest extends TestCase
         $db = $this->createMock(Database::class);
         $db->method('getAuthorization')->willReturn(new Authorization());
         $db->method('getDocument')->willReturn($this->expired());
-        $db->method('withTransaction')->willReturnCallback(fn (callable $callback) => $callback());
+        $db->method('withTransaction')->willReturnCallback(fn (callable $callback): mixed => $callback());
         $db->method('updateDocument')->willReturnArgument(2);
         $db->method('findOne')->willReturnOnConsecutiveCalls($this->lock('1', -InstallationTokens::LOCK_ABANDONED_AFTER - 1), $this->lock('2'));
 
@@ -417,7 +417,7 @@ final class InstallationTokensTest extends TestCase
         $db->method('getAuthorization')->willReturn(new Authorization());
         $db->method('createDocument')->willReturn($this->lock('1'));
         $db->method('findOne')->willReturn($this->lock('1'));
-        $db->method('withTransaction')->willReturnCallback(fn (callable $callback) => $callback());
+        $db->method('withTransaction')->willReturnCallback(fn (callable $callback): mixed => $callback());
 
         $reads = \count($installations);
         $db->method('getDocument')->willReturnCallback(function () use (&$installations, &$reads) {
