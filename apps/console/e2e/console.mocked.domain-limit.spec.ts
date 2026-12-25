@@ -184,3 +184,355 @@ test.describe('add domain wizard at the organization domain limit', () => {
     expect(captured.registrations).toBe(1)
   })
 })
+
+type MockDomainRecord = {
+  $id: string
+  $createdAt: string
+  $updatedAt: string
+  teamId: string
+  domain: string
+  nameservers: string
+}
+
+type MockRuleRecord = {
+  $id: string
+  $createdAt: string
+  $updatedAt: string
+  projectId: string
+  domain: string
+  type: string
+  trigger: string
+  status: string
+  logs: string
+  records: never[]
+}
+
+function matchesMockQuery(
+  record: Record<string, unknown>,
+  raw: string,
+): boolean {
+  const query = JSON.parse(raw) as {
+    method: string
+    attribute?: string
+    values?: (string | Record<string, unknown>)[]
+  }
+  if (
+    query.method === 'limit' ||
+    query.method === 'offset' ||
+    query.method === 'orderAsc' ||
+    query.method === 'orderDesc'
+  ) {
+    return true
+  }
+  if (query.method === 'or') {
+    return (query.values ?? []).some((inner) =>
+      matchesMockQuery(
+        record,
+        typeof inner === 'string' ? inner : JSON.stringify(inner),
+      ),
+    )
+  }
+  if (!query.attribute) return true
+  const actual = String(record[query.attribute] ?? '')
+  const expected = String(query.values?.[0] ?? '')
+  if (query.method === 'equal') return actual === expected
+  if (query.method === 'endsWith') return actual.endsWith(expected)
+  return true
+}
+
+function getQueryStrings(url: URL): string[] {
+  return [
+    ...url.searchParams.getAll('queries[]'),
+    ...url.searchParams.getAll('queries'),
+  ]
+}
+
+async function mockStatefulDomainApi(
+  page: Page,
+  initial: {
+    domainLimit: number
+    domains?: MockDomainRecord[]
+    rules?: MockRuleRecord[]
+  },
+) {
+  const localOrigin = new URL(String(test.info().project.use.baseURL)).origin
+  const domains: MockDomainRecord[] = [...(initial.domains ?? [])]
+  const rules: MockRuleRecord[] = [...(initial.rules ?? [])]
+  const createdDomains: string[] = []
+  const deletedDomainIds: string[] = []
+  const deletedRuleIds: string[] = []
+  let domainSeq = 0
+  let ruleSeq = 0
+
+  await page.route('**/*', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const apiPath = url.pathname.match(/^\/v1(\/.*)$/)?.[1]
+    if (url.origin === localOrigin && !apiPath) return route.continue()
+
+    const headers = corsHeaders(route)
+    if (!apiPath || request.method() === 'OPTIONS') {
+      return route.fulfill({ status: 204, headers })
+    }
+    const json = (status: number, body: unknown) =>
+      route.fulfill({
+        status,
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+
+    if (apiPath === '/account') return json(200, ACCOUNT)
+    if (apiPath === '/account/prefs') {
+      return request.method() === 'PATCH'
+        ? json(200, { ...ACCOUNT, prefs: request.postDataJSON().prefs })
+        : json(200, {})
+    }
+    if (apiPath === '/account/sessions')
+      return json(200, { total: 0, sessions: [] })
+    if (apiPath === '/console/variables') {
+      return json(200, {
+        _APP_DOMAIN_SITES: 'appwrite.network',
+        _APP_DOMAIN_FUNCTIONS: 'fra.appwrite.run',
+        _APP_DOMAIN_TARGET_CNAME: 'cloud.appwrite.io',
+      })
+    }
+    if (apiPath === '/health/version') return json(200, { version: '2.0.0' })
+    if (
+      apiPath === '/console/scopes/project' ||
+      apiPath === `/organizations/${ORGANIZATION.$id}/roles`
+    ) {
+      return json(200, {
+        roles: ['owner'],
+        scopes: [
+          'projects.read',
+          'projects.write',
+          'domains.read',
+          'domains.write',
+          'rules.read',
+          'rules.write',
+        ],
+      })
+    }
+    if (apiPath === '/organizations' || apiPath === '/teams')
+      return json(200, { total: 1, teams: [ORGANIZATION] })
+    if (
+      apiPath === `/organizations/${ORGANIZATION.$id}` ||
+      apiPath === `/teams/${ORGANIZATION.$id}`
+    )
+      return json(200, ORGANIZATION)
+    if (apiPath === `/organizations/${ORGANIZATION.$id}/plan`) {
+      return json(200, {
+        $id: 'tier-0',
+        name: 'Free',
+        desc: '',
+        order: 0,
+        price: 0,
+        selfService: true,
+        domains: initial.domainLimit,
+      })
+    }
+    if (apiPath.endsWith('/memberships'))
+      return json(200, { total: 0, memberships: [] })
+    if (apiPath === '/projects' || apiPath === '/organization/projects')
+      return json(200, { total: 1, projects: [PROJECT] })
+    if (
+      apiPath === '/project' ||
+      apiPath === `/projects/${PROJECT.$id}` ||
+      apiPath === `/projects/${PROJECT.$id}/console-access`
+    )
+      return json(200, PROJECT)
+
+    if (apiPath === '/domains' && request.method() === 'GET') {
+      const queries = getQueryStrings(url)
+      const matched = domains.filter((d) =>
+        queries.every((q) => matchesMockQuery(d, q)),
+      )
+      return json(200, { total: matched.length, domains: matched })
+    }
+    if (apiPath === '/domains' && request.method() === 'POST') {
+      if (domains.length >= initial.domainLimit) {
+        return json(402, {
+          message: LIMIT_MESSAGE,
+          code: 402,
+          type: 'domain_limit_exceeded',
+          version: '1.0',
+        })
+      }
+      const { domain, teamId } = request.postDataJSON() as {
+        domain: string
+        teamId: string
+      }
+      const created: MockDomainRecord = {
+        $id: `dom-${++domainSeq}`,
+        $createdAt: NOW,
+        $updatedAt: NOW,
+        teamId,
+        domain,
+        nameservers: 'external',
+      }
+      domains.push(created)
+      createdDomains.push(domain)
+      return json(201, created)
+    }
+    const domainMatch = apiPath.match(/^\/domains\/([^/]+)$/)
+    if (domainMatch && request.method() === 'DELETE') {
+      const id = decodeURIComponent(domainMatch[1])
+      deletedDomainIds.push(id)
+      const idx = domains.findIndex((d) => d.$id === id)
+      if (idx >= 0) domains.splice(idx, 1)
+      return route.fulfill({ status: 204, headers })
+    }
+
+    if (apiPath === '/proxy/rules' && request.method() === 'GET') {
+      const queries = getQueryStrings(url)
+      const matched = rules.filter((r) =>
+        queries.every((q) => matchesMockQuery(r, q)),
+      )
+      return json(200, { total: matched.length, rules: matched })
+    }
+    if (apiPath === '/proxy/rules/api' && request.method() === 'POST') {
+      const { domain } = request.postDataJSON() as { domain: string }
+      const created: MockRuleRecord = {
+        $id: `rule-${++ruleSeq}`,
+        $createdAt: NOW,
+        $updatedAt: NOW,
+        projectId: PROJECT.$id,
+        domain,
+        type: 'api',
+        trigger: 'manual',
+        status: 'unverified',
+        logs: '',
+        records: [],
+      }
+      rules.push(created)
+      return json(201, created)
+    }
+    const ruleMatch = apiPath.match(/^\/proxy\/rules\/([^/]+)$/)
+    if (ruleMatch && request.method() === 'GET') {
+      const id = decodeURIComponent(ruleMatch[1])
+      const found = rules.find((r) => r.$id === id)
+      return found
+        ? json(200, found)
+        : json(404, {
+            message: 'Rule not found',
+            code: 404,
+            type: 'rule_not_found',
+            version: '1.0',
+          })
+    }
+    if (ruleMatch && request.method() === 'DELETE') {
+      const id = decodeURIComponent(ruleMatch[1])
+      deletedRuleIds.push(id)
+      const idx = rules.findIndex((r) => r.$id === id)
+      if (idx >= 0) rules.splice(idx, 1)
+      return route.fulfill({ status: 204, headers })
+    }
+
+    return json(404, {
+      message: 'Not found',
+      code: 404,
+      type: 'general_route_not_found',
+      version: '1.0',
+    })
+  })
+
+  return { domains, rules, createdDomains, deletedDomainIds, deletedRuleIds }
+}
+
+test.describe('add domain wizard Change button', () => {
+  test('frees a newly registered apex slot so another domain can be added', async ({
+    page,
+  }) => {
+    const state = await mockStatefulDomainApi(page, {
+      domainLimit: 1,
+      rules: [
+        {
+          $id: 'rule-lookalike',
+          $createdAt: NOW,
+          $updatedAt: NOW,
+          projectId: PROJECT.$id,
+          domain: 'api.notfirst.com',
+          type: 'api',
+          trigger: 'manual',
+          status: 'verified',
+          logs: '',
+          records: [],
+        },
+      ],
+    })
+
+    await page.goto(`/projects/${PROJECT.$id}/settings/domains/add`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await page
+      .getByPlaceholder(/example\.com/)
+      .fill('api.first.com', { timeout: 30_000 })
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Change', exact: true }),
+    ).toBeVisible()
+
+    expect(state.createdDomains).toEqual(['first.com'])
+
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Add', exact: true }),
+    ).toBeVisible()
+
+    await expect.poll(() => state.deletedDomainIds).toEqual(['dom-1'])
+    expect(state.deletedRuleIds).toEqual(['rule-1'])
+    expect(state.rules.map((r) => r.$id)).toEqual(['rule-lookalike'])
+
+    await page.getByPlaceholder(/example\.com/).fill('api.second.com')
+    const add = page.getByRole('button', { name: 'Add', exact: true })
+    await expect(add).toBeEnabled()
+    await add.click()
+    await expect(
+      page.getByRole('button', { name: 'Change', exact: true }),
+    ).toBeVisible()
+
+    expect(state.createdDomains).toEqual(['first.com', 'second.com'])
+    expect(state.domains.map((d) => d.domain)).toEqual(['second.com'])
+  })
+
+  test('leaves a pre-existing organization apex untouched', async ({
+    page,
+  }) => {
+    const state = await mockStatefulDomainApi(page, {
+      domainLimit: 1,
+      domains: [
+        {
+          $id: 'dom-existing',
+          $createdAt: NOW,
+          $updatedAt: NOW,
+          teamId: ORGANIZATION.$id,
+          domain: 'existing.com',
+          nameservers: 'appwrite',
+        },
+      ],
+    })
+
+    await page.goto(`/projects/${PROJECT.$id}/settings/domains/add`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await page
+      .getByPlaceholder(/example\.com/)
+      .fill('api.existing.com', { timeout: 30_000 })
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Change', exact: true }),
+    ).toBeVisible()
+
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Add', exact: true }),
+    ).toBeVisible()
+
+    expect(state.deletedRuleIds).toEqual(['rule-1'])
+    expect(state.deletedDomainIds).toEqual([])
+    expect(state.createdDomains).toEqual([])
+    expect(state.domains.map((d) => d.$id)).toEqual(['dom-existing'])
+  })
+})

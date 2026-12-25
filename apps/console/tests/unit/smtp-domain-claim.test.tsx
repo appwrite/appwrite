@@ -101,6 +101,7 @@ function installMocks() {
       }),
     useVerifyDomain: () => mutation(async () => ({})),
     useDeleteDomain: () => mutation(async () => ({})),
+    useDeleteOrganizationDomain: () => mutation(async () => ({})),
   }))
 
   mock.module(consoleVariablesPath, () => ({
