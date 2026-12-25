@@ -62,6 +62,9 @@ pub fn session_in(request: &Request, cookie_name: &str, cookies: bool) -> ((Stri
 /// The user `id` of `users` and the session of theirs that `secret` opens, when it still stands
 /// (`User::sessionVerify()`). `invalidated_at` is `auths.sessionsInvalidatedAt` of the project
 /// whose users these are.
+///
+/// Left to the caller: whether the user is blocked and whether the session still owes a factor.
+/// `users` decides whether the read is authorized.
 pub async fn session_user(
     users: &Database,
     id: &str,
@@ -97,6 +100,10 @@ pub struct Token {
 /// only good for the project that minted it. One minted before the `projectId` claim existed is
 /// accepted only when bound to a session. An unbound token, and one whose session has ended,
 /// name nobody rather than failing.
+///
+/// Left to the caller: `project` is the console's ID in admin mode; a token counts only for a
+/// project that was found and never beside a session; whether the user is blocked and whether
+/// the session still owes a factor. `users` decides whether the read is authorized.
 pub async fn token_user(
     keys: &[String],
     token: &str,
@@ -142,8 +149,14 @@ fn token_session(user: &User, id: &str, invalidated_at: Option<&str>) -> Option<
 }
 
 /// The console user `user_id` and its keys, when `key` is one of them (PHP: "Account based on
-/// account API key"). An expired key fails.
+/// account API key"). An expired key fails; an empty ID or key names nobody.
+///
+/// Left to the caller: an account key acts on the console project only, and never together with
+/// a session.
 pub async fn key_user(platform: &Database, user_id: &str, key: &str) -> Result<Option<(User, Vec<Key>)>> {
+    if user_id.is_empty() || key.is_empty() {
+        return Ok(None);
+    }
     let authorization = platform.authorization();
     let Some(user) = authorization.skip(documents::load_user(platform, user_id)).await? else {
         return Ok(None);
@@ -160,6 +173,8 @@ pub async fn key_user(platform: &Database, user_id: &str, key: &str) -> Result<O
 
 /// The user an impersonator names (the `targetUser` resource): by id,
 /// else by email (lower-cased), else by phone; with authorization skipped.
+///
+/// Left to the caller: whether the user asking may impersonate at all.
 pub async fn impersonated(db: &Database, id: &str, email: &str, phone: &str) -> Result<Option<User>> {
     let authorization = db.authorization();
     let document = if !id.is_empty() {
@@ -238,6 +253,8 @@ pub fn standing(user: &User) -> Result<()> {
 
 /// Whether `session` has passed fewer factors than `user` has to (`User::sessionFactorsMet()`,
 /// negated). Without a session nothing is owed.
+///
+/// Left to the caller: impersonating without a session is refused.
 pub fn factors_owed(user: &User, session: Option<&Session>) -> bool {
     session.is_some_and(|session| session.factors.len() < user.minimum_factors())
 }
