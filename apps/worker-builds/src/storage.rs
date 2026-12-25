@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use appwrite_core::storage::Settings;
+use appwrite_core::device::Settings;
 use utopia_storage::s3::{Client, HttpClient, Retry, RetryStrategy};
 use utopia_storage::{Body, Device, DeviceType, Local};
 

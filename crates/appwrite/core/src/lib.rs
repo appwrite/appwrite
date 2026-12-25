@@ -69,7 +69,6 @@ pub mod shadow;
 pub mod share;
 pub mod span;
 pub mod specification;
-pub mod storage;
 pub mod switches;
 pub mod task;
 pub mod telemetry;

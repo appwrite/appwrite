@@ -6,7 +6,7 @@ use utopia_validators::{Range, Text};
 
 /// What `worker-builds` reads for its queue, jobs-service and VCS providers.
 ///
-/// Storage and platform settings are not here: `appwrite_core::storage::Settings` and
+/// Storage and platform settings are not here: `appwrite_core::device::Settings` and
 /// `appwrite_core::config::Config` read them from the environment only, as the Rust API does.
 #[derive(utopia_config::Config, Debug, Clone)]
 pub struct Config {

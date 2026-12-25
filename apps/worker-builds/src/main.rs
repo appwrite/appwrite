@@ -6,8 +6,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use appwrite_core::device::Settings;
 use appwrite_core::platform::{DefaultHooks, State};
-use appwrite_core::storage::Settings;
 use appwrite_runtimes::RuntimeRegistry;
 use utopia_queue::{self as queue, Consume, Delivery, Publisher, Worker};
 use utopia_span::{Failure, Span, Stdout};
