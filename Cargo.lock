@@ -603,6 +603,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-realtime"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "base64 0.22.1",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "mimalloc",
+ "rand 0.10.5",
+ "serde_json",
+ "sha1 0.10.7",
+ "tokio",
+ "tokio-websockets",
+ "tracing",
+ "utopia-async",
+ "utopia-span",
+]
+
+[[package]]
 name = "appwrite-reviews"
 version = "0.1.0"
 dependencies = [
@@ -6094,6 +6116,7 @@ version = "0.13.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c0b2bf81da5942ea4a3754b29770ad29a37c37b87de363977814d1c8773cee8"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.22.1",
  "bytes",
  "futures-core",
