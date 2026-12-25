@@ -150,6 +150,10 @@ name = "utopia-storage"
 git_tag_name = "rs/storage/{{ version }}"
 
 [[package]]
+name = "utopia-svg"
+git_tag_name = "rs/svg/{{ version }}"
+
+[[package]]
 name = "utopia-system"
 git_tag_name = "rs/system/{{ version }}"
 

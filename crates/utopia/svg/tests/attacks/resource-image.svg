@@ -1,0 +1,2 @@
+<!-- Images from another host -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><image width="9" height="9" href="http://evil.test/a.png"/><image width="9" height="9" xlink:href="//evil.test/b.png"/><image width="9" height="9" href="/\evil.test/c.png"/><image width="9" height="9" href="d.png"/></svg>

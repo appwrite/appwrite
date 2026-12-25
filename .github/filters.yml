@@ -58,6 +58,7 @@ Functions:
   - 'packages/detector/**'
   - 'tests/e2e/Services/Functions/**'
   - 'tests/e2e/Support/Functions/**'
+  - 'tests/resources/functions/**'
 
 Schedules:
   - 'src/Appwrite/Schedule/Source/{Database,Executions,Functions}.php'
@@ -224,6 +225,7 @@ Sites:
   - 'packages/vcs/**'
   - 'packages/detector/**'
   - 'tests/e2e/Services/Sites/**'
+  - 'tests/resources/sites/**'
 
 Proxy:
   - 'src/Appwrite/Platform/Modules/Proxy/**'

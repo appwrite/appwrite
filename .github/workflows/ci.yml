@@ -1557,6 +1557,7 @@ jobs:
         timeout-minutes: 10
         env:
           _APP_BROWSER_HOST: http://invalid-browser/v1
+          _APP_VECTORSDB: enabled
         run: docker compose up -d --quiet-pull --no-build --wait
 
       - name: Give the console its key
@@ -2076,8 +2077,8 @@ jobs:
       - name: Verify the Rust API refused nothing as unported
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         env:
-          # `route reason` lines, each a refusal the suites are expected to reach: the Account
-          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported).
+          # `route reason` lines, each a refusal the suites are expected to reach: the Account and Project
+          # suites' OAuth2 sign-ins with providers Rust has no port of (appwrite_account::unported).
           # The filtered transaction suites also stage bulk upserts and numeric changes.
           # A commit that replays staged operations still goes to PHP; only rollback and an empty commit are served.
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
@@ -2099,6 +2100,7 @@ jobs:
             /v1/tablesdb/transactions/:transactionId transactionPermissions
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
+            /v1/account/sessions/oauth2/:provider oauth2Provider
             /v1/account/tokens/oauth2/:provider oauth2Provider
         run: |
           docker compose logs --no-log-prefix appwrite-rust \

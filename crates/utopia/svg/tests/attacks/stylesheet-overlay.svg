@@ -1,0 +1,2 @@
+<!-- A drawing that covers the page around it -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><style>svg{position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:9999} rect{position:absolute}</style><rect class="a" id="a" width="99" height="99"/><text y="50">x</text></svg>
