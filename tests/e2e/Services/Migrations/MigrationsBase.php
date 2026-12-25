@@ -362,6 +362,39 @@ trait MigrationsBase
     }
 
     /**
+     * The migration host is the worker's own route to the API. It also resolves to addresses outside
+     * the dev allowlist, so a caller naming it is refused like any other private host.
+     */
+    public function testMigrationSourceAtInternalHostIsRefused(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getDestinationProject()['$id'],
+            'x-appwrite-key' => $this->getDestinationProject()['apiKey'],
+        ];
+        $source = [
+            'resources' => [Resource::TYPE_USER],
+            'endpoint' => 'http://' . System::getEnv('_APP_MIGRATION_HOST') . '/v1',
+            'projectId' => $this->getProject()['$id'],
+            'projectID' => $this->getProject()['$id'],
+            'apiKey' => $this->getProject()['apiKey'],
+            'key' => $this->getProject()['apiKey'],
+        ];
+        $countMigrations = fn (): int => $this->callMigrations(Client::METHOD_GET, '/migrations', $headers)['body']['total'];
+        $before = $countMigrations();
+
+        $report = $this->client->call(Client::METHOD_GET, '/migrations/appwrite/report', $headers, $source);
+        $this->assertSame(400, $report['headers']['status-code'], \json_encode($report['body']));
+        $this->assertSame('general_argument_invalid', $report['body']['type']);
+
+        $migration = $this->client->call(Client::METHOD_POST, '/migrations/appwrite', $headers, $source);
+        $this->assertSame(400, $migration['headers']['status-code'], \json_encode($migration['body']));
+        $this->assertSame('general_argument_invalid', $migration['body']['type']);
+
+        $this->assertSame($before, $countMigrations());
+    }
+
+    /**
      * rebinding.webapp.com passes the host check with a public address, then the API and the
      * migrations worker connect to it on the docker host, as a host that rebinds after the check
      * would. Port 9501 is the API's own port on the docker host, so the source would answer.
