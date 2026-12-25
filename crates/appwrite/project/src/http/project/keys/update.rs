@@ -1,11 +1,11 @@
 use super::store;
 use crate::http::project::inputs::{Expiry, KeyName, Scopes, UpdatedText};
 use crate::http::project::*;
-use crate::model::Key;
-use appwrite_core::Result;
+use crate::model::{Key, KeyRow};
 use appwrite_core::database::documents;
 use appwrite_core::platform::params::PlatformUid;
 use appwrite_core::platform::{ActionContext, Audit, Reply};
+use appwrite_core::{Error, ErrorType, Result};
 use utopia_database::{Document, Value};
 
 params! { Params {
@@ -36,7 +36,6 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     store::check_grant(ctx, &scopes, expire)?;
 
     let db = ctx.platform_db()?;
-    let key = store::find(ctx, &db, &key_id).await?;
 
     let mut updates = Document::from_pairs([
         ("name", name.as_str().into()),
@@ -48,7 +47,21 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     }
 
     ctx.commit();
-    let updated = db.authorization().skip(db.update_document(store::COLLECTION, key.0.id(), updates)).await?;
+    let project = ctx.project().sequence.clone();
+    let caller = ctx.api_key().cloned();
+    // Locked, so that the key cannot be given more between the check and the write.
+    let transaction = db.with_transaction(|| async {
+        let key = KeyRow(db.get_document(store::COLLECTION, &key_id, Vec::new(), true).await?);
+        if !key.belongs_to(&project) {
+            return Ok(Err(ErrorType::KeyNotFound));
+        }
+        // A key can change another key only if its own grant covers it.
+        if caller.as_ref().is_some_and(|caller| !key.may_be_created_by(caller)) {
+            return Ok(Err(ErrorType::KeyCreationDenied));
+        }
+        db.update_document(store::COLLECTION, key.0.id(), updates.clone()).await.map(Ok)
+    });
+    let updated = db.authorization().skip(transaction).await?.map_err(Error::new)?;
     ctx.forget_project(&db).await?;
     ctx.event_param("keyId", updated.id());
 
