@@ -51,11 +51,11 @@ Teams that move from Nhost to Appwrite usually want more choice and fewer outsid
 | License | Open source (BSD 3-Clause) | Open source (MIT) |
 | Hosting | Appwrite Cloud or self-hosted with Docker | Nhost Cloud or self-hosted with Docker Compose |
 | Database | TablesDB, DocumentsDB, VectorsDB, managed PostgreSQL and MySQL | PostgreSQL |
-| APIs | REST, GraphQL, Realtime, and SDKs | Hasura GraphQL |
+| APIs | REST, GraphQL, Realtime, and SDKs | Hasura GraphQL and configurable REST endpoints |
 | Auth | Email, magic URL, email and phone OTP, passkeys, 40+ OAuth2 providers, MFA, Teams | Email, magic links, email and SMS OTP, WebAuthn, social providers, TOTP MFA |
 | Server-side code | Isolated Functions in 10+ language runtimes | Node.js Functions, plus Docker containers with Nhost Run |
 | Realtime | WebSocket channels for rows, files, auth, and functions | Hasura GraphQL subscriptions |
-| File storage | Buckets with permissions, image transformations, encryption, video streaming | Buckets with image transformations and CDN |
+| File storage | Buckets with permissions, image transformations, encryption, and adaptive streaming through Appwrite Videos | Buckets with role-based permissions, image transformations, and CDN |
 | Messaging | Email, SMS, and push | Auth emails and SMS only |
 | Frontend hosting | Appwrite Sites (static and SSR) | Not included |
 | AI features | VectorsDB, pgvector, MCP server, Appwrite Zero | Graphite add-on, auto-embeddings, MCP server in the CLI |
@@ -102,7 +102,7 @@ Appwrite also gives you more than one database model, in one project:
 
 Managed PostgreSQL and MySQL are available on paid Appwrite Cloud plans and provide direct database connections without the Appwrite API abstraction layer.
 
-If you chose Nhost for PostgreSQL, Appwrite managed PostgreSQL gives you the raw engine, connected with `psql` or any driver, without the Hasura layer in between.
+Appwrite gives you the full power of managed PostgreSQL while offering more database choices than Nhost. With TablesDB, DocumentsDB, VectorsDB, and managed MySQL, Appwrite gives teams the flexibility to choose the right database as their application requirements evolve.
 
 # Authentication in Appwrite and Nhost
 
@@ -148,7 +148,7 @@ Beyond storage, Appwrite includes two services that Nhost does not list as produ
 - **Messaging:** send email, SMS, and push notifications to your users through one API.
 - **Sites:** host static and SSR frontends on the same platform as your backend.
 
-With Nhost, you add a separate hosting provider and a separate push service.
+Appwrite brings dedicated frontend hosting and messaging into the same platform, reducing the need for additional services and integrations. This gives developers fewer moving parts to manage and more time to focus on building their applications.
 
 # AI features and coding agents
 
@@ -200,7 +200,7 @@ OAuth users need to sign in again after the move, and PostgreSQL-specific featur
 
 # The verdict
 
-Nhost is a solid GraphQL backend, but it keeps you inside Hasura, Node.js, and a separate hosting provider. Appwrite gives you the same open-source, all-in-one start with more APIs, more languages, more databases, messaging, and hosting in one project.
+Appwrite is the better choice for teams looking for a complete open-source backend. While Nhost focuses on PostgreSQL and GraphQL, Appwrite offers greater API flexibility, broader function runtime support, multiple database models, built-in messaging, and frontend hosting in one unified platform. With Appwrite, teams can build, deploy, and scale their applications without piecing together multiple services as their requirements grow.
 
 | Choose | If you need |
 | --- | --- |
