@@ -241,10 +241,12 @@ function matchesMockQuery(
 }
 
 function getQueryStrings(url: URL): string[] {
-  return [
-    ...url.searchParams.getAll('queries[]'),
-    ...url.searchParams.getAll('queries'),
-  ]
+  // The SDK sends indexed keys: queries[0], queries[1], …
+  const out: string[] = []
+  for (const [key, value] of url.searchParams.entries()) {
+    if (key === 'queries' || key.startsWith('queries[')) out.push(value)
+  }
+  return out
 }
 
 async function mockStatefulDomainApi(
@@ -253,6 +255,7 @@ async function mockStatefulDomainApi(
     domainLimit: number
     domains?: MockDomainRecord[]
     rules?: MockRuleRecord[]
+    failFirstDomainDelete?: boolean
   },
 ) {
   const localOrigin = new URL(String(test.info().project.use.baseURL)).origin
@@ -263,6 +266,7 @@ async function mockStatefulDomainApi(
   const deletedRuleIds: string[] = []
   let domainSeq = 0
   let ruleSeq = 0
+  let domainDeleteFailed = false
 
   await page.route('**/*', async (route) => {
     const request = route.request()
@@ -376,6 +380,15 @@ async function mockStatefulDomainApi(
     }
     const domainMatch = apiPath.match(/^\/domains\/([^/]+)$/)
     if (domainMatch && request.method() === 'DELETE') {
+      if (initial.failFirstDomainDelete && !domainDeleteFailed) {
+        domainDeleteFailed = true
+        return json(500, {
+          message: 'Internal error',
+          code: 500,
+          type: 'general_unknown',
+          version: '1.0',
+        })
+      }
       const id = decodeURIComponent(domainMatch[1])
       deletedDomainIds.push(id)
       const idx = domains.findIndex((d) => d.$id === id)
@@ -534,5 +547,60 @@ test.describe('add domain wizard Change button', () => {
     expect(state.deletedDomainIds).toEqual([])
     expect(state.createdDomains).toEqual([])
     expect(state.domains.map((d) => d.$id)).toEqual(['dom-existing'])
+  })
+
+  test('retries apex cleanup when the first deletion fails', async ({
+    page,
+  }) => {
+    const state = await mockStatefulDomainApi(page, {
+      domainLimit: 1,
+      failFirstDomainDelete: true,
+    })
+
+    await page.goto(`/projects/${PROJECT.$id}/settings/domains/add`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await page
+      .getByPlaceholder(/example\.com/)
+      .fill('api.first.com', { timeout: 30_000 })
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Change', exact: true }),
+    ).toBeVisible()
+
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
+    await expect.poll(() => state.deletedRuleIds).toEqual(['rule-1'])
+    // The rule is gone, but the apex cleanup failed: the wizard stays on
+    // the verify step so Change can retry the cleanup.
+    await expect(
+      page.getByRole('button', { name: 'Change', exact: true }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'Add', exact: true }),
+    ).toBeHidden()
+    expect(state.deletedDomainIds).toEqual([])
+    expect(state.domains.map((d) => d.domain)).toEqual(['first.com'])
+
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Add', exact: true }),
+    ).toBeVisible()
+
+    // The rule was deleted once only; the retry cleaned up the apex.
+    expect(state.deletedRuleIds).toEqual(['rule-1'])
+    expect(state.deletedDomainIds).toEqual(['dom-1'])
+    expect(state.domains).toEqual([])
+
+    await page.getByPlaceholder(/example\.com/).fill('api.second.com')
+    const add = page.getByRole('button', { name: 'Add', exact: true })
+    await expect(add).toBeEnabled()
+    await add.click()
+    await expect(
+      page.getByRole('button', { name: 'Change', exact: true }),
+    ).toBeVisible()
+
+    expect(state.createdDomains).toEqual(['first.com', 'second.com'])
+    expect(state.domains.map((d) => d.domain)).toEqual(['second.com'])
   })
 })

@@ -71,6 +71,8 @@ export function AddDomainWizard({
   const [rule, setRule] = useState<Models.ProxyRule | null>(null)
   // Organization apexes this wizard registered, removed again on Change
   const [createdApexes, setCreatedApexes] = useState<Models.Domain[]>([])
+  // Set once Change deletes the rule, so cleanup can be retried
+  const [ruleDeleted, setRuleDeleted] = useState(false)
   const [removing, setRemoving] = useState(false)
   // A verify, failed or not, saves the checked records on the stored rule.
   const { rule: liveRule } = useProjectDomain(projectId, region, rule?.$id)
@@ -107,6 +109,7 @@ export function AddDomainWizard({
       })
     } else {
       setRule(created)
+      setRuleDeleted(false)
     }
   }
 
@@ -195,15 +198,31 @@ export function AddDomainWizard({
     setVerificationError(null)
     setRemoving(true)
     try {
-      await deleteMutation.mutateAsync(rule.$id)
-      setRule(null)
-      // Includes apexes of earlier attempts whose rule create failed
+      if (!ruleDeleted) {
+        await deleteMutation.mutateAsync(rule.$id)
+        setRuleDeleted(true)
+      }
+      // Includes apexes of earlier attempts whose rule create failed; stay
+      // on this step until cleanup succeeds so a failure can be retried.
       for (const apex of createdApexes) {
         if (!(await isApexDomainInUse(projectId!, region, apex.domain))) {
-          await deleteApexMutation.mutateAsync(apex.$id)
+          try {
+            await deleteApexMutation.mutateAsync(apex.$id)
+          } catch (error) {
+            // Already gone (lost response): treat as cleaned up.
+            if (!(
+              error instanceof Error &&
+              'code' in error &&
+              error.code === 404
+            )) {
+              throw error
+            }
+          }
         }
         setCreatedApexes((prev) => prev.filter((d) => d.$id !== apex.$id))
       }
+      setRule(null)
+      setRuleDeleted(false)
     } catch {
       toast.error(t('Failed to remove domain'))
     } finally {
@@ -229,7 +248,7 @@ export function AddDomainWizard({
             >
               {t('Change')}
             </Button>
-            <Button onClick={handleVerify} disabled={isPending}>
+            <Button onClick={handleVerify} disabled={isPending || ruleDeleted}>
               {t('Verify')}
             </Button>
           </div>
