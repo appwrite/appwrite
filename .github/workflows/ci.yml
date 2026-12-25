@@ -1530,8 +1530,8 @@ jobs:
       fail-fast: false
       matrix:
         engine: [postgresql, mariadb, mysql]
-        # Each suite below names the one shard that runs it. The checks without a shard run in all three.
-        shard: [databases, accounts, resources]
+        # Each suite below names the one shard that runs it. The checks without a shard run in all of them.
+        shard: [databases, accounts, project, resources]
     env:
       COMPOSE_PROFILES: ${{ matrix.engine }},rust
       # The Storage suite's 100 MiB file, as the PHP E2E job permits it.
@@ -1940,7 +1940,7 @@ jobs:
             --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Project suite through Rust
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.shard == 'project' }}
         timeout-minutes: 15
         run: |
           docker compose exec -T \
