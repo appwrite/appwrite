@@ -92,11 +92,16 @@ trait Tables
                 fn () => $dbForPlatform->withTransaction($remove),
                 [...APP_PROJECTS_SUBQUERIES, 'encrypt'],
             ));
-            $dbForPlatform->purgeCachedDocument('projects', $project->getId());
         } catch (\Throwable $error) {
             Console::error('Failed to remove project ' . $project->getSequence() . ' after its tables could not be created: ' . $error->getMessage());
 
             return;
+        }
+
+        try {
+            $dbForPlatform->purgeCachedDocument('projects', $project->getId());
+        } catch (\Throwable $error) {
+            Console::error('Failed to purge the cache of project ' . $project->getSequence() . ': ' . $error->getMessage());
         }
 
         foreach (\array_reverse($created) as $collection) {
