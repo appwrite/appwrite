@@ -108,11 +108,6 @@ class Update extends Action
         // The request may run through the console project; events and audits belong to the resolved project
         $queueForEvents->setProject($project);
         $auditContext->project = $project;
-        $key = $authorization->skip(fn () => $dbForPlatform->getDocument('keys', $keyId));
-
-        if ($key->isEmpty() || $key->getAttribute('resourceType', '') !== 'projects' || $key->getAttribute('resourceInternalId', '') !== $project->getSequence()) {
-            throw new Exception(Exception::KEY_NOT_FOUND);
-        }
 
         $updates = new Document([
             'name' => $name,
@@ -125,7 +120,21 @@ class Update extends Action
         }
 
         try {
-            $key = $authorization->skip(fn () => $dbForPlatform->updateDocument('keys', $key->getId(), $updates));
+            // Locked, so the key cannot be given more between the check and the write
+            $key = $authorization->skip(fn () => $dbForPlatform->withTransaction(function () use ($dbForPlatform, $project, $apiKey, $keyId, $updates) {
+                $key = $dbForPlatform->getDocument('keys', $keyId, forUpdate: true);
+
+                if ($key->isEmpty() || $key->getAttribute('resourceType', '') !== 'projects' || $key->getAttribute('resourceInternalId', '') !== $project->getSequence()) {
+                    throw new Exception(Exception::KEY_NOT_FOUND);
+                }
+
+                // A key can change another key only if its own grant covers it
+                if ($apiKey !== null && !$apiKey->mayCreate(API_KEY_STANDARD, $key->getAttribute('scopes', []), $key->getAttribute('expire'))) {
+                    throw new Exception(Exception::KEY_CREATION_DENIED);
+                }
+
+                return $dbForPlatform->updateDocument('keys', $key->getId(), $updates);
+            }));
         } catch (Duplicate) {
             throw new Exception(Exception::KEY_ALREADY_EXISTS);
         }
