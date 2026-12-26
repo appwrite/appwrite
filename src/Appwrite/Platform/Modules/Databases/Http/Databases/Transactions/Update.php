@@ -31,6 +31,7 @@ use Utopia\Database\Exception\Limit as LimitException;
 use Utopia\Database\Exception\NotFound as NotFoundException;
 use Utopia\Database\Exception\Query as QueryException;
 use Utopia\Database\Exception\Relationship as RelationshipException;
+use Utopia\Database\Exception\Restricted as RestrictedException;
 use Utopia\Database\Exception\Structure as StructureException;
 use Utopia\Database\Exception\Transaction as TransactionException;
 use Utopia\Database\Exception\Type as TypeException;
@@ -391,6 +392,9 @@ class Update extends Action
             } catch (DuplicateException | ConflictException $e) {
                 $this->storeFailed($dbForProject, $authorization, $transaction);
                 throw new Exception(Exception::TRANSACTION_CONFLICT, previous: $e);
+            } catch (RestrictedException $e) {
+                $this->storeFailed($dbForProject, $authorization, $transaction);
+                throw new Exception($this->getRestrictedException(), previous: $e);
             } catch (RelationshipException $e) {
                 $this->storeFailed($dbForProject, $authorization, $transaction);
                 throw new Exception(Exception::RELATIONSHIP_VALUE_INVALID, $e->getMessage());

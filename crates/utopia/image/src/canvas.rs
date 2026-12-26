@@ -309,7 +309,7 @@ impl Canvas {
     pub fn encode(&self, format: OutputFormat, quality: Option<u8>) -> Result<Vec<u8>> {
         self.limits.scope(|| {
             let mut image = match &self.source {
-                Source::Encoded(data) => Image::new(data)?,
+                Source::Encoded(data) => Image::shrunk(data, self.target())?,
                 Source::Blank { background } => Image::blank(self.width, self.height, background)?,
             };
             for (index, step) in self.steps.iter().enumerate() {
@@ -328,6 +328,16 @@ impl Canvas {
             }
             image.output(format, quality.map_or(-1, i64::from))
         })
+    }
+
+    /// The size the plan first resizes the source to, before anything else looks at its pixels.
+    fn target(&self) -> Option<(u32, u32)> {
+        let Some(Step::Transform(Transform { width, height, .. })) = self.steps.first() else { return None };
+        if (*width, *height) == (0, 0) {
+            return None;
+        }
+        let (width, height) = crate::transform::cover(*width, *height, self.width, self.height);
+        Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))
     }
 }
 

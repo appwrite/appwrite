@@ -206,6 +206,9 @@ gif = "0.14"
 # is utopia-image's `ravif` feature.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 image-webp = "0.2"
+# Decodes a large JPEG at a half, a quarter or an eighth of its size, which the `image` crate's
+# decoder cannot. Pure Rust.
+jpeg-decoder = { version = "0.3", default-features = false }
 # JPEG output as ImageMagick (libjpeg) writes it: 4:2:0 chroma and optimized Huffman
 # tables, neither of which the `image` crate's encoder has. Pure Rust.
 jpeg-encoder = "0.7"
@@ -238,6 +241,7 @@ rustls = { version = "0.23.22", default-features = false, features = ["aws_lc_rs
 aws-lc-rs = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["time"] }
+tokio-websockets = { version = "0.13.4", default-features = false, features = ["aws_lc_rs", "server"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # libzstd 1.5.7, built from source and linked statically, as PHP's ext-zstd links it. No
 # `zstdmt`: multithreaded compression would start threads in a process that forks.

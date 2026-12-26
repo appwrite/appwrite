@@ -1183,7 +1183,7 @@
       ]
     },
     "database.add_filter": {
-      "doc": "Database::addFilter(name, ...) with a global filter fixture (`fixture`, default `name`): encrypt, encrypt_operator, subQueryProbe, operator_double_decode, joinedSeal; each call logged to db.log as {\"filter\", \"call\"}",
+      "doc": "Database::addFilter(name, ...) with a global filter fixture (`fixture`, default `name`): encrypt, encrypt_operator, subQueryProbe, operator_double_decode, joinedSeal, jsonOrFalse; each call logged to db.log as {\"filter\", \"call\"}",
       "covers": [
         "Utopia\\Database\\Database::addFilter"
       ]

@@ -10,7 +10,7 @@ use utopia_schedule::{BoxError, Entry, Interval, Occurrence, Row, Source};
 /// one slice per interval.
 ///
 /// A period under two intervals gives a single slot, so each run reaches every project of the
-/// cohort. `Appwrite\Maintenance\Cycle`, whose slots the maintenance worker reads.
+/// cohort. `apps/worker-maintenance` reads its slots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cycle {
     /// Seconds between two slots.
@@ -87,7 +87,7 @@ impl Dispatcher {
         Self { cycle, region: region.into(), published: 0 }
     }
 
-    /// The message of the slot due at `due` (Unix seconds), as `Appwrite\Event\Message\Maintenance`
+    /// The message of the slot due at `due` (Unix seconds), as `apps/worker-maintenance`
     /// reads it: a fresh sweep of the inactive cohort.
     pub fn message(&self, due: i64) -> Value {
         json!({

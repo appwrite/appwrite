@@ -93,6 +93,11 @@ abstract class Action extends DatabasesAction
         return $this->isCollectionsAPI() ? Exception::DOCUMENT_NOT_FOUND : Exception::ROW_NOT_FOUND;
     }
 
+    protected function getRestrictedException(): string
+    {
+        return $this->isCollectionsAPI() ? Exception::DOCUMENT_DELETE_RESTRICTED : Exception::ROW_DELETE_RESTRICTED;
+    }
+
     protected function getParentNotFoundException(): string
     {
         return $this->isCollectionsAPI() ? Exception::COLLECTION_NOT_FOUND : Exception::TABLE_NOT_FOUND;

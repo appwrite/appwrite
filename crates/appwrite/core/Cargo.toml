@@ -68,6 +68,8 @@ zeroize.workspace = true
 # The SIGPROF sampler of `profiling`. No codec feature: the profile is encoded here, so no
 # protobuf crate comes with it; no `cpp`: Rust symbols only.
 [target.'cfg(target_os = "linux")'.dependencies]
+libc = { workspace = true }
+socket2 = { workspace = true }
 pprof = { workspace = true }
 backtrace = { workspace = true }
 

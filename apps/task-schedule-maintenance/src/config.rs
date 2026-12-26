@@ -65,7 +65,7 @@ pub struct Database {
     /// The platform database's DSN, bare or as `name=dsn`.
     #[key(env = "_APP_CONNECTIONS_DB_CONSOLE", path = "connections.console")]
     pub dsn: Option<Secret<String>>,
-    /// The prefix of the platform's tables, unless it is the edition's.
+    /// The prefix of the platform's tables, `_console` unless set.
     #[key(env = "_APP_DATABASE_PLATFORM_NAMESPACE", path = "database.namespace", default = "")]
     pub namespace: String,
     #[key(env = "_APP_DB_ADAPTER", path = "database.adapter", default = "postgresql")]
@@ -138,10 +138,9 @@ impl Config {
         format!("{}://{}{host}:{port}/{schema}", adapter.trim(), userinfo(user, pass.expose()))
     }
 
-    /// The prefix of the platform's tables: Appwrite Cloud's differs from a self-hosted install's.
+    /// The prefix of the platform's tables.
     pub fn namespace(&self) -> &str {
         match self.database.namespace.trim() {
-            "" if self.worker.edition == "cloud" => "console15x",
             "" => "_console",
             namespace => namespace,
         }
@@ -255,11 +254,10 @@ mod tests {
         assert_eq!(own.database_dsn(), "mariadb://user:p%40ss@mariadb:3306/appwrite");
 
         let list = "console=mysql://a:b@first:3306/appwrite,console=mysql://a:b@last:3306/appwrite";
-        let named = load([("_APP_CONNECTIONS_DB_CONSOLE", list), ("_APP_EDITION", "cloud")]);
+        let named = load([("_APP_CONNECTIONS_DB_CONSOLE", list)]);
         assert_eq!(named.database_dsn(), "mysql://a:b@last:3306/appwrite");
-        assert_eq!(named.namespace(), "console15x");
 
-        let set = load([("_APP_DATABASE_PLATFORM_NAMESPACE", "_other"), ("_APP_EDITION", "cloud")]);
+        let set = load([("_APP_DATABASE_PLATFORM_NAMESPACE", "_other")]);
         assert_eq!(set.namespace(), "_other");
     }
 
