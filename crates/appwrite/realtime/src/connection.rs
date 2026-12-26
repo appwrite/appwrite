@@ -12,9 +12,9 @@ use tokio_websockets::{CloseCode, Error, Limits, Message, ServerBuilder, WebSock
 use appwrite_core::platform::State;
 use utopia_span::Span;
 
+use crate::access::expired;
 use crate::drain::Membership;
-use crate::expiry::Expiry;
-use crate::index::Index;
+use crate::index::{Index, Permission};
 use crate::message;
 use crate::open::{Opened, Refusal};
 use crate::outbox::{Frame, Outbox};
@@ -44,7 +44,8 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     let limits = Limits::default().max_payload_len(Some(LARGEST_MESSAGE));
     let mut socket = ServerBuilder::new().limits(limits).serve(stream);
     let span = Span::new("realtime.open");
-    let opened = match opening.await {
+    let revision = index.revision();
+    let mut opened = match opening.await {
         Ok(opened) => opened,
         Err(refusal) => {
             span.set("realtime.success", false).set("realtime.response_code", i64::from(refusal.code)).finish();
@@ -59,10 +60,14 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     membership.place(&opened.project);
     // The greeting is queued before the index knows the connection, so no event overtakes it.
     let outbox = Arc::new(Outbox::default());
-    let _ = outbox.push(Frame::whole(opened.greeting));
-    let listening = index.enter(membership.id(), &opened.project, opened.roles, &opened.subscriptions, outbox.clone());
-
-    let mut writing = Writing { expiry: opened.expiry, ..Writing::default() };
+    let _ = outbox.push(Frame::whole(std::mem::take(&mut opened.greeting)));
+    let admin = opened.binding.as_ref().is_some_and(|binding| binding.is_admin());
+    let mut listening = index.enter(membership.id(), &opened, outbox.clone(), revision);
+    if listening.overlap {
+        listening.refresh(state).await;
+    }
+    let permission = listening.permission.clone();
+    let mut writing = Writing::default();
     let mut silent = Instant::now() + SILENCE;
     loop {
         tokio::select! {
@@ -83,6 +88,26 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
                 }
                 break;
             }
+            _ = listening.permission.changed() => {
+                let last = match &*permission.borrow() {
+                    Permission::Closed(last) => last.clone(),
+                    _ => continue,
+                };
+                // Only PHP's matching revocation event can precede this refusal.
+                // A slow socket can reach its deadline while it waits for room.
+                if writing.begun && let Some((frame, deadline)) = last {
+                    let _ = tokio::time::timeout(WRITE, async {
+                        std::future::poll_fn(|cx| socket.poll_ready_unpin(cx)).await?;
+                        if !expired(deadline) {
+                            socket.start_send_unpin(Message::text(frame.text()))?;
+                            socket.flush().await?;
+                        }
+                        Ok::<_, Error>(())
+                    }).await;
+                }
+                unauthorized(&mut socket).await;
+                break;
+            }
             next = outbox.next(writing.next.is_none()) => match next {
                 Ok(frame) => writing.next = Some(frame),
                 Err(overflow) => {
@@ -98,23 +123,15 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
                     break;
                 }
             },
-            step = writing.step(&mut socket) => match step {
+            step = writing.step(&mut socket, &permission) => match step {
                 Step::Written => {}
                 Step::Expired => {
-                    if writing.expiry.renew(state, &opened.project, &listening).await {
-                        continue;
-                    }
-                    unauthorized(&mut socket).await;
-                    break;
+                    listening.refresh(state).await;
                 }
                 Step::Received(Some(Ok(received))) => {
                     silent = Instant::now() + SILENCE;
                     if received.is_text() || received.is_binary() {
-                        if writing.expiry.expired() && !writing.expiry.renew(state, &opened.project, &listening).await {
-                            unauthorized(&mut socket).await;
-                            break;
-                        }
-                        let _ = outbox.push(Frame::whole(message::answer(received.as_payload())));
+                        let _ = outbox.push(Frame::whole(message::answer(received.as_payload(), admin)));
                     } else if received.is_close() {
                         // The socket has queued its answer to the client's close frame.
                         let _ = tokio::time::timeout(WRITE, socket.flush()).await;
@@ -152,7 +169,6 @@ enum Step {
 /// take a frame is still heard.
 #[derive(Default)]
 struct Writing {
-    expiry: Expiry,
     /// Kept as it was queued until the socket takes it: its text is this connection's own copy.
     next: Option<Frame>,
     /// Whether the socket holds bytes it has not written out.
@@ -172,14 +188,27 @@ impl Writing {
     }
 
     /// Writes as far as the client takes it, until a frame was handed over or one arrived.
-    async fn step<S: AsyncRead + AsyncWrite + Unpin>(&mut self, socket: &mut WebSocketStream<S>) -> Step {
+    async fn step<S: AsyncRead + AsyncWrite + Unpin>(
+        &mut self,
+        socket: &mut WebSocketStream<S>,
+        permission: &tokio::sync::watch::Receiver<Permission>,
+    ) -> Step {
         std::future::poll_fn(|context| {
             if self.next.is_some() {
                 match socket.poll_ready_unpin(context) {
                     Poll::Ready(Ok(())) => {
-                        // The socket may have been blocked since this event was queued.
-                        if self.begun && self.expiry.expired() {
-                            return Poll::Ready(Step::Expired);
+                        // Hold the read guard through start_send so a role change cannot
+                        // slip between the last check and handing the frame to the socket.
+                        let access = permission.borrow();
+                        let Permission::Active(grant) = &*access else { return Poll::Pending };
+                        if self.begun {
+                            if expired(grant.deadline) {
+                                return Poll::Ready(Step::Expired);
+                            }
+                            if self.next.as_ref().is_some_and(|frame| !frame.readable(&grant.roles)) {
+                                self.next = None;
+                                return Poll::Ready(Step::Written);
+                            }
                         }
                         let sent = self
                             .next

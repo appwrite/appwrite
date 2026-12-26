@@ -19,9 +19,9 @@ use utopia_http::Request;
 use appwrite_core::response::AccountModel;
 use appwrite_core::response::Render;
 
+use crate::access::Binding;
 use crate::caller::caller;
 use crate::channels::{self, Subscription};
-use crate::expiry::Expiry;
 use crate::limit::limited;
 use crate::owners::{Owners, Place};
 
@@ -41,7 +41,7 @@ const CHANNELS_PARAMETER: &str = "channels";
 /// A connection that was let in.
 pub(crate) struct Opened {
     _place: Option<Place>,
-    pub(crate) expiry: Expiry,
+    pub(crate) binding: Option<Arc<Binding>>,
     pub(crate) project: String,
     pub(crate) greeting: String,
     /// The roles its subscriptions are entered under: admin mode's, else the user's (`User::getRoles`).
@@ -174,7 +174,7 @@ pub(crate) async fn open(state: &State, request: &Request, owners: &Arc<Owners>)
         (None, None) => vec![GUESTS.to_owned()],
     };
     Ok(Opened {
-        expiry: Expiry::new(&project, &caller),
+        binding: Binding::new(&project, &caller).map(Arc::new),
         _place: place,
         project: project.id.clone(),
         greeting: greeting.to_string(),

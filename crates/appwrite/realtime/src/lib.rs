@@ -11,12 +11,12 @@
 //! credentials checked for expiry before delivery. Subscription and user changes, access
 //! revocation, usage, presence and the console's own events are still to come.
 
+mod access;
 mod caller;
 mod channels;
 mod connection;
 mod drain;
 mod events;
-mod expiry;
 mod filter;
 mod index;
 mod limit;

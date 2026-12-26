@@ -23,7 +23,8 @@ use appwrite_core::platform::State;
 use utopia_cache::redis::RedisResult;
 use utopia_cache::redis::aio::PubSub;
 
-use crate::index::Index;
+use crate::access::Subject;
+use crate::index::{Change, Index};
 
 /// The channel the API publishes a project's events on (`Realtime::send` in PHP).
 const CHANNEL: &str = "realtime";
@@ -42,11 +43,18 @@ const RESUME_EVENTS: usize = QUEUE_EVENTS / 2;
 /// How often unreadable events are reported.
 const REPORT: Duration = Duration::from_secs(60);
 
-type Queued = (Vec<u8>, OwnedSemaphorePermit);
+enum Queued {
+    Message(Vec<u8>, OwnedSemaphorePermit),
+    Subscribed,
+}
 
 #[derive(Deserialize)]
 struct Event<'a> {
     project: String,
+    #[serde(default, rename = "permissionsChanged")]
+    changed: serde_json::Value,
+    #[serde(rename = "userId")]
+    user: Option<String>,
     #[serde(deserialize_with = "names")]
     roles: Vec<String>,
     #[serde(borrow)]
@@ -57,6 +65,8 @@ struct Event<'a> {
 struct Data<'a> {
     #[serde(deserialize_with = "names")]
     channels: Vec<String>,
+    #[serde(default, deserialize_with = "names")]
+    events: Vec<String>,
     #[serde(borrow, default)]
     payload: Option<&'a RawValue>,
     #[serde(default)]
@@ -102,7 +112,8 @@ pub(crate) async fn keep(state: Arc<State>, index: Arc<Index>) {
         }));
         let mut dispatcher = Task(tokio::spawn({
             let index = index.clone();
-            async move { dispatch(queued, &index).await }
+            let state = state.clone();
+            async move { dispatch(queued, &index, &state).await }
         }));
         let read = tokio::select! {
             ended = &mut reader.0 => ended,
@@ -166,6 +177,10 @@ async fn read(state: &State, queue: Sender<Queued>) -> Ended {
                 continue;
             }
         };
+        // Recheck before the first event following a gap, including a task restart.
+        if queue.send(Queued::Subscribed).await.is_err() {
+            return Ended::Unqueued;
+        }
         match lost.take() {
             Some(since) => tracing::warn!(
                 seconds = since.elapsed().as_secs_f64(),
@@ -271,7 +286,7 @@ fn enqueue(payload: Vec<u8>, room: &Arc<Semaphore>, queue: &Sender<Queued>) -> R
         TryAcquireError::Closed => Full::Closed,
         TryAcquireError::NoPermits => Full::Bytes,
     })?;
-    queue.try_send((payload, permit)).map_err(|error| match error {
+    queue.try_send(Queued::Message(payload, permit)).map_err(|error| match error {
         TrySendError::Full(_) => Full::Events,
         TrySendError::Closed(_) => Full::Closed,
     })
@@ -296,10 +311,14 @@ impl Seldom {
     }
 }
 
-async fn dispatch(mut queued: Receiver<Queued>, index: &Index) {
+async fn dispatch(mut queued: Receiver<Queued>, index: &Index, state: &State) {
     let mut unreadable = Seldom::default();
-    while let Some((payload, room)) = queued.recv().await {
-        if hand(&payload, index).is_err()
+    while let Some(next) = queued.recv().await {
+        let Queued::Message(payload, room) = next else {
+            index.refresh(state, Change::Reconnected).await;
+            continue;
+        };
+        if hand(&payload, index, state).await.is_err()
             && let Some(unreadable) = unreadable.count()
         {
             tracing::warn!(unreadable, "events were dropped: they could not be read");
@@ -309,7 +328,7 @@ async fn dispatch(mut queued: Receiver<Queued>, index: &Index) {
 }
 
 /// Hands one published event to its receivers; returns how many got it.
-fn hand(payload: &[u8], index: &Index) -> serde_json::Result<usize> {
+async fn hand(payload: &[u8], index: &Index, state: &State) -> serde_json::Result<usize> {
     let event: Event = serde_json::from_slice(payload)?;
     let data: Data = serde_json::from_str(event.data.get())?;
     let fields = if data.subscriptions.is_some() {
@@ -324,5 +343,43 @@ fn hand(payload: &[u8], index: &Index) -> serde_json::Result<usize> {
     // Written once for all receivers: only the subscription IDs in front differ.
     let tail: Arc<str> = if fields.is_empty() { Arc::from("}}") } else { Arc::from(format!(",{fields}}}}}")) };
     let payload = data.payload.map_or("", RawValue::get);
-    Ok(index.deliver(&event.project, &data.channels, &event.roles, payload, &tail))
+    let subjects = subjects(&event, &data, payload);
+    let mut closing =
+        if subjects.is_empty() { Default::default() } else { index.refresh(state, Change::Subjects(subjects)).await };
+    let delivered = index.deliver(&event.project, &data.channels, &Arc::new(event.roles), payload, &tail, &mut closing);
+    if !closing.is_empty() {
+        index.close(closing);
+    }
+    Ok(delivered)
+}
+
+fn subjects(event: &Event<'_>, data: &Data<'_>, payload: &str) -> Vec<Subject> {
+    let mut subjects = Vec::new();
+    // Membership events may name the action instead of sending a boolean.
+    let changed = match &event.changed {
+        serde_json::Value::Null => false,
+        serde_json::Value::Bool(flag) => *flag,
+        serde_json::Value::String(action) => !action.is_empty() && action != "0",
+        value => value.as_i64() != Some(0),
+    };
+    if changed {
+        if let Some(user) = &event.user {
+            subjects.push(Subject::User(event.project.clone(), user.clone()));
+        } else if let Some(id) = data.channels.iter().find_map(|name| name.strip_prefix("projects."))
+            && !id.is_empty()
+            && id != "console"
+        {
+            subjects.push(Subject::Project(id.to_owned()));
+        }
+    }
+    // A team ID can contain dots. A membership deletion must not close the team.
+    if data.events.iter().any(|name| name.starts_with("teams.") && name.ends_with(".delete"))
+        && let Ok(document) = serde_json::from_str::<serde_json::Value>(payload)
+        && let Some(id) = document.get("$id").and_then(|id| id.as_str())
+        && !id.is_empty()
+        && data.events.contains(&format!("teams.{id}.delete"))
+    {
+        subjects.push(Subject::Team(event.project.clone(), id.to_owned()));
+    }
+    subjects
 }

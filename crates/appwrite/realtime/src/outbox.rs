@@ -33,22 +33,30 @@ impl Overflow {
 }
 
 /// One text frame: what only this connection gets, then what every receiver of an event shares.
+#[derive(Clone)]
 pub(crate) struct Frame {
+    readers: Option<Arc<Vec<String>>>,
     head: String,
     tail: Option<Arc<str>>,
 }
 
 impl Frame {
     pub(crate) fn whole(text: String) -> Self {
-        Self { head: text, tail: None }
+        Self { head: text, tail: None, readers: None }
     }
 
-    pub(crate) fn shared(head: String, tail: Arc<str>) -> Self {
-        Self { head, tail: Some(tail) }
+    pub(crate) fn shared(head: String, tail: Arc<str>, readers: Arc<Vec<String>>) -> Self {
+        Self { head, tail: Some(tail), readers: Some(readers) }
+    }
+
+    pub(crate) fn readable(&self, roles: &[String]) -> bool {
+        self.readers.as_ref().is_none_or(|readers| readers.iter().any(|r| r == "any" || roles.contains(r)))
     }
 
     fn size(&self) -> usize {
-        self.head.len() + self.tail.as_ref().map_or(0, |tail| tail.len())
+        self.head.len()
+            + self.tail.as_ref().map_or(0, |tail| tail.len())
+            + self.readers.as_ref().map_or(0, |roles| roles.iter().map(String::len).sum::<usize>())
     }
 
     pub(crate) fn text(self) -> String {

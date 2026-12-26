@@ -4,11 +4,17 @@
 //! costs as much as the event has receivers, however many connections the project holds.
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::watch;
+use tokio::time::{Instant, timeout_at};
 
-use crate::channels::Subscription;
+use appwrite_core::platform::State;
+
+use crate::access::{Binding, Denied, Grant, Reads, Subject, expired};
 use crate::filter::{Filter, Payload};
+use crate::open::Opened;
 use crate::outbox::{Frame, Outbox};
 
 /// The role of an event everybody may read (`Role::any()`).
@@ -21,20 +27,40 @@ struct Listener {
     filter: Arc<Filter>,
 }
 
+pub(crate) enum Permission {
+    Active(Grant),
+    Checking(u64),
+    Closed(Option<(Frame, Option<i64>)>),
+}
+
+pub(crate) type Closing = HashMap<u64, Option<Frame>>;
+
+pub(crate) enum Change {
+    Subjects(Vec<Subject>),
+    Reconnected,
+    One(u64),
+}
+
 struct Held {
     project: String,
-    roles: Vec<String>,
-    channels: Vec<String>,
+    roles: Arc<Vec<String>>,
+    channels: HashMap<String, Arc<Vec<Listener>>>,
+    binding: Option<Arc<Binding>>,
+    permission: watch::Sender<Permission>,
+    deadline: Option<i64>,
     outbox: Arc<Outbox>,
 }
 
-type Roles = HashMap<String, HashMap<u64, Vec<Listener>>>;
+type Roles = HashMap<String, HashMap<u64, Arc<Vec<Listener>>>>;
 
 #[derive(Default)]
 struct Subscriptions {
     /// Project, then channel, then role, then connection.
     projects: HashMap<String, HashMap<String, Roles>>,
     connections: HashMap<u64, Held>,
+    affected: HashMap<Subject, HashSet<u64>>,
+    revision: u64,
+    check: u64,
 }
 
 #[derive(Default)]
@@ -46,78 +72,208 @@ pub(crate) struct Index {
 pub(crate) struct Listening {
     index: Arc<Index>,
     connection: u64,
+    pub(crate) permission: watch::Receiver<Permission>,
+    pub(crate) overlap: bool,
 }
 
 impl Listening {
-    /// A renewal may keep the existing subscriptions only while their roles still apply.
-    pub(crate) fn same_roles(&self, roles: &[String]) -> bool {
-        self.index.lock().connections.get(&self.connection).is_some_and(|held| held.roles == roles)
+    pub(crate) async fn refresh(&self, state: &State) {
+        self.index.refresh(state, Change::One(self.connection)).await;
     }
 }
 
 impl Drop for Listening {
     fn drop(&mut self) {
-        self.index.remove(self.connection);
+        self.index.lock().remove(self.connection);
+    }
+}
+
+impl Subscriptions {
+    fn insert(&mut self, connection: u64, held: Held) {
+        if let Some(binding) = &held.binding {
+            for subject in binding.subjects(&held.roles) {
+                self.affected.entry(subject).or_default().insert(connection);
+            }
+        }
+        for (channel, listeners) in &held.channels {
+            let by_role = self.projects.entry(held.project.clone()).or_default().entry(channel.clone()).or_default();
+            for role in held.roles.iter() {
+                by_role.entry(role.clone()).or_default().insert(connection, listeners.clone());
+            }
+        }
+        self.connections.insert(connection, held);
+    }
+
+    fn remove(&mut self, connection: u64) -> Option<Held> {
+        let held = self.connections.remove(&connection)?;
+        if let Some(binding) = &held.binding {
+            for subject in binding.subjects(&held.roles) {
+                if let Some(ids) = self.affected.get_mut(&subject) {
+                    ids.remove(&connection);
+                    if ids.is_empty() {
+                        self.affected.remove(&subject);
+                    }
+                }
+            }
+        }
+        if let Some(channels) = self.projects.get_mut(&held.project) {
+            for channel in held.channels.keys() {
+                let Some(by_role) = channels.get_mut(channel) else { continue };
+                for role in held.roles.iter() {
+                    if let Some(connections) = by_role.get_mut(role) {
+                        connections.remove(&connection);
+                        if connections.is_empty() {
+                            by_role.remove(role);
+                        }
+                    }
+                }
+                if by_role.is_empty() {
+                    channels.remove(channel);
+                }
+            }
+            if channels.is_empty() {
+                self.projects.remove(&held.project);
+            }
+        }
+        Some(held)
+    }
+
+    fn affected(&mut self, change: Change, check: u64) -> Vec<(u64, Arc<Binding>, bool)> {
+        let mut ids = HashSet::new();
+        let mut deleted = HashSet::new();
+        let single = matches!(change, Change::One(_));
+        if !single {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        match change {
+            Change::One(id) => {
+                ids.insert(id);
+            }
+            Change::Reconnected => ids.extend(self.connections.keys().copied()),
+            Change::Subjects(subjects) => {
+                for subject in subjects {
+                    if let Some(matches) = self.affected.get(&subject) {
+                        ids.extend(matches);
+                        if matches!(subject, Subject::Team(..)) {
+                            deleted.extend(matches.iter().copied());
+                        }
+                    }
+                }
+            }
+        }
+        ids.into_iter()
+            .filter_map(|id| {
+                let held = self.connections.get(&id)?;
+                let binding = held.binding.clone()?;
+                // A permission event supersedes an in-flight deadline lookup, never the reverse.
+                if single && matches!(*held.permission.borrow(), Permission::Checking(_)) {
+                    return None;
+                }
+                held.permission.send_replace(Permission::Checking(check));
+                Some((id, binding, deleted.contains(&id)))
+            })
+            .collect()
     }
 }
 
 impl Index {
-    /// Enters a connection's subscriptions under each of its roles.
+    pub(crate) fn revision(&self) -> u64 {
+        self.lock().revision
+    }
+
     pub(crate) fn enter(
         self: &Arc<Self>,
         connection: u64,
-        project: &str,
-        roles: Vec<String>,
-        subscriptions: &[(String, Subscription)],
+        opened: &Opened,
         outbox: Arc<Outbox>,
+        revision: u64,
     ) -> Listening {
-        let mut held = Held { project: project.to_owned(), roles, channels: Vec::new(), outbox };
-        let mut index = self.lock();
-        let channels = index.projects.entry(project.to_owned()).or_default();
-        for (place, (id, subscription)) in subscriptions.iter().enumerate() {
+        let mut channels: HashMap<String, Vec<Listener>> = HashMap::new();
+        for (place, (id, subscription)) in opened.subscriptions.iter().enumerate() {
             let id: Arc<str> = Arc::from(id.as_str());
             let filter = Arc::new(Filter::new(&subscription.queries));
             for channel in &subscription.channels {
-                let by_role = channels.entry(channel.clone()).or_default();
-                for role in &held.roles {
-                    by_role.entry(role.clone()).or_default().entry(connection).or_default().push(Listener {
-                        place,
-                        id: id.clone(),
-                        filter: filter.clone(),
-                    });
-                }
-                if !held.channels.contains(channel) {
-                    held.channels.push(channel.clone());
-                }
+                channels.entry(channel.clone()).or_default().push(Listener {
+                    place,
+                    id: id.clone(),
+                    filter: filter.clone(),
+                });
             }
         }
-        if channels.is_empty() {
-            index.projects.remove(project);
-        }
-        index.connections.insert(connection, held);
-        Listening { index: self.clone(), connection }
+        let roles = Arc::new(opened.roles.clone());
+        let deadline = opened.binding.as_ref().and_then(|b| b.deadline);
+        let mut index = self.lock();
+        // An access event may have raced the opening database reads.
+        let overlap = opened.binding.is_some() && revision != index.revision;
+        let (sender, permission) = watch::channel(Permission::Active(Grant { roles: roles.clone(), deadline }));
+        index.insert(
+            connection,
+            Held {
+                project: opened.project.clone(),
+                roles,
+                binding: opened.binding.clone(),
+                channels: channels.into_iter().map(|(channel, listeners)| (channel, Arc::new(listeners))).collect(),
+                outbox,
+                permission: sender,
+                deadline,
+            },
+        );
+        Listening { index: self.clone(), connection, permission, overlap }
     }
 
-    fn remove(&self, connection: u64) {
-        let mut index = self.lock();
-        let Some(held) = index.connections.remove(&connection) else { return };
-        let Some(channels) = index.projects.get_mut(&held.project) else { return };
-        for channel in &held.channels {
-            let Some(by_role) = channels.get_mut(channel) else { continue };
-            for role in &held.roles {
-                if let Some(connections) = by_role.get_mut(role) {
-                    connections.remove(&connection);
-                    if connections.is_empty() {
-                        by_role.remove(role);
-                    }
+    /// The dispatcher waits for the refresh before matching this event. Writers pause while
+    /// the reads run, including writers already holding a frame outside their outbox.
+    pub(crate) async fn refresh(&self, state: &State, change: Change) -> Closing {
+        let event = matches!(change, Change::Subjects(_));
+        let (check, pending) = {
+            let mut index = self.lock();
+            index.check = index.check.wrapping_add(1);
+            let check = index.check;
+            (check, index.affected(change, check))
+        };
+        let mut reads = Reads::default();
+        let mut closing = Closing::new();
+        let until = Instant::now() + Duration::from_secs(5);
+        for (id, binding, deleted) in pending {
+            let result = if deleted {
+                Err(Denied::Revoked)
+            } else if Instant::now() >= until {
+                Err(Denied::Unavailable)
+            } else {
+                timeout_at(until, binding.check(state, &mut reads)).await.unwrap_or(Err(Denied::Unavailable))
+            };
+            let mut index = self.lock();
+            let Some(current) = index.connections.get(&id) else { continue };
+            if !matches!(*current.permission.borrow(), Permission::Checking(active) if active == check) {
+                continue;
+            }
+            let Some(mut held) = index.remove(id) else { continue };
+            match result {
+                Ok(grant) if !expired(grant.deadline) => {
+                    held.roles = grant.roles.clone();
+                    held.deadline = grant.deadline;
+                    held.permission.send_replace(Permission::Active(grant));
+                    index.insert(id, held);
+                }
+                Err(Denied::Revoked) if event && !expired(held.deadline) => {
+                    closing.insert(id, None);
+                    index.insert(id, held);
+                }
+                _ => {
+                    held.permission.send_replace(Permission::Closed(None));
                 }
             }
-            if by_role.is_empty() {
-                channels.remove(channel);
-            }
         }
-        if channels.is_empty() {
-            index.projects.remove(&held.project);
+        closing
+    }
+
+    pub(crate) fn close(&self, closing: Closing) {
+        let mut index = self.lock();
+        for (id, last) in closing {
+            if let Some(held) = index.remove(id) {
+                let frame = last.map(|frame| (frame, held.deadline));
+                held.permission.send_replace(Permission::Closed(frame));
+            }
         }
     }
 
@@ -128,9 +284,10 @@ impl Index {
         &self,
         project: &str,
         channels: &[String],
-        roles: &[String],
+        roles: &Arc<Vec<String>>,
         payload: &str,
         tail: &Arc<str>,
+        closing: &mut Closing,
     ) -> usize {
         let index = self.lock();
         let Some(subscribed) = index.projects.get(project) else { return 0 };
@@ -140,7 +297,7 @@ impl Index {
         let mut receivers: HashMap<u64, Vec<(usize, &Arc<str>)>> = HashMap::new();
         for channel in channels {
             let Some(by_role) = subscribed.get(channel) else { continue };
-            let readable: Vec<&HashMap<u64, Vec<Listener>>> = if everybody {
+            let readable: Vec<&HashMap<u64, Arc<Vec<Listener>>>> = if everybody {
                 by_role.values().collect()
             } else {
                 roles.iter().filter_map(|role| by_role.get(role)).collect()
@@ -167,7 +324,12 @@ impl Index {
             let ids: Vec<&str> = matched.iter().map(|(_, id)| &***id).collect();
             let Ok(ids) = serde_json::to_string(&ids) else { continue };
             let head = format!("{{\"type\":\"event\",\"data\":{{\"subscriptions\":{ids}");
-            delivered += usize::from(held.outbox.push(Frame::shared(head, tail.clone())));
+            let frame = Frame::shared(head, tail.clone(), roles.clone());
+            if let Some(last) = closing.get_mut(&connection) {
+                *last = Some(frame);
+            } else {
+                delivered += usize::from(held.outbox.push(frame));
+            }
         }
         delivered
     }
