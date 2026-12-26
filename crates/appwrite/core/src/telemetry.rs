@@ -850,7 +850,7 @@ impl<C> CountedConnection<C> {
         for reason in [TIMEOUT, CONNECTION, OTHER] {
             failures.add(0, &[("reason", reason.into())]);
         }
-        Self { connection, failures, socket: None, health: crate::cache_health::Health::new("cache".into()) }
+        Self { connection, failures, socket: None, health: crate::cache_health::Health::new("cache.socket".into()) }
     }
 
     /// Also logs the state of the connection to `host` and `port` when its commands time out.
@@ -875,7 +875,7 @@ impl<C> CountedConnection<C> {
         for (index, connection) in connections.iter().enumerate().skip(1) {
             counted.push(Self {
                 connection: connection.clone(),
-                health: crate::cache_health::Health::new(format!("cache.{}", index + 1)),
+                health: crate::cache_health::Health::new(format!("cache.socket.{}", index + 1)),
                 failures: counted[0].failures.clone(),
                 socket: counted[0].socket.clone(),
             });
@@ -917,7 +917,9 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> ConnectionLike for Count
             let _in_flight = self.socket.as_ref().map(|socket| socket.sending(1));
             let read = matches!(
                 cmd.args_iter().next(),
-                Some(redis::Arg::Simple(b"HGET" | b"HGETALL" | b"HMGET" | b"GET" | b"PING" | b"EXISTS"))
+                Some(redis::Arg::Simple(
+                    b"HGET" | b"HGETALL" | b"HMGET" | b"HKEYS" | b"DBSIZE" | b"GET" | b"PING" | b"EXISTS"
+                ))
             );
             let answer = self.health.run(read, self.connection.req_packed_command(cmd)).await;
             self.health.observe(&self.connection, sent, answer.as_ref().is_err_and(|e| e.is_io_error())).await;
