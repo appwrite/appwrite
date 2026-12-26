@@ -1,0 +1,312 @@
+---
+layout: post
+title: "Utopia for Rust benchmarks against PHP, Laravel and Symfony"
+description: We benchmarked utopia-http, the Rust framework behind Appwrite, against Utopia PHP, Laravel in PHP, Rust and Go, and Symfony. See throughput, CPU and memory.
+date: 2026-12-28
+cover: /images/blog/utopia-for-rust-benchmarks/cover.avif
+timeToRead: 9
+author: aditya-oberai
+category: performance, comparisons
+featured: false
+faqs:
+  - question: "How much faster is utopia-http than Utopia PHP?"
+    answer: "On four CPU cores, utopia-http served 2.3 to 2.8 times the requests per second of Utopia PHP on Swoole, used less than half its CPU at the same load, and used an eighth of its memory at rest. Utopia PHP in this benchmark already runs its router and validators in Rust through Appwrite's PHP extension, so the gap to pure PHP is larger."
+  - question: "Is utopia-http faster than Laravel Rust?"
+    answer: "Slightly. Run at the same moment on separate cores, utopia-http served 1.08 times Laravel Rust's requests on a plain-text route and 1.07 times on a JSON route. On routes that validate input, Laravel Rust executed 1.6 to 1.9 times as many instructions per request."
+  - question: "How does utopia-http compare to Laravel and Symfony on PHP?"
+    answer: "utopia-http served 3.8 to 12.1 times the requests per second of Symfony, depending on the route and on whether Symfony ran on Swoole or FrankenPHP. It served 24 to 35 times the requests of Laravel PHP on Octane, and 49 to 64 times Laravel PHP on PHP-FPM."
+  - question: "Did the benchmark include a database?"
+    answer: "No. The four routes measure framework overhead: routing, middleware, validation and serialization. Real endpoints add database and network time, which narrows the gaps in latency but not in CPU per request."
+  - question: "How much faster are the Utopia for Rust crates than the PHP libraries they replace?"
+    answer: "In the December 16, 2026 run, Rust was faster in 177 of 184 benchmarks across 30 crates, and the median crate was 4.0 times faster. The full results are on [utopia-rs.dev](https://utopia-rs.dev/vs-php)."
+---
+
+`utopia-http` is the HTTP framework at the center of [Utopia for Rust](/blog/post/introducing-utopia-for-rust), and the one Appwrite's new Rust server runs on. Calling a Rust framework fast is easy. Showing how fast, and against what, takes a benchmark.
+
+We measured `utopia-http` against two groups of servers. The first is Utopia PHP, the framework Appwrite has run on until now, which tells us how much the move to Rust gains. The second is the frameworks most PHP teams choose from today: Laravel, including the [Rust](https://laravel.com/blog/introducing-laravel-for-rust) and [Go](https://laravel.com/blog/introducing-laravel-for-go) versions Laravel released as public betas in December, and Symfony. Every server answered the same four routes on the same four CPU cores.
+
+# Setting up the benchmark
+
+The benchmark measures framework overhead: what a server spends on routing, middleware, validation and serialization before your own code runs. No route touches a database.
+
+## The four routes
+
+Every server answers the same four routes:
+
+- `GET /plaintext` returns `Hello, World!` as text. This is the framework's floor.
+- `GET /json` returns `{"message":"Hello, World!"}`.
+- `GET /users/:userId` validates a route param of up to 36 characters and an optional `fields` query param of up to 64, then echoes both as JSON.
+- `POST /users` validates a JSON body with a `name` of up to 128 characters and an `age` between 0 and 150, then echoes it with a `201`.
+
+In `utopia-http`, a route declares each param with a validator from `utopia-validators`. This example from the [utopia-http guide](https://github.com/appwrite/appwrite/tree/main/crates/utopia/http) declares the same two params as the benchmark's `/users/:userId` route:
+
+```rust
+use serde_json::{Value, json};
+use utopia_http::{Http, Param};
+use utopia_validators::object::Text;
+
+let mut http = Http::new("UTC");
+http.get("/users/:userId")?
+    .param("userId", Param::new(json!(""), Text::new(36), "The user ID."))
+    .param("fields", Param::new(json!("name"), Text::new(64), "Fields to return.").optional(true))
+    .inject("response")
+    .action(async |scope| {
+        let user = scope.param("userId").and_then(Value::as_str).unwrap_or_default();
+        let fields = scope.param("fields").and_then(Value::as_str).unwrap_or_default();
+        let text = format!("{user}: {fields}");
+        scope.response.text(&text);
+    });
+```
+
+A value that fails its validator stops the request with a `400` before the action runs. Utopia PHP declares params with the same validators through the same API. The Laravel and Symfony apps are new apps from their official skeletons, and each declares the same rules in its own way.
+
+## The servers
+
+| Server | Language | Built on |
+| --- | --- | --- |
+| utopia-http | Rust | hyper and Tokio |
+| Utopia PHP | PHP 8.5 | Swoole 6.3, with Appwrite's Rust extension |
+| Laravel Rust | Rust | Axum and Tokio, `laravel-rust` 0.3.0 beta |
+| Laravel Go | Go | `net/http`, `go.laravel.com` 0.3.0 beta |
+| Symfony | PHP 8.5 | Symfony 8.2 on Swoole, and on FrankenPHP in worker mode |
+| Laravel PHP | PHP 8.5 | Laravel 13 on Octane with Swoole, Octane with FrankenPHP, and PHP-FPM with nginx |
+
+Every framework runs its default global middleware. We tuned each PHP server's worker count with a sweep on `/json`.
+
+## The machine and the tools
+
+All nine servers ran in Docker on one Apple M4 Max (16 cores, 128 GB), inside Docker Desktop's Linux VM. Each server was pinned to the same four cores, CPUs 0 to 3. The load generators ran on CPUs 8 to 15, on the same Docker network.
+
+Three tools measured three different things:
+
+- **wrk** measured maximum throughput. It held 64 connections open and sent each next request as soon as the last one answered. The nine servers took turns in a rotating order over three rounds, and we report the median round.
+- **k6** offered a fixed rate of requests for 15 seconds, so every server got the same work. Each container's CPU time came from its cgroup.
+- **callgrind** counted the user-space instructions each server executed per request. Unlike requests per second, that count doesn't change with how busy the machine is.
+
+# Running the benchmarks
+
+## Throughput
+
+This chart shows the requests per second each server sustained on `POST /users`, the route that parses and validates a JSON body:
+
+{% only_light %}
+![Bar chart of requests per second on POST /users: utopia-http 205K, Laravel Rust 150K, Utopia PHP 87K, Laravel Go 71K, Symfony 27K on Swoole and 17K on FrankenPHP, Laravel PHP 6.4K and 5.8K on Octane and 3.3K on PHP-FPM](/images/blog/utopia-for-rust-benchmarks/throughput.avif)
+{% /only_light %}
+{% only_dark %}
+![Bar chart of requests per second on POST /users: utopia-http 205K, Laravel Rust 150K, Utopia PHP 87K, Laravel Go 71K, Symfony 27K on Swoole and 17K on FrankenPHP, Laravel PHP 6.4K and 5.8K on Octane and 3.3K on PHP-FPM](/images/blog/utopia-for-rust-benchmarks/dark/throughput.avif)
+{% /only_dark %}
+
+This table shows the requests per second each server sustained on every route with every core busy, rounded to the nearest hundred:
+
+| Server | `GET /plaintext` | `GET /json` | `GET /users/:userId` | `POST /users` |
+| --- | --- | --- | --- | --- |
+| utopia-http | 206,400 | 241,800 | 192,100 | 205,100 |
+| Utopia PHP, Swoole | 89,500 | 86,900 | 85,100 | 87,200 |
+| Laravel Rust | 213,200 | 208,900 | 170,400 | 149,700 |
+| Laravel Go | 96,200 | 96,600 | 74,700 | 71,500 |
+| Symfony, Swoole | 55,000 | 54,000 | 35,000 | 26,600 |
+| Symfony, FrankenPHP | 25,900 | 23,600 | 20,600 | 16,900 |
+| Laravel PHP, Octane Swoole | 8,400 | 8,200 | 6,700 | 6,400 |
+| Laravel PHP, Octane FrankenPHP | 8,000 | 7,100 | 6,400 | 5,800 |
+| Laravel PHP, PHP-FPM | 4,200 | 3,800 | 3,300 | 3,300 |
+
+Read against `utopia-http`, the same results show how many times each server's requests `utopia-http` served on each route:
+
+| Compared with | `GET /plaintext` | `GET /json` | `GET /users/:userId` | `POST /users` |
+| --- | --- | --- | --- | --- |
+| Utopia PHP, Swoole | 2.3× | 2.8× | 2.3× | 2.4× |
+| Laravel Rust | 0.97× | 1.2× | 1.1× | 1.4× |
+| Laravel Go | 2.1× | 2.5× | 2.6× | 2.9× |
+| Symfony, Swoole | 3.8× | 4.5× | 5.5× | 7.7× |
+| Symfony, FrankenPHP | 8.0× | 10.2× | 9.3× | 12.1× |
+| Laravel PHP, Octane Swoole | 24.5× | 29.3× | 28.6× | 31.9× |
+| Laravel PHP, Octane FrankenPHP | 25.8× | 34.0× | 30.2× | 35.1× |
+| Laravel PHP, PHP-FPM | 48.8× | 63.8× | 58.6× | 62.8× |
+
+### Against Utopia PHP, what Appwrite ran before
+
+`utopia-http` serves 2.3 to 2.8 times the requests of Utopia PHP on every route. That understates the move from PHP. Utopia PHP in this benchmark runs its router and validators in Rust, through the PHP extension Appwrite uses in production. The last release with them in PHP would be slower.
+
+### Validation costs utopia-http less than 1%
+
+`utopia-http` serves `POST /users`, which parses and validates a JSON body, at 99% of its plain-text rate. Utopia PHP, whose validators run in Rust, stays within 3%. Every other server serves 23% to 52% fewer requests on that route than on plain text, so the gap to `utopia-http` widens wherever a route checks its input.
+
+### Against Laravel Rust, head to head
+
+Laravel Rust is the only server that comes close. On `GET /plaintext`, it served 3% more requests than `utopia-http` in the run above. The two are close enough that background load on the machine can decide the order, so we also ran them at the same moment. Each got four cores and a wrk of its own, and they swapped cores every round, so a busy host slowed both alike.
+
+| Route | utopia-http over Laravel Rust, median of 6 rounds | Rounds utopia-http led |
+| --- | --- | --- |
+| `GET /plaintext` | 1.08× | 5 of 6 |
+| `GET /json` | 1.07× | 4 of 6 |
+
+A lead of 7% to 8% is small, and a newer Laravel Rust beta could close it. The routes that validate input show a larger and steadier difference, and the instruction counts explain why.
+
+## Instructions per request
+
+The first time we ran the head-to-head test, Laravel Rust won. On the plain-text route, `utopia-http` served 0.97 times Laravel Rust's requests and led in only 2 of 6 rounds. That run gave each server two cores.
+
+Callgrind showed where the time went. Every request ran in a Tokio task of its own, then in a second one, with two channels to carry the response back. The server also measured every request for telemetry, even when no telemetry was configured.
+
+[PR #17123](https://github.com/appwrite/appwrite/pull/17123), merged on December 14, fixed that. A request now runs on the task that serves its connection and moves to a separate task only when it has to. The response goes straight to the connection, and the metrics wait until telemetry is set up.
+
+This chart shows the instructions per request on each route before and after the change, next to Laravel Rust:
+
+{% only_light %}
+![Grouped bar chart of instructions per request. utopia-http before and after PR #17123, then Laravel Rust: GET /plaintext 39.0K, 27.1K and 31.0K; GET /json 40.1K, 28.3K and 32.1K; GET /users/:userId 47.6K, 34.5K and 55.2K; POST /users 53.3K, 41.6K and 80.8K](/images/blog/utopia-for-rust-benchmarks/instructions.avif)
+{% /only_light %}
+{% only_dark %}
+![Grouped bar chart of instructions per request. utopia-http before and after PR #17123, then Laravel Rust: GET /plaintext 39.0K, 27.1K and 31.0K; GET /json 40.1K, 28.3K and 32.1K; GET /users/:userId 47.6K, 34.5K and 55.2K; POST /users 53.3K, 41.6K and 80.8K](/images/blog/utopia-for-rust-benchmarks/dark/instructions.avif)
+{% /only_dark %}
+
+This table lists the exact counts:
+
+| Route | utopia-http before | utopia-http after | Laravel Rust |
+| --- | --- | --- | --- |
+| `GET /plaintext` | 38,959 | 27,100 | 31,035 |
+| `GET /json` | 40,113 | 28,283 | 32,128 |
+| `GET /users/:userId` | 47,602 | 34,533 | 55,217 |
+| `POST /users` | 53,257 | 41,573 | 80,766 |
+
+The change cut 22% to 30% of the instructions per request. On the two routes without input, `utopia-http` went from 25% more instructions than Laravel Rust to 12% to 13% fewer. On the validating routes, Laravel Rust executes 1.6 times as many instructions as `utopia-http` on `GET /users/:userId` and 1.9 times as many on `POST /users`.
+
+Callgrind counts only user space. Kernel work, mostly the network stack, is left out, and it costs about the same for every server.
+
+## CPU at the same load
+
+Maximum throughput shows a ceiling, and production servers rarely run at it. Below the ceiling, what matters is how much CPU a server burns to keep up, because that sets how many machines you pay for. This chart shows the cores each server used at a steady 5,000 requests per second on `POST /users`:
+
+{% only_light %}
+![Bar chart of CPU cores used at 5,000 requests per second on POST /users: utopia-http 0.21, Laravel Rust 0.28, Utopia PHP 0.45, Laravel Go 0.45, Symfony 0.81 on Swoole and 1.19 on FrankenPHP, Laravel PHP 2.45 and 2.63 on Octane and 3.98 on PHP-FPM](/images/blog/utopia-for-rust-benchmarks/cpu.avif)
+{% /only_light %}
+{% only_dark %}
+![Bar chart of CPU cores used at 5,000 requests per second on POST /users: utopia-http 0.21, Laravel Rust 0.28, Utopia PHP 0.45, Laravel Go 0.45, Symfony 0.81 on Swoole and 1.19 on FrankenPHP, Laravel PHP 2.45 and 2.63 on Octane and 3.98 on PHP-FPM](/images/blog/utopia-for-rust-benchmarks/dark/cpu.avif)
+{% /only_dark %}
+
+This table adds `GET /json`:
+
+| Server | `GET /json` | `POST /users` | `POST /users` against utopia-http |
+| --- | --- | --- | --- |
+| utopia-http | 0.19 | 0.21 | 1.0× |
+| Utopia PHP, Swoole | 0.46 | 0.45 | 2.1× |
+| Laravel Rust | 0.19 | 0.28 | 1.3× |
+| Laravel Go | 0.38 | 0.45 | 2.1× |
+| Symfony, Swoole | 0.54 | 0.81 | 3.8× |
+| Symfony, FrankenPHP | 0.80 | 1.19 | 5.6× |
+| Laravel PHP, Octane Swoole | 2.17 | 2.45 | 11.5× |
+| Laravel PHP, Octane FrankenPHP | 2.21 | 2.63 | 12.3× |
+| Laravel PHP, PHP-FPM | 3.98, fell behind | 3.98, fell behind | 18.6× or more |
+
+On `GET /json`, Laravel Rust matches `utopia-http`, and every other server needs at least twice its CPU. On `POST /users`, every other server needs more, from 1.3 times for Laravel Rust to 12.3 times for Laravel PHP on Octane.
+
+Laravel PHP on PHP-FPM used all four cores and still fell behind. k6 couldn't send 3.7% of the JSON requests and 10.4% of the `POST /users` requests, because the server wasn't ready to take them.
+
+## Memory
+
+This chart shows each container's memory after start-up, and its peak across the fixed-rate runs:
+
+{% only_light %}
+![Bar charts of container memory in MiB at rest and at peak: utopia-http 7.2 and 20.4, Laravel Go 5.0 and 25.6, Laravel Rust 16.2 and 31.9, Symfony on Swoole 38.5 and 69.9, Utopia PHP 60.5 and 97.3, Laravel PHP on Octane FrankenPHP 153.7 and 198.7, on PHP-FPM 117.0 and 207.0, on Octane Swoole 216.1 and 242.0, Symfony on FrankenPHP 56.9 and 346.6](/images/blog/utopia-for-rust-benchmarks/memory.avif)
+{% /only_light %}
+{% only_dark %}
+![Bar charts of container memory in MiB at rest and at peak: utopia-http 7.2 and 20.4, Laravel Go 5.0 and 25.6, Laravel Rust 16.2 and 31.9, Symfony on Swoole 38.5 and 69.9, Utopia PHP 60.5 and 97.3, Laravel PHP on Octane FrankenPHP 153.7 and 198.7, on PHP-FPM 117.0 and 207.0, on Octane Swoole 216.1 and 242.0, Symfony on FrankenPHP 56.9 and 346.6](/images/blog/utopia-for-rust-benchmarks/dark/memory.avif)
+{% /only_dark %}
+
+This table lists the same results:
+
+| Server | At rest | Peak |
+| --- | --- | --- |
+| utopia-http | 7.2 MiB | 20.4 MiB |
+| Utopia PHP, Swoole | 60.5 MiB | 97.3 MiB |
+| Laravel Rust | 16.2 MiB | 31.9 MiB |
+| Laravel Go | 5.0 MiB | 25.6 MiB |
+| Symfony, Swoole | 38.5 MiB | 69.9 MiB |
+| Symfony, FrankenPHP | 56.9 MiB | 346.6 MiB |
+| Laravel PHP, Octane Swoole | 216.1 MiB | 242.0 MiB |
+| Laravel PHP, Octane FrankenPHP | 153.7 MiB | 198.7 MiB |
+| Laravel PHP, PHP-FPM | 117.0 MiB | 207.0 MiB |
+
+`utopia-http` has the lowest peak. At rest, Utopia PHP uses 8.4 times its memory, and Laravel PHP on Octane with Swoole 30 times. Laravel Go is the one server that uses less at rest. `utopia-http` uses mimalloc, which reserves memory ahead of use.
+
+The PHP numbers include every worker process, while each compiled server is a single process. Utopia PHP runs 24 Swoole workers, six per core, the setting Appwrite uses.
+
+## Crate by crate, against the PHP libraries they replace
+
+`utopia-http` is one of the crates in Utopia for Rust, and each crate replaces a Utopia PHP library. Utopia for Rust times every crate against its PHP library, both doing the same work in their own process on one machine. The latest run, on December 16, covers 30 crates and 184 benchmarks:
+
+- Rust is faster in 177 of the 184 benchmarks. The other 7 are at or near parity with PHP.
+- The median crate is 4.0 times faster than its PHP library.
+- The geometric mean across all benchmarks is 3.6 times. It leaves out benchmarks that time a PHP-compatibility codec no Rust hot path uses.
+
+This chart shows the five crates with the largest gains, the five with the smallest, and `utopia-http`:
+
+{% only_light %}
+![Bar chart of how many times faster each crate is than its PHP library: utopia-emails 42, utopia-telemetry 24, utopia-dns 14, utopia-smtp 9.1, utopia-mqtt 7.5, utopia-http 2.9, utopia-cache 1.7, utopia-lock 1.7, utopia-storage 1.5, utopia-database 1.5, utopia-queue 1.4](/images/blog/utopia-for-rust-benchmarks/crates.avif)
+{% /only_light %}
+{% only_dark %}
+![Bar chart of how many times faster each crate is than its PHP library: utopia-emails 42, utopia-telemetry 24, utopia-dns 14, utopia-smtp 9.1, utopia-mqtt 7.5, utopia-http 2.9, utopia-cache 1.7, utopia-lock 1.7, utopia-storage 1.5, utopia-database 1.5, utopia-queue 1.4](/images/blog/utopia-for-rust-benchmarks/dark/crates.avif)
+{% /only_dark %}
+
+This table lists the same results:
+
+| Crate | Faster than its PHP library |
+| --- | --- |
+| `utopia-emails` | 42× |
+| `utopia-telemetry` | 24× |
+| `utopia-dns` | 14× |
+| `utopia-smtp` | 9.1× |
+| `utopia-mqtt` | 7.5× |
+| `utopia-http` | 2.9× |
+| `utopia-cache` | 1.7× |
+| `utopia-lock` | 1.7× |
+| `utopia-storage` | 1.5× |
+| `utopia-database` | 1.5× |
+| `utopia-queue` | 1.4× |
+
+The smallest gains come from crates whose work includes waiting. Many of the `utopia-database` benchmarks include a real `INSERT` or `SELECT` round trip, and a faster language doesn't make the database answer sooner.
+
+Each crate keeps the API of its PHP library, which is what makes the comparison fair. This PHP code parses a user agent with `utopia-php/user-agent`:
+
+```php
+use Utopia\UserAgent\UserAgent;
+
+$agent = UserAgent::parse('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.127 Safari/537.36');
+$client = $agent->client();
+
+var_dump($client->isBrowser()); // bool(true)
+echo $client->name, "\n";       // Chrome
+```
+
+The Rust crate, `utopia-user-agent`, does the same with the same calls:
+
+```rust
+use utopia_user_agent::UserAgent;
+
+let agent = UserAgent::parse(
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.127 Safari/537.36",
+);
+let client = agent.client();
+
+assert!(client.is_browser());
+assert_eq!(client.name.as_deref(), Some(&b"Chrome"[..]));
+```
+
+Appwrite already runs 31 of its 53 Utopia libraries on Rust, fully or in part. A PHP extension serves the PHP classes from the crates, so Appwrite's PHP code keeps calling the same classes while Rust answers them. That extension is also why Utopia PHP in the framework benchmark runs its router and validators in Rust.
+
+# Utopia for Rust benchmark results at a glance
+
+Across the four routes and nine servers, this is how `utopia-http` compares:
+
+- **Against Utopia PHP**, which Appwrite ran before, `utopia-http` serves 2.3 to 2.8 times the requests, uses less than half the CPU at the same load, and uses an eighth of the memory at rest.
+- **Against Laravel Rust**, the closest server, `utopia-http` serves 1.07 to 1.08 times the requests when both run at the same moment. On routes that validate input, Laravel Rust executes 1.6 to 1.9 times as many instructions per request.
+- **Against Laravel Go**, `utopia-http` serves 2.1 to 2.9 times the requests.
+- **Against Symfony**, it serves 3.8 to 7.7 times the requests on Swoole, and 8.0 to 12.1 times on FrankenPHP.
+- **Against Laravel PHP**, it serves 24 to 35 times the requests on Octane, and 49 to 64 times on PHP-FPM.
+- **On memory**, `utopia-http` has the lowest peak of the nine servers, 20.4 MiB. At rest, Laravel Go uses less, 5.0 MiB against 7.2 MiB.
+- **Crate by crate**, the Rust crates beat the PHP libraries they replace in 177 of 184 benchmarks, and the median crate is 4.0 times faster.
+
+# Utopia for Rust already powers Appwrite
+
+Utopia for Rust powers a growing number of Appwrite's services. As we shared when [Appwrite started moving from PHP to Rust](/blog/post/appwrite-is-moving-from-php-to-rust), each service moves to Rust one at a time, and every service that moves is built on these crates. [Appwrite Cloud](/sign-up) is already seeing the gains in production, and we look forward to developers trying the crates out for themselves.
+
+If you want to build with Utopia for Rust, every crate is open source and published on crates.io. [utopia-rs.dev](https://utopia-rs.dev) has a getting-started guide, the full API and runnable examples for each crate, and its [Rust vs PHP page](https://utopia-rs.dev/vs-php) lists every crate benchmark with its CPU and memory. For the full list of crates and how they fit together, read [Introducing Utopia for Rust](/blog/post/introducing-utopia-for-rust).
