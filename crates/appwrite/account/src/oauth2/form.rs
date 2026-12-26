@@ -181,12 +181,12 @@ impl Provider for Adapter {
 
     async fn user_email(&mut self, token: &str) -> Outcome<String> {
         let service = self.service;
+        if service == Service::Strava {
+            return Ok(String::new());
+        }
         let user = self.profile(token).await?;
         if service == Service::Box {
             return Ok(field(user, "login"));
-        }
-        if service == Service::Strava {
-            return Ok(String::new());
         }
         // WordPress uses separate fields for displaying the address and asserting verification.
         if service == Service::WordPress && empty(user.get("verified")) {
