@@ -58,7 +58,7 @@ async function onCreate(domain: string) {
   creates.push(domain)
   if (claimed) return
   throw new AppwriteException(
-    'This domain belongs to another organization. Add a TXT record _appwrite.example.com with the value domain:org1, then create the domain again to claim it.',
+    'This domain belongs to another organization. Add a TXT record _appwrite.example.com with the value domain:org1:7, then create the domain again to claim it.',
     409,
     'domain_claim_required',
   )
@@ -85,7 +85,7 @@ describe('CreateDomainDialog claim step', () => {
         open: true,
         onOpenChange: () => {},
         onCreate,
-        organizationId: 'org1',
+        claimValue: 'domain:org1:7',
       }),
     )
 
@@ -94,13 +94,13 @@ describe('CreateDomainDialog claim step', () => {
 
     expect(await view.findByText('Claim domain ownership')).toBeTruthy()
     expect(view.getAllByText('_appwrite').length).toBeGreaterThan(0)
-    expect(view.getAllByText('domain:org1').length).toBeGreaterThan(0)
+    expect(view.getAllByText('domain:org1:7').length).toBeGreaterThan(0)
 
     // Still not there: the step stays, with the server's message.
     fireEvent.click(view.getByText('Verify & claim'))
     expect(
       await view.findByText(
-        'This domain belongs to another organization. Add a TXT record _appwrite.example.com with the value domain:org1, then create the domain again to claim it.',
+        'This domain belongs to another organization. Add a TXT record _appwrite.example.com with the value domain:org1:7, then create the domain again to claim it.',
       ),
     ).toBeTruthy()
 
