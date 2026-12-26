@@ -16,7 +16,7 @@ pub const ROUTE: Route = route!(
     Method::POST, "/v1/reviews/repositories/:repositoryId/learnings",
     namespace: "", name: "createRepositoryLearning", sdk: "",
     scopes: &["public"], groups: &[Group::Api], labels: service::LABELS,
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(context: &mut Context) -> Result<Reply> {

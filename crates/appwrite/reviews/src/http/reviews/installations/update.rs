@@ -22,7 +22,7 @@ pub const ROUTE: Route = route!(
     group: "installations", auth: &["Admin", "Key"],
     preview_only: true,
     params: Params, responses: &[ok!("installation")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
