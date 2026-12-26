@@ -1,6 +1,6 @@
 # Only the final stage runs on the target platform, so arm64 cross-builds
 # from an amd64 runner without emulating Bun.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4 AS base
+FROM --platform=$BUILDPLATFORM oven/bun:1.5@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS base
 
 WORKDIR /app
 COPY package.json package.json
@@ -52,7 +52,7 @@ ARG TARGETARCH
 RUN bun install --frozen-lockfile --production --os=linux \
     --cpu="$([ "${TARGETARCH}" = amd64 ] && echo x64 || echo "${TARGETARCH}")"
 
-FROM oven/bun:1.4 AS final
+FROM oven/bun:1.5@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS final
 
 WORKDIR /app
 

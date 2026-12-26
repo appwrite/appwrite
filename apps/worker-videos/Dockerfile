@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # Appwrite videos queue worker (apps/worker-videos).
 #
@@ -7,7 +7,7 @@
 # The build context is filtered by apps/worker-videos/Dockerfile.dockerignore.
 
 ARG RUST_VERSION=1.100.0
-ARG ALPINE_VERSION=3.23
+ARG ALPINE_VERSION=3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 FROM rust:${RUST_VERSION}-alpine AS builder
 

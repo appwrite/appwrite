@@ -69,14 +69,14 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "status=$status" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.tag.outputs.status != '200'
 
       - name: Build
         if: steps.tag.outputs.status != '200'
         run: docker buildx build --target route-exporter .
 
-      - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: steps.tag.outputs.status == '404'
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
