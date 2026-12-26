@@ -62,7 +62,7 @@ impl Catalogs {
         // Only Ready writes use this catalog. A missing file leaves those requests on PHP.
         let events =
             if config.development && config.ready_routes { read(config.asset(assets::EVENTS)).await } else { None };
-        Some(Self { versions, framework_config, function_frameworks, function_templates, events })
+        Some(Self { versions, function_frameworks, framework_config, events, function_templates })
     }
 
     /// Function writes validate against the host catalog before checking the runtime stage.
