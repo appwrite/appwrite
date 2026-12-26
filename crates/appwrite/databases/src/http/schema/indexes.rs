@@ -14,7 +14,7 @@ use utopia_database::{Database, Document, Kind, PermissionType, Query, Value};
 use utopia_http::Response;
 
 use super::definitions::Owner;
-use super::job::{Fields, Job, Operation};
+use super::job::{Fields, Job, Operation, Queue};
 use super::{collection, database, model};
 use crate::Api;
 use crate::unported::Unported;
@@ -96,6 +96,7 @@ pub(in crate::http) async fn create(
         return Err(Error::with_message(api.index_invalid(), validator.description()));
     }
 
+    let queue = Queue::of(context)?;
     context.commit();
     let index = db.create_document("indexes", index).await.map_err(|error| match error.kind() {
         Kind::Duplicate => Error::with_params(api.index_exists(), &[&key]),
@@ -110,7 +111,7 @@ pub(in crate::http) async fn create(
 
     owner.event(context, database_id);
     context.event_param("indexId", index.id());
-    publish(context, api, owner, &index, Operation::CreateIndex).await?;
+    publish(context, api, owner, &index, Operation::CreateIndex, &queue).await?;
     let mut response = rules::json(&model::index(api, &index)?)?;
     response.set_status(StatusCode::ACCEPTED);
     Ok(response)
@@ -150,6 +151,7 @@ pub(in crate::http) async fn delete(
         return Err(Error::with_params(api.index_not_found(), &[key]));
     }
 
+    let queue = Queue::of(context)?;
     context.commit();
     // One that is being built, or failed, keeps its status.
     if is_available(&index) {
@@ -160,7 +162,7 @@ pub(in crate::http) async fn delete(
     owner.event(context, database_id);
     context.event_param("indexId", index.id());
     context.event_payload(&rules::Payload(&model::index(api, &index)?));
-    publish(context, api, owner, &index, Operation::DeleteIndex).await?;
+    publish(context, api, owner, &index, Operation::DeleteIndex, &queue).await?;
     Ok(context.no_content())
 }
 
@@ -177,6 +179,7 @@ async fn publish(
     owner: Owner<'_>,
     index: &Document,
     operation: Operation,
+    queue: &Queue,
 ) -> Result<()> {
     Job {
         operation,
@@ -185,6 +188,6 @@ async fn publish(
         collection: Some(owner.collection),
         item: Some(index),
     }
-    .publish(context)
+    .publish(context, queue)
     .await
 }

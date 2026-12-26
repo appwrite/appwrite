@@ -37,6 +37,11 @@ pub trait Broker: Send + Sync + 'static {
         Box::pin(async move { self.publish(queue, &payload).await })
     }
 
+    /// Whether the broker sends to `queue`, for an action to ask before it writes what the job is about.
+    fn accepts(&self, _queue: &str) -> bool {
+        true
+    }
+
     /// `getQueueSize(new Queue($queue), $failed)`: the jobs waiting on `queue`, or those it could
     /// not get through. `None` from a broker that cannot count.
     fn size<'a>(&'a self, _queue: &'a str, _failed: bool) -> BoxFuture<'a, Result<Option<u64>, String>> {
@@ -96,6 +101,11 @@ impl Publisher {
         }
         let broker = self.broker.as_ref().map_err(Clone::clone)?;
         broker.publish_owned(queue, payload).await
+    }
+
+    /// [`Broker::accepts`]; no queue without a broker.
+    pub fn accepts(&self, queue: &str) -> bool {
+        self.broker.as_ref().is_ok_and(|broker| broker.accepts(queue))
     }
 
     /// [`Broker::size`]. It reads only, so a shadow process may ask.
