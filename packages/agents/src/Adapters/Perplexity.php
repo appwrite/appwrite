@@ -18,4 +18,14 @@ class Perplexity extends Compatible
     {
         return 'max_tokens';
     }
+
+    protected function headers(): array
+    {
+        $headers = parent::headers();
+        if (strtolower((string) parse_url($this->endpoint, \PHP_URL_HOST)) === 'api.perplexity.ai') {
+            $headers['X-Pplx-Integration'] = 'appwrite';
+        }
+
+        return $headers;
+    }
 }
