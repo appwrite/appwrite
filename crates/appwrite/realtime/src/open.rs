@@ -34,7 +34,7 @@ const FORBIDDEN: u16 = 401;
 const SERVER_ERROR: u16 = 500;
 const PROJECT_HEADER: &str = "x-appwrite-project";
 /// The role of a connection nobody is signed in on (`Role::guests()`).
-const GUESTS: &str = "guests";
+pub(crate) const GUESTS: &str = "guests";
 const PROJECT_PARAMETER: &str = "project";
 const CHANNELS_PARAMETER: &str = "channels";
 
