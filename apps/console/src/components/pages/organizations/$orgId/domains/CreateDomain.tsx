@@ -20,7 +20,7 @@ import { useT } from '@/lib/i18n/translate'
 import { getAppwriteErrorInfo } from '@/lib/utils/error-formatting'
 import {
   domainFieldError,
-  getOrganizationDomainClaimRecord,
+  getClaimRecord,
   isOrganizationDomainClaimError,
   isValidDomain,
 } from '@/lib/utils/proxy-domains'
@@ -31,7 +31,8 @@ interface CreateDomainDialogProps {
   /** Rejects with the claim error when another organization holds the domain. */
   onCreate: (domain: string) => Promise<void>
   isLoading?: boolean
-  organizationId: string
+  /** The organization's TXT value that claims a domain another holds. */
+  claimValue?: string
 }
 
 export function CreateDomainDialog({
@@ -39,13 +40,14 @@ export function CreateDomainDialog({
   onOpenChange,
   onCreate,
   isLoading = false,
-  organizationId,
+  claimValue,
 }: CreateDomainDialogProps) {
   const t = useT()
   const [domain, setDomain] = useState('')
   const [domainTouched, setDomainTouched] = useState(false)
   // Another organization holds the domain: the TXT record takes it over.
   const [claimDomain, setClaimDomain] = useState<string | null>(null)
+  const [claimMessage, setClaimMessage] = useState('')
   const [verificationError, setVerificationError] =
     useState<DomainVerificationError | null>(null)
   const domainError = domainFieldError(domain, domainTouched, t)
@@ -66,6 +68,7 @@ export function CreateDomainDialog({
     } catch (error) {
       if (!isOrganizationDomainClaimError(error)) return
       if (claimDomain === null) {
+        setClaimMessage(getAppwriteErrorInfo(error).message ?? '')
         setClaimDomain(name)
         return
       }
@@ -93,16 +96,15 @@ export function CreateDomainDialog({
     void create(claimDomain)
   }
 
-  const record = claimDomain
-    ? getOrganizationDomainClaimRecord(claimDomain, organizationId)
-    : null
+  const record =
+    claimDomain && claimValue ? getClaimRecord(claimDomain, claimValue) : null
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={claimDomain ? 'sm:max-w-2xl p-0' : 'sm:max-w-md p-0'}
       >
-        {claimDomain && record ? (
+        {claimDomain ? (
           <form onSubmit={handleClaim}>
             <DialogHeader className="px-6 pt-6 pb-4 text-start">
               <DialogTitle>{t('Claim domain ownership')}</DialogTitle>
@@ -121,17 +123,28 @@ export function CreateDomainDialog({
             <div className="border-t border-border" />
             <div className="space-y-3 px-6 py-4">
               <DomainVerificationAlert error={verificationError} />
-              <div className="overflow-x-auto">
-                <DnsRecordsTable records={[record]} showTtl={true} fullValues />
-              </div>
-              {/* Providers append the zone to the host. */}
-              <p className="text-[12px] text-muted-foreground">
-                {t(
-                  "Enter only {name} in your DNS provider's Host or Name field. Most providers add {apex} for you.",
-                )
-                  .replace('{name}', record.name)
-                  .replace('{apex}', getZone(claimDomain))}
-              </p>
+              {record ? (
+                <>
+                  <div className="overflow-x-auto">
+                    <DnsRecordsTable
+                      records={[record]}
+                      showTtl={true}
+                      fullValues
+                    />
+                  </div>
+                  {/* Providers append the zone to the host. */}
+                  <p className="text-[12px] text-muted-foreground">
+                    {t(
+                      "Enter only {name} in your DNS provider's Host or Name field. Most providers add {apex} for you.",
+                    )
+                      .replace('{name}', record.name)
+                      .replace('{apex}', getZone(claimDomain))}
+                  </p>
+                </>
+              ) : (
+                // Without the value, the server's sentence names the record.
+                <p className="text-[13px] break-words">{claimMessage}</p>
+              )}
               <p className="text-[12px] text-muted-foreground">
                 {t('DNS changes can take time to propagate.')}
               </p>

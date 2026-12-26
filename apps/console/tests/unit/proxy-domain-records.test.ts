@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test'
 import { AppwriteException } from '@appwrite.io/console'
 import {
   getClaimRecord,
-  getOrganizationDomainClaimRecord,
   getOwnershipCheck,
   getOwnershipHostname,
   getRecordName,
@@ -135,20 +134,6 @@ describe('ownership record of a contested rule', () => {
         records: [cname, { type: 'TXT', status: 'verified', required: false }],
       }),
     ).toBe(false)
-  })
-})
-
-describe('getOrganizationDomainClaimRecord', () => {
-  test('puts domain:<organizationId> at _appwrite, not the team:<id> of a sign-on domain', () => {
-    expect(getOrganizationDomainClaimRecord('example.com', 'org1')).toEqual({
-      type: 'TXT',
-      name: '_appwrite',
-      value: 'domain:org1',
-      ttl: 3600,
-    })
-    expect(
-      getOrganizationDomainClaimRecord('shop.example.co.uk', 'org1').name,
-    ).toBe('_appwrite.shop')
   })
 })
 
