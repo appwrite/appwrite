@@ -360,6 +360,7 @@ dependencies = [
  "utopia-async",
  "utopia-auth",
  "utopia-cache",
+ "utopia-circuit-breaker",
  "utopia-clickhouse",
  "utopia-client",
  "utopia-config",

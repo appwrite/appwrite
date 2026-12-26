@@ -11,8 +11,8 @@ use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::driver::Config as DriverConfig;
 use utopia_database::adapter::sql::{Engine, Sql};
 
-use super::Hooks;
 use super::pwned::Pwned;
+use super::{Hooks, Timelimit};
 use crate::assets;
 use crate::bus::Bus;
 use crate::config::{Config, DatabaseDsn, RedisDsn, RedisServers};
@@ -72,6 +72,7 @@ pub struct State {
     /// Redis for the abuse limits (PHP's `timelimit` pool); `None` for a
     /// `none://` connection, which counts nothing (PHP's `TimeLimit\None`).
     pub abuse: Option<ConnectionManager>,
+    timelimit: Option<Timelimit>,
     pub translations: Translations,
     pub(crate) phone_codes: Option<Vec<crate::locale::phones::CallingCode>>,
     pub(crate) country_codes: Option<Vec<String>>,
@@ -273,10 +274,18 @@ impl State {
         Ok(state)
     }
 
-    /// Records the cache's, requests' and shadow mode's metrics with `telemetry`; pools take theirs in
+    /// The ordinary limiter store. Clones share the same circuit across requests.
+    pub fn timelimit(&self) -> Option<Timelimit> {
+        self.timelimit.clone()
+    }
+
+    /// Records the cache's, limiter's, requests' and shadow mode's metrics with `telemetry`; pools take theirs in
     /// [`State::new`].
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
+        if let Some(store) = &self.timelimit {
+            store.set_telemetry(telemetry.clone());
+        }
         if let Some(cache) = self.databases.dedicated_cache.get() {
             cache.set_telemetry(telemetry.clone());
         }
@@ -411,6 +420,7 @@ impl State {
             publisher,
             pubsub,
             lock,
+            timelimit: abuse.as_ref().map(|redis| Timelimit::new(redis.clone(), hooks.timelimit_breaker())),
             abuse,
             phone_codes: crate::locale::phones::load(&config.asset(assets::PHONES)).await,
             country_codes: crate::locale::places::load(&config.asset(assets::COUNTRIES)).await,
