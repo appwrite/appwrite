@@ -100,13 +100,13 @@ export const analyticsProductContent: ProductPageContent = {
     {
       question: 'How long is data kept, and how do I delete it?',
       answer:
-        'Reports cover the last 30 days on Free, 90 days on Pro, and 180 days on Scale. Data older than 180 days is removed automatically. Deleting a property permanently purges all of its events.',
+        'Reports cover the last 30 days on Free and 90 days on Start and Pro. Enterprise plans can set a custom period. Data older than 180 days is removed automatically. Deleting a property permanently purges all of its events.',
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
     {
       question: 'How is Appwrite Analytics priced?',
       answer:
-        'Analytics is included in every Appwrite plan. Free covers one property and 50,000 events a month. Pro includes five properties and 100,000 events a month, and additional events cost $3 per 100,000.',
+        'Analytics is included in every Appwrite plan. Free covers one property per project and 50,000 events a month across the organization. Start includes 50,000 events a month per project and Pro includes 100,000, both with unlimited properties, and additional events cost $3 per 100,000.',
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
   ],
