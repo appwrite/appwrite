@@ -1784,6 +1784,7 @@ jobs:
             /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets \
             /v1/reports /v1/reports/unknown /v1/reports/unknown/insights /v1/reports/unknown/insights/unknown \
             /v1/alerts /v1/alerts/unknown /v1/monitors /v1/monitors/unknown \
+            /v1/projects \
             /v1/organization/escalations /v1/organization/escalations/unknown \
             /v1/migrations /v1/migrations/unknown; do
             for attempt in $(seq 1 15); do
@@ -2092,8 +2093,9 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            -e _APP_RUST_MODULES \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Projects \
-            --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation|testUpdateMockNumbers' --fail-on-skipped --fail-on-empty-test-suite
+            --filter 'testListProject$|testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation|testUpdateMockNumbers' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Project suite through Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
