@@ -29,12 +29,14 @@ impl Parameter for Field {
     }
 }
 
+pub mod auth;
 pub mod schedules;
 pub mod stages;
 pub mod team;
 
 pub(crate) const ROUTES: &[Route] = &[
     team::update::ROUTE,
+    auth::mock_numbers::update::ROUTE,
     schedules::create::ROUTE,
     schedules::get::ROUTE,
     schedules::list::ROUTE,

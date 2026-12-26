@@ -2,6 +2,7 @@
 use appwrite_core::platform::{Module, Route};
 
 mod model;
+mod unported;
 
 mod http {
     pub mod projects;
