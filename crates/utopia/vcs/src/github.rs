@@ -9,7 +9,7 @@ use utopia_cache::Cache;
 
 use crate::adapter::{Adapter, CheckRun, Git, VcsType, WebhookId, WebhookScope, commit_status_state};
 use crate::error::{Error, Result};
-use crate::git::{self, encode_path, normalize_repository_path};
+use crate::git::{self, encode_reference, encode_repository, encode_repository_path, encode_segment};
 use crate::php::{self, at, each, empty, object, or, path, s};
 use crate::smart_http::SmartHttpRemote;
 use crate::transport::{Call, Method, Transport};
@@ -81,7 +81,7 @@ impl GitHub {
     pub fn new(cache: Arc<Cache>) -> Self {
         GitHub {
             cache,
-            transport: Transport::new("https://api.github.com"),
+            transport: Transport::new("github", "https://api.github.com"),
             access_token: String::new(),
             jwt_token: None,
             installation_id: None,
@@ -145,7 +145,11 @@ impl GitHub {
         let response = self
             .transport
             .call(
-                Call::post(format!("/app/installations/{installation}/access_tokens")).auth(format!("Bearer {token}")),
+                Call::post(format!(
+                    "/app/installations/{}/access_tokens",
+                    encode_segment(&installation, "Installation")?
+                ))
+                .auth(format!("Bearer {token}")),
             )
             .await?;
         let body = response.body.clone();
@@ -200,9 +204,10 @@ impl GitHub {
         }
 
         let installation = self.installation()?;
-        let call = Call::post(format!("/app/installations/{installation}/access_tokens"))
-            .auth(format!("Bearer {}", self.jwt()?))
-            .params(params);
+        let call =
+            Call::post(format!("/app/installations/{}/access_tokens", encode_segment(installation, "Installation")?))
+                .auth(format!("Bearer {}", self.jwt()?))
+                .params(params);
         let response = self.transport.call(call).await?;
         let body = response.body;
         let (Value::Str(token), Value::Str(expires_at)) = (at(&body, "token"), at(&body, "expires_at")) else {
@@ -245,8 +250,13 @@ impl GitHub {
     ///
     /// PHP: `getCollaboratorPermission()`.
     pub async fn collaborator_permission(&self, owner: &str, repository_name: &str, username: &str) -> Result<String> {
-        let response =
-            self.get(format!("/repos/{owner}/{repository_name}/collaborators/{username}/permission")).await?;
+        let response = self
+            .get(format!(
+                "/repos/{}/collaborators/{}/permission",
+                encode_repository(owner, repository_name)?,
+                encode_segment(username, "User")?
+            ))
+            .await?;
         if response.status == 404 {
             return Ok("none".into());
         }
@@ -277,9 +287,10 @@ impl GitHub {
     ) -> Result<Vec<Value>> {
         let per_page = per_page.clamp(1, 100);
         if !search.is_empty() {
-            let encoded = php_std::encoding::rawurlencode(search.as_bytes()).replace("%2F", "/");
-            let response =
-                self.get(format!("/repos/{owner}/{repository_name}/git/matching-refs/heads/{encoded}")).await?;
+            let Ok(encoded) = encode_reference(search) else { return Ok(Vec::new()) };
+            let response = self
+                .get(format!("/repos/{}/git/matching-refs/heads/{encoded}", encode_repository(owner, repository_name)?))
+                .await?;
             let Value::Array(refs) = &response.body else { return Ok(Vec::new()) };
             if !(200..300).contains(&response.status) {
                 return Ok(Vec::new());
@@ -295,7 +306,7 @@ impl GitHub {
         let response = self
             .transport
             .call(
-                Call::get(format!("/repos/{owner}/{repository_name}/branches"))
+                Call::get(format!("/repos/{}/branches", encode_repository(owner, repository_name)?))
                     .auth(self.bearer())
                     .params(object([("page", Value::Int(page)), ("per_page", Value::Int(per_page))])),
             )
@@ -414,7 +425,7 @@ impl Adapter for GitHub {
     }
 
     async fn user(&self, username: &str) -> Result<Value> {
-        let response = self.transport.call(Call::get(format!("/users/{username}"))).await?;
+        let response = self.transport.call(Call::get(format!("/users/{}", encode_segment(username, "User")?))).await?;
         let mut headers: Array =
             response.headers.iter().map(|(k, v)| (php_std::ArrayKey::from(k.as_str()), s(v))).collect();
         headers.set(php_std::ArrayKey::from("status-code"), Value::Int(response.status));
@@ -427,7 +438,10 @@ impl Adapter for GitHub {
         }
         let response = self
             .transport
-            .call(Call::get(format!("/app/installations/{installation_id}")).auth(format!("Bearer {}", self.jwt()?)))
+            .call(
+                Call::get(format!("/app/installations/{}", encode_segment(installation_id, "Installation")?))
+                    .auth(format!("Bearer {}", self.jwt()?)),
+            )
             .await?;
         if response.status == 404 {
             return Err(Error::OwnerNotFound(format!("Installation '{installation_id}' was not found.")));
@@ -455,7 +469,10 @@ impl Adapter for GitHub {
         let installation = self.installation()?;
         let response = self
             .transport
-            .call(Call::get(format!("/app/installations/{installation}")).auth(format!("Bearer {}", self.jwt()?)))
+            .call(
+                Call::get(format!("/app/installations/{}", encode_segment(installation, "Installation")?))
+                    .auth(format!("Bearer {}", self.jwt()?)),
+            )
             .await?;
         Ok(php::is_str(&or(response.at("repository_selection"), ""), "all"))
     }
@@ -587,7 +604,7 @@ impl Adapter for GitHub {
     }
 
     async fn repository(&self, owner: &str, repository_name: &str) -> Result<Value> {
-        let response = self.get(format!("/repos/{owner}/{repository_name}")).await?;
+        let response = self.get(format!("/repos/{}", encode_repository(owner, repository_name)?)).await?;
         if response.status == 404 || response.status == 422 {
             return Err(Error::RepositoryNotFound("Repository not found.".into()));
         }
@@ -598,7 +615,7 @@ impl Adapter for GitHub {
         let response = self
             .transport
             .call(
-                Call::post(format!("/orgs/{owner}/repos"))
+                Call::post(format!("/orgs/{}/repos", encode_segment(owner, "Owner")?))
                     .auth(self.bearer())
                     .params(object([("name", s(repository_name)), ("private", Value::Bool(private))])),
             )
@@ -615,7 +632,10 @@ impl Adapter for GitHub {
     async fn delete_repository(&self, owner: &str, repository_name: &str) -> Result<bool> {
         let response = self
             .transport
-            .call(Call::new(Method::Delete, format!("/repos/{owner}/{repository_name}")).auth(self.bearer()))
+            .call(
+                Call::new(Method::Delete, format!("/repos/{}", encode_repository(owner, repository_name)?))
+                    .auth(self.bearer()),
+            )
             .await?;
         if response.status >= 400 {
             return Err(failed(
@@ -629,7 +649,9 @@ impl Adapter for GitHub {
     async fn pull_request_from_branch(&self, owner: &str, repository_name: &str, branch: &str) -> Result<Value> {
         let response = self
             .get(format!(
-                "/repos/{owner}/{repository_name}/pulls?head={owner}:{}&state=open&sort=updated&per_page=1",
+                "/repos/{}/pulls?head={}:{}&state=open&sort=updated&per_page=1",
+                encode_repository(owner, repository_name)?,
+                php::rawurlencode(owner),
                 php_std::encoding::urlencode(branch.as_bytes())
             ))
             .await?;
@@ -637,7 +659,8 @@ impl Adapter for GitHub {
     }
 
     async fn pull_request(&self, owner: &str, repository_name: &str, number: i64) -> Result<Value> {
-        let response = self.get(format!("/repos/{owner}/{repository_name}/pulls/{number}")).await?;
+        let response =
+            self.get(format!("/repos/{}/pulls/{number}", encode_repository(owner, repository_name)?)).await?;
         if response.status >= 400 {
             return Err(failed(format!("Failed to get pull request: HTTP {}", response.status), response.status));
         }
@@ -653,7 +676,7 @@ impl Adapter for GitHub {
             let response = self
                 .transport
                 .call(
-                    Call::get(format!("/repos/{owner}/{repository_name}/pulls/{number}/files"))
+                    Call::get(format!("/repos/{}/pulls/{number}/files", encode_repository(owner, repository_name)?))
                         .auth(self.bearer())
                         .params(object([("per_page", Value::Int(per_page)), ("page", Value::Int(current))])),
                 )
@@ -685,7 +708,7 @@ impl Adapter for GitHub {
         let response = self
             .transport
             .call(
-                Call::post(format!("/repos/{owner}/{repository_name}/issues/{number}/comments"))
+                Call::post(format!("/repos/{}/issues/{number}/comments", encode_repository(owner, repository_name)?))
                     .auth(self.bearer())
                     .params(object([("body", s(comment))])),
             )
@@ -699,7 +722,13 @@ impl Adapter for GitHub {
     }
 
     async fn comment(&self, owner: &str, repository_name: &str, comment_id: &str) -> Result<String> {
-        let response = self.get(format!("/repos/{owner}/{repository_name}/issues/comments/{comment_id}")).await?;
+        let response = self
+            .get(format!(
+                "/repos/{}/issues/comments/{}",
+                encode_repository(owner, repository_name)?,
+                encode_segment(comment_id, "Comment")?
+            ))
+            .await?;
         let body = or(response.body, Value::Array(Array::new()));
         php::return_string(or(at(&body, "body"), ""), &format!("{CLASS}::getComment"))
     }
@@ -714,9 +743,16 @@ impl Adapter for GitHub {
         let response = self
             .transport
             .call(
-                Call::new(Method::Patch, format!("/repos/{owner}/{repository_name}/issues/comments/{comment_id}"))
-                    .auth(self.bearer())
-                    .params(object([("body", s(comment))])),
+                Call::new(
+                    Method::Patch,
+                    format!(
+                        "/repos/{}/issues/comments/{}",
+                        encode_repository(owner, repository_name)?,
+                        encode_segment(comment_id, "Comment")?
+                    ),
+                )
+                .auth(self.bearer())
+                .params(object([("body", s(comment))])),
             )
             .await?;
         let body = or(response.body, Value::Array(Array::new()));
@@ -921,7 +957,7 @@ impl Adapter for GitHub {
     }
 
     async fn repository_name(&self, repository_id: &str) -> Result<String> {
-        let response = self.get(format!("/repositories/{repository_id}")).await?;
+        let response = self.get(format!("/repositories/{}", encode_segment(repository_id, "Repository")?)).await?;
         let body = or(response.body, Value::Array(Array::new()));
         let fields = php::expect_array(&body, "array_key_exists", "#2 ($array)")?;
         if !fields.contains_key(&php_std::ArrayKey::from("name")) {
@@ -935,7 +971,8 @@ impl Adapter for GitHub {
     }
 
     async fn list_tags(&self, owner: &str, repository_name: &str, search: &str) -> Result<Vec<Value>> {
-        let mut call = Call::get(format!("/repos/{owner}/{repository_name}/git/matching-refs/tags/"));
+        let mut call =
+            Call::get(format!("/repos/{}/git/matching-refs/tags/", encode_repository(owner, repository_name)?));
         if php::filled(&self.access_token) {
             call = call.auth(self.bearer());
         }
@@ -964,14 +1001,20 @@ impl Adapter for GitHub {
     ) -> Result<()> {
         let response = self
             .transport
-            .call(Call::post(format!("/repos/{owner}/{repository_name}/statuses/{sha}")).auth(self.bearer()).params(
-                object([
+            .call(
+                Call::post(format!(
+                    "/repos/{}/statuses/{}",
+                    encode_repository(owner, repository_name)?,
+                    encode_reference(sha)?
+                ))
+                .auth(self.bearer())
+                .params(object([
                     ("state", s(commit_status_state(state))),
                     ("target_url", s(target_url)),
                     ("description", s(description)),
                     ("context", s(context)),
-                ]),
-            ))
+                ])),
+            )
             .await?;
         if response.status >= 400 {
             return Err(failed(format!("Failed to update commit status: HTTP {}", response.status), response.status));
@@ -1030,9 +1073,13 @@ impl Adapter for GitHub {
         let response = self
             .transport
             .call(
-                Call::get(format!("/repos/{owner}/{repository_name}/commits/{sha}/check-runs"))
-                    .auth(self.bearer())
-                    .params(object([("check_name", s(&name)), ("filter", s("latest"))])),
+                Call::get(format!(
+                    "/repos/{}/commits/{}/check-runs",
+                    encode_repository(owner, repository_name)?,
+                    encode_reference(sha)?
+                ))
+                .auth(self.bearer())
+                .params(object([("check_name", s(&name)), ("filter", s("latest"))])),
             )
             .await?;
         if response.status == 403 {
@@ -1102,7 +1149,11 @@ impl Adapter for GitHub {
         output(&mut body, run);
         let response = self
             .transport
-            .call(Call::post(format!("/repos/{owner}/{repository_name}/check-runs")).auth(self.bearer()).params(body))
+            .call(
+                Call::post(format!("/repos/{}/check-runs", encode_repository(owner, repository_name)?))
+                    .auth(self.bearer())
+                    .params(body),
+            )
             .await?;
         if response.status >= 400 {
             return Err(failed(format!("Failed to create check run: HTTP {}", response.status), response.status));
@@ -1111,7 +1162,13 @@ impl Adapter for GitHub {
     }
 
     async fn check_run(&self, owner: &str, repository_name: &str, check_run_id: &str) -> Result<Value> {
-        let response = self.get(format!("/repos/{owner}/{repository_name}/check-runs/{check_run_id}")).await?;
+        let response = self
+            .get(format!(
+                "/repos/{}/check-runs/{}",
+                encode_repository(owner, repository_name)?,
+                encode_segment(check_run_id, "Check run")?
+            ))
+            .await?;
         if response.status >= 400 {
             return Err(failed(
                 format!("Failed to get check run {check_run_id}: HTTP {}", response.status),
@@ -1147,9 +1204,16 @@ impl Adapter for GitHub {
         let response = self
             .transport
             .call(
-                Call::new(Method::Patch, format!("/repos/{owner}/{repository_name}/check-runs/{check_run_id}"))
-                    .auth(self.bearer())
-                    .params(body),
+                Call::new(
+                    Method::Patch,
+                    format!(
+                        "/repos/{}/check-runs/{}",
+                        encode_repository(owner, repository_name)?,
+                        encode_segment(check_run_id, "Check run")?
+                    ),
+                )
+                .auth(self.bearer())
+                .params(body),
             )
             .await?;
         if response.status >= 400 {
@@ -1169,8 +1233,13 @@ impl Adapter for GitHub {
         recursive: bool,
     ) -> Result<Vec<Value>> {
         let suffix = if recursive { "?recursive=1" } else { "" };
-        let response =
-            self.get(format!("/repos/{owner}/{repository_name}/git/trees/{}{suffix}", encode_path(branch))).await?;
+        let response = self
+            .get(format!(
+                "/repos/{}/git/trees/{}{suffix}",
+                encode_repository(owner, repository_name)?,
+                encode_reference(branch)?
+            ))
+            .await?;
         if response.status == 404 {
             return Ok(Vec::new());
         }
@@ -1178,7 +1247,7 @@ impl Adapter for GitHub {
     }
 
     async fn list_repository_languages(&self, owner: &str, repository_name: &str) -> Result<Vec<Value>> {
-        let response = self.get(format!("/repos/{owner}/{repository_name}/languages")).await?;
+        let response = self.get(format!("/repos/{}/languages", encode_repository(owner, repository_name)?)).await?;
         let body = or(response.body, Value::Array(Array::new()));
         if !empty(&body) {
             return Ok(php::array_keys(php::expect_array(&body, "array_keys", "#1 ($array)")?));
@@ -1193,10 +1262,10 @@ impl Adapter for GitHub {
         path: &str,
         reference: &str,
     ) -> Result<Vec<Value>> {
-        let path = normalize_repository_path(path);
-        let mut url = format!("/repos/{owner}/{repository_name}/contents");
+        let Ok(path) = encode_repository_path(path) else { return Ok(Vec::new()) };
+        let mut url = format!("/repos/{}/contents", encode_repository(owner, repository_name)?);
         if php::filled(&path) {
-            url.push_str(&format!("/{}", encode_path(&path)));
+            url.push_str(&format!("/{}", path));
         }
         if php::filled(reference) {
             url.push_str(&format!("?ref={}", php_std::encoding::urlencode(reference.as_bytes())));
@@ -1217,7 +1286,7 @@ impl Adapter for GitHub {
         reference: &str,
     ) -> Result<Value> {
         let mut url =
-            format!("/repos/{owner}/{repository_name}/contents/{}", encode_path(&normalize_repository_path(path)));
+            format!("/repos/{}/contents/{}", encode_repository(owner, repository_name)?, encode_repository_path(path)?);
         if php::filled(reference) {
             url.push_str(&format!("?ref={}", php_std::encoding::urlencode(reference.as_bytes())));
         }
@@ -1239,7 +1308,13 @@ impl Adapter for GitHub {
     }
 
     async fn commit(&self, owner: &str, repository_name: &str, commit_hash: &str) -> Result<Value> {
-        let response = self.get(format!("/repos/{owner}/{repository_name}/commits/{commit_hash}")).await?;
+        let response = self
+            .get(format!(
+                "/repos/{}/commits/{}",
+                encode_repository(owner, repository_name)?,
+                encode_reference(commit_hash)?
+            ))
+            .await?;
         if response.status == 404 {
             return Err(Error::RepositoryNotFound("Commit not found.".into()));
         }
@@ -1261,8 +1336,13 @@ impl Adapter for GitHub {
     }
 
     async fn latest_commit(&self, owner: &str, repository_name: &str, branch: &str) -> Result<Value> {
-        let response =
-            self.get(format!("/repos/{owner}/{repository_name}/commits/{}?per_page=1", encode_path(branch))).await?;
+        let response = self
+            .get(format!(
+                "/repos/{}/commits/{}?per_page=1",
+                encode_repository(owner, repository_name)?,
+                encode_reference(branch)?
+            ))
+            .await?;
         if response.status == 404 {
             return Err(Error::RepositoryNotFound(format!("Branch not found: {branch}")));
         }
@@ -1296,11 +1376,11 @@ impl Adapter for GitHub {
         if format != "tarball" && format != "zipball" {
             return Err(Error::exception(format!("Invalid archive format: {format}. Use 'tarball' or 'zipball'."), 0));
         }
-        let mut url = format!("/repos/{owner}/{repository_name}/{format}");
+        let mut url = format!("/repos/{}/{format}", encode_repository(owner, repository_name)?);
         if php::filled(reference) {
             // Keep slashes so nested branch names still resolve.
             url.push('/');
-            url.push_str(&php_std::encoding::rawurlencode(reference.as_bytes()).replace("%2F", "/"));
+            url.push_str(&encode_reference(reference)?);
         }
         let response = self.transport.call(Call::get(url).auth(self.bearer()).raw().no_follow()).await?;
         if response.status == 404 {
@@ -1338,9 +1418,16 @@ impl Git for GitHub {
         let response = self
             .transport
             .call(
-                Call::new(Method::Put, format!("/repos/{owner}/{repository_name}/contents/{}", encode_path(filepath)))
-                    .auth(self.bearer())
-                    .params(payload),
+                Call::new(
+                    Method::Put,
+                    format!(
+                        "/repos/{}/contents/{}",
+                        encode_repository(owner, repository_name)?,
+                        encode_repository_path(filepath)?
+                    ),
+                )
+                .auth(self.bearer())
+                .params(payload),
             )
             .await?;
         if response.status >= 400 {
@@ -1361,7 +1448,7 @@ impl Git for GitHub {
         let response = self
             .transport
             .call(
-                Call::post(format!("/repos/{owner}/{repository_name}/git/refs"))
+                Call::post(format!("/repos/{}/git/refs", encode_repository(owner, repository_name)?))
                     .auth(self.bearer())
                     .params(object([("ref", s(format!("refs/heads/{new_branch}"))), ("sha", sha)])),
             )
@@ -1391,12 +1478,16 @@ impl Git for GitHub {
     ) -> Result<WebhookId> {
         let response = self
             .transport
-            .call(Call::post(format!("/repos/{owner}/{repository_name}/hooks")).auth(self.bearer()).params(object([
-                ("name", s("web")),
-                ("active", Value::Bool(true)),
-                ("events", php::list(events.iter().map(s).collect())),
-                ("config", object([("url", s(url)), ("content_type", s("json")), ("secret", s(secret))])),
-            ])))
+            .call(
+                Call::post(format!("/repos/{}/hooks", encode_repository(owner, repository_name)?))
+                    .auth(self.bearer())
+                    .params(object([
+                        ("name", s("web")),
+                        ("active", Value::Bool(true)),
+                        ("events", php::list(events.iter().map(s).collect())),
+                        ("config", object([("url", s(url)), ("content_type", s("json")), ("secret", s(secret))])),
+                    ])),
+            )
             .await?;
         if response.status >= 400 {
             return Err(failed(format!("Failed to create webhook: HTTP {}", response.status), response.status));

@@ -2,10 +2,13 @@
 //! reads back.
 
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use http::header::LOCATION;
+use http::{StatusCode, Uri};
 use php_std::{Str, Value};
-use utopia_client::{Client, Method as HttpMethod};
+use utopia_client::redirect::{is_redirect, is_same_origin, resolve};
+use utopia_client::{Bytes, Client, Method as HttpMethod};
 
 use crate::error::{Error, Result};
 use crate::php;
@@ -60,7 +63,7 @@ pub(crate) struct Call {
     pub params: Params,
     /// Whether a JSON response is decoded.
     pub decode: bool,
-    /// Whether redirects are followed.
+    /// Whether a redirect that stays on the provider is followed.
     pub follow: bool,
 }
 
@@ -132,6 +135,8 @@ impl Response {
 #[derive(Debug)]
 pub(crate) struct Transport {
     pub endpoint: String,
+    /// The provider's name in a log.
+    provider: &'static str,
     /// Whether self-signed certificates are accepted (PHP `$selfSigned`,
     /// `false` by default: provider certificates are verified).
     pub self_signed: bool,
@@ -141,35 +146,62 @@ pub(crate) struct Transport {
     /// Made on the first call: an adapter that only parses webhooks never
     /// needs them. One set verifies certificates, the other does not, so
     /// toggling `self_signed` after a call takes effect on the next one.
-    verifying: OnceLock<Clients>,
-    trusting: OnceLock<Clients>,
+    verifying: OnceLock<Client>,
+    trusting: OnceLock<Client>,
 }
 
-/// The clients of a [`Transport`]: one following redirects, one not.
-#[derive(Debug)]
-struct Clients {
-    following: Client,
-    direct: Client,
+/// How long a call may take, its redirects included.
+const TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How many redirects a `GET` follows.
+const MAX_REDIRECTS: usize = 3;
+
+/// A client that leaves redirects to [`Transport::send`].
+fn client(verify: bool) -> Client {
+    Client::new()
+        .with_header("user-agent", USER_AGENT)
+        .expect("constant user-agent header is valid")
+        .with_ssl_verification(verify)
+        .with_follow_redirects(false)
 }
 
-impl Clients {
-    fn new(verify: bool) -> Self {
-        let base = Client::new()
-            .with_header("user-agent", USER_AGENT)
-            .expect("constant user-agent header is valid")
-            .with_ssl_verification(verify)
-            .with_timeout(Duration::from_secs(15));
-        let following = base.with_follow_redirects(true).with_max_redirects(utopia_client::redirect::MAX_HOPS);
-        let direct = base.with_follow_redirects(false);
-        Clients { following, direct }
+/// Where a redirect of a `method` call from `from` leads, or why it is not followed. A call carries
+/// the installation's credential, so it stays on the provider: the same scheme, host and port, or
+/// the HTTPS side of a host asked over plain HTTP. A write is repeated once, and only where the
+/// provider asks for the same method and body.
+fn follow(method: Method, status: StatusCode, from: &Uri, location: &str, hops: usize) -> Result<Uri, &'static str> {
+    let write = method != Method::Get;
+    if write && !matches!(status, StatusCode::TEMPORARY_REDIRECT | StatusCode::PERMANENT_REDIRECT) {
+        return Err("a write is not repeated elsewhere");
     }
+    if hops >= if write { 1 } else { MAX_REDIRECTS } {
+        return Err("too many redirects");
+    }
+    let to = resolve(from, location).map_err(|_| "the address is not valid")?;
+    if to.authority().is_some_and(|authority| authority.as_str().contains('@')) {
+        return Err("the address names a user");
+    }
+    if is_same_origin(from, &to) || (!write && is_upgrade(from, &to)) {
+        return Ok(to);
+    }
+    Err("the address is not the provider's own")
+}
+
+/// Whether `to` is the HTTPS side, on its usual port, of a host asked over HTTP on its usual port.
+fn is_upgrade(from: &Uri, to: &Uri) -> bool {
+    from.scheme_str() == Some("http")
+        && to.scheme_str() == Some("https")
+        && from.port_u16().unwrap_or(80) == 80
+        && to.port_u16().unwrap_or(443) == 443
+        && from.host().zip(to.host()).is_some_and(|(from, to)| from.eq_ignore_ascii_case(to))
 }
 
 impl Transport {
     /// A transport calling `endpoint` (no trailing slash).
-    pub fn new(endpoint: impl Into<String>) -> Self {
+    pub fn new(provider: &'static str, endpoint: impl Into<String>) -> Self {
         Transport {
             endpoint: endpoint.into(),
+            provider,
             self_signed: false,
             headers: Vec::new(),
             verifying: OnceLock::new(),
@@ -214,31 +246,8 @@ impl Transport {
             });
         }
 
-        let clients = if self.self_signed {
-            self.trusting.get_or_init(|| Clients::new(false))
-        } else {
-            self.verifying.get_or_init(|| Clients::new(true))
-        };
-        let client = if call.follow { &clients.following } else { &clients.direct };
-
         let content_type = if form { "application/x-www-form-urlencoded" } else { "application/json" };
-        let mut builder = client.request(call.method.to_http(), &url).header("content-type", content_type);
-        for (name, value) in &self.headers {
-            builder = builder.header(*name, *value);
-        }
-        if let Some(authorization) = &call.authorization {
-            builder = builder.header("Authorization", authorization.as_str());
-        }
-        if let Some(body) = body {
-            builder = builder.body(body);
-        }
-        let response = match builder.send().await {
-            Ok(r) => r,
-            Err(e) if e.is_network() => {
-                return Err(Error::exception(format!("{e} with status code 0"), 0));
-            }
-            Err(e) => return Err(Error::Client(e)),
-        };
+        let response = self.send(&call, url, content_type, body).await?;
 
         let mut headers: Vec<(String, String)> = Vec::new();
         for (name, value) in response.headers().iter() {
@@ -270,6 +279,64 @@ impl Transport {
 
         Ok(Response { status, headers, body })
     }
+
+    /// Sends a call, and again where [`follow`] lets a redirect lead.
+    async fn send(
+        &self,
+        call: &Call,
+        mut url: String,
+        content_type: &str,
+        body: Option<Vec<u8>>,
+    ) -> Result<http::Response<Bytes>> {
+        let client = if self.self_signed {
+            self.trusting.get_or_init(|| client(false))
+        } else {
+            self.verifying.get_or_init(|| client(true))
+        };
+        let start = Instant::now();
+        let mut hops = 0;
+        loop {
+            let mut builder = client
+                .request(call.method.to_http(), &url)
+                .timeout(TIMEOUT.saturating_sub(start.elapsed()))
+                .header("content-type", content_type);
+            for (name, value) in &self.headers {
+                builder = builder.header(*name, *value);
+            }
+            if let Some(authorization) = &call.authorization {
+                builder = builder.header("Authorization", authorization.as_str());
+            }
+            if let Some(body) = &body {
+                builder = builder.body(body.clone());
+            }
+            let response = match builder.send().await {
+                Ok(response) => response,
+                Err(e) if e.is_network() => {
+                    return Err(Error::exception(format!("{e} with status code 0"), 0));
+                }
+                Err(e) => return Err(Error::Client(e)),
+            };
+            if !call.follow || !is_redirect(response.status(), response.headers()) {
+                return Ok(response);
+            }
+            let location = response.headers().get(LOCATION).and_then(|location| location.to_str().ok());
+            let next = match url.parse::<Uri>() {
+                Ok(from) => follow(call.method, response.status(), &from, location.unwrap_or_default().trim(), hops),
+                Err(_) => Err("the address is not valid"),
+            };
+            match next {
+                Ok(next) => url = next.to_string(),
+                Err(reason) => {
+                    tracing::warn!(provider = self.provider, reason, "a provider's redirect was not followed");
+                    return Err(Error::exception(
+                        format!("The provider redirected the request: {reason}."),
+                        i64::from(response.status().as_u16()),
+                    ));
+                }
+            }
+            hops += 1;
+        }
+    }
 }
 
 /// `http_build_query($params)` of the scalar and nested parameters adapters
@@ -285,7 +352,6 @@ fn query(params: &Value) -> String {
     .into_owned()
 }
 
-/// `http_build_query()` of a flat array of byte strings.
 /// `Utopia\Psr7\Uri::parse()`: what a path and its query cannot hold is encoded, and what is
 /// encoded already stays.
 fn encode_url(url: &str) -> String {
@@ -302,6 +368,7 @@ fn encode_url(url: &str) -> String {
     out
 }
 
+/// `http_build_query()` of a flat array of byte strings.
 fn form_encode(pairs: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
     let mut out = Vec::new();
     for (key, value) in pairs {
