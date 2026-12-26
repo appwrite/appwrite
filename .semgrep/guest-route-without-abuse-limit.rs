@@ -118,6 +118,29 @@ mod server {
     }
 }
 
+mod server_elsewhere {
+    // ruleid: rust.appwrite.guest-route-without-abuse-limit
+    pub const ROUTE: Route = route!(
+        POST "/v1/things/:thingId/sessions",
+        name: "createThingSession",
+        scopes: &["things.write", "sessions.write"],
+        serve: Rust(action),
+    );
+
+    pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+        let Params { thing_id } = params;
+        require_server(context)?;
+        create(context, &thing_id).await
+    }
+}
+
+// ok: rust.appwrite.guest-route-without-abuse-limit
+pub const EXECUTION: Route = route!(
+    Method::DELETE, "/v1/functions/:functionId/executions/:executionId", namespace: "functions", name: "deleteExecution", sdk: "deleteExecution",
+    scopes: &["executions.write", "execution.write"], groups: GROUPS, labels: Labels::NONE,
+    serve: Ready(action),
+);
+
 mod callback {
     // ok: rust.appwrite.guest-route-without-abuse-limit
     pub const ROUTE: Route = route!(
