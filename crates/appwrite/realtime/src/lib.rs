@@ -16,6 +16,7 @@ mod channels;
 mod connection;
 mod drain;
 mod events;
+mod expiry;
 mod filter;
 mod index;
 mod limit;

@@ -21,6 +21,7 @@ use appwrite_core::response::Render;
 
 use crate::caller::caller;
 use crate::channels::{self, Subscription};
+use crate::expiry::Expiry;
 use crate::limit::limited;
 use crate::owners::{Owners, Place};
 
@@ -40,7 +41,7 @@ const CHANNELS_PARAMETER: &str = "channels";
 /// A connection that was let in.
 pub(crate) struct Opened {
     _place: Option<Place>,
-    pub(crate) expires: Option<i64>,
+    pub(crate) expiry: Expiry,
     pub(crate) project: String,
     pub(crate) greeting: String,
     /// The roles its subscriptions are entered under: admin mode's, else the user's (`User::getRoles`).
@@ -85,7 +86,7 @@ fn named(request: &Request) -> String {
     request.query_value(PROJECT_PARAMETER).unwrap_or("").to_owned()
 }
 
-async fn project(state: &State, id: &str) -> Result<Arc<Project>, Refusal> {
+pub(crate) async fn project(state: &State, id: &str) -> Result<Arc<Project>, Refusal> {
     if id.is_empty() || id == Project::CONSOLE {
         return Ok(state.projects.console());
     }
@@ -172,11 +173,8 @@ pub(crate) async fn open(state: &State, request: &Request, owners: &Arc<Owners>)
         (None, Some(user)) => user.roles(),
         (None, None) => vec![GUESTS.to_owned()],
     };
-    // An impersonated connection still runs on the original caller's session.
-    let session = caller.session.as_ref().and_then(|session| session.expire).map(|time| time.unix());
-    let expires = session.into_iter().chain(caller.token_expire).min();
     Ok(Opened {
-        expires,
+        expiry: Expiry::new(&project, &caller),
         _place: place,
         project: project.id.clone(),
         greeting: greeting.to_string(),

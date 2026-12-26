@@ -156,7 +156,7 @@ fn answer(server: &Arc<Server>, request: Request<Incoming>, remote: SocketAddr) 
         match hyper::upgrade::on(request).await {
             Ok(upgraded) => {
                 let opening = open(&server.state, &client, &server.owners);
-                connection::serve(TokioIo::new(upgraded), membership, &server.index, opening).await;
+                connection::serve(TokioIo::new(upgraded), membership, &server.index, &server.state, opening).await;
             }
             Err(error) => tracing::debug!(%error, "upgrade failed"),
         }

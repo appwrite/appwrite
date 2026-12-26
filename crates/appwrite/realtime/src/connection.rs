@@ -9,10 +9,11 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::Instant;
 use tokio_websockets::{CloseCode, Error, Limits, Message, ServerBuilder, WebSocketStream};
 
-use utopia_database::datetime::Timestamp;
+use appwrite_core::platform::State;
 use utopia_span::Span;
 
 use crate::drain::Membership;
+use crate::expiry::Expiry;
 use crate::index::Index;
 use crate::message;
 use crate::open::{Opened, Refusal};
@@ -37,6 +38,7 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     stream: S,
     membership: Membership,
     index: &Arc<Index>,
+    state: &State,
     opening: impl Future<Output = Result<Opened, Refusal>>,
 ) {
     let limits = Limits::default().max_payload_len(Some(LARGEST_MESSAGE));
@@ -58,9 +60,9 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     // The greeting is queued before the index knows the connection, so no event overtakes it.
     let outbox = Arc::new(Outbox::default());
     let _ = outbox.push(Frame::whole(opened.greeting));
-    let _listening = index.enter(membership.id(), &opened.project, opened.roles, &opened.subscriptions, outbox.clone());
+    let listening = index.enter(membership.id(), &opened.project, opened.roles, &opened.subscriptions, outbox.clone());
 
-    let mut writing = Writing { expires: opened.expires, ..Writing::default() };
+    let mut writing = Writing { expiry: opened.expiry, ..Writing::default() };
     let mut silent = Instant::now() + SILENCE;
     loop {
         tokio::select! {
@@ -99,13 +101,16 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
             step = writing.step(&mut socket) => match step {
                 Step::Written => {}
                 Step::Expired => {
+                    if writing.expiry.renew(state, &opened.project, &listening).await {
+                        continue;
+                    }
                     unauthorized(&mut socket).await;
                     break;
                 }
                 Step::Received(Some(Ok(received))) => {
                     silent = Instant::now() + SILENCE;
                     if received.is_text() || received.is_binary() {
-                        if writing.expired() {
+                        if writing.expiry.expired() && !writing.expiry.renew(state, &opened.project, &listening).await {
                             unauthorized(&mut socket).await;
                             break;
                         }
@@ -147,7 +152,7 @@ enum Step {
 /// take a frame is still heard.
 #[derive(Default)]
 struct Writing {
-    expires: Option<i64>,
+    expiry: Expiry,
     /// Kept as it was queued until the socket takes it: its text is this connection's own copy.
     next: Option<Frame>,
     /// Whether the socket holds bytes it has not written out.
@@ -159,10 +164,6 @@ struct Writing {
 }
 
 impl Writing {
-    fn expired(&self) -> bool {
-        self.expires.is_some_and(|time| time <= Timestamp::now().unix())
-    }
-
     /// Notes a ping, whose answer the socket now holds. The number it holds unwritten.
     fn pinged(&mut self) -> usize {
         self.unflushed = true;
@@ -177,7 +178,7 @@ impl Writing {
                 match socket.poll_ready_unpin(context) {
                     Poll::Ready(Ok(())) => {
                         // The socket may have been blocked since this event was queued.
-                        if self.begun && self.expired() {
+                        if self.begun && self.expiry.expired() {
                             return Poll::Ready(Step::Expired);
                         }
                         let sent = self

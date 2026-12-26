@@ -48,6 +48,13 @@ pub(crate) struct Listening {
     connection: u64,
 }
 
+impl Listening {
+    /// A renewal may keep the existing subscriptions only while their roles still apply.
+    pub(crate) fn same_roles(&self, roles: &[String]) -> bool {
+        self.index.lock().connections.get(&self.connection).is_some_and(|held| held.roles == roles)
+    }
+}
+
 impl Drop for Listening {
     fn drop(&mut self) {
         self.index.remove(self.connection);
