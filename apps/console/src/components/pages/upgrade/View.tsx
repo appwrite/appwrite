@@ -73,6 +73,7 @@ type PlanRecord = {
   name?: string
   order?: number
   price?: number
+  currency?: string
   desc?: string
   description?: string
   selfService?: boolean
@@ -249,6 +250,7 @@ function Checkout({
           planId: plan.$id,
         }),
         price: plan.price ?? 0,
+        currency: plan.currency || 'USD',
         card: pricingCardFor(canonical),
         description: plan.desc ?? plan.description,
         action,
@@ -272,6 +274,7 @@ function Checkout({
     ? planOptions.find((plan) => plan.id === checkoutPlanId)
     : undefined
   const planPrice = selectedPlan?.price ?? 0
+  const planCurrency = selectedPlan?.currency ?? 'USD'
   const isPaidPlan = planPrice > 0
 
   const getAttempt = (planId: string): UpgradeAttempt => {
@@ -364,7 +367,11 @@ function Checkout({
   )
   const estimation = isCreateMode ? createEstimation : updateEstimation
   const awaitingCard = isCreateMode && !createEstimationMethodId
-  const totals = getCheckoutTotals(estimation.estimation, planPrice)
+  const totals = getCheckoutTotals(
+    estimation.estimation,
+    planPrice,
+    planCurrency,
+  )
 
   // ---------- why the button is off ----------
 
@@ -448,7 +455,8 @@ function Checkout({
     if (!accountId || !checkoutPlanId || !isPaidPlan) return
     measureOpenAiAdsCheckoutStarted(accountId, {
       id: checkoutPlanId,
-      price: planPrice,
+      // Ad conversions are reported in USD only.
+      price: planCurrency === 'USD' ? planPrice : undefined,
     })
   }
 
@@ -733,6 +741,7 @@ function Checkout({
       onNameChange={setOrganizationName}
       planName={selectedPlan.name}
       planPrice={planPrice}
+      planCurrency={planCurrency}
       estimation={estimation.estimation}
       estimationLoading={estimation.isLoading || estimation.isFetching}
       estimationError={estimation.error}

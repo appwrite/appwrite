@@ -7,22 +7,50 @@
 
 import { formatLocalizedDateTime } from '@/lib/i18n/date-format'
 
+// Minor-unit digits per currency, matching cloud's app/config/currencies.php.
+const CURRENCY_DECIMALS: Record<string, number> = { JPY: 0 }
+
+export function getCurrencyDecimals(currency: string): number {
+  return CURRENCY_DECIMALS[currency.toUpperCase()] ?? 2
+}
+
 /**
  * Format a number as currency
  * @param amount - The amount to format
  * @param currency - Currency code (default: USD)
+ * @param options.trimWholeAmounts - Drop the decimals of whole amounts (plan prices: "$25")
  * @returns Formatted currency string
  */
 export function formatCurrency(
   amount: number,
   currency: string = 'USD',
+  options?: { trimWholeAmounts?: boolean },
 ): string {
+  const decimals = getCurrencyDecimals(currency)
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    minimumFractionDigits:
+      options?.trimWholeAmounts && Number.isInteger(amount) ? 0 : decimals,
+    maximumFractionDigits: decimals,
   }).format(amount)
+}
+
+/** The currency's symbol on its own ("$"), for input adornments. */
+export function getCurrencySymbol(currency: string = 'USD'): string {
+  return (
+    new Intl.NumberFormat('en-US', { style: 'currency', currency })
+      .formatToParts(0)
+      .find((part) => part.type === 'currency')?.value ?? currency
+  )
+}
+
+/** The currency the organization is billed in; orgs created before multi-currency have none. */
+export function getOrganizationCurrency(organization: unknown): string {
+  return (
+    (organization as { billingCurrency?: string | null } | null | undefined)
+      ?.billingCurrency || 'USD'
+  )
 }
 
 /**

@@ -18,9 +18,9 @@ export function getPricingSchema() {
     url,
     publisher: getOrganizationSchema(),
     offers: pricingPlans
-      .filter((plan) => plan.price.startsWith('$'))
+      .filter((plan) => plan.prices?.USD !== undefined)
       .map((plan) => {
-        const price = plan.price.slice(1)
+        const price = String(plan.prices?.USD)
         return {
           '@type': 'Offer',
           name: plan.name,
