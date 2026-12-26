@@ -81,6 +81,8 @@ function figures(usage: Models.UsageOrganization | null | undefined): UsageFigur
     figure('Users', 'count', (u) => u.usersTotal),
     figure('Realtime messages', 'count', (u) => u.realtimeMessagesTotal),
     figure('Phone OTPs', 'count', (u) => u.authPhoneTotal),
+    // Cloud added this total after the SDK models were generated.
+    figure('Auth emails', 'count', (u) => (u as { authEmailTotal?: number }).authEmailTotal ?? 0),
     figure('Image transforms', 'count', (u) => u.imageTransformationsTotal),
   ]
 }

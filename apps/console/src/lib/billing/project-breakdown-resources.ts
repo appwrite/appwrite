@@ -285,6 +285,14 @@ const BASE_PROJECT_RESOURCES: Record<string, BillingProjectResourceMapping> = {
     planKey: 'authPhone',
     category: 'auth',
   },
+  authEmail: {
+    name: 'Auth emails',
+    format: 'number',
+    planKey: 'authEmail',
+    category: 'auth',
+    // Plans set no email allowance, and a missing one would read as Unlimited.
+    showLimit: false,
+  },
   reviewCredits: {
     name: 'Code review credits',
     format: 'number',
@@ -300,6 +308,7 @@ export const BILLING_PROJECT_RESOURCE_ID_ORDER: string[] = [
   'imageTransformations',
   'mau',
   'authPhone',
+  'authEmail',
   'databasesReads',
   'databasesWrites',
   ...DEDICATED_DB_BILLING_METRIC_IDS,
@@ -924,6 +933,10 @@ export function buildOrganizationUsageCategoriesFromAggregation(
     authPhone: {
       usage: aggregationResourceValue(aggregationResources, 'authPhone'),
       cost: aggregationResourceAmount(aggregationResources, 'authPhone'),
+    },
+    authEmail: {
+      usage: aggregationResourceValue(aggregationResources, 'authEmail'),
+      cost: aggregationResourceAmount(aggregationResources, 'authEmail'),
     },
     // Aggregation already stores GBHours; do not recompute from MBSeconds
     GBHours: {
