@@ -5,6 +5,7 @@ use appwrite_core::platform::params::Text;
 use appwrite_core::platform::{ActionContext, Labels, Reply, Route};
 use appwrite_core::{Result, params, route};
 use utopia_http::Method;
+use utopia_image::OutputFormat;
 
 params! { Params {
     name: param!("name", Text(128, ""), "Full Name. When empty, current user name or email will be used. Max length: 128 chars."),
@@ -44,7 +45,8 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         return Err(ctx.refuse(Unavailable));
     };
     let image = utopia_async::spawn_blocking(move || {
-        render::initials(render::letters(&label, &font)?, font, width, height, &background)
+        render::initials(render::letters(&label, &font)?, font, width, height, &background)?
+            .encode(OutputFormat::Png, None)
     });
 
     match image.await {

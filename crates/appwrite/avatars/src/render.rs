@@ -117,7 +117,7 @@ pub(crate) fn initials(
     width: u32,
     height: u32,
     background: &str,
-) -> ImageResult<Vec<u8>> {
+) -> ImageResult<Canvas> {
     let width = if width == 0 { 500 } else { width };
     let height = if height == 0 { 500 } else { height };
     // Longer initials shrink to keep fitting the square.
@@ -130,12 +130,12 @@ pub(crate) fn initials(
         x: f64::from(width) / 1.97,
         y: f64::from(height) / 2.0 + size / 3.0,
     };
-    Canvas::blank(width, height, background, Limits::default())?.draw(drawing)?.encode(OutputFormat::Png, None)
+    Canvas::blank(width, height, background, Limits::default())?.draw(drawing)
 }
 
 /// `Fallback::render()`: the mark of a user or team without a photo, just over half as large as
 /// the image, in its centre.
-pub(crate) fn placeholder(owner: Owner, width: u32, height: u32) -> ImageResult<Vec<u8>> {
+pub(crate) fn placeholder(owner: Owner, width: u32, height: u32) -> ImageResult<Canvas> {
     let mark = f64::from(width.min(height)) * 0.55;
     let drawing = Drawing::Path {
         data: match owner {
@@ -148,5 +148,5 @@ pub(crate) fn placeholder(owner: Owner, width: u32, height: u32) -> ImageResult<
         y: (f64::from(height) - mark) / 2.0,
         scale: mark / 24.0,
     };
-    Canvas::blank(width, height, SURFACE, Limits::default())?.draw(drawing)?.encode(OutputFormat::Png, None)
+    Canvas::blank(width, height, SURFACE, Limits::default())?.draw(drawing)
 }
