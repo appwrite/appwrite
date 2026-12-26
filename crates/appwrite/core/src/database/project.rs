@@ -15,11 +15,15 @@ use lru::LruCache;
 use php_std::json::Flags;
 use php_std::value as php;
 use serde_json::{Map, Value};
+use utopia_database::adapter::pool::Pooled;
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, PermissionType};
 
 use super::documents::{Attributes, entries, json_fields};
+use super::loads::Loads;
 use crate::Result;
+use crate::error::{ErrorType, POOL_EXHAUSTED};
+use crate::platform::DatabaseFailure;
 
 /// The onboarding stages (`app/config/onboarding.json`).
 pub const ONBOARDING: &[&str] = &[
@@ -549,6 +553,8 @@ pub fn map_platform_type(kind: &str) -> String {
 const L1_MAX_AGE: Duration = Duration::from_secs(30);
 const L1_MAX_ENTRIES: usize = 10_000;
 
+type ConnectionPool = utopia_pools::Pool<Pooled, utopia_pools::Channel<Pooled>>;
+
 /// In-process entry: generation seen, load time, project.
 type L1Entry = (String, Instant, Arc<Project>);
 
@@ -556,6 +562,9 @@ type L1Entry = (String, Instant, Arc<Project>);
 /// ordered by load time.
 pub struct ProjectStore {
     l1: Mutex<LruCache<String, L1Entry>>,
+    loads: Loads<Result<Option<Arc<Project>>>>,
+    /// The platform's connections, whose timeout bounds a request's wait.
+    pool: Option<ConnectionPool>,
     console: Arc<Project>,
 }
 
@@ -576,14 +585,29 @@ impl ProjectStore {
             }
         }
         let capacity = NonZeroUsize::new(L1_MAX_ENTRIES).unwrap_or(NonZeroUsize::MIN);
-        Self { l1: Mutex::new(LruCache::new(capacity)), console: Arc::new(console) }
+        Self {
+            l1: Mutex::new(LruCache::new(capacity)),
+            // Each request has its own time to wait for a connection, so another's end is not its own.
+            loads: Loads::new(|answer| {
+                answer.as_ref().is_err_and(|e| e.database_failure() == Some(DatabaseFailure::PoolExhausted))
+            }),
+            pool: None,
+            console: Arc::new(console),
+        }
+    }
+
+    /// The store with the platform's `pool`, without which requests share no load.
+    pub fn with_pool(mut self, pool: ConnectionPool) -> Self {
+        self.pool = Some(pool);
+        self
     }
 
     pub fn console(&self) -> Arc<Project> {
         self.console.clone()
     }
 
-    /// Fetches a project by id (`None` when it does not exist).
+    /// Fetches a project by id (`None` when it does not exist). Requests that need the same
+    /// project at once share its load, keys, platforms and webhooks included ([`Loads`]).
     pub async fn get(&self, platform: &Database, id: &str) -> Result<Option<Arc<Project>>> {
         if id.is_empty() || id == Project::CONSOLE {
             return Ok(Some(self.console.clone()));
@@ -606,14 +630,27 @@ impl ProjectStore {
         {
             return Ok(Some(hit));
         }
-        let Some(project) = load(platform, id).await? else {
-            return Ok(None);
+        // The load reads nothing its request read ahead, which may be older than the callers that
+        // share it.
+        let load = utopia_cache::ReadAhead::scope(async {
+            let project = load(platform, id).await?.map(Arc::new);
+            if let (Some(generation), Some(project)) = (&generation, &project) {
+                self.l1_put(id, generation, project.clone());
+            }
+            Ok(project)
+        });
+        // A dry run records what its own load does to the cache.
+        let Some(pool) = self.pool.as_ref().filter(|_| crate::shadow::dry_run().is_none()) else {
+            return load.await;
         };
-        let project = Arc::new(project);
-        if let Some(generation) = generation {
-            self.l1_put(id, &generation, project.clone());
-        }
-        Ok(Some(project))
+        // The platform is read from its primary. A replica's answer must not be shared: a caller may
+        // be bound to the primary.
+        let kept = || self.l1_get(id, generation.as_deref()?).map(|project| Ok(Some(project)));
+        // Waiting for the loads of others, for their reads of the same document and for connections
+        // ends here.
+        let deadline = Instant::now() + Duration::from_secs_f64(pool.timeout().min(1e9)) * 2;
+        let load = utopia_pools::until(deadline, load);
+        self.loads.share(id, deadline, kept, load).await.unwrap_or_else(|| Err(waited()))
     }
 
     /// The copy of project `id` kept in process, whatever its generation and age: a guess at
@@ -653,6 +690,13 @@ impl ProjectStore {
     fn l1_len(&self) -> usize {
         self.l1.lock().map(|l1| l1.len()).unwrap_or_default()
     }
+}
+
+/// The error of a request that waited for the loads of others until its deadline: answered as a wait
+/// for a connection is, and logged apart from it.
+fn waited() -> crate::Error {
+    tracing::warn!("shared project load wait timed out");
+    crate::Error::with_code(ErrorType::Custom(&POOL_EXHAUSTED), "Shared project load wait timed out", 500)
 }
 
 /// Drops the entries loaded [`L1_MAX_AGE`] or longer before `now`: the oldest

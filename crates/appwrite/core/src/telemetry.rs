@@ -840,6 +840,7 @@ pub struct CountedConnection<C> {
     connection: C,
     failures: Counter,
     socket: Option<Arc<CacheSocket>>,
+    pub(crate) health: Arc<crate::cache_health::Health>,
 }
 
 impl<C> CountedConnection<C> {
@@ -849,7 +850,7 @@ impl<C> CountedConnection<C> {
         for reason in [TIMEOUT, CONNECTION, OTHER] {
             failures.add(0, &[("reason", reason.into())]);
         }
-        Self { connection, failures, socket: None }
+        Self { connection, failures, socket: None, health: crate::cache_health::Health::new() }
     }
 
     /// Also logs the state of the connection to `host` and `port` when its commands time out.
@@ -878,12 +879,17 @@ impl<C> CountedConnection<C> {
     }
 }
 
-impl<C: ConnectionLike + Send> ConnectionLike for CountedConnection<C> {
+impl<C: ConnectionLike + Clone + Send + Sync + 'static> ConnectionLike for CountedConnection<C> {
     fn req_packed_command<'a>(&'a mut self, cmd: &'a redis::Cmd) -> redis::RedisFuture<'a, redis::Value> {
         Box::pin(async move {
             let sent = Instant::now();
             let _in_flight = self.socket.as_ref().map(|socket| socket.sending(1));
-            let answer = self.connection.req_packed_command(cmd).await;
+            let read = matches!(
+                cmd.args_iter().next(),
+                Some(redis::Arg::Simple(b"HGET" | b"HGETALL" | b"HMGET" | b"GET" | b"PING" | b"EXISTS"))
+            );
+            let answer = self.health.run(read, self.connection.req_packed_command(cmd)).await;
+            self.health.observe(&self.connection, sent, answer.as_ref().is_err_and(|e| e.is_io_error()));
             match &answer {
                 Ok(redis::Value::ServerError(error)) => self.refused(Some(error.code()), 1),
                 Ok(_) => {}
@@ -902,7 +908,8 @@ impl<C: ConnectionLike + Send> ConnectionLike for CountedConnection<C> {
         Box::pin(async move {
             let sent = Instant::now();
             let _in_flight = self.socket.as_ref().map(|socket| socket.sending(cmd.len()));
-            let answers = self.connection.req_packed_commands(cmd, offset, count).await;
+            let answers = self.health.run(false, self.connection.req_packed_commands(cmd, offset, count)).await;
+            self.health.observe(&self.connection, sent, answers.as_ref().is_err_and(|e| e.is_io_error()));
             match &answers {
                 Ok(answers) => {
                     for answer in answers {

@@ -223,9 +223,22 @@ impl Fallback {
             self.count(Outcome::Looped, &reason, route, None);
             return declined;
         }
+        let update = if reason == crate::unported::Reason::name(crate::cache_health::Unavailable) {
+            let Some(slot) = crate::cache_health::Update::admit().await else {
+                self.count(Outcome::Failed, &reason, route, None);
+                declined.remove_header(HEADER);
+                return declined;
+            };
+            Some(slot)
+        } else {
+            None
+        };
         let mut retried = None;
         match self.send(request, start, &reason, route, &mut retried).await {
             Ok(mut response) => {
+                if let Some(slot) = update {
+                    slot.complete();
+                }
                 self.count(Outcome::Forwarded, &reason, route, retried);
                 let forwarded = Forwarded(reason.to_owned());
                 // The route and project the metrics name stay this process's.
@@ -235,7 +248,12 @@ impl Fallback {
             }
             Err(failure) => {
                 let kind = match failure {
-                    Failure::NotSent(kind) => kind,
+                    Failure::NotSent(kind) => {
+                        if let Some(slot) = update {
+                            slot.complete();
+                        }
+                        kind
+                    }
                     Failure::Unconfirmed => "unconfirmed",
                 };
                 tracing::error!(kind, reason, route, "fallback to PHP failed");
@@ -316,7 +334,8 @@ impl Fallback {
         let begun = Instant::now();
         let mut sent = self.client.send_tracked(forwarded.clone()).await;
         // Whether anything was sent decides, not the kind: a reset can come after PHP got the request.
-        if let Err(SendError::NotSent(error)) = &sent
+        if reason != crate::unported::Reason::name(crate::cache_health::Unavailable)
+            && let Err(SendError::NotSent(error)) = &sent
             && matches!(error, Error::Dns(_) | Error::Timeout(_) | Error::Connection(_))
         {
             let kind = kind(error);
