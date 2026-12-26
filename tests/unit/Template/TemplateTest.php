@@ -81,6 +81,14 @@ final class TemplateTest extends TestCase
         $this->assertSame('https://appwrite.io/?key2=value2#section', Template::mergeURL('https://appwrite.io/#section', ['key2' => 'value2']));
     }
 
+    public function testMergeURLDeepLinkWithoutHost(): void
+    {
+        $this->assertSame('appwrite-callback-123://?key2=value2', Template::mergeURL('appwrite-callback-123://', ['key2' => 'value2']));
+        $this->assertSame('myapp:///verify?key2=value2', Template::mergeURL('myapp:///verify', ['key2' => 'value2']));
+        $this->assertSame('myapp:///verify?key1=value1&key2=value2#section', Template::mergeURL('myapp:///verify?key1=value1#section', ['key2' => 'value2']));
+        $this->assertSame('myapp://verify?key2=value2', Template::mergeURL('myapp://verify', ['key2' => 'value2']));
+    }
+
     public function testMergeURLHashRoute(): void
     {
         $this->assertSame('https://appwrite.io/?key2=value2#/recovery?key2=value2', Template::mergeURL('https://appwrite.io/#/recovery', ['key2' => 'value2']));
