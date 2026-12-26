@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use utopia_cache::Cache;
 use utopia_cache::redis::aio::ConnectionManager;
+use utopia_circuit_breaker::{CircuitBreaker, Options};
 use utopia_database::adapter::mongo::Mongo;
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::driver::Config as DriverConfig;
@@ -562,10 +563,22 @@ fn redis_cache<C>(connection: C, writer: utopia_cache::AnyCodec, grace_ms: i64) 
 where
     C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
 {
-    Arc::new(
-        utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer))
-            .with_lease_grace_window(grace_ms),
-    )
+    let adapter = utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer))
+        .with_lease_grace_window(grace_ms);
+    // Shared and dedicated adapters can use the same connections but have
+    // independent failure windows. Only dedicated adapters have a grace period.
+    let key = if grace_ms > 0 { "dedicated-cache" } else { "cache" };
+    let breaker = CircuitBreaker::new(Options {
+        key: key.to_owned(),
+        timeout: 5,
+        success_threshold: 2,
+        slow: vec![utopia_cache::Error::Timeout(String::new()).php_class().to_owned()],
+        slow_ratio: 0.8,
+        slow_minimum_throughput: Some(50),
+        ..Options::default()
+    })
+    .expect("valid cache breaker options");
+    Arc::new(utopia_cache::CircuitBreaker::strict(adapter, breaker))
 }
 
 /// Dedicated databases can serve point reads from replicas. Reuse the cache
