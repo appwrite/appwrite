@@ -276,7 +276,7 @@ The ClickHouse adapter uses [ClickHouse](https://clickhouse.com/) for high-perfo
 - Optimized for analytical queries and aggregations
 - Handles billions of log entries efficiently
 - Column-oriented storage for fast queries
-- Automatic partitioning by month
+- Automatic partitioning by month, or by day when a retention is set
 - Bloom filter indexes for fast lookups
 
 **Usage:**

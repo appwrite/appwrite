@@ -719,9 +719,17 @@ class ClickHouse extends SQL
 
         $table->engine(ClickHouseEngine::MergeTree);
         $table->orderBy($this->sharedTables ? ['tenant', 'time', 'id'] : ['time', 'id']);
-        $table->partitionBy('toYYYYMM(time)');
+        // With a TTL, a day is the unit of expiry: whole parts are dropped
+        // instead of a month being rewritten to remove one day of rows. Without
+        // one, days would pile up forever, so those tables stay monthly. Both
+        // choices are made only at CREATE: ttl_only_drop_parts on an existing
+        // monthly table would keep each month until its last row expires.
+        $table->partitionBy($this->retention !== null ? 'toYYYYMMDD(time)' : 'toYYYYMM(time)');
 
         $settings = ['index_granularity' => '8192'];
+        if ($this->retention !== null) {
+            $settings['ttl_only_drop_parts'] = '1';
+        }
         if ($this->sharedTables) {
             $settings['allow_nullable_key'] = '1';
         }
