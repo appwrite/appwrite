@@ -4182,6 +4182,11 @@ trait ProjectBase
         // Cleanup
         $this->deletePlatform($web['body']['$id']);
         $this->deletePlatform($android['body']['$id']);
+
+        // The field has no fulltext index.
+        $list = $this->listPlatforms([Query::search('type', 'web')->toString()], true);
+        $this->assertSame(400, $list['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $list['body']['type']);
     }
 
     public function testListPlatformsFilterByName(): void
@@ -5264,6 +5269,11 @@ trait ProjectBase
         foreach (\array_keys($expected) as $policyId) {
             $this->assertContains($policyId, $policyIds);
         }
+
+        // The field has no fulltext index.
+        $list = $this->listPolicies([Query::search('$id', 'password')->toString()]);
+        $this->assertSame(400, $list['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $list['body']['type']);
     }
 
     public function testListPoliciesResponseModel(): void
