@@ -41,6 +41,12 @@ export const DEFAULT_SCOPES = [
   'project.videos.profiles.write',
   'reviews.read',
   'reviews.write',
+  'distribution.read',
+  'distribution.write',
+  'distribution.credentials.read',
+  'distribution.credentials.write',
+  'distribution.submissions.read',
+  'distribution.submissions.write',
   'sandboxes.read',
   'sandboxes.write',
   'ai.generations.read',
@@ -79,6 +85,9 @@ export type ConsoleAccess = {
   canSeeSites: boolean
   canSeeVideos: boolean
   canSeeReviews: boolean
+  canSeeDistribution: boolean
+  canSeeDistributionCredentials: boolean
+  canSeeDistributionSubmissions: boolean
   canSeeSandboxes: boolean
   canSeeAIGenerations: boolean
   canSeeAIGuardrails: boolean
@@ -108,6 +117,9 @@ export type ConsoleAccess = {
   canWriteVideos: boolean
   canWriteVideoProfiles: boolean
   canWriteReviews: boolean
+  canWriteDistribution: boolean
+  canWriteDistributionCredentials: boolean
+  canWriteDistributionSubmissions: boolean
   canWriteSandboxes: boolean
   canWriteAIGenerations: boolean
   canWriteAIGuardrails: boolean
@@ -147,6 +159,9 @@ export function deriveAccessFromRolesScopes(
     canSeeSites: has('sites.read'),
     canSeeVideos: hasVideoScopes ? has('videos.read') : has('buckets.read'),
     canSeeReviews: has('reviews.read'),
+    canSeeDistribution: has('distribution.read'),
+    canSeeDistributionCredentials: has('distribution.credentials.read'),
+    canSeeDistributionSubmissions: has('distribution.submissions.read'),
     canSeeSandboxes: has('sandboxes.read'),
     canSeeAIGenerations: has('ai.generations.read'),
     canSeeAIGuardrails: has('ai.guardrails.read'),
@@ -181,6 +196,9 @@ export function deriveAccessFromRolesScopes(
         ? has('videos.write')
         : has('buckets.write'),
     canWriteReviews: has('reviews.write'),
+    canWriteDistribution: has('distribution.write'),
+    canWriteDistributionCredentials: has('distribution.credentials.write'),
+    canWriteDistributionSubmissions: has('distribution.submissions.write'),
     canWriteSandboxes: has('sandboxes.write'),
     canWriteAIGenerations: has('ai.generations.write'),
     canWriteAIGuardrails: has('ai.guardrails.write'),

@@ -1801,6 +1801,14 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
             icon: <FlaskConical className="h-3 w-3" />,
             submenu: [
               createProfileFeatureFlagItem(
+                'Distribution',
+                'Show the Distribution product (build, sign and submit iOS and Android apps to the stores) in projects where the server has distribution enabled.',
+                'distribution',
+                profileId,
+                features.distribution,
+                { category: 'Products' },
+              ),
+              createProfileFeatureFlagItem(
                 'Sandboxes',
                 'Show the Sandboxes product (live workspaces with a terminal and file browser) in projects. Cloud only.',
                 'sandboxes',
@@ -2111,6 +2119,7 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     theme,
     faviconStatus,
     profileId,
+    features.distribution,
     features.sandboxes,
     features.ai,
     features.functionFrameworks,
