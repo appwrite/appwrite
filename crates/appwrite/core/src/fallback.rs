@@ -223,10 +223,16 @@ impl Fallback {
             self.count(Outcome::Looped, &reason, route, None);
             return declined;
         }
-        let update = if reason == crate::unported::Reason::name(crate::cache_health::Unavailable) {
+        let cache_update = reason == crate::unported::Reason::name(crate::cache_health::Unavailable);
+        let update = if cache_update {
             let Some(slot) = crate::cache_health::Update::admit().await else {
                 self.count(Outcome::Failed, &reason, route, None);
                 declined.remove_header(HEADER);
+                if let Some(response) =
+                    self.answer.as_ref().and_then(|answer| answer(Lost::NotSent, request.method(), route))
+                {
+                    return replaced(declined, response, start);
+                }
                 return declined;
             };
             Some(slot)
@@ -261,6 +267,7 @@ impl Fallback {
                 declined.extensions_mut().insert(Undelivered { reason: reason.to_owned(), kind });
                 let lost = match failure {
                     Failure::Unconfirmed => Some(Lost::Unconfirmed),
+                    Failure::NotSent(_) if cache_update => Some(Lost::NotSent),
                     // What had no second try (a request that cannot be built) fails the same way again.
                     Failure::NotSent(_) => retried.map(|_| Lost::NotSent),
                 };

@@ -121,7 +121,7 @@ impl crate::unported::Reason for Unavailable {
         "cacheUnavailable"
     }
     fn message(self) -> &'static str {
-        "This update requires an available cache."
+        crate::ErrorType::GeneralCacheUnavailable.description()
     }
 }
 
