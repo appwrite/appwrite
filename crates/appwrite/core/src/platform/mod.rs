@@ -709,6 +709,14 @@ impl ProjectPhase<'_> {
     }
 }
 
+/// The most subscriptions, channels and queries one Realtime connection may hold.
+#[derive(Clone, Copy)]
+pub struct RealtimeLimits {
+    pub subscriptions: usize,
+    pub channels: usize,
+    pub queries: usize,
+}
+
 /// The names a project's clients address it by (PHP: the `Project` document's `getSessionKey()`,
 /// `getDeviceKey()` and `getCallbackScheme()`), as [`Hooks::project_names`] gives them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -732,14 +740,6 @@ impl ProjectNames {
             callback_scheme: format!("appwrite-callback-{id}"),
         }
     }
-}
-
-/// The most subscriptions, channels and queries one Realtime connection may hold.
-#[derive(Clone, Copy)]
-pub struct RealtimeLimits {
-    pub subscriptions: usize,
-    pub channels: usize,
-    pub queries: usize,
 }
 
 /// Extension points for editions built on top of CE (e.g. Appwrite Cloud).
