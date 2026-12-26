@@ -2,8 +2,8 @@
 use super::fields::Field;
 use crate::unported::Unported;
 use appwrite_core::console::email::{TemplateId, TemplateLocale};
-use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter};
+use appwrite_core::platform::{Context, ProjectPolicy};
 use appwrite_core::switches::Switch;
 use appwrite_core::unported::refuse;
 use appwrite_core::validators::Phone;
@@ -18,7 +18,17 @@ use utopia_validators::object::{ArrayList, Boolean, Hostname, Nullable, Range, T
 pub(super) struct Policy;
 
 impl Policy {
-    pub const IDS: &[&str] = &[
+    pub fn ids(extra: &[ProjectPolicy]) -> Vec<&'static str> {
+        let mut ids = Self::IDS.to_vec();
+        for policy in extra {
+            if !ids.contains(&policy.id) {
+                ids.push(policy.id);
+            }
+        }
+        ids
+    }
+
+    const IDS: &[&str] = &[
         "password-dictionary",
         "password-history",
         "password-strength",
@@ -55,7 +65,8 @@ impl Input for Policy {
     type Output = String;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
-        context.required_str(name, &WhiteList::strict(Self::IDS))
+        let ids = Self::ids(context.state.hooks.policies());
+        context.required_str(name, &WhiteList::strict(&ids))
     }
 }
 

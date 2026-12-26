@@ -734,6 +734,15 @@ impl ProjectNames {
     }
 }
 
+/// Extends a rendered response using its stored row. Prepared once per request.
+pub type ModelExtension = Box<dyn Fn(&utopia_database::Document, &mut Map<String, Value>) + Send + Sync>;
+
+/// An additional project policy. The platform supplies the ID separately from its settings.
+pub struct ProjectPolicy {
+    pub id: &'static str,
+    pub settings: fn(&Project) -> Map<String, Value>,
+}
+
 /// Extension points for editions built on top of CE (e.g. Appwrite Cloud).
 ///
 /// All methods have CE defaults. Hooks are called a handful of times per
@@ -782,6 +791,22 @@ pub trait Hooks: Send + Sync + 'static {
     /// Changes the `project` model's answer for `row` to the edition's. Cloud adds its LDAP, OAuth2 server
     /// and billing fields, and names an environment by the project it belongs to.
     fn project_model(&self, _context: &Context, _row: &utopia_database::Document, _answer: &mut Map<String, Value>) {}
+
+    /// Prepared for monitor list, get and usage create/update before any write. The returned
+    /// function runs after response format conversion, on answers only, not event payloads.
+    fn monitor_model(&self, _context: &Context) -> Result<Option<ModelExtension>> {
+        Ok(None)
+    }
+
+    /// Extends alert list and get answers after response format conversion.
+    fn alert_model(&self, _context: &Context) -> Result<Option<ModelExtension>> {
+        Ok(None)
+    }
+
+    /// Extra policies for validation, list and get. Built-in IDs take precedence.
+    fn policies(&self) -> &'static [ProjectPolicy] {
+        &[]
+    }
 
     /// Adds what a project of the edition can switch on and off besides CE's.
     fn switches(&self, _switches: &mut crate::switches::Switches) {}

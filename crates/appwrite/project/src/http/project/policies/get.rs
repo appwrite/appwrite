@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
-    let Some(policy) = Policy::new(&params.policy_id, ctx.project()) else {
+    let Some(policy) = Policy::new(&params.policy_id, ctx.project(), ctx.policies()) else {
         return Err(Error::new(ErrorType::GeneralServerError));
     };
 
