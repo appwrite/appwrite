@@ -1,7 +1,7 @@
 //! What avatars fetch from other servers, and the browser that takes screenshots.
 //!
-//! A request names these URLs, so each one is checked before it is requested
-//! ([`Remote::check`]), and the client checks the address it connects to, on every redirect.
+//! A request names these URLs, so each one is checked ([`Remote::check`]) before its answer is
+//! used, and the client checks the address it connects to, on every redirect.
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -84,22 +84,25 @@ impl Remote {
         address.map(|_| ()).map_err(|reason| Error::invalid_param("url", &reason))
     }
 
-    /// GETs `url` without following redirects.
+    /// GETs `url` without following redirects. An address [`Remote::check`] refuses is an
+    /// invalid `url` parameter.
     pub(crate) async fn get(&self, url: &str) -> Result<Response<Bytes>> {
-        fetch(self.client.get(url)).await.map_err(|_| Error::new(ErrorType::AvatarRemoteUrlFailed))
+        self.checked(url, self.client.get(url)).await
     }
 
     /// GETs `url` and follows its redirects one at a time, checking each URL as the
-    /// first one was. Returns the answer and the URL that gave it.
+    /// first one was. Returns the answer and the URL that gave it. Only the first URL is an
+    /// invalid `url` parameter when it is refused.
     pub(crate) async fn follow(&self, mut url: Uri) -> Result<(Response<Bytes>, Uri)> {
         let failed = || Error::new(ErrorType::AvatarRemoteUrlFailed);
-        for _ in 0..=MAX_REDIRECTS {
+        for hop in 0..=MAX_REDIRECTS {
             let target = url.to_string();
-            if !PublicUrl.is_valid(&target.as_str().into()) || self.check(&target).await.is_err() {
+            if !PublicUrl.is_valid(&target.as_str().into()) {
                 return Err(failed());
             }
-            let request = self.client.get(target).header("User-Agent", user_agent());
-            let answer = fetch(request).await.map_err(|_| failed())?;
+            let request = self.client.get(&target).header("User-Agent", user_agent());
+            let answer = self.checked(&target, request).await;
+            let answer = answer.map_err(|error| if hop == 0 { error } else { failed() })?;
             let location = answer.headers().get_all("location").iter().next_back();
             match location.filter(|location| answer.status().is_redirection() && !location.is_empty()) {
                 Some(location) => {
@@ -110,6 +113,15 @@ impl Remote {
             }
         }
         Err(failed())
+    }
+
+    /// The answer to `request` for `url`, once `url` passes [`Remote::check`]. Both run at once:
+    /// the client itself connects to no address the check would refuse, so the request need not
+    /// wait for the lookup.
+    async fn checked(&self, url: &str, request: RequestBuilder<'_>) -> Result<Response<Bytes>> {
+        let answer = async { Ok(fetch(request).await) };
+        let ((), answer) = utopia_async::try_join!(biased; self.check(url), answer)?;
+        answer.map_err(|_| Error::new(ErrorType::AvatarRemoteUrlFailed))
     }
 
     /// A photo at `url`: `None` for anything but a 200 with a body.
@@ -205,6 +217,10 @@ pub(crate) enum ScreenshotError {
 
 #[cfg(test)]
 mod tests {
+    use utopia_async::io::{AsyncReadExt, AsyncWriteExt};
+    use utopia_async::net::TcpListener;
+    use utopia_dns::message::{Message, RCODE_NOERROR, Record};
+
     use super::*;
 
     /// The addresses an allowed URL may still name.
@@ -221,5 +237,60 @@ mod tests {
             assert!(remote.check(url).await.is_err_and(|e| e.message.contains("private or reserved")), "{url}");
         }
         assert!(remote.check("http://93.184.216.34/").await.is_ok());
+    }
+
+    /// A client that may connect here, and the name server at `dns`.
+    fn local(dns: &TcpListener) -> Remote {
+        let lookup = Recursive::new(&[dns.local_addr().unwrap().to_string()]).unwrap();
+        let hostname = PublicHostname::new(public_internet().unwrap(), lookup);
+        let client = Client::new();
+        Remote { photos: client.clone(), browser: client.clone(), client, hostname }
+    }
+
+    /// Answers both questions of one lookup: `address` for IPv4, nothing for IPv6.
+    async fn resolve(dns: &TcpListener, address: &str) {
+        for _ in 0..2 {
+            let (mut stream, _) = dns.accept().await.unwrap();
+            let mut query = vec![0; stream.read_u16().await.unwrap().into()];
+            stream.read_exact(&mut query).await.unwrap();
+            let query = Message::decode(&query).unwrap();
+            let asked = query.questions()[0].clone();
+            let record = Record::new("localhost", asked.ty).with_ttl(60).with_rdata(address);
+            let records = if asked.ty == Record::TYPE_A { vec![record] } else { Vec::new() };
+            let answer = Message::response(query.header(), RCODE_NOERROR).questions(vec![asked]).answers(records);
+            let answer = answer.build().unwrap().encode(None).unwrap();
+            stream.write_u16(answer.len() as u16).await.unwrap();
+            stream.write_all(&answer).await.unwrap();
+        }
+    }
+
+    /// The name server answers only once the page is asked for.
+    #[utopia_async::test]
+    async fn a_page_is_asked_for_while_its_host_is_looked_up() {
+        let dns = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let web = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let remote = local(&dns);
+        let serve = async {
+            let (mut page, _) = web.accept().await.unwrap();
+            resolve(&dns, "93.184.216.34").await;
+            page.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\npage").await.unwrap();
+            page
+        };
+        let url = format!("http://localhost:{}/", web.local_addr().unwrap().port());
+        let exchange = async { utopia_async::join!(serve, remote.get(&url)).1 };
+        let answer = utopia_async::timeout(Duration::from_secs(5), exchange).await.unwrap();
+        assert_eq!(&answer.unwrap().into_body()[..], b"page");
+    }
+
+    /// Nor is an answer used, or waited for, once the host is refused.
+    #[utopia_async::test]
+    async fn a_refused_host_ends_the_request() {
+        let dns = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let web = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let remote = local(&dns);
+        let url = format!("http://localhost:{}/", web.local_addr().unwrap().port());
+        let exchange = async { utopia_async::join!(resolve(&dns, "10.0.0.1"), remote.get(&url)).1 };
+        let answer = utopia_async::timeout(Duration::from_secs(5), exchange).await.unwrap();
+        assert!(answer.is_err_and(|e| e.message.contains("private or reserved")));
     }
 }
