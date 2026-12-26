@@ -317,16 +317,19 @@ export function SignIn({
   const emailValue = form.watch('email')
 
   const location = useLocation()
+  // Both start from the server's values (nothing stored) so a server-rendered
+  // page hydrates cleanly; the stored method is read after mount.
   const [lastLoginMethod, setLastLoginMethod] = useState<LoginMethod | null>(
-    () => getLastLoginMethod(),
+    null,
   )
   const [showPassword, setShowPassword] = useState(false)
-  const [expandedOAuth, setExpandedOAuth] = useState<OAuthLoginMethod>(() => {
+  const [expandedOAuth, setExpandedOAuth] = useState<OAuthLoginMethod>(
+    DEFAULT_CONSOLE_OAUTH_LOGIN,
+  )
+  useEffect(() => {
     const last = getLastLoginMethod()
-    return isOAuthLoginMethod(last) && last !== 'google'
-      ? last
-      : DEFAULT_CONSOLE_OAUTH_LOGIN
-  })
+    if (isOAuthLoginMethod(last) && last !== 'google') setExpandedOAuth(last)
+  }, [])
 
   // Function to update last login method from storage
   const updateLastLoginMethod = () => {
