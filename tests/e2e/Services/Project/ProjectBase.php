@@ -4295,8 +4295,9 @@ trait ProjectBase
             }
             if (Client::usesRustGateway() && $path === '/project/templates/email') {
                 $this->assertRustRead($response);
-                $templates = \array_filter($response['body']['templates'], static fn (array $template): bool =>
-                    $template['templateId'] === 'invitation' && $template['locale'] === 'en'
+                $templates = \array_filter(
+                    $response['body']['templates'],
+                    static fn (array $template): bool => $template['templateId'] === 'invitation' && $template['locale'] === 'en'
                 );
                 $this->assertContains($subject, \array_column($templates, 'subject'));
             }
