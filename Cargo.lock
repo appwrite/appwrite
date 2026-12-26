@@ -220,6 +220,7 @@ dependencies = [
  "hmac 0.12.1",
  "http-body-util",
  "p256",
+ "rsa",
  "serde_json",
  "sha2 0.10.9",
  "tower",
@@ -459,6 +460,7 @@ dependencies = [
  "appwrite-core",
  "rustix",
  "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "tokio",
@@ -469,7 +471,6 @@ dependencies = [
  "utopia-php-std",
  "utopia-system",
  "utopia-validators",
- "webpki-roots",
  "x509-parser",
 ]
 
@@ -603,6 +604,7 @@ dependencies = [
  "serde_json",
  "utopia-database",
  "utopia-http",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -7140,6 +7142,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hex",
  "hmac 0.12.1",
+ "http",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -7149,6 +7152,7 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.24",
  "tokio",
+ "tracing",
  "utopia-async",
  "utopia-cache",
  "utopia-client",

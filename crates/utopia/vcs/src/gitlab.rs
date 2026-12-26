@@ -8,7 +8,7 @@ use utopia_cache::Cache;
 
 use crate::adapter::{Adapter, CheckRun, Git, VcsType, WebhookId, WebhookScope, unsupported};
 use crate::error::{Error, Result};
-use crate::git::{self, normalize_repository_path};
+use crate::git::{self, encode_segment, normalize_repository_path};
 use crate::github::concat_if_both;
 use crate::php::{self, at, each, empty, object, or, path, s};
 use crate::smart_http::SmartHttpRemote;
@@ -40,7 +40,7 @@ impl GitLab {
     pub fn new(cache: Arc<Cache>) -> Self {
         GitLab {
             cache,
-            transport: Transport::new("http://gitlab:80/api/v4"),
+            transport: Transport::new("gitlab", "http://gitlab:80/api/v4"),
             gitlab_url: "http://gitlab:80".into(),
             access_token: None,
         }
@@ -82,7 +82,11 @@ impl GitLab {
     /// PHP: `getCollaboratorPermission()`.
     pub async fn collaborator_permission(&self, repository_id: &str, user_id: &str) -> Result<String> {
         let response = self
-            .get(format!("/projects/{}/members/all/{}", php::rawurlencode(repository_id), php::rawurlencode(user_id)))
+            .get(format!(
+                "/projects/{}/members/all/{}",
+                encode_segment(repository_id, "Repository")?,
+                encode_segment(user_id, "User")?
+            ))
             .await?;
         if response.status == 404 {
             return Ok(String::new());
@@ -313,9 +317,11 @@ impl Adapter for GitLab {
 
     async fn search_repositories(&self, owner: &str, page: i64, per_page: i64, search: &str) -> Result<Value> {
         let owner_path = owner_path(owner);
+        let empty_result = || object([("items", Value::Array(Array::new())), ("total", Value::Int(0))]);
+        let Ok(group) = encode_segment(owner_path, "Owner") else { return Ok(empty_result()) };
         let search_query = if php::filled(search) { format!("&search={}", enc(search)) } else { String::new() };
         let mut response =
-            self.get(format!("/groups/{owner_path}/projects?page={page}&per_page={per_page}{search_query}")).await?;
+            self.get(format!("/groups/{group}/projects?page={page}&per_page={per_page}{search_query}")).await?;
 
         // No group by that name: the user's own projects, filtered to the owner below.
         let filter = response.status == 404;
@@ -323,7 +329,6 @@ impl Adapter for GitLab {
             response =
                 self.get(format!("/projects?membership=true&page={page}&per_page={per_page}{search_query}")).await?;
         }
-        let empty_result = || object([("items", Value::Array(Array::new())), ("total", Value::Int(0))]);
         if response.status >= 400 {
             return Ok(empty_result());
         }
@@ -498,8 +503,14 @@ impl Adapter for GitLab {
 
     async fn comment(&self, owner: &str, repository_name: &str, comment_id: &str) -> Result<String> {
         let Some((mr, note)) = comment_id.split_once(':') else { return Ok(String::new()) };
-        let response =
-            self.get(format!("/projects/{}/merge_requests/{mr}/notes/{note}", project(owner, repository_name))).await?;
+        let response = self
+            .get(format!(
+                "/projects/{}/merge_requests/{}/notes/{}",
+                project(owner, repository_name),
+                encode_segment(mr, "Comment")?,
+                encode_segment(note, "Comment")?
+            ))
+            .await?;
         php::return_string(or(response.at("body"), ""), &format!("{CLASS}::getComment"))
     }
 
@@ -517,7 +528,12 @@ impl Adapter for GitLab {
             .call(
                 Call::new(
                     Method::Put,
-                    format!("/projects/{}/merge_requests/{mr}/notes/{note}", project(owner, repository_name)),
+                    format!(
+                        "/projects/{}/merge_requests/{}/notes/{}",
+                        project(owner, repository_name),
+                        encode_segment(mr, "Comment")?,
+                        encode_segment(note, "Comment")?
+                    ),
                 )
                 .params(object([("body", s(comment))])),
             )
@@ -682,7 +698,7 @@ impl Adapter for GitLab {
     }
 
     async fn repository_name(&self, repository_id: &str) -> Result<String> {
-        let response = self.get(format!("/projects/{repository_id}")).await?;
+        let response = self.get(format!("/projects/{}", encode_segment(repository_id, "Repository")?)).await?;
         if response.status >= 400 {
             return Err(Error::exception(format!("Repository {repository_id} not found"), 0));
         }
@@ -727,8 +743,12 @@ impl Adapter for GitLab {
         }
         let response = self
             .call(
-                Call::post(format!("/projects/{}/statuses/{}", project(owner, repository_name), enc(sha)))
-                    .params(payload),
+                Call::post(format!(
+                    "/projects/{}/statuses/{}",
+                    project(owner, repository_name),
+                    encode_segment(sha, "Reference")?
+                ))
+                .params(payload),
             )
             .await?;
         if response.status >= 400 {
@@ -859,7 +879,7 @@ impl Adapter for GitLab {
             .get(format!(
                 "/projects/{}/repository/files/{}?ref={}",
                 project(owner, repository_name),
-                enc(&normalize_repository_path(path)),
+                encode_segment(&normalize_repository_path(path), "File")?,
                 enc(reference)
             ))
             .await?;
@@ -883,7 +903,11 @@ impl Adapter for GitLab {
 
     async fn commit(&self, owner: &str, repository_name: &str, commit_hash: &str) -> Result<Value> {
         let response = self
-            .get(format!("/projects/{}/repository/commits/{}", project(owner, repository_name), enc(commit_hash)))
+            .get(format!(
+                "/projects/{}/repository/commits/{}",
+                project(owner, repository_name),
+                encode_segment(commit_hash, "Reference")?
+            ))
             .await?;
         if response.status >= 400 {
             return Err(Error::exception("Commit not found or inaccessible", 0));
@@ -975,8 +999,12 @@ impl Git for GitLab {
         ]);
         let response = self
             .call(
-                Call::post(format!("/projects/{}/repository/files/{}", project(owner, repository_name), enc(filepath)))
-                    .params(payload),
+                Call::post(format!(
+                    "/projects/{}/repository/files/{}",
+                    project(owner, repository_name),
+                    encode_segment(filepath, "File")?
+                ))
+                .params(payload),
             )
             .await?;
         if response.status >= 400 {
@@ -1140,7 +1168,7 @@ impl Git for GitLab {
             .get(format!(
                 "/projects/{}/repository/commits/{}/statuses",
                 project(owner, repository_name),
-                enc(commit_hash)
+                encode_segment(commit_hash, "Reference")?
             ))
             .await?;
         if response.status >= 400 {

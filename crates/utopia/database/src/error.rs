@@ -68,6 +68,8 @@ pub(crate) enum Mark {
     /// A [`Kind::Duplicate`] whose colliding key the engine named, and it is the document id's
     /// (`Exception\Identifier`).
     Identifier = 8,
+    /// The breaker already reports unavailable calls through its metrics.
+    CacheRefused = 16,
 }
 
 /// The codes a driver error carries besides the integer code.
@@ -600,7 +602,11 @@ impl From<utopia_cache::Error> for Error {
             "TypeError" => Kind::TypeError,
             _ => Kind::Exception,
         };
-        Error::new(kind, e.to_string())
+        let mut error = Error::new(kind, e.to_string());
+        if matches!(e, utopia_cache::Error::Refused(_)) {
+            error.mark(Mark::CacheRefused);
+        }
+        error
     }
 }
 

@@ -12,11 +12,18 @@
 pub(crate) mod config;
 
 mod apple;
+mod basic;
+mod bird_resend;
+mod bitbucket;
+mod chatgpt;
 mod discord;
+mod form;
 mod github;
+mod gitlab;
 mod google;
 mod microsoft;
 mod mock;
+mod oidc;
 mod pkce;
 #[cfg(test)]
 mod requests;
@@ -282,7 +289,7 @@ impl OAuth2 {
             Ok(response) => response,
             Err(utopia_client::Error::Destination(message)) => return Err(Exception::new(&message, 400).into()),
             Err(error) => {
-                tracing::info!(error = %error, "OAuth2 provider request failed");
+                tracing::info!(error = error.php_class(), "OAuth2 provider request failed");
                 return Ok(String::new());
             }
         };
@@ -395,11 +402,35 @@ pub(crate) fn adapter(
         "mock-link-only" => {
             Box::new(mock::Mock::new(mock::Variant::LinkOnly, app_id, app_secret, callback, state, scopes))
         }
+        "bitbucket" => Box::new(bitbucket::Bitbucket::new(app_id, app_secret, callback, state, scopes)),
+        "chatgpt" => Box::new(chatgpt::ChatGpt::new(app_id, app_secret, callback, state, scopes)),
         "github" => Box::new(github::Github::new(app_id, app_secret, callback, state, scopes)),
+        "gitlab" => Box::new(gitlab::Gitlab::new(app_id, app_secret, callback, state, scopes)),
         "google" => Box::new(google::Google::new(app_id, app_secret, callback, state, scopes)),
         "apple" => Box::new(apple::Apple::new(app_id, app_secret, callback, state, scopes)),
         "microsoft" => Box::new(microsoft::Microsoft::new(app_id, app_secret, callback, state, scopes)),
         "discord" => Box::new(discord::Discord::new(app_id, app_secret, callback, state, scopes)),
+        "bird" => {
+            Box::new(bird_resend::Adapter::new(bird_resend::Service::Bird, app_id, app_secret, callback, state, scopes))
+        }
+        "resend" => Box::new(bird_resend::Adapter::new(
+            bird_resend::Service::Resend,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "dropbox" => Box::new(form::Adapter::new(form::Service::Dropbox, app_id, app_secret, callback, state, scopes)),
+        "netlify" => Box::new(form::Adapter::new(form::Service::Netlify, app_id, app_secret, callback, state, scopes)),
+        "wordpress" => {
+            Box::new(form::Adapter::new(form::Service::WordPress, app_id, app_secret, callback, state, scopes))
+        }
+        "figma" => Box::new(basic::Adapter::new(basic::Service::Figma, app_id, app_secret, callback, state, scopes)),
+        "spotify" => {
+            Box::new(basic::Adapter::new(basic::Service::Spotify, app_id, app_secret, callback, state, scopes))
+        }
+        "zoom" => Box::new(basic::Adapter::new(basic::Service::Zoom, app_id, app_secret, callback, state, scopes)),
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -407,17 +438,28 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 10] = [
+pub(crate) const PORTED: [&str; 21] = [
     "apple",
+    "bird",
+    "bitbucket",
+    "chatgpt",
     "discord",
+    "dropbox",
+    "figma",
     "github",
+    "gitlab",
     "google",
     "microsoft",
     "mock",
     "mock-link-only",
     "mock-no-email",
     "mock-unverified",
+    "netlify",
+    "resend",
+    "spotify",
+    "wordpress",
     "x",
+    "zoom",
 ];
 
 /// `json_decode($json, true)` when it decodes to an array: an object's entries, or a list's under

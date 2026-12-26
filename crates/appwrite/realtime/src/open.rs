@@ -34,7 +34,7 @@ const FORBIDDEN: u16 = 401;
 const SERVER_ERROR: u16 = 500;
 const PROJECT_HEADER: &str = "x-appwrite-project";
 /// The role of a connection nobody is signed in on (`Role::guests()`).
-const GUESTS: &str = "guests";
+pub(crate) const GUESTS: &str = "guests";
 const PROJECT_PARAMETER: &str = "project";
 const CHANNELS_PARAMETER: &str = "channels";
 
@@ -44,6 +44,8 @@ pub(crate) struct Opened {
     pub(crate) binding: Option<Arc<Binding>>,
     pub(crate) project: String,
     pub(crate) greeting: String,
+    pub(crate) subscriber: String,
+    pub(crate) limits: RealtimeLimits,
     /// The roles its subscriptions are entered under: admin mode's, else the user's (`User::getRoles`).
     pub(crate) roles: Vec<String>,
     pub(crate) subscriptions: Vec<(String, Subscription)>,
@@ -56,7 +58,7 @@ pub(crate) struct Refusal {
 }
 
 impl Refusal {
-    fn policy(message: impl Into<String>) -> Self {
+    pub(crate) fn policy(message: impl Into<String>) -> Self {
         Self { code: POLICY_VIOLATION, message: message.into() }
     }
 
@@ -68,7 +70,7 @@ impl Refusal {
 }
 
 /// PHP's `APP_LIMIT_REALTIME_*`.
-fn limits() -> RealtimeLimits {
+pub(crate) fn limits() -> RealtimeLimits {
     let limit = |name| env_int(name, 100).max(1) as usize;
     RealtimeLimits {
         subscriptions: limit("_APP_LIMIT_REALTIME_SUBSCRIPTIONS"),
@@ -178,6 +180,8 @@ pub(crate) async fn open(state: &State, request: &Request, owners: &Arc<Owners>)
         _place: place,
         project: project.id.clone(),
         greeting: greeting.to_string(),
+        subscriber: user.to_owned(),
+        limits,
         roles,
         subscriptions: identified,
     })
@@ -211,7 +215,7 @@ fn websocket_disabled(project: &Project) -> bool {
 }
 
 /// Whether the project lets only signed-in users subscribe (`auths.realtimeGuests`).
-fn guests_refused(project: &Project) -> bool {
+pub(crate) fn guests_refused(project: &Project) -> bool {
     project.auth("realtimeGuests").is_some_and(|denied| denied.as_bool() == Some(true))
 }
 
@@ -227,7 +231,7 @@ fn refused(state: &State, error: &appwrite_core::Error) -> Refusal {
 }
 
 /// A key of a PHP array as `json_encode()` writes it: a whole number where the text is one.
-fn key(text: &str) -> Value {
+pub(crate) fn key(text: &str) -> Value {
     match text.parse::<i64>() {
         Ok(number) if number.to_string() == text => Value::from(number),
         _ => Value::from(text),
