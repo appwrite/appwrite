@@ -1,6 +1,6 @@
+use super::super::update_rule;
 use crate::http::proxy::{AUTH, Branch, GROUPS};
-use crate::model::{Rule, belongs_to_project};
-use appwrite_core::bus::events::RuleUpdated;
+use crate::model::belongs_to_project;
 use appwrite_core::database::documents::{Attributes, is_text, resource_internal_id};
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Audit, Labels, Reply, Route};
@@ -75,10 +75,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let search = format!("{} {} {branch}", rule.id(), rule.string_or_empty("domain"));
     fields.put("search", Value::from(search.as_str()));
 
-    ctx.commit();
-    let rule = platform.authorization().skip(platform.update_document("rules", rule.id(), fields)).await?;
-    ctx.dispatch(&RuleUpdated { rule: rule.clone() }).await;
-    ctx.event_param("ruleId", rule.id());
-    let model = Rule::read(&rule, &Document::default(), ctx.rule_attributes())?;
-    Ok(ctx.ok(&model.render(ctx.render())))
+    update_rule(ctx, &platform, rule.id(), fields).await
 }
