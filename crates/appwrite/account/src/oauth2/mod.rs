@@ -24,6 +24,7 @@ mod google;
 mod microsoft;
 mod mock;
 mod oidc;
+mod paypal;
 mod pkce;
 #[cfg(test)]
 mod requests;
@@ -431,6 +432,12 @@ pub(crate) fn adapter(
             Box::new(basic::Adapter::new(basic::Service::Spotify, app_id, app_secret, callback, state, scopes))
         }
         "zoom" => Box::new(basic::Adapter::new(basic::Service::Zoom, app_id, app_secret, callback, state, scopes)),
+        "paypal" => {
+            Box::new(paypal::Adapter::new(paypal::Service::PayPal, app_id, app_secret, callback, state, scopes))
+        }
+        "paypalSandbox" => {
+            Box::new(paypal::Adapter::new(paypal::Service::PayPalSandbox, app_id, app_secret, callback, state, scopes))
+        }
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -438,7 +445,7 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 21] = [
+pub(crate) const PORTED: [&str; 23] = [
     "apple",
     "bird",
     "bitbucket",
@@ -455,6 +462,8 @@ pub(crate) const PORTED: [&str; 21] = [
     "mock-no-email",
     "mock-unverified",
     "netlify",
+    "paypal",
+    "paypalSandbox",
     "resend",
     "spotify",
     "wordpress",
