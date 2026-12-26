@@ -765,6 +765,37 @@ services:
         && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       traefik.http.routers.appwrite_rust_https.rule: *rust_rule
 
+  appwrite-realtime-rust:
+    profiles:
+      - realtime-rust
+    extends:
+      file: docker-compose.yml
+      service: appwrite-realtime
+    entrypoint: !override ["/usr/local/bin/appwrite-realtime"]
+    container_name: appwrite-realtime-rust
+    build:
+      context: .
+      dockerfile: Dockerfile.rust
+      target: realtime
+    image: appwrite-realtime-rust-dev
+    labels: !override
+      - traefik.enable=true
+      - traefik.constraint-label-stack=appwrite
+      - traefik.docker.network=appwrite
+      - traefik.http.services.appwrite_realtime_rust.loadbalancer.server.port=80
+      - traefik.http.middlewares.appwrite_realtime_rust_backend.headers.customresponseheaders.X-Appwrite-Backend=rust
+      - traefik.http.routers.appwrite_realtime_rust_ws.entrypoints=appwrite_web
+      - traefik.http.routers.appwrite_realtime_rust_ws.rule=PathPrefix(`/v1/realtime`)
+      - traefik.http.routers.appwrite_realtime_rust_ws.priority=1000
+      - traefik.http.routers.appwrite_realtime_rust_ws.service=appwrite_realtime_rust
+      - traefik.http.routers.appwrite_realtime_rust_ws.middlewares=appwrite_realtime_rust_backend
+      - traefik.http.routers.appwrite_realtime_rust_wss.entrypoints=appwrite_websecure
+      - traefik.http.routers.appwrite_realtime_rust_wss.rule=PathPrefix(`/v1/realtime`)
+      - traefik.http.routers.appwrite_realtime_rust_wss.priority=1000
+      - traefik.http.routers.appwrite_realtime_rust_wss.service=appwrite_realtime_rust
+      - traefik.http.routers.appwrite_realtime_rust_wss.middlewares=appwrite_realtime_rust_backend
+      - traefik.http.routers.appwrite_realtime_rust_wss.tls=true
+
   # The Rust API in shadow mode, beside a stack whose PHP API serves everything: it writes
   # nothing, and answers a write only as a dry run (tests/e2e/Client.php, _APP_E2E_DRY_RUN).
   # Reached by its name on the network only: no Traefik router, no published port.

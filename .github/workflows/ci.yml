@@ -2353,6 +2353,192 @@ jobs:
           echo "=== Traefik ==="
           docker compose logs --timestamps traefik | tail -n 200
 
+  build-realtime-rust:
+    name: Build / Rust realtime
+    needs: [changes, build-rust]
+    if: needs.changes.outputs.same-repo == 'true'
+    runs-on: gcrunner=${{ github.run_id }}/runner=build
+    timeout-minutes: 45
+    env:
+      CACHE: ${{ github.event_name == 'pull_request' && format('realtime-rust-buildcache-{0}', github.event.pull_request.number) || 'realtime-rust-buildcache' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: |
+            .cargo
+            crates
+            apps/task-schedule-alerts
+            apps/task-schedule-executions
+            apps/task-schedule-functions
+            apps/task-stats-resources
+            app/assets/security
+            app/assets/fonts
+            app/config/avatars
+            app/config/scopes
+            app/config/locale
+            app/config/templates
+            app/config/storage/logos
+            docs/references
+
+      - name: Choose the Rust profile
+        id: rust
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+            crates Dockerfile.rust; then
+            printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Expose the runner registry to workflow expressions
+        run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+
+      - name: Set up kache
+        id: kache
+        uses: $/.github/actions/kache
+        with:
+          bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
+          repository: kache-rust
+
+      - name: Build and push the Rust realtime server
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: Dockerfile.rust
+          target: realtime
+          push: true
+          build-contexts: |
+            kache=${{ steps.kache.outputs.bin }}
+            kache-config=${{ steps.kache.outputs.config }}
+          secret-files: |
+            kache-env=${{ steps.kache.outputs.env-file }}
+          tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:realtime-rust-${{ github.sha }}
+          cache-from: |
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
+            ${{ github.event_name == 'pull_request' && format('type=registry,ref={0}/appwrite:rust-buildcache-{1}', env.GCRUNNER_REGISTRY, github.event.pull_request.number) || '' }}
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:realtime-rust-buildcache
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
+          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+          build-args: ${{ steps.rust.outputs.arguments }}
+
+  e2e-realtime-rust:
+    name: Tests / E2E / Realtime on Rust (${{ matrix.engine }})
+    needs: [changes, build, build-rust, build-realtime-rust]
+    runs-on: gcrunner=${{ github.run_id }}/runner=e2e
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mariadb]
+    env:
+      COMPOSE_PROFILES: ${{ matrix.engine }},mongodb,postgresql,rust,realtime-rust
+      _APP_DOCUMENTSDB: enabled
+      _APP_VECTORSDB: enabled
+      _APP_DB_ADAPTER: ${{ matrix.engine }}
+      _APP_DB_HOST: ${{ matrix.engine }}
+      _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
+      _APP_OPTIONS_ROUTER_PROTECTION: enabled
+      _APP_RUST_MODULES: retired
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+
+      - name: Pull images
+        timeout-minutes: 10
+        uses: $/.github/actions/images
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull the Rust API image
+        run: |
+          for attempt in 1 2 3; do
+            docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
+          docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
+
+      - name: Pull the Rust realtime image
+        run: |
+          for attempt in 1 2 3; do
+            docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:realtime-rust-${GITHUB_SHA}" && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
+          docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:realtime-rust-${GITHUB_SHA}" appwrite-realtime-rust-dev
+
+      - name: Start Appwrite
+        id: start
+        timeout-minutes: 10
+        env:
+          _APP_BROWSER_HOST: http://invalid-browser/v1
+        run: docker compose up -d --quiet-pull --no-build --wait
+
+      - name: Give the console its key
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
+
+      - name: Wait for Open Runtimes
+        timeout-minutes: 3
+        run: |
+          while ! docker logs exc1 | grep -q "Executor is ready."; do
+            sleep 1
+          done
+
+      - name: Verify the Rust server holds the realtime route
+        timeout-minutes: 2
+        run: |
+          docker compose exec -T appwrite-realtime-rust /usr/local/bin/appwrite-realtime health
+          backend() {
+            docker compose exec -T appwrite curl -s -o /dev/null -D - -H 'Host: appwrite.test' http://appwrite.test/v1/realtime \
+              | tr -d '\r' | awk -F': ' 'tolower($1) == "x-appwrite-backend" { print $2 }'
+          }
+          until [ "$(backend)" = "rust" ]; do
+            sleep 1
+          done
+          echo "X-Appwrite-Backend of /v1/realtime: $(backend)"
+
+      - name: Run the Realtime suite
+        timeout-minutes: 20
+        run: |
+          events='RealtimeConsoleClientTest::test(?:AttributesCollectionsAPI|AttributesTablesAPI|CreateDeployment|DeleteAttributeCollectionsAPI|DeleteAttributeTablesAPI|DeleteIndexCollectionsAPI|DeleteIndexTablesAPI|ExecutionDoesNotLeakToCollidingConsoleUser|IndexesCollectionAPI|IndexesTablesAPI|Ping)'
+          events+='|RealtimeConsoleServerTest::test(?:MigrationEventsReachOnlyProjectReaders)'
+          events+='|RealtimeCustomClientTest::test(?:ChannelAccount|ChannelDatabase|ChannelDatabaseAtomicOperations|ChannelDatabaseBulkOperationMultipleClient|ChannelDatabaseCollectionPermissions|ChannelDatabaseRelationshipDelete|ChannelDatabaseRelationshipDeletePermissions|ChannelDatabaseTransaction|ChannelDatabaseTransactionMultipleOperations|ChannelDocumentsdb|ChannelExecutions|ChannelFiles|ChannelMemberships|ChannelMembershipsDelete|ChannelMembershipsPrivacy|ChannelMirrorEventsAcrossDatabasesAndTablesdb|ChannelTablesDB|ChannelTablesDBRelationshipDelete|ChannelTablesDBRowUpdate|ChannelTeams|ChannelVectorsDB|ChannelsTablesDB|ConcurrentRealtimeTrafficCoroutines|ConnectionRequiresAllFactors|CreateRelationshipPayloadAlignsWithUpdate|MessageRefusedAfterJwtExpiry|RelationshipPayloadHidesRelatedDoc|TransactionCommitRelationshipPayloadAlignsWithUpdate)'
+          messages='RealtimeConsoleClientTest::test(?:ManualAuthentication)'
+          messages+='|RealtimeCustomClientTest::test(?:AccountChannelWithQuery|BlockedUserConnectsAsGuest|ChannelActionFilterByDocumentId|ChannelActionFilterDeliversDeleteEvents|ChannelActionFilterDeliversOnlyMatchingActions|ChannelActionFilterMultiChannelSubscription|ChannelActionFilterReflectedInConnectedResponse|ChannelActionFilterUnknownSuffixTreatedAsLiteral|CollectionScopedDocumentsChannelReceivesEvents|CollectionScopedDocumentsChannelWithQuery|ConnectionJWTWithMessage|DatabaseChannelWithQuery|DenyRealtimeGuestsPolicy|FilesChannelWithQuery|InvalidQueryShouldNotSubscribeWithMessage|ManualAuthentication|MultipleQueriesWithAndLogic|MultipleSubscriptionsDifferentQueryKeys|ProjectChannelWithHeaderOnlyWithMessage|ProjectChannelWithQuery|QueryKeys|QueryMessageFiltersEvents|SubscribeLimits|SubscribeMessageUpsertCreateAndEdgeCases|SubscribeTotals|TestsChannelWithQueries|UnsubscribeRemovesOnlyMatchingSubscription|UpdateSubscriptionAndEdgeCases)'
+          access='RealtimeConsoleClientTest::test(?:AdminModeEndsWithConsoleAccess|AdminModeEndsWithOrganizationDeletion|AdminModeEndsWithRoleChange)'
+          access+='|RealtimeCustomClientTest::test(?:ConnectionEndsWithAccountClaim|ConnectionEndsWithImpersonatorSession|ConnectionEndsWithJwt|ConnectionEndsWithSession|ImpersonatedConnectionFollowsSessionExtension|SubscriptionPreservedAfterPermissionChange)'
+          tail='RealtimeConsoleServerTest::test(?:TailEndsWhenConnectionAuthenticatesAsAnotherUser|TailEndsWhenMembershipIsRemoved|TailEndsWhenProjectIsClaimed|TailEndsWhenProjectIsTransferred|TailRequiresProjectAccess)'
+          tail+='|RealtimeCustomClientTest::test(?:ConsoleTailEndsWithJwt|ConsoleTailReceivesCompactMetadata|ConsoleTailSeesEventsNotReadableByTheConsoleUser|ConsoleTailServerSideFilter|ConsoleTailUnauthorizedProjectIsRejected|ProjectConnectionCannotTail)'
+          limits='RealtimeCustomClientTest::test(?:ConnectionLimitPerGuest|ConnectionLimitPerUser)'
+          docker compose exec -T -e CI \
+            appwrite vendor/bin/paratest --processes "$(nproc)" /usr/src/code/tests/e2e/Services/Realtime \
+            --exclude-filter "/(?:$events|$messages|$access|$tail|$limits)(?: with data set .*)?$/" \
+            --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus \
+            --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
+            --exclude-group responseCacheOutage --fail-on-empty-test-suite
+
+      - name: Failure logs
+        if: failure()
+        run: |
+          echo "=== Rust realtime ==="
+          docker compose logs --timestamps appwrite-realtime-rust | tail -n 500
+          echo "=== Traefik ==="
+          docker compose logs --timestamps traefik | tail -n 200
+
   e2e-rust-dry-run:
     name: Tests / E2E / Account dry-run on Rust (${{ matrix.engine }})
     needs: [changes, build, build-rust]
@@ -3466,7 +3652,9 @@ jobs:
       - database-crate
       - build-rust
       - spec-parity
+      - build-realtime-rust
       - e2e-rust
+      - e2e-realtime-rust
       - e2e-rust-dry-run
       - e2e_general
       - e2e_security
