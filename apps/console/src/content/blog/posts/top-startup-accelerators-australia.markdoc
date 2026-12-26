@@ -19,7 +19,7 @@ faqs:
   - question: "When should I apply to an accelerator?"
     answer: "Apply once you have a working product, early users or revenue, and a clear thesis you want to test. If you are still validating the problem and exploring ideas, an incubator or a pre-accelerator program is usually a better fit."
   - question: "How does Appwrite support startups?"
-    answer: "The [Appwrite Startups program](https://appwrite.io/startups) offers cloud credits, discounts, priority support, and access to a managed all-in-one developer platform. This helps early stage teams ship faster with auth, databases, storage, functions, messaging, and hosting in one place."
+    answer: "[Appwrite for startups](https://appwrite.io/startups) gives early stage teams a managed all-in-one developer platform, starting on the Free plan. This helps early stage teams ship faster with auth, databases, storage, functions, messaging, and hosting in one place."
   - question: "Do I need to be in a major city to join an Australian accelerator?"
     answer: "Many accelerators have hybrid or remote formats, but some still require regular in-person attendance in Sydney or Melbourne. Check the program format before applying, especially if you cannot relocate. International programs like Antler and Founder Institute often offer multiple regional cohorts."
 ---
@@ -34,7 +34,7 @@ While they're often mentioned together, incubators and accelerators serve differ
 - **Incubators** are built for the earliest stages. Think: turning [ideas](/blog/post/startups-ideas-for-developers-2024) into prototypes, finding co-founders, or validating if there's even a market. They provide a safe runway where experimentation is encouraged, and failure is part of the process.
 - **Accelerators**, by contrast, are like growth sprints. Typically cohort-based and time-bound, they take startups with some traction and help them scale fast, helping you refine your product, sharpen your business model, and often pitch to investors at the end.
 
-{% call_to_action title="Build your startup with Appwrite" description="Join the Startups program and benefit from Appwrite’s all-in-one development platform to build, deploy, and scale your products." point1="Ship faster"  point2="Cloud credits and discounts" point3="Priority support" point4="Managed cloud solution" cta="Apply now" url="https://appwrite.io/startups" /%}
+{% call_to_action title="Build your startup with Appwrite" description="Build, deploy, and scale your product on Appwrite’s all-in-one development platform." point1="Ship faster"  point2="Free plan to start" point3="Pro when you have users" point4="Managed cloud solution" cta="Get started" url="https://appwrite.io/startups" /%}
 
 # The difference between a startup incubator and an accelerator
 
@@ -88,7 +88,7 @@ Founded in 2013, Slingshot became Australia’s leading corporate accelerator pr
 - **Industries:** Corporate innovation (fintech, health, agrifood, travel, etc.)
 - **Notable alumni:** **Car Next Door** – peer-to-peer car sharing platform (Slingshot alum through the NRMA Jumpstart program, later acquired by Uber in 2022 to become Uber Carshare), **OpenAgent** – real estate agent comparison platform (Slingshot alum that raised multiple funding rounds to help sellers find top agents).
 
-{% call_to_action title="Build your startup with Appwrite" description="Join the Startups program and benefit from Appwrite’s all-in-one development platform to build, deploy, and scale your products." point1="Ship faster"  point2="Cloud credits and discounts" point3="Priority support" point4="Managed cloud solution" cta="Apply now" url="https://appwrite.io/startups" /%}
+{% call_to_action title="Build your startup with Appwrite" description="Build, deploy, and scale your product on Appwrite’s all-in-one development platform." point1="Ship faster"  point2="Free plan to start" point3="Pro when you have users" point4="Managed cloud solution" cta="Get started" url="https://appwrite.io/startups" /%}
 
 ## 6. [H2 Ventures](https://h2.vc/)
 
@@ -129,4 +129,4 @@ Australia’s leading deep tech incubator, founded in 2000 and owned by four uni
 
 Accelerators and incubators play a crucial role in helping startups get off the ground. Whether you're refining an idea or gearing up for rapid growth, these programs offer the mentorship, structure, and community needed to navigate early challenges. In Australia’s thriving startup ecosystem, they’ve become key to turning local innovation into global success stories.
 
-If you’re building a startup, check out the Appwrite Startup Program. Appwrite gives you everything you need to build fast. Authentication, databases, functions, and hosting, all in one place. You also get exclusive discounts on paid plans, priority support, and access to a global developer community. [Apply now](/startups)
+If you’re building a startup, check out Appwrite. Appwrite gives you everything you need to build fast. Authentication, databases, functions, and hosting, all in one place, plus access to a global developer community. [Get started](/startups)
