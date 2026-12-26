@@ -301,12 +301,15 @@ name = "appwrite-compute"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "appwrite-runtimes",
  "futures-util",
  "serde",
  "serde_json",
+ "utopia-clickhouse",
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
+ "utopia-query",
  "utopia-validators",
 ]
 
@@ -734,6 +737,8 @@ version = "0.1.0"
 dependencies = [
  "appwrite-compute",
  "appwrite-core",
+ "appwrite-executor",
+ "appwrite-runtimes",
  "bytes",
  "http-body-util",
  "serde_json",

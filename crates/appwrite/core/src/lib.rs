@@ -14,7 +14,6 @@
 //! | [`database`]  | `Appwrite\Database`, collection documents and schemas     |
 //! | [`detector`]  | `Appwrite\Detector` (session OS, client, device)           |
 //! | [`event`]     | `Appwrite\Event` publishers                               |
-//! | [`executions`] | `Appwrite\Execution\Store` (executions in ClickHouse)   |
 //! | [`fallback`]  | (Rust only) PHP serves what Rust declines, `_APP_RUST_FALLBACK_ENDPOINT` |
 //! | [`jobs`]      | (Rust only) the work a process does after its answers     |
 //! | [`locale`]    | translations (`app/init.php` `Locale` setup, request locale) |
@@ -49,7 +48,6 @@ pub mod detector;
 pub mod device;
 pub mod error;
 pub mod event;
-pub mod executions;
 pub mod fallback;
 pub mod geo;
 pub mod jobs;
@@ -68,6 +66,7 @@ pub mod runtimes;
 pub mod searches;
 pub mod shadow;
 pub mod share;
+pub mod sites;
 pub mod span;
 pub mod specification;
 pub mod switches;

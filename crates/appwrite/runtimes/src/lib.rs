@@ -384,7 +384,8 @@ pub struct Specification {
     pub cpus: f64,
 }
 
-const SPECIFICATIONS: &[Specification] = &[
+/// `app/config/specifications.php`, smallest first.
+pub const SPECIFICATIONS: &[Specification] = &[
     Specification { slug: "s-0.5vcpu-512mb", memory: 512, cpus: 0.5 },
     Specification { slug: "s-1vcpu-512mb", memory: 512, cpus: 1.0 },
     Specification { slug: "s-1vcpu-1gb", memory: 1024, cpus: 1.0 },

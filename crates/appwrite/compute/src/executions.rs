@@ -1,9 +1,11 @@
-//! The rows a message on the executions queue writes, as `Appwrite\Execution\Store` reads them.
+//! The rows of the executions table, as `Appwrite\Execution\Store` writes and reads them: those a
+//! message on the executions queue writes, and the tombstone the API writes to delete one.
 //!
 //! Casts, date parsing and JSON encoding go through php-std, so a row written here reads back
 //! through `Store::get()` and `Store::find()` as the API expects: `createdAt` and `updatedAt` are
-//! compared as strings, and `document` is what the API returns. `Store::delete()` writes its
-//! tombstones the same way.
+//! compared as strings, and `document` is what the API returns.
+#[cfg(feature = "api")]
+pub mod store;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -34,7 +36,7 @@ fn rank(status: &str) -> usize {
 }
 
 /// The versions given so far, per rank (`Store::$lastVersions`).
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Versions([i64; DELETE_RANK + 1]);
 
 impl Versions {
@@ -49,7 +51,6 @@ impl Versions {
 }
 
 /// The rows a message writes, or why it can write none: retrying will not change that.
-///
 pub fn rows(payload: &Json, retention: i64, versions: &mut Versions) -> Result<Vec<Row>, String> {
     // As the PHP worker has it, from `json_decode($body, true)`: an empty object is an empty array.
     let body = serde_json::to_vec(payload).map_err(|error| error.to_string())?;
@@ -82,6 +83,11 @@ pub fn rows(payload: &Json, retention: i64, versions: &mut Versions) -> Result<V
     }
 
     executions.into_iter().map(|execution| snapshot(&project, execution, deleted, retention, versions)).collect()
+}
+
+/// The row that deletes `execution`, over every snapshot of it. PHP: `Store::delete()`.
+pub fn tombstone(project: &str, execution: Array, retention: i64, versions: &mut Versions) -> Result<Row, String> {
+    snapshot(project, execution, true, retention, versions)
 }
 
 /// Whether the row is an execution's first snapshot, which the API answers the create before.
@@ -120,7 +126,7 @@ fn document(value: Option<&Value>) -> Result<Array, String> {
     Ok(document)
 }
 
-/// The row of one execution. PHP: `Store::tombstone()`, for a delete.
+/// The row of one execution. PHP: `Store::snapshot()`.
 fn snapshot(
     project: &str,
     mut execution: Array,

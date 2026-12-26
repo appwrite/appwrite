@@ -66,7 +66,7 @@ async fn a_site_renders_php_s_model() {
     assert_eq!(body["framework"], "astro");
     assert_eq!(body["adapter"], "static");
     assert_eq!(body["fallbackFile"], serde_json::Value::Null);
-    assert_eq!(body["buildSpecification"], "s-1vcpu-512mb");
+    assert_eq!(body["buildSpecification"], "s-2vcpu-2gb");
     assert_eq!(body["scopes"], serde_json::json!(["users.read"]));
     // The site's variables (not the function's), oldest first; a secret's value is hidden.
     let vars: Vec<(&str, &str)> = body["vars"]
@@ -89,7 +89,7 @@ async fn a_site_renders_php_s_model() {
     // `V21` folds the specifications into one before 1.9.0.
     let old =
         get(&platform, "/v1/sites/st1", &[("x-appwrite-key", &key), ("x-appwrite-response-format", "1.8.0")]).await;
-    assert_eq!(old.body["specification"], "s-1vcpu-512mb");
+    assert_eq!(old.body["specification"], "s-2vcpu-2gb");
     assert!(old.body.get("buildSpecification").is_none() && old.body.get("runtimeSpecification").is_none());
     remove_databases("get");
 }

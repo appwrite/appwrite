@@ -20,6 +20,8 @@ pub const PROJECT_SCOPES: &str = "app/config/scopes/project.json";
 pub const PROTOCOLS: &str = "app/config/protocols.json";
 pub const RUNTIME_STAGES: &str = "app/config/runtime-stages.json";
 pub const SERVICES: &str = "app/config/services.json";
+pub const SITE_FRAMEWORKS: &str = "app/config/frameworks.json";
+pub const SITE_TEMPLATES: &str = "app/config/templates/site.json";
 pub const TRANSLATIONS: &str = "app/config/locale/translations";
 pub const VIDEO_CODECS: &str = "app/config/videos-codecs.json";
 
@@ -49,6 +51,8 @@ const ALL: &[&str] = &[
     PROTOCOLS,
     RUNTIME_STAGES,
     SERVICES,
+    SITE_FRAMEWORKS,
+    SITE_TEMPLATES,
     TRANSLATIONS,
     VIDEO_CODECS,
 ];

@@ -1,6 +1,6 @@
 [package]
 name = "appwrite-compute"
-description = "The response models Functions and Sites share (Function, Site, Deployment, Execution, Variable) for the Rust API."
+description = "The response models Functions and Sites share (Function, Site, Deployment, Execution, Variable) and the executions table."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,15 +8,32 @@ license.workspace = true
 # Stays in this repository: only crates/utopia is published.
 publish = false
 
+[features]
+default = ["api"]
+# Everything but the rows of the executions table.
+api = [
+    "dep:appwrite-core",
+    "dep:appwrite-runtimes",
+    "dep:futures-util",
+    "dep:serde",
+    "dep:utopia-clickhouse",
+    "dep:utopia-http",
+    "dep:utopia-validators",
+    "utopia-database/engine",
+]
+
 [dependencies]
-appwrite-core.workspace = true
-futures-util.workspace = true
+appwrite-core = { workspace = true, optional = true }
+appwrite-runtimes = { path = "../runtimes", optional = true }
+futures-util = { workspace = true, optional = true }
 php-std.workspace = true
-utopia-database = { workspace = true, default-features = false, features = ["engine"] }
-utopia-http.workspace = true
-serde.workspace = true
+utopia-clickhouse = { workspace = true, default-features = false, optional = true }
+utopia-database = { workspace = true, default-features = false }
+utopia-http = { workspace = true, optional = true }
+utopia-query.workspace = true
+utopia-validators = { workspace = true, features = ["object"], optional = true }
+serde = { workspace = true, optional = true }
 serde_json.workspace = true
-utopia-validators = { workspace = true, features = ["object"] }
 
 [lints]
 workspace = true

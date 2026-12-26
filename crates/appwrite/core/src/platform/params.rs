@@ -311,6 +311,12 @@ impl<'a> ActionContext<'a> {
         self.0.is_key()
     }
 
+    /// Whether the request may grant `scopes`, such as to a function or site: a key grants no scope
+    /// it does not hold (`Key::mayGrant()`).
+    pub fn may_grant<'s>(&self, scopes: impl IntoIterator<Item = &'s String>) -> bool {
+        self.0.key.as_ref().is_none_or(|key| scopes.into_iter().all(|scope| key.scopes.contains(scope)))
+    }
+
     /// Whether the GraphQL API made the request for its caller.
     pub fn is_graphql(&self) -> bool {
         self.0.request.header_or_empty("x-appwrite-source") == "graphql"
@@ -472,6 +478,14 @@ impl<'a> ActionContext<'a> {
 
     pub fn runtime_stages(&self) -> &crate::runtimes::Stages {
         &self.0.state.runtime_stages
+    }
+
+    pub fn site_frameworks(&self) -> Option<&[crate::sites::Framework]> {
+        self.0.state.site_frameworks.as_deref()
+    }
+
+    pub fn site_templates(&self) -> Option<&[crate::sites::Template]> {
+        self.0.state.site_templates.as_deref()
     }
 
     /// The frameworks and templates of Functions; `None` when this server lacks their files.

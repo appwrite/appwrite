@@ -6,7 +6,8 @@ use crate::database::documents::User;
 use serde_json::Value;
 
 impl ActionContext<'_> {
-    pub fn execution_store(&self) -> &crate::executions::Store {
+    /// The ClickHouse of the executions, or why there is none.
+    pub fn executions(&self) -> &Result<utopia_clickhouse::Client, String> {
         &self.0.state.executions
     }
 
