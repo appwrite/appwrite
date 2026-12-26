@@ -24,6 +24,17 @@ pub(crate) struct Adapter {
     user: Map<String, Json>,
 }
 
+/// A nullable profile field returned by a PHP method with a string return type.
+fn attribute(value: Option<&Json>) -> Outcome<String> {
+    match value {
+        Some(Json::Array(_) | Json::Object(_)) => {
+            Err(Failure::Server(Error::internal("Invalid OAuth2 profile field.")))
+        }
+        None | Some(Json::Null) => Ok(String::new()),
+        Some(value) => Ok(super::text(value)),
+    }
+}
+
 impl Adapter {
     pub(crate) fn new(
         service: Service,
@@ -121,11 +132,11 @@ impl Provider for Adapter {
     }
 
     async fn user_id(&mut self, token: &str) -> Outcome<String> {
-        Ok(field(self.profile(token).await?, "id"))
+        attribute(self.profile(token).await?.get("id"))
     }
 
     async fn user_email(&mut self, token: &str) -> Outcome<String> {
-        Ok(field(self.profile(token).await?, "email"))
+        attribute(self.profile(token).await?.get("email"))
     }
 
     async fn is_email_verified(&mut self, token: &str) -> Outcome<bool> {
@@ -137,25 +148,20 @@ impl Provider for Adapter {
     async fn user_name(&mut self, token: &str) -> Outcome<String> {
         let service = self.service;
         let user = self.profile(token).await?;
-        Ok(match service {
-            Service::Figma => field(user, "handle"),
-            Service::Spotify => field(user, "display_name"),
-            Service::Zoom => format!("{} {}", field(user, "first_name"), field(user, "last_name")),
-        })
+        match service {
+            Service::Figma => attribute(user.get("handle")),
+            Service::Spotify => attribute(user.get("display_name")),
+            Service::Zoom => Ok(format!("{} {}", field(user, "first_name"), field(user, "last_name"))),
+        }
     }
 
     async fn user_photo(&mut self, token: &str) -> Outcome<String> {
         let service = self.service;
         let user = self.profile(token).await?;
-        Ok(match service {
-            Service::Figma => field(user, "img_url"),
-            Service::Spotify => user
-                .get("images")
-                .and_then(|images| images.pointer("/0/url"))
-                .and_then(Json::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            Service::Zoom => field(user, "pic_url"),
+        attribute(match service {
+            Service::Figma => user.get("img_url"),
+            Service::Spotify => user.get("images").and_then(|images| images.pointer("/0/url")),
+            Service::Zoom => user.get("pic_url"),
         })
     }
 }
