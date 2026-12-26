@@ -2794,6 +2794,72 @@ export function useSetPaymentMethodProvider() {
   })
 }
 
+const setupRenewals = new Map<string, Promise<Models.PaymentMethod>>()
+
+/**
+ * Hook to replace a payment method's SetupIntent with a fresh one
+ *
+ * @returns Mutation object with mutate function
+ */
+export function useUpdatePaymentMethodSetup() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      paymentMethodId,
+      clientSecret,
+    }: {
+      paymentMethodId: string
+      clientSecret: string
+    }) => {
+      // One renewal per spent secret: a re-init from a stale row must not
+      // mint (and count against the rate limit) a second intent.
+      const key = `${paymentMethodId}:${clientSecret}`
+      let renewal = setupRenewals.get(key)
+      if (!renewal) {
+        renewal = sdk.forConsole.account.updatePaymentMethodMandateOptions({
+          paymentMethodId,
+        })
+        setupRenewals.set(key, renewal)
+        renewal.catch(() => setupRenewals.delete(key))
+      }
+      let renewed = await renewal
+      // A stale row may name a secret renewed more than once; resolve to the newest.
+      for (
+        let next = setupRenewals.get(
+          `${paymentMethodId}:${renewed.clientSecret}`,
+        );
+        next;
+        next = setupRenewals.get(`${paymentMethodId}:${renewed.clientSecret}`)
+      ) {
+        renewed = await next
+      }
+      return renewed
+    },
+    onSuccess: (renewed) => {
+      queryClient.setQueryData(
+        paymentMethodsQueryOptions().queryKey,
+        (data) => {
+          const methods = data?.paymentMethods ?? []
+          const cached = methods.some((method) => method.$id === renewed.$id)
+          return {
+            ...data,
+            total: (data?.total ?? 0) + (cached ? 0 : 1),
+            paymentMethods: cached
+              ? methods.map((method) =>
+                  method.$id === renewed.$id ? renewed : method,
+                )
+              : [...methods, renewed],
+          }
+        },
+      )
+      queryClient.invalidateQueries({
+        queryKey: ['payment-methods', 'account'],
+      })
+    },
+  })
+}
+
 /**
  * Hook to set up a mandate on a saved Indian card
  *
