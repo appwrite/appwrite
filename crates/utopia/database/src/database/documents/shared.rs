@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
+use std::time::Instant;
 
 use utopia_async::sync::Mutex as Turn;
 
@@ -64,10 +65,21 @@ impl Drop for Seat {
     }
 }
 
+/// When the caller's waits end (`utopia_pools::until`); `None` without a limit.
+pub(super) fn deadline() -> Option<Instant> {
+    #[cfg(feature = "pool")]
+    return utopia_pools::deadline();
+    #[cfg(not(feature = "pool"))]
+    None
+}
+
 /// The answer of `read`, or of the same read of `key` made by another caller that started after
 /// this one arrived. A caller dropped while it reads leaves the read to the next one waiting.
 ///
 /// A replica's answer is not shared, as a caller may be bound to the primary: each reads itself.
+///
+/// The wait for the others ends at the caller's deadline ([`deadline`]), as one for a connection
+/// does.
 pub(crate) async fn read<F, Fut>(key: String, read: F) -> Answer
 where
     F: FnOnce() -> Fut,
@@ -75,7 +87,21 @@ where
 {
     let seat = Seat::take(key);
     let batch = lock(&seat.slot.open).clone();
-    let turn = seat.slot.turn.lock().await;
+    let turn = match deadline() {
+        None => seat.slot.turn.lock().await,
+        Some(deadline) => match utopia_async::time::timeout_at(deadline, seat.slot.turn.lock()).await {
+            Ok(turn) => turn,
+            // The answer may be there while another read has the turn.
+            Err(_) => {
+                return match batch.get() {
+                    Some(answer) if !matches!(answer, Ok((_, true))) => answer.clone(),
+                    _ => Err(crate::adapter::cut_short(
+                        "The wait for another read of the document ended at its caller's deadline",
+                    )),
+                };
+            }
+        },
+    };
     match batch.get() {
         Some(Ok((_, true))) => {
             drop(turn);
@@ -92,7 +118,10 @@ where
         }
     }
     let answer = read().await;
-    let _ = batch.set(answer.clone());
+    // The others may have more time than this caller had: the next one reads itself.
+    if !answer.as_ref().is_err_and(crate::adapter::is_cut_short) {
+        let _ = batch.set(answer.clone());
+    }
     drop(turn);
     answer
 }
