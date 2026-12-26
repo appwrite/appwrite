@@ -29,6 +29,14 @@ use crate::{Error, SendError};
 
 type InnerClient = LegacyClient<HttpsConnector<SafeConnector>, Full<Bytes>>;
 
+#[cfg(feature = "http2")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Protocol {
+    Http1,
+    Http2,
+    Negotiated,
+}
+
 /// An async HTTP/1.1 client adapter backed by `hyper` and `utopia-async`.
 ///
 /// - Enforces [`Destinations`] on the exact [`IpAddr`] right before dialing
@@ -42,7 +50,7 @@ type InnerClient = LegacyClient<HttpsConnector<SafeConnector>, Full<Bytes>>;
 #[derive(Clone)]
 pub struct HyperAdapter {
     #[cfg(feature = "http2")]
-    http2_only: bool,
+    protocol: Protocol,
     replay: Option<fn(&Request<Bytes>) -> bool>,
     config: TransportConfig,
     /// Shared across clones that keep the same `TransportConfig` so cloned
@@ -72,7 +80,7 @@ impl HyperAdapter {
     pub fn from_config(config: TransportConfig) -> Self {
         Self {
             #[cfg(feature = "http2")]
-            http2_only: false,
+            protocol: Protocol::Http1,
             replay: None,
             config,
             inner: Arc::new(OnceLock::new()),
@@ -88,7 +96,15 @@ impl HyperAdapter {
     /// Create a dedicated HTTP/2 pool for services that require it, such as APNS.
     #[cfg(feature = "http2")]
     pub fn http2() -> Self {
-        Self { http2_only: true, ..Self::new() }
+        Self { protocol: Protocol::Http2, ..Self::new() }
+    }
+
+    /// Speak HTTP/2 to the servers that offer it during the TLS handshake, and HTTP/1.1 to the
+    /// rest. Concurrent requests to an HTTP/2 server share one connection, and servers tend to
+    /// keep an idle one open for longer.
+    #[cfg(feature = "http2")]
+    pub fn negotiated() -> Self {
+        Self { protocol: Protocol::Negotiated, ..Self::new() }
     }
 
     fn client(&self) -> Result<&InnerClient, Error> {
@@ -110,10 +126,10 @@ impl HyperAdapter {
         };
         let https = hyper_rustls::HttpsConnectorBuilder::new().with_tls_config(tls_config).https_or_http();
         #[cfg(feature = "http2")]
-        let https = if self.http2_only {
-            https.enable_http2().wrap_connector(connector)
-        } else {
-            https.enable_http1().wrap_connector(connector)
+        let https = match self.protocol {
+            Protocol::Http1 => https.enable_http1().wrap_connector(connector),
+            Protocol::Http2 => https.enable_http2().wrap_connector(connector),
+            Protocol::Negotiated => https.enable_http1().enable_http2().wrap_connector(connector),
         };
         #[cfg(not(feature = "http2"))]
         let https = https.enable_http1().wrap_connector(connector);
@@ -121,7 +137,7 @@ impl HyperAdapter {
         let mut builder = LegacyClient::builder(Executor);
         builder.timer(Timer);
         #[cfg(feature = "http2")]
-        if self.http2_only {
+        if self.protocol == Protocol::Http2 {
             builder.http2_only(true);
         }
         if self.config.reuse_connections {
@@ -272,7 +288,7 @@ impl Adapter for HyperAdapter {
     fn with_config(&self, config: TransportConfig) -> Arc<dyn Adapter> {
         Arc::new(Self {
             #[cfg(feature = "http2")]
-            http2_only: self.http2_only,
+            protocol: self.protocol,
             replay: self.replay,
             config,
             inner: Arc::new(OnceLock::new()),

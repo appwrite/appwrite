@@ -206,6 +206,9 @@ gif = "0.14"
 # is utopia-image's `ravif` feature.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 image-webp = "0.2"
+# Decodes a large JPEG at a half, a quarter or an eighth of its size, which the `image` crate's
+# decoder cannot. Pure Rust.
+jpeg-decoder = { version = "0.3", default-features = false }
 # JPEG output as ImageMagick (libjpeg) writes it: 4:2:0 chroma and optimized Huffman
 # tables, neither of which the `image` crate's encoder has. Pure Rust.
 jpeg-encoder = "0.7"

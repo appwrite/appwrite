@@ -151,13 +151,21 @@ pub(crate) async fn registered(
     }
     let size = side(width.max(height));
     let gravatar = format!("https://www.gravatar.com/avatar/{email_hash}?s={size}&d=404&r={rating}");
-    if let Some(photo) = remote.photo(&gravatar).await {
-        return Some(photo);
-    }
     // Without `gravatarproxy=n` Libravatar redirects twice to look the hash up at Gravatar again.
     let libravatar =
         format!("https://seccdn.libravatar.org/avatar/{email_hash}?s={size}&d=404&r={rating}&gravatarproxy=n");
-    remote.photo(&libravatar).await
+    // Both are asked at once, and Gravatar's photo comes first.
+    let gravatar = remote.photo(&gravatar);
+    let libravatar = remote.photo(&libravatar);
+    utopia_async::pin!(gravatar, libravatar);
+    utopia_async::select! {
+        biased;
+        photo = &mut gravatar => match photo {
+            Some(photo) => Some(photo),
+            None => libravatar.await,
+        },
+        other = &mut libravatar => gravatar.await.or(other),
+    }
 }
 
 /// A photo as a request sends it.

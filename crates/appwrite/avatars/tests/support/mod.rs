@@ -112,7 +112,12 @@ impl Adapter for Web {
         request: utopia_client::Request<Bytes>,
         _timeout: Option<Duration>,
     ) -> utopia_client::adapter::BoxFuture<'_, Result<utopia_client::Response<Bytes>, utopia_client::Error>> {
-        Box::pin(async move { Ok(answer(&request)) })
+        Box::pin(async move {
+            if request.uri().to_string().starts_with(&gravatar(BOTH)) {
+                utopia_async::sleep(Duration::from_millis(50)).await;
+            }
+            Ok(answer(&request))
+        })
     }
 
     fn stream<'a, 'b>(
@@ -179,10 +184,12 @@ fn answer(request: &utopia_client::Request<Bytes>) -> utopia_client::Response<By
             url if url.ends_with("/crash") => (500, "", Bytes::from_static(b"crashed")),
             _ => found(&picture(128, 72, "#0000FF", OutputFormat::Png)),
         },
-        url if url.starts_with(&gravatar(GRAVATAR)) => found(&picture(16, 16, "#00FF00", OutputFormat::Png)),
+        url if url.starts_with(&gravatar(GRAVATAR)) || url.starts_with(&gravatar(BOTH)) => {
+            found(&picture(16, 16, "#00FF00", OutputFormat::Png))
+        }
         // Libravatar asks Gravatar for a photo it does not have, unless told not to.
         url if url.starts_with("https://seccdn.libravatar.org/avatar/") => {
-            if url.starts_with(&libravatar(LIBRAVATAR)) {
+            if url.starts_with(&libravatar(LIBRAVATAR)) || url.starts_with(&libravatar(BOTH)) {
                 found(&picture(16, 16, "#0000FF", OutputFormat::Png))
             } else {
                 // The redirect the transport follows.
@@ -210,6 +217,9 @@ pub fn gravatar(hash: &str) -> String {
 
 /// A hash only Libravatar has a photo for.
 pub const LIBRAVATAR: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+/// A hash both have a photo for, Libravatar's being the first to arrive.
+pub const BOTH: &str = "3333333333333333333333333333333333333333333333333333333333333333";
 
 /// Where Libravatar looks a photo up at Gravatar.
 pub const LIBRAVATAR_PROXY: &str = "https://seccdn.libravatar.org/gravatarproxy/";
