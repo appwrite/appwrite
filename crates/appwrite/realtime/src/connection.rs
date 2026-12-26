@@ -9,6 +9,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::Instant;
 use tokio_websockets::{CloseCode, Error, Limits, Message, ServerBuilder, WebSocketStream};
 
+use utopia_database::datetime::Timestamp;
 use utopia_span::Span;
 
 use crate::drain::Membership;
@@ -45,17 +46,7 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
         Ok(opened) => opened,
         Err(refusal) => {
             span.set("realtime.success", false).set("realtime.response_code", i64::from(refusal.code)).finish();
-            let frame = message::error(refusal.code, &refusal.message);
-            if send(&mut socket, Message::text(frame)).await {
-                let ended = match refusal.close() {
-                    Some(code) => send(&mut socket, Message::close(Some(code), "")).await,
-                    // The client still reads the frame: only the writing side ends here.
-                    None => matches!(tokio::time::timeout(WRITE, socket.get_mut().shutdown()).await, Ok(Ok(()))),
-                };
-                if ended {
-                    linger(&mut socket).await;
-                }
-            }
+            reject(&mut socket, refusal).await;
             return;
         }
     };
@@ -69,7 +60,7 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     let _ = outbox.push(Frame::whole(opened.greeting));
     let _listening = index.enter(membership.id(), &opened.project, opened.roles, &opened.subscriptions, outbox.clone());
 
-    let mut writing = Writing::default();
+    let mut writing = Writing { expires: opened.expires, ..Writing::default() };
     let mut silent = Instant::now() + SILENCE;
     loop {
         tokio::select! {
@@ -107,9 +98,17 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
             },
             step = writing.step(&mut socket) => match step {
                 Step::Written => {}
+                Step::Expired => {
+                    unauthorized(&mut socket).await;
+                    break;
+                }
                 Step::Received(Some(Ok(received))) => {
                     silent = Instant::now() + SILENCE;
                     if received.is_text() || received.is_binary() {
+                        if writing.expired() {
+                            unauthorized(&mut socket).await;
+                            break;
+                        }
                         let _ = outbox.push(Frame::whole(message::answer(received.as_payload())));
                     } else if received.is_close() {
                         // The socket has queued its answer to the client's close frame.
@@ -140,6 +139,7 @@ enum Step {
     /// The next frame was handed to the socket.
     Written,
     Received(Option<Result<Message, Error>>),
+    Expired,
     Broken,
 }
 
@@ -147,6 +147,7 @@ enum Step {
 /// take a frame is still heard.
 #[derive(Default)]
 struct Writing {
+    expires: Option<i64>,
     /// Kept as it was queued until the socket takes it: its text is this connection's own copy.
     next: Option<Frame>,
     /// Whether the socket holds bytes it has not written out.
@@ -158,6 +159,10 @@ struct Writing {
 }
 
 impl Writing {
+    fn expired(&self) -> bool {
+        self.expires.is_some_and(|time| time <= Timestamp::now().unix())
+    }
+
     /// Notes a ping, whose answer the socket now holds. The number it holds unwritten.
     fn pinged(&mut self) -> usize {
         self.unflushed = true;
@@ -171,6 +176,10 @@ impl Writing {
             if self.next.is_some() {
                 match socket.poll_ready_unpin(context) {
                     Poll::Ready(Ok(())) => {
+                        // The socket may have been blocked since this event was queued.
+                        if self.begun && self.expired() {
+                            return Poll::Ready(Step::Expired);
+                        }
                         let sent = self
                             .next
                             .take()
@@ -202,6 +211,26 @@ impl Writing {
             socket.poll_next_unpin(context).map(Step::Received)
         })
         .await
+    }
+}
+
+/// A 401 is an application error, not a WebSocket close code.
+async fn unauthorized<S: AsyncRead + AsyncWrite + Unpin>(socket: &mut WebSocketStream<S>) {
+    let error = appwrite_core::ErrorType::UserUnauthorized;
+    reject(socket, Refusal { code: error.code(), message: error.description().to_owned() }).await;
+}
+
+async fn reject<S: AsyncRead + AsyncWrite + Unpin>(socket: &mut WebSocketStream<S>, refusal: Refusal) {
+    let frame = message::error(refusal.code, &refusal.message);
+    if send(socket, Message::text(frame)).await {
+        let ended = match refusal.close() {
+            Some(code) => send(socket, Message::close(Some(code), "")).await,
+            // The client still reads the frame: only the writing side ends here.
+            None => matches!(tokio::time::timeout(WRITE, socket.get_mut().shutdown()).await, Ok(Ok(()))),
+        };
+        if ended {
+            linger(socket).await;
+        }
     }
 }
 

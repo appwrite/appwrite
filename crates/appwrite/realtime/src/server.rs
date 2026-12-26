@@ -27,6 +27,7 @@ use crate::drain::{Registry, drain};
 use crate::events;
 use crate::index::Index;
 use crate::open::open;
+use crate::owners::Owners;
 
 /// What the container's check asks, answered to loopback callers only.
 pub(crate) const HEALTH_PATH: &str = "/v1/realtime/health";
@@ -50,6 +51,7 @@ pub(crate) struct Server {
     pub(crate) state: Arc<State>,
     pub(crate) registry: Arc<Registry>,
     pub(crate) index: Arc<Index>,
+    owners: Arc<Owners>,
     stopping: AtomicBool,
 }
 
@@ -79,6 +81,7 @@ pub(crate) async fn serve(options: Options, state: Arc<State>, mut stops: mpsc::
         state,
         registry: Arc::new(Registry::default()),
         index: Arc::new(Index::default()),
+        owners: Arc::new(Owners::default()),
         stopping: AtomicBool::new(false),
     });
     let events = tokio::spawn(events::keep(server.state.clone(), server.index.clone()));
@@ -152,7 +155,7 @@ fn answer(server: &Arc<Server>, request: Request<Incoming>, remote: SocketAddr) 
         // The upgraded stream starts with whatever hyper had read past the request.
         match hyper::upgrade::on(request).await {
             Ok(upgraded) => {
-                let opening = open(&server.state, &client);
+                let opening = open(&server.state, &client, &server.owners);
                 connection::serve(TokioIo::new(upgraded), membership, &server.index, opening).await;
             }
             Err(error) => tracing::debug!(%error, "upgrade failed"),

@@ -7,9 +7,9 @@
 //!
 //! So far: the listener, the upgrade, who may open a connection and with which channels, the
 //! `connected` greeting, `ping`, the limits on a frame and on silence, the stop, and the events
-//! of its subscriptions, filtered by their queries. Not in it yet: the messages that change a
-//! connection's subscriptions or its user, the end of a connection whose access changes or
-//! expires, the limits on connections, usage, presence and the console's own events.
+//! of its subscriptions, filtered by their queries. Connections are counted per owner and
+//! credentials checked for expiry before delivery. Subscription and user changes, access
+//! revocation, usage, presence and the console's own events are still to come.
 
 mod caller;
 mod channels;
@@ -22,6 +22,7 @@ mod limit;
 mod message;
 mod open;
 mod outbox;
+mod owners;
 mod server;
 
 use std::io::{Read, Write};
