@@ -16,6 +16,7 @@ use Utopia\Auth\Hashes\Sha;
 use Utopia\Auth\Proofs\Token;
 use Utopia\Auth\Store;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
@@ -189,7 +190,7 @@ class Authentication extends Action
                 unset($realtime->connections[$connectionId]['presence']);
                 $sequence = (string) ($presenceHold['sequence'] ?? '');
                 if ($project !== null && !$project->isEmpty() && $previousUserId !== '' && $sequence !== '') {
-                    $deleted = $presenceState->releaseConnectionForUser($database, (string) $previousUserId, $sequence);
+                    $deleted = $presenceState->releaseConnectionForUser($database, (string) $previousUserId, $sequence, DateTime::now());
                     if ($deleted !== null) {
                         $presenceState->triggerPresenceDeleted($database, $project, (string) $previousUserId, $deleted, $publisherForUsage, $queueForEvents, $queueForRealtime);
                     }
