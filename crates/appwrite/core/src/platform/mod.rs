@@ -19,6 +19,13 @@ mod lifecycle;
 mod read_ahead;
 mod state;
 
+/// Which origins a project accepts. The realtime server checks the origin of an opening
+/// connection with these, by the rules of a request, and has no request context to ask.
+pub mod origin {
+    pub use super::hooks::resources::hostnames::{
+        Rule, allowed_hostnames, allowed_schemes, origin_domain, rule_document, rule_for,
+    };
+}
 pub mod params;
 pub mod pwned;
 
@@ -1026,15 +1033,29 @@ pub trait Hooks: Send + Sync + 'static {
     /// request PHP served or in shadow mode, but for one dropped while PHP still had it.
     fn answered(&self, _answered: &Answered<'_>) {}
 
+    /// What to record of an `api` request once its answer is known, a failed one too, taken while
+    /// its context exists: keep small owned values, not the context. Called on every request, so it
+    /// does nothing for a route the edition does not measure. Not called for a declined request, which
+    /// PHP serves and measures, or in shadow mode. Nothing by default.
+    fn measure(&self, _context: &Context) -> Option<Measure> {
+        None
+    }
+
     /// Edits a request's usage message before it is published: `message` is
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
     fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
 
     /// Edits the usage message of an execution that ran within the request `context` serves,
-    /// before it is published: `{project, metrics, reduce}` as CE builds it. Cloud adds what its
-    /// `Usage` listener and `Event\Message\Usage` add: the client, the team and the time.
-    fn execution_usage<'a>(&'a self, _context: &'a Context, _message: &'a mut Value) -> BoxFuture<'a, ()> {
+    /// before it is published: `{project, metrics, reduce}` as CE builds it for `event`. Cloud
+    /// adds what its `Usage` listener and `Event\Message\Usage` add: the run's request, the client,
+    /// the region, the team and the time.
+    fn execution_usage<'a>(
+        &'a self,
+        _context: &'a Context,
+        _event: &'a crate::bus::events::ExecutionCompleted,
+        _message: &'a mut Value,
+    ) -> BoxFuture<'a, ()> {
         Box::pin(async {})
     }
 
@@ -1220,6 +1241,15 @@ pub struct Answered<'a> {
     pub project: &'a str,
     pub pools: &'a utopia_pools::Timings,
 }
+
+/// Records a request with its answer's status and the time from its arrival to the answer
+/// ([`Hooks::measure`]).
+pub type Measure = Arc<dyn Fn(u16, std::time::Duration) + Send + Sync>;
+
+/// The status a synchronous execution ended with, `completed` or `failed`, in
+/// [`Context::extensions`] for [`Hooks::measure`].
+#[derive(Clone, Copy)]
+pub struct ExecutionStatus(pub &'static str);
 
 /// A slow answer, as [`Hooks::slow_answer`] sees it.
 pub struct SlowAnswer {

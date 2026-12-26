@@ -65,29 +65,28 @@ RUN apk add --no-cache \
     && make -j"$(nproc)" \
     && make install \
     && rm -rf /tmp/ffmpeg
+# The programs with the loader and libraries they link, to lay over an image that has none.
+RUN mkdir -p /out/usr/local/bin \
+    && cp /opt/ffmpeg/bin/ffmpeg /opt/ffmpeg/bin/ffprobe /out/usr/local/bin/ \
+    && { ldd /opt/ffmpeg/bin/ffmpeg && ldd /opt/ffmpeg/bin/ffprobe; } \
+        | awk '$1 ~ /^\/lib/ {print $1} $3 ~ /^\// {print $3}' | sort -u \
+        | while read -r lib; do \
+            mkdir -p "/out$(dirname "$lib")" && cp -L "$lib" "/out$lib" || exit 1; \
+        done
 
 # Runs as root: self-hosted CE shares the appwrite-uploads and appwrite-videos volumes with the
 # appwrite container, which writes as root; object-storage deployments can still set runAsNonRoot.
-FROM alpine:${ALPINE_VERSION} AS production
+FROM gcr.io/distroless/static-debian12 AS production
 
 LABEL maintainer="team@appwrite.io"
 
 ARG VERSION=dev
 ENV _APP_VERSION=$VERSION
 
-# The libraries ffmpeg links.
-RUN apk add --no-cache \
-        x264-libs \
-        x265-libs \
-        libvpx \
-        opus \
-        lame-libs \
-        libtheora \
-        libvorbis \
-        gnutls \
-        libstdc++
-
-COPY --from=ffmpeg /opt/ffmpeg/bin/ffmpeg /opt/ffmpeg/bin/ffprobe /usr/local/bin/
+COPY --from=ffmpeg /out/ /
 COPY --from=builder /usr/local/bin/worker-videos /usr/local/bin/worker-videos
+# Fails the build when a library is missing.
+RUN ["/usr/local/bin/ffmpeg", "-hide_banner", "-version"]
+RUN ["/usr/local/bin/ffprobe", "-hide_banner", "-version"]
 
 ENTRYPOINT ["/usr/local/bin/worker-videos"]

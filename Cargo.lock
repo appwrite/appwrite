@@ -620,7 +620,12 @@ dependencies = [
  "tokio",
  "tokio-websockets",
  "tracing",
+ "utopia-abuse",
  "utopia-async",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-query",
  "utopia-span",
 ]
 

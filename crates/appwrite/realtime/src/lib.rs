@@ -5,13 +5,17 @@
 //! connection from that moment, the open ones closed spread over the drain time. [`health`] is
 //! the container's check.
 //!
-//! This is the server's frame: the listener, the upgrade, the `connected` greeting of a guest,
-//! `ping`, the limits on a frame and on silence, and the stop. Sign-in, subscriptions and events
-//! are not in it yet.
+//! So far: the listener, the upgrade, who may open a connection and with which channels, the
+//! `connected` greeting, `ping`, the limits on a frame and on silence, and the stop. Events and
+//! the messages that change a connection's subscriptions or its user are not in it yet.
 
+mod caller;
+mod channels;
 mod connection;
 mod drain;
+mod limit;
 mod message;
+mod open;
 mod server;
 
 use std::io::{Read, Write};
@@ -87,10 +91,11 @@ pub fn run() -> ExitCode {
                 std::process::exit(1);
             }
         };
+        let state = Arc::new(state);
         let options = server::Options { address: SocketAddr::from((Ipv4Addr::UNSPECIFIED, port())), drain };
         Span::new("process.start").set("process.name", "realtime").finish();
         tracing::info!(port = options.address.port(), drain = drain.as_secs(), "appwrite realtime starting");
-        let served = server::serve(options, server::signals()).await;
+        let served = server::serve(options, state.clone(), server::signals()).await;
         Span::new("process.stop").set("process.name", "realtime").finish();
         process::finish(&state, served).await;
     });
