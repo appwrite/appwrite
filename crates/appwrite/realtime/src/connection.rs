@@ -139,8 +139,12 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
                                 continue;
                             }
                             Err(refusal) if matches!(refusal.code, 1008 | TRY_AGAIN_LATER) => {
+                                // No more events can reach this socket. Release the owner's
+                                // place before waiting for the peer to finish closing.
+                                drop(listening);
+                                drop(opened);
                                 reject(&mut socket, refusal).await;
-                                break;
+                                return;
                             }
                             Err(refusal) => message::error(refusal.code, &refusal.message),
                         };
