@@ -45,6 +45,8 @@ export function PromptPlatformPicker({
 }) {
   const t = useT()
   const inputRef = useRef<HTMLInputElement>(null)
+  // Set when "Other" is picked, so the menu closing hands focus to its field.
+  const focusFieldOnCloseRef = useRef(false)
   const isOther = value === ONBOARDING_OTHER_PROMPT_PLATFORM.id
   const platform = ONBOARDING_PROMPT_PLATFORMS.find((item) => item.id === value)
   const placeholder = t('Your framework')
@@ -114,11 +116,14 @@ export function PromptPlatformPicker({
         align="start"
         sideOffset={6}
         className="w-56"
-        // Picking "Other" hands focus to its field, not back to the menu button.
+        // Picking "Other" hands focus to its field, not back to the menu
+        // button. Any other close (a click elsewhere, Escape) keeps the
+        // default, which leaves focus where that click put it.
         onCloseAutoFocus={(event) => {
-          if (!inputRef.current) return
+          if (!focusFieldOnCloseRef.current) return
+          focusFieldOnCloseRef.current = false
           event.preventDefault()
-          inputRef.current.focus()
+          inputRef.current?.focus()
         }}
       >
         {GROUPS.map((group, index) => (
@@ -158,7 +163,10 @@ export function PromptPlatformPicker({
         ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          onSelect={() => onChange(ONBOARDING_OTHER_PROMPT_PLATFORM.id)}
+          onSelect={() => {
+            focusFieldOnCloseRef.current = true
+            onChange(ONBOARDING_OTHER_PROMPT_PLATFORM.id)
+          }}
           className="text-[13px]"
         >
           <Ellipsis className="h-4 w-4 text-muted-foreground" />
