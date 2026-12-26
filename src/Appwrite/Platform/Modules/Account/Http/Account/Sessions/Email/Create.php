@@ -245,33 +245,38 @@ class Create extends Action
         }
 
         // Re-hash if not using recommended algo or its configured costs (read from the hash, not hashOptions)
+        $verified = (string) $user->getAttribute('password');
+        $upgraded = null;
         if (
             $user->getAttribute('hash') !== $proofForPassword->getHash()->getName()
             || \password_needs_rehash($user->getAttribute('password'), PASSWORD_ARGON2ID, $proofForPassword->getHash()->getOptions())
         ) {
-            $verified = (string) $user->getAttribute('password');
             $upgraded = [
                 'password' => $proofForPassword->hash($password),
                 'hash' => $proofForPassword->getHash()->getName(),
                 'hashOptions' => $proofForPassword->getHash()->getOptions(),
             ];
-
-            $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $password, $verified, $upgraded) {
-                $current = $this->lockUser($dbForProject, $authorization, $user->getId(), $password, $verified);
-
-                // Only the hash that was verified is replaced: another sign-in may have upgraded it already
-                if ($current->getAttribute('password') === $verified) {
-                    $dbForProject->updateDocument('users', $user->getId(), new Document($upgraded));
-                }
-            });
-            $user->setAttributes($upgraded);
         }
 
-        $session = $dbForProject->createDocument('sessions', $session->setAttribute('$permissions', [
-            Permission::read(Role::user($user->getId())),
-            Permission::update(Role::user($user->getId())),
-            Permission::delete(Role::user($user->getId())),
-        ]));
+        $session = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $session, $password, $verified, $upgraded) {
+            // The user lock orders this sign-in against a claim revoking the password it verified
+            $current = $this->lockUser($dbForProject, $authorization, $user->getId(), $password, $verified);
+
+            // Only the hash that was verified is replaced: another sign-in may have upgraded it already
+            if ($upgraded !== null && $current->getAttribute('password') === $verified) {
+                $dbForProject->updateDocument('users', $user->getId(), new Document($upgraded));
+            }
+
+            return $dbForProject->createDocument('sessions', $session->setAttribute('$permissions', [
+                Permission::read(Role::user($user->getId())),
+                Permission::update(Role::user($user->getId())),
+                Permission::delete(Role::user($user->getId())),
+            ]));
+        });
+
+        if ($upgraded !== null) {
+            $user->setAttributes($upgraded);
+        }
 
         $dbForProject->purgeCachedDocument('users', $user->getId());
 

@@ -723,6 +723,32 @@ final class UserTest extends TestCase
         $this->assertContains(Role::member(Id::custom('abc'))->toString(), $roles);
     }
 
+    public function testRevokeCredentialsLocksTheUserBeforeAnyRead(): void
+    {
+        $calls = [];
+        $database = $this->createStub(Database::class);
+        $database->method('withTransaction')->willReturnCallback(fn (callable $callback): mixed => $callback());
+        $database->method('getDocument')->willReturnCallback(function (string $collection, string $id, array $queries = [], bool $forUpdate = false) use (&$calls) {
+            $calls[] = "getDocument:{$collection}:" . ($forUpdate ? 'forUpdate' : 'read');
+            return new Document();
+        });
+        $database->method('deleteDocuments')->willReturnCallback(function (string $collection) use (&$calls) {
+            $calls[] = "deleteDocuments:{$collection}";
+            return 0;
+        });
+        $database->method('updateDocument')->willReturnCallback(function (string $collection) use (&$calls) {
+            $calls[] = "updateDocument:{$collection}";
+            return new Document();
+        });
+
+        $user = new User(['$id' => 'user', '$sequence' => '1', 'status' => true]);
+        User::revokeCredentials($database, $user, new Document(['$id' => 'project']));
+
+        // Under repeatable read the first plain read fixes the snapshot, so the lock must come before it
+        $this->assertSame('getDocument:users:forUpdate', $calls[0]);
+        $this->assertSame('updateDocument:users', \end($calls));
+    }
+
     /**
      * An `identities` collection on an in-memory database, holding `$existing` already.
      *
