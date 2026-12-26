@@ -20,7 +20,7 @@ use utopia_validators::object::{Text, Validator};
 use super::collections::{check_encrypted_size, check_encryption};
 use super::definitions::Owner;
 use super::indexes::{is_available, mark};
-use super::job::{Fields, Job, Operation};
+use super::job::{Fields, Job, Operation, Queue};
 use super::{collection, database, formats, model, numbers, spatial};
 use crate::Api;
 use crate::unported::Unported;
@@ -115,8 +115,9 @@ pub(in crate::http) async fn add(
     if required && is_spatial {
         spatial::check_empty(api, &data, owner).await?;
     }
+    let queue = Queue::of(context)?;
     let column = keep(context, api, &db, &data, owner, column).await?;
-    announce(context, api, database_id, owner, column).await
+    announce(context, api, database_id, owner, column, &queue).await
 }
 
 /// Stores the column and drops what the caches hold of its collection.
@@ -155,6 +156,7 @@ pub(super) async fn announce(
     database_id: &str,
     owner: Owner<'_>,
     column: Document,
+    queue: &Queue,
 ) -> Result<Response> {
     owner.event(context, database_id);
     context.event_param("attributeId", column.id());
@@ -166,7 +168,7 @@ pub(super) async fn announce(
         collection: Some(owner.collection),
         item: Some(&column),
     }
-    .publish(context)
+    .publish(context, queue)
     .await?;
     let mut response = answer(context, api, column)?;
     response.set_status(StatusCode::ACCEPTED);
@@ -419,6 +421,7 @@ pub(in crate::http) async fn delete(
         }
     }
 
+    let queue = Queue::of(context)?;
     context.commit();
     let available = is_available(&column);
     if available {
@@ -450,7 +453,7 @@ pub(in crate::http) async fn delete(
         collection: Some(owner.collection),
         item: Some(&column),
     }
-    .publish(context)
+    .publish(context, &queue)
     .await?;
     Ok(context.no_content())
 }
