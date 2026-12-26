@@ -1,7 +1,9 @@
 import { ExternalLink } from 'lucide-react'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { useT } from '@/lib/i18n/translate'
+import { useOrganizationById } from '@/lib/react-query/hooks/organizations'
 import {
+  getApexDomain,
   getClaimRecord,
   type DomainClaimReason,
 } from '@/lib/utils/proxy-domains'
@@ -15,12 +17,43 @@ import {
 interface ClaimDomainContentProps {
   domain: string
   projectId: string
+  /** The project's organization, which claims the apex another one holds. */
+  organizationId?: string
+  /** The server's answer, shown when the organization has no claim value. */
+  message?: string
   verificationError?: DomainVerificationError | null
   /**
    * Why the record is needed: the domain already points to Appwrite, another
-   * project holds it, or another organization manages its DNS
+   * project holds it, another organization manages its DNS, or another
+   * organization holds its apex
    */
   reason?: DomainClaimReason
+}
+
+/** The record that moves an apex another organization holds to this one. */
+function ApexRecord({
+  apex,
+  organizationId,
+  message,
+}: {
+  apex: string
+  organizationId?: string
+  message?: string
+}) {
+  const { organization, isLoading } = useOrganizationById(organizationId)
+  if (isLoading) return null
+  if (!organization?.domainClaim) {
+    return <p className="text-[13px] break-words">{message}</p>
+  }
+  return (
+    <div className="overflow-x-auto">
+      <DnsRecordsTable
+        records={[getClaimRecord(apex, organization.domainClaim)]}
+        showTtl={true}
+        fullValues
+      />
+    </div>
+  )
 }
 
 /**
@@ -32,10 +65,13 @@ interface ClaimDomainContentProps {
 export function ClaimDomainContent({
   domain,
   projectId,
+  organizationId,
+  message,
   verificationError,
   reason = 'pointed',
 }: ClaimDomainContentProps) {
   const t = useT()
+  const apex = reason === 'apex' ? getApexDomain(domain) : null
 
   return (
     <div className="space-y-6">
@@ -46,28 +82,40 @@ export function ClaimDomainContent({
             {t('Verification')}
           </h3>
           <p className="text-[13px] text-muted-foreground font-mono mt-2">
-            {domain}
+            {apex ?? domain}
           </p>
         </div>
         <div className="border-t border-border" />
         <div className="px-6 py-4 space-y-3">
           <p className="text-[13px] text-muted-foreground">
-            {reason === 'organization'
+            {reason === 'apex'
               ? t(
-                  "This domain's DNS is managed by another organization. Add this TXT record to that domain's DNS, or ask that organization's owners to add it, then verify. The domain stays in that organization.",
+                  'This domain is linked to another organization. Add this TXT record at your DNS provider, then verify to move it to this organization. You can remove the record after.',
                 )
-              : reason === 'held'
+              : reason === 'organization'
                 ? t(
-                    'This domain is used by another project. Add this TXT record to prove it is yours, then verify to move it here.',
+                    "This domain's DNS is managed by another organization. Add this TXT record to that domain's DNS, or ask that organization's owners to add it, then verify. The domain stays in that organization.",
                   )
-                : t(
-                    'This domain already points to Appwrite. Add this TXT record to prove it is yours, then verify.',
-                  )}
+                : reason === 'held'
+                  ? t(
+                      'This domain is used by another project. Add this TXT record to prove it is yours, then verify to move it here.',
+                    )
+                  : t(
+                      'This domain already points to Appwrite. Add this TXT record to prove it is yours, then verify.',
+                    )}
           </p>
-          <DnsRecordsTable
-            records={[getClaimRecord(domain, projectId)]}
-            showTtl={true}
-          />
+          {apex ? (
+            <ApexRecord
+              apex={apex}
+              organizationId={organizationId}
+              message={message}
+            />
+          ) : (
+            <DnsRecordsTable
+              records={[getClaimRecord(domain, projectId)]}
+              showTtl={true}
+            />
+          )}
         </div>
         <div className="border-t border-border" />
         <div className="px-6 py-4">
