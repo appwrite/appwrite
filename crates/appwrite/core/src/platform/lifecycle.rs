@@ -309,6 +309,9 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             // Hooks run group by group, in the route's order: these groups'
             // come after every `api` hook.
             console_forbidden::console_forbidden(&context)?;
+            if context.route.has_group(Group::Organization) && !context.route.has_group(Group::Escalations) {
+                console_forbidden::organization(&context).await?;
+            }
             console_forbidden::project_context(&context)?;
             // A hook sent the response (`$response->isSent()`): no action
             // (`finalize` sends it).
