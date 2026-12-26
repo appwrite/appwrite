@@ -14,7 +14,7 @@ pub const ROUTE: Route = route!(
     description: "Get one of your organization's escalations by its ID.",
     group: "escalations", auth: &["Admin", "Key", "Organization"],
     params: Params, responses: &[(200, "escalation")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
