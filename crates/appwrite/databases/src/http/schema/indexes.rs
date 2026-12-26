@@ -109,8 +109,7 @@ pub(in crate::http) async fn create(
     }
     db.purge_cached_document(&owner.catalog(), group).await?;
 
-    owner.event(context, database_id);
-    context.event_param("indexId", index.id());
+    event(context, owner, database_id, &index);
     publish(context, api, owner, &index, Operation::CreateIndex, &queue).await?;
     let mut response = rules::json(&model::index(api, &index)?)?;
     response.set_status(StatusCode::ACCEPTED);
@@ -159,8 +158,7 @@ pub(in crate::http) async fn delete(
     }
     db.purge_cached_document(&owner.catalog(), group).await?;
 
-    owner.event(context, database_id);
-    context.event_param("indexId", index.id());
+    event(context, owner, database_id, &index);
     context.event_payload(&rules::Payload(&model::index(api, &index)?));
     publish(context, api, owner, &index, Operation::DeleteIndex, &queue).await?;
     Ok(context.no_content())
@@ -171,6 +169,13 @@ pub(super) async fn mark(db: &Database, collection: &str, id: &str, status: &str
     let mut update = Document::empty();
     update.put("status", Value::from(status));
     Ok(db.update_document(collection, id, update).await?)
+}
+
+/// PHP sets the index before its collection, and the order of the event's names follows that of its params.
+fn event(context: &mut ActionContext<'_>, owner: Owner<'_>, database_id: &str, index: &Document) {
+    context.event_param("databaseId", database_id);
+    context.event_param("indexId", index.id());
+    owner.event(context, database_id);
 }
 
 async fn publish(
