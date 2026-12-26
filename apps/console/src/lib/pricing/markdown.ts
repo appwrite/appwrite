@@ -6,6 +6,7 @@ import {
 } from './dedicated-databases'
 import { comparisonTables } from './comparison-data'
 import { withFlaggedComparison } from './flags'
+import { getPricingPlanPrice } from './plans'
 import {
   getPricingPlanColumns,
   getVisiblePricingPlans,
@@ -27,7 +28,7 @@ function cell(value: ComparisonCell | undefined, origin: string): string {
 }
 
 function plan(entry: PricingPlan): string[] {
-  const price = [entry.pricePrefix, entry.price, entry.priceSuffix]
+  const price = [entry.pricePrefix, getPricingPlanPrice(entry), entry.priceSuffix]
     .filter(Boolean)
     .join(' ')
     .replace(' /', '/')

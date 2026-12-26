@@ -27,8 +27,10 @@ import {
   useCreateOrganization,
   usePaymentMethods,
   useOrganizations,
+  useBillingCurrency,
   deleteOrganization,
 } from '@/lib/react-query/hooks'
+import { getPlanPriceIn } from '@/lib/billing/currency'
 import { useSelectableBillingPlans } from '@/hooks/use-selectable-billing-plans'
 import { prefetchOrganizationOverviewData } from '@/lib/organization-overview-prefetch'
 import {
@@ -100,6 +102,11 @@ import {
   getUnresolvableResources,
   type PlanChangeLimits,
 } from '@/lib/billing/plan-change-compliance'
+import {
+  getPlanAddonCurrency,
+  getPlanAddonPrice,
+} from '@/lib/billing/plan-addon-charge'
+import { formatCurrency } from './utils'
 import { fetchOrganizationDomains } from '@/lib/react-query/hooks/domains'
 import { fetchOrganizationMemberships } from '@/lib/react-query/hooks/teams'
 import { ValidateCreditModal } from './change-plan/ValidateCredit'
@@ -325,6 +332,21 @@ export function ChangePlanWizardFullscreen() {
     selectablePlans,
     isLoading: plansLoading,
   } = useSelectableBillingPlans(isCreateMode ? null : organization?.billingPlan)
+  const billingCurrency = useBillingCurrency(accountModel?.$id, organization)
+  /** The currency `planId` is priced and billed in: USD when it has no price in the chosen one. */
+  const getPlanCurrency = (planId: string | null | undefined) =>
+    getPlanPriceIn(
+      resolveBillingPlanRecord(planId, billingPlans),
+      billingCurrency,
+    ).currency
+  /** Ad conversions are reported in USD only. */
+  const getAdsConversionPrice = (planId: string) => {
+    const { price, currency } = getPlanPriceIn(
+      resolveBillingPlanRecord(planId, selectablePlans),
+      billingCurrency,
+    )
+    return currency === 'USD' ? price : undefined
+  }
 
   // A free org, including one with a scheduled downgrade to Free, occupies
   // the account's single free-organization slot.
@@ -816,6 +838,8 @@ export function ChangePlanWizardFullscreen() {
     shouldFetchUpdateEstimationDebounced ? orgId : null,
     shouldFetchUpdateEstimationDebounced ? debouncedPlanChangePlan : null,
     shouldFetchUpdateEstimationDebounced ? estimationCouponId : undefined,
+    undefined,
+    getPlanCurrency(debouncedPlanChangePlan),
   )
 
   const createEstimation = useEstimationCreateOrganization(
@@ -825,6 +849,7 @@ export function ChangePlanWizardFullscreen() {
     shouldFetchCreateEstimationDebounced
       ? debouncedEstimationPaymentMethodId
       : null,
+    getPlanCurrency(debouncedEstimationPlan),
   )
 
   const estimation = isCreateMode ? createEstimation : updateEstimation
@@ -860,15 +885,7 @@ export function ChangePlanWizardFullscreen() {
   }, [billingPlans, selectedPlan])
   const targetPlanInfo = targetBillingPlan as Record<string, unknown> | null
 
-  const extraSeatPrice =
-    typeof targetPlanInfo?.addons === 'object' &&
-    targetPlanInfo.addons !== null &&
-    'seats' in targetPlanInfo.addons &&
-    typeof targetPlanInfo.addons.seats === 'object' &&
-    targetPlanInfo.addons.seats !== null &&
-    'price' in targetPlanInfo.addons.seats
-      ? targetPlanInfo.addons.seats.price
-      : undefined
+  const extraSeatPrice = getPlanAddonPrice(targetBillingPlan, 'seats')
   const needsDowngradeValidation =
     isDowngrade && !!selectedPlan && orgToDelete?.$id !== orgId
   const shouldCollectDowngradeFeedback = isDowngrade && selectedPlanIsFree
@@ -1185,7 +1202,7 @@ export function ChangePlanWizardFullscreen() {
     if (!accountModel?.$id || !selectedPlan || selectedPlanIsFree) return
     measureOpenAiAdsCheckoutStarted(accountModel.$id, {
       id: selectedPlan,
-      price: resolveBillingPlanRecord(selectedPlan, selectablePlans)?.price,
+      price: getAdsConversionPrice(selectedPlan),
     })
   }
 
@@ -1226,6 +1243,7 @@ export function ChangePlanWizardFullscreen() {
         invites: [],
         budget: billingBudget,
         taxId: taxId || null,
+        currency: getPlanCurrency(selectedPlan),
       })
 
       // 3DS / authentication required: backend signals it by including a
@@ -1305,7 +1323,7 @@ export function ChangePlanWizardFullscreen() {
 
       measureOpenAiAdsSubscriptionCreated(orgId, {
         id: selectedPlan,
-        price: resolveBillingPlanRecord(selectedPlan, selectablePlans)?.price,
+        price: getAdsConversionPrice(selectedPlan),
       })
 
       setSetupProgress((prev) => (prev ? { ...prev, phase: 'complete' } : prev))
@@ -1514,6 +1532,7 @@ export function ChangePlanWizardFullscreen() {
         organizationId: orgId,
         billingPlan: selectedPlan,
         paymentMethodId,
+        currency: getPlanCurrency(selectedPlan),
       })
       // The plan has changed; a failure after this only loses feedback or UI.
       step = 'refreshing'
@@ -1603,6 +1622,7 @@ export function ChangePlanWizardFullscreen() {
           : undefined,
         budget: billingBudget,
         taxId: taxId || null,
+        currency: getPlanCurrency(selectedPlan),
       })
 
       const resultObj = result as {
@@ -1685,7 +1705,7 @@ export function ChangePlanWizardFullscreen() {
       if (!selectedPlanIsFree) {
         measureOpenAiAdsSubscriptionCreated(createdOrgId, {
           id: selectedPlan,
-          price: resolveBillingPlanRecord(selectedPlan, selectablePlans)?.price,
+          price: getAdsConversionPrice(selectedPlan),
         })
       }
       // Warm the org overview cache before leaving /upgrade so the destination
@@ -1973,6 +1993,7 @@ export function ChangePlanWizardFullscreen() {
                   isCreateMode={isCreateMode}
                   variant="inline"
                   orgId={orgId}
+                  currency={billingCurrency}
                 />
               ) : (
                 <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
@@ -2126,7 +2147,7 @@ export function ChangePlanWizardFullscreen() {
               </AlertTitle>
               <AlertDescription className="mt-2">
                 {extraSeatPrice
-                  ? `${t('You will be charged')} $${extraSeatPrice} ${t('per month for each organization member beyond the plan limit.')}`
+                  ? `${t('You will be charged')} ${formatCurrency(extraSeatPrice, getPlanAddonCurrency(targetBillingPlan, 'seats'), { trimWholeAmounts: true })} ${t('per month for each organization member beyond the plan limit.')}`
                   : t(
                       'You will be charged for each organization member beyond the plan limit.',
                     )}

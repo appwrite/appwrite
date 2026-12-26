@@ -22,6 +22,7 @@ import {
 import {
   fetchPaymentMethods,
   organizationBillingAddressQueryOptions,
+  useBillingCurrency,
   useCouponAccount,
   useCreateOrganization,
   useEstimationCreateOrganization,
@@ -38,6 +39,7 @@ import {
   refreshOrganizationBilling,
   seedCreatedOrganization,
 } from '@/lib/billing/organization-plan-cache'
+import { getPlanPriceIn } from '@/lib/billing/currency'
 import { GSTIN_PATTERN } from '@/lib/billing/gstin'
 import { isPaymentAuthentication } from '@/lib/billing/addons'
 import { prefetchOrganizationOverviewData } from '@/lib/organization-overview-prefetch'
@@ -73,6 +75,8 @@ type PlanRecord = {
   name?: string
   order?: number
   price?: number
+  currency?: string
+  prices?: Record<string, number>
   desc?: string
   description?: string
   selfService?: boolean
@@ -210,6 +214,7 @@ function Checkout({
   const orgId = organization?.$id
   const isCreateMode = !orgId
   const { organizations } = useOrganizations()
+  const billingCurrency = useBillingCurrency(accountId, organization)
 
   const updatePlan = useUpdateOrganizationPlan()
   const createOrganization = useCreateOrganization()
@@ -241,6 +246,7 @@ function Checkout({
       const action = getPlanAction(id, currentPlanId, catalog)
       const freeTaken =
         isCreateMode && canonical === 'free' && hasFreeOrgs
+      const { price, currency } = getPlanPriceIn(plan, billingCurrency)
       return {
         id,
         name: resolveOrganizationPlanDisplayLabel({
@@ -248,7 +254,8 @@ function Checkout({
           planName: plan.name ?? null,
           planId: plan.$id,
         }),
-        price: plan.price ?? 0,
+        price,
+        currency,
         card: pricingCardFor(canonical),
         description: plan.desc ?? plan.description,
         action,
@@ -259,7 +266,15 @@ function Checkout({
             : undefined,
       }
     })
-  }, [catalog, currentPlanId, isCreateMode, hasFreeOrgs, selectablePlans, t])
+  }, [
+    catalog,
+    currentPlanId,
+    isCreateMode,
+    hasFreeOrgs,
+    selectablePlans,
+    billingCurrency,
+    t,
+  ])
 
   const recommended = planOptions.find(
     (plan) => getPlanCanonicalFromRecord(plan.id, catalog) === 'pro',
@@ -272,6 +287,7 @@ function Checkout({
     ? planOptions.find((plan) => plan.id === checkoutPlanId)
     : undefined
   const planPrice = selectedPlan?.price ?? 0
+  const planCurrency = selectedPlan?.currency ?? 'USD'
   const isPaidPlan = planPrice > 0
 
   const getAttempt = (planId: string): UpgradeAttempt => {
@@ -353,6 +369,8 @@ function Checkout({
     isCreateMode ? null : orgId,
     isCreateMode ? null : estimatePlan,
     couponId,
+    undefined,
+    planCurrency,
   )
   const createEstimationMethodId =
     isCreateMode && source === 'saved' ? selectedMethodId : null
@@ -361,10 +379,15 @@ function Checkout({
     couponId,
     undefined,
     createEstimationMethodId,
+    planCurrency,
   )
   const estimation = isCreateMode ? createEstimation : updateEstimation
   const awaitingCard = isCreateMode && !createEstimationMethodId
-  const totals = getCheckoutTotals(estimation.estimation, planPrice)
+  const totals = getCheckoutTotals(
+    estimation.estimation,
+    planPrice,
+    planCurrency,
+  )
 
   // ---------- why the button is off ----------
 
@@ -448,7 +471,8 @@ function Checkout({
     if (!accountId || !checkoutPlanId || !isPaidPlan) return
     measureOpenAiAdsCheckoutStarted(accountId, {
       id: checkoutPlanId,
-      price: planPrice,
+      // Ad conversions are reported in USD only.
+      price: planCurrency === 'USD' ? planPrice : undefined,
     })
   }
 
@@ -507,6 +531,7 @@ function Checkout({
           couponId: isPaidPlan ? couponId : undefined,
           budget,
           taxId: businessTaxId || null,
+          currency: planCurrency,
         })
         targetOrgId =
           ('$id' in result ? result.$id : result.organizationId) || targetOrgId
@@ -527,6 +552,7 @@ function Checkout({
           invites: [],
           budget,
           taxId: businessTaxId || null,
+          currency: planCurrency,
         })
       }
 
@@ -588,7 +614,8 @@ function Checkout({
 
       measureOpenAiAdsSubscriptionCreated(targetOrgId, {
         id: checkoutPlanId,
-        price: planPrice,
+        // Ad conversions are reported in USD only.
+        price: planCurrency === 'USD' ? planPrice : undefined,
       })
       void prefetchOrganizationOverviewData(queryClient, targetOrgId).catch(
         () => undefined,
@@ -733,6 +760,7 @@ function Checkout({
       onNameChange={setOrganizationName}
       planName={selectedPlan.name}
       planPrice={planPrice}
+      planCurrency={planCurrency}
       estimation={estimation.estimation}
       estimationLoading={estimation.isLoading || estimation.isFetching}
       estimationError={estimation.error}

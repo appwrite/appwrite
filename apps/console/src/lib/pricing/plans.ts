@@ -1,5 +1,6 @@
 import { SALES_FORM_ROUTE } from '@/lib/sales/contact-sales'
 import { DATABASE_COMPUTE_CREDITS_NOTE } from '@/lib/database-create-pricing'
+import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
 import type { PricingPlan } from './types'
 
 /**
@@ -13,7 +14,7 @@ export const pricingPlans: readonly PricingPlan[] = [
   {
     id: 'free',
     name: 'Free',
-    price: '$0',
+    prices: { USD: 0 },
     description: 'A great fit for passion projects and small applications.',
     features: [
       'Unlimited API requests',
@@ -41,7 +42,7 @@ export const pricingPlans: readonly PricingPlan[] = [
   {
     id: 'pro',
     name: 'Pro',
-    price: '$25',
+    prices: { USD: 25 },
     pricePrefix: 'From',
     priceSuffix: '/month',
     description:
@@ -99,3 +100,17 @@ export const pricingPlans: readonly PricingPlan[] = [
     internal: true,
   },
 ]
+
+/**
+ * A plan card's price in `currency`, or in USD when the plan has no price in
+ * it. Prices are never converted between currencies.
+ */
+export function getPricingPlanPrice(
+  plan: PricingPlan,
+  currency: string = 'USD',
+): string {
+  const listed = plan.prices?.[currency] !== undefined ? currency : 'USD'
+  const amount = plan.prices?.[listed]
+  if (amount === undefined) return plan.price ?? ''
+  return formatCurrency(amount, listed, { trimWholeAmounts: true })
+}

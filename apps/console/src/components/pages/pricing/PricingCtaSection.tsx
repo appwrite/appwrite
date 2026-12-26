@@ -7,6 +7,7 @@ import {
   type AnalyticsActionId,
 } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
+import { getPricingPlanPrice } from '@/lib/pricing/plans'
 import { getVisiblePricingPlans } from '@/lib/pricing/start-plan'
 import type { PlanId, PricingPlan } from '@/lib/pricing/types'
 import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
@@ -88,7 +89,7 @@ function PricingPromoPlanCard({
             isPro ? 'text-[36px] lg:text-[40px]' : 'text-[32px]',
           )}
         >
-          {t(plan.price)}
+          {t(getPricingPlanPrice(plan))}
         </span>
         {plan.priceSuffix ? (
           <span className="text-[14px] text-muted-foreground">{t(plan.priceSuffix)}</span>

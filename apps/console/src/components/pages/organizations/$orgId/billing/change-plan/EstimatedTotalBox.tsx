@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { X, Ticket } from 'lucide-react'
 import { WarningAlert } from '@/components/global/shared/WarningAlert'
-import { formatCurrency } from '../utils'
+import { formatCurrency, getCurrencySymbol } from '../utils'
 import { CouponExpirationNotice } from '../CouponExpirationNotice'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -324,7 +324,7 @@ export function EstimatedTotalBox({
               <div>
                 <div className="relative">
                   <span className="absolute start-3 top-1/2 -translate-y-1/2 text-[13px] text-muted-foreground">
-                    $
+                    {getCurrencySymbol(currency)}
                   </span>
                   <Input
                     id="budget-amount"

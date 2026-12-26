@@ -12,6 +12,7 @@ import {
 import { useT } from '@/lib/i18n/translate'
 import { SALES_FORM_ROUTE } from '@/lib/sales/contact-sales'
 import { cn } from '@/lib/utils'
+import { getPricingPlanPrice, pricingPlans } from '@/lib/pricing/plans'
 import { startPricingPlan } from '@/lib/pricing/start-plan'
 import { useIntersectionVisible } from '@/hooks/use-intersection-visible'
 import { useMarketingIdleReady } from '@/hooks/use-marketing-idle-ready'
@@ -48,7 +49,7 @@ const pricingTiers: PricingTier[] = [
   {
     id: 'free',
     name: 'Free',
-    price: '$0',
+    price: getPricingPlanPrice(pricingPlans[0]),
     description: 'A great fit for passion projects and small applications.',
     cta: 'Start project',
     ctaVariant: 'outline',
@@ -57,7 +58,7 @@ const pricingTiers: PricingTier[] = [
   {
     id: 'pro',
     name: 'Pro',
-    price: '$25',
+    price: getPricingPlanPrice(pricingPlans[1]),
     priceSuffix: '/month',
     description:
       'For production applications that scale with included resources and pay as you go.',
@@ -193,7 +194,7 @@ export function PricingSection() {
   const startHomeTier: PricingTier = {
     id: startPricingPlan.id,
     name: startPricingPlan.name,
-    price: startPricingPlan.price,
+    price: getPricingPlanPrice(startPricingPlan),
     priceSuffix: startPricingPlan.priceSuffix,
     description: startPricingPlan.description,
     cta: startPricingPlan.cta,
