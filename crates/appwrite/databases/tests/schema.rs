@@ -232,7 +232,7 @@ async fn cloud_product_routes_carry_their_handover() {
 }
 
 #[utopia_async::test]
-async fn cloud_bulk_writes_outside_the_served_shape_are_declined_before_authentication() {
+async fn cloud_writes_outside_the_served_shape_are_declined_before_authentication() {
     let pools = support::pools("bulk-cloud").await;
     support::seed(&pools).await;
     let platform = support::platform_configured(
@@ -249,6 +249,9 @@ async fn cloud_bulk_writes_outside_the_served_shape_are_declined_before_authenti
     )
     .await
     .module(&appwrite_databases::Databases);
+    // Cloud's own route deletes a collection.
+    let deleted = support::send_json(&platform, "DELETE", "/v1/databases/legacy/collections/books", &[], None).await;
+    assert_eq!(deleted.headers.get(HEADER).map(String::as_str), Some("databaseReplicas"));
     let operator = json!({"method": "increment", "attribute": "", "values": [1]});
     for (path, items) in [
         ("/v1/databases/legacy/collections/books/documents", "documents"),
