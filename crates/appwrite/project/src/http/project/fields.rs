@@ -21,27 +21,17 @@ pub(super) enum Field {
     LegacyPort,
     LegacyPassword,
     LegacySecurity,
-    Page,
-    Total,
     Template,
     Locale,
-    NewVariableId,
     VariableKey,
     VariableValue,
     Secret,
     Description,
-    Variables,
-    VariableId,
     UpdatedVariableKey,
-    UpdatedValue,
-    UpdatedDescription,
-    CustomId,
     Name,
     Scopes,
     Expiry,
     Duration,
-    Keys,
-    PlatformId,
     PlatformName,
     Hostname,
     LegacyPlatformKey,
@@ -125,39 +115,25 @@ impl Parameter for Field {
             Self::LegacySecurity => {
                 json!({"validator":"WhiteList","default":"","optional":true,"deprecated":true,"values":["tls","ssl"],"strict":true})
             }
-            Self::Page => json!({"validator":"LimitOffset","default":[],"optional":true}),
-            Self::Total => json!({"validator":"Boolean","default":true,"optional":true,"loose":true}),
             Self::Template => {
                 json!({"validator":"EmailTemplates","default":"","strict":true,"enum":{"name":"ProjectEmailTemplateId"}})
             }
             Self::Locale => {
                 json!({"validator":"LocaleCodes","default":"","optional":true,"injections":["localeCodes"],"enum":{"name":"ProjectEmailTemplateLocale"}})
             }
-            Self::NewVariableId => json!({"validator":"CustomId","default":"","injections":["dbForProject"]}),
             Self::VariableKey => json!({"validator":"VariableKey","default":null,"max":255}),
             Self::VariableValue => json!({"validator":"Text","default":null,"max":8192,"min":0}),
             Self::Secret => json!({"validator":"Boolean","default":true,"optional":true,"loose":false}),
             Self::Description => json!({"validator":"Text","default":"","optional":true,"max":1024,"min":0}),
-            Self::Variables => json!({"validator":"Variables","default":[],"optional":true}),
-            Self::VariableId => json!({"validator":"UID","default":"","injections":["dbForProject"]}),
             Self::UpdatedVariableKey => {
                 json!({"validator":"VariableKey","default":null,"optional":true,"nullable":true,"max":255})
             }
-            Self::UpdatedValue => {
-                json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":8192,"min":0})
-            }
-            Self::UpdatedDescription => {
-                json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":1024,"min":0})
-            }
-            Self::CustomId => json!({"validator":"CustomId","default":"","injections":["dbForPlatform"]}),
             Self::Name => json!({"validator":"Text","default":null,"max":128}),
             Self::Scopes => {
                 json!({"validator":"ProjectScopes","default":[],"example":"[\"users.read\"]","arrayMax":200,"strict":true,"enum":{"name":"ProjectKeyScopes"}})
             }
             Self::Expiry => json!({"validator":"Datetime","default":null,"optional":true,"nullable":true}),
             Self::Duration => json!({"validator":"Range","default":null,"example":"600","min":1,"max":3600}),
-            Self::Keys => json!({"validator":"Keys","default":[],"optional":true}),
-            Self::PlatformId => json!({"validator":"UID","default":"","injections":["dbForPlatform"]}),
             Self::PlatformName => json!({"validator":"Text","default":null,"max":128,"requireNonBlank":true}),
             Self::Hostname => json!({"validator":"Hostname","default":"","optional":true,"example":"app.example.com"}),
             Self::LegacyPlatformKey => {

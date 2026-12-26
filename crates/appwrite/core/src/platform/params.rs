@@ -233,6 +233,23 @@ impl<'a> ActionContext<'a> {
         self.0.state.shares.take(db, &self.0.project.id, self.0.route.path()).await
     }
 
+    /// A key that is not stored. It names the organization that owns the project now, so that a transfer
+    /// revokes it.
+    pub fn ephemeral_project_key(&self, scopes: &[String], duration: i64) -> String {
+        let project = self.project();
+        let claims = [
+            (crate::auth::PURPOSE_CLAIM, crate::auth::PURPOSE.into()),
+            ("projectId", project.id.as_str().into()),
+            ("projectSequence", project.sequence.as_str().into()),
+            ("teamInternalId", project.team_internal_id.as_str().into()),
+            ("scopes", scopes.into()),
+        ];
+        let claims = claims.into_iter().map(|(name, value)| (name.to_owned(), value)).collect();
+        let token = crate::auth::jwt::encode(&self.0.state.config.signing_key, claims, duration);
+
+        format!("ephemeral_{token}")
+    }
+
     pub fn session_jwt(&self, user_id: &str, session_id: &str, duration: i64) -> String {
         let mut claims = serde_json::Map::new();
         claims.insert("projectId".into(), Value::String(self.project().id.clone()));
@@ -533,10 +550,21 @@ impl<'a> ActionContext<'a> {
     ) -> Result<(Document, T)> {
         let db = self.platform_db()?;
         let id = self.project().id.clone();
+        db.authorization().skip(self.change_project_by_id(&db, &id, change)).await
+    }
+
+    /// [`Self::change_project`] for a console route, which names the project in its path: with the
+    /// permissions `db` has, so that a caller reaches only the projects they may change.
+    pub async fn change_project_by_id<T: Send>(
+        &mut self,
+        db: &Database,
+        id: &str,
+        change: impl Fn(&Document) -> Result<(Document, T)> + Send + Sync,
+    ) -> Result<(Document, T)> {
         self.commit();
         let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
         let transaction = db.with_transaction(|| async {
-            let row = db.get_document("projects", &id, Vec::new(), true).await?;
+            let row = db.get_document("projects", id, Vec::new(), true).await?;
             if row.is_empty() {
                 return Ok(Err(crate::Error::new(crate::ErrorType::ProjectNotFound)));
             }
@@ -544,18 +572,21 @@ impl<'a> ActionContext<'a> {
                 Ok(changed) => changed,
                 Err(error) => return Ok(Err(error)),
             };
-            let project = db.update_document("projects", &id, updates).await?;
+            let project = db.update_document("projects", id, updates).await?;
             Ok(Ok((project, result)))
         });
-        let changed = db.authorization().skip(db.skip_filters(Some(skipped.as_slice()), transaction)).await??;
+        let changed = db.skip_filters(Some(skipped.as_slice()), transaction).await??;
         // A concurrent read can cache the old row before the transaction commits.
-        self.forget_project(&db).await?;
+        self.forget_project_by_id(db, id).await?;
         Ok(changed)
     }
 
     /// The project's document carries its platforms, keys and webhooks. Call this after changing one.
     pub async fn forget_project(&self, db: &Database) -> Result<()> {
-        let id = &self.project().id;
+        self.forget_project_by_id(db, &self.project().id).await
+    }
+
+    async fn forget_project_by_id(&self, db: &Database, id: &str) -> Result<()> {
         db.purge_cached_document("projects", id).await?;
         self.0.state.projects.forget(id);
         Ok(())

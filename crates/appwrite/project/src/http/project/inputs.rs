@@ -1,12 +1,17 @@
 //! Runtime inputs of the ported Project routes. Their metadata stays in [`Field`].
 use super::fields::Field;
+use crate::unported::Unported;
 use appwrite_core::console::email::{TemplateId, TemplateLocale};
 use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::switches::Switch;
+use appwrite_core::unported::refuse;
+use appwrite_core::validators::Phone;
 use appwrite_core::{Error, Result};
 use php_std::value as php;
 use serde_json::{Value, json};
+use utopia_database::datetime::Timestamp;
+use utopia_database::validator::datetime::Datetime;
 use utopia_emails::EmailValidator;
 use utopia_validators::object::{ArrayList, Boolean, Hostname, Nullable, Range, Text, Validator, WhiteList};
 
@@ -527,5 +532,274 @@ impl Input for RelyingParty {
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
         context.required_str(name, &Text::with_min(253, 0))
+    }
+}
+
+pub(super) struct KeyName;
+
+impl Parameter for KeyName {
+    fn metadata(&self) -> Value {
+        Field::Name.metadata()
+    }
+}
+
+impl Input for KeyName {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        context.required_str(name, &Text::new(128))
+    }
+}
+
+pub(super) struct Description;
+
+impl Parameter for Description {
+    fn metadata(&self) -> Value {
+        Field::Description.metadata()
+    }
+}
+
+impl Input for Description {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        Ok(context.optional_str(name, "", &Text::with_min(1024, 0))?.unwrap_or_default())
+    }
+}
+
+pub(super) struct Scopes;
+
+impl Parameter for Scopes {
+    fn metadata(&self) -> Value {
+        Field::Scopes.metadata()
+    }
+}
+
+impl Input for Scopes {
+    type Output = Vec<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let state = context.state.clone();
+        let Some(scopes) = &state.project_scopes else {
+            return Err(refuse(context, Unported::Scopes));
+        };
+        let ids: Vec<&str> = scopes.iter().map(|scope| scope.id()).collect();
+        let value = context.required(name, &ArrayList::new(WhiteList::strict(&ids), 200))?;
+
+        Ok(php::array_values(&value).filter_map(php::to_string).collect())
+    }
+}
+
+/// Null is no expiry.
+pub(super) struct Expiry;
+
+impl Parameter for Expiry {
+    fn metadata(&self) -> Value {
+        Field::Expiry.metadata()
+    }
+}
+
+impl Input for Expiry {
+    type Output = Option<Timestamp>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let Some(text) = nullable(context, name, Date)? else {
+            return Ok(None);
+        };
+        // A date the database cannot hold must not become a key without an expiry.
+        Timestamp::parse(&text).map(Some).ok_or_else(|| Error::invalid_param(name, &Date.description()))
+    }
+}
+
+struct Date;
+
+impl Validator for Date {
+    fn description(&self) -> String {
+        Datetime::default().description()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        Datetime::default().is_valid(&utopia_database::Value::from_json(value))
+    }
+}
+
+pub(super) struct VariableKey;
+
+impl Parameter for VariableKey {
+    fn metadata(&self) -> Value {
+        Field::VariableKey.metadata()
+    }
+}
+
+impl Input for VariableKey {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        context.required_str(name, &VariableName)
+    }
+}
+
+pub(super) struct UpdatedVariableKey;
+
+impl Parameter for UpdatedVariableKey {
+    fn metadata(&self) -> Value {
+        Field::UpdatedVariableKey.metadata()
+    }
+}
+
+impl Input for UpdatedVariableKey {
+    type Output = Option<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        nullable(context, name, VariableName)
+    }
+}
+
+struct VariableName;
+
+impl Validator for VariableName {
+    fn description(&self) -> String {
+        "Value must contain only letters, digits and underscores and must not start with a digit, and be at most 255 chars."
+            .to_owned()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        let Some(name) = value.as_str() else { return false };
+        (1..=255).contains(&name.len())
+            && !name.starts_with(|first: char| first.is_ascii_digit())
+            && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    }
+}
+
+pub(super) struct VariableValue;
+
+impl Parameter for VariableValue {
+    fn metadata(&self) -> Value {
+        Field::VariableValue.metadata()
+    }
+}
+
+impl Input for VariableValue {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        context.required_str(name, &Text::with_min(8192, 0))
+    }
+}
+
+pub(super) struct Secret;
+
+impl Parameter for Secret {
+    fn metadata(&self) -> Value {
+        Field::Secret.metadata()
+    }
+}
+
+impl Input for Secret {
+    type Output = bool;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        Ok(php::truthy(&context.optional(name, Value::Bool(true), &Boolean::default())?))
+    }
+}
+
+/// Null keeps the stored value.
+pub(super) struct UpdatedFlag;
+
+impl Parameter for UpdatedFlag {
+    fn metadata(&self) -> Value {
+        Field::NullableFlag.metadata()
+    }
+}
+
+impl Input for UpdatedFlag {
+    type Output = Option<bool>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let value = context.optional(name, Value::Null, &Nullable(Boolean::default()))?;
+        Ok((!value.is_null()).then(|| php::truthy(&value)))
+    }
+}
+
+pub(super) struct NewPhone;
+
+impl Parameter for NewPhone {
+    fn metadata(&self) -> Value {
+        Field::Phone.metadata()
+    }
+}
+
+impl Input for NewPhone {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        context.required_str(name, &Phone::default())
+    }
+}
+
+pub(super) struct Otp;
+
+impl Parameter for Otp {
+    fn metadata(&self) -> Value {
+        Field::Otp.metadata()
+    }
+}
+
+impl Input for Otp {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        context.required_str(name, &Text::with_min(6, 6).with_allow_list(Text::NUMBERS))
+    }
+}
+
+/// A phone number in the address, where its `+` may have been lost.
+pub(super) struct MockPhone;
+
+impl Parameter for MockPhone {
+    fn metadata(&self) -> Value {
+        Field::NormalizedPhone.metadata()
+    }
+}
+
+impl Input for MockPhone {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        Ok(normalized_phone(&context.required_str(name, &DamagedPhone)?))
+    }
+}
+
+struct DamagedPhone;
+
+impl Validator for DamagedPhone {
+    fn description(&self) -> String {
+        Phone::default().description()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        value.as_str().is_some_and(|number| Phone::default().is_valid(&json!(normalized_phone(number))))
+    }
+}
+
+fn normalized_phone(number: &str) -> String {
+    let number = utopia_validators::object::Phone::normalize(number.as_bytes());
+    String::from_utf8_lossy(&number).into_owned()
+}
+
+/// Seconds before an ephemeral key expires.
+pub(super) struct KeyDuration;
+
+impl Parameter for KeyDuration {
+    fn metadata(&self) -> Value {
+        Field::Duration.metadata()
+    }
+}
+
+impl Input for KeyDuration {
+    type Output = i64;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        Size(1, 3600).read(context, name)
     }
 }

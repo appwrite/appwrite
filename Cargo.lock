@@ -589,6 +589,7 @@ dependencies = [
  "serde_json",
  "utopia-database",
  "utopia-http",
+ "utopia-validators",
 ]
 
 [[package]]

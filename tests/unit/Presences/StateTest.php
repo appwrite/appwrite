@@ -20,6 +20,7 @@ use Utopia\Database\Adapter\Memory;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
@@ -138,7 +139,7 @@ final class StateTest extends TestCase
     public function testGoneHeldRowRecreates(): void
     {
         $first = $this->hold('user-1', 'online');
-        (new State())->releaseConnectionForUser($this->database, 'user-1', (string) $first['presence']->getSequence());
+        (new State())->releaseConnectionForUser($this->database, 'user-1', (string) $first['presence']->getSequence(), DateTime::now());
 
         $write = $this->hold('user-1', 'online', (string) $first['presence']->getSequence());
 
@@ -152,11 +153,11 @@ final class StateTest extends TestCase
         $this->hold('user-1', 'online');
         $sequence = (string) $this->hold('user-1', 'online')['presence']->getSequence();
 
-        (new State())->releaseConnectionForUser($this->database, 'user-1', $sequence);
+        (new State())->releaseConnectionForUser($this->database, 'user-1', $sequence, DateTime::now());
         $afterFirst = $this->database->findOne(State::COLLECTION_ID, [Query::equal('userId', ['user-1'])]);
         $this->assertSame(1, $afterFirst->getAttribute('connections'));
 
-        (new State())->releaseConnectionForUser($this->database, 'user-1', $sequence);
+        (new State())->releaseConnectionForUser($this->database, 'user-1', $sequence, DateTime::now());
         $afterSecond = $this->database->findOne(State::COLLECTION_ID, [Query::equal('userId', ['user-1'])]);
         $this->assertTrue($afterSecond->isEmpty());
     }
@@ -165,7 +166,7 @@ final class StateTest extends TestCase
     {
         $this->hold('user-1', 'online');
 
-        $this->assertNull((new State())->releaseConnectionForUser($this->database, 'user-1', '999999'));
+        $this->assertNull((new State())->releaseConnectionForUser($this->database, 'user-1', '999999', DateTime::now()));
 
         $live = $this->database->findOne(State::COLLECTION_ID, [Query::equal('userId', ['user-1'])]);
         $this->assertSame(1, $live->getAttribute('connections'));

@@ -500,6 +500,7 @@ impl Hooks for Credentials {
                         user_id: String::new(),
                         team_id: String::new(),
                         expired: false,
+                        expire: None,
                         disabled_metrics: Vec::new(),
                         function_id: String::new(),
                         site_id: String::new(),
