@@ -1,23 +1,30 @@
 //! One client's connection, from the greeting to its close.
 
+use std::sync::Arc;
+use std::task::Poll;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::time::Instant;
 use tokio_websockets::{CloseCode, Error, Limits, Message, ServerBuilder, WebSocketStream};
 
 use utopia_span::Span;
 
 use crate::drain::Membership;
+use crate::index::Index;
 use crate::message;
 use crate::open::{Opened, Refusal};
+use crate::outbox::{Frame, Outbox};
 
 /// The largest message a client may send (PHP: `setPackageMaxLength(64000)`).
 const LARGEST_MESSAGE: usize = 64_000;
 /// A client that sends nothing for this long is dropped (Swoole's `heartbeat_idle_time`).
 const SILENCE: Duration = Duration::from_secs(120);
-/// How long a frame may take to be written before the connection is given up.
+/// How long a refusal or a close frame may take to be written before the connection is given up.
 const WRITE: Duration = Duration::from_secs(1);
+/// The close code of a client that does not read its frames fast enough.
+const TRY_AGAIN_LATER: u16 = 1013;
 /// How long a client's remaining bytes are discarded after a close frame, before its socket is closed.
 const LINGER: Duration = Duration::from_secs(1);
 
@@ -26,6 +33,7 @@ const LINGER: Duration = Duration::from_secs(1);
 pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     stream: S,
     membership: Membership,
+    index: &Arc<Index>,
     opening: impl Future<Output = Result<Opened, Refusal>>,
 ) {
     let limits = Limits::default().max_payload_len(Some(LARGEST_MESSAGE));
@@ -54,40 +62,134 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
         .set("realtime.subscription_count", opened.subscriptions.len() as i64)
         .finish();
     membership.place(&opened.project);
-    if send(&mut socket, Message::text(opened.greeting)).await {
-        loop {
-            tokio::select! {
-                biased;
-                () = membership.closing() => {
-                    if send(&mut socket, Message::close(Some(CloseCode::GOING_AWAY), "")).await {
-                        linger(&mut socket).await;
+    // The greeting is queued before the index knows the connection, so no event overtakes it.
+    let outbox = Arc::new(Outbox::default());
+    let _ = outbox.push(Frame::whole(opened.greeting));
+    let _listening = index.enter(membership.id(), &opened.project, opened.roles, &opened.subscriptions, outbox.clone());
+
+    let mut writing = Writing::default();
+    let mut silent = Instant::now() + SILENCE;
+    loop {
+        tokio::select! {
+            biased;
+            () = membership.closing() => {
+                // A connection that is stopped before its first run is still greeted.
+                let greeting = match (writing.begun, writing.next.take()) {
+                    (true, _) => None,
+                    (false, Some(taken)) => Some(taken),
+                    (false, None) => outbox.next(true).await.ok(),
+                };
+                let greeted = match greeting {
+                    Some(greeting) => send(&mut socket, Message::text(greeting.text())).await,
+                    None => true,
+                };
+                if greeted {
+                    close(&mut socket, CloseCode::GOING_AWAY).await;
+                }
+                break;
+            }
+            next = outbox.next(writing.next.is_none()) => match next {
+                Ok(frame) => writing.next = Some(frame),
+                Err(overflow) => {
+                    tracing::debug!(
+                        project = opened.project,
+                        reason = "slow_client",
+                        bound = overflow.name(),
+                        "connection closed"
+                    );
+                    if let Ok(code) = CloseCode::try_from(TRY_AGAIN_LATER) {
+                        close(&mut socket, code).await;
                     }
                     break;
                 }
-                received = tokio::time::timeout(SILENCE, socket.next()) => match received {
-                    Ok(Some(Ok(received))) if received.is_text() || received.is_binary() => {
-                        let answer = message::answer(received.as_payload());
-                        if !send(&mut socket, Message::text(answer)).await {
-                            break;
-                        }
-                    }
-                    // The socket has queued its answer to the client's close frame.
-                    Ok(Some(Ok(received))) if received.is_close() => {
+            },
+            step = writing.step(&mut socket) => match step {
+                Step::Written => {}
+                Step::Received(Some(Ok(received))) => {
+                    silent = Instant::now() + SILENCE;
+                    if received.is_text() || received.is_binary() {
+                        let _ = outbox.push(Frame::whole(message::answer(received.as_payload())));
+                    } else if received.is_close() {
+                        // The socket has queued its answer to the client's close frame.
                         let _ = tokio::time::timeout(WRITE, socket.flush()).await;
                         break;
                     }
-                    // A ping or a pong: the socket answers a ping by itself.
-                    Ok(Some(Ok(_))) => {}
-                    // The socket has queued its own close frame: 1009 for a message over the
-                    // limit, 1002 for a frame that breaks the protocol.
-                    Ok(Some(Err(Error::PayloadTooLong { .. } | Error::Protocol(_)))) => {
-                        refuse(&mut socket).await;
-                        break;
-                    }
-                    Ok(Some(Err(_)) | None) | Err(_) => break,
-                },
-            }
+                    // Else a ping or a pong: the socket answers a ping by itself.
+                }
+                // The socket has queued its own close frame: 1009 for a message over the
+                // limit, 1002 for a frame that breaks the protocol.
+                Step::Received(Some(Err(Error::PayloadTooLong { .. } | Error::Protocol(_)))) => {
+                    refuse(&mut socket).await;
+                    break;
+                }
+                Step::Received(Some(Err(_)) | None) | Step::Broken => break,
+            },
+            () = tokio::time::sleep_until(silent) => break,
         }
+    }
+}
+
+enum Step {
+    /// The next frame was handed to the socket.
+    Written,
+    Received(Option<Result<Message, Error>>),
+    Broken,
+}
+
+/// What the connection is writing. Reading goes on beside it, so a client that is slow to
+/// take a frame is still heard.
+#[derive(Default)]
+struct Writing {
+    /// Kept as it was queued until the socket takes it: its text is this connection's own copy.
+    next: Option<Frame>,
+    /// Whether the socket holds bytes it has not written out.
+    unflushed: bool,
+    /// Whether a frame was handed to the socket yet.
+    begun: bool,
+}
+
+impl Writing {
+    /// Writes as far as the client takes it, until a frame was handed over or one arrived.
+    async fn step<S: AsyncRead + AsyncWrite + Unpin>(&mut self, socket: &mut WebSocketStream<S>) -> Step {
+        std::future::poll_fn(|context| {
+            if self.next.is_some() {
+                match socket.poll_ready_unpin(context) {
+                    Poll::Ready(Ok(())) => {
+                        let sent = self
+                            .next
+                            .take()
+                            .is_none_or(|next| socket.start_send_unpin(Message::text(next.text())).is_ok());
+                        self.unflushed = true;
+                        self.begun = true;
+                        if !sent {
+                            return Poll::Ready(Step::Broken);
+                        }
+                        // Looked at after every frame, so a ping or a close is heard during a long run of events.
+                        return match socket.poll_next_unpin(context) {
+                            Poll::Ready(received) => Poll::Ready(Step::Received(received)),
+                            Poll::Pending => Poll::Ready(Step::Written),
+                        };
+                    }
+                    Poll::Ready(Err(_)) => return Poll::Ready(Step::Broken),
+                    Poll::Pending => {}
+                }
+            } else if self.unflushed {
+                match socket.poll_flush_unpin(context) {
+                    Poll::Ready(Ok(())) => self.unflushed = false,
+                    Poll::Ready(Err(_)) => return Poll::Ready(Step::Broken),
+                    Poll::Pending => {}
+                }
+            }
+            socket.poll_next_unpin(context).map(Step::Received)
+        })
+        .await
+    }
+}
+
+/// Sends a close frame if the client takes it in time, then [`linger`]s.
+async fn close<S: AsyncRead + AsyncWrite + Unpin>(socket: &mut WebSocketStream<S>, code: CloseCode) {
+    if send(socket, Message::close(Some(code), "")).await {
+        linger(socket).await;
     }
 }
 

@@ -48,6 +48,14 @@ pub(crate) struct Subscription {
     pub(crate) queries: Vec<Query>,
 }
 
+impl Subscription {
+    /// Whether it takes every event of its channels: without queries, or with `select("*")`
+    /// among them (`RuntimeQuery::prepare`).
+    pub(crate) fn listens_to_all(&self) -> bool {
+        self.queries.is_empty() || self.queries.iter().any(|query| query.method() == Method::Select)
+    }
+}
+
 /// The `channels` parameter of the URL, checked.
 pub(crate) fn requested(channels: Option<&Value>, limits: Limits) -> Result<Vec<String>, String> {
     let values: Vec<&Value> = match channels {

@@ -477,6 +477,16 @@ impl State {
         utopia_cache::redis::cmd("PUBLISH").arg(channel).arg(message).query_async::<i64>(&mut pubsub).await.map(drop)
     }
 
+    /// A connection of its own to the pub/sub server, for a process that subscribes. None with
+    /// a `none://` server, which publishes nothing.
+    pub async fn subscriber(&self) -> Option<utopia_cache::redis::RedisResult<utopia_cache::redis::aio::PubSub>> {
+        let server = unless_none(&self.config.redis.pubsub)?;
+        Some(match redis_client(&server.url()) {
+            Ok(client) => client.get_async_pubsub().await,
+            Err(error) => Err(error),
+        })
+    }
+
     /// The platform's hostnames: the edition's ([`crate::platform::Hooks::platform_hostnames`]), else CE's.
     pub fn platform_hostnames(&self) -> Vec<String> {
         self.hooks.platform_hostnames().unwrap_or_else(|| self.config.platform_hostnames())

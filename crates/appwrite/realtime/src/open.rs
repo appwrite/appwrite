@@ -34,6 +34,8 @@ const ORIGIN_HEADER: &str = "origin";
 const FORBIDDEN: u16 = 401;
 const SERVER_ERROR: u16 = 500;
 const PROJECT_HEADER: &str = "x-appwrite-project";
+/// The role of a connection nobody is signed in on (`Role::guests()`).
+const GUESTS: &str = "guests";
 const PROJECT_PARAMETER: &str = "project";
 const CHANNELS_PARAMETER: &str = "channels";
 
@@ -41,6 +43,8 @@ const CHANNELS_PARAMETER: &str = "channels";
 pub(crate) struct Opened {
     pub(crate) project: String,
     pub(crate) greeting: String,
+    /// The roles its subscriptions are entered under: admin mode's, else the user's (`User::getRoles`).
+    pub(crate) roles: Vec<String>,
     pub(crate) subscriptions: Vec<(String, Subscription)>,
 }
 
@@ -151,7 +155,12 @@ pub(crate) async fn open(state: &State, request: &Request) -> Result<Opened, Ref
             }),
         }
     });
-    Ok(Opened { project: project.id.clone(), greeting: greeting.to_string(), subscriptions: identified })
+    let roles = match (&caller.admin, caller.acting()) {
+        (Some(granted), _) => granted.clone(),
+        (None, Some(user)) => user.roles(),
+        (None, None) => vec![GUESTS.to_owned()],
+    };
+    Ok(Opened { project: project.id.clone(), greeting: greeting.to_string(), roles, subscriptions: identified })
 }
 
 /// Whether the client's address opened too often. When the count cannot be kept, the connection
