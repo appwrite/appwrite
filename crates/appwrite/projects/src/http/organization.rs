@@ -19,11 +19,47 @@ async fn get(ctx: &mut ActionContext<'_>, project: &str) -> Result<Reply> {
     if ctx.render().before(1, 9, 5) {
         return Err(ctx.refuse(Unported::ProjectFormat));
     }
+    let row = selected(ctx, project).await?;
+    Ok(ctx.ok(&ctx.project_answer(&row)?))
+}
+
+async fn selected(ctx: &ActionContext<'_>, project: &str) -> Result<utopia_database::Document> {
     let (_, sequence) = ctx.team().await?.ok_or_else(|| Error::new(ErrorType::TeamNotFound))?;
     let db = ctx.platform_db()?;
     let row = db.get_document("projects", project, Vec::new(), false).await?;
     if row.is_empty() || row.string_or_empty("teamInternalId") != sequence {
         return Err(Error::new(ErrorType::ProjectNotFound));
     }
-    Ok(ctx.ok(&ctx.project_answer(&row)?))
+    Ok(row)
+}
+
+pub async fn update(ctx: &mut ActionContext<'_>, project: &str, name: &str) -> Result<Reply> {
+    if ctx.render().before(1, 9, 5) {
+        return Err(ctx.refuse(Unported::ProjectFormat));
+    }
+    let row = selected(ctx, project).await?;
+    let db = ctx.platform_db()?;
+    let mut changes = utopia_database::Document::default();
+    changes.put("name", name.into());
+    changes.put("search", format!("{project} {name}").as_str().into());
+    ctx.commit();
+    let updated = db.update_document("projects", row.id(), changes).await?;
+    ctx.forget_project_by_id(&db, row.id()).await?;
+    Ok(ctx.ok(&ctx.project_answer(&updated)?))
+}
+
+pub async fn delete(ctx: &mut ActionContext<'_>, project: &str) -> Result<Reply> {
+    let row = selected(ctx, project).await?;
+    let db = ctx.platform_db()?;
+    let payload = php_std::Value::Array(row.plain_copy())
+        .try_to_json()
+        .ok_or_else(|| Error::new(ErrorType::GeneralServerError))?;
+    let target = appwrite_core::database::Project::from(&row);
+    let message = appwrite_core::event::delete_message(&target.message_payload(), "document", payload);
+    ctx.commit();
+    if !db.authorization().skip(db.delete_document("projects", row.id())).await? {
+        return Err(Error::with_message(ErrorType::GeneralServerError, "Failed to remove project from DB"));
+    }
+    ctx.enqueue(&ctx.config().queue_deletes, &message).await;
+    Ok(ctx.no_content())
 }

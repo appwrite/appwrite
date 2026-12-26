@@ -628,7 +628,7 @@ impl<'a> ActionContext<'a> {
         self.forget_project_by_id(db, &self.project().id).await
     }
 
-    async fn forget_project_by_id(&self, db: &Database, id: &str) -> Result<()> {
+    pub async fn forget_project_by_id(&self, db: &Database, id: &str) -> Result<()> {
         db.purge_cached_document("projects", id).await?;
         self.0.state.projects.forget(id);
         Ok(())
