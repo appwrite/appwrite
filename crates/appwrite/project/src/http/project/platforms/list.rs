@@ -22,7 +22,7 @@ pub const ROUTE: Route = route!(
     description: "List the platforms and their configurations for the current project. A platform ID missing from this list may still be in use by another project.",
     group: "platforms", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("platformList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

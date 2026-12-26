@@ -6,6 +6,10 @@ name: Email domains
 # lists when they are built, and Cloud takes them through appwrite/server-ce, so
 # merging that pull request is what ships new domains; a release of the
 # utopia-php/emails mirror is not needed for either.
+#
+# The pull request is merged once its CI passes, unless the lists changed more
+# than a day explains: that one waits for a person. main requires an approval,
+# so the app has to be allowed to bypass that rule in the branch protection.
 
 on:
   schedule:
@@ -20,14 +24,17 @@ permissions:
   contents: read
   pull-requests: read
 
+env:
+  BRANCH: chore/email-domains
+  DATA: crates/utopia/emails/data
+
 jobs:
   domains:
     name: Refresh domains
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      BRANCH: chore/email-domains
-      DATA: crates/utopia/emails/data
+    outputs:
+      head: ${{ steps.push.outputs.head || steps.compare.outputs.head }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -91,6 +98,7 @@ jobs:
             && git diff --quiet FETCH_HEAD -- "$DATA" \
             && [ -n "$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')" ]; then
             echo "Lists match the open pull request from $BRANCH."
+            echo "head=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -149,6 +157,7 @@ jobs:
 
       - name: Open pull request
         if: steps.compare.outputs.changed == 'true'
+        id: push
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
@@ -171,3 +180,104 @@ jobs:
           else
             gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
           fi
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  merge:
+    name: Merge
+    needs: domains
+    if: needs.domains.outputs.head != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      checks: read
+    env:
+      # The commit this run imported: anything pushed to the branch later is not merged.
+      HEAD: ${{ needs.domains.outputs.head }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ needs.domains.outputs.head }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      # The sources are other people's lists. A day changes about 1,000 lines.
+      - name: Check changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          ahead=$(gh api "repos/$GH_REPO/compare/main...$HEAD" --jq .ahead_by)
+          if [ "$ahead" != 1 ]; then
+            echo "::error::$BRANCH has $ahead commits, not only the refresh. Review and merge it by hand."
+            exit 1
+          fi
+
+          if [ -n "$(git diff --name-only HEAD^ HEAD -- . ":(exclude)$DATA")" ]; then
+            echo "::error::The commit changes files outside $DATA. Review and merge it by hand."
+            exit 1
+          fi
+
+          changed=$(git diff --numstat HEAD^ HEAD -- "$DATA" | awk '{ sum += $1 + $2 } END { print sum + 0 }')
+          if [ "$changed" -gt 5000 ]; then
+            echo "::error::$changed lines changed, more than a daily refresh does. Review and merge it by hand."
+            exit 1
+          fi
+
+          added=$(git diff -U0 HEAD^ HEAD -- "$DATA/disposable-domains.txt" | sed -n '/^+++/d; s/^+//p')
+          for domain in gmail.com googlemail.com outlook.com hotmail.com live.com msn.com yahoo.com icloud.com me.com \
+            aol.com proton.me protonmail.com gmx.com gmx.net gmx.de web.de yandex.com yandex.ru mail.ru qq.com 163.com \
+            zoho.com fastmail.com appwrite.io; do
+            if grep -qxF "$domain" <<< "$added"; then
+              echo "::error::$domain would become disposable. Review and merge it by hand."
+              exit 1
+            fi
+          done
+
+      # The branch protection does not require CI, so nothing else waits for it.
+      - name: Wait for CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          for _ in $(seq 240); do
+            result=$(gh api "repos/$GH_REPO/commits/$HEAD/check-runs?check_name=CI&per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions")][0] | .conclusion // .status // empty' || true)
+            case "$result" in
+              success) exit 0 ;;
+              '' | queued | in_progress | waiting | pending | requested) sleep 30 ;;
+              *) echo "::error::CI ended with $result on $HEAD."; exit 1 ;;
+            esac
+          done
+
+          echo "::error::CI did not finish on $HEAD."
+          exit 1
+
+      # A new token: the first job's expires after an hour.
+      - name: Get token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.EMAIL_DOMAINS_APP_ID }}
+          private-key: ${{ secrets.EMAIL_DOMAINS_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Merge pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+
+          number=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            echo "No open pull request from $BRANCH."
+            exit 0
+          fi
+
+          # GitHub refuses when the branch is no longer at this commit.
+          gh api --method PUT "repos/$GH_REPO/pulls/$number/merge" -f sha="$HEAD" -f merge_method=merge

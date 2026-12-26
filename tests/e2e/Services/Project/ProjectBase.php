@@ -4700,6 +4700,165 @@ trait ProjectBase
         $this->updateServiceStatus('avatars', true);
     }
 
+    public function testSecretRoutes(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+        // A project key cannot create a stored key, a console session can.
+        $console = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            'x-appwrite-mode' => 'admin',
+        ];
+        $client = $this->clientWithoutHandover();
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
+
+        $key = ['name' => 'Routes', 'scopes' => ['users.read']];
+        $newKey = ['name' => 'Routes updated', 'scopes' => ['users.read', 'users.write'], 'description' => 'Changed.'];
+        foreach ([
+            ['/project/keys', 'keys', '$id', ['keyId' => Id::unique()] + $key, $newKey, ['scopes' => ['not.a.scope']], Id::unique()],
+            ['/projects/' . $projectId . '/keys', 'keys', '$id', ['keyId' => Id::unique()] + $key, $newKey, ['scopes' => ['not.a.scope']], Id::unique()],
+            ['/project/variables', 'variables', '$id', ['variableId' => Id::unique(), 'key' => 'ROUTES', 'value' => 'first', 'secret' => false], ['key' => 'ROUTES', 'value' => 'second'], ['key' => '1ROUTES'], Id::unique()],
+            ['/project/mock-phones', 'mockNumbers', 'number', ['number' => $this->uniquePhoneNumber(), 'otp' => '123456'], ['otp' => '654321'], ['otp' => '12345'], $this->uniquePhoneNumber()],
+        ] as [$path, $list, $idAttribute, $create, $update, $invalid, $missingId]) {
+            $creator = $list === 'keys' ? $console : $headers;
+            $caller = $headers;
+            // An old path names the project, the console names itself.
+            if (\str_starts_with($path, '/projects/')) {
+                $creator['x-appwrite-project'] = 'console';
+                $caller['x-appwrite-project'] = $this->getSide() === 'console' ? 'console' : $projectId;
+            }
+            $guest = \array_intersect_key($caller, ['content-type' => true, 'x-appwrite-project' => true]);
+
+            $refused = $client->call(Client::METHOD_POST, $path, $guest, $create);
+            $this->assertSame(401, $refused['headers']['status-code'], $path);
+            $refused = $client->call(Client::METHOD_POST, $path, $creator, $invalid + $create);
+            $this->assertSame(400, $refused['headers']['status-code'], $path);
+            $created = $client->call(Client::METHOD_POST, $path, $creator, $create);
+            $this->assertSame(201, $created['headers']['status-code'], $path);
+            $duplicate = $client->call(Client::METHOD_POST, $path, $creator, $create);
+            $this->assertSame(409, $duplicate['headers']['status-code'], $path);
+
+            $id = $created['body'][$idAttribute];
+            $one = $path . '/' . \urlencode($id);
+            $missing = $path . '/' . \urlencode($missingId);
+            $read = $client->call(Client::METHOD_GET, $one, $caller);
+            $this->assertSame(200, $read['headers']['status-code'], $path);
+
+            foreach ([[Client::METHOD_GET, $path, []], [Client::METHOD_GET, $one, []], [Client::METHOD_PUT, $one, $update], [Client::METHOD_DELETE, $one, []]] as [$method, $address, $params]) {
+                $refused = $client->call($method, $address, $guest, $params);
+                $this->assertSame(401, $refused['headers']['status-code'], $method . ' ' . $path);
+            }
+            foreach ([[Client::METHOD_GET, []], [Client::METHOD_PUT, $update], [Client::METHOD_DELETE, []]] as [$method, $params]) {
+                $refused = $client->call($method, $missing, $caller, $params);
+                $this->assertSame(404, $refused['headers']['status-code'], $method . ' ' . $path);
+            }
+            $refused = $client->call(Client::METHOD_PUT, $one, $caller, $invalid + $update);
+            $this->assertSame(400, $refused['headers']['status-code'], $path);
+            $unchanged = $client->call(Client::METHOD_GET, $one, $caller);
+            $this->assertTrue($read['body'] === $unchanged['body'], $path . ' after refused requests');
+
+            $updated = $client->call(Client::METHOD_PUT, $one, $caller, $update);
+            $this->assertSame(200, $updated['headers']['status-code'], $path);
+            $read = $client->call(Client::METHOD_GET, $one, $caller);
+            $this->assertSame($update, \array_intersect_key(\array_replace($update, $read['body']), $update), $path);
+
+            // PHP reads the same from what this API stored, in the old formats too.
+            foreach (['current', '1.9.1', '1.6.0', '1.3.0'] as $format) {
+                $sent = $format === 'current' ? $caller : \array_merge($caller, ['x-appwrite-response-format' => $format]);
+                foreach ([$one, $path] as $address) {
+                    $reference = $php->call(Client::METHOD_GET, $address, $sent, [], false);
+                    $actual = $client->call(Client::METHOD_GET, $address, $sent, [], false);
+                    $this->assertSame(200, $reference['headers']['status-code'], $path);
+                    $this->assertSame(200, $actual['headers']['status-code'], $path);
+                    $this->assertTrue($reference['body'] === $actual['body'], $path . ' in format ' . $format);
+                }
+            }
+
+            $deleted = $client->call(Client::METHOD_DELETE, $one, $caller);
+            $this->assertSame(204, $deleted['headers']['status-code'], $path);
+            $all = $client->call(Client::METHOD_GET, $path, $caller);
+            $this->assertSame(200, $all['headers']['status-code'], $path);
+            $this->assertNotContains($id, \array_column($all['body'][$list], $idAttribute), $path);
+        }
+
+        foreach (['/project/keys/ephemeral', '/projects/' . $projectId . '/jwts'] as $path) {
+            $caller = $headers;
+            if ($this->getSide() === 'console' && $path !== '/project/keys/ephemeral') {
+                $caller['x-appwrite-project'] = 'console';
+            }
+            $guest = \array_intersect_key($caller, ['content-type' => true, 'x-appwrite-project' => true]);
+            $params = ['scopes' => ['project.read'], 'duration' => 900];
+
+            $refused = $client->call(Client::METHOD_POST, $path, $guest, $params);
+            $this->assertSame(401, $refused['headers']['status-code'], $path);
+            $refused = $client->call(Client::METHOD_POST, $path, $caller, ['duration' => 3601] + $params);
+            $this->assertSame(400, $refused['headers']['status-code'], $path);
+            $ephemeral = $client->call(Client::METHOD_POST, $path, $caller, $params);
+            $this->assertSame(201, $ephemeral['headers']['status-code'], $path);
+
+            // PHP accepts the key, for its own scope only.
+            $holder = [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $ephemeral['body']['secret'],
+            ];
+            $this->assertSame(200, $php->call(Client::METHOD_GET, '/project/variables', $holder)['headers']['status-code'], $path);
+            $this->assertSame(401, $php->call(Client::METHOD_GET, '/project/keys', $holder)['headers']['status-code'], $path);
+        }
+
+        // The old address that stores the whole list is for the console only
+        $path = '/projects/' . $projectId . '/auth/mock-numbers';
+        $caller = \array_diff_key(['x-appwrite-project' => 'console'] + $console, ['x-appwrite-mode' => true]);
+        $phone = ['phone' => $this->uniquePhoneNumber(), 'otp' => '123456'];
+        $other = ['phone' => $this->uniquePhoneNumber(), 'otp' => '654321'];
+        $stored = $php->call(Client::METHOD_GET, '/project/mock-phones', $headers)['body']['mockNumbers'];
+
+        $guest = \array_intersect_key($caller, ['content-type' => true, 'x-appwrite-project' => true]);
+        foreach ([
+            [401, $path, $guest, ['numbers' => [$phone]]],
+            [401, $path, $headers, ['numbers' => [$phone]]],
+            [400, $path, $caller, []],
+            [400, $path, $caller, ['numbers' => $phone]],
+            [400, $path, $caller, ['numbers' => [['otp' => '12345'] + $phone]]],
+            [400, $path, $caller, ['numbers' => [['otp' => 123456] + $phone]]],
+            [400, $path, $caller, ['numbers' => [['phone' => '1655234'] + $phone]]],
+            [400, $path, $caller, ['numbers' => \array_fill(0, 11, $phone)]],
+            [400, $path, $caller, ['numbers' => [$phone, ['otp' => '654321'] + $phone]]],
+            [401, '/projects/' . Id::unique() . '/auth/mock-numbers', $caller, ['numbers' => [$phone]]],
+        ] as $case => [$status, $address, $sent, $params]) {
+            $reference = $php->call(Client::METHOD_PATCH, $address, $sent, $params);
+            $refused = $client->call(Client::METHOD_PATCH, $address, $sent, $params);
+            $this->assertSame($status, $reference['headers']['status-code'], $path . ' case ' . $case);
+            $this->assertSame($status, $refused['headers']['status-code'], $path . ' case ' . $case);
+            $this->assertSame($reference['body']['type'], $refused['body']['type'], $path . ' case ' . $case);
+            if ($status === 400) {
+                $this->assertSame($reference['body']['message'], $refused['body']['message'], $path . ' case ' . $case);
+            }
+        }
+        $this->assertSame($stored, $php->call(Client::METHOD_GET, '/project/mock-phones', $headers)['body']['mockNumbers']);
+
+        foreach ([[$phone, $other], [$other], []] as $numbers) {
+            $reference = $php->call(Client::METHOD_PATCH, $path, $caller, ['numbers' => $numbers]);
+            $fromPhp = $php->call(Client::METHOD_GET, '/project/mock-phones', $headers);
+            $php->call(Client::METHOD_PATCH, $path, $caller, ['numbers' => [['otp' => '111111'] + $phone]]);
+
+            $updated = $client->call(Client::METHOD_PATCH, $path, $caller, ['numbers' => $numbers]);
+            $this->assertSame(200, $reference['headers']['status-code'], $path);
+            $this->assertSame(200, $updated['headers']['status-code'], $path);
+            unset($reference['body']['$updatedAt'], $updated['body']['$updatedAt']);
+            $this->assertSame($reference['body'], $updated['body'], $path);
+            $listed = $client->call(Client::METHOD_GET, '/project/mock-phones', $headers);
+            $this->assertSame(\array_column($numbers, 'phone'), \array_column($listed['body']['mockNumbers'], 'number'), $path);
+            $this->assertSame($fromPhp['body'], $listed['body'], $path);
+        }
+    }
+
     // =========================================================================
     // Delete platform tests
     // =========================================================================
