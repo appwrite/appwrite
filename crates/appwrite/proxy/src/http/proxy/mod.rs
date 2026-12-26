@@ -1,36 +1,37 @@
 //! Proxy rule routes, in service registration order.
-use appwrite_core::platform::params::{Parameter, ProjectUid};
-use appwrite_core::platform::{Group, Labels, Limit, Part, Route};
+use appwrite_core::platform::params::{Input, Parameter, ProjectUid};
+use appwrite_core::platform::{Context, Group, Labels, Limit, Part, Route};
 use appwrite_core::{param, params, route};
 use serde_json::{Value, json};
 use utopia_http::Method;
+use utopia_validators::object::Text;
 
-enum Field {
-    Domain,
-    Branch,
-    Url,
-    StatusCode,
-    ResourceType,
+struct Domain;
+
+impl Parameter for Domain {
+    fn metadata(&self) -> Value {
+        json!({"validator":"Domain","default":null})
+    }
 }
 
-impl Parameter for Field {
+struct Branch;
+
+impl Parameter for Branch {
     fn metadata(&self) -> Value {
-        match self {
-            Self::Domain => json!({"validator":"Domain","default":null}),
-            Self::Branch => json!({"validator":"Text","max":255,"min":0,"default":"","optional":true}),
-            Self::Url => json!({"validator":"URL","default":null}),
-            Self::StatusCode => json!({
-                "validator":"WhiteList","strict":false,"values":[301,302,307,308],"default":null,"enum":{"name":"StatusCode","map":{"301":"MovedPermanently","302":"Found","307":"TemporaryRedirect","308":"PermanentRedirect"}}
-            }),
-            Self::ResourceType => json!({
-                "validator":"WhiteList","strict":false,"values":["site","function"],"default":"","enum":{"name":"ProxyResourceType","map":{"site":"Site","function":"Function"}}
-            }),
-        }
+        json!({"validator":"Text","max":255,"min":0,"default":"","optional":true})
+    }
+}
+
+impl Input for Branch {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> appwrite_core::Result<String> {
+        Ok(context.optional_str(name, "", &Text::with_min(255, 0))?.unwrap_or_default())
     }
 }
 
 params! { spec CreateApi {
-    param!("domain", Field::Domain, "Domain name."),
+    param!("domain", Domain, "Domain name."),
 } }
 params! { spec ById {
     param!("ruleId", ProjectUid, "Rule ID."),
@@ -39,7 +40,7 @@ params! { spec ById {
 macro_rules! rule_params {
     ($create:ident, $update:ident, $($field:expr),+ $(,)?) => {
         params! { spec $create {
-            param!("domain", Field::Domain, "Domain name."),
+            param!("domain", Domain, "Domain name."),
             $($field,)+
         } }
         params! { spec $update {
@@ -52,23 +53,13 @@ rule_params!(
     CreateSite,
     UpdateSite,
     param!("siteId", ProjectUid, "ID of site to be executed."),
-    param!("branch", Field::Branch, "Name of VCS branch to deploy changes automatically"),
+    param!("branch", Branch, "Name of VCS branch to deploy changes automatically"),
 );
-rule_params!(
-    CreateFunction,
-    UpdateFunction,
+params! { spec CreateFunction {
+    param!("domain", Domain, "Domain name."),
     param!("functionId", ProjectUid, "ID of function to be executed."),
-    param!("branch", Field::Branch, "Name of VCS branch to deploy changes automatically"),
-);
-rule_params!(
-    CreateRedirect,
-    UpdateRedirect,
-    param!("url", Field::Url, "Target URL of redirection"),
-    param!("statusCode", Field::StatusCode, "Status code of redirection"),
-    param!("resourceId", ProjectUid, "ID of parent resource."),
-    param!("resourceType", Field::ResourceType, "Type of parent resource."),
-);
-
+    param!("branch", Branch, "Name of VCS branch to deploy changes automatically"),
+} }
 const CREATE: Labels =
     Labels { abuse: &[Limit::attempts(&[Part::ProjectId, Part::UserId, Part::Url], 10, 60)], ..Labels::NONE };
 const GROUPS: &[Group] = &[Group::Api, Group::Proxy];
