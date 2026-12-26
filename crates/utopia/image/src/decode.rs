@@ -9,10 +9,15 @@ use crate::frame::{Format, Frame};
 use crate::options::{canvas_bytes, check_dimensions, check_pixels, pixel_budget};
 
 /// Decodes every frame of `data`, which [`Format::detect`] read as
-/// `format`, composited onto the full canvas.
-pub(crate) fn decode(data: &[u8], format: Format) -> Result<Vec<Frame>> {
+/// `format`, composited onto the full canvas, and the size of that canvas. A
+/// JPEG much larger than `target`, the size it is resized to next, comes in a
+/// smaller frame than its size says.
+pub(crate) fn decode(data: &[u8], format: Format, target: Option<(u32, u32)>) -> Result<(Vec<Frame>, (u32, u32))> {
     let frames = match format {
-        Format::Jpeg | Format::Png => single(data, format)?,
+        Format::Jpeg | Format::Png => {
+            let (frame, size) = single(data, format, target)?;
+            return Ok((vec![frame], size));
+        }
         Format::Gif => gif(data)?,
         Format::Webp => webp(data)?,
         #[cfg(feature = "libheif")]
@@ -25,14 +30,15 @@ pub(crate) fn decode(data: &[u8], format: Format) -> Result<Vec<Frame>> {
     if frames.is_empty() {
         return Err(Error::Corrupt(format!("{}: no frames", format.magick())));
     }
-    Ok(frames)
+    let size = frames[0].pixels.dimensions();
+    Ok((frames, size))
 }
 
 fn corrupt(format: Format, e: impl std::fmt::Display) -> Error {
     Error::Corrupt(format!("{}: {e}", format.magick()))
 }
 
-fn single(data: &[u8], format: Format) -> Result<Vec<Frame>> {
+fn single(data: &[u8], format: Format, target: Option<(u32, u32)>) -> Result<(Frame, (u32, u32))> {
     let kind = if format == Format::Jpeg { image::ImageFormat::Jpeg } else { image::ImageFormat::Png };
     let mut reader = image::ImageReader::with_format(Cursor::new(data), kind);
     // A backstop under the check below: the decoder refuses allocations past
@@ -49,7 +55,11 @@ fn single(data: &[u8], format: Format) -> Result<Vec<Frame>> {
     let decoded_size = u64::from(w) * u64::from(h) * u64::from(color.bytes_per_pixel());
     let copy = if color == image::ColorType::Rgba8 { 0 } else { canvas_bytes(w.into(), h.into()) };
     check_pixels(decoded_size.saturating_add(copy))?;
-    let decoded = image::DynamicImage::from_decoder(decoder).map_err(|e| corrupt(format, e))?;
+    let small = target.filter(|_| format == Format::Jpeg).and_then(|target| shrunk(data, (w, h), target));
+    let decoded = match small {
+        Some(small) => small,
+        None => image::DynamicImage::from_decoder(decoder).map_err(|e| corrupt(format, e))?,
+    };
     let alpha = decoded.color().has_alpha();
     let mut frame = Frame::new(decoded.into_rgba8(), alpha, 0, format);
     // ImageMagick keeps the quality and chroma subsampling a JPEG was written
@@ -59,7 +69,33 @@ fn single(data: &[u8], format: Format) -> Result<Vec<Frame>> {
         frame.quality = crate::jpeg_source::quality(data);
         frame.jpeg_sampling = crate::jpeg_source::sampling(data);
     }
-    Ok(vec![frame])
+    Ok((frame, (w, h)))
+}
+
+/// A JPEG of `size` at a half, a quarter or an eighth of it, but at least twice
+/// `target` for the resize to be as sharp as from the whole image. Each 8x8
+/// block is decoded to that many pixels less, which takes a fraction of the time
+/// and memory (libjpeg's `scale_denom`, ImageMagick's `jpeg:size`).
+///
+/// `None` when the image is not that much larger, or when it is not a grey or
+/// colour JPEG this decoder reads: the other one then has the last word.
+fn shrunk(data: &[u8], size: (u32, u32), target: (u32, u32)) -> Option<image::DynamicImage> {
+    let room = |side: u32| u16::try_from(side.checked_mul(2)?).ok();
+    let (width, height) = (room(target.0)?, room(target.1)?);
+    if u32::from(width) * 2 > size.0 || u32::from(height) * 2 > size.1 {
+        return None;
+    }
+    let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(data));
+    decoder.set_max_decoding_buffer_size(usize::try_from(pixel_budget()).unwrap_or(usize::MAX));
+    let (width, height) = decoder.scale(width, height).ok()?;
+    let (width, height) = (u32::from(width), u32::from(height));
+    let format = decoder.info()?.pixel_format;
+    let pixels = decoder.decode().ok()?;
+    match format {
+        jpeg_decoder::PixelFormat::L8 => image::GrayImage::from_raw(width, height, pixels).map(Into::into),
+        jpeg_decoder::PixelFormat::RGB24 => image::RgbImage::from_raw(width, height, pixels).map(Into::into),
+        _ => None,
+    }
 }
 
 fn gif(data: &[u8]) -> Result<Vec<Frame>> {
