@@ -230,20 +230,91 @@ export function sanitizeAccountPrefsForWrite(
   return out
 }
 
-/** UTF-8 byte size of the sanitized prefs payload Appwrite will validate. */
+/**
+ * Size of the prefs as Appwrite measures them: the length of PHP's
+ * `json_encode`, which writes `/` as `\/` and each UTF-16 unit outside ASCII
+ * as `\uXXXX`.
+ */
 export function getAccountPrefsPayloadByteSize(
   prefs: Record<string, unknown>,
 ): number {
-  return new TextEncoder().encode(
-    JSON.stringify(sanitizeAccountPrefsForWrite(prefs)),
-  ).length
+  const json = JSON.stringify(sanitizeAccountPrefsForWrite(prefs))
+  let size = 0
+  for (let i = 0; i < json.length; i++) {
+    const unit = json.charCodeAt(i)
+    size += unit > 0x7f ? 6 : unit === 0x2f ? 2 : 1
+  }
+  return size
 }
 
+/** Whether the prefs fit once `fitAccountPrefsForWrite` has made room. */
 export function isAccountPrefsPayloadWithinLimit(
   prefs: Record<string, unknown>,
   maxBytes: number = APPWRITE_ACCOUNT_PREFS_MAX_BYTES,
 ): boolean {
-  return getAccountPrefsPayloadByteSize(prefs) <= maxBytes
+  return (
+    getAccountPrefsPayloadByteSize(fitAccountPrefsForWrite(prefs, maxBytes)) <=
+    maxBytes
+  )
+}
+
+/** The older half of a stored history list dropped, or `null` when none is left. */
+function dropOlderHistory(value: unknown, newestFirst: boolean): string | null {
+  if (typeof value !== 'string') return null
+  try {
+    const entries: unknown = JSON.parse(value)
+    if (!Array.isArray(entries)) return null
+    const keep = Math.floor(entries.length / 2)
+    if (keep === 0) return null
+    return JSON.stringify(
+      newestFirst ? entries.slice(0, keep) : entries.slice(-keep),
+    )
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Sanitize prefs and make them fit Appwrite's size limit. Prefs are saved as a
+ * whole, so once they are full no setting saves at all. Command and query
+ * history is the only thing given up, the oldest entries of the longest list
+ * first. Saved queries, filters and open editor tabs are never dropped, so the
+ * result can still be too big.
+ */
+export function fitAccountPrefsForWrite(
+  prefs: Record<string, unknown>,
+  maxBytes: number = APPWRITE_ACCOUNT_PREFS_MAX_BYTES,
+): Record<string, unknown> {
+  const out = sanitizeAccountPrefsForWrite(prefs)
+  const historyKeys = new Map<string, { newestFirst: boolean }>()
+  for (const key of Object.keys(out)) {
+    if (key.startsWith(`${USER_PREFS_KEY_CLI_SHELL_HISTORY_PREFIX}.`)) {
+      historyKeys.set(key, { newestFirst: false })
+    } else if (
+      key.startsWith(`${USER_PREFS_KEY_POSTGRES_QUERY_HISTORY_PREFIX}.`) ||
+      key.startsWith(`${USER_PREFS_KEY_MYSQL_QUERY_HISTORY_PREFIX}.`) ||
+      key.startsWith(`${USER_PREFS_KEY_MONGO_SHELL_HISTORY_PREFIX}.`)
+    ) {
+      historyKeys.set(key, { newestFirst: true })
+    }
+  }
+
+  while (
+    historyKeys.size > 0 &&
+    getAccountPrefsPayloadByteSize(out) > maxBytes
+  ) {
+    const [key, { newestFirst }] = [...historyKeys].reduce((a, b) =>
+      String(out[b[0]]).length > String(out[a[0]]).length ? b : a,
+    )
+    const shorter = dropOlderHistory(out[key], newestFirst)
+    if (shorter === null) {
+      delete out[key]
+      historyKeys.delete(key)
+    } else {
+      out[key] = shorter
+    }
+  }
+  return out
 }
 
 /** Max number of saved filter presets per view scope */
@@ -3126,6 +3197,8 @@ export const USER_PREFS_KEY_CLI_SHELL_SESSIONS_PREFIX =
   'console.cliShell.sessions'
 
 export const MAX_CLI_SHELL_HISTORY_ENTRIES = 200
+/** Commands have no length limit, and all prefs share one 64 KB budget. */
+export const MAX_CLI_SHELL_HISTORY_CHARS = 16000
 export const MAX_CLI_SHELL_SESSIONS = 10
 export const MAX_CLI_SHELL_SESSION_NAME_LENGTH = 48
 
@@ -3297,10 +3370,19 @@ export function mergeCliShellHistoryIntoPrefs(
   history: string[],
 ): UserPrefs {
   const key = getCliShellHistoryKey(projectId)
-  const trimmed = history.slice(-MAX_CLI_SHELL_HISTORY_ENTRIES)
+  const kept: string[] = []
+  let chars = 0
+  for (const command of history
+    .slice(-MAX_CLI_SHELL_HISTORY_ENTRIES)
+    .reverse()) {
+    // One huge command must not cost the older ones that still fit.
+    if (chars + command.length > MAX_CLI_SHELL_HISTORY_CHARS) continue
+    chars += command.length
+    kept.push(command)
+  }
   return {
     ...prefs,
-    [key]: JSON.stringify(trimmed),
+    [key]: JSON.stringify(kept.reverse()),
   }
 }
 
