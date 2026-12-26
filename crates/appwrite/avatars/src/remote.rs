@@ -47,6 +47,11 @@ pub(crate) fn remote() -> Result<&'static Remote> {
     REMOTE.get_or_init(Remote::from_env).as_ref().map_err(|error| Error::internal(error.clone()))
 }
 
+/// The `url` parameter, which [`PublicUrl`] accepts with characters a request can not carry.
+pub(crate) fn parse(url: &str) -> Result<Uri> {
+    url.parse().map_err(|_| Error::invalid_param("url", &PublicUrl.description()))
+}
+
 impl Remote {
     fn from_env() -> std::result::Result<Self, String> {
         let destinations = public_internet().map_err(|e| e.to_string())?;
@@ -79,7 +84,7 @@ impl Remote {
     /// The rest of [`PublicUrl`]'s check of the `url` parameter: its host is or resolves to an
     /// address Appwrite may connect to on a user's behalf.
     pub(crate) async fn check(&self, url: &str) -> Result<()> {
-        let uri: Uri = url.parse().map_err(|_| Error::invalid_param("url", &PublicUrl.description()))?;
+        let uri = parse(url)?;
         let address = self.hostname.address(uri.host().unwrap_or_default()).await;
         address.map(|_| ()).map_err(|reason| Error::invalid_param("url", &reason))
     }
