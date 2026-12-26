@@ -13,6 +13,7 @@ use tokio::time::{Instant, timeout_at};
 use appwrite_core::platform::State;
 
 use crate::access::{Binding, Denied, Grant, Reads, Subject, expired};
+use crate::channels::Subscription;
 use crate::filter::{Filter, Payload};
 use crate::open::Opened;
 use crate::outbox::{Frame, Outbox};
@@ -76,7 +77,54 @@ pub(crate) struct Listening {
     pub(crate) overlap: bool,
 }
 
+fn listeners(subscriptions: &[(String, Subscription)]) -> HashMap<String, Arc<Vec<Listener>>> {
+    let mut channels: HashMap<String, Vec<Listener>> = HashMap::new();
+    for (place, (id, subscription)) in subscriptions.iter().enumerate() {
+        let id: Arc<str> = Arc::from(id.as_str());
+        let filter = Arc::new(Filter::new(&subscription.queries));
+        for channel in &subscription.channels {
+            channels.entry(channel.clone()).or_default().push(Listener {
+                place,
+                id: id.clone(),
+                filter: filter.clone(),
+            });
+        }
+    }
+    channels.into_iter().map(|(channel, listeners)| (channel, Arc::new(listeners))).collect()
+}
+
 impl Listening {
+    /// Compile outside the lock. The acknowledgement precedes every event matched by
+    /// the new subscriptions. Concurrent permission checks keep the same sender.
+    pub(crate) async fn replace(&self, state: &State, subscriptions: &[(String, Subscription)], reply: String) -> bool {
+        let channels = listeners(subscriptions);
+        let mut permission = self.permission.clone();
+        loop {
+            let checking = {
+                let mut index = self.index.lock();
+                match &*permission.borrow_and_update() {
+                    Permission::Closed(_) => return false,
+                    Permission::Checking(_) => true,
+                    Permission::Active(grant) if expired(grant.deadline) => false,
+                    Permission::Active(_) => {
+                        let Some(mut held) = index.remove(self.connection) else { return false };
+                        held.channels = channels;
+                        held.outbox.push(Frame::whole(reply));
+                        index.insert(self.connection, held);
+                        return true;
+                    }
+                }
+            };
+            if checking {
+                if permission.changed().await.is_err() {
+                    return false;
+                }
+            } else {
+                self.refresh(state).await;
+            }
+        }
+    }
+
     pub(crate) async fn refresh(&self, state: &State) {
         self.index.refresh(state, Change::One(self.connection)).await;
     }
@@ -188,18 +236,7 @@ impl Index {
         outbox: Arc<Outbox>,
         revision: u64,
     ) -> Listening {
-        let mut channels: HashMap<String, Vec<Listener>> = HashMap::new();
-        for (place, (id, subscription)) in opened.subscriptions.iter().enumerate() {
-            let id: Arc<str> = Arc::from(id.as_str());
-            let filter = Arc::new(Filter::new(&subscription.queries));
-            for channel in &subscription.channels {
-                channels.entry(channel.clone()).or_default().push(Listener {
-                    place,
-                    id: id.clone(),
-                    filter: filter.clone(),
-                });
-            }
-        }
+        let channels = listeners(&opened.subscriptions);
         let roles = Arc::new(opened.roles.clone());
         let deadline = opened.binding.as_ref().and_then(|b| b.deadline);
         let mut index = self.lock();
@@ -212,7 +249,7 @@ impl Index {
                 project: opened.project.clone(),
                 roles,
                 binding: opened.binding.clone(),
-                channels: channels.into_iter().map(|(channel, listeners)| (channel, Arc::new(listeners))).collect(),
+                channels,
                 outbox,
                 permission: sender,
                 deadline,

@@ -19,12 +19,15 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
+use appwrite_core::database::Project;
 use appwrite_core::platform::State;
 use utopia_cache::redis::RedisResult;
 use utopia_cache::redis::aio::PubSub;
+use utopia_database::datetime::Timestamp;
 
 use crate::access::Subject;
 use crate::index::{Change, Index};
+use crate::open::GUESTS;
 
 /// The channel the API publishes a project's events on (`Realtime::send` in PHP).
 const CHANNEL: &str = "realtime";
@@ -97,6 +100,30 @@ struct Task<T>(JoinHandle<T>);
 impl<T> Drop for Task<T> {
     fn drop(&mut self) {
         self.0.abort();
+    }
+}
+
+/// PHP sends this SDK connectivity check locally, even without pub/sub.
+/// Use the ordinary delivery path for query filters and subscription IDs.
+pub(crate) async fn sdk_checks(state: Arc<State>, index: Arc<Index>) {
+    let period = Duration::from_secs(5);
+    let mut ticks = tokio::time::interval_at(Instant::now() + period, period);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        ticks.tick().await;
+        let event = serde_json::json!({
+            "project": Project::CONSOLE,
+            "roles": [GUESTS],
+            "data": {
+                "events": ["test.event"],
+                "channels": ["tests"],
+                "timestamp": Timestamp::now().format_tz(),
+                "payload": {"response": "WS:/v1/realtime:passed"}
+            }
+        });
+        if hand(event.to_string().as_bytes(), &index, &state).await.is_err() {
+            tracing::warn!("Could not read the Realtime SDK check");
+        }
     }
 }
 
