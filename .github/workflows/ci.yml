@@ -61,6 +61,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: &shallow-checkout
+          GIT_HTTP_LOW_SPEED_LIMIT: '524288'
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -105,6 +107,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -204,6 +207,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -303,6 +307,7 @@ jobs:
     steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -321,6 +326,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -358,6 +364,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -530,6 +537,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -593,6 +601,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -678,6 +687,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -832,6 +842,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -866,6 +877,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1122,6 +1134,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1146,6 +1159,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1206,6 +1220,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1270,6 +1285,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1315,6 +1331,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1420,6 +1437,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1664,6 +1682,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2367,6 +2386,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2454,6 +2474,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2564,6 +2585,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2713,6 +2735,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2789,6 +2812,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2872,6 +2896,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -3078,6 +3103,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -3273,6 +3299,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
