@@ -1,15 +1,21 @@
 use crate::unported::Unported;
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::params::Queries;
-use appwrite_core::platform::{ActionContext, Reply};
+use appwrite_core::platform::{ActionContext, Group, Reply};
 use appwrite_core::{Error, ErrorType, Result};
 
-pub async fn list(ctx: &mut ActionContext<'_>, queries: Queries, search: &str, total: bool) -> Result<Reply> {
+pub mod get;
+pub mod list;
+
+const GROUPS: &[Group] = &[Group::Api, Group::Organization];
+const AUTH: &[&str] = &["Admin", "Key", "Organization"];
+
+async fn list(ctx: &mut ActionContext<'_>, queries: Queries, search: &str, total: bool) -> Result<Reply> {
     let (_, sequence) = ctx.team().await?.ok_or_else(|| Error::new(ErrorType::TeamNotFound))?;
     crate::list_projects(ctx, queries.into_inner(), search, total, Some(sequence)).await
 }
 
-pub async fn get(ctx: &mut ActionContext<'_>, project: &str) -> Result<Reply> {
+async fn get(ctx: &mut ActionContext<'_>, project: &str) -> Result<Reply> {
     if ctx.render().before(1, 9, 5) {
         return Err(ctx.refuse(Unported::ProjectFormat));
     }
