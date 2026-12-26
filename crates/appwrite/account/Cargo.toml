@@ -19,6 +19,7 @@ serde_json.workspace = true
 sha2.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-emails = { workspace = true, features = ["service"] }
+utopia-auth.workspace = true
 utopia-client.workspace = true
 utopia-http.workspace = true
 utopia-system.workspace = true

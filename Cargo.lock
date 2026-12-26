@@ -226,6 +226,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "utopia-async",
+ "utopia-auth",
  "utopia-cache",
  "utopia-client",
  "utopia-database",
