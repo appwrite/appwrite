@@ -26,7 +26,8 @@ class Handler
 {
     // The step the event being handled is in, and since when.
     private string $stage = 'idle';
-    private float $stageSince;
+    // Monotonic, in nanoseconds (hrtime).
+    private int $stageSince;
 
     // Connections the event being handled was sent to.
     private int $delivered = 0;
@@ -48,6 +49,7 @@ class Handler
         private readonly Counter $eventsDropped,
         private readonly Counter $eventsFailed,
         ObservableGauge $eventStage,
+        private readonly Histogram $stageDuration,
         private readonly UpDownCounter $subscriptions,
         private readonly array $workerAttributes,
         private readonly AppwriteException $unauthorized,
@@ -56,9 +58,9 @@ class Handler
         private readonly int $workerId,
         private readonly string $traceProjectId = '',
     ) {
-        $this->stageSince = \microtime(true);
+        $this->stageSince = \hrtime(true);
         $eventStage->observe(fn (callable $observe) => $observe(
-            $this->stage === 'idle' ? 0.0 : \microtime(true) - $this->stageSince,
+            $this->stage === 'idle' ? 0.0 : (\hrtime(true) - $this->stageSince) / 1e9,
             $this->workerAttributes + ['stage' => $this->stage],
         ));
     }
@@ -95,8 +97,11 @@ class Handler
             }
             $closing += $this->endDeletedTeams($event);
 
+            $this->enter('match');
+            $receivers = $this->realtime->getSubscribers($event);
+
             $this->enter('deliver');
-            $closing += $this->deliver($event, $payload);
+            $closing += $this->deliver($event, $payload, $receivers);
 
             // After delivery, so revoked connections see the event that ended their access.
             $this->enter('close');
@@ -146,8 +151,16 @@ class Handler
 
     private function enter(string $stage): void
     {
+        $now = \hrtime(true);
+        if ($this->stage !== 'idle') {
+            try {
+                $this->stageDuration->record(($now - $this->stageSince) / 1e6, ['stage' => $this->stage]);
+            } catch (\Throwable) {
+                // A telemetry failure must not stop the event or escape handle().
+            }
+        }
         $this->stage = $stage;
-        $this->stageSince = \microtime(true);
+        $this->stageSince = $now;
     }
 
     private function recordArrival(array $event): void
@@ -622,12 +635,12 @@ class Handler
     /**
      * Sends the event to its subscribers.
      *
+     * @param array<int, array<string, mixed>> $receivers connection => matched subscriptions
      * @return array<int, true> expired receivers, to close
      */
-    private function deliver(array $event, string $payload): array
+    private function deliver(array $event, string $payload, array $receivers): array
     {
         $closing = [];
-        $receivers = $this->realtime->getSubscribers($event);
         if ($receivers === []) {
             $this->eventsDropped->add(1, ['reason' => 'no_subscriber']);
         }
