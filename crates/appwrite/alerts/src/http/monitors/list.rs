@@ -15,7 +15,7 @@ pub const ROUTE: Route = route!(
     description: "Get a list of the project's monitors of every type. Use queries to filter by type, resource, severity or status, and `Query.search('search', term)` to search monitor IDs, names, metrics and resources.",
     auth: &["Admin", "Key"],
     params: Params, responses: &[(200, "monitorList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

@@ -33,6 +33,7 @@ class State
     public const LIST_CACHE_FIELD_PRESENCES = 'presences';
     public const LIST_CACHE_FIELD_TOTAL = 'total';
     public const COLLECTION_ID = 'presenceLogs';
+    public const SOURCE_REALTIME = 'realtime';
 
     public function setPermissions(
         Document $document,
@@ -219,11 +220,13 @@ class State
     /**
      * Release one socket's connection on a user -- the inverse of
      * {@see upsertForUserWithConnections}. Decrements `connections`, deleting the row at zero and
-     * returning it so the caller can emit the offline event; returns null otherwise.
+     * returning it so the caller can emit the offline event; returns null otherwise. A row that a
+     * request has written after `$releasedAt`, the moment the socket gave up its hold, is kept at
+     * zero: that request found the user present and must not lose its write to this cleanup.
      */
-    public function releaseConnectionForUser(Database $dbForProject, string $userId, string $sequence): ?Document
+    public function releaseConnectionForUser(Database $dbForProject, string $userId, string $sequence, string $releasedAt): ?Document
     {
-        return $dbForProject->withTransaction(function () use ($dbForProject, $userId, $sequence): ?Document {
+        return $dbForProject->withTransaction(function () use ($dbForProject, $userId, $sequence, $releasedAt): ?Document {
             $existing = $dbForProject->getAuthorization()->skip(
                 fn () => $dbForProject->findOne(self::COLLECTION_ID, [Query::equal('userId', [$userId])])
             );
@@ -244,10 +247,22 @@ class State
                 return null;
             }
 
-            $remaining = (int) $current->getAttribute('connections', 0) - 1;
-            if ($remaining > 0) {
+            $renewed = $this->writtenByRequestAfter($current, $releasedAt);
+
+            $remaining = \max(0, (int) $current->getAttribute('connections', 0) - 1);
+            if ($remaining > 0 || $renewed) {
+                $count = new Document(['connections' => $remaining]);
+                $written = $current->getUpdatedAt();
+                $bySocket = $current->getAttribute('source') === self::SOURCE_REALTIME || !\is_string($written) || $written === '';
+                // The date of a row a request wrote says when that request wrote it, which the
+                // next release reads: counting a socket off must not move it.
                 $dbForProject->getAuthorization()->skip(
-                    fn () => $dbForProject->updateDocument(self::COLLECTION_ID, $current->getId(), new Document(['connections' => $remaining]))
+                    fn () => $bySocket
+                        ? $dbForProject->updateDocument(self::COLLECTION_ID, $current->getId(), $count)
+                        : $dbForProject->withPreserveDates(
+                            true,
+                            fn () => $dbForProject->updateDocument(self::COLLECTION_ID, $current->getId(), $count->setAttribute('$updatedAt', $written))
+                        )
                 );
 
                 return null;
@@ -259,6 +274,27 @@ class State
 
             return $current;
         });
+    }
+
+    /**
+     * Whether a request wrote the row after `$moment`. The same millisecond counts as before, and
+     * so does a row without a readable source or date: in doubt the row is the sockets' to delete.
+     */
+    private function writtenByRequestAfter(Document $presence, string $moment): bool
+    {
+        $source = $presence->getAttribute('source');
+        $updatedAt = $presence->getUpdatedAt();
+        if (!\is_string($source) || $source === '' || $source === self::SOURCE_REALTIME || !\is_string($updatedAt) || $updatedAt === '') {
+            return false;
+        }
+
+        try {
+            $zone = new \DateTimeZone('UTC');
+
+            return new \DateTime($updatedAt, $zone) > new \DateTime($moment, $zone);
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**
@@ -612,7 +648,7 @@ class State
         // deleteDocuments() re-applies these filters in the DELETE itself, so a row a socket
         // updates after it was read is no longer older than `$before` and is kept.
         $queries = [
-            Query::equal('source', ['realtime']),
+            Query::equal('source', [self::SOURCE_REALTIME]),
             Query::lessThan('$updatedAt', $before),
         ];
         if ($liveHosts === null) {
