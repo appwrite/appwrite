@@ -37,7 +37,7 @@ pub(crate) struct Variable {
     updated_at: String,
     key: String,
     description: String,
-    value: Option<String>,
+    value: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     secret: Option<bool>,
     resource_type: String,
@@ -60,7 +60,7 @@ impl Variable {
             updated_at: dt(&row.datetime("$updatedAt")),
             key: row.string_or_empty("key"),
             description: row.string_or_empty("description"),
-            value: (!is_secret).then(|| row.string_or_empty("value")),
+            value: if is_secret { String::new() } else { row.string_or_empty("value") },
             secret: (!render.before(1, 7, 0)).then_some(is_secret),
             resource_type: row.string_or_empty("resourceType"),
             resource_id,
