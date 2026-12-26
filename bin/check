@@ -1,0 +1,231 @@
+#!/usr/bin/env php
+<?php
+
+/**
+ * Check only what a branch changes, before pushing. See usage().
+ *
+ * The changed files are the ones that differ from the merge base with the base branch, committed or
+ * not. Each maps to the Rust crate, Rust app or PHP package that owns it. Other PHP files are checked
+ * by path. CI still checks everything, including what a PHP change breaks in files it does not touch.
+ */
+
+chdir(dirname(__DIR__));
+
+function usage(): never
+{
+    echo <<<'TXT'
+        usage: bin/check [--base=<ref>] [--list] [--fix] [--test] [--apps]
+
+          --base=<ref>  compare with this branch or commit (default: origin/main)
+          --list        print what would run, and run nothing
+          --fix         format Rust and PHP in place instead of failing on it
+          --test        also run the changed crates' and apps' tests
+          --apps        also lint the apps under apps/ that depend on a changed crate
+
+        TXT;
+    exit(2);
+}
+
+function fail(string $message): never
+{
+    fwrite(STDERR, "error: {$message}" . PHP_EOL);
+    exit(1);
+}
+
+/** Run a command and return its standard output. */
+function capture(string ...$command): string
+{
+    $process = proc_open($command, [1 => ['pipe', 'w']], $pipes);
+    $output = stream_get_contents($pipes[1]);
+    if (proc_close($process) !== 0) {
+        fail(implode(' ', $command) . ' failed');
+    }
+    return $output;
+}
+
+/** @return list<string> */
+function lines(string $output): array
+{
+    return array_values(array_filter(explode("\0", $output), fn (string $line) => $line !== ''));
+}
+
+/** @return array<string, array{directory: string, paths: list<string>}> the packages of a Cargo workspace by name */
+function crates(string $manifest): array
+{
+    $metadata = json_decode(capture('cargo', 'metadata', '--no-deps', '--format-version', '1', '--manifest-path', $manifest), true);
+    $root = getcwd() . '/';
+    $crates = [];
+    foreach ($metadata['packages'] as $package) {
+        $paths = array_filter(array_column($package['dependencies'], 'path'));
+        $crates[$package['name']] = [
+            'directory' => str_replace($root, '', dirname($package['manifest_path'])),
+            'paths' => array_values(array_map(fn (string $path) => str_replace($root, '', $path), $paths)),
+        ];
+    }
+    return $crates;
+}
+
+$options = ['base' => 'origin/main', 'list' => false, 'fix' => false, 'test' => false, 'apps' => false];
+foreach (array_slice($argv, 1) as $argument) {
+    if (str_starts_with($argument, '--base=')) {
+        $options['base'] = substr($argument, strlen('--base='));
+    } elseif (in_array($argument, ['--list', '--fix', '--test', '--apps'], true)) {
+        $options[substr($argument, 2)] = true;
+    } else {
+        usage();
+    }
+}
+
+$base = trim(capture('git', 'merge-base', $options['base'], 'HEAD'));
+$files = array_unique([
+    // Without rename detection a moved file names both the crate it left and the one it joined.
+    ...lines(capture('git', 'diff', '--name-only', '--no-renames', '-z', $base)),
+    ...lines(capture('git', 'ls-files', '--others', '--exclude-standard', '-z')),
+]);
+
+$steps = [];
+$notes = [];
+
+// Rust: the owner of each file, then every workspace crate that depends on one.
+$shared = ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rustfmt.toml'];
+$workspace = array_intersect($files, $shared) !== []
+    || array_filter($files, fn (string $file) => str_starts_with($file, '.cargo/')) !== [];
+$rust = $workspace || array_filter($files, fn (string $file) => str_starts_with($file, 'crates/') || str_starts_with($file, 'apps/')) !== [];
+if ($rust) {
+    $crates = crates('Cargo.toml');
+    $changed = [];
+    foreach ($crates as $name => $crate) {
+        foreach ($files as $file) {
+            if (str_starts_with($file, $crate['directory'] . '/')) {
+                $changed[$crate['directory']] = $name;
+                break;
+            }
+        }
+    }
+    $affected = $changed;
+    do {
+        $count = count($affected);
+        foreach ($crates as $name => $crate) {
+            if (array_intersect($crate['paths'], array_keys($affected)) !== []) {
+                $affected[$crate['directory']] = $name;
+            }
+        }
+    } while (count($affected) > $count);
+
+    $linted = $affected;
+    // The extension's build reads the headers of the PHP whose php-config is on the path.
+    if (isset($linted['crates/extension'])) {
+        $process = proc_open(['sh', '-c', 'php-config --vernum 2>/dev/null'], [1 => ['pipe', 'w']], $pipes);
+        $version = (int) stream_get_contents($pipes[1]);
+        proc_close($process);
+        if ($version < 80500) {
+            unset($linted['crates/extension'], $changed['crates/extension']);
+            $notes[] = 'utopia-extension is not checked: it needs php-config of PHP 8.5 or later';
+        }
+    }
+    $select = function (array $names): array {
+        sort($names);
+        return array_merge(...array_map(fn (string $name) => ['-p', $name], $names));
+    };
+    if ($workspace) {
+        $notes[] = 'a workspace file changed, which can affect every crate and app: CI checks those not listed here';
+    }
+    if ($changed !== []) {
+        $steps[] = ['cargo', 'fmt', ...$select($changed), ...($options['fix'] ? [] : ['--check'])];
+    }
+    if ($linted !== []) {
+        $steps[] = ['cargo', 'clippy', '--locked', ...$select($linted), '--all-targets', '--all-features', '--', '-D', 'warnings'];
+    }
+    if ($options['test'] && $changed !== []) {
+        $steps[] = ['cargo', 'test', '--locked', ...$select($changed), '--all-features'];
+    }
+
+    // Each app is a Cargo workspace of its own.
+    $skipped = [];
+    foreach (glob('apps/*/Cargo.toml') as $manifest) {
+        $directory = dirname($manifest);
+        $touched = array_filter($files, fn (string $file) => str_starts_with($file, $directory . '/')) !== [];
+        if (!$touched) {
+            $paths = array_merge(...array_values(array_column(crates($manifest), 'paths')));
+            if (array_intersect($paths, array_keys($affected)) === []) {
+                continue;
+            }
+            if (!$options['apps']) {
+                $skipped[] = basename($directory);
+                continue;
+            }
+        }
+        if ($touched) {
+            $steps[] = ['cargo', 'fmt', '--manifest-path', $manifest, ...($options['fix'] ? [] : ['--check'])];
+        }
+        $steps[] = ['cargo', 'clippy', '--locked', '--manifest-path', $manifest, '--all-targets', '--', '-D', 'warnings'];
+        if ($options['test'] && $touched) {
+            $steps[] = ['cargo', 'test', '--locked', '--manifest-path', $manifest];
+        }
+    }
+    if ($skipped !== []) {
+        $notes[] = 'apps that use a changed crate, which --apps checks: ' . implode(', ', $skipped);
+    }
+}
+
+// PHP: packages through bin/monorepo at their own level, everything else by file.
+$packages = [];
+$sources = [];
+foreach ($files as $file) {
+    $parts = explode('/', $file);
+    if ($parts[0] === 'packages' && is_file("packages/{$parts[1]}/composer.json")) {
+        $packages[$parts[1]] = true;
+    } elseif (str_ends_with($file, '.php') && is_file($file)
+        && array_filter(['app/sdks/', 'apps/', 'tests/resources/'], fn (string $excluded) => str_starts_with($file, $excluded)) === []) {
+        $sources[] = $file;
+    }
+}
+if (($packages !== [] || $sources !== []) && !$options['list'] && !is_file('vendor/bin/pint')) {
+    fail('PHP files changed: run composer install first');
+}
+foreach (array_keys($packages) as $package) {
+    $steps[] = ['bin/monorepo', 'check', $package, ...($options['fix'] ? ['--fix'] : [])];
+}
+if ($sources !== []) {
+    // phpstan.neon's own paths: PHPStan would analyse any other file it is given.
+    $analysed = array_filter($sources, fn (string $file) => in_array(explode('/', $file)[0], ['src', 'app', 'bin', 'tests'], true));
+    $tests = array_filter($analysed, fn (string $file) => str_starts_with($file, 'tests/'));
+    if ($analysed !== [] && !extension_loaded('utopia')) {
+        $notes[] = 'PHPStan and Rector do not run: they need the utopia extension (crates/extension) in ' . PHP_BINARY;
+        $analysed = $tests = [];
+    }
+    // Rector first, so that with --fix Pint formats and PHPStan analyses what it rewrote.
+    if ($tests !== []) {
+        $steps[] = ['vendor/bin/rector', 'process', '--config', 'tests/tools/rector.php', ...($options['fix'] ? [] : ['--dry-run']), ...$tests];
+    }
+    $steps[] = ['vendor/bin/pint', '--config', 'pint.json', ...($options['fix'] ? [] : ['--test']), ...$sources];
+    if ($analysed !== []) {
+        $steps[] = ['vendor/bin/phpstan', 'analyse', '-c', 'phpstan.neon', '--memory-limit=2G', '--no-progress', ...$analysed];
+    }
+}
+
+if ($steps === [] && $notes === []) {
+    echo 'Nothing to check.' . PHP_EOL;
+}
+$failed = [];
+// The apps share one target directory, so a second app reuses what the first compiled.
+$apps = ['CARGO_TARGET_DIR' => (getenv('CARGO_TARGET_DIR') ?: getcwd() . '/target') . '/apps'] + getenv();
+foreach ($steps as $step) {
+    $command = implode(' ', $step);
+    echo "> {$command}" . PHP_EOL;
+    if ($options['list']) {
+        continue;
+    }
+    $start = microtime(true);
+    $process = proc_open($step, [], $pipes, null, in_array('--manifest-path', $step, true) ? $apps : null);
+    if (proc_close($process) !== 0) {
+        $failed[] = $command;
+    }
+    printf("  %.1fs\n", microtime(true) - $start);
+}
+foreach ($notes as $note) {
+    echo "note: {$note}" . PHP_EOL;
+}
+if ($failed !== []) {
+    fail('failed:' . PHP_EOL . '  ' . implode(PHP_EOL . '  ', $failed));
+}
