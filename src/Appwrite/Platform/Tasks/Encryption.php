@@ -275,7 +275,7 @@ class Encryption extends Action
                     } else {
                         // One envelope over the whole file: stored again the way uploads are stored now, under a key of
                         // its own, so a later rotation only has to wrap that key again
-                        $metadata['encryption'] = FileEncryption::create();
+                        $metadata['encryption'] = FileEncryption::create($projectKeys, $project);
                         $data = FileEncryption::cipher($metadata['encryption'], $projectKeys, $project, $file->getId())->encrypt(new FileEncryption($file, $project, $projectKeys)->decrypt((string) $device->read($old)), 0, true);
 
                         // Written beside the old object, not over it: until the document points here, a reader still
@@ -288,7 +288,7 @@ class Encryption extends Action
                             'path' => $path,
                             'metadata' => $metadata,
                             'sizeActual' => \strlen($data),
-                            'openSSLVersion' => $version,
+                            'openSSLVersion' => $metadata['encryption']['version'] ?? null,
                             'openSSLCipher' => Cipher::NAME,
                             'openSSLTag' => null,
                             'openSSLIV' => null,
@@ -327,7 +327,7 @@ class Encryption extends Action
     }
 
     /**
-     * Whether a raw value, or any item of an array value, was encrypted with another key version.
+     * Whether a raw value, or any item of an array value, was encrypted with another global key version.
      */
     private function isStale(mixed $value, string $version): bool
     {
@@ -337,7 +337,8 @@ class Encryption extends Action
 
         $envelope = $this->envelope($value);
 
-        return $envelope !== null && (string) $envelope['version'] !== $version;
+        // A value under a project key records the master key version that wraps that key, not a global key version
+        return $envelope !== null && !isset($envelope['key']) && (string) $envelope['version'] !== $version;
     }
 
     /**
@@ -362,7 +363,7 @@ class Encryption extends Action
     /**
      * The encrypt filter's envelope a raw value holds, or null when it is not one.
      *
-     * @return array{data: string, method: string, iv: string, tag: string, version: string|int}|null
+     * @return array{data: string, method: string, iv: string, tag: string, version: string|int, key?: mixed}|null
      */
     private function envelope(mixed $value): ?array
     {

@@ -355,6 +355,12 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
     let read = databases.store_and_read("42", "variables", "value", "legacy", &text(legacy, "value")).await;
     assert_eq!(read, Ok(Value::from(text(legacy, "plaintext").as_str())));
 
+    // An empty value is stored as it is, and reads as it is.
+    for (at, empty) in ["", "[]", "{}"].into_iter().enumerate() {
+        let read = databases.store_and_read("42", "variables", "value", &format!("empty{at}"), empty).await;
+        assert_eq!(read, Ok(Value::from(empty)), "{empty:?}");
+    }
+
     // A backup schedule names its project only by its ID: its owner is that project, looked up.
     let platform = &databases.platform;
     let definition = Collection::create("projects", "projects", vec![], vec![], None, false, Default::default());

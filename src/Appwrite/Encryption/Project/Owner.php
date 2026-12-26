@@ -54,18 +54,15 @@ final class Owner
      *
      * Shared tables belong to the tenant, a platform row to the console or to the
      * project the row names, and own tables to the project of their `_<internal id>`
-     * namespace. A handle is the platform's when it has no shared tables and the
-     * platform's namespace and pool. When the owner cannot be told this
+     * namespace. Only a platform row needs its `$collection`: the document of a bulk
+     * update names none. A handle is the platform's when it has no shared tables and
+     * the platform's namespace and pool. When the owner cannot be told this
      * throws, so a value is never encrypted for the wrong project or for none.
      *
-     * @throws \RuntimeException when the collection or the owning project is unknown
+     * @throws \RuntimeException when the owning project is unknown
      */
     public static function getProject(Database $dbForPlatform, Database $database, string $collection, Document $document): string
     {
-        if ($collection === '') {
-            throw new \RuntimeException('An encrypted value needs a collection to find its project.');
-        }
-
         if ($database->hasSharedTables()) {
             $tenant = $database->isTenantPerDocument() ? $document->getTenant() : $database->getTenant();
             $project = (string) ($tenant ?? '');

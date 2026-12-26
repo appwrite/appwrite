@@ -255,7 +255,7 @@ final class OwnerTest extends TestCase
         $projectKeys = new Keys($platform, new Env());
         $projectKeys->create($project, 1);
         $cipher = new Cipher($projectKeys);
-        $stored = \json_decode($cipher->encrypt('policy', $owner, 'schedules', 'data', 1), true);
+        $stored = \json_decode($cipher->encrypt('policy', $owner, 1), true);
         $this->assertSame($project->getSequence() . ':1', $stored['key']);
         $this->assertSame('policy', $cipher->decrypt($stored, $owner, 'schedules', 'data'));
     }
@@ -426,10 +426,17 @@ final class OwnerTest extends TestCase
         $this->owner($this->factory()->platform(), 'certificates', new Document(['projectInternalId' => '42']));
     }
 
-    public function testAValueWithoutACollectionHasNoProject(): void
+    public function testAProjectsValueNeedsNoCollection(): void
+    {
+        // The document of a bulk update names no collection
+        $this->assertSame(self::PROJECT_INTERNAL_ID, $this->owner($this->factory()->project($this->project()), '', new Document()));
+    }
+
+    public function testAPlatformValueWithoutACollectionHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
-        $this->owner($this->factory()->project($this->project()), '', new Document());
+        $this->expectExceptionMessage('No owning project');
+        $this->owner($this->factory()->platform(), '', new Document(['projectInternalId' => '42']));
     }
 
     /**

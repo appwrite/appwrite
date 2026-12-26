@@ -68,6 +68,11 @@ class Factory implements Provisioner
 
         $this->configureDocumentTypes($database);
         $this->configureOptions($database, $timeout, $maxQueryValues, $metadata);
+        // Read by the encrypt filter, so the project's values are sealed without looking its row up again
+        // Cloud's factory writes the same names (Appwrite\Cloud\Database\Factory)
+        $database
+            ->setMetadata('projectSequence', (string) $project->getSequence())
+            ->setMetadata('encryptionKeyVersion', (int) $project->getAttribute('encryptionKeyVersion', 0));
 
         return $this->applyHooks($this->configureProject($database, $project, $dsn));
     }
@@ -143,6 +148,10 @@ class Factory implements Provisioner
         }
 
         $this->configureOptions($database, $timeout, $maxQueryValues, $metadata);
+        // As in project(): the encrypt filter seals the project's values without looking its row up again
+        $database
+            ->setMetadata('projectSequence', (string) $project->getSequence())
+            ->setMetadata('encryptionKeyVersion', (int) $project->getAttribute('encryptionKeyVersion', 0));
 
         $sharedTables = \array_filter(\explode(',', System::getEnv('_APP_DATABASE_SHARED_TABLES', '')));
         $globalCollections = $this->projectGlobalCollections();

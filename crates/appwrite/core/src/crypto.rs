@@ -126,15 +126,50 @@ pub fn open_with_project_key(key: &[u8; 32], data: &str, iv: &[u8; 12], tag: &[u
     Some(buffer)
 }
 
+/// `openssl_encrypt($plain, 'aes-256-gcm', $key, 0, $iv, $tag)`: the base64 ciphertext,
+/// the IV and the tag of the bytes `plain` encrypted with a project `key`, with no additional
+/// authenticated data.
+pub(crate) fn seal_with_project_key_iv(key: &[u8; 32], iv: &[u8; 12], plain: &[u8]) -> (String, [u8; 12], [u8; 16]) {
+    let mut buffer = plain.to_vec();
+    let tag = Aes256Gcm::new(key.into())
+        .encrypt_in_place_detached(Nonce::from_slice(iv), b"", &mut buffer)
+        .expect("AES-GCM encryption cannot fail for in-memory buffers");
+    let mut tag_bytes = [0u8; 16];
+    tag_bytes.copy_from_slice(&tag);
+    (base64::engine::general_purpose::STANDARD.encode(&buffer), *iv, tag_bytes)
+}
+
+/// `Wrapper\Env::wrap()`: `key` sealed with AES-256-GCM under `_APP_OPENSSL_KEY_V<version>`
+/// and authenticated with `context`, as base64 of IV, ciphertext and tag.
+pub fn wrap_project_key(key: &[u8; 32], version: &str, context: &str) -> Result<String, String> {
+    let master = master_key(version)?;
+    let mut iv = [0u8; 12];
+    iv.copy_from_slice(&utopia_auth::random_bytes(12));
+    let mut sealed = Zeroizing::new(key.to_vec());
+    let tag = Aes256Gcm::new_from_slice(&master)
+        .map_err(|_| "Master key is not 32 bytes.".to_owned())?
+        .encrypt_in_place_detached(Nonce::from_slice(&iv), context.as_bytes(), &mut sealed)
+        .map_err(|_| "Failed to wrap key.".to_owned())?;
+    let mut bytes = iv.to_vec();
+    bytes.extend_from_slice(&sealed);
+    bytes.extend_from_slice(&tag);
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+/// `Wrapper\Env::master()`: `_APP_OPENSSL_KEY_V<version>`, 32 random bytes in base64.
+fn master_key(version: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+    env_key(version)
+        .and_then(|master| base64::engine::general_purpose::STANDARD.decode(master.as_bytes()).ok())
+        .map(Zeroizing::new)
+        .filter(|master| master.len() == 32)
+        .ok_or_else(|| format!("_APP_OPENSSL_KEY_V{version} must be 32 random bytes in base64."))
+}
+
 /// `Wrapper\Env::unwrap()`: the project key sealed in `wrapped` (base64 of IV, ciphertext and
 /// tag) with AES-256-GCM under `_APP_OPENSSL_KEY_V<version>`, set to 32 random bytes in
 /// base64, and authenticated with `context`. Fails with `Wrapper\Env`'s messages.
 pub fn unwrap_project_key(wrapped: &str, version: &str, context: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-    let master = env_key(version)
-        .and_then(|master| base64::engine::general_purpose::STANDARD.decode(master.as_bytes()).ok())
-        .map(Zeroizing::new)
-        .filter(|master| master.len() == 32)
-        .ok_or_else(|| format!("_APP_OPENSSL_KEY_V{version} must be 32 random bytes in base64."))?;
+    let master = master_key(version)?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(wrapped.as_bytes())
         .ok()
@@ -237,6 +272,10 @@ pub fn key_version() -> String {
     utopia_system::env_or("_APP_OPENSSL_KEY_CURRENT", "1").into_owned()
 }
 
+/// `Wrapper\Env::VERSION`: the master key version every project key is wrapped with. Versions
+/// 1 and 2 encrypt data and never wrap.
+pub const WRAP_VERSION: &str = "3";
+
 /// Encrypts with the current key, `_APP_OPENSSL_KEY_V<current>`. A key that
 /// is not configured refuses to encrypt, with PHP's message.
 pub fn encrypt_env(plain: &[u8]) -> Result<String, String> {
@@ -250,6 +289,49 @@ pub fn encrypt_env(plain: &[u8]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const VECTORS: &str = include_str!("../../../../tests/resources/encryption/project-key-vectors.json");
+
+    /// PHP's `Project\Cipher::encrypt()` and this seal give the same bytes for the same key,
+    /// IV and plain text: every vector PHP encrypted is reproduced exactly.
+    #[test]
+    fn seals_every_php_vector_byte_for_byte() {
+        let fixture: serde_json::Value = serde_json::from_str(VECTORS).unwrap();
+        let rows = fixture["projectKeys"].as_array().unwrap();
+        for vector in fixture["vectors"].as_array().unwrap() {
+            let stored: serde_json::Value = serde_json::from_str(vector["value"].as_str().unwrap()).unwrap();
+            let version: u64 = stored["key"].as_str().unwrap().rsplit_once(':').unwrap().1.parse().unwrap();
+            let row = rows
+                .iter()
+                .find(|row| row["projectInternalId"] == vector["projectInternalId"] && row["version"] == version)
+                .unwrap();
+            let key: [u8; 32] = hex::decode(row["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+            let iv: [u8; 12] = hex::decode(vector["iv"].as_str().unwrap()).unwrap().try_into().unwrap();
+            let (data, _, tag) = seal_with_project_key_iv(&key, &iv, vector["plaintext"].as_str().unwrap().as_bytes());
+            assert_eq!(data, stored["data"].as_str().unwrap(), "{}", vector["name"]);
+            assert_eq!(hex::encode(tag), stored["tag"].as_str().unwrap(), "{}", vector["name"]);
+        }
+    }
+
+    /// A key wrapped here unwraps with the same master key and context, and with no other.
+    #[test]
+    fn wraps_project_keys_as_env_wrapper_does() {
+        let fixture: serde_json::Value = serde_json::from_str(VECTORS).unwrap();
+        let master = &fixture["masterKey"];
+        // SAFETY: the variable is only read by this test, with the fixture's value.
+        unsafe { std::env::set_var(master["variable"].as_str().unwrap(), master["value"].as_str().unwrap()) };
+        let row = &fixture["projectKeys"][0];
+        let key: [u8; 32] = hex::decode(row["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+        let context = row["wrapContext"].as_str().unwrap();
+        let version = master["version"].as_str().unwrap();
+
+        // PHP's wrapped key opens here, and a key wrapped here opens to the same key.
+        assert_eq!(unwrap_project_key(row["wrappedKey"].as_str().unwrap(), version, context).unwrap().as_slice(), key);
+        let wrapped = wrap_project_key(&key, version, context).unwrap();
+        assert_ne!(wrapped, row["wrappedKey"].as_str().unwrap(), "a fresh IV each time");
+        assert_eq!(unwrap_project_key(&wrapped, version, context).unwrap().as_slice(), key);
+        assert!(unwrap_project_key(&wrapped, version, "appwrite/project-key/1|43|1").is_err());
+    }
 
     #[test]
     fn round_trip() {

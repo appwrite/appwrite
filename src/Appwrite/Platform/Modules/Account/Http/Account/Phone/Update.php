@@ -188,7 +188,8 @@ class Update extends Action
                             Query::equal('type', [Type::PHONE]),
                         ]);
                         // A pending invite was sent to the old number, so it must not prove the new one
-                        $dbForProject->updateDocuments('memberships', new Document(['secret' => '']), [
+                        // The console's encrypt filter tells the owner of the secret by the collection
+                        $dbForProject->updateDocuments('memberships', new Document(['$collection' => 'memberships', 'secret' => '']), [
                             Query::equal('userInternalId', [$sequence]),
                             Query::equal('confirm', [false]),
                         ]);

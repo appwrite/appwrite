@@ -4,9 +4,11 @@
 
 use std::sync::{Arc, RwLock};
 
+use serde::Serialize;
 use serde_json::{Map, Value};
+use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::value::to_text;
-use utopia_database::{Database, Document};
+use utopia_database::{Database, Document, Kind, Query};
 use zeroize::Zeroizing;
 
 use crate::crypto;
@@ -38,6 +40,190 @@ const ALGORITHM: &str = "aes-256-gcm";
 /// `Project\Cipher::FIELDS`: the only fields a value naming a project key carries. A `key`
 /// means AES-256-GCM with that key, so there is no `method` or `version`.
 const FIELDS: [&str; 4] = ["data", "iv", "tag", "key"];
+
+/// A `projectKeys` row's wrapped key and what it is wrapped with and for. Nothing is kept in
+/// process memory: a kept version would outlive a rotation's switch, a kept row a re-wrap.
+struct Row {
+    wrapped_key: String,
+    wrapper: String,
+    wrapper_version: String,
+    algorithm: String,
+}
+
+impl Row {
+    fn of(stored: &Document) -> Self {
+        let text = |key: &str| stored.get(key).map(to_text).unwrap_or_default();
+        Self {
+            wrapped_key: text("wrappedKey"),
+            wrapper: text("wrapper"),
+            wrapper_version: text("wrapperVersion"),
+            algorithm: text("algorithm"),
+        }
+    }
+}
+
+/// The platform database's namespace and a handle to it, or why there is none.
+fn platform() -> Result<(String, Database), String> {
+    let platform = PLATFORM
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .ok_or_else(|| "Project keys are not readable: no platform database.".to_owned())?;
+    let database = (platform.open)().map_err(|e| format!("Project keys are not readable: {e}"))?;
+    Ok((platform.namespace.clone(), database))
+}
+
+/// Runs `work`, `platform`'s reads and writes, on the connection the transaction of `database`, the
+/// request's, pinned, when both draw from one pool: a second checkout per encrypted value would
+/// wait on connections held by concurrent requests waiting the same way.
+async fn on_request_connection<F: std::future::Future>(platform: &Database, database: &Database, work: F) -> F::Output {
+    type Handle = Pool<utopia_pools::Channel<Pooled>>;
+    match platform.adapter().as_any().downcast_ref::<Handle>() {
+        Some(handle) => handle.joining(&**database.adapter(), work).await,
+        None => work.await,
+    }
+}
+
+/// Whether `value` is empty, which the `encrypt` filter stores as it is in the row of a project without a key (see `filters.php`).
+pub fn is_empty_value(value: impl AsRef<[u8]>) -> bool {
+    matches!(value.as_ref(), b"" | b"[]" | b"{}")
+}
+
+/// The `encryptionKeyVersion` a `projects` row carries, 0 when it has none.
+pub(super) fn version(project: &Document) -> u64 {
+    project.get("encryptionKeyVersion").map(to_text).and_then(|version| version.parse().ok()).unwrap_or(0)
+}
+
+/// The stored JSON of a value encrypted with a project key: `Project\Cipher::encrypt()`'s
+/// fields, in its order.
+#[derive(Serialize)]
+struct Stored {
+    data: String,
+    iv: String,
+    tag: String,
+    key: String,
+}
+
+/// `Project\Cipher::encrypt()` of `plain` with `iv` and version `version` of `project`'s `key`:
+/// the exact JSON PHP stores.
+fn seal(key: &[u8; 32], iv: &[u8; 12], plain: &[u8], project: &str, version: u64) -> String {
+    let (data, iv, tag) = crypto::seal_with_project_key_iv(key, iv, plain);
+    let stored = Stored { data, iv: hex::encode(iv), tag: hex::encode(tag), key: format!("{project}:{version}") };
+    // Only ASCII strings: serde's JSON is `json_encode()`'s with `JSON_UNESCAPED_SLASHES`.
+    serde_json::to_string(&stored).expect("strings serialize")
+}
+
+/// The `encrypt` filter's encode: `Project\Cipher::encrypt()` of `plain`, a value
+/// of `document`, written through `database`, with the current key of the
+/// project that owns it. Fails, writing nothing, when the project cannot be told or has no
+/// usable key; never falls back to the server key.
+pub async fn encrypt(plain: &[u8], database: &Database, document: &Document) -> Result<String, String> {
+    let (namespace, opened) = platform()?;
+    // A platform row reads its key and owner on the caller's handle, which may hold the pool's only connection.
+    let on_platform = super::is_platform(database, &opened).await;
+    let platform = if on_platform { database.clone() } else { opened };
+    if namespace.is_empty() {
+        return Err("An encrypted value needs a platform namespace to find its project.".to_owned());
+    }
+    // Empty for a bulk update, whose one document stands for every row: enough in a project's
+    // database, refused in the platform's.
+    let collection = document.collection();
+    let project = super::get_project(database, on_platform, collection, document).await?;
+    if project.is_empty() {
+        return Err(format!("No owning project for encrypted values of collection '{collection}'."));
+    }
+    let (version, key) = on_request_connection(&platform, database, async {
+        let version = current(&platform, &project, collection, document).await?;
+        Ok::<_, String>((version, key(&platform, &project, version).await?))
+    })
+    .await?;
+    let iv = <[u8; 12]>::try_from(utopia_auth::random_bytes(12).as_slice()).map_err(|_| "IV is not 12 bytes.")?;
+    Ok(seal(&key, &iv, plain, &project, version))
+}
+
+/// `Project\Keys::current()`: the key version a value of `project` encrypts with, its
+/// `encryptionKeyVersion`. A project that has none yet gets version 1, created here; the console,
+/// which has no `projects` row, always writes with version 1.
+async fn current(platform: &Database, project: &str, collection: &str, document: &Document) -> Result<u64, String> {
+    if project == super::CONSOLE_PROJECT {
+        let id = format!("{}-1", super::CONSOLE_PROJECT);
+        let row = platform
+            .authorization()
+            .skip(platform.get_document("projectKeys", &id, vec![], false))
+            .await
+            .map_err(|e| format!("Project key {id} is not readable: {e}"))?;
+        if row.is_empty() {
+            create_once(platform, super::CONSOLE_PROJECT, super::CONSOLE_PROJECT, 1).await?;
+        }
+        return Ok(1);
+    }
+
+    // The project's own row is being written: it carries the version.
+    let writing = collection == "projects" && document.sequence().map(to_text).as_deref() == Some(project);
+    let row = if writing {
+        document.clone()
+    } else {
+        platform
+            .authorization()
+            .skip(platform.find_one(
+                "projects",
+                vec![
+                    Query::equal("$sequence", [project]),
+                    utopia_database::Query::from(utopia_query::Query::select(["encryptionKeyVersion"])),
+                ],
+            ))
+            .await
+            .map_err(|e| format!("Project {project} is not readable: {e}"))?
+    };
+    if row.is_empty() {
+        return Err(format!("Project {project} not found, refusing to encrypt."));
+    }
+    let version = version(&row);
+    if version > 0 {
+        return Ok(version);
+    }
+
+    create_once(platform, project, row.id(), 1).await?;
+    // The row being written cannot be changed from here; its next write through PHP records the version.
+    if !writing {
+        let mut update = Document::default();
+        update.put("encryptionKeyVersion", utopia_database::Value::Int(1));
+        platform
+            .authorization()
+            .skip(platform.update_document("projects", row.id(), update))
+            .await
+            .map_err(|e| format!("Project {project} key version is not writable: {e}"))?;
+    }
+    Ok(1)
+}
+
+/// `Project\Keys::create()`, unless a concurrent write already created the version: a version is
+/// never replaced.
+async fn create_once(platform: &Database, project: &str, project_id: &str, version: u64) -> Result<(), String> {
+    let key = Zeroizing::new(
+        <[u8; 32]>::try_from(utopia_auth::random_bytes(32).as_slice()).map_err(|_| "Key is not 32 bytes.")?,
+    );
+    let context = format!("appwrite/project-key/1|{project}|{version}");
+    let wrapper_version = crypto::WRAP_VERSION;
+    let wrapped = crypto::wrap_project_key(&key, wrapper_version, &context)?;
+    let mut row = Document::default();
+    let text = |value: &str| utopia_database::Value::from(value);
+    row.put("$id", text(&format!("{project}-{version}")));
+    row.put("projectInternalId", text(project));
+    row.put("projectId", text(project_id));
+    row.put("version", utopia_database::Value::Int(version as i64));
+    row.put("wrappedKey", text(&wrapped));
+    row.put("wrapper", text(ENV_WRAPPER));
+    row.put("wrapperVersion", text(wrapper_version));
+    row.put("algorithm", text(ALGORITHM));
+    row.put("status", text("active"));
+    row.put("retiredAt", utopia_database::Value::Null);
+    match platform.authorization().skip(platform.create_document("projectKeys", row)).await {
+        Ok(_) => Ok(()),
+        Err(e) if e.is_a(Kind::Duplicate) => Ok(()),
+        Err(e) => Err(format!("Project key {project}-{version} is not writable: {e}")),
+    }
+}
 
 /// `Project\Cipher::decrypt()` of the stored `fields` of `attribute` of `document`, read through
 /// `database`: the exact bytes of a value encrypted with the project key it names. Fails when the
@@ -98,7 +284,8 @@ pub async fn decrypt(
         return Err(format!("Encrypted value of {name} is malformed."));
     };
 
-    let key = key(if on_platform { database } else { &opened }, &project, version).await?;
+    let platform = if on_platform { database } else { &opened };
+    let key = on_request_connection(platform, database, key(platform, &project, version)).await?;
     crypto::open_with_project_key(&key, data, &iv, &tag)
         .ok_or_else(|| format!("Encrypted value of {name} does not decrypt with project key {key_id}."))
 }
@@ -113,24 +300,75 @@ fn bytes<const N: usize>(hex: &Value) -> Option<[u8; N]> {
 /// project `project_internal_id`.
 async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Result<Zeroizing<[u8; 32]>, String> {
     let id = format!("{project_internal_id}-{version}");
-    let row = platform
+    let stored = platform
         .authorization()
         .skip(platform.get_document("projectKeys", &id, vec![], false))
         .await
         .map_err(|e| format!("Project key {id} is not readable: {e}"))?;
-    if row.is_empty() {
+    if stored.is_empty() {
         return Err(format!("Project key {id} not found."));
     }
-    let text = |key: &str| row.get(key).map(to_text).unwrap_or_default();
-    let wrapper = text("wrapper");
-    if wrapper != ENV_WRAPPER {
-        return Err(format!("Project key {id} is wrapped by {wrapper}, not {ENV_WRAPPER}."));
+    let row = Row::of(&stored);
+    if row.wrapper != ENV_WRAPPER {
+        return Err(format!("Project key {id} is wrapped by {}, not {ENV_WRAPPER}.", row.wrapper));
     }
-    let algorithm = text("algorithm");
-    if algorithm != ALGORITHM {
-        return Err(format!("Project key {id} is for {algorithm}, which this server does not support."));
+    if row.algorithm != ALGORITHM {
+        return Err(format!("Project key {id} is for {}, which this server does not support.", row.algorithm));
     }
     let context = format!("appwrite/project-key/1|{project_internal_id}|{version}");
-    let key = crypto::unwrap_project_key(&text("wrappedKey"), &text("wrapperVersion"), &context)?;
+    let key = crypto::unwrap_project_key(&row.wrapped_key, &row.wrapper_version, &context)?;
     <[u8; 32]>::try_from(key.as_slice()).map(Zeroizing::new).map_err(|_| format!("Project key {id} is not 32 bytes."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VECTORS: &str = include_str!("../../../../../tests/resources/encryption/project-key-vectors.json");
+
+    /// For the key, IV, and plain text PHP used, the stored JSON is PHP's, byte for byte:
+    /// the same fields, in the same order, with the same encoding.
+    #[test]
+    fn stores_every_php_vector_byte_for_byte() {
+        let fixture: Value = serde_json::from_str(VECTORS).unwrap();
+        let rows = fixture["projectKeys"].as_array().unwrap();
+        let vectors = fixture["vectors"].as_array().unwrap();
+        assert!(!vectors.is_empty());
+        for vector in vectors {
+            let text = |key: &str| vector[key].as_str().unwrap();
+            let php = text("value");
+            let named: Value = serde_json::from_str(php).unwrap();
+            let version: u64 = named["key"].as_str().unwrap().rsplit_once(':').unwrap().1.parse().unwrap();
+            let row = rows
+                .iter()
+                .find(|row| row["projectInternalId"] == vector["projectInternalId"] && row["version"] == version)
+                .unwrap();
+            let key: [u8; 32] = hex::decode(row["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+            let iv: [u8; 12] = hex::decode(text("iv")).unwrap().try_into().unwrap();
+            let stored = seal(&key, &iv, text("plaintext").as_bytes(), text("projectInternalId"), version);
+            assert_eq!(stored, php, "{}", text("name"));
+        }
+    }
+
+    /// Bytes that are not UTF-8 are sealed as they are, not as their lossy text.
+    #[test]
+    fn seals_bytes_as_they_are() {
+        let key = [7u8; 32];
+        let iv = [9u8; 12];
+        let stored: Value = serde_json::from_str(&seal(&key, &iv, b"caf\xe9", "42", 1)).unwrap();
+        let fields: Map<String, Value> = stored.as_object().unwrap().clone();
+        let tag: [u8; 16] = hex::decode(fields["tag"].as_str().unwrap()).unwrap().try_into().unwrap();
+        let plain = crypto::open_with_project_key(&key, fields["data"].as_str().unwrap(), &iv, &tag);
+        assert_eq!(plain.as_deref(), Some(&b"caf\xe9"[..]));
+    }
+
+    #[test]
+    fn only_empty_strings_and_json_are_empty() {
+        for empty in ["", "[]", "{}"] {
+            assert!(is_empty_value(empty), "{empty:?}");
+        }
+        for value in [" ", "[ ]", "0", "null", "{\"a\":1}"] {
+            assert!(!is_empty_value(value), "{value:?}");
+        }
+    }
 }

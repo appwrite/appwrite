@@ -314,30 +314,57 @@ Database::addFilter(
 
 Database::addFilter(
     'encrypt',
-    function (mixed $value) {
-        $version = EncryptionKey::version();
-        $key = EncryptionKey::get($version);
-        if ($key === '') {
-            throw new \RuntimeException('_APP_OPENSSL_KEY_V' . $version . ' is not configured, refusing to encrypt.');
+    // Encrypts with the key of the project that owns the row. A value whose project cannot be found is never written
+    function (mixed $value, Document $document, Database $database) {
+        // A project's row has no key to bind to while it is created, nor at version 0, until `migrate` gives it one: its empty
+        // values, such as smtp's default, are stored as they are. Any other value is encrypted, an empty one too
+        if (\in_array($value, ['', '[]', '{}'], true) && $document->getCollection() === 'projects' && !\Appwrite\Encryption\Project\Owner::isDedicated($database) && (($document->getSequence() ?? '') === '' || (int) $document->getAttribute('encryptionKeyVersion', 0) < 1)) {
+            return $value;
         }
-        $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
-        $tag = null;
 
-        return json_encode([
-            'data' => OpenSSL::encrypt($value, OpenSSL::CIPHER_AES_128_GCM, $key, 0, $iv, $tag),
-            'method' => OpenSSL::CIPHER_AES_128_GCM,
-            'iv' => \bin2hex($iv),
-            'tag' => \bin2hex($tag ?? ''),
-            'version' => $version,
-        ], JSON_UNESCAPED_SLASHES);
+        // A dedicated database keeps the server key
+        if (\Appwrite\Encryption\Project\Owner::isDedicated($database)) {
+            $version = EncryptionKey::version();
+            $key = EncryptionKey::get($version);
+            if ($key === '') {
+                throw new \RuntimeException('_APP_OPENSSL_KEY_V' . $version . ' is not configured, refusing to encrypt.');
+            }
+            $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
+            $tag = null;
+            $data = OpenSSL::encrypt($value, OpenSSL::CIPHER_AES_128_GCM, $key, 0, $iv, $tag);
+
+            return \json_encode(['data' => $data, 'method' => OpenSSL::CIPHER_AES_128_GCM, 'iv' => \bin2hex($iv), 'tag' => \bin2hex($tag ?? ''), 'version' => $version], JSON_UNESCAPED_SLASHES);
+        }
+
+        // One platform handle per caller handle, never one per value
+        static $platforms = new \WeakMap();
+        if (!isset($platforms[$database])) {
+            $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
+            $platform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
+            // False: a platform row reads its key and owner on the caller's handle, which may hold the pool's only connection
+            $platforms[$database] = \Appwrite\Encryption\Project\Owner::isPlatform($platform, $database) ? false : $platform;
+        }
+        $platform = $platforms[$database] ?: $database;
+        // Empty for a bulk update, whose one document stands for every row: enough in a project's database, refused in the platform's
+        $collection = $document->getCollection();
+        $project = \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $collection, $document);
+        $projectKeys = new Keys($platform, new Env());
+
+        return (new Cipher($projectKeys))->encrypt((string) $value, $project, $projectKeys->current($project, $database, $collection === 'projects' ? $document : null));
     },
     function (mixed $value, Document $document, Database $database, string $attribute = '') {
         if (is_null($value)) {
             return;
         }
+
+        // An empty value may be stored as it is (see encode)
+        if (\in_array($value, ['', '[]', '{}'], true)) {
+            return $value;
+        }
+
         $value = json_decode($value, true);
 
-        // A value naming a project key opens only with that key, never with the server key
+        // A value naming a project key opens only with that key, never with the server key. Its keys are read as encode reads them
         if (\is_array($value) && \array_key_exists('key', $value)) {
             // One platform handle per caller handle, never one per value
             static $platforms = new \WeakMap();

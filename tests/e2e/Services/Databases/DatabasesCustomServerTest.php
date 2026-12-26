@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Tests\E2E\Services\Databases;
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Encryption\Project\Cipher;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Extend\Exception;
 use Appwrite\OpenSSL\OpenSSL;
 use PDO;
@@ -19,14 +22,20 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
 use Tests\E2E\Support\Databases\ConcurrentRowWrites;
 use Tests\E2E\Traits\DatabasesUrlHelpers;
+use Utopia\Cache\Adapter\None;
+use Utopia\Cache\Cache;
 use Utopia\Cache\Codec\Igbinary;
 use Utopia\Cache\Codec\MessagePack;
+use Utopia\Database\Adapter\MariaDB;
+use Utopia\Database\Adapter\MySQL;
+use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Operator;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
+use Utopia\Database\Validator\Authorization;
 use Utopia\System\System;
 
 final class DatabasesCustomServerTest extends Scope
@@ -195,6 +204,18 @@ final class DatabasesCustomServerTest extends Scope
             PDO::ATTR_EMULATE_PREPARES => false,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         ]);
+    }
+
+    /**
+     * The platform database over the writer, to read project key rows.
+     */
+    private function platform(): Database
+    {
+        $adapter = System::getEnv('_APP_DB_ADAPTER') === 'mysql' ? new MySQL($this->writer()) : new MariaDB($this->writer());
+        return (new Database($adapter, new Cache(new None())))
+            ->setDatabase(System::getEnv('_APP_DB_SCHEMA', 'appwrite'))
+            ->setNamespace('_console')
+            ->setAuthorization(new Authorization());
     }
 
     private function sequence(PDO $db, string $table, string $id): int
@@ -828,7 +849,7 @@ final class DatabasesCustomServerTest extends Scope
             $update->execute([$unpadded]);
             $stored = $sql->query("SELECT secret FROM $table WHERE _uid = 'r10'")->fetchColumn();
             $this->assertSame($unpadded, $stored);
-            $matches = $expected === $this->plaintext($stored);
+            $matches = $expected === $this->plaintext($stored, $table);
             $this->assertTrue($matches, "$table/r10 unpadded fixture");
         }
 
@@ -839,7 +860,7 @@ final class DatabasesCustomServerTest extends Scope
         foreach ([$a, $b] as $table) {
             $row = $db->query("SELECT label, secret FROM $table WHERE _uid = 'r10'")->fetch();
             $this->assertSame('changed', $row['label']);
-            $matches = $expected === $this->plaintext($row['secret']);
+            $matches = $expected === $this->plaintext($row['secret'], $table);
             $this->assertTrue($matches, "$table/r10 plaintext changed");
         }
     }
@@ -887,12 +908,20 @@ final class DatabasesCustomServerTest extends Scope
         ];
     }
 
-    private function plaintext(?string $value): ?string
+    /**
+     * @param string $table the row's table, `_{projectInternalId}_{collection}`
+     */
+    private function plaintext(?string $value, string $table): ?string
     {
         if ($value === null) {
             return null;
         }
         $box = json_decode($value, true, flags: JSON_THROW_ON_ERROR);
+        // PHP writes with the project's key; the Rust API still writes with the server key
+        if (array_key_exists('key', $box)) {
+            [$project, $collection] = explode('_', substr($table, 1), 2);
+            return (new Cipher(new Keys($this->platform(), new Env())))->decrypt($box, $project, $collection, 'secret');
+        }
         $this->assertSame(OpenSSL::CIPHER_AES_128_GCM, $box['method']);
         $plain = OpenSSL::decrypt($box['data'], $box['method'], EncryptionKey::get((string) $box['version']), 0, hex2bin($box['iv']), hex2bin($box['tag']));
         $this->assertIsString($plain);
@@ -933,7 +962,7 @@ final class DatabasesCustomServerTest extends Scope
                     $this->assertTrue($matches, "$table/$id large column bytes");
                 }
                 // Keep plaintext out of assertion diffs, including the negative control.
-                $matches = $secrets[$id] === $this->plaintext($row['secret']);
+                $matches = $secrets[$id] === $this->plaintext($row['secret'], $table);
                 $this->assertTrue($matches, "$table/$id secret");
                 unset($rows[$index]['secret']);
                 $stored = json_decode($row['_permissions'], true, flags: JSON_THROW_ON_ERROR);

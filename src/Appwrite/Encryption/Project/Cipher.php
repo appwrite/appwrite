@@ -39,9 +39,11 @@ final class Cipher
      *
      * @throws \RuntimeException When the project key is missing or does not unwrap, or encryption fails
      */
-    public function encrypt(#[\SensitiveParameter] string $plaintext, string $project, string $collection, string $attribute, int $keyVersion): string
+    public function encrypt(#[\SensitiveParameter] string $plaintext, string $project, int $keyVersion): string
     {
-        self::assertStoredAt($project, $collection, $attribute);
+        if ($project === '') {
+            throw new \RuntimeException('An encrypted value needs its project.');
+        }
 
         if ($keyVersion < 1) {
             throw new \RuntimeException('Project key version must be 1 or more.');
