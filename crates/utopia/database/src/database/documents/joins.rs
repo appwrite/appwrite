@@ -28,6 +28,9 @@ use crate::validator::queries::narrow::Narrow;
 use crate::validator::query::join::Join as JoinValidator;
 use crate::value::{Array, ArrayKey, Str, Value};
 
+/// The filter that stores a value encrypted.
+const ENCRYPT: &str = "encrypt";
+
 /// Collections by the id (or alias) a join names them with, in order.
 pub(crate) type Joined = Vec<(String, Collection)>;
 
@@ -584,6 +587,59 @@ pub(crate) fn joined_by_alias(joins: &[Query], joined_collections: &Joined) -> J
         }
     }
     out
+}
+
+/// The attributes the selects name, each once (`selectedAttributes()`).
+pub(crate) fn selected_attributes(selects: &[Query]) -> Vec<String> {
+    let mut selected: Vec<String> = Vec::new();
+    for select in selects {
+        for value in select.values().values() {
+            let QValue::Str(s) = value else { continue };
+            let s = String::from_utf8_lossy(s.as_bytes()).into_owned();
+            if !selected.contains(&s) {
+                selected.push(s);
+            }
+        }
+    }
+    selected
+}
+
+/// The first of the attributes, as a read's queries name them, that has the
+/// `encrypt` filter: an attribute of the collection read, `alias.attribute`
+/// of a join, or a bare name only one join declares. `None` when none has
+/// (`encryptedAttribute()`).
+pub(crate) fn encrypted_attribute(collection: &Collection, attributes: &[String], joined: &Joined) -> Option<String> {
+    // Whether `collection` declares `key` encrypted, `None` when it does not declare it.
+    let encrypted = |collection: &Collection, key: &str| {
+        collection.attributes().ok().and_then(|attributes| {
+            attributes.iter().find(|a| a.key == key).map(|a| a.filters.iter().any(|f| f == ENCRYPT))
+        })
+    };
+
+    for attribute in attributes {
+        if attribute.is_empty() {
+            continue;
+        }
+        if let Some((alias, key)) = attribute.split_once('.') {
+            if let Some(definition) = self::joined(joined, alias)
+                && encrypted(definition, key) == Some(true)
+            {
+                return Some(attribute.clone());
+            }
+            continue;
+        }
+        if let Some(main) = encrypted(collection, attribute) {
+            if main {
+                return Some(attribute.clone());
+            }
+            continue;
+        }
+        let owners: Vec<bool> = joined.iter().filter_map(|(_, definition)| encrypted(definition, attribute)).collect();
+        if owners == [true] {
+            return Some(attribute.clone());
+        }
+    }
+    None
 }
 
 /// The `alias.$id` of each outer join a select names attributes of without
