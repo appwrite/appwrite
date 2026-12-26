@@ -65,11 +65,7 @@ impl Remote {
                 .with_connect_timeout(Duration::from_secs(2))
                 .with_timeout(Duration::from_secs(5)),
             client: client.with_connect_timeout(Duration::from_secs(5)).with_timeout(Duration::from_secs(15)),
-            browser: installed
-                .cloned()
-                .unwrap_or_default()
-                .with_max_redirects(MAX_REDIRECTS)
-                .with_timeout(Duration::from_secs(30)),
+            browser: installed.cloned().unwrap_or_default().with_timeout(Duration::from_secs(30)),
             hostname: PublicHostname::new(destinations, lookup),
         })
     }
@@ -124,7 +120,7 @@ impl Remote {
             .header("Content-Type", "application/json")
             .body(serde_json::to_vec(screenshot)?);
         let answer = request.send().await?;
-        if answer.status().as_u16() >= 400 {
+        if !answer.status().is_success() {
             return Err(ScreenshotError::Refused(String::from_utf8_lossy(answer.body()).into_owned()));
         }
         let image = answer.into_body();

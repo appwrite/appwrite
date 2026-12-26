@@ -337,9 +337,14 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     let provider = context.extensions.remove::<SignInProvider>();
     let result = responding(&context, result).await;
     let slow = MaybeSlow::of(&context, &result, started);
+    let measured = context.route.has_group(Group::Api) && !declined && !state.is_shadow();
+    let measure = measured.then(|| state.hooks.measure(&context)).flatten();
     let mut response = finalize(context, result);
     if let Some(slow) = slow {
         response.extensions_mut().insert(slow);
+    }
+    if let Some(measure) = measure {
+        response.extensions_mut().insert(measure);
     }
     if let Some(provider) = provider {
         response.extensions_mut().insert(provider);

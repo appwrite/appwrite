@@ -8,11 +8,8 @@ const FORMAT_INVALID: u16 = 1003;
 const PING: &str = "ping";
 const PONG: &str = r#"{"type":"pong"}"#;
 
-/// The greeting of a guest that subscribed to nothing in its URL.
-pub(crate) const CONNECTED: &str = r#"{"type":"connected","data":{"channels":[],"subscriptions":[],"user":null}}"#;
-
-/// An `error` frame. The texts sent here are fixed and plain ASCII without a slash, which
-/// `json_encode()` writes the same way; a text from elsewhere needs PHP's escaping.
+/// An `error` frame. Its JSON means what PHP's does; a slash or a character outside ASCII in
+/// `message` is spelled differently, since `json_encode()` escapes both.
 pub(crate) fn error(code: u16, message: &str) -> String {
     let message = serde_json::to_string(message).unwrap_or_else(|_| "\"\"".to_owned());
     format!(r#"{{"type":"error","data":{{"code":{code},"message":{message}}}}}"#)

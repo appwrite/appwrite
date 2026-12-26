@@ -5,7 +5,8 @@ rules:
       with_max_redirects(n)). A redirect can send the request, and its
       credentials, to a host the caller did not name. Leave redirects off,
       or keep the client on with_destinations(PublicInternet) when the URL
-      comes from a caller. The executor clients are out of scope: their endpoint
+      comes from a caller: a client whose chain or let sets with_destinations
+      to anything but Anywhere is not flagged. The executor clients are out of scope: their endpoint
       is the operator's own service.
     languages: [rust]
     severity: WARNING
@@ -25,3 +26,20 @@ rules:
           - pattern: $CLIENT.with_max_redirects($HOPS)
       - pattern-not: $CLIENT.with_max_redirects(0)
       - pattern-not-inside: mod tests { ... }
+      - metavariable-regex:
+          metavariable: $CLIENT
+          regex: (?s)^(?!.*\.with_destinations\((?!.*\bAnywhere\b))
+      # A receiver bound by a let is flagged unless that let sets a restricting with_destinations.
+      - pattern-either:
+          - patterns:
+              - pattern: $CLIENT.$METHOD(...)
+              - pattern-not-inside: |
+                  let $CLIENT = $INIT;
+                  ...
+          - patterns:
+              - pattern-inside: |
+                  let $CLIENT = $INIT;
+                  ...
+              - metavariable-regex:
+                  metavariable: $INIT
+                  regex: (?s)^(?!.*\.with_destinations\((?!.*\bAnywhere\b))

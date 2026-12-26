@@ -59,6 +59,11 @@ impl ActionContext<'_> {
         &self.0.state.publisher
     }
 
+    /// Keeps the status a synchronous execution ended with for [`crate::platform::Hooks::measure`].
+    pub fn execution_ended(&mut self, status: &'static str) {
+        self.0.extensions.insert(crate::platform::ExecutionStatus(status));
+    }
+
     pub fn execution_publish_failed(&self, step: &'static str) {
         self.0.state.execution_publish_failed(step);
     }

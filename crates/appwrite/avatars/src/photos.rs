@@ -66,14 +66,30 @@ impl Rendition {
     /// The photo as asked for, or as it is when it cannot be decoded.
     pub(crate) async fn render(self, photo: Bytes, limits: Limits) -> Bytes {
         let source = photo.clone();
-        match utopia_async::spawn_blocking(move || self.encode(&source, limits)).await {
+        match utopia_async::spawn_blocking(move || self.encode(Canvas::decode(&source, limits)?)).await {
             Ok(Ok(rendered)) => rendered.into(),
             _ => photo,
         }
     }
 
-    fn encode(self, photo: &[u8], limits: Limits) -> utopia_image::Result<Vec<u8>> {
-        let mut canvas = Canvas::decode(photo, limits)?;
+    /// `Initials`, then `Fallback`, which always has a photo.
+    pub(crate) async fn draw(self, ctx: &ActionContext<'_>, owner: Owner, name: &str) -> Result<Bytes> {
+        let font = ctx.avatar_font();
+        let name = name.to_owned();
+        let drawn = utopia_async::spawn_blocking(move || {
+            if let Some(font) = font {
+                let letters = render::letters(&name, &font)?;
+                if !letters.is_empty() {
+                    return self.encode(render::initials(letters, font, self.width, self.height, render::SURFACE)?);
+                }
+            }
+            self.encode(render::placeholder(owner, side(self.width), side(self.height))?)
+        });
+        let drawn = drawn.await.map_err(|e| Error::internal(e.to_string()))?;
+        drawn.map(Bytes::from).map_err(|e| Error::internal(e.to_string()))
+    }
+
+    fn encode(self, mut canvas: Canvas) -> utopia_image::Result<Vec<u8>> {
         if self.width > 0 || self.height > 0 {
             let (width, height) = (side(self.width), side(self.height));
             canvas = canvas.apply(Transform { width, height, ..Transform::default() })?;
@@ -134,29 +150,14 @@ pub(crate) async fn registered(
         return None;
     }
     let size = side(width.max(height));
-    for service in ["https://www.gravatar.com/avatar/", "https://seccdn.libravatar.org/avatar/"] {
-        if let Some(photo) = remote.photo(&format!("{service}{email_hash}?s={size}&d=404&r={rating}")).await {
-            return Some(photo);
-        }
+    let gravatar = format!("https://www.gravatar.com/avatar/{email_hash}?s={size}&d=404&r={rating}");
+    if let Some(photo) = remote.photo(&gravatar).await {
+        return Some(photo);
     }
-    None
-}
-
-/// `Initials`, then `Fallback`, which always has a photo.
-pub(crate) async fn drawn(ctx: &ActionContext<'_>, owner: Owner, name: &str, width: u32, height: u32) -> Result<Bytes> {
-    let font = ctx.avatar_font();
-    let name = name.to_owned();
-    let drawn = utopia_async::spawn_blocking(move || {
-        if let Some(font) = font {
-            let letters = render::letters(&name, &font)?;
-            if !letters.is_empty() {
-                return render::initials(letters, font, width, height, render::SURFACE);
-            }
-        }
-        render::placeholder(owner, side(width), side(height))
-    });
-    let drawn = drawn.await.map_err(|e| Error::internal(e.to_string()))?;
-    drawn.map(Bytes::from).map_err(|e| Error::internal(e.to_string()))
+    // Without `gravatarproxy=n` Libravatar redirects twice to look the hash up at Gravatar again.
+    let libravatar =
+        format!("https://seccdn.libravatar.org/avatar/{email_hash}?s={size}&d=404&r={rating}&gravatarproxy=n");
+    remote.photo(&libravatar).await
 }
 
 /// A photo as a request sends it.
@@ -202,7 +203,9 @@ impl Upload {
 /// it down. It takes the place of every other source, as an upload does.
 pub(crate) async fn placeholder(owner: Owner) -> Result<Bytes> {
     const SIDE: u32 = 1024;
-    let drawn = utopia_async::spawn_blocking(move || render::placeholder(owner, SIDE, SIDE)).await;
+    let drawn =
+        utopia_async::spawn_blocking(move || render::placeholder(owner, SIDE, SIDE)?.encode(OutputFormat::Png, None))
+            .await;
     let drawn = drawn.map_err(|e| Error::internal(e.to_string()))?;
     drawn.map(Bytes::from).map_err(|e| Error::internal(e.to_string()))
 }

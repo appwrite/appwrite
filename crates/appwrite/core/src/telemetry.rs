@@ -13,6 +13,7 @@ use utopia_cache::redis;
 use utopia_cache::redis::aio::{ConnectionLike, ConnectionManager};
 use utopia_telemetry::{Counter, Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
+use crate::cache_socket::CacheSocket;
 use crate::config::Config;
 use crate::database::documents::User;
 
@@ -838,6 +839,7 @@ const OTHER: &str = "other";
 pub struct CountedConnection<C> {
     connection: C,
     failures: Counter,
+    socket: Option<Arc<CacheSocket>>,
 }
 
 impl<C> CountedConnection<C> {
@@ -847,16 +849,25 @@ impl<C> CountedConnection<C> {
         for reason in [TIMEOUT, CONNECTION, OTHER] {
             failures.add(0, &[("reason", reason.into())]);
         }
-        Self { connection, failures }
+        Self { connection, failures, socket: None }
     }
 
-    /// Counts `commands` that failed with `error`.
-    fn failed(&self, error: &redis::RedisError, commands: usize) {
+    /// Also logs the state of the connection to `host` and `port` when its commands time out.
+    pub fn with_socket(mut self, host: &str, port: u16) -> Self {
+        self.socket = Some(CacheSocket::start(host, port));
+        self
+    }
+
+    /// Counts `commands` that failed with `error` after `waited`.
+    fn failed(&self, error: &redis::RedisError, commands: usize, waited: Duration) {
         if !error.is_io_error() {
             return self.refused(error.code(), commands);
         }
         let reason = if error.is_timeout() { TIMEOUT } else { CONNECTION };
         self.failures.add(commands, &[("reason", reason.into())]);
+        if let (TIMEOUT, Some(socket)) = (reason, &self.socket) {
+            socket.timed_out(commands, waited);
+        }
     }
 
     /// Counts `commands` that the server answered with the error `code`.
@@ -870,11 +881,13 @@ impl<C> CountedConnection<C> {
 impl<C: ConnectionLike + Send> ConnectionLike for CountedConnection<C> {
     fn req_packed_command<'a>(&'a mut self, cmd: &'a redis::Cmd) -> redis::RedisFuture<'a, redis::Value> {
         Box::pin(async move {
+            let sent = Instant::now();
+            let _in_flight = self.socket.as_ref().map(|socket| socket.sending(1));
             let answer = self.connection.req_packed_command(cmd).await;
             match &answer {
                 Ok(redis::Value::ServerError(error)) => self.refused(Some(error.code()), 1),
                 Ok(_) => {}
-                Err(error) => self.failed(error, 1),
+                Err(error) => self.failed(error, 1, sent.elapsed()),
             }
             answer
         })
@@ -887,6 +900,8 @@ impl<C: ConnectionLike + Send> ConnectionLike for CountedConnection<C> {
         count: usize,
     ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
         Box::pin(async move {
+            let sent = Instant::now();
+            let _in_flight = self.socket.as_ref().map(|socket| socket.sending(cmd.len()));
             let answers = self.connection.req_packed_commands(cmd, offset, count).await;
             match &answers {
                 Ok(answers) => {
@@ -896,7 +911,7 @@ impl<C: ConnectionLike + Send> ConnectionLike for CountedConnection<C> {
                         }
                     }
                 }
-                Err(error) => self.failed(error, cmd.len()),
+                Err(error) => self.failed(error, cmd.len(), sent.elapsed()),
             }
             answers
         })

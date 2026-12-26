@@ -29,8 +29,8 @@ impl Listener for Usage {
         Box::pin(async move {
             let Some(event) = (event as &dyn std::any::Any).downcast_ref() else { return Ok(()) };
             let context = &*context;
-            let Some(mut message) = message(event, &context.state.config.region) else { return Ok(()) };
-            context.state.hooks.execution_usage(context, &mut message).await;
+            let Some(mut message) = message(event) else { return Ok(()) };
+            context.state.hooks.execution_usage(context, event, &mut message).await;
             publish(&context.state, message).await
         })
     }
@@ -38,7 +38,7 @@ impl Listener for Usage {
 
 /// The usage message of a function's execution. A site's has none here: PHP counts only those
 /// of sites that render on the server, and under other metrics.
-fn message(event: &ExecutionCompleted, region: &str) -> Option<Value> {
+fn message(event: &ExecutionCompleted) -> Option<Value> {
     let ExecutionCompleted { project, execution, memory, cpus } = event;
     if execution["resourceType"] != "functions" {
         return None;
@@ -50,9 +50,9 @@ fn message(event: &ExecutionCompleted, region: &str) -> Option<Value> {
     let metric = |key: &str, value: i64| Metric {
         key: key.to_owned(),
         value,
-        path: text(execution, "requestPath"),
-        method: text(execution, "requestMethod"),
-        status: execution["responseStatusCode"].as_u64().unwrap_or(0) as u16,
+        path: String::new(),
+        method: String::new(),
+        status: 0,
         service: String::new(),
         resource_type: "function".to_owned(),
         resource_id: text(execution, "resourceId"),
@@ -61,7 +61,7 @@ fn message(event: &ExecutionCompleted, region: &str) -> Option<Value> {
         team_id: String::new(),
         team_internal_id: String::new(),
         country: String::new(),
-        region: region.to_owned(),
+        region: String::new(),
         hostname: String::new(),
         user_agent: String::new(),
         ip: String::new(),
@@ -110,9 +110,9 @@ mod tests {
             memory: 512,
             cpus: 0.5,
         };
-        let usage = message(&event("functions"), "fra").unwrap();
+        let usage = message(&event("functions")).unwrap();
         assert_eq!(usage["project"], json!({"$id": "p1", "$sequence": "1", "database": ""}));
         assert_eq!(usage["metrics"][5]["value"], 384);
-        assert!(message(&event("sites"), "fra").is_none());
+        assert!(message(&event("sites")).is_none());
     }
 }

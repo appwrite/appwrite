@@ -3,11 +3,14 @@
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_websockets::{CloseCode, Error, Limits, Message, ServerBuilder, WebSocketStream};
 
-use crate::drain::Registry;
+use utopia_span::Span;
+
+use crate::drain::Membership;
 use crate::message;
+use crate::open::{Opened, Refusal};
 
 /// The largest message a client may send (PHP: `setPackageMaxLength(64000)`).
 const LARGEST_MESSAGE: usize = 64_000;
@@ -18,17 +21,44 @@ const WRITE: Duration = Duration::from_secs(1);
 /// How long a client's remaining bytes are discarded after a close frame, before its socket is closed.
 const LINGER: Duration = Duration::from_secs(1);
 
-/// Serves the connection on `stream`, whose upgrade is done, until either side ends it.
-pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, registry: &Registry) {
+/// Serves the connection on `stream` until either side ends it. `opening` decides whether it is
+/// let in; `membership` is its place among the open connections, held until it ends.
+pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: S,
+    membership: Membership,
+    opening: impl Future<Output = Result<Opened, Refusal>>,
+) {
     let limits = Limits::default().max_payload_len(Some(LARGEST_MESSAGE));
     let mut socket = ServerBuilder::new().limits(limits).serve(stream);
-    // No project is known before sign-in exists here: every connection counts as one group.
-    let (id, close) = registry.join("");
-    if send(&mut socket, Message::text(message::CONNECTED)).await {
+    let span = Span::new("realtime.open");
+    let opened = match opening.await {
+        Ok(opened) => opened,
+        Err(refusal) => {
+            span.set("realtime.success", false).set("realtime.response_code", i64::from(refusal.code)).finish();
+            let frame = message::error(refusal.code, &refusal.message);
+            if send(&mut socket, Message::text(frame)).await {
+                let ended = match refusal.close() {
+                    Some(code) => send(&mut socket, Message::close(Some(code), "")).await,
+                    // The client still reads the frame: only the writing side ends here.
+                    None => matches!(tokio::time::timeout(WRITE, socket.get_mut().shutdown()).await, Ok(Ok(()))),
+                };
+                if ended {
+                    linger(&mut socket).await;
+                }
+            }
+            return;
+        }
+    };
+    span.set("realtime.success", true)
+        .set("project.id", opened.project.as_str())
+        .set("realtime.subscription_count", opened.subscriptions.len() as i64)
+        .finish();
+    membership.place(&opened.project);
+    if send(&mut socket, Message::text(opened.greeting)).await {
         loop {
             tokio::select! {
                 biased;
-                () = close.notified() => {
+                () = membership.closing() => {
                     if send(&mut socket, Message::close(Some(CloseCode::GOING_AWAY), "")).await {
                         linger(&mut socket).await;
                     }
@@ -41,7 +71,11 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, registry
                             break;
                         }
                     }
-                    Ok(Some(Ok(received))) if received.is_close() => break,
+                    // The socket has queued its answer to the client's close frame.
+                    Ok(Some(Ok(received))) if received.is_close() => {
+                        let _ = tokio::time::timeout(WRITE, socket.flush()).await;
+                        break;
+                    }
                     // A ping or a pong: the socket answers a ping by itself.
                     Ok(Some(Ok(_))) => {}
                     // The socket has queued its own close frame: 1009 for a message over the
@@ -55,7 +89,6 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, registry
             }
         }
     }
-    registry.leave(id);
 }
 
 /// Writes the close frame the socket queued, then [`linger`]s.
