@@ -12,6 +12,7 @@
 pub(crate) mod config;
 
 mod apple;
+mod basic;
 mod bird_resend;
 mod bitbucket;
 mod chatgpt;
@@ -430,6 +431,11 @@ pub(crate) fn adapter(
         "wordpress" => {
             Box::new(form::Adapter::new(form::Service::WordPress, app_id, app_secret, callback, state, scopes))
         }
+        "figma" => Box::new(basic::Adapter::new(basic::Service::Figma, app_id, app_secret, callback, state, scopes)),
+        "spotify" => {
+            Box::new(basic::Adapter::new(basic::Service::Spotify, app_id, app_secret, callback, state, scopes))
+        }
+        "zoom" => Box::new(basic::Adapter::new(basic::Service::Zoom, app_id, app_secret, callback, state, scopes)),
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -437,7 +443,7 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 21] = [
+pub(crate) const PORTED: [&str; 24] = [
     "apple",
     "bird",
     "bitbucket",
@@ -446,6 +452,7 @@ pub(crate) const PORTED: [&str; 21] = [
     "dailymotion",
     "discord",
     "dropbox",
+    "figma",
     "github",
     "gitlab",
     "google",
@@ -456,9 +463,11 @@ pub(crate) const PORTED: [&str; 21] = [
     "mock-unverified",
     "netlify",
     "resend",
+    "spotify",
     "strava",
     "wordpress",
     "x",
+    "zoom",
 ];
 
 /// `json_decode($json, true)` when it decodes to an array: an object's entries, or a list's under

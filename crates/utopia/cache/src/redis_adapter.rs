@@ -66,6 +66,24 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static, K: Codec> Redis<C, K> {
         Redis { connection, envelope: Envelope::new(codec), retry: Retry::default(), grace_ms: 0 }
     }
 
+    /// Give this adapter its own failure window and report refused operations
+    /// as errors. Attach telemetry to the resulting cache as usual.
+    pub fn with_circuit_breaker(self, key: &str) -> crate::CircuitBreaker<Self> {
+        use utopia_circuit_breaker::{CircuitBreaker, Options};
+
+        let breaker = CircuitBreaker::new(Options {
+            key: key.to_owned(),
+            timeout: 5,
+            success_threshold: 2,
+            slow: vec![Error::Timeout(String::new()).php_class().to_owned()],
+            slow_ratio: 0.8,
+            slow_minimum_throughput: Some(50),
+            ..Options::default()
+        })
+        .expect("valid cache breaker options");
+        crate::CircuitBreaker::strict(self, breaker)
+    }
+
     /// Retries commands that failed on the connection up to `retries` times
     /// (clamped to `0..=10`).
     ///

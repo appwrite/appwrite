@@ -8,8 +8,9 @@
 //! So far: the listener, the upgrade, who may open a connection and with which channels, the
 //! `connected` greeting, `ping`, the limits on a frame and on silence, the stop, and the events
 //! of its subscriptions, filtered by their queries. Connections are counted per owner and
-//! credentials checked for expiry before delivery. Subscription and user changes, access
-//! revocation, usage, presence and the console's own events are still to come.
+//! credentials checked for expiry before delivery. Clients can change subscriptions, and
+//! permission changes trigger a fresh check of the roles that may read each event.
+//! Changing users, usage, presence and the console's own events are still to come.
 
 mod access;
 mod caller;
@@ -25,6 +26,7 @@ mod open;
 mod outbox;
 mod owners;
 mod server;
+mod subscriptions;
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};

@@ -85,6 +85,7 @@ pub(crate) async fn serve(options: Options, state: Arc<State>, mut stops: mpsc::
         stopping: AtomicBool::new(false),
     });
     let events = tokio::spawn(events::keep(server.state.clone(), server.index.clone()));
+    let sdk = tokio::spawn(events::sdk_checks(server.state.clone(), server.index.clone()));
     let mut warned = None;
     loop {
         let (stream, remote) = tokio::select! {
@@ -126,6 +127,7 @@ pub(crate) async fn serve(options: Options, state: Arc<State>, mut stops: mpsc::
         stops.recv().await;
     })
     .await;
+    sdk.abort();
     events.abort();
     Ok(())
 }

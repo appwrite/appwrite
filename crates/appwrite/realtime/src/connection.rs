@@ -61,7 +61,6 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     // The greeting is queued before the index knows the connection, so no event overtakes it.
     let outbox = Arc::new(Outbox::default());
     let _ = outbox.push(Frame::whole(std::mem::take(&mut opened.greeting)));
-    let admin = opened.binding.as_ref().is_some_and(|binding| binding.is_admin());
     let mut listening = index.enter(membership.id(), &opened, outbox.clone(), revision);
     if listening.overlap {
         listening.refresh(state).await;
@@ -131,7 +130,16 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
                 Step::Received(Some(Ok(received))) => {
                     silent = Instant::now() + SILENCE;
                     if received.is_text() || received.is_binary() {
-                        let _ = outbox.push(Frame::whole(message::answer(received.as_payload(), admin)));
+                        let response = match message::answer(received.as_payload(), state, &mut opened, &listening).await {
+                            Ok(Some(text)) => text,
+                            Ok(None) => continue,
+                            Err(refusal) if matches!(refusal.code, 1008 | TRY_AGAIN_LATER) => {
+                                reject(&mut socket, refusal).await;
+                                break;
+                            }
+                            Err(refusal) => message::error(refusal.code, &refusal.message),
+                        };
+                        let _ = outbox.push(Frame::whole(response));
                     } else if received.is_close() {
                         // The socket has queued its answer to the client's close frame.
                         let _ = tokio::time::timeout(WRITE, socket.flush()).await;
