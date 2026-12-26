@@ -4,8 +4,8 @@ mod support;
 
 use serde_json::json;
 use support::{
-    ADA, BOB, EVE, GRAVATAR, LIBRAVATAR, LIBRAVATAR_PROXY, WEB, clean, gravatar, key, libravatar, photos, picture,
-    queued, requests, serving,
+    ADA, BOB, BOTH, EVE, GRAVATAR, LIBRAVATAR, LIBRAVATAR_PROXY, WEB, clean, gravatar, key, libravatar, photos,
+    picture, queued, requests, serving,
 };
 use support::{serving_with, settle};
 use utopia_database::Value;
@@ -62,6 +62,14 @@ async fn a_user_photo_falls_back_from_one_source_to_the_next() {
     let answer = served.get("/photo?userId=nobody", &key).await;
     assert_eq!(answer.refusal(), (404, "user_not_found"));
     clean("sources");
+}
+
+#[utopia_async::test]
+async fn gravatars_photo_is_sent_when_libravatars_arrives_first() {
+    let served = serving("both").await;
+    let answer = served.get(&format!("/photo?emailHash={BOTH}"), &[]).await;
+    assert_eq!(answer.image(), (200, "image/png", (256, 256), GREEN));
+    clean("both");
 }
 
 #[utopia_async::test]

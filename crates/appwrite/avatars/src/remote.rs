@@ -9,7 +9,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use serde::Serialize;
 use serde_json::{Map, Value};
-use utopia_client::{Client, RequestBuilder, Response, StatusCode, Uri, redirect};
+use utopia_client::{Client, HyperAdapter, RequestBuilder, Response, StatusCode, Uri, redirect};
 use utopia_dns::lookup::{PublicHostname, Recursive};
 use utopia_validators::object::Validator;
 
@@ -23,7 +23,8 @@ const MAX_REDIRECTS: usize = 5;
 
 pub(crate) struct Remote {
     client: Client,
-    /// The sources of a photo are tried one after another, so none may hold the request for long.
+    /// The sources of a photo are few and asked again and again, so their connections are kept
+    /// over HTTP/2. A request waits for them, so none may hold it for long.
     photos: Client,
     /// Reaches the browser, which is an internal service.
     browser: Client,
@@ -56,15 +57,19 @@ impl Remote {
         let servers: Vec<&str> = servers.split(',').map(str::trim).filter(|server| !server.is_empty()).collect();
         let lookup = Recursive::new(&servers).map_err(|e| e.to_string())?;
         let installed = INSTALLED.get();
-        let client = installed.cloned().unwrap_or_else(|| {
-            Client::new().with_destinations(Arc::new(destinations.clone())).with_trace_propagation(false)
-        });
+        let public = |client: Client| {
+            installed.cloned().unwrap_or_else(|| {
+                client.with_destinations(Arc::new(destinations.clone())).with_trace_propagation(false)
+            })
+        };
         Ok(Self {
-            photos: client
+            photos: public(Client::with_adapter(HyperAdapter::negotiated()))
                 .with_max_redirects(MAX_REDIRECTS)
                 .with_connect_timeout(Duration::from_secs(2))
                 .with_timeout(Duration::from_secs(5)),
-            client: client.with_connect_timeout(Duration::from_secs(5)).with_timeout(Duration::from_secs(15)),
+            client: public(Client::new())
+                .with_connect_timeout(Duration::from_secs(5))
+                .with_timeout(Duration::from_secs(15)),
             browser: installed
                 .cloned()
                 .unwrap_or_default()

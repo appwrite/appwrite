@@ -24,7 +24,7 @@ sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 utopia-async.workspace = true
-utopia-client.workspace = true
+utopia-client = { workspace = true, features = ["http2"] }
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-dns.workspace = true
 utopia-http.workspace = true
