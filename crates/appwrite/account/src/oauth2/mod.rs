@@ -16,6 +16,7 @@ mod bird_resend;
 mod bitbucket;
 mod chatgpt;
 mod discord;
+mod form;
 mod github;
 mod gitlab;
 mod google;
@@ -419,6 +420,11 @@ pub(crate) fn adapter(
             state,
             scopes,
         )),
+        "dropbox" => Box::new(form::Adapter::new(form::Service::Dropbox, app_id, app_secret, callback, state, scopes)),
+        "netlify" => Box::new(form::Adapter::new(form::Service::Netlify, app_id, app_secret, callback, state, scopes)),
+        "wordpress" => {
+            Box::new(form::Adapter::new(form::Service::WordPress, app_id, app_secret, callback, state, scopes))
+        }
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -426,12 +432,13 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 15] = [
+pub(crate) const PORTED: [&str; 18] = [
     "apple",
     "bird",
     "bitbucket",
     "chatgpt",
     "discord",
+    "dropbox",
     "github",
     "gitlab",
     "google",
@@ -440,7 +447,9 @@ pub(crate) const PORTED: [&str; 15] = [
     "mock-link-only",
     "mock-no-email",
     "mock-unverified",
+    "netlify",
     "resend",
+    "wordpress",
     "x",
 ];
 
