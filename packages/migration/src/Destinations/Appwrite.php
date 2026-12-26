@@ -693,7 +693,8 @@ class Appwrite extends Destination
                 break;
         }
 
-        if ($success) {
+        // A resource written with a warning keeps it.
+        if ($success && $resource->getStatus() !== Resource::STATUS_WARNING) {
             $resource->setStatus(Resource::STATUS_SUCCESS);
         }
 
@@ -1985,9 +1986,13 @@ class Appwrite extends Destination
         }
         [$existing, $wanted] = $attributes;
 
-        if (!$this->immutableFieldsMatch($existingAttr, $existing, $resource, $wanted)) {
+        $mutable = \array_values(\array_diff(self::ATTRIBUTE_IMMUTABLE_FIELDS, ['filters']));
+        if (!$this->immutableFieldsMatch($existingAttr, $existing, $resource, $wanted, $mutable)) {
             return false;
         }
+
+        // Recreating the column to change its filters would empty it, so it keeps the destination's.
+        $filtersKept = !$this->immutableFieldsMatch($existingAttr, $existing, $resource, $wanted, ['filters']);
 
         // Pass existing values for non-SDK fields so utopia doesn't trigger an ALTER for unchanged fields.
         $dbForDatabases->updateAttribute(
@@ -2016,11 +2021,23 @@ class Appwrite extends Destination
             'array' => $resource->isArray(),
             'format' => $resource->getFormat(),
             'formatOptions' => $resource->getFormatOptions(),
-            'filters' => $resource->getFilters(),
+            'filters' => $existingAttr->getAttribute('filters', []),
             '$updatedAt' => $updatedAt,
         ]));
 
         $this->purgeTableCaches($database, $table, $dbForDatabases);
+
+        if ($filtersKept) {
+            $message = "Column '{$resource->getKey()}' was kept with its existing filters: changing them would recreate it and empty it";
+            $resource->setStatus(Resource::STATUS_WARNING, $message);
+            $this->addWarning(new Warning(
+                $resource->getName(),
+                $resource->getGroup(),
+                $message,
+                $resource->getId(),
+            ));
+        }
+
         return true;
     }
 
@@ -2174,12 +2191,20 @@ class Appwrite extends Destination
             && $this->immutableFieldsMatch($existing, $deployed, $resource, $wanted);
     }
 
-    private function immutableFieldsMatch(UtopiaDocument $existing, UtopiaAttribute $deployed, Column|Attribute $resource, UtopiaAttribute $wanted): bool
-    {
+    /**
+     * @param list<string> $fields
+     */
+    private function immutableFieldsMatch(
+        UtopiaDocument $existing,
+        UtopiaAttribute $deployed,
+        Column|Attribute $resource,
+        UtopiaAttribute $wanted,
+        array $fields = self::ATTRIBUTE_IMMUTABLE_FIELDS,
+    ): bool {
         return !$this->arraysDifferOnKeys(
             $this->immutableFields($deployed, $existing->getAttribute('formatOptions', [])),
             $this->immutableFields($wanted, $resource->getFormatOptions()),
-            self::ATTRIBUTE_IMMUTABLE_FIELDS,
+            $fields,
         );
     }
 
