@@ -7,6 +7,7 @@ namespace Tests\E2E\Scopes;
 use Appwrite\Tests\Async;
 use Appwrite\Tests\Retryable;
 use PHPUnit\Framework\TestCase;
+use PHPUnit\TextUI\Configuration\Registry;
 use Tests\E2E\Client;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
@@ -55,10 +56,13 @@ abstract class Scope extends TestCase
     /** @param array<string, mixed> $response */
     protected function assertRustRead(array $response): void
     {
-        if (!Client::usesRustGateway()) {
+        $configuration = Registry::get();
+        if (!$configuration->hasGroups() || !\in_array('projectReads', $configuration->groups(), true)) {
             return;
         }
 
+        $this->assertTrue(Client::usesRustGateway());
+        $this->assertSame('http://appwrite.test/v1', $this->client->getEndpoint());
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame('rust', $response['headers']['x-appwrite-backend'] ?? null);
         $this->assertArrayNotHasKey('x-appwrite-unported-reason', $response['headers']);
