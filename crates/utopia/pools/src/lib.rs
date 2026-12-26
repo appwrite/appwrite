@@ -70,7 +70,7 @@ use std::future::Future;
 
 pub use adapter::{Adapter, Channel, Stack};
 pub use group::Group;
-pub use pool::{Connection, Extra, Liveness, Pool};
+pub use pool::{Connection, Extra, Liveness, Pool, deadline, until};
 pub use timings::{CallTimings, HeldSecond, Hold, PhaseTimings, PoolTimings, Timings};
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
@@ -97,6 +97,12 @@ pub enum Error {
     /// PHP: `\Exception` (`Pool '...' could not provide a connection ...`).
     #[error("{0}")]
     Exhausted(String),
+    /// No connection became available before the deadline of [`until`], which came before the
+    /// pool's timeout.
+    ///
+    /// Not in PHP: each `pop()` waits up to the timeout.
+    #[error("{0}")]
+    CutShort(String),
     /// A group has no pool of that name.
     ///
     /// PHP: `\Exception` (`Pool '...' not found`).
@@ -122,7 +128,9 @@ impl Error {
     pub fn php_class(&self) -> &'static str {
         match self {
             Error::InvalidArgument(_) => "InvalidArgumentException",
-            Error::Exhausted(_) | Error::NotFound(_) | Error::Empty(_) | Error::Init(_) => "Exception",
+            Error::Exhausted(_) | Error::CutShort(_) | Error::NotFound(_) | Error::Empty(_) | Error::Init(_) => {
+                "Exception"
+            }
         }
     }
 }

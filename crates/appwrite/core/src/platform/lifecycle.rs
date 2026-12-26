@@ -269,6 +269,28 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     if unmatched {
         context.error_view = Some(Vec::new());
     }
+    let eligible = context.request.method() == Method::PATCH
+        && matches!(
+            context.route.path(),
+            "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId"
+                | "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId"
+        )
+        && crate::fallback::serves(&state, &context.request)
+        && !platform.routes.retired.contains(&(Method::PATCH, context.route.path()));
+    if eligible
+        && let Some(health) = &state.cache_health
+        && health.before_update().await
+    {
+        return decline(
+            &state,
+            &context.route,
+            crate::cache_health::Unavailable,
+            crate::ErrorType::GeneralCacheUnavailable,
+        );
+    }
+    if eligible {
+        context.extensions.insert(crate::cache_health::Unavailable);
+    }
     // Loads started ahead serve this request's hooks and action, nothing after them. Boxed: the
     // scope polls it, and the hooks' and action's futures are large.
     let result = utopia_cache::ReadAhead::scope(Box::pin(
@@ -447,6 +469,17 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
         return Err(crate::Error::with_message(
             crate::ErrorType::GeneralBadRequest,
             unported::InvalidFormEncoding.message(),
+        ));
+    }
+    // An update may have entered before the cache stopped answering.
+    if context.extensions.get::<crate::cache_health::Unavailable>().is_some()
+        && let Some(health) = &state.cache_health
+        && health.before_update().await
+    {
+        unported::decline(context, crate::cache_health::Unavailable);
+        return Err(crate::Error::with_message(
+            crate::ErrorType::GeneralCacheUnavailable,
+            crate::cache_health::Unavailable.message(),
         ));
     }
     if let Some(check) = context.route.labels().before_auth {

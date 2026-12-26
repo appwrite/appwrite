@@ -138,6 +138,7 @@ pub struct State {
     pub runtime_delay: Option<crate::telemetry::RuntimeDelay>,
     /// How long the cache's connection takes next to a spare one ([`crate::telemetry::CacheConnections`]).
     pub cache_connections: Option<crate::telemetry::CacheConnections>,
+    pub(crate) cache_health: Option<Arc<crate::cache_health::Health>>,
     /// The executions of functions and sites (`executionStore`), in the ClickHouse of
     /// `config.executions_dsn`.
     pub executions: crate::executions::Store,
@@ -241,11 +242,13 @@ impl State {
         pools.insert("console".to_owned(), console);
 
         let mut dedicated = None;
+        let mut cache_health = None;
         let backends = Backends {
             cache: match redis.cache {
                 Some(connection) => {
                     let connection = crate::telemetry::CountedConnection::new(connection, &*telemetry)
                         .with_socket(&config.redis.cache.host, config.redis.cache.port);
+                    cache_health = Some(connection.health.clone());
                     let writer = utopia_cache::AnyCodec::named(&config.cache_codec)?;
                     if shadow.is_none() {
                         dedicated = dedicated_cache(connection.clone(), writer, &config);
@@ -266,6 +269,7 @@ impl State {
         }
         let _ = state.databases.products.set(products);
         let mut state = state.with_telemetry(telemetry);
+        state.cache_health = cache_health;
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
         state.cache_connections = timed
@@ -404,9 +408,14 @@ impl State {
             }),
         );
 
+        let mut projects = ProjectStore::new(&config.region);
+        if let Some((_, platform)) = databases.pools().find(|(name, _)| *name == "console") {
+            projects = projects.with_pool(platform.pool.clone());
+        }
+
         Ok(Self {
             databases,
-            projects: ProjectStore::new(&config.region),
+            projects,
             cache,
             publisher,
             pubsub,
@@ -455,6 +464,7 @@ impl State {
             profiler: None,
             runtime_delay: None,
             cache_connections: None,
+            cache_health: None,
             executions,
             usage_health,
         })

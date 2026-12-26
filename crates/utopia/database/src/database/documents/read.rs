@@ -426,17 +426,23 @@ impl Database {
                     // On a failed probe keep the ordinary wait and lease checks.
                     if self.cache().refill_blocked(&document_key).await.unwrap_or(false) {
                         fill_epoch = None;
-                    } else if waiting.done().await {
-                        match self.load_cached_document(&document_key, &field, epoch).await {
-                            Ok(c) => cached = c.map(Cached::Document),
-                            Err(e) if !e.is_engine_error() => {
-                                cache_failed = true;
-                                super::super::warning(format!(
-                                    "Warning: Failed to get document from cache: {}",
-                                    e.message()
-                                ));
+                    } else {
+                        match waiting.done().await {
+                            super::fills::Waited::Over => {
+                                match self.load_cached_document(&document_key, &field, epoch).await {
+                                    Ok(c) => cached = c.map(Cached::Document),
+                                    Err(e) if !e.is_engine_error() => {
+                                        cache_failed = true;
+                                        super::super::warning(format!(
+                                            "Warning: Failed to get document from cache: {}",
+                                            e.message()
+                                        ));
+                                    }
+                                    Err(e) => return Err(e),
+                                }
                             }
-                            Err(e) => return Err(e),
+                            super::fills::Waited::Fill(fill) => filling = Some(fill),
+                            super::fills::Waited::Alone => {}
                         }
                     }
                 }

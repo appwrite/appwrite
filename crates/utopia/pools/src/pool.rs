@@ -12,6 +12,23 @@ use crate::{Adapter, BoxError, Error, Resource};
 /// Bucket boundaries of the wait and use time histograms, in seconds.
 const BOUNDARIES: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0];
 
+utopia_async::task_local! {
+    static DEADLINE: Instant;
+}
+
+/// Runs `work`, whose pops wait for a connection until `deadline` at most, or their pool's timeout
+/// when that is earlier. What `work` does with a connection it has is not bounded.
+///
+/// Not in PHP: each `pop()` waits up to the timeout.
+pub async fn until<F: Future>(deadline: Instant, work: F) -> F::Output {
+    DEADLINE.scope(deadline, work).await
+}
+
+/// The deadline of the [`until`] this runs in.
+pub fn deadline() -> Option<Instant> {
+    DEADLINE.try_with(|deadline| *deadline).ok()
+}
+
 type Init<T> = Box<dyn Fn() -> utopia_telemetry::BoxFuture<'static, Result<T, BoxError>> + Send + Sync>;
 
 /// What a connection's pool does when the connection is handed back
@@ -423,13 +440,14 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
     /// timeout, and its failure is returned as [`Error::Init`] at once.
     ///
     /// Fails with [`Error::Exhausted`] when no connection becomes available
-    /// in time.
+    /// in time, and with [`Error::CutShort`] when [`until`] ended the wait first.
     ///
     /// PHP: `pop()`.
     pub async fn pop(&self) -> Result<Connection<T>, Error> {
         let inner = &*self.inner;
         let start = Instant::now();
-        let deadline = start + Duration::from_secs_f64(inner.timeout.min(1e9));
+        let timeout = start + Duration::from_secs_f64(inner.timeout.min(1e9));
+        let deadline = deadline().map_or(timeout, |deadline| timeout.min(deadline));
         let result = self.acquire(start, deadline).await;
         let waited = start.elapsed();
         inner.wait_time.record(waited.as_secs_f64(), &self.attributes());
@@ -488,18 +506,26 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
                 break;
             }
         }
+        // A wait its caller cut short says nothing about the pool ([`Pool::is_stuck`]).
+        if start.elapsed() < Duration::from_secs_f64(inner.timeout.min(1e9)) {
+            return Err(Error::CutShort(self.unavailable(" before its caller's deadline")));
+        }
         *lock(&inner.timed_out_at) = Some(Instant::now());
         Err(self.exhausted(&format!(" within {}s", php_std::number::to_string(inner.timeout))))
     }
 
     /// The [`Error::Exhausted`] of a pop that got no connection, `why`.
     fn exhausted(&self, why: &str) -> Error {
+        Error::Exhausted(self.unavailable(why))
+    }
+
+    fn unavailable(&self, why: &str) -> String {
         let inner = &*self.inner;
         let (active, idle) = (lock(&inner.book).active.len(), inner.adapter.count());
-        Error::Exhausted(format!(
+        format!(
             "Pool '{}' could not provide a connection{why} (size {}, active {active}, idle {idle})",
             inner.name, inner.size,
-        ))
+        )
     }
 
     /// Fail a pop that finds no connection to take with [`Error::Exhausted`] at once, while the
