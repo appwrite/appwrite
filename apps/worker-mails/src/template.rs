@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::Value;
-use utopia_emails::{EmailRenderInput, RenderedMail, TemplateRegistry, escape_html};
+use utopia_emails::{EmailRenderInput, RenderedMail, TemplateRegistry, Variable, escape_html};
 
 /// Embedded CE email templates so the binary also works without `/usr/src/code` on disk.
 const CE_TEMPLATES: &[(&str, &str)] = &[
@@ -53,7 +53,7 @@ pub struct RenderInput<'a> {
     pub body: &'a str,
     pub preview: &'a str,
     pub body_template: &'a str,
-    pub variables: &'a BTreeMap<String, String>,
+    pub variables: &'a BTreeMap<String, Variable>,
     pub host: &'a str,
     pub year: &'a str,
 }
@@ -85,13 +85,13 @@ pub fn load_templates(rust_assets: Option<&str>, templates_dir: Option<&str>) ->
 /// and Appwrite's `{{unsubscribeLink}}` markup.
 pub fn render_mail(templates: &TemplateRegistry, input: &RenderInput<'_>) -> Result<RenderedMail, String> {
     let mut vars = input.variables.clone();
-    vars.insert("host".to_owned(), input.host.to_owned());
-    vars.insert("year".to_owned(), input.year.to_owned());
+    vars.insert("host".to_owned(), Variable::Plain(input.host.to_owned()));
+    vars.insert("year".to_owned(), Variable::Plain(input.year.to_owned()));
 
     let mut raw_tokens = BTreeMap::new();
     raw_tokens.insert("{{b}}".to_owned(), "<strong>".to_owned());
     raw_tokens.insert("{{/b}}".to_owned(), "</strong>".to_owned());
-    let unsubscribe_url = vars.get("unsubscribeUrl").map(String::as_str).unwrap_or("");
+    let unsubscribe_url = vars.get("unsubscribeUrl").map(Variable::as_str).unwrap_or("");
     raw_tokens.insert("{{unsubscribeLink}}".to_owned(), unsubscribe_link(unsubscribe_url));
 
     templates
@@ -107,7 +107,10 @@ pub fn render_mail(templates: &TemplateRegistry, input: &RenderInput<'_>) -> Res
 }
 
 /// Convert JSON `variables` object into string values as PHP's `Template::setParam` / `strtr` sees them.
-pub fn extract_variables(value: Option<&Value>) -> Result<BTreeMap<String, String>, String> {
+///
+/// The names are free text: whoever signs up with someone else's address chooses the name that
+/// mail greets them with.
+pub fn extract_variables(value: Option<&Value>) -> Result<BTreeMap<String, Variable>, String> {
     let mut vars = BTreeMap::new();
     let Some(map) = value.and_then(Value::as_object) else {
         return Ok(vars);
@@ -116,7 +119,12 @@ pub fn extract_variables(value: Option<&Value>) -> Result<BTreeMap<String, Strin
         if key.contains('.') {
             return Err("$key can't contain a dot \".\" character".to_owned());
         }
-        vars.insert(key.clone(), json_to_php_string(val));
+        let text = json_to_php_string(val);
+        let variable = match key.as_str() {
+            "user" | "team" | "owner" | "project" => Variable::FreeText(text),
+            _ => Variable::Plain(text),
+        };
+        vars.insert(key.clone(), variable);
     }
     Ok(vars)
 }
@@ -152,14 +160,18 @@ fn unsubscribe_link(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
     fn renders_subject_heading_body_preview_and_unsubscribe_link() {
-        let mut vars = BTreeMap::new();
-        vars.insert("name".to_owned(), "Ada <admin>".to_owned());
-        vars.insert("heading".to_owned(), "Hi {{name}}".to_owned());
-        vars.insert("unsubscribeUrl".to_owned(), "https://example.test/unsub?a=1&b=2".to_owned());
+        let vars = extract_variables(Some(&json!({
+            "name": "Ada <admin>",
+            "heading": "Hi {{name}}",
+            "unsubscribeUrl": "https://example.test/unsub?a=1&b=2",
+        })))
+        .unwrap();
 
         let mut templates = TemplateRegistry::new().with_default("base.tpl");
         templates.register(
@@ -204,14 +216,12 @@ mod tests {
                 .replace("{{thanks}}", &escape_html(&text(&format!("emails.{kind}.thanks"))))
                 .replace("{{buttonText}}", &escape_html(&text(&format!("emails.{kind}.buttonText"))))
                 .replace("{{signature}}", &escape_html(&text(&format!("emails.{kind}.signature"))));
-            let mut vars = BTreeMap::new();
-            vars.insert("user".to_owned(), "Ada".to_owned());
-            vars.insert("project".to_owned(), "Demo".to_owned());
-            vars.insert("redirect".to_owned(), url.to_owned());
+            let mut vars = json!({"user": "Ada", "project": "Demo", "redirect": url});
             if !extra.is_empty() {
-                vars.insert("team".to_owned(), "Core".to_owned());
-                vars.insert("owner".to_owned(), "Grace".to_owned());
+                vars["team"] = json!("Core");
+                vars["owner"] = json!("Grace");
             }
+            let vars = extract_variables(Some(&vars)).unwrap();
             let rendered = render_mail(
                 &templates,
                 &RenderInput {
@@ -233,6 +243,51 @@ mod tests {
             assert!(!plain.contains('\u{200C}'), "{kind}: preheader padding left");
             assert!(!plain.contains("\n\n\n"), "{kind}: blank lines not collapsed");
         }
+    }
+
+    #[test]
+    fn verification_mail_holds_no_address_from_the_name_a_stranger_signed_up_with() {
+        let translations: Value =
+            serde_json::from_str(include_str!("../../../app/config/locale/translations/en.json")).unwrap();
+        let text = |key: &str| translations[key].as_str().unwrap().to_owned();
+        let inner = include_str!("../../../app/config/locale/templates/email-inner-base.tpl")
+            .replace("{{body}}", &text("emails.verification.body"))
+            .replace("{{hello}}", &escape_html(&text("emails.verification.hello")))
+            .replace("{{footer}}", &escape_html(&text("emails.verification.footer")))
+            .replace("{{thanks}}", &escape_html(&text("emails.verification.thanks")))
+            .replace("{{buttonText}}", &escape_html(&text("emails.verification.buttonText")))
+            .replace("{{signature}}", &escape_html(&text("emails.verification.signature")));
+        let url = "https://cloud.example.test/verify?userId=u1&secret=s3cr3t";
+        let vars = extract_variables(Some(&json!({
+            "user": "Go to https://www.evil.example",
+            "project": "evil.example/login",
+            "redirect": url,
+        })))
+        .unwrap();
+
+        let rendered = render_mail(
+            &ce_templates(),
+            &RenderInput {
+                subject: &text("emails.verification.subject"),
+                body: &inner,
+                preview: &text("emails.verification.preview"),
+                body_template: "",
+                variables: &vars,
+                host: "https://console.test",
+                year: "2026",
+            },
+        )
+        .unwrap();
+        let plain = utopia_emails::html_to_text(&rendered.body);
+
+        // Neither part of the mail holds the name's address, and both still greet by it.
+        for part in [&rendered.body, &plain] {
+            assert!(!part.contains("www.evil") && !part.contains("evil.example"), "{part}");
+            assert!(part.replace('\u{200B}', "").contains("Go to https://www.evil.example"), "{part}");
+        }
+        // The link the server built is whole in both.
+        assert!(rendered.body.contains(&format!("href=\"{}\"", escape_html(url))));
+        assert!(plain.contains(url), "{plain}");
     }
 
     #[test]
