@@ -425,7 +425,20 @@ test.describe('email body preview (mocked API)', () => {
       return Math.round(bottom.y - (top.y + top.height))
     }
 
-    const before = await gapUnderContent()
+    // The card is still settling right after it appears. Measure once the gap
+    // holds between two reads, so loading is not mistaken for a view shift.
+    let before = Number.NaN
+    await expect
+      .poll(
+        async () => {
+          const now = await gapUnderContent()
+          const settled = now === before
+          before = now
+          return settled
+        },
+        { intervals: [250] },
+      )
+      .toBe(true)
     await viewOption(page, 'Source').click()
     await expect(sourceEditor(page, 'Body')).toBeVisible()
 
