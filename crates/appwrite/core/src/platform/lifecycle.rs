@@ -265,26 +265,31 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     if !route.has_group(Group::Api) && !route.has_group(Group::S3) && request.has_invalid_form_encoding() {
         return decline(&state, &route, unported::InvalidFormEncoding, crate::ErrorType::GeneralBadRequest);
     }
-    let eligible = request.method() == Method::PATCH
+    let mut context = Context::new(state.clone(), request, route, params);
+    if unmatched {
+        context.error_view = Some(Vec::new());
+    }
+    let eligible = context.request.method() == Method::PATCH
         && matches!(
-            route.path(),
+            context.route.path(),
             "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId"
                 | "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId"
         )
-        && crate::fallback::serves(&state, &request)
-        && !platform.routes.retired.contains(&(Method::PATCH, route.path()));
+        && crate::fallback::serves(&state, &context.request)
+        && !platform.routes.retired.contains(&(Method::PATCH, context.route.path()));
     if eligible
         && let Some(health) = &state.cache_health
         && health.before_update().await
     {
-        return decline(&state, &route, crate::cache_health::Unavailable, crate::ErrorType::GeneralCacheUnavailable);
+        return decline(
+            &state,
+            &context.route,
+            crate::cache_health::Unavailable,
+            crate::ErrorType::GeneralCacheUnavailable,
+        );
     }
-    let mut context = Context::new(state.clone(), request, route, params);
     if eligible {
         context.extensions.insert(crate::cache_health::Unavailable);
-    }
-    if unmatched {
-        context.error_view = Some(Vec::new());
     }
     // Loads started ahead serve this request's hooks and action, nothing after them. Boxed: the
     // scope polls it, and the hooks' and action's futures are large.
