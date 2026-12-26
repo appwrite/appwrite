@@ -15,7 +15,7 @@ import {
 } from '@/lib/marketing/route-static-data'
 import { resolveSiteAssetUrl } from '@/lib/marketing/site-origin'
 import { rememberRewindVisit } from '@/lib/rewind/analytics'
-import { SHARED_CARD } from '@/lib/rewind/card-canvas'
+import { SHARED_CARD } from '@/lib/rewind/card-layouts'
 import { isRewindOver } from '@/lib/rewind/schedule'
 import { isRewindCardId } from '@/lib/rewind/share'
 import { getPageMetaTags } from '@/lib/seo/page-meta'

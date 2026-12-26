@@ -238,33 +238,76 @@ function getTanstackStartSitesOptions() {
 }
 
 /**
- * Ship every route's loader with its component chunk instead of keeping 400+
- * route loaders inside `routeTree.gen`. Otherwise every marketing, blog, and
- * docs page downloads hundreds of Console route-loader chunks at boot.
- * `/` stays in the route tree so signed-in users redirect to the console
- * without waiting on the homepage chunk.
+ * Boot chunks: what every page downloads before it can render.
+ *
+ * `route-tree` holds `routeTree.gen`, every route file's non-split half (route
+ * options: `beforeLoad`, `head`, `validateSearch`) and the app code those
+ * import, so the router boots from one file instead of 500 route stubs. Route
+ * loaders and components are split out by `splitRouteLoaders` below and load
+ * with the page that uses them.
+ *
+ * A group also takes the dependencies of the modules it matches, so without the
+ * `vendor` group React, the router and the whole Appwrite SDK land in
+ * `route-tree` too, and every release (the app changes several times a day)
+ * makes every visitor download them again. `vendor` runs first and keeps those
+ * libraries in a chunk of their own, whose content only changes when a
+ * dependency is upgraded or the app starts using more of it.
+ *
+ * It is one chunk on purpose. The boot files download next to the stylesheet
+ * and the fonts, and a server that shares the connection evenly between
+ * streams gives the stylesheet a smaller share for every extra file: four
+ * vendor chunks painted `/docs` a second later than one on slow 4G.
+ *
+ * `BOOT_VENDOR_PACKAGES` lists whole packages the boot path needs in full. Do
+ * not add:
+ * - a package that pages import piecemeal (`lucide-react`, `date-fns`,
+ *   `@radix-ui/*`): the group takes every module of the package the app uses
+ *   anywhere, so all of it would join the boot path;
+ * - a package that imports app code (`@tanstack/react-start` loads the router
+ *   entry): the app would follow it into the vendor chunk.
  */
-const ROUTE_TREE_EXCLUDED_LAYOUTS = new Set([
-  '__root.tsx',
-  '_marketing.tsx',
-  'docs.tsx',
-  '_public.tsx',
-  '_auth.tsx',
-  '_protected.tsx',
-  'generator.tsx',
-  'domains.continue.tsx',
-  'transfer.tsx',
-  'player.$videoId.tsx',
+const BOOT_VENDOR_PACKAGES = new Set([
+  'react',
+  'react-dom',
+  'scheduler',
+  '@appwrite.io/console',
+  'json-bigint',
+  'bignumber.js',
+  '@tanstack/history',
+  '@tanstack/query-core',
+  '@tanstack/react-query',
+  '@tanstack/react-router',
+  '@tanstack/react-store',
+  '@tanstack/router-core',
+  '@tanstack/store',
+  'seroval',
+  'seroval-plugins',
+  'zod',
+  'sonner',
+  'tailwind-merge',
+  'clsx',
+  'class-variance-authority',
 ])
 
-function isClientRouteTreeStub(id: string): boolean {
+/** `react` for `/x/node_modules/react/index.js`, `@scope/name` for scoped ones. */
+function getNodeModulePackage(id: string): string | null {
   const normalized = id.replaceAll('\\', '/')
+  const marker = '/node_modules/'
+  const idx = normalized.lastIndexOf(marker)
+  if (idx === -1) return null
+  const segments = normalized.slice(idx + marker.length).split('/')
+  const scoped = segments[0]?.startsWith('@')
+  return (scoped ? segments.slice(0, 2) : segments.slice(0, 1)).join('/')
+}
+
+function isRouteTreeModule(id: string): boolean {
+  const normalized = id.replaceAll('\\', '/')
+  if (normalized.includes('?')) return false
+  if (normalized.endsWith('/src/routeTree.gen.ts')) return true
   const marker = '/src/routes/'
   const idx = normalized.indexOf(marker)
-  if (idx === -1 || normalized.includes('?')) return false
-  const rel = normalized.slice(idx + marker.length)
-  if (ROUTE_TREE_EXCLUDED_LAYOUTS.has(rel)) return false
-  return rel.endsWith('.tsx') || rel.endsWith('.ts')
+  if (idx === -1) return false
+  return normalized.endsWith('.tsx') || normalized.endsWith('.ts')
 }
 
 function splitRouteLoaders({
@@ -460,14 +503,19 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
         build: {
           rolldownOptions: {
             output: {
-              // Merge non-split route definition stubs (and their route-tree-only
-              // dependencies) into one chunk instead of emitting 250+ tiny route
-              // files that every page downloads at boot.
+              // See BOOT_VENDOR_PACKAGES: the vendor group first, then the route tree.
               advancedChunks: {
                 groups: [
                   {
+                    name: 'vendor',
+                    test: (id: string) =>
+                      BOOT_VENDOR_PACKAGES.has(getNodeModulePackage(id) ?? ''),
+                    priority: 2,
+                  },
+                  {
                     name: 'route-tree',
-                    test: isClientRouteTreeStub,
+                    test: isRouteTreeModule,
+                    priority: 1,
                   },
                 ],
               },
