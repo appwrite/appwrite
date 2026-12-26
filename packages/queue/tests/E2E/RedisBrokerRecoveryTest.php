@@ -52,11 +52,7 @@ final class RedisBrokerRecoveryTest extends RedisTestCase
         return $this->connection->listSize($this->namespace . '.failed.recovery');
     }
 
-    /**
-     * retry() treats same-second timestamps as its own sweep wrapping around;
-     * age the payload so a just-rejected test message looks like real backlog.
-     */
-    private function backdate(string $pid, int $seconds = 60): void
+    private function backdate(string $pid, int $seconds): void
     {
         $key = $this->namespace . '.jobs.recovery.' . $pid;
         $codec = new Json();
@@ -137,7 +133,6 @@ final class RedisBrokerRecoveryTest extends RedisTestCase
         $this->assertInstanceOf(\Utopia\Queue\Message::class, $claimed);
         $this->broker->reject($this->queue, $claimed);
         $this->assertInstanceOf(\Utopia\Queue\Message::class, $claimed);
-        $this->backdate($claimed->getPid());
         $this->assertSame(1, $this->broker->getQueueSize($this->queue, failedJobs: true));
 
         $this->broker->retry($this->queue);
@@ -157,7 +152,6 @@ final class RedisBrokerRecoveryTest extends RedisTestCase
         $claimed->setAttempts(3);
         $this->connection->set($this->namespace . '.jobs.recovery.' . $claimed->getPid(), new Json()->encode($claimed->asArray()));
         $this->broker->reject($this->queue, $claimed);
-        $this->backdate($claimed->getPid());
 
         $this->broker->retry($this->queue, maxAttempts: 3);
 
@@ -179,14 +173,13 @@ final class RedisBrokerRecoveryTest extends RedisTestCase
         $this->broker->reject($this->queue, $second);
         $this->assertInstanceOf(\Utopia\Queue\Message::class, $first);
         $this->connection->remove($this->namespace . '.jobs.recovery.' . $first->getPid());
-        $this->assertInstanceOf(\Utopia\Queue\Message::class, $second);
-        $this->backdate($second->getPid());
 
         $this->broker->retry($this->queue);
 
         $this->assertSame(0, $this->broker->getQueueSize($this->queue, failedJobs: true), 'the expired entry does not block the sweep');
         $this->assertSame(1, $this->broker->getQueueSize($this->queue), 'the recoverable entry is requeued');
     }
+
     public function testRetryParksEntriesOlderThanTheAgeGate(): void
     {
         $this->broker->publish($this->queue, ['n' => 1]);
@@ -538,7 +531,6 @@ final class RedisBrokerRecoveryTest extends RedisTestCase
         $claimed = $this->broker->receive($this->queue, 0)[0] ?? null;
         $this->assertInstanceOf(\Utopia\Queue\Message::class, $claimed);
         $this->broker->reject($this->queue, $claimed);
-        $this->backdate($claimed->getPid());
         $this->redis->set("{$this->namespace}.{$destination}.recovery", 'occupied');
 
         try {

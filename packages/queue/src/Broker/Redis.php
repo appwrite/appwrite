@@ -432,7 +432,10 @@ class Redis implements Synchronous, Consumer
         $processed = 0;
         $failed = "{$queue->namespace}.failed.{$queue->name}";
 
-        while ($limit === null || $processed < $limit) {
+        // A requeued job can fail again while the sweep runs; it waits for the next one.
+        $remaining = $this->commands->listSize($failed);
+
+        while ($remaining-- > 0 && ($limit === null || $processed < $limit)) {
             $pid = $this->commands->listRange($failed, 1, -1)[0] ?? null;
 
             // No more jobs to retry
@@ -451,8 +454,8 @@ class Redis implements Synchronous, Consumer
                 continue;
             }
 
-            // Wrapped around to a job this sweep already requeued: stop.
-            if ($job->getTimestamp() >= $start) {
+            // Published after this sweep began, as by another sweep running beside it: stop.
+            if ($job->getTimestamp() > $start) {
                 break;
             }
 
