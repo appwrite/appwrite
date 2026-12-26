@@ -459,6 +459,7 @@ dependencies = [
  "appwrite-core",
  "rustix",
  "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "tokio",
@@ -469,7 +470,6 @@ dependencies = [
  "utopia-php-std",
  "utopia-system",
  "utopia-validators",
- "webpki-roots",
  "x509-parser",
 ]
 
