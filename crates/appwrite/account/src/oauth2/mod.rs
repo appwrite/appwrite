@@ -14,6 +14,7 @@ pub(crate) mod config;
 mod apple;
 mod bird_resend;
 mod bitbucket;
+mod chatgpt;
 mod discord;
 mod form;
 mod github;
@@ -21,6 +22,7 @@ mod gitlab;
 mod google;
 mod microsoft;
 mod mock;
+mod oidc;
 mod pkce;
 #[cfg(test)]
 mod requests;
@@ -400,6 +402,7 @@ pub(crate) fn adapter(
             Box::new(mock::Mock::new(mock::Variant::LinkOnly, app_id, app_secret, callback, state, scopes))
         }
         "bitbucket" => Box::new(bitbucket::Bitbucket::new(app_id, app_secret, callback, state, scopes)),
+        "chatgpt" => Box::new(chatgpt::ChatGpt::new(app_id, app_secret, callback, state, scopes)),
         "github" => Box::new(github::Github::new(app_id, app_secret, callback, state, scopes)),
         "gitlab" => Box::new(gitlab::Gitlab::new(app_id, app_secret, callback, state, scopes)),
         "google" => Box::new(google::Google::new(app_id, app_secret, callback, state, scopes)),
@@ -434,11 +437,12 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 20] = [
+pub(crate) const PORTED: [&str; 21] = [
     "apple",
     "bird",
     "bitbucket",
     "box",
+    "chatgpt",
     "dailymotion",
     "discord",
     "dropbox",

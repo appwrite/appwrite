@@ -13,16 +13,16 @@ appwrite-core.workspace = true
 php-std.workspace = true
 rustix.workspace = true
 rustls.workspace = true
+rustls-native-certs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["io-util", "net", "time"] }
+tokio = { workspace = true, features = ["io-util", "net", "rt", "time"] }
 tokio-rustls.workspace = true
 utopia-dns.workspace = true
 utopia-domains = { workspace = true, features = ["validators"] }
 utopia-http.workspace = true
 utopia-system.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
-webpki-roots.workspace = true
 x509-parser.workspace = true
 
 [lints]

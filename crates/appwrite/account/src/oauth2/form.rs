@@ -75,7 +75,15 @@ impl Adapter {
             let authorization = format!("Bearer {bearer}");
             let answer = self.base.request(method, endpoint, &[("Authorization", &authorization)], "").await?;
             self.user = match self.service {
-                Service::Netlify | Service::Strava => assoc(&answer).unwrap_or_default(),
+                // Netlify and Strava default a null decode to [], but their typed arrays reject scalars.
+                Service::Netlify | Service::Strava => match serde_json::from_str::<Json>(&answer) {
+                    Err(_) | Ok(Json::Null) => Map::new(),
+                    Ok(Json::Object(map)) => map,
+                    Ok(Json::Array(items)) => {
+                        items.into_iter().enumerate().map(|(i, value)| (i.to_string(), value)).collect()
+                    }
+                    Ok(_) => return Err(Failure::Server(Error::internal("Invalid OAuth2 profile."))),
+                },
                 _ => assoc(&answer).ok_or_else(|| Failure::Server(Error::internal("Invalid OAuth2 profile.")))?,
             };
         }
