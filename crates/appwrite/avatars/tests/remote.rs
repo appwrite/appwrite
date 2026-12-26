@@ -89,8 +89,10 @@ async fn a_favicon_that_cannot_be_served_is_refused() {
     }
     assert!(requests("http://169.254.169.254").is_empty());
     assert!(requests("http://10.0.0.1").is_empty());
-    let answer = served.get("/favicon?url=http://10.0.0.1/", &[]).await;
-    assert_eq!(answer.refusal(), (400, "general_argument_invalid"));
+    for url in ["http://10.0.0.1/", "http://93.184.216.34/a%3Cb"] {
+        let answer = served.get(&format!("/favicon?url={url}"), &[]).await;
+        assert_eq!(answer.refusal(), (400, "general_argument_invalid"), "{url}");
+    }
     clean("favicon-refused");
 }
 
