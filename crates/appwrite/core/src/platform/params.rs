@@ -348,6 +348,18 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.team_model(self.0, team)
     }
 
+    pub fn monitor_model(&self) -> Result<Option<super::ModelExtension>> {
+        self.0.state.hooks.monitor_model(self.0)
+    }
+
+    pub fn alert_model(&self) -> Result<Option<super::ModelExtension>> {
+        self.0.state.hooks.alert_model(self.0)
+    }
+
+    pub fn policies(&self) -> &'static [super::ProjectPolicy] {
+        self.0.state.hooks.policies()
+    }
+
     pub fn render(&self) -> Render {
         self.0.render()
     }
