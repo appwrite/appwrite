@@ -52,6 +52,18 @@ abstract class Scope extends TestCase
         }
     }
 
+    /** @param array<string, mixed> $response */
+    protected function assertRustRead(array $response): void
+    {
+        if (!Client::usesRustGateway()) {
+            return;
+        }
+
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('rust', $response['headers']['x-appwrite-backend'] ?? null);
+        $this->assertArrayNotHasKey('x-appwrite-unported-reason', $response['headers']);
+    }
+
     protected function tearDown(): void
     {
         $this->client = null;

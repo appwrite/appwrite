@@ -6,6 +6,7 @@ use Appwrite\Tests\Async;
 use CURLFile;
 use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Console\Command;
@@ -3864,6 +3865,7 @@ trait ProjectBase
     // Get platform tests
     // =========================================================================
 
+    #[Group('projectReads')]
     public function testGetWebPlatform(): void
     {
         $platform = $this->createWebPlatform(Id::unique(), 'Get Test Web', 'gettest.example.com');
@@ -3873,6 +3875,7 @@ trait ProjectBase
         $get = $this->getPlatform($platformId);
 
         $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertRustRead($get);
         $this->assertSame($platformId, $get['body']['$id']);
         $this->assertSame('Get Test Web', $get['body']['name']);
         $this->assertSame('web', $get['body']['type']);
@@ -4000,6 +4003,7 @@ trait ProjectBase
     // List platforms tests
     // =========================================================================
 
+    #[Group('projectReads')]
     public function testListPlatforms(): void
     {
         // Create one of each platform type
@@ -4022,6 +4026,7 @@ trait ProjectBase
         $list = $this->listPlatforms(null, true);
 
         $this->assertSame(200, $list['headers']['status-code']);
+        $this->assertRustRead($list);
         $this->assertGreaterThanOrEqual(5, $list['body']['total']);
         $this->assertGreaterThanOrEqual(5, \count($list['body']['platforms']));
         $this->assertIsArray($list['body']['platforms']);
@@ -4253,6 +4258,7 @@ trait ProjectBase
         }
     }
 
+    #[Group('projectReads')]
     public function testProjectPaths(): void
     {
         $projectId = $this->getProject()['$id'];
@@ -4273,9 +4279,27 @@ trait ProjectBase
         $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
         $oldPath = '/projects/' . $projectId;
 
+        $subject = 'Gateway ' . \uniqid();
+        if (Client::usesRustGateway()) {
+            $this->assertSame(200, $this->updatePrefs(['path' => 'seed'])['headers']['status-code']);
+            $seed = $this->updateEmailTemplate('invitation', 'en', $subject, 'Gateway message');
+            $this->assertSame(200, $seed['headers']['status-code']);
+        }
+
         foreach (['/project/prefs', '/project/policies', '/project/policies/password-history', '/project/templates/email'] as $path) {
             $response = $this->client->call(Client::METHOD_GET, $path, $headers);
             $this->assertSame(200, $response['headers']['status-code'], $path);
+            if (Client::usesRustGateway() && $path === '/project/prefs') {
+                $this->assertRustRead($response);
+                $this->assertSame('seed', $response['body']['path']);
+            }
+            if (Client::usesRustGateway() && $path === '/project/templates/email') {
+                $this->assertRustRead($response);
+                $templates = \array_filter($response['body']['templates'], static fn (array $template): bool =>
+                    $template['templateId'] === 'invitation' && $template['locale'] === 'en'
+                );
+                $this->assertContains($subject, \array_column($templates, 'subject'));
+            }
         }
 
         $response = $this->updatePrefs(['path' => 'current']);
@@ -4315,6 +4339,8 @@ trait ProjectBase
         // The project's own path finds what the old path wrote.
         $response = $this->client->call(Client::METHOD_GET, '/project/videos/profiles/' . $profileId, $headers);
         $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertRustRead($response);
+        $this->assertSame($profileId, $response['body']['$id']);
 
         $response = $this->client->call(Client::METHOD_GET, $profiles, $oldHeaders);
         $this->assertSame(200, $response['headers']['status-code']);
@@ -4436,6 +4462,7 @@ trait ProjectBase
         $this->assertSame('platform_not_found', $missing['body']['type']);
     }
 
+    #[Group('projectReads')]
     public function testSettingsRoutes(): void
     {
         $guestHeaders = [
@@ -4454,6 +4481,9 @@ trait ProjectBase
         ] as [$method, $path, $params]) {
             $response = $client->call($method, $path, $headers, $params);
             $this->assertSame(200, $response['headers']['status-code'], $path);
+            if ($method === Client::METHOD_GET) {
+                $this->assertRustRead($response);
+            }
             $this->assertSame($this->getProject()['$id'], $response['body']['$id'], $path);
 
             $guest = $client->call($method, $path, $guestHeaders, $params);
@@ -9587,11 +9617,13 @@ trait ProjectBase
 
     // Get email template tests
 
+    #[Group('projectReads')]
     public function testGetEmailTemplateDefault(): void
     {
         $response = $this->getEmailTemplate('verification', 'en');
 
         $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertRustRead($response);
         $this->assertSame('verification', $response['body']['templateId']);
         $this->assertSame('en', $response['body']['locale']);
         $this->assertNotEmpty($response['body']['subject']);
