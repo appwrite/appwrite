@@ -158,9 +158,9 @@ class Telemetry extends Device
         return $this->measure(__FUNCTION__, fn (): bool => $this->device->delete($path, $recursive));
     }
 
-    public function deletePath(string $path): bool
+    public function deletePath(string $path, ?\DateTimeImmutable $before = null): bool
     {
-        return $this->measure(__FUNCTION__, fn (): bool => $this->device->deletePath($path));
+        return $this->measure(__FUNCTION__, fn (): bool => $this->device->deletePath($path, $before));
     }
 
     public function exists(string $path): bool

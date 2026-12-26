@@ -646,6 +646,26 @@ final class LocalTest extends TestCase
         $this->assertFalse($this->object->exists($dir));
     }
 
+    public function testDeletePathBeforeATimeKeepsNewerFiles(): void
+    {
+        $dir = $this->object->getPath('before-delete-path-test');
+        $cutoff = new \DateTimeImmutable('2026-06-04 06:20:52.900');
+        foreach (['old.txt' => '06:20:51', 'same-second.txt' => '06:20:52', 'new.txt' => '06:21:07', 'gone/old.txt' => '06:20:51', 'kept/new.txt' => '06:21:07'] as $name => $time) {
+            $path = $dir . DIRECTORY_SEPARATOR . $name;
+            $this->object->write($path, new Stream('Hello World'));
+            $this->assertTrue(\touch($path, new \DateTimeImmutable('2026-06-04 ' . $time)->getTimestamp()));
+        }
+
+        $this->assertTrue($this->object->deletePath('before-delete-path-test', $cutoff));
+
+        $left = \array_map(static fn (FileInfo $file): string => \substr($file->path, \strlen($dir) + 1), $this->object->listFiles($dir)->files);
+        $this->assertSame(['kept/new.txt', 'new.txt', 'same-second.txt'], $left);
+        $this->assertFalse($this->object->exists($dir . DIRECTORY_SEPARATOR . 'gone'));
+
+        $this->assertTrue($this->object->deletePath('before-delete-path-test', new \DateTimeImmutable('2026-06-05')));
+        $this->assertFalse($this->object->exists($dir));
+    }
+
     public function testRecursiveDeleteDoesNotFollowSymlinks(): void
     {
         $outside = $this->object->getPath('symlink-delete-outside');

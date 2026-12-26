@@ -39,6 +39,7 @@ use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Lock\Distributed;
 use Utopia\Pools\Group;
+use Utopia\Psr7\Stream;
 use Utopia\Queue\Message;
 use Utopia\Registry\Registry;
 use Utopia\Schedule\Clock\Test as TestClock;
@@ -172,6 +173,50 @@ final class DeletesTest extends TestCase
                 unlink($oldPath);
             }
             unlink($currentPath);
+            rmdir($directory);
+        }
+    }
+
+    /**
+     * A bucket created again under the same ID stores its files in the folder the
+     * deleted one used, and its uploads can land before the cleanup runs.
+     */
+    public function testDeletingABucketKeepsTheFilesOfOneCreatedAgainUnderItsId(): void
+    {
+        $directory = sys_get_temp_dir() . '/bucket-delete-' . bin2hex(random_bytes(8));
+        $device = new Local($directory);
+        $deletedAt = new \DateTimeImmutable('-1 minute');
+        $old = $device->getPath('uploads/old.txt');
+        $new = $device->getPath('uploads/new.txt');
+        $device->write($old, new Stream('old'));
+        $device->write($new, new Stream('new'));
+        touch($old, $deletedAt->getTimestamp() - 10);
+        touch($new, $deletedAt->getTimestamp() + 10);
+
+        $collection = $this->createIdleUploads(['old' => []]);
+        $monitors = Config::getParam('collections', [])['console']['monitors'];
+        $this->database->createCollection(Collection::create(id: 'monitors', attributes: $monitors['attributes'], indexes: $monitors['indexes']));
+        $bucket = $this->database->getDocument('buckets', 'uploads');
+
+        try {
+            $this->work(
+                new DeleteMessage(
+                    project: new Document(['$id' => 'project', '$sequence' => '1']),
+                    type: DELETE_TYPE_DOCUMENT,
+                    document: $bucket,
+                    datetime: DateTime::format(\DateTime::createFromImmutable($deletedAt)),
+                ),
+                $this->database,
+                $this->database,
+                project: new Document(['$id' => 'project', '$sequence' => '1']),
+                deviceForFiles: $device,
+            );
+
+            $this->assertFileDoesNotExist($old);
+            $this->assertFileExists($new);
+            $this->assertNotContains($collection, array_map(static fn (Document $left): string => $left->getId(), $this->database->listCollections(100)));
+        } finally {
+            $device->deletePath('uploads');
             rmdir($directory);
         }
     }
@@ -900,16 +945,16 @@ final class DeletesTest extends TestCase
         return $dbForProject;
     }
 
-    private function work(DeleteMessage $message, Database $dbForPlatform, Database $dbForProject, ?ExecutionStore $executionStore = null): void
+    private function work(DeleteMessage $message, Database $dbForPlatform, Database $dbForProject, ?ExecutionStore $executionStore = null, ?Document $project = null, ?Device $deviceForFiles = null): void
     {
         $device = $this->createStub(Device::class);
         (new Deletes())->action(
             message: (new Message())->setPayload($message->toArray()),
-            project: new Document(),
+            project: $project ?? new Document(),
             dbForPlatform: $dbForPlatform,
             getProjectDB: fn () => $dbForProject,
             getDatabasesDB: fn () => $dbForProject,
-            deviceForFiles: $device,
+            deviceForFiles: $deviceForFiles ?? $device,
             deviceForFunctions: $device,
             deviceForSites: $device,
             deviceForBuilds: $device,
