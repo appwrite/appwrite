@@ -9,6 +9,8 @@
 //! Only some providers are ported ([`adapter`]); the routes refuse the others as not
 //! implemented, so PHP serves them.
 
+pub use crate::http::account::sessions::oauth2::callback::EnvironmentCallback;
+
 pub(crate) mod config;
 
 mod apple;
