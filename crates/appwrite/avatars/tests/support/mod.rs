@@ -180,6 +180,18 @@ fn answer(request: &utopia_client::Request<Bytes>) -> utopia_client::Response<By
             _ => found(&picture(128, 72, "#0000FF", OutputFormat::Png)),
         },
         url if url.starts_with(&gravatar(GRAVATAR)) => found(&picture(16, 16, "#00FF00", OutputFormat::Png)),
+        // Libravatar asks Gravatar for a photo it does not have, unless told not to.
+        url if url.starts_with("https://seccdn.libravatar.org/avatar/") => {
+            if url.starts_with(&libravatar(LIBRAVATAR)) {
+                found(&picture(16, 16, "#0000FF", OutputFormat::Png))
+            } else {
+                // The redirect the transport follows.
+                if !url.contains("&gravatarproxy=n") {
+                    REQUESTS.lock().unwrap().push((format!("{LIBRAVATAR_PROXY}{url}"), Json::Null));
+                }
+                (404, "", Bytes::new())
+            }
+        }
         _ => (404, "", Bytes::from_static(b"Not found")),
     };
     let mut answer = utopia_client::Response::builder().status(status);
@@ -194,6 +206,16 @@ pub const GRAVATAR: &str = "5ff860bf1190596c7188ab851db691f0f3169c453936e9e1eba2
 
 pub fn gravatar(hash: &str) -> String {
     format!("https://www.gravatar.com/avatar/{hash}?")
+}
+
+/// A hash only Libravatar has a photo for.
+pub const LIBRAVATAR: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+/// Where Libravatar looks a photo up at Gravatar.
+pub const LIBRAVATAR_PROXY: &str = "https://seccdn.libravatar.org/gravatarproxy/";
+
+pub fn libravatar(hash: &str) -> String {
+    format!("https://seccdn.libravatar.org/avatar/{hash}?")
 }
 
 pub fn picture(width: u32, height: u32, color: &str, format: OutputFormat) -> Vec<u8> {
