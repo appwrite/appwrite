@@ -10,7 +10,6 @@ use futures_util::TryStreamExt;
 use php_std::json::Flags;
 use serde_json::Value;
 use serde_json::value::RawValue;
-use utopia_database::value::to_text;
 use utopia_database::{Database, PermissionType, Query};
 
 use super::{Job, raw};
@@ -18,6 +17,7 @@ use crate::database::Databases;
 use crate::database::documents::Attributes;
 use crate::database::memberships::PRIVACY as MEMBERSHIP_PRIVACY;
 use crate::event::{self, FunctionMessage, WebhookMessage};
+use crate::platform::hooks::resources::database_listeners::function_events_key;
 
 /// For both tries of the functions events lookup together.
 const FUNCTION_EVENTS_TIMEOUT: Duration = Duration::from_secs(5);
@@ -143,18 +143,7 @@ impl Job {
         }
         let db = self.state.databases.project(&self.project, Databases::unchecked()).ok()?;
         Databases::scope(&db, &self.scope);
-        Some(self.events_key(&db).await)
-    }
-
-    async fn events_key(&self, db: &Database) -> String {
-        format!(
-            "{}-cache-{}:{}:{}:project:{}:functions:events",
-            db.cache_name(),
-            db.hostname().await.ok().flatten().unwrap_or_default(),
-            db.namespace(),
-            to_text(&db.tenant()),
-            self.project.id
-        )
+        Some(function_events_key(&db, &self.project.id).await)
     }
 
     /// The events the project's functions subscribe to. The request has
@@ -202,7 +191,7 @@ impl Job {
     async fn load_function_events(&self) -> crate::Result<Vec<String>> {
         let db = self.state.databases.project(&self.project, Databases::unchecked())?;
         Databases::scope(&db, &self.scope);
-        let key = self.events_key(&db).await;
+        let key = function_events_key(&db, &self.project.id).await;
         // `v2` held a PHP array; `v3` is a native `Vec<String>`.
         const FIELD: &str = "rust:functions:events:v3";
         if let Ok(Some(cached)) = self.state.cache.load_native::<Vec<String>>(&key, 3600, FIELD).await {

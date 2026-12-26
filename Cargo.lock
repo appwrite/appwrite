@@ -449,8 +449,10 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
+ "utopia-schedule",
  "utopia-telemetry",
  "utopia-validators",
+ "utopia-vcs",
 ]
 
 [[package]]
