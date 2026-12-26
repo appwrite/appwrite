@@ -12,11 +12,13 @@
 pub(crate) mod config;
 
 mod apple;
+mod chatgpt;
 mod discord;
 mod github;
 mod google;
 mod microsoft;
 mod mock;
+mod oidc;
 mod pkce;
 #[cfg(test)]
 mod requests;
@@ -395,6 +397,7 @@ pub(crate) fn adapter(
         "mock-link-only" => {
             Box::new(mock::Mock::new(mock::Variant::LinkOnly, app_id, app_secret, callback, state, scopes))
         }
+        "chatgpt" => Box::new(chatgpt::ChatGpt::new(app_id, app_secret, callback, state, scopes)),
         "github" => Box::new(github::Github::new(app_id, app_secret, callback, state, scopes)),
         "google" => Box::new(google::Google::new(app_id, app_secret, callback, state, scopes)),
         "apple" => Box::new(apple::Apple::new(app_id, app_secret, callback, state, scopes)),
@@ -407,8 +410,9 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 10] = [
+pub(crate) const PORTED: [&str; 11] = [
     "apple",
+    "chatgpt",
     "discord",
     "github",
     "google",

@@ -220,6 +220,7 @@ dependencies = [
  "hmac 0.12.1",
  "http-body-util",
  "p256",
+ "rsa",
  "serde_json",
  "sha2 0.10.9",
  "tower",
