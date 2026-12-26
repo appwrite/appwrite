@@ -17,7 +17,7 @@ pub const ROUTE: Route = route!(
     group: "learnings", auth: &["Admin", "Key"],
     preview_only: true, content_type: "",
     params: Params, responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

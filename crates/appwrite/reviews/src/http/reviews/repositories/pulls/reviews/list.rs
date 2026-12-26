@@ -12,7 +12,7 @@ pub const ROUTE: Route = route!(
     Method::GET, "/v1/reviews/repositories/:repositoryId/pulls/:pullNumber/reviews",
     namespace: "", name: "listPullReviews", sdk: "",
     scopes: &["public"], groups: &[Group::Api], labels: service::LABELS,
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 #[derive(Serialize)]
