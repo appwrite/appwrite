@@ -29,9 +29,11 @@ import {
   useProject,
   useVerifyDomain,
   useDeleteDomain,
+  useDeleteOrganizationDomain,
 } from '@/lib/react-query/hooks'
 import {
   ensureApexDomainInOrganization,
+  isApexDomainInUse,
   getDomainClaimReason,
   type DomainClaimReason,
   isOrganizationDomainClaimError,
@@ -44,6 +46,7 @@ import {
 } from '@/lib/function-email'
 import { useConsoleVariables } from '@/lib/react-query/hooks/console-variables'
 import type { SmtpProxyRule } from '@/lib/function-smtp-domain'
+import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { useT } from '@/lib/i18n/translate'
 import {
@@ -77,6 +80,7 @@ export function AddSmtpDomainWizard() {
   const createMutation = useCreateSmtpDomainRule(projectId)
   const verifyMutation = useVerifyDomain(projectId, project?.region)
   const deleteMutation = useDeleteDomain(projectId, project?.region)
+  const deleteApexMutation = useDeleteOrganizationDomain(project?.teamId)
 
   const { emailDomain } = useConsoleVariables(project?.region)
   const [kind, setKind] = useState<EmailDomainKind>('appwrite')
@@ -101,6 +105,11 @@ export function AddSmtpDomainWizard() {
   const [verificationError, setVerificationError] =
     useState<DomainVerificationError | null>(null)
   const [rule, setRule] = useState<SmtpProxyRule | null>(null)
+  // Organization apexes this wizard registered, removed again on Change
+  const [createdApexes, setCreatedApexes] = useState<Models.Domain[]>([])
+  // Set once Change deletes the rule, so cleanup can be retried
+  const [ruleDeleted, setRuleDeleted] = useState(false)
+  const [removing, setRemoving] = useState(false)
   const [claimDomain, setClaimDomain] = useState<string | null>(null)
   const [claimReason, setClaimReason] = useState<DomainClaimReason>('pointed')
   const [claimMessage, setClaimMessage] = useState('')
@@ -109,9 +118,11 @@ export function AddSmtpDomainWizard() {
   const fallbackPath = `/projects/${projectId}/functions/${functionId}/domains`
   const isPending =
     registering ||
+    removing ||
     createMutation.isPending ||
     verifyMutation.isPending ||
-    deleteMutation.isPending
+    deleteMutation.isPending ||
+    deleteApexMutation.isPending
 
   const emailEnabled = isFunctionEmailEnabled(
     func as FunctionWithEmail | undefined,
@@ -150,6 +161,7 @@ export function AddSmtpDomainWizard() {
       leave()
     } else {
       setRule(created)
+      setRuleDeleted(false)
     }
   }
 
@@ -181,9 +193,12 @@ export function AddSmtpDomainWizard() {
 
     setRegistering(true)
     try {
-      await ensureApexDomainInOrganization(project?.teamId ?? '', d, {
-        region: project?.region,
-      })
+      const created = await ensureApexDomainInOrganization(
+        project?.teamId ?? '',
+        d,
+        { region: project?.region },
+      )
+      if (created) setCreatedApexes((prev) => [...prev, created])
     } catch (err: unknown) {
       if (isOrganizationDomainClaimError(err)) {
         setClaimReason('apex')
@@ -261,11 +276,40 @@ export function AddSmtpDomainWizard() {
   const handleChange = async () => {
     if (!rule) return
     setVerificationError(null)
+    setRemoving(true)
     try {
-      await deleteMutation.mutateAsync(rule.$id)
+      if (!ruleDeleted) {
+        await deleteMutation.mutateAsync(rule.$id)
+        setRuleDeleted(true)
+      }
+      // Includes apexes of earlier attempts whose rule create failed; stay
+      // on this step until cleanup succeeds so a failure can be retried.
+      for (const apex of createdApexes) {
+        // Still in use: keep it tracked so a later Change (once the last
+        // rule on it is gone) can still free the slot.
+        if (await isApexDomainInUse(projectId!, project?.region, apex.domain)) {
+          continue
+        }
+        try {
+          await deleteApexMutation.mutateAsync(apex.$id)
+        } catch (error) {
+          // Already gone (lost response): treat as cleaned up.
+          if (!(
+            error instanceof Error &&
+            'code' in error &&
+            error.code === 404
+          )) {
+            throw error
+          }
+        }
+        setCreatedApexes((prev) => prev.filter((d) => d.$id !== apex.$id))
+      }
       setRule(null)
+      setRuleDeleted(false)
     } catch {
       toast.error(t('Failed to remove domain'))
+    } finally {
+      setRemoving(false)
     }
   }
 
@@ -286,7 +330,7 @@ export function AddSmtpDomainWizard() {
             >
               {t('Change')}
             </Button>
-            <Button onClick={handleVerify} disabled={isPending}>
+            <Button onClick={handleVerify} disabled={isPending || ruleDeleted}>
               {t('Verify')}
             </Button>
           </div>

@@ -412,14 +412,15 @@ export function blocksNewOrganizationApex(input: {
  * Ensure apex domain exists in organization (Cloud only).
  * Call before creating proxy rules for custom domains.
  * Ignores domain_already_exists and domain_owned_by_different_organization
- * as non-fatal.
+ * as non-fatal. Returns the organization domain it created, or null when it
+ * created none.
  */
 export async function ensureApexDomainInOrganization(
   teamId: string,
   domain: string,
   options?: { region?: string },
-): Promise<void> {
-  if (!isCloud() || !teamId || !domain?.trim()) return
+): Promise<Models.Domain | null> {
+  if (!isCloud() || !teamId || !domain?.trim()) return null
 
   // A zone Appwrite serves is not the organization's to register, as the
   // server's isAppwriteOwned holds. Cloud's zones are listed so the check holds
@@ -437,22 +438,23 @@ export async function ensureApexDomainInOrganization(
   } catch {
     // Without the variables, still register a custom domain.
   }
-  if (isAppwriteServedDomain(domain, extraZones)) return
+  if (isAppwriteServedDomain(domain, extraZones)) return null
 
   const apex = getApexDomain(domain)
-  if (!apex) return
+  if (!apex) return null
 
   try {
     const { domains } = await sdk.forConsole.domains.list({
       queries: [Query.equal('teamId', teamId), Query.equal('domain', apex)],
     })
-    if (domains && domains.length > 0) return // Already in org
+    if (domains && domains.length > 0) return null // Already in org
   } catch {
     // Ignore list errors
   }
 
+  let created: Models.Domain
   try {
-    await sdk.forConsole.domains.create({
+    created = await sdk.forConsole.domains.create({
       teamId,
       domain: apex,
     })
@@ -462,11 +464,11 @@ export async function ensureApexDomainInOrganization(
       e?.type === 'domain_already_exists' ||
       e?.message?.includes('already exists')
     ) {
-      return // Non-fatal
+      return null // Non-fatal
     }
     // Part of this domain belongs to another organization. The rule create
     // decides, and asks for the claim record when that organization manages it.
-    if (e?.type === 'domain_owned_by_different_organization') return
+    if (e?.type === 'domain_owned_by_different_organization') return null
     throw err
   }
 
@@ -475,4 +477,30 @@ export async function ensureApexDomainInOrganization(
   await queryClient.invalidateQueries({
     queryKey: ['domains', 'organization', teamId],
   })
+  return created
+}
+
+/**
+ * Whether a proxy rule of the project matches the apex or sits on a subdomain
+ * of it (requiring a label boundary so notexample.com does not match
+ * example.com). Rules of the organization's other projects are not visible
+ * here.
+ */
+export async function isApexDomainInUse(
+  projectId: string,
+  region: string | undefined,
+  apex: string,
+): Promise<boolean> {
+  const normalized = apex.trim().toLowerCase()
+  if (!normalized) return false
+  const { total } = await sdk.forProject(projectId, region).proxy.listRules({
+    queries: [
+      Query.or([
+        Query.equal('domain', normalized),
+        Query.endsWith('domain', `.${normalized}`),
+      ]),
+      Query.limit(1),
+    ],
+  })
+  return total > 0
 }
