@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 #
 # Appwrite videos queue worker (apps/worker-videos).
 #
@@ -7,7 +7,7 @@
 # The build context is filtered by apps/worker-videos/Dockerfile.dockerignore.
 
 ARG RUST_VERSION=1.100.0
-ARG ALPINE_VERSION=3.23
+ARG ALPINE_VERSION=3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
 
 FROM rust:${RUST_VERSION}-alpine AS builder
 
@@ -76,7 +76,7 @@ RUN mkdir -p /out/usr/local/bin \
 
 # Runs as root: self-hosted CE shares the appwrite-uploads and appwrite-videos volumes with the
 # appwrite container, which writes as root; object-storage deployments can still set runAsNonRoot.
-FROM gcr.io/distroless/static-debian12 AS production
+FROM gcr.io/distroless/static-debian12@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2 AS production
 
 LABEL maintainer="team@appwrite.io"
 
