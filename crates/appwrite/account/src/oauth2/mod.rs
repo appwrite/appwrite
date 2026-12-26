@@ -12,6 +12,7 @@
 pub(crate) mod config;
 
 mod apple;
+mod basic;
 mod bird_resend;
 mod bitbucket;
 mod discord;
@@ -416,6 +417,11 @@ pub(crate) fn adapter(
             state,
             scopes,
         )),
+        "figma" => Box::new(basic::Adapter::new(basic::Service::Figma, app_id, app_secret, callback, state, scopes)),
+        "spotify" => {
+            Box::new(basic::Adapter::new(basic::Service::Spotify, app_id, app_secret, callback, state, scopes))
+        }
+        "zoom" => Box::new(basic::Adapter::new(basic::Service::Zoom, app_id, app_secret, callback, state, scopes)),
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -423,11 +429,12 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 14] = [
+pub(crate) const PORTED: [&str; 17] = [
     "apple",
     "bird",
     "bitbucket",
     "discord",
+    "figma",
     "github",
     "gitlab",
     "google",
@@ -437,7 +444,9 @@ pub(crate) const PORTED: [&str; 14] = [
     "mock-no-email",
     "mock-unverified",
     "resend",
+    "spotify",
     "x",
+    "zoom",
 ];
 
 /// `json_decode($json, true)` when it decodes to an array: an object's entries, or a list's under
