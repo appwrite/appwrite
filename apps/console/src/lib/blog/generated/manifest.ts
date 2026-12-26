@@ -3,6 +3,22 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "appwrite-vs-nhost",
+    "href": "/blog/post/appwrite-vs-nhost",
+    "title": "Appwrite vs Nhost: which open-source backend to choose?",
+    "description": "Compare Appwrite and Nhost across APIs, databases, auth, functions, messaging, and pricing, and discover why Appwrite is the more complete backend.",
+    "date": "2026-12-25",
+    "lastUpdated": "2026-12-25",
+    "timeToRead": 9,
+    "author": "atharva",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Appwrite vs Nhost: features, auth, and pricing compared",
+    "cover": "/images/blog/appwrite-vs-nhost/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-appwrite-autohive-integration",
     "href": "/blog/post/announcing-appwrite-autohive-integration",
     "title": "Introducing the Appwrite integration for Autohive",
