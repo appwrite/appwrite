@@ -24,6 +24,14 @@ pub(crate) struct Adapter {
     user: Map<String, Json>,
 }
 
+/// A PHP string return rejects collections instead of converting them to "Array".
+fn profile_field(user: &Map<String, Json>, key: &str) -> Outcome<String> {
+    if matches!(user.get(key), Some(Json::Array(_) | Json::Object(_))) {
+        return Err(Failure::Server(Error::internal("Invalid OAuth2 profile field.")));
+    }
+    Ok(field(user, key))
+}
+
 impl Adapter {
     pub(crate) fn new(
         service: Service,
@@ -181,7 +189,8 @@ impl Provider for Adapter {
     async fn user_id(&mut self, token: &str) -> Outcome<String> {
         let key = match self.service {
             Service::Dropbox => "account_id",
-            Service::Box | Service::Dailymotion | Service::Netlify | Service::Strava => "id",
+            Service::Box | Service::Dailymotion => return profile_field(self.profile(token).await?, "id"),
+            Service::Netlify | Service::Strava => "id",
             Service::WordPress => "ID",
         };
         Ok(field(self.profile(token).await?, key))
@@ -194,7 +203,10 @@ impl Provider for Adapter {
         }
         let user = self.profile(token).await?;
         if service == Service::Box {
-            return Ok(field(user, "login"));
+            return profile_field(user, "login");
+        }
+        if service == Service::Dailymotion {
+            return profile_field(user, "email");
         }
         // WordPress uses separate fields for displaying the address and asserting verification.
         if service == Service::WordPress && empty(user.get("verified")) {
@@ -216,8 +228,8 @@ impl Provider for Adapter {
         let service = self.service;
         let user = self.profile(token).await?;
         Ok(match service {
-            Service::Box => field(user, "name"),
-            Service::Dailymotion => field(user, "fullname"),
+            Service::Box => return profile_field(user, "name"),
+            Service::Dailymotion => return profile_field(user, "fullname"),
             Service::Strava => format!("{} {}", field(user, "firstname"), field(user, "lastname"))
                 .trim_matches([' ', '\t', '\n', '\r', '\0', '\x0b'])
                 .to_owned(),
@@ -231,13 +243,14 @@ impl Provider for Adapter {
 
     async fn user_photo(&mut self, token: &str) -> Outcome<String> {
         let key = match self.service {
-            Service::Dailymotion => "avatar_720_url",
+            Service::Dailymotion => return profile_field(self.profile(token).await?, "avatar_720_url"),
             Service::Strava => {
-                let photo = field(self.profile(token).await?, "profile");
+                let photo = profile_field(self.profile(token).await?, "profile")?;
                 return Ok(if photo.starts_with("https://") { photo } else { String::new() });
             }
             Service::Dropbox => "profile_photo_url",
-            Service::Box | Service::Netlify => "avatar_url",
+            Service::Box => return profile_field(self.profile(token).await?, "avatar_url"),
+            Service::Netlify => "avatar_url",
             Service::WordPress => "avatar_URL",
         };
         Ok(field(self.profile(token).await?, key))
