@@ -35,7 +35,7 @@ Per-database connection pooler with automatic read/write split when high availab
 Scheduled backups, manual backups, restores, and point-in-time recovery.
 {% /cards_item %}
 {% cards_item href="/docs/products/databases/mysql/branches" title="Branches" %}
-Spin up an ephemeral copy of your database in seconds from a storage snapshot.
+Spin up an isolated copy of your database in seconds from a storage snapshot.
 {% /cards_item %}
 {% cards_item href="/docs/products/databases/mysql/high-availability" title="High availability" %}
 Up to five synchronous, semi-synchronous, or asynchronous replicas with automatic failover.
@@ -73,10 +73,11 @@ The Storage and Bandwidth columns are the monthly allowances included with each 
 
 | Add-on                     | Price                          |
 |----------------------------|---------------------------------|
-| Storage overage            | $0.125 per GB per month        |
+| Storage overage            | $0.25 per GB per month         |
 | Bandwidth overage          | $0.08 per GB per month         |
 | High availability replica  | 100% of the tier price, per replica |
 | Point-in-time recovery     | 20% of the tier price          |
+| [Branch](/docs/products/databases/mysql/branches#billing) compute | $0.02 per started running hour, with 500 included branch hours per project per month on Pro and 1,000 on Scale |
 
 You can [resize between tiers](/docs/products/databases/mysql/scaling) as your workload changes.
 

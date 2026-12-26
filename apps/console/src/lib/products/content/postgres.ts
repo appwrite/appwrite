@@ -133,7 +133,7 @@ export const postgresProductContent: ProductPageContent = {
     {
       question: 'What are branches good for?',
       answer:
-        'A branch is a short-lived copy created from a storage snapshot, with its own endpoint and the parent credentials. The parent is never frozen and takes no write pause. Rehearse a destructive migration, reproduce a bug, or give every pull request its own database. Branches never merge back and expire after 24 hours by default, 7 days at most.',
+        'A branch is an isolated copy created from a storage snapshot, with its own endpoint and the parent credentials. The parent is never frozen and takes no write pause. Rehearse a destructive migration, reproduce a bug, or give every pull request its own database. Keep a branch as long as you need it or set it to expire, and it sleeps while nobody is connected. Branches never merge back.',
       links: [
         {
           label: 'Branches docs',
