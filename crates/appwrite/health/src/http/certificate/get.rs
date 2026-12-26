@@ -206,11 +206,20 @@ fn hostname() -> Result<&'static PublicHostname> {
 }
 
 /// The certificate `domain` presents on port 443 of `address`, once its chain and name are
-/// verified against the public roots, as PHP's stream verifies them. `None` when the host cannot
-/// be reached or the verification fails.
+/// verified against the system trust store. `None` when the host cannot be reached or
+/// verification fails.
 async fn peer(address: IpAddr, domain: &str) -> Option<Vec<u8>> {
-    let mut roots = RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    // Read the store off the runtime threads on each check so a rotated CA takes effect.
+    let roots = tokio::task::spawn_blocking(|| {
+        let mut roots = RootCertStore::empty();
+        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+        roots
+    })
+    .await
+    .ok()?;
+    if roots.is_empty() {
+        return None;
+    }
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

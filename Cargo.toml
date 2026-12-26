@@ -238,6 +238,7 @@ quote = "1"
 syn = { version = "2", features = ["full"] }
 rcgen = { version = "0.13.2", default-features = false, features = ["aws_lc_rs", "pem"] }
 rustls = { version = "0.23.22", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+rustls-native-certs = "0.8.5"
 aws-lc-rs = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["time"] }
