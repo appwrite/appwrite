@@ -868,7 +868,7 @@ impl<C> CountedConnection<C> {
         telemetry: Arc<dyn Telemetry>,
     ) -> (utopia_cache::RoundRobin<Self>, crate::cache_health::Connections)
     where
-        C: ConnectionLike + Clone + Send + Sync,
+        C: ConnectionLike + Clone + Send + Sync + 'static,
     {
         let first = Self::new(connections[0].clone(), &*telemetry).with_socket(host, port);
         let mut counted = vec![first];
