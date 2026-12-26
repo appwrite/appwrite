@@ -75,7 +75,19 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     xargs -d '\n' -a "$envfile" sh -c 'exec env "$@" cargo build --release --locked -p appwrite-server' sh \
     && cp target/release/appwrite-rust /usr/local/bin/appwrite-rust
 
-FROM gcr.io/distroless/cc-debian13:nonroot AS production
+FROM builder AS realtime-builder
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/usr/src/appwrite/target \
+    --mount=type=bind,from=kache,target=/opt/kache \
+    --mount=type=bind,from=kache-config,target=/opt/kache-config \
+    --mount=type=secret,id=kache-env,required=false \
+    envfile=/run/secrets/kache-env; [ -f "$envfile" ] || envfile=/dev/null; \
+    xargs -d '\n' -a "$envfile" sh -c 'exec env "$@" cargo build --release --locked -p appwrite-realtime' sh \
+    && cp target/release/appwrite-realtime /usr/local/bin/appwrite-realtime
+
+FROM gcr.io/distroless/cc-debian13:nonroot AS assets
 
 COPY --from=builder /opt/heif-libs/ /
 
@@ -105,6 +117,22 @@ COPY app/config/locale/translations /usr/src/code/app/config/locale/translations
 COPY app/config/locale/templates /usr/src/code/app/config/locale/templates
 COPY app/assets/fonts/inter-v8-latin-regular.ttf /usr/src/code/app/assets/fonts/inter-v8-latin-regular.ttf
 COPY app/assets/security/10k-common-passwords /usr/src/code/app/assets/security/10k-common-passwords
+
+# The realtime server, for the end-to-end job that runs the Realtime suite against it. No published image is built from this stage.
+FROM assets AS realtime
+
+COPY --from=realtime-builder /usr/local/bin/appwrite-realtime /usr/local/bin/appwrite-realtime
+
+ENV _APP_RUST_ASSETS=/usr/src/code \
+    PORT=80
+
+EXPOSE 80
+
+HEALTHCHECK --interval=5s --timeout=3s --retries=12 CMD ["/usr/local/bin/appwrite-realtime", "health"]
+
+ENTRYPOINT ["/usr/local/bin/appwrite-realtime"]
+
+FROM assets AS production
 
 COPY --from=builder /usr/local/bin/appwrite-rust /usr/local/bin/appwrite-rust
 
