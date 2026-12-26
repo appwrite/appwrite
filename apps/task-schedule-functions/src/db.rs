@@ -28,7 +28,7 @@ use crate::source::RESOURCE_TYPE_FUNCTION;
 const DEFAULT_DATABASE: &str = "appwrite";
 /// Page size matching `Appwrite\Schedule\Source\Database::rows()`.
 const PAGE_SIZE: i64 = 10_000;
-/// Maximum IDs per batched `Query::equal("$id", ...)` query during snapshot prewarming.
+/// Maximum IDs per batched `Query::equal("$id", ...)` query.
 const BATCH_SIZE: usize = 500;
 
 /// One row read from `<platform_namespace>_schedules` (`resourceType = 'function'`).

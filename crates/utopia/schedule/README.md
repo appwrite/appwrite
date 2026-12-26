@@ -46,28 +46,33 @@ assert_eq!(error.to_string(), "Cron expression \"0 0 31 2 *\" never matches a da
 
 ## Run schedules from a source
 
-A `Source` lists rows (usually database rows, with a version that changes on every edit) and builds each into an `Entry`: a trigger and a payload. `reconcile` loads them, `tick` selects what is due since the last commit, and `commit` records the window once you have handled it; skip the commit and the same occurrences come back on the next tick.
+A `Source` lists rows (usually database rows, with a version that changes on every edit) and builds each into an `Entry`: a trigger and a payload. `load` reads what a batch of new or changed rows needs, such as the documents they point to, in one go; `make` then builds each row from it. Here a row is all there is, so `load` reads nothing. `reconcile` syncs memory with the source, `tick` selects what is due since the last commit, and `commit` records the window once you have handled it; skip the commit and the same occurrences come back on the next tick.
 
 ```rust
 use std::sync::Arc;
 use std::time::Duration;
 
 use time::macros::datetime;
-use utopia_schedule::{BoxError, Entry, Interval, MemoryStore, Options, Row, Scheduler, Source, TestClock};
+use utopia_schedule::{BoxError, Entry, Interval, Made, MemoryStore, Options, Row, Scheduler, Source, TestClock};
 
 /// Functions to run every minute, by id.
 struct Functions;
 
 impl Source for Functions {
     type Data = ();
+    type Loaded = ();
     type Payload = String;
 
     async fn snapshot(&self) -> Result<Vec<Row<()>>, BoxError> {
         Ok(vec![Row::new("cleanup", "v1", ())])
     }
 
-    async fn make(&self, row: &Row<()>) -> Result<Entry<String>, BoxError> {
-        Ok(Entry::new(Interval::new(Duration::from_secs(60))?, format!("run {}", row.id)))
+    async fn load(&self, _: &[&Row<()>]) -> Result<(), BoxError> {
+        Ok(())
+    }
+
+    fn make(&self, row: &Row<()>, _: &()) -> Result<Made<String>, BoxError> {
+        Ok(Entry::new(Interval::new(Duration::from_secs(60))?, format!("run {}", row.id)).into())
     }
 }
 

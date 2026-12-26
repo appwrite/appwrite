@@ -1,16 +1,17 @@
 //! Schedule source matching `Appwrite\Schedule\Source\Database` + `Appwrite\Schedule\Source\Executions`.
 //!
 //! Reads one-shot execution schedules (`resourceType = 'execution'`) from `<platform_namespace>_schedules`,
-//! batch-hydrates the owning projects (sharing `Arc<ProjectRecord>` across schedules so tens of
-//! thousands of pending executions for the same project stay compact in memory), deletes orphaned
+//! batch-hydrates the owning projects (sharing one `Arc<ProjectRecord>` between the schedules of a
+//! batch, so many pending executions of a project stay compact in memory), deletes orphaned
 //! schedules for vanished projects, and constructs one-shot `At` triggers.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use time::OffsetDateTime;
-use utopia_schedule::{At, BoxError, Entry, Row, Source};
+use utopia_schedule::{At, BoxError, Entry, Made, Row, Source};
+use utopia_span::Failure;
 
 use crate::datetime::parse_datetime;
 use crate::db::{ExecutionScheduleStore, ProjectRecord, ScheduleRow};
@@ -84,25 +85,20 @@ pub struct ExecutionsSource<S, P> {
     store: Arc<S>,
     policy: Arc<P>,
     region: String,
-    projects: Mutex<HashMap<String, Arc<ProjectRecord>>>,
-    /// Project IDs confirmed absent by the current `snapshot()` batch query (cleared on next pass).
-    missing_projects: Mutex<HashSet<String>>,
-    /// Schedule `sequence -> resource_updated_at` successfully constructed in [`Source::make`],
-    /// used by [`Source::snapshot`] to skip prewarming unchanged schedules on warm full reconciles.
-    seen_versions: Mutex<HashMap<String, String>>,
+    worker_config: appwrite_worker::Config,
+    queue_name: String,
 }
 
 impl<S, P> ExecutionsSource<S, P> {
     /// Creates a new execution schedule source for `region`.
-    pub fn new(store: Arc<S>, policy: Arc<P>, region: impl Into<String>) -> Self {
-        Self {
-            store,
-            policy,
-            region: region.into(),
-            projects: Mutex::new(HashMap::new()),
-            missing_projects: Mutex::new(HashSet::new()),
-            seen_versions: Mutex::new(HashMap::new()),
-        }
+    pub fn new(
+        store: Arc<S>,
+        policy: Arc<P>,
+        region: impl Into<String>,
+        worker_config: appwrite_worker::Config,
+        queue_name: impl Into<String>,
+    ) -> Self {
+        Self { store, policy, region: region.into(), worker_config, queue_name: queue_name.into() }
     }
 
     fn to_rows(raw: Vec<ScheduleRow>) -> Vec<Row<ScheduleRow>> {
@@ -122,25 +118,9 @@ impl<S, P> ExecutionsSource<S, P> {
     }
 }
 
-impl<S, P> ExecutionsSource<S, P>
-where
-    S: ExecutionScheduleStore + 'static,
-    P: ExecutionPolicy,
-{
-    async fn load_project(&self, project_id: &str) -> Result<Option<Arc<ProjectRecord>>, String> {
-        if let Some(cached) = self.projects.lock().unwrap().get(project_id).cloned() {
-            return Ok(Some(cached));
-        }
-        if self.missing_projects.lock().unwrap().contains(project_id) {
-            return Ok(None);
-        }
-        let project = self.store.get_project(project_id).await?.map(Arc::new);
-        // A missing project may become visible before the next reconciliation: never cache misses across passes.
-        if let Some(ref found) = project {
-            self.projects.lock().unwrap().insert(project_id.to_owned(), Arc::clone(found));
-        }
-        Ok(project)
-    }
+/// The value under `id`, or under an ID the database's case-insensitive collation matched to it.
+fn find<'a, T>(found: &'a HashMap<String, T>, id: &str) -> Option<&'a T> {
+    found.get(id).or_else(|| found.iter().find(|(key, _)| key.eq_ignore_ascii_case(id)).map(|(_, value)| value))
 }
 
 impl<S, P> Source for ExecutionsSource<S, P>
@@ -149,97 +129,52 @@ where
     P: ExecutionPolicy,
 {
     type Data = ScheduleRow;
+    /// The project of each schedule by sequence: `None` when it no longer exists, an error when
+    /// the execution may not run.
+    type Loaded = HashMap<String, Result<Option<Arc<ProjectRecord>>, String>>;
     type Payload = ScheduledExecution;
 
     async fn snapshot(&self) -> Result<Vec<Row<Self::Data>>, BoxError> {
-        self.missing_projects.lock().unwrap().clear();
-        let raw = self.store.list_active(&self.region).await.map_err(BoxError::from)?;
-
-        // Drop cached projects and version entries no longer referenced by any active schedule.
-        let active_projects: HashSet<&str> = raw.iter().map(|r| r.project_id.as_str()).collect();
-        self.projects.lock().unwrap().retain(|id, _| active_projects.contains(id.as_str()));
-        let active_sequences: HashSet<&str> = raw.iter().map(|r| r.sequence.as_str()).collect();
-        self.seen_versions.lock().unwrap().retain(|seq, _| active_sequences.contains(seq.as_str()));
-
-        // Only rows whose `(sequence, resource_updated_at)` hasn't been constructed yet will enter `make()`.
-        let needing_make: Vec<&ScheduleRow> = {
-            let seen = self.seen_versions.lock().unwrap();
-            raw.iter()
-                .filter(|r| {
-                    r.active && seen.get(&r.sequence).map(String::as_str) != Some(r.resource_updated_at.as_str())
-                })
-                .collect()
-        };
-
-        if needing_make.is_empty() {
-            return Ok(Self::to_rows(raw));
-        }
-
-        // Batch-fetch projects not already cached (eliminates N+1 console DB RTTs on cold start).
-        let missing_project_ids: Vec<String> = {
-            let cached = self.projects.lock().unwrap();
-            let mut seen = HashSet::new();
-            needing_make
-                .iter()
-                .filter_map(|r| {
-                    let id = r.project_id.as_str();
-                    if !id.is_empty() && !cached.contains_key(id) && seen.insert(id) {
-                        Some(id.to_owned())
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-        };
-        if !missing_project_ids.is_empty() {
-            let fetched = self.store.get_projects(&missing_project_ids).await.map_err(BoxError::from)?;
-            let mut cached = self.projects.lock().unwrap();
-            let mut absent = self.missing_projects.lock().unwrap();
-            for req_id in &missing_project_ids {
-                if let Some(project) = fetched.get(req_id) {
-                    cached.insert(req_id.clone(), Arc::new(project.clone()));
-                } else if !fetched.keys().any(|k| k.eq_ignore_ascii_case(req_id)) {
-                    absent.insert(req_id.clone());
-                }
-            }
-        }
-
-        Ok(Self::to_rows(raw))
+        Ok(Self::to_rows(self.store.list_active(&self.region).await?))
     }
 
     async fn since(&self, moment: OffsetDateTime) -> Result<Option<Vec<Row<Self::Data>>>, BoxError> {
-        self.missing_projects.lock().unwrap().clear();
-        let raw = self.store.list_since(&self.region, moment).await.map_err(BoxError::from)?;
-        {
-            let mut seen = self.seen_versions.lock().unwrap();
-            for row in &raw {
-                if !row.active {
-                    seen.remove(&row.sequence);
-                }
-            }
-        }
-        Ok(Some(Self::to_rows(raw)))
+        Ok(Some(Self::to_rows(self.store.list_since(&self.region, moment).await?)))
     }
 
-    async fn make(&self, row: &Row<Self::Data>) -> Result<Entry<Self::Payload>, BoxError> {
-        let schedule = &row.data;
-        let project_id = schedule.project_id.as_str();
-        let project = self.load_project(project_id).await.map_err(BoxError::from)?;
+    async fn load(&self, rows: &[&Row<Self::Data>]) -> Result<Self::Loaded, BoxError> {
+        let ids: HashSet<&str> =
+            rows.iter().map(|row| row.data.project_id.as_str()).filter(|id| !id.is_empty()).collect();
+        let ids: Vec<String> = ids.into_iter().map(str::to_owned).collect();
+        let projects: HashMap<String, Arc<ProjectRecord>> =
+            self.store.get_projects(&ids).await?.into_iter().map(|(id, project)| (id, Arc::new(project))).collect();
 
-        let Some(project) = project else {
-            // Finish cleanup before reporting; a failed delete remains available for retry.
-            self.store.delete_schedule(&schedule.id).await.map_err(BoxError::from)?;
-            return Err(BoxError::from(format!("Project not found: {project_id}")));
-        };
-
-        if self
-            .policy
-            .is_resource_blocked(&project, COLLECTION_EXECUTIONS, &schedule.resource_id)
-            .await
-            .map_err(BoxError::from)?
-        {
-            return Err(BoxError::from(format!("Resource blocked: {}", schedule.resource_id)));
+        let mut loaded = HashMap::with_capacity(rows.len());
+        for row in rows {
+            let resource_id = &row.data.resource_id;
+            let project = match find(&projects, &row.data.project_id) {
+                Some(project) => {
+                    match self.policy.is_resource_blocked(project, COLLECTION_EXECUTIONS, resource_id).await {
+                        Ok(false) => Ok(Some(Arc::clone(project))),
+                        Ok(true) => Err(format!("Resource blocked: {resource_id}")),
+                        Err(error) => Err(error),
+                    }
+                }
+                None => Ok(None),
+            };
+            loaded.insert(row.id.clone(), project);
         }
+        Ok(loaded)
+    }
+
+    fn make(&self, row: &Row<Self::Data>, loaded: &Self::Loaded) -> Result<Made<Self::Payload>, BoxError> {
+        let schedule = &row.data;
+        let project = match loaded.get(&row.id) {
+            Some(Ok(Some(project))) => Arc::clone(project),
+            Some(Ok(None)) => return Ok(Made::Gone),
+            Some(Err(error)) => return Err(error.as_str().into()),
+            None => return Err(format!("Schedule was not loaded: {}", schedule.id).into()),
+        };
 
         let due = parse_datetime(&schedule.schedule)
             .ok_or_else(|| BoxError::from(format!("Invalid execution schedule timestamp: {}", schedule.schedule)))?;
@@ -252,9 +187,22 @@ where
             schedule: schedule.schedule.clone(),
             project,
         };
+        Ok(Entry::new(At::new(due), payload).into())
+    }
 
-        self.seen_versions.lock().unwrap().insert(row.id.clone(), row.version.clone());
-        Ok(Entry::new(At::new(due), payload))
+    /// Deletes the schedules, whose project is gone. One failed delete does not stop the others.
+    async fn discard(&self, rows: &[&Row<Self::Data>]) -> Result<(), BoxError> {
+        let mut result = Ok(());
+        for row in rows {
+            let span = appwrite_worker::span(&self.worker_config, &self.queue_name, "schedule.orphan.delete");
+            span.set("project.id", row.data.project_id.as_str());
+            span.set("resource.id", row.data.resource_id.as_str());
+            span.set("schedule.id", row.data.id.as_str());
+            let deleted = self.store.delete_schedule(&row.data.id).await;
+            span.finish_with(None, deleted.as_ref().err().map(|error| Failure::new("Database", error.clone())));
+            result = result.and(deleted);
+        }
+        Ok(result?)
     }
 }
 
@@ -266,7 +214,8 @@ mod tests {
 
     use time::OffsetDateTime;
     use time::macros::datetime;
-    use utopia_schedule::{MemoryStore, Options, Scheduler, Source};
+    use utopia_config::{Config as _, Environment};
+    use utopia_schedule::{BoxError, Entry, Made, MemoryStore, Options, Row, Scheduler, Source};
 
     use super::{
         DefaultExecutionPolicy, ExecutionPolicy, ExecutionsSource, RESOURCE_TYPE_EXECUTION, ScheduledExecution,
@@ -372,6 +321,28 @@ mod tests {
         ProjectRecord { id: id.to_owned(), sequence: "10".to_owned(), region: "fra".to_owned(), ..Default::default() }
     }
 
+    fn source<P: ExecutionPolicy>(store: &Arc<FakeStore>, policy: P) -> ExecutionsSource<FakeStore, P> {
+        let config = appwrite_worker::Config::load(&[&Environment::from_iter([("_APP_REGION", "fra")])]).unwrap();
+        ExecutionsSource::new(Arc::clone(store), Arc::new(policy), "fra", config, "v1-executions")
+    }
+
+    /// What the source makes of one row, loaded on its own.
+    async fn made<S: Source>(source: &S, row: &Row<S::Data>) -> Result<Made<S::Payload>, BoxError> {
+        let loaded = source.load(&[row]).await?;
+        source.make(row, &loaded)
+    }
+
+    async fn entry<S: Source>(source: &S, row: &Row<S::Data>) -> Entry<S::Payload> {
+        match made(source, row).await.unwrap() {
+            Made::Entry(entry) => entry,
+            Made::Gone => panic!("row {} is gone", row.id),
+        }
+    }
+
+    async fn error<S: Source>(source: &S, row: &Row<S::Data>) -> String {
+        made(source, row).await.err().expect("the row fails").to_string()
+    }
+
     #[tokio::test]
     async fn at_trigger_fires_once_at_exact_scheduled_time_and_shares_project_arc() {
         let store = Arc::new(FakeStore::default());
@@ -379,12 +350,16 @@ mod tests {
         store.add_schedule(base_row("1", "sched-1", "proj-1", "exec-1", "2026-12-20T18:05:00.000+00:00"));
         store.add_schedule(base_row("2", "sched-2", "proj-1", "exec-2", "2026-12-20T18:06Z"));
 
-        let source = ExecutionsSource::new(Arc::clone(&store), Arc::new(DefaultExecutionPolicy), "fra");
+        let source = source(&store, DefaultExecutionPolicy);
         let rows = source.snapshot().await.unwrap();
         assert_eq!(rows.len(), 2);
 
-        let entry1 = source.make(&rows[0]).await.unwrap();
-        let entry2 = source.make(&rows[1]).await.unwrap();
+        let loaded = source.load(&[&rows[0], &rows[1]]).await.unwrap();
+        let (Made::Entry(entry1), Made::Entry(entry2)) =
+            (source.make(&rows[0], &loaded).unwrap(), source.make(&rows[1], &loaded).unwrap())
+        else {
+            panic!("both projects exist");
+        };
 
         assert!(!entry1.trigger.recurring());
         assert_eq!(
@@ -418,7 +393,7 @@ mod tests {
 
         let errors = Arc::new(Mutex::new(Vec::new()));
         let errs_clone = Arc::clone(&errors);
-        let source = ExecutionsSource::new(Arc::clone(&store), Arc::new(DefaultExecutionPolicy), "fra");
+        let source = source(&store, DefaultExecutionPolicy);
         let mut scheduler =
             Scheduler::new(source, MemoryStore::new(), utopia_schedule::SystemClock, Options::default())
                 .unwrap()
@@ -426,7 +401,7 @@ mod tests {
 
         scheduler.reconcile(true).await.unwrap();
         assert_eq!(scheduler.count(), 1);
-        assert_eq!(errors.lock().unwrap().len(), 2);
+        assert!(errors.lock().unwrap().is_empty(), "a vanished project is not a failure");
         assert_eq!(store.deleted.lock().unwrap().as_slice(), &["s-orphan-1", "s-orphan-2"]);
         assert_eq!(*store.get_projects_calls.lock().unwrap(), 1);
         assert_eq!(*store.get_project_calls.lock().unwrap(), 0);
@@ -444,31 +419,29 @@ mod tests {
         store.add_schedule(base_row("1", "s-blocked", "proj-1", "exec-blocked", "2026-12-20T18:05:00Z"));
         store.add_schedule(base_row("2", "s-bad-ts", "proj-1", "exec-bad", "not-a-timestamp"));
 
-        let source = ExecutionsSource::new(
-            Arc::clone(&store),
-            Arc::new(BlockingPolicy { blocked_id: "exec-blocked".to_owned() }),
-            "fra",
-        );
+        let source = source(&store, BlockingPolicy { blocked_id: "exec-blocked".to_owned() });
         let rows = source.snapshot().await.unwrap();
-        let blocked_err = source.make(&rows[0]).await.unwrap_err();
-        let bad_ts_err = source.make(&rows[1]).await.unwrap_err();
 
-        assert!(blocked_err.to_string().contains("Resource blocked"));
-        assert!(bad_ts_err.to_string().contains("Invalid execution schedule timestamp"));
+        assert!(error(&source, &rows[0]).await.contains("Resource blocked"));
+        assert!(error(&source, &rows[1]).await.contains("Invalid execution schedule timestamp"));
         assert!(store.deleted.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
-    async fn delete_failure_aborts_before_reporting_project_not_found() {
+    async fn failed_delete_is_reported_and_tried_again() {
         let store = Arc::new(FakeStore::default());
         store.add_schedule(base_row("1", "s-orphan", "proj-gone", "exec-1", "2026-12-20T18:05:00Z"));
         *store.delete_error.lock().unwrap() = Some("deadlock".to_owned());
 
-        let source = ExecutionsSource::new(Arc::clone(&store), Arc::new(DefaultExecutionPolicy), "fra");
-        let rows = source.snapshot().await.unwrap();
-        let err = source.make(&rows[0]).await.unwrap_err();
-        assert!(err.to_string().contains("deadlock"));
+        let source = source(&store, DefaultExecutionPolicy);
+        let mut scheduler =
+            Scheduler::new(source, MemoryStore::new(), utopia_schedule::SystemClock, Options::default()).unwrap();
+        assert!(scheduler.reconcile(true).await.unwrap_err().to_string().contains("deadlock"));
         assert_eq!(store.schedules.lock().unwrap().len(), 1);
+
+        *store.delete_error.lock().unwrap() = None;
+        scheduler.reconcile(true).await.unwrap();
+        assert_eq!(store.deleted.lock().unwrap().as_slice(), &["s-orphan"]);
     }
 
     #[tokio::test]
@@ -477,7 +450,7 @@ mod tests {
         store.add_project(base_project("proj-1"));
         store.add_schedule(base_row("1", "s-1", "proj-1", "exec-1", "2026-12-20T18:05:00Z"));
 
-        let source = ExecutionsSource::new(Arc::clone(&store), Arc::new(DefaultExecutionPolicy), "fra");
+        let source = source(&store, DefaultExecutionPolicy);
         let mut scheduler = Scheduler::new(
             source,
             MemoryStore::new(),
@@ -502,9 +475,9 @@ mod tests {
         store.add_project(base_project("proj-1"));
         store.add_schedule(base_row("1", "s-case", "Proj-1", "exec-1", "2026-12-20T18:05:00Z"));
 
-        let source = ExecutionsSource::new(Arc::clone(&store), Arc::new(DefaultExecutionPolicy), "fra");
+        let source = source(&store, DefaultExecutionPolicy);
         let rows = source.snapshot().await.unwrap();
-        let entry = source.make(&rows[0]).await.unwrap();
+        let entry = entry(&source, &rows[0]).await;
 
         assert_eq!(entry.payload.project.id, "proj-1");
         assert!(store.deleted.lock().unwrap().is_empty());

@@ -10,7 +10,7 @@ use std::time::Duration;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time};
 use tokio::sync::Notify;
 use utopia_schedule::{
-    BoxError, Cron, Entry, Interval, MemoryStore, Occurrence, Options, Row, Scheduler, Source, TestClock, Trigger,
+    BoxError, Cron, Entry, Interval, Made, MemoryStore, Occurrence, Options, Row, Scheduler, Source, TestClock, Trigger,
 };
 
 /// What a row carries: the trigger to run on, or nothing for a row that cannot be made.
@@ -79,7 +79,19 @@ pub struct Table {
     hook: Mutex<Option<Hook>>,
     /// While set, listing fails.
     pub broken: AtomicBool,
-    /// How many entries were made.
+    /// While set, loading never finishes.
+    pub stuck: AtomicBool,
+    /// While set, any batch holding this row fails to load.
+    pub unreadable: Mutex<Option<String>>,
+    /// The rows that turn out to be gone.
+    pub gone: Mutex<Vec<String>>,
+    /// While set, discarding fails.
+    pub undeletable: AtomicBool,
+    /// The rows of each load, in order.
+    pub loads: Mutex<Vec<Vec<String>>>,
+    /// Every row passed to discard, in order.
+    pub discarded: Mutex<Vec<String>>,
+    /// How many rows were made.
     pub made: AtomicUsize,
 }
 
@@ -114,6 +126,7 @@ impl Table {
 
 impl Source for Table {
     type Data = Spec;
+    type Loaded = ();
     type Payload = String;
 
     async fn snapshot(&self) -> Result<Vec<Row<Spec>>, BoxError> {
@@ -126,10 +139,33 @@ impl Source for Table {
         Ok(self.rows.lock().unwrap().clone())
     }
 
-    async fn make(&self, row: &Row<Spec>) -> Result<Entry<String>, BoxError> {
+    async fn load(&self, rows: &[&Row<Spec>]) -> Result<(), BoxError> {
+        self.loads.lock().unwrap().push(rows.iter().map(|row| row.id.clone()).collect());
+        if self.stuck.load(Ordering::Relaxed) {
+            std::future::pending::<()>().await;
+        }
+        let unreadable = self.unreadable.lock().unwrap();
+        if unreadable.as_ref().is_some_and(|id| rows.iter().any(|row| row.id == *id)) {
+            return Err("load failed".into());
+        }
+        Ok(())
+    }
+
+    fn make(&self, row: &Row<Spec>, (): &()) -> Result<Made<String>, BoxError> {
         self.made.fetch_add(1, Ordering::Relaxed);
+        if self.gone.lock().unwrap().contains(&row.id) {
+            return Ok(Made::Gone);
+        }
         let trigger = row.data.clone().ok_or("poison row")?;
-        Ok(Entry::shared(trigger, row.id.clone()))
+        Ok(Entry::shared(trigger, row.id.clone()).into())
+    }
+
+    async fn discard(&self, rows: &[&Row<Spec>]) -> Result<(), BoxError> {
+        self.discarded.lock().unwrap().extend(rows.iter().map(|row| row.id.clone()));
+        if self.undeletable.load(Ordering::Relaxed) {
+            return Err("delete failed".into());
+        }
+        Ok(())
     }
 
     async fn since(&self, moment: OffsetDateTime) -> Result<Option<Vec<Row<Spec>>>, BoxError> {
@@ -159,6 +195,13 @@ pub fn build(
 /// A scheduler with its own store, already reconciled.
 pub async fn started(table: &Arc<Table>, clock: &Arc<TestClock>, options: Options) -> Loop {
     let mut scheduler = build(table, &Arc::new(MemoryStore::new()), clock, "leader", options);
+    scheduler.reconcile(false).await.unwrap();
+    scheduler
+}
+
+/// As [`started`], with a handler that takes every failure.
+pub async fn quiet(table: &Arc<Table>, clock: &Arc<TestClock>, options: Options) -> Loop {
+    let mut scheduler = build(table, &Arc::new(MemoryStore::new()), clock, "leader", options).on_error(|_, _| ());
     scheduler.reconcile(false).await.unwrap();
     scheduler
 }
