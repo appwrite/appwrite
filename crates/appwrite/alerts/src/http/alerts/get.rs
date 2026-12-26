@@ -20,6 +20,7 @@ pub const ROUTE: Route = route!(
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { id } = params;
 
+    let extension = ctx.alert_model()?;
     let project = ctx.project().sequence.clone();
     let db = ctx.platform_db()?;
     let alert = db.authorization().skip(db.get_document(COLLECTION, &id, Vec::new(), false)).await?;
@@ -27,5 +28,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         return Err(Error::new(ErrorType::AlertNotFound));
     }
 
-    Ok(ctx.ok(&Alert::from(&alert).render(ctx.render())))
+    Ok(ctx.ok(&Alert::answer(&alert, ctx.render(), extension.as_ref())?))
 }

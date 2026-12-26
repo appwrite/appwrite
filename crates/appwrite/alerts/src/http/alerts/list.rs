@@ -37,8 +37,9 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     }
 
     let (page, total) = authorization.skip(ctx.search(&db, COLLECTION, queries, total)).await?;
+    let extension = ctx.alert_model()?;
     let render = ctx.render();
-    let alerts = page.iter().map(|alert| Alert::from(alert).render(render)).collect();
+    let alerts = page.iter().map(|alert| Alert::answer(alert, render, extension.as_ref())).collect::<Result<_>>()?;
 
     Ok(ctx.ok(&AlertList { total, alerts }))
 }
