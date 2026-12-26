@@ -12,8 +12,11 @@
 pub(crate) mod config;
 
 mod apple;
+mod bird_resend;
+mod bitbucket;
 mod discord;
 mod github;
+mod gitlab;
 mod google;
 mod microsoft;
 mod mock;
@@ -282,7 +285,7 @@ impl OAuth2 {
             Ok(response) => response,
             Err(utopia_client::Error::Destination(message)) => return Err(Exception::new(&message, 400).into()),
             Err(error) => {
-                tracing::info!(error = %error, "OAuth2 provider request failed");
+                tracing::info!(error = error.php_class(), "OAuth2 provider request failed");
                 return Ok(String::new());
             }
         };
@@ -395,11 +398,24 @@ pub(crate) fn adapter(
         "mock-link-only" => {
             Box::new(mock::Mock::new(mock::Variant::LinkOnly, app_id, app_secret, callback, state, scopes))
         }
+        "bitbucket" => Box::new(bitbucket::Bitbucket::new(app_id, app_secret, callback, state, scopes)),
         "github" => Box::new(github::Github::new(app_id, app_secret, callback, state, scopes)),
+        "gitlab" => Box::new(gitlab::Gitlab::new(app_id, app_secret, callback, state, scopes)),
         "google" => Box::new(google::Google::new(app_id, app_secret, callback, state, scopes)),
         "apple" => Box::new(apple::Apple::new(app_id, app_secret, callback, state, scopes)),
         "microsoft" => Box::new(microsoft::Microsoft::new(app_id, app_secret, callback, state, scopes)),
         "discord" => Box::new(discord::Discord::new(app_id, app_secret, callback, state, scopes)),
+        "bird" => {
+            Box::new(bird_resend::Adapter::new(bird_resend::Service::Bird, app_id, app_secret, callback, state, scopes))
+        }
+        "resend" => Box::new(bird_resend::Adapter::new(
+            bird_resend::Service::Resend,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -407,16 +423,20 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 10] = [
+pub(crate) const PORTED: [&str; 14] = [
     "apple",
+    "bird",
+    "bitbucket",
     "discord",
     "github",
+    "gitlab",
     "google",
     "microsoft",
     "mock",
     "mock-link-only",
     "mock-no-email",
     "mock-unverified",
+    "resend",
     "x",
 ];
 
