@@ -14,7 +14,7 @@ pub const ROUTE: Route = route!(
     summary: "List reports",
     description: "Get a list of all the project's analyzer reports. You can use the query params to filter your results.\n",
     group: "reports", auth: AUTH, params: Params, responses: &[ok!("reportList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

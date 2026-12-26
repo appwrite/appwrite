@@ -11,7 +11,7 @@ pub const ROUTE: Route = route!(
     summary: "Get report",
     description: "Get an analyzer report by its unique ID. The response includes the report's metadata and the nested insights it produced.\n",
     group: "reports", auth: AUTH, params: Params, responses: &[ok!("report")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

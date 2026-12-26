@@ -14,7 +14,7 @@ pub const ROUTE: Route = route!(
     description: "Get a project.",
     auth: &["Admin","Key"], content_type: "",
     params: Params, responses: &[ok!("project")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, _: Params) -> Result<Reply> {
