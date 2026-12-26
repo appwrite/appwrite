@@ -9,7 +9,7 @@ pub const ROUTE: Route = route!(
     summary: "Get webhook",
     description: "Get a webhook by its unique ID. This endpoint returns details about a specific webhook configured for a project. ",
     auth: &["Admin", "Key"], params: ById, responses: &[ok!("webhook")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: ById) -> Result<Reply> {
