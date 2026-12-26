@@ -2245,7 +2245,7 @@ test.describe('organizations that require single sign-on', () => {
       prefs: { organization: ORGANIZATION.$id },
     })
 
-    await page.goto('/', { waitUntil: 'domcontentloaded' })
+    await page.goto('/console', { waitUntil: 'domcontentloaded' })
     await expect(page).toHaveURL(new RegExp(`/organizations/${PERSONAL.$id}`), {
       timeout: 45_000,
     })
@@ -2310,7 +2310,7 @@ test.describe('organizations that require single sign-on', () => {
       refuseWithoutSSO: true,
     })
 
-    await page.goto('/', { waitUntil: 'domcontentloaded' })
+    await page.goto('/console', { waitUntil: 'domcontentloaded' })
     await expect(page).toHaveURL(/\/sso\?/, { timeout: 45_000 })
     expect(new URL(page.url()).searchParams.get('redirect')).toBe(
       `/organizations/${ORGANIZATION.$id}`,

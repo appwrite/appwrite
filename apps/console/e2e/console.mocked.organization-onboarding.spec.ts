@@ -119,7 +119,7 @@ test('invitation guidance after a policy denial survives reload', async ({
   page,
 }) => {
   await mockApi(page)
-  await page.goto('/')
+  await page.goto('/console')
   await expect(page).toHaveURL(/\/account\/?$/)
   const guidance = page
     .getByRole('status')
@@ -136,7 +136,7 @@ test('membership granted after a denial is rechecked without creating another pr
 }) => {
   const options = { member: false }
   await mockApi(page, options)
-  await page.goto('/')
+  await page.goto('/console')
   await expect(page).toHaveURL(/\/account\/?$/)
   await expect(
     page.getByRole('heading', { name: 'Join an organization' }),

@@ -260,7 +260,7 @@ export function View() {
                 <Button
                   className="w-full"
                   variant="outline"
-                      onClick={() => navigate({ to: '/', replace: true })}
+                      onClick={() => navigate({ to: '/console', replace: true })}
                 >
                   {t('Continue to Appwrite')}
                 </Button>

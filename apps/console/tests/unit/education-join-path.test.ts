@@ -25,9 +25,9 @@ describe('GitHub Education entry points', () => {
     )
   })
 
-  test('sends legacy console onboarding to the home page', () => {
+  test('sends legacy console onboarding to the Console entry', () => {
     expect(rewriteLegacyConsolePath('/console/onboarding/create-project')).toBe(
-      '/',
+      '/console',
     )
   })
 

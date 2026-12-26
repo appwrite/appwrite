@@ -57,7 +57,7 @@ export function SimulationNotice({
         onClick={() => {
           // Leave first: stopping while mounted would flip the page to the
           // real account for a render.
-          void navigate({ to: '/' }).then(() => stopOnboardingSimulation())
+          void navigate({ to: '/console' }).then(() => stopOnboardingSimulation())
         }}
       >
         Stop

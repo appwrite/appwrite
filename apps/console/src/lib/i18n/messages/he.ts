@@ -40,6 +40,7 @@ export const heCatalog: EnCatalog = {
         signUp: 'הירשמו',
         signOut: 'התנתקות',
         backToOrganization: 'חזרה לארגון',
+        console: 'קונסול',
       },
       createMenu: {
         ...enCatalog.app.header.createMenu,

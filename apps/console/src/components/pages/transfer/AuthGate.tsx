@@ -105,7 +105,7 @@ export function TransferAuthGate({
                 <Button
                   variant="outline"
                   className="w-full"
-                  onClick={() => navigate({ to: '/' })}
+                  onClick={() => navigate({ to: '/console' })}
                 >
                   {t('Go to console')}
                 </Button>

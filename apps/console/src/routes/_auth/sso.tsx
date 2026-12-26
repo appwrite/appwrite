@@ -241,7 +241,7 @@ function SingleSignOnPage() {
 
   const backLink = signedIn ? (
     hasOtherOrganization ? (
-      <Link to="/" className={backLinkClassName}>
+      <Link to="/console" className={backLinkClassName}>
         <ArrowLeft className="size-3.5" />
         {t('Back to the Console')}
       </Link>

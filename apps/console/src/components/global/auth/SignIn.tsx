@@ -3,7 +3,13 @@
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
-import { useEffect, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react'
 import { useLocation } from '@tanstack/react-router'
 import { AppwriteException, ID } from '@appwrite.io/console'
 import { Bug, Eye, EyeOff, Fingerprint, KeyRound } from 'lucide-react'
@@ -287,6 +293,11 @@ interface SignInProps {
   preview?: boolean
 }
 
+/** `useSyncExternalStore` needs a subscribe function; hydration never changes. */
+function subscribeToNothing(): () => void {
+  return () => {}
+}
+
 export function SignIn({
   mode = 'sign-in',
   onSubmit,
@@ -313,20 +324,47 @@ export function SignIn({
   })
   const [isCreatingDemo, setIsCreatingDemo] = useState(false)
 
+  // The server-rendered form is on screen before React attaches to it. Until
+  // then the browser would submit it natively, as a GET that puts the email
+  // and password in the URL, so it has no submit button yet: with more than
+  // one field and no submit button, Enter submits nothing either.
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  )
+
+  // Carry over what was typed or autofilled before React attached; the first
+  // render after hydration would otherwise reset the fields to empty.
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    const fields = formRef.current?.elements
+    if (!fields) return
+    for (const name of ['name', 'email', 'password'] as const) {
+      const input = fields.namedItem(name)
+      if (input instanceof HTMLInputElement && input.value) {
+        form.setValue(name, input.value)
+      }
+    }
+  }, [form])
+
   // Watch email value to pass it to recovery page
   const emailValue = form.watch('email')
 
   const location = useLocation()
+  // Both start from the server's values (nothing stored) so a server-rendered
+  // page hydrates cleanly; the stored method is read after mount.
   const [lastLoginMethod, setLastLoginMethod] = useState<LoginMethod | null>(
-    () => getLastLoginMethod(),
+    null,
   )
   const [showPassword, setShowPassword] = useState(false)
-  const [expandedOAuth, setExpandedOAuth] = useState<OAuthLoginMethod>(() => {
+  const [expandedOAuth, setExpandedOAuth] = useState<OAuthLoginMethod>(
+    DEFAULT_CONSOLE_OAUTH_LOGIN,
+  )
+  useEffect(() => {
     const last = getLastLoginMethod()
-    return isOAuthLoginMethod(last) && last !== 'google'
-      ? last
-      : DEFAULT_CONSOLE_OAUTH_LOGIN
-  })
+    if (isOAuthLoginMethod(last) && last !== 'google') setExpandedOAuth(last)
+  }, [])
 
   // Function to update last login method from storage
   const updateLastLoginMethod = () => {
@@ -492,7 +530,11 @@ export function SignIn({
   return (
     <AuthFlowIllustrationCard illustration={<AuthFlowIllustrationColumn />}>
       <Form {...form}>
-        <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-6">
+        <form
+          ref={formRef}
+          onSubmit={form.handleSubmit(handleSubmit)}
+          className="space-y-6"
+        >
           <div className="space-y-2">
             <AuthFlowTitle>
               {mode === 'sign-in' ? t('Welcome back') : t('Create an account')}
@@ -695,7 +737,7 @@ export function SignIn({
                 <LastUsedBadge>{t('Last used')}</LastUsedBadge>
               )}
             <Button
-              type="submit"
+              type={hydrated ? 'submit' : 'button'}
               variant="brandCta"
               className="w-full"
               disabled={formBusy}

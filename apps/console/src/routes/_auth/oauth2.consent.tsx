@@ -53,6 +53,8 @@ export const Route = createFileRoute('/_auth/oauth2/consent')({
 
 type Phase = 'loading' | 'ready' | 'approved' | 'denied' | 'error'
 type Account = Models.User<Models.Preferences>
+/** An app's branding requested by client id, before its grant is known. */
+type Branding = { clientId: string; app: Promise<Models.App> }
 
 /**
  * OIDC `max_age` must be a non-negative integer count of seconds. Anything else
@@ -171,13 +173,30 @@ function OAuth2ConsentPage() {
       setPhase('error')
     }
 
+    // The app's branding needs only the client id, so it is requested while
+    // authorize and the grant load, not after them.
+    function requestBranding(clientId: string): Branding {
+      const app = getOAuth2App(clientId)
+      // Awaited later, or never when authorize redirects: observe it now so a
+      // failure is not an unhandled rejection.
+      void app.catch(() => {})
+      return { clientId, app }
+    }
+
     // Load a grant + its app branding and render the consent card.
-    async function loadConsent(grantId: string, knownAccount?: Account | null) {
+    async function loadConsent(
+      grantId: string,
+      knownAccount?: Account | null,
+      branding?: Branding,
+    ) {
       const loadedGrant = await sdk.forConsole.oauth2.getGrant({
         grantId,
       })
       const [loadedApp, loadedAccount] = await Promise.all([
-        getOAuth2App(loadedGrant.appId),
+        // Only for the app the grant names; anything else loads by its id.
+        branding?.clientId === loadedGrant.appId
+          ? branding.app
+          : getOAuth2App(loadedGrant.appId),
         knownAccount !== undefined
           ? Promise.resolve(knownAccount)
           : getAccount(),
@@ -195,6 +214,7 @@ function OAuth2ConsentPage() {
       clientId: string | null,
       fromRequestUri: boolean,
       switchRequest: AccountSwitchRequest | null,
+      branding?: Branding,
     ) {
       if (result.redirectUrl) {
         // Already consented - go straight back to the client.
@@ -205,7 +225,7 @@ function OAuth2ConsentPage() {
           setCompletedRedirectUrl(result.redirectUrl)
           setAccount(loggedInAccount)
           const loadedApp = clientId
-            ? await getOAuth2App(clientId).catch(() => null)
+            ? await (branding?.app ?? getOAuth2App(clientId)).catch(() => null)
             : null
           if (cancelled) return
           setApp(loadedApp)
@@ -227,7 +247,7 @@ function OAuth2ConsentPage() {
           })
           return
         }
-        await loadConsent(result.grantId, loggedInAccount)
+        await loadConsent(result.grantId, loggedInAccount, branding)
         return
       }
       setError(translate(OAuth2ErrorMessage.AUTHORIZE_FAILED))
@@ -347,6 +367,7 @@ function OAuth2ConsentPage() {
 
       // Authenticated: ask the server to create a grant (or detect an existing
       // approved identity) via the SDK, then render consent or redirect.
+      const branding = requestBranding(clientId)
       try {
         const result = await sdk.forConsole.oauth2.authorize({
           clientId,
@@ -359,6 +380,7 @@ function OAuth2ConsentPage() {
           clientId,
           false,
           switchRequest,
+          branding,
         )
       } catch (e: unknown) {
         if (cancelled) return
@@ -441,7 +463,7 @@ function OAuth2ConsentPage() {
             <Button
               variant="outline"
               className="w-full"
-              onClick={() => navigate({ to: '/', replace: true })}
+              onClick={() => navigate({ to: '/console', replace: true })}
             >
               {t('Go to console')}
             </Button>

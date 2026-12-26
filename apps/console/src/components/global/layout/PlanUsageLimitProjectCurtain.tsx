@@ -79,7 +79,7 @@ export function PlanUsageLimitProjectCurtain({
               </Link>
             </Button>
           ) : (
-            <Button variant="brandCta" onClick={() => navigate({ to: '/' })}>
+            <Button variant="brandCta" onClick={() => navigate({ to: '/console' })}>
               {t('Back to console')}
             </Button>
           )}

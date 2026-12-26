@@ -60,6 +60,7 @@ export const ANALYTICS_ACTIONS = {
   'account-menu-account': 'Account Menu Account Clicked',
   'account-menu-feedback': 'Account Menu Feedback Clicked',
   'header-console': 'Header Console Clicked',
+  'header-console-button': 'Header Console Button Clicked',
   'header-home': 'Header Home Clicked',
   'header-docs': 'Header Docs Clicked',
   'create-affiliate-link': 'Create Affiliate Link Clicked',

@@ -92,7 +92,7 @@ export async function redirectLegacyAgentLocation(options: {
   const { queryClient, pathname } = options
 
   if (!getActiveProfileFeatures().agent) {
-    throw redirect({ to: '/', replace: true })
+    throw redirect({ to: '/console', replace: true })
   }
 
   const account = await ensureConsoleAccountQueryData(queryClient)
