@@ -476,7 +476,11 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
         && let Some(health) = &state.cache_health
         && health.before_update().await
     {
-        return Err(unported::refuse(context, crate::cache_health::Unavailable));
+        unported::decline(context, crate::cache_health::Unavailable);
+        return Err(crate::Error::with_message(
+            crate::ErrorType::GeneralCacheUnavailable,
+            crate::cache_health::Unavailable.message(),
+        ));
     }
     if let Some(check) = context.route.labels().before_auth {
         check(context)?;
