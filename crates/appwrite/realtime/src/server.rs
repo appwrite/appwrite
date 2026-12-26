@@ -24,7 +24,10 @@ use appwrite_core::platform::State;
 
 use crate::connection;
 use crate::drain::{Registry, drain};
+use crate::events;
+use crate::index::Index;
 use crate::open::open;
+use crate::owners::Owners;
 
 /// What the container's check asks, answered to loopback callers only.
 pub(crate) const HEALTH_PATH: &str = "/v1/realtime/health";
@@ -47,6 +50,8 @@ pub(crate) struct Options {
 pub(crate) struct Server {
     pub(crate) state: Arc<State>,
     pub(crate) registry: Arc<Registry>,
+    pub(crate) index: Arc<Index>,
+    owners: Arc<Owners>,
     stopping: AtomicBool,
 }
 
@@ -72,7 +77,14 @@ pub(crate) fn signals() -> mpsc::Receiver<()> {
 /// spread over the drain time. A second stop closes them at once.
 pub(crate) async fn serve(options: Options, state: Arc<State>, mut stops: mpsc::Receiver<()>) -> std::io::Result<()> {
     let listener = TcpListener::bind(options.address).await?;
-    let server = Arc::new(Server { state, registry: Arc::new(Registry::default()), stopping: AtomicBool::new(false) });
+    let server = Arc::new(Server {
+        state,
+        registry: Arc::new(Registry::default()),
+        index: Arc::new(Index::default()),
+        owners: Arc::new(Owners::default()),
+        stopping: AtomicBool::new(false),
+    });
+    let events = tokio::spawn(events::keep(server.state.clone(), server.index.clone()));
     let mut warned = None;
     loop {
         let (stream, remote) = tokio::select! {
@@ -114,6 +126,7 @@ pub(crate) async fn serve(options: Options, state: Arc<State>, mut stops: mpsc::
         stops.recv().await;
     })
     .await;
+    events.abort();
     Ok(())
 }
 
@@ -142,8 +155,8 @@ fn answer(server: &Arc<Server>, request: Request<Incoming>, remote: SocketAddr) 
         // The upgraded stream starts with whatever hyper had read past the request.
         match hyper::upgrade::on(request).await {
             Ok(upgraded) => {
-                let opening = open(&server.state, &client);
-                connection::serve(TokioIo::new(upgraded), membership, opening).await;
+                let opening = open(&server.state, &client, &server.owners);
+                connection::serve(TokioIo::new(upgraded), membership, &server.index, &server.state, opening).await;
             }
             Err(error) => tracing::debug!(%error, "upgrade failed"),
         }

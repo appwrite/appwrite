@@ -26,7 +26,7 @@ const TOKEN_PARAMETER: &str = "jwt";
 const TOKEN_HEADER: &str = "x-appwrite-jwt";
 const KEY_HEADER: &str = "x-appwrite-key";
 const KEY_USER_HEADER: &str = "x-appwrite-user";
-const INVALIDATED: &str = "sessionsInvalidatedAt";
+pub(crate) const INVALIDATED: &str = "sessionsInvalidatedAt";
 /// What names the user to act as: the header, then the two spellings of the parameter.
 const IMPERSONATED: [[&str; 3]; 3] = [
     ["x-appwrite-impersonate-user-id", "impersonateuserid", "impersonateUserId"],
@@ -160,19 +160,23 @@ pub(crate) async fn caller(state: &State, request: &Request, project: &Arc<Proje
     }
 
     if let Some(user) = caller.acting().filter(|_| admin && !project.is_console()) {
-        let memberships = identity::membership_roles(user, project.team_id.as_deref().unwrap_or(""));
-        if memberships.is_empty() {
-            return Err(Error::new(ErrorType::UserUnauthorized));
-        }
-        if !identity::reads(project, &user.roles()) {
-            return Err(Error::new(ErrorType::ProjectNotFound));
-        }
-        let scopes = |role: &str| {
-            let scopes = state.hooks.role_scopes(role);
-            scopes.unwrap_or_else(|| roles::scopes(role).into_iter().map(str::to_owned).collect())
-        };
-        let granted = identity::granted(&memberships, &project.id, scopes);
-        caller.admin = Some(granted.into_iter().map(|(role, _)| role).collect());
+        caller.admin = Some(admin_roles(state, project, user)?);
     }
     Ok(caller)
+}
+
+pub(crate) fn admin_roles(state: &State, project: &Project, user: &User) -> Result<Vec<String>> {
+    let memberships = identity::membership_roles(user, project.team_id.as_deref().unwrap_or(""));
+    if memberships.is_empty() {
+        return Err(Error::new(ErrorType::UserUnauthorized));
+    }
+    if !identity::reads(project, &user.roles()) {
+        return Err(Error::new(ErrorType::ProjectNotFound));
+    }
+    let scopes = |role: &str| {
+        let scopes = state.hooks.role_scopes(role);
+        scopes.unwrap_or_else(|| roles::scopes(role).into_iter().map(str::to_owned).collect())
+    };
+    let granted = identity::granted(&memberships, &project.id, scopes);
+    Ok(granted.into_iter().map(|(role, _)| role).collect())
 }

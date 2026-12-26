@@ -734,6 +734,14 @@ impl ProjectNames {
     }
 }
 
+/// The most subscriptions, channels and queries one Realtime connection may hold.
+#[derive(Clone, Copy)]
+pub struct RealtimeLimits {
+    pub subscriptions: usize,
+    pub channels: usize,
+    pub queries: usize,
+}
+
 /// Extension points for editions built on top of CE (e.g. Appwrite Cloud).
 ///
 /// All methods have CE defaults. Hooks are called a handful of times per
@@ -744,6 +752,15 @@ pub trait Hooks: Send + Sync + 'static {
     /// CE's own hooks read it before [`Hooks::init`] runs.
     fn plan(&self, _context: &Context) -> Option<Map<String, Value>> {
         None
+    }
+
+    /// Apply the project's plan when a WebSocket opens outside the HTTP request lifecycle.
+    fn realtime_limits<'a>(
+        &'a self,
+        _project: &'a Project,
+        defaults: RealtimeLimits,
+    ) -> BoxFuture<'a, Result<RealtimeLimits>> {
+        Box::pin(async move { Ok(defaults) })
     }
 
     /// `passwordValidator` hook, called before storing a plaintext password.

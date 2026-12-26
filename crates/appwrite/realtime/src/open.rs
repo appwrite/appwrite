@@ -1,17 +1,14 @@
 //! What happens when a client opens a connection (PHP: `$server->onOpen` in `app/realtime.php`
 //! with the resources of `app/init/realtime/connection.php`): the project it names is read,
 //! its channels and subscriptions are checked, and it gets its greeting or a refusal.
-//!
-//! The limits on connections are not in it yet.
 
-use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use appwrite_core::ErrorType;
 use appwrite_core::config::env_int;
 use appwrite_core::database::Project;
 use appwrite_core::network::{client_ip, validate_origin};
-use appwrite_core::platform::{State, origin};
+use appwrite_core::platform::{RealtimeLimits, State, origin};
 use serde_json::{Map, Value, json};
 use tokio_websockets::CloseCode;
 use utopia_abuse::time_limit::Redis;
@@ -22,9 +19,11 @@ use utopia_http::Request;
 use appwrite_core::response::AccountModel;
 use appwrite_core::response::Render;
 
+use crate::access::Binding;
 use crate::caller::caller;
-use crate::channels::{self, Limits, Subscription};
+use crate::channels::{self, Subscription};
 use crate::limit::limited;
+use crate::owners::{Owners, Place};
 
 /// `realtime_policy_violation`'s code: a frame code and a close code at once.
 const POLICY_VIOLATION: u16 = 1008;
@@ -34,13 +33,19 @@ const ORIGIN_HEADER: &str = "origin";
 const FORBIDDEN: u16 = 401;
 const SERVER_ERROR: u16 = 500;
 const PROJECT_HEADER: &str = "x-appwrite-project";
+/// The role of a connection nobody is signed in on (`Role::guests()`).
+const GUESTS: &str = "guests";
 const PROJECT_PARAMETER: &str = "project";
 const CHANNELS_PARAMETER: &str = "channels";
 
 /// A connection that was let in.
 pub(crate) struct Opened {
+    _place: Option<Place>,
+    pub(crate) binding: Option<Arc<Binding>>,
     pub(crate) project: String,
     pub(crate) greeting: String,
+    /// The roles its subscriptions are entered under: admin mode's, else the user's (`User::getRoles`).
+    pub(crate) roles: Vec<String>,
     pub(crate) subscriptions: Vec<(String, Subscription)>,
 }
 
@@ -63,9 +68,9 @@ impl Refusal {
 }
 
 /// PHP's `APP_LIMIT_REALTIME_*`.
-fn limits() -> Limits {
+fn limits() -> RealtimeLimits {
     let limit = |name| env_int(name, 100).max(1) as usize;
-    Limits {
+    RealtimeLimits {
         subscriptions: limit("_APP_LIMIT_REALTIME_SUBSCRIPTIONS"),
         channels: limit("_APP_LIMIT_REALTIME_CHANNELS"),
         queries: limit("_APP_LIMIT_REALTIME_QUERIES"),
@@ -81,7 +86,7 @@ fn named(request: &Request) -> String {
     request.query_value(PROJECT_PARAMETER).unwrap_or("").to_owned()
 }
 
-async fn project(state: &State, id: &str) -> Result<Arc<Project>, Refusal> {
+pub(crate) async fn project(state: &State, id: &str) -> Result<Arc<Project>, Refusal> {
     if id.is_empty() || id == Project::CONSOLE {
         return Ok(state.projects.console());
     }
@@ -95,7 +100,7 @@ async fn project(state: &State, id: &str) -> Result<Arc<Project>, Refusal> {
 }
 
 /// Lets the connection of `request` in, or refuses it.
-pub(crate) async fn open(state: &State, request: &Request) -> Result<Opened, Refusal> {
+pub(crate) async fn open(state: &State, request: &Request, owners: &Arc<Owners>) -> Result<Opened, Refusal> {
     let project = project(state, &named(request)).await?;
     if !project.region.is_empty() && project.region != state.config.region {
         return Err(Refusal {
@@ -109,7 +114,13 @@ pub(crate) async fn open(state: &State, request: &Request) -> Result<Opened, Ref
     if websocket_disabled(&project) && !caller.privileged() {
         return Err(refused(state, &appwrite_core::Error::new(ErrorType::GeneralApiDisabled)));
     }
-    if busy(state, request).await {
+    let address = request
+        .remote_addr()
+        .map(|remote| {
+            client_ip(remote, request.headers(), &state.config.trusted_headers, &state.config.trusted_proxies)
+        })
+        .unwrap_or_default();
+    if busy(state, &address).await {
         return Err(Refusal { code: TRY_AGAIN_LATER, message: "Too many requests".to_owned() });
     }
     let origin = request.header_or_empty(ORIGIN_HEADER);
@@ -119,9 +130,15 @@ pub(crate) async fn open(state: &State, request: &Request) -> Result<Opened, Ref
         let schemes = origin::allowed_schemes(state, &project, true, caller.console);
         validate_origin(origin, &hosts, &schemes, state.config.force_https).map_err(Refusal::policy)?;
     }
+    // Admin mode has an owner even though it has no account channel in this project.
+    let place =
+        owners.admit(&project.id, caller.acting().map(|user| user.id.as_str()), &address).map_err(|_| Refusal {
+            code: TRY_AGAIN_LATER,
+            message: "Too many open connections. Close an existing connection and try again.".to_owned(),
+        })?;
     let user = caller.subscriber();
 
-    let limits = limits();
+    let limits = state.hooks.realtime_limits(&project, limits()).await.map_err(|error| refused(state, &error))?;
     let requested = channels::requested(request.query(CHANNELS_PARAMETER), limits).map_err(Refusal::policy)?;
     let names = channels::convert(requested, user);
     if !names.is_empty() && caller.acting().is_none() && guests_refused(&project) {
@@ -151,19 +168,28 @@ pub(crate) async fn open(state: &State, request: &Request) -> Result<Opened, Ref
             }),
         }
     });
-    Ok(Opened { project: project.id.clone(), greeting: greeting.to_string(), subscriptions: identified })
+    let roles = match (&caller.admin, caller.acting()) {
+        (Some(granted), _) => granted.clone(),
+        (None, Some(user)) => user.roles(),
+        (None, None) => vec![GUESTS.to_owned()],
+    };
+    Ok(Opened {
+        binding: Binding::new(&project, &caller).map(Arc::new),
+        _place: place,
+        project: project.id.clone(),
+        greeting: greeting.to_string(),
+        roles,
+        subscriptions: identified,
+    })
 }
 
 /// Whether the client's address opened too often. When the count cannot be kept, the connection
 /// is let in, as the API lets a request in.
-async fn busy(state: &State, request: &Request) -> bool {
+async fn busy(state: &State, ip: &str) -> bool {
     let Some(store) = state.abuse.clone().filter(|_| state.config.abuse) else {
         return false;
     };
-    // The address the gateway forwards, as the API reads it: not the gateway's own.
-    let remote = request.remote_addr().unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
-    let ip = client_ip(remote, request.headers(), &state.config.trusted_headers, &state.config.trusted_proxies);
-    limited(Redis::new(store), &ip, Timestamp::now().unix()).await.unwrap_or_else(|error| {
+    limited(Redis::new(store), ip, Timestamp::now().unix()).await.unwrap_or_else(|error| {
         tracing::warn!(%error, "abuse check failed");
         false
     })

@@ -6,16 +6,24 @@
 //! the container's check.
 //!
 //! So far: the listener, the upgrade, who may open a connection and with which channels, the
-//! `connected` greeting, `ping`, the limits on a frame and on silence, and the stop. Events and
-//! the messages that change a connection's subscriptions or its user are not in it yet.
+//! `connected` greeting, `ping`, the limits on a frame and on silence, the stop, and the events
+//! of its subscriptions, filtered by their queries. Connections are counted per owner and
+//! credentials checked for expiry before delivery. Subscription and user changes, access
+//! revocation, usage, presence and the console's own events are still to come.
 
+mod access;
 mod caller;
 mod channels;
 mod connection;
 mod drain;
+mod events;
+mod filter;
+mod index;
 mod limit;
 mod message;
 mod open;
+mod outbox;
+mod owners;
 mod server;
 
 use std::io::{Read, Write};
