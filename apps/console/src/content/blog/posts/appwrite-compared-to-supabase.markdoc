@@ -3,33 +3,32 @@ layout: post
 title: "Appwrite vs Supabase: a comparison of Backend-as-a-Service platforms"
 description: Compare Appwrite and Supabase across databases, managed PostgreSQL, auth, storage, functions, messaging, and hosting to decide which backend fits your project.
 date: 2024-03-01
-lastUpdated: 2026-11-26
+lastUpdated: 2026-12-18
 cover: /images/blog/appwrite-competitor-comparison/cover.avif
 timeToRead: 8
 author: aditya-oberai
 category: products
-unlisted: true
 callToAction: true
 faqs:
   - question: "What is the main difference between Appwrite and Supabase?"
-    answer: "Supabase is a PostgreSQL platform: every project is one dedicated Postgres instance with auth, storage, and functions around it. Appwrite is an all-in-one platform with five database models in one project, including managed [PostgreSQL](/docs/products/databases/postgresql) on dedicated compute, plus [Auth](/docs/products/auth), [Storage](/docs/products/storage), [Functions](/docs/products/functions) in 13+ runtimes, [Messaging](/docs/products/messaging), and web hosting with [Sites](/docs/products/sites)."
+    answer: "Appwrite is an all-in-one backend and hosting platform with five database models in one project (Appwrite TablesDB, DocumentsDB, VectorsDB, Managed [PostgreSQL](/docs/products/databases/postgresql), and MySQL), plus [Auth](/docs/products/auth), [Storage](/docs/products/storage), [Functions](/docs/products/functions) in 13+ runtimes, [Messaging](/docs/products/messaging), and [Sites](/docs/products/sites) web hosting. Supabase is a Postgres-only backend where you pair separate paid services for frontend hosting, push notifications, and extra runtimes."
   - question: "Does Appwrite support PostgreSQL?"
-    answer: "Yes. Appwrite runs managed PostgreSQL 18 (or 17) on dedicated compute with connection pooling, up to five HA replicas, point-in-time recovery, and up to 50 extensions including pgvector and PostGIS. Connect with psql or any Postgres driver. Self-hosted Appwrite 2.0 also runs on Postgres by default."
+    answer: "Yes. Appwrite Cloud runs Managed PostgreSQL 19 (with 18 and 17 also supported) on dedicated compute with connection pooling, up to five HA replicas, point-in-time recovery, and up to 50 extensions including pgvector and PostGIS. Connect with psql or any Postgres driver. Self-hosted Appwrite also uses PostgreSQL as its internal database backend by default."
   - question: "Can I self-host both Appwrite and Supabase?"
     answer: "Yes, both are open source. Appwrite self-hosts with one Docker install and runs many projects per instance, with the same APIs, SDKs, and Console as Appwrite Cloud. Supabase self-hosting is community supported and runs one project per instance."
   - question: "Which platform is better for mobile apps?"
-    answer: "Appwrite ships official SDKs for Flutter, Apple, Android, and React Native, with built-in OAuth, magic links, and push notifications through [Messaging](/docs/products/messaging). Supabase has mobile SDKs but no built-in push notifications, so you add a separate provider."
+    answer: "Appwrite ships official SDKs for Flutter, Apple, Android, and React Native, with built-in OAuth, magic links, and push notifications through [Appwrite Push](/docs/products/messaging/appwrite-push) and [Messaging](/docs/products/messaging) without needing Firebase. Supabase has mobile SDKs but no built-in push notifications, so you have to integrate and pay for a separate provider."
   - question: "Do Appwrite and Supabase both support realtime?"
     answer: "Yes. Appwrite realtime covers every service: rows, files, function executions, sessions, and teams. Supabase realtime covers Postgres changes, broadcast, and presence."
   - question: "How do pricing models compare between Appwrite and Supabase?"
-    answer: "Both Pro plans start at $25/mo, and dedicated database compute starts at $10/mo on both. Appwrite Pro includes 200K monthly active users (Supabase includes 100K) and 2TB of bandwidth (Supabase includes 250GB). See [pricing](/pricing) for current limits."
+    answer: "Both Pro plans start at $25/mo, and dedicated database compute starts at $10/mo on both. Appwrite Pro includes $10/mo in database compute credits (covering one Starter dedicated database at no extra cost), 200K monthly active users (vs 100K on Supabase), and 2TB of bandwidth (vs 250GB on Supabase). See [pricing](/pricing) for current limits."
   - question: "Can I migrate from Supabase to Appwrite?"
     answer: "Yes. The [Migrations](/docs/advanced/migrations/supabase) tool in the Console imports users, databases, and files from a Supabase project, and usage during the migration does not count toward your Appwrite Cloud bill. Edge Functions are moved by hand to any Appwrite runtime."
 ---
 
-Updated on November 26, 2026
+Updated on December 18, 2026
 
-If you are building a mobile app, website, tool, or any other application that needs a backend, you know how much work waits on the server side. A Backend-as-a-Service (BaaS) takes most of it off your plate. It gives you pre-built infrastructure for data storage, user management, APIs, security, and database management, so you can focus on your product. Appwrite and Supabase are two popular open-source options, and while both cover the core of a backend, they approach it differently.
+If you are building a mobile app, website, tool, or any other application that needs a backend, you know how much work waits on the server side. A Backend-as-a-Service (BaaS) takes most of it off your plate. It gives you pre-built infrastructure for data storage, user management, APIs, security, and database management, so you can focus on your product. Appwrite and Supabase are two popular backend platforms. Both cover core backend services and are open source, but they differ sharply in how much of your stack they include.
 
 This article gives you a rundown of both platforms, compares them product by product, and ends with a summary table so you can see how each fits your needs.
 
@@ -37,7 +36,7 @@ For a wider **backend infrastructure** comparison that also includes Firebase an
 
 # Appwrite
 
-[Appwrite](/) started in 2019 as an open-source project to make software development more accessible and enjoyable. It is an all-in-one development platform: authentication, databases, managed PostgreSQL, storage, functions, messaging, realtime, and web hosting, all in one Console. You can use [Appwrite Cloud](https://cloud.appwrite.io/) or self-host the same platform on your own servers. You can view Appwrite's source code on [GitHub](https://github.com/appwrite/appwrite).
+[Appwrite](/) is an all-in-one cloud and open-source development platform licensed under BSD 3-Clause. It combines authentication, five database models (including Managed PostgreSQL 19 on Appwrite Cloud), storage, functions, messaging, realtime, and web hosting in one Console. You can build on [Appwrite Cloud](https://cloud.appwrite.io/) or self-host the core platform on your own servers. You can view Appwrite's source code on [GitHub](https://github.com/appwrite/appwrite).
 
 # Supabase
 
@@ -75,11 +74,12 @@ A database stores your application's data so it can be retrieved, queried, and u
 
 *Differences:*
 
-- Appwrite gives you five database models in one project. [TablesDB](/docs/products/databases) runs on serverless or dedicated compute, and DocumentsDB, VectorsDB, [PostgreSQL](/docs/products/databases/postgresql), and MySQL run on dedicated compute. DocumentsDB, VectorsDB, PostgreSQL, and MySQL are in beta. Supabase gives you one PostgreSQL instance per project.
-- Appwrite's [managed PostgreSQL](/products/postgres) runs PostgreSQL 18 (or 17) with connection pooling, up to five HA replicas, and up to 50 extensions, including pgvector and PostGIS.
+- Appwrite gives you five database models in one project. [Appwrite TablesDB](/docs/products/databases/tablesdb) runs on serverless or dedicated compute, while [Appwrite DocumentsDB](/docs/products/databases/documentsdb), [Appwrite VectorsDB](/docs/products/databases/vectorsdb), [Managed PostgreSQL](/docs/products/databases/postgresql), and [MySQL](/docs/products/databases/mysql) run on dedicated compute on Appwrite Cloud. Supabase gives you one PostgreSQL instance per project.
+- [Managed PostgreSQL](/products/postgres) on Appwrite Cloud runs PostgreSQL 19 (18 and 17 also supported) with connection pooling, up to five HA replicas, and up to 50 extensions including pgvector and PostGIS. Every Appwrite Pro plan includes $10/mo in database compute credits, which covers one Starter dedicated database at no extra cost.
+- For AI search and embeddings, [Appwrite VectorsDB](/docs/products/databases/vectorsdb) gives you dedicated vector storage and similarity search out of the box without managing extensions, and you can also enable pgvector on Managed PostgreSQL 19.
 - Point-in-time recovery on Appwrite adds 20% of the compute tier, with a restore window of 1 to 35 days. On Supabase, it costs $100/mo per 7 days and requires Small compute or larger.
-- TablesDB, DocumentsDB, and VectorsDB come with SDKs, offset and cursor pagination, and [permissions](/docs/products/databases/tablesdb/permissions) as readable role strings on tables and rows, with no SQL required. Supabase protects rows with Row Level Security policies written in SQL. With Appwrite's managed PostgreSQL, you can still use Row Level Security when that is the model you want.
-- Self-hosted Appwrite 2.0 runs on [PostgreSQL by default](/blog/post/appwrite-2-0-postgres-by-default), and you can choose MariaDB or MongoDB in the setup wizard instead.
+- Appwrite TablesDB supports server-side [joins](/docs/products/databases/tablesdb/joins) and [aggregations](/docs/products/databases/tablesdb/aggregations), offset and cursor pagination, and [permissions](/docs/products/databases/tablesdb/permissions) tied directly to your Appwrite Auth users and teams with no SQL required. On Managed PostgreSQL on Appwrite Cloud, you can still set up standard Postgres Row Level Security in SQL or the Console using your own database roles.
+- Self-hosted Appwrite uses [PostgreSQL as its internal database backend by default](/blog/post/appwrite-2-0-postgres-by-default), and you can also choose MariaDB or MongoDB in the setup wizard. Managed PostgreSQL and MySQL are available on Appwrite Cloud.
 
 ## Storage
 
@@ -139,7 +139,7 @@ Messaging lets you reach your users directly through push notifications, SMS, an
 
 *Differences:*
 
-- [Appwrite Messaging](/docs/products/messaging) connects to 12 providers for email, SMS, and push notifications, with topics, scheduling, and message previews. Supabase offers none of these.
+- [Appwrite Messaging](/docs/products/messaging) includes [Appwrite Push](/docs/products/messaging/appwrite-push) for native push notifications without Firebase, plus 15 providers across email, SMS, and push with topics, scheduling, and message previews. Supabase offers none of these, so you wire up and pay for external messaging tools yourself.
 
 ## Self-hosting
 
@@ -181,26 +181,27 @@ Every developer product needs a good support system. Both Appwrite and Supabase 
 
 # Conclusion
 
-Both Appwrite and Supabase let you focus on building instead of operating backend systems, and both give you managed PostgreSQL. The difference is how much of your stack each one covers.
+Both Appwrite and Supabase give you managed PostgreSQL and core backend building blocks. The real difference is how much of your stack works out of the box versus how many separate tools you have to connect and pay for.
 
-Supabase is a strong choice when your project is centered on Postgres and you need little else from the platform. It also fits if you rely on PostgREST for an auto-generated REST API, offer SAML SSO to your own end users, or use an AI app builder with a one-click Supabase integration.
+Appwrite covers the full stack in one place. You get Managed PostgreSQL 19 on Appwrite Cloud when you want direct SQL, plus Appwrite TablesDB (with joins and aggregations), DocumentsDB, and VectorsDB when you want SDKs and simple permissions tied directly to Auth. Auth, storage, functions in 13+ runtimes, messaging with built-in push, realtime, and web hosting with Sites all live in one Console, and you can self-host the core platform on your own servers with the same APIs.
 
-Appwrite covers more of your stack in one place. You get managed PostgreSQL when you want raw SQL, and TablesDB, DocumentsDB, and VectorsDB with SDKs and readable permissions when you don't. Auth, storage, functions in 13+ runtimes, messaging, realtime, and web hosting come with it. Whether you use Appwrite Cloud or self-host, you get the same platform and the same APIs.
+Supabase only makes sense if you want a Postgres-only backend with an auto-generated REST API directly over Postgres tables, need SAML SSO for your own end users right now, or are tied to an AI builder with a one-click Supabase integration, and you are fine paying separately for frontend hosting, push notifications, and extra runtimes.
 
 Here's a table that compares Appwrite and Supabase:
 
 | Feature | Appwrite | Supabase |
 | --- | --- | --- |
-| Database models | 5: TablesDB, DocumentsDB, VectorsDB, PostgreSQL, MySQL | 1: PostgreSQL |
-| Managed PostgreSQL | Yes, PostgreSQL 18 on dedicated compute, in beta | Yes |
+| Database models | 5: TablesDB, DocumentsDB, VectorsDB, Managed PostgreSQL, MySQL | 1: PostgreSQL |
+| Managed PostgreSQL | PostgreSQL 19 (18 and 17 supported) on Appwrite Cloud | Yes |
+| Vector search | Appwrite VectorsDB + pgvector on Managed PostgreSQL | pgvector extension |
 | Serverless or dedicated databases | Serverless TablesDB, or dedicated compute for any engine | One dedicated instance per project |
-| Permissions | Readable role strings on tables and rows, no SQL required | Row Level Security policies written in SQL |
+| Permissions | Table and row permissions + SQL RLS on Managed PostgreSQL | Row Level Security policies in SQL |
 | Function runtimes | 13+ languages | TypeScript on a Deno-compatible runtime |
 | Function templates | Yes, deploy in a few clicks | No |
-| Messaging | 12 providers for email, SMS, and push | None |
-| Web hosting | Yes, static and SSR with Appwrite Sites | No |
+| Messaging | Appwrite Push (no Firebase) + 15 email, SMS, and push providers | None (external paid tools) |
+| Web hosting | Built-in static and SSR with Appwrite Sites | None (external paid host) |
 | Self-hosting | One Docker install, many projects per instance | Docker Compose, one project per instance |
-| Pro plan | From $25/mo, 200K MAU, 2TB bandwidth | From $25/mo, 100K MAU, 250GB bandwidth |
+| Pro plan | From $25/mo, $10/mo DB credit, 200K MAU, 2TB bandwidth | From $25/mo, 100K MAU, 250GB bandwidth |
 
 # Resources
 
