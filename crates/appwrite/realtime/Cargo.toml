@@ -20,13 +20,18 @@ http-body-util.workspace = true
 hyper.workspace = true
 hyper-util = { workspace = true, features = ["tokio"] }
 mimalloc.workspace = true
+php-std.workspace = true
 rand.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
 tokio = { workspace = true, features = ["io-util", "net", "sync", "time"] }
 tokio-websockets = { workspace = true, features = ["server"] }
 tracing.workspace = true
+utopia-abuse = { workspace = true, features = ["redis"] }
 utopia-async.workspace = true
+utopia-database.workspace = true
+utopia-http.workspace = true
+utopia-query.workspace = true
 utopia-span.workspace = true
 
 [lints]

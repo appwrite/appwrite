@@ -27,7 +27,7 @@ struct Open {
 #[derive(Default)]
 struct Connections {
     open: HashMap<u64, Open>,
-    /// Set with the schedule of the closes: a connection that joins later is in no schedule.
+    /// Set with the schedule of the closes: nothing joins after it.
     stopping: bool,
 }
 
@@ -38,22 +38,45 @@ pub(crate) struct Registry {
     connections: Mutex<Connections>,
 }
 
+/// A connection's place among the open ones, from before its handshake is answered until it is
+/// dropped. So the stop sees a connection that was promised and has not run yet.
+pub(crate) struct Membership {
+    registry: Arc<Registry>,
+    id: u64,
+    close: Arc<Notify>,
+}
+
+impl Membership {
+    /// Names the project, once it is known. Until then the connection counts for none.
+    pub(crate) fn place(&self, project: &str) {
+        if let Some(open) = self.registry.lock().open.get_mut(&self.id) {
+            project.clone_into(&mut open.project);
+        }
+    }
+
+    /// Returns when the server asks this connection to close, also when it asked earlier.
+    pub(crate) async fn closing(&self) {
+        self.close.notified().await;
+    }
+}
+
+impl Drop for Membership {
+    fn drop(&mut self) {
+        self.registry.lock().open.remove(&self.id);
+    }
+}
+
 impl Registry {
-    /// Adds a connection of `project`. It ends when the returned signal is notified, which it
-    /// already is when the server is stopping.
-    pub(crate) fn join(&self, project: &str) -> (u64, Arc<Notify>) {
+    /// Adds a connection, unless the server is stopping.
+    pub(crate) fn join(self: &Arc<Self>) -> Option<Membership> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let close = Arc::new(Notify::new());
         let mut connections = self.lock();
         if connections.stopping {
-            close.notify_one();
+            return None;
         }
-        connections.open.insert(id, Open { project: project.to_owned(), close: close.clone() });
-        (id, close)
-    }
-
-    pub(crate) fn leave(&self, id: u64) {
-        self.lock().open.remove(&id);
+        connections.open.insert(id, Open { project: String::new(), close: close.clone() });
+        Some(Membership { registry: self.clone(), id, close })
     }
 
     fn count(&self) -> usize {

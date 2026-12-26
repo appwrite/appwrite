@@ -244,7 +244,8 @@ impl State {
         let backends = Backends {
             cache: match redis.cache {
                 Some(connection) => {
-                    let connection = crate::telemetry::CountedConnection::new(connection, &*telemetry);
+                    let connection = crate::telemetry::CountedConnection::new(connection, &*telemetry)
+                        .with_socket(&config.redis.cache.host, config.redis.cache.port);
                     let writer = utopia_cache::AnyCodec::named(&config.cache_codec)?;
                     if shadow.is_none() {
                         dedicated = dedicated_cache(connection.clone(), writer, &config);
