@@ -1414,16 +1414,6 @@ dependencies = [
 
 [[package]]
 name = "md-5"
-version = "0.10.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
-dependencies = [
- "cfg-if",
- "digest 0.10.7",
-]
-
-[[package]]
-name = "md-5"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
@@ -1513,7 +1503,7 @@ dependencies = [
  "hickory-resolver",
  "hmac",
  "macro_magic",
- "md-5 0.11.0",
+ "md-5",
  "mongocrypt",
  "mongodb-internal-macros",
  "pbkdf2",
@@ -1857,7 +1847,7 @@ dependencies = [
  "bytes",
  "fallible-iterator",
  "hmac",
- "md-5 0.11.0",
+ "md-5",
  "memchr",
  "rand 0.10.5",
  "sha2 0.11.3",
@@ -2606,7 +2596,7 @@ dependencies = [
  "appwrite-worker",
  "async-nats",
  "futures-util",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "mongodb",
  "mysql_async",
  "redis",
@@ -3008,9 +2998,9 @@ dependencies = [
 name = "utopia-client"
 version = "0.1.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "http",
  "http-body-util",
  "hyper",
@@ -3057,7 +3047,7 @@ dependencies = [
  "bytes",
  "cc",
  "foldhash",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "hashbrown",
  "indexmap",
  "rustix",
@@ -3071,7 +3061,7 @@ dependencies = [
 name = "utopia-query"
 version = "0.1.1"
 dependencies = [
- "md-5 0.10.6",
+ "md-5",
  "thiserror",
  "utopia-php-std",
 ]
@@ -3083,7 +3073,7 @@ dependencies = [
  "async-nats",
  "bytes",
  "futures-util",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "opentelemetry",
  "redis",
  "serde",
@@ -3097,7 +3087,7 @@ dependencies = [
 name = "utopia-schedule"
 version = "0.1.0"
 dependencies = [
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "redis",
  "thiserror",
  "time",
@@ -3112,7 +3102,7 @@ name = "utopia-span"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "http-body-util",
  "hyper",
  "hyper-rustls",

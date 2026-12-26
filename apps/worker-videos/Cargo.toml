@@ -14,11 +14,11 @@ publish = false
 [workspace]
 
 [dependencies]
-aes-gcm = "0.10"
+aes-gcm = "0.11"
 appwrite-runtimes = { path = "../../crates/appwrite/runtimes" }
 appwrite-worker = { path = "../../crates/appwrite/worker" }
 async-trait = "0.1"
-base64 = "0.22"
+base64 = "0.23"
 bytes = "1"
 hex = "0.4"
 opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
