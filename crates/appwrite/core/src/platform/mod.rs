@@ -711,6 +711,14 @@ impl ProjectPhase<'_> {
     }
 }
 
+/// The most subscriptions, channels and queries one Realtime connection may hold.
+#[derive(Clone, Copy)]
+pub struct RealtimeLimits {
+    pub subscriptions: usize,
+    pub channels: usize,
+    pub queries: usize,
+}
+
 /// The names a project's clients address it by (PHP: the `Project` document's `getSessionKey()`,
 /// `getDeviceKey()` and `getCallbackScheme()`), as [`Hooks::project_names`] gives them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -761,6 +769,15 @@ pub trait Hooks: Send + Sync + 'static {
     /// CE's own hooks read it before [`Hooks::init`] runs.
     fn plan(&self, _context: &Context) -> Option<Map<String, Value>> {
         None
+    }
+
+    /// Apply the project's plan when a WebSocket opens outside the HTTP request lifecycle.
+    fn realtime_limits<'a>(
+        &'a self,
+        _project: &'a Project,
+        defaults: RealtimeLimits,
+    ) -> BoxFuture<'a, Result<RealtimeLimits>> {
+        Box::pin(async move { Ok(defaults) })
     }
 
     /// `passwordValidator` hook, called before storing a plaintext password.
