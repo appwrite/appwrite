@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Project\Http\Project\MockPhone;
 
 use Appwrite\Auth\Validator\Phone;
+use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event as QueueEvent;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
@@ -59,6 +60,7 @@ class Create extends Action
             ->inject('project')
             ->inject('dbForPlatform')
             ->inject('authorization')
+            ->inject('auditContext')
             ->callback($this->action(...));
     }
 
@@ -70,40 +72,49 @@ class Create extends Action
         Document $project,
         Database $dbForPlatform,
         Authorization $authorization,
+        AuditContext $auditContext,
     ) {
-        $auths = $project->getAttribute('auths', []);
+        $mockNumber = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $number, $otp): array {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
 
-        $mockNumbers = $auths['mockNumbers'] ?? [];
+            $auths = $project->getAttribute('auths', []);
 
-        if (\count($mockNumbers) >= APP_LIMIT_MOCK_PHONES) {
-            throw new Exception(Exception::MOCK_NUMBER_LIMIT_EXCEEDED);
-        }
+            $mockNumbers = $auths['mockNumbers'] ?? [];
 
-        foreach ($mockNumbers as $mockNumber) {
-            if ($mockNumber['phone'] === $number) {
-                throw new Exception(Exception::MOCK_NUMBER_ALREADY_EXISTS);
+            if (\count($mockNumbers) >= APP_LIMIT_MOCK_PHONES) {
+                throw new Exception(Exception::MOCK_NUMBER_LIMIT_EXCEEDED);
             }
-        }
 
-        // Set to now date
-        $mockNumber = [
-            'phone' => $number,
-            'otp' => $otp,
-            '$createdAt' => DateTime::now(),
-            '$updatedAt' => DateTime::now(),
-        ];
+            foreach ($mockNumbers as $mockNumber) {
+                if ($mockNumber['phone'] === $number) {
+                    throw new Exception(Exception::MOCK_NUMBER_ALREADY_EXISTS);
+                }
+            }
 
-        $mockNumbers[] = $mockNumber;
-        $auths['mockNumbers'] = $mockNumbers;
+            // Set to now date
+            $mockNumber = [
+                'phone' => $number,
+                'otp' => $otp,
+                '$createdAt' => DateTime::now(),
+                '$updatedAt' => DateTime::now(),
+            ];
 
-        $updates = new Document([
-            'auths' => $auths,
-        ]);
+            $mockNumbers[] = $mockNumber;
+            $auths['mockNumbers'] = $mockNumbers;
 
-        $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), $updates));
+            $updates = new Document([
+                'auths' => $auths,
+            ]);
+
+            $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), $updates));
+
+            return $mockNumber;
+        });
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents->setParam('number', $number);
+        // Old response formats leave out the number the label names
+        $auditContext->resource = 'project.mock-phone/' . $number;
 
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)

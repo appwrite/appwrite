@@ -19,7 +19,7 @@ pub const ROUTE: Route = route!(
     Method::PATCH, "/v1/reviews/repositories/:repositoryId/pulls/:pullNumber/findings/status",
     namespace: "", name: "updatePullFindingsStatus", sdk: "",
     scopes: &["public"], groups: &[Group::Api], labels: service::LABELS,
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(context: &mut Context) -> Result<Reply> {

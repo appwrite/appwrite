@@ -17,8 +17,10 @@ mod github;
 mod google;
 mod microsoft;
 mod mock;
+mod pkce;
 #[cfg(test)]
 mod requests;
+mod x;
 
 use std::sync::{Arc, OnceLock};
 
@@ -304,7 +306,7 @@ pub(crate) trait Provider: Send {
     fn base_mut(&mut self) -> &mut OAuth2;
 
     /// `getLoginURL()`.
-    fn login_url(&self) -> String;
+    fn login_url(&self, signing_key: &str) -> String;
 
     /// `getTokens($code)`: fetched once, then kept.
     async fn tokens(&mut self, code: &str) -> Outcome<Map<String, Json>>;
@@ -336,7 +338,7 @@ pub(crate) trait Provider: Send {
     }
 
     /// `parseState($state)`: `json_decode($state, true)`, `None` for anything but an array.
-    fn parse_state(&self, state: &str) -> Option<Map<String, Json>> {
+    fn parse_state(&mut self, state: &str, _signing_keys: &[String]) -> Option<Map<String, Json>> {
         assoc(state)
     }
 
@@ -398,14 +400,25 @@ pub(crate) fn adapter(
         "apple" => Box::new(apple::Apple::new(app_id, app_secret, callback, state, scopes)),
         "microsoft" => Box::new(microsoft::Microsoft::new(app_id, app_secret, callback, state, scopes)),
         "discord" => Box::new(discord::Discord::new(app_id, app_secret, callback, state, scopes)),
+        "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
     Some(provider)
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 9] =
-    ["apple", "discord", "github", "google", "microsoft", "mock", "mock-link-only", "mock-no-email", "mock-unverified"];
+pub(crate) const PORTED: [&str; 10] = [
+    "apple",
+    "discord",
+    "github",
+    "google",
+    "microsoft",
+    "mock",
+    "mock-link-only",
+    "mock-no-email",
+    "mock-unverified",
+    "x",
+];
 
 /// `json_decode($json, true)` when it decodes to an array: an object's entries, or a list's under
 /// their indexes.

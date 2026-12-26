@@ -24,7 +24,7 @@ pub const ROUTE: Route = route!(
     description: "/docs/references/project/list-video-profiles.md",
     group: "profiles", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("videoProfileList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

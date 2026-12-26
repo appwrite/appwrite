@@ -10,7 +10,7 @@ pub const ROUTE: Route = route!(
     Method::POST, "/v1/reviews/:reviewId/usage",
     namespace: "", name: "createReviewUsage", sdk: "",
     scopes: &["public"], groups: &[Group::Api], labels: service::LABELS,
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(context: &mut Context) -> Result<Reply> {

@@ -17,7 +17,7 @@ use utopia_database::{Collection, Database, Document, Kind, Value};
 use utopia_http::Response;
 
 use super::definitions::{self, Owner, Resolved};
-use super::job::{Fields, Job, Operation};
+use super::job::{Fields, Job, Operation, Queue};
 use super::{collection, database, model, sequence_text};
 use crate::Api;
 use crate::unported::Unported;
@@ -289,6 +289,7 @@ pub(in crate::http) async fn delete(
     let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
     let catalog = format!("database_{}", sequence_text(&parent));
 
+    let queue = Queue::of(context)?;
     context.commit();
     if !db.delete_document(&catalog, id).await? {
         return Err(Error::internal(format!("Failed to remove {} from DB", api.context())));
@@ -307,7 +308,7 @@ pub(in crate::http) async fn delete(
         collection: Some(&document),
         item: None,
     }
-    .publish(context)
+    .publish(context, &queue)
     .await?;
     Ok(context.no_content())
 }

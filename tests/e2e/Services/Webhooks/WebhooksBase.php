@@ -2126,6 +2126,11 @@ trait WebhooksBase
 
         // Cleanup
         $this->deleteWebhook($webhook['body']['$id']);
+
+        // The field has no fulltext index.
+        $list = $this->listWebhooks([Query::search('name', 'Filter')->toString()], true);
+        $this->assertSame(400, $list['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $list['body']['type']);
     }
 
     public function testListWebhooksFilterByEnabled(): void

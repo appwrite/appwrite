@@ -70,7 +70,13 @@ import {
 type OrganizationListResponse = Models.TeamList
 
 const ORGANIZATIONS_PAGE_SIZE = 100
-type OrganizationRecord = Models.Organization
+type OrganizationRecord = Models.Organization & {
+  /**
+   * TXT value that claims a domain another organization holds. Missing from the
+   * Console SDK, and from an API older than the field.
+   */
+  domainClaim?: string
+}
 type OrganizationPlan = Models.BillingPlan
 
 /**

@@ -226,6 +226,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "utopia-async",
+ "utopia-auth",
  "utopia-cache",
  "utopia-client",
  "utopia-database",
@@ -359,6 +360,7 @@ dependencies = [
  "utopia-async",
  "utopia-auth",
  "utopia-cache",
+ "utopia-circuit-breaker",
  "utopia-clickhouse",
  "utopia-client",
  "utopia-config",
@@ -589,6 +591,7 @@ dependencies = [
  "serde_json",
  "utopia-database",
  "utopia-http",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -6559,6 +6562,7 @@ dependencies = [
 name = "utopia-circuit-breaker"
 version = "0.1.0"
 dependencies = [
+ "event-listener",
  "hex",
  "redis",
  "sha1 0.10.7",
