@@ -40,6 +40,7 @@ tower.workspace = true
 php-std = { workspace = true, features = ["pcre"] }
 utopia-auth = { workspace = true, features = ["service"] }
 utopia-cache.workspace = true
+utopia-circuit-breaker.workspace = true
 utopia-clickhouse = { workspace = true, default-features = false }
 utopia-client = { workspace = true, default-features = false }
 utopia-config.workspace = true

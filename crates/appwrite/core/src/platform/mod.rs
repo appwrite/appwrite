@@ -18,6 +18,7 @@ mod layers;
 mod lifecycle;
 mod read_ahead;
 mod state;
+mod timelimit;
 
 /// Which origins a project accepts. The realtime server checks the origin of an opening
 /// connection with these, by the rules of a request, and has no request context to ask.
@@ -46,6 +47,7 @@ pub use hooks::resources::resource_token::ResourceToken;
 pub use params::ActionContext;
 pub use read_ahead::remember;
 pub use state::{Backends, BootError, State};
+pub use timelimit::Timelimit;
 
 use crate::Result;
 use crate::config::Config;
@@ -739,6 +741,12 @@ impl ProjectNames {
 /// All methods have CE defaults. Hooks are called a handful of times per
 /// request at most, so dynamic dispatch is negligible.
 pub trait Hooks: Send + Sync + 'static {
+    /// Built once for the ordinary rate limits when Redis is configured.
+    /// CE uses Redis directly.
+    fn timelimit_breaker(&self) -> Option<utopia_circuit_breaker::CircuitBreaker> {
+        None
+    }
+
     /// Plan flags for the request's project (`$plan`); `None` means no plan restrictions. A
     /// hook that resolves the plan keeps it in [`Context::extensions`] from [`Hooks::project`]:
     /// CE's own hooks read it before [`Hooks::init`] runs.

@@ -3,16 +3,15 @@
 
 use php_std::json::Flags;
 use serde_json::Value;
-use utopia_abuse::time_limit::{self, Redis, Store};
+use utopia_abuse::time_limit::{self, Store};
 use utopia_abuse::{TimeLimit, Verdict};
-use utopia_cache::redis::aio::ConnectionManager;
 use utopia_database::datetime::Timestamp;
 
 use crate::Result;
 use crate::database::users::Metadata;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
-use crate::platform::{Limit, Part};
+use crate::platform::{Limit, Part, Timelimit};
 
 /// `APP_LIMIT_UPLOAD_CHUNK_SIZE`.
 const UPLOAD_CHUNK_SIZE: i64 = 5 * 1024 * 1024;
@@ -46,7 +45,7 @@ pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
         // A success limit is only read here, and takes its hit once the request succeeded.
         let count = check && !limit.successes;
         let verdict =
-            verdict(context.state.abuse.as_ref(), key, limit.limit * multiplier, limit.seconds, count, now).await;
+            verdict(context.state.timelimit(), key, limit.limit * multiplier, limit.seconds, count, now).await;
         // A limiter outage fails open.
         let verdict = match verdict {
             Ok(verdict) => verdict,
@@ -77,7 +76,7 @@ pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
 /// The verdict of a limit of `limit` hits per `seconds` on `key` at `now`:
 /// counted (`check`) or only read, on `abuse` or on nothing.
 async fn verdict(
-    abuse: Option<&ConnectionManager>,
+    abuse: Option<Timelimit>,
     key: String,
     limit: i64,
     seconds: i64,
@@ -88,22 +87,22 @@ async fn verdict(
         if check { time_limit.check_at(now).await } else { time_limit.peek_at(now).await }
     }
     match abuse {
-        Some(redis) => on(TimeLimit::new(key, limit, seconds, Redis::new(redis.clone()))?, check, now).await,
+        Some(store) => on(TimeLimit::new(key, limit, seconds, store)?, check, now).await,
         None => on(TimeLimit::new(key, limit, seconds, time_limit::None)?, check, now).await,
     }
 }
 
 /// Gives back one hit of `limit` (with its unmultiplied limit, as PHP does)
-/// in the window `now` falls in; an outage is only logged. Nothing to give
+/// in the window `now` falls in; a guarded outage skips the release. Nothing to give
 /// back without a connection.
 pub(in crate::platform) async fn release_limit(
-    abuse: Option<&ConnectionManager>,
+    abuse: Option<Timelimit>,
     limit: &Limit,
     values: &[(String, String)],
     now: i64,
 ) {
     let Some(abuse) = abuse else { return };
-    let result = match TimeLimit::new(limit.key(values), limit.limit, limit.seconds, Redis::new(abuse.clone())) {
+    let result = match TimeLimit::new(limit.key(values), limit.limit, limit.seconds, abuse) {
         Ok(time_limit) => time_limit.release_at(now).await,
         Err(e) => Err(e),
     };
@@ -113,17 +112,17 @@ pub(in crate::platform) async fn release_limit(
 }
 
 /// Counts one hit of `limit` (limited to `max`, its multiplied limit) in the
-/// window `now` falls in; an outage is only logged. Nothing to count without
+/// window `now` falls in; a guarded outage skips the hit. Nothing to count without
 /// a connection.
 pub(in crate::platform) async fn hit_limit(
-    abuse: Option<&ConnectionManager>,
+    abuse: Option<Timelimit>,
     limit: &Limit,
     max: i64,
     values: &[(String, String)],
     now: i64,
 ) {
     let Some(abuse) = abuse else { return };
-    let result = match TimeLimit::new(limit.key(values), max, limit.seconds, Redis::new(abuse.clone())) {
+    let result = match TimeLimit::new(limit.key(values), max, limit.seconds, abuse) {
         Ok(time_limit) => time_limit.check_at(now).await.map(|_| ()),
         Err(e) => Err(e),
     };
@@ -147,7 +146,7 @@ pub(in crate::platform) async fn give_back(context: &Context) {
 }
 
 async fn release(context: &Context, limit: &Limit, now: i64) {
-    release_limit(context.state.abuse.as_ref(), limit, &context.abuse_params, now).await;
+    release_limit(context.state.timelimit(), limit, &context.abuse_params, now).await;
 }
 
 /// `Limit::values()`: every part a limit can be kept per, for this request:
