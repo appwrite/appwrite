@@ -51,8 +51,10 @@ struct Event<'a> {
 }
 
 #[derive(Deserialize)]
-struct Data {
+struct Data<'a> {
     channels: Vec<String>,
+    #[serde(borrow, default)]
+    payload: Option<&'a RawValue>,
     #[serde(default)]
     subscriptions: Option<IgnoredAny>,
 }
@@ -287,5 +289,6 @@ fn hand(payload: &[u8], index: &Index) -> serde_json::Result<usize> {
     };
     // Written once for all receivers: only the subscription IDs in front differ.
     let tail: Arc<str> = if fields.is_empty() { Arc::from("}}") } else { Arc::from(format!(",{fields}}}}}")) };
-    Ok(index.deliver(&event.project, &data.channels, &event.roles, &tail))
+    let payload = data.payload.map_or("", RawValue::get);
+    Ok(index.deliver(&event.project, &data.channels, &event.roles, payload, &tail))
 }

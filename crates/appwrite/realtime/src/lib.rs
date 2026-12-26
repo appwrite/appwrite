@@ -7,14 +7,15 @@
 //!
 //! So far: the listener, the upgrade, who may open a connection and with which channels, the
 //! `connected` greeting, `ping`, the limits on a frame and on silence, the stop, and the events
-//! of subscriptions that listen to everything. Subscriptions that filter receive nothing yet, and the
-//! messages that change a connection's subscriptions or its user are not in it yet.
+//! of its subscriptions, filtered by their queries. The messages that change a connection's
+//! subscriptions or its user are not in it yet.
 
 mod caller;
 mod channels;
 mod connection;
 mod drain;
 mod events;
+mod filter;
 mod index;
 mod limit;
 mod message;

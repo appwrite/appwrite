@@ -3,10 +3,12 @@
 //! An event names its project, its channels and the roles that may read it. Looking those up
 //! costs as much as the event has receivers, however many connections the project holds.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use crate::channels::Subscription;
+use crate::filter::{Filter, Payload};
 use crate::outbox::{Frame, Outbox};
 
 /// The role of an event everybody may read (`Role::any()`).
@@ -16,8 +18,7 @@ struct Listener {
     /// The subscription's place among its connection's.
     place: usize,
     id: Arc<str>,
-    /// Whether it takes every event of its channels. One that filters takes none yet.
-    all: bool,
+    filter: Arc<Filter>,
 }
 
 struct Held {
@@ -68,13 +69,14 @@ impl Index {
         let channels = index.projects.entry(project.to_owned()).or_default();
         for (place, (id, subscription)) in subscriptions.iter().enumerate() {
             let id: Arc<str> = Arc::from(id.as_str());
+            let filter = Arc::new(Filter::new(&subscription.queries));
             for channel in &subscription.channels {
                 let by_role = channels.entry(channel.clone()).or_default();
                 for role in &held.roles {
                     by_role.entry(role.clone()).or_default().entry(connection).or_default().push(Listener {
                         place,
                         id: id.clone(),
-                        all: subscription.listens_to_all(),
+                        filter: filter.clone(),
                     });
                 }
                 if !held.channels.contains(channel) {
@@ -115,10 +117,19 @@ impl Index {
     /// Queues an event for each connection that subscribed to one of `channels` under a role
     /// the event is readable by. A connection gets one frame, naming each of its matching
     /// subscriptions once, in the order it made them. Returns how many connections it was queued for.
-    pub(crate) fn deliver(&self, project: &str, channels: &[String], roles: &[String], tail: &Arc<str>) -> usize {
+    pub(crate) fn deliver(
+        &self,
+        project: &str,
+        channels: &[String],
+        roles: &[String],
+        payload: &str,
+        tail: &Arc<str>,
+    ) -> usize {
         let index = self.lock();
         let Some(subscribed) = index.projects.get(project) else { return 0 };
         let everybody = roles.iter().any(|role| role == ANY);
+        // Read at most once, and only for an event that reaches a subscription with queries.
+        let read = OnceCell::new();
         let mut receivers: HashMap<u64, Vec<(usize, &Arc<str>)>> = HashMap::new();
         for channel in channels {
             let Some(by_role) = subscribed.get(channel) else { continue };
@@ -128,7 +139,10 @@ impl Index {
                 roles.iter().filter_map(|role| by_role.get(role)).collect()
             };
             for (connection, listeners) in readable.into_iter().flatten() {
-                let matched = listeners.iter().filter(|listener| listener.all);
+                let matched = listeners.iter().filter(|listener| {
+                    listener.filter.listens_to_all()
+                        || listener.filter.passes(read.get_or_init(|| Payload::read(payload)))
+                });
                 receivers
                     .entry(*connection)
                     .or_default()
