@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use appwrite_core::platform::ActionContext;
+use appwrite_core::platform::{ActionContext, BoxFuture};
 use appwrite_core::{Error, ErrorType, Result};
 use serde_json::Value as Json;
 use utopia_database::database::BATCH_SIZE;
@@ -27,7 +27,17 @@ pub(crate) struct Target {
 }
 
 /// `Bulk\Update::action()`.
-pub(crate) async fn update(
+pub(crate) fn update<'a>(
+    context: &'a mut ActionContext<'_>,
+    api: Api,
+    target: Target,
+    data: Json,
+    queries: Vec<String>,
+) -> BoxFuture<'a, Result<Response>> {
+    Box::pin(update_documents(context, api, target, data, queries))
+}
+
+async fn update_documents(
     context: &mut ActionContext<'_>,
     api: Api,
     target: Target,
@@ -80,7 +90,16 @@ pub(crate) async fn update(
 }
 
 /// `Bulk\Upsert::action()`.
-pub(crate) async fn upsert(
+pub(crate) fn upsert<'a>(
+    context: &'a mut ActionContext<'_>,
+    api: Api,
+    target: Target,
+    documents: Vec<Json>,
+) -> BoxFuture<'a, Result<Response>> {
+    Box::pin(upsert_documents(context, api, target, documents))
+}
+
+async fn upsert_documents(
     context: &mut ActionContext<'_>,
     api: Api,
     target: Target,
@@ -149,7 +168,16 @@ pub(crate) async fn upsert(
 }
 
 /// `Bulk\Delete::action()`.
-pub(crate) async fn delete(
+pub(crate) fn delete<'a>(
+    context: &'a mut ActionContext<'_>,
+    api: Api,
+    target: Target,
+    queries: Vec<String>,
+) -> BoxFuture<'a, Result<Response>> {
+    Box::pin(delete_documents(context, api, target, queries))
+}
+
+async fn delete_documents(
     context: &mut ActionContext<'_>,
     api: Api,
     target: Target,
