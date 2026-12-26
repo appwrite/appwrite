@@ -409,6 +409,7 @@ struct Shared {
     options: Options,
     cache: Option<Arc<dyn Adapter>>,
     tally: Mutex<Tally>,
+    opened: event_listener::Event,
     instruments: RwLock<Option<Arc<Instruments>>>,
     telemetry: Mutex<Option<Arc<dyn Telemetry>>>,
 }
@@ -529,6 +530,7 @@ impl CircuitBreaker {
                 options,
                 cache,
                 tally: Mutex::new(Tally::default()),
+                opened: event_listener::Event::new(),
                 instruments: RwLock::new(None),
                 telemetry: Mutex::new(None),
             }),
@@ -780,6 +782,22 @@ impl CircuitBreaker {
         result
     }
 
+    /// The last state observed in this process, without polling a shared store or
+    /// advancing the circuit to half open.
+    pub fn local_state(&self) -> State {
+        lock(&self.shared.tally).state()
+    }
+
+    /// Waits until this process observes the circuit leave the closed state.
+    /// Returns immediately if open or half open. Does not poll a shared store.
+    pub async fn wait_for_open(&self) {
+        // Subscribe first so even a full cycle between the check and await wakes us.
+        let opened = self.shared.opened.listen();
+        if self.local_state() == State::Closed {
+            opened.await;
+        }
+    }
+
     /// Where the circuit stands now: an open circuit whose timeout has
     /// passed becomes half open here.
     ///
@@ -966,10 +984,15 @@ impl Shared {
         if state != State::HalfOpen || opened_at != tally.opened_at {
             tally.half_open_slow = 0;
         }
+        let opened = tally.state() == State::Closed && state != State::Closed;
         tally.state = Some(state);
         tally.failures = failures;
         tally.successes = successes;
         tally.opened_at = opened_at;
+        drop(tally);
+        if opened {
+            self.opened.notify(usize::MAX);
+        }
         Ok(())
     }
 
@@ -1138,6 +1161,9 @@ impl Shared {
 
     async fn set_state(&self, state: State) -> Result<(), Error> {
         lock(&self.tally).state = Some(state);
+        if state == State::Open {
+            self.opened.notify(usize::MAX);
+        }
         self.cache_set(&self.field(STATE), Stored::from(state.as_str())).await
     }
 

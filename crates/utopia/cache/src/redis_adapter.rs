@@ -126,7 +126,8 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static, K: Codec> Redis<C, K> {
                 Err(e) => {
                     attempts += 1;
                     if !idempotent || attempts > self.retry.max_retries() {
-                        return Err(Error::Redis(e.to_string()));
+                        let failed = if e.is_timeout() { Error::Timeout } else { Error::Redis };
+                        return Err(failed(e.to_string()));
                     }
                     self.retry.pause().await;
                 }

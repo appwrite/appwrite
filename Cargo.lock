@@ -359,6 +359,7 @@ dependencies = [
  "utopia-async",
  "utopia-auth",
  "utopia-cache",
+ "utopia-circuit-breaker",
  "utopia-clickhouse",
  "utopia-client",
  "utopia-config",
@@ -6558,6 +6559,7 @@ dependencies = [
 name = "utopia-circuit-breaker"
 version = "0.1.0"
 dependencies = [
+ "event-listener",
  "hex",
  "redis",
  "sha1 0.10.7",

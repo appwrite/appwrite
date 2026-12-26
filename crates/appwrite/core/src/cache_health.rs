@@ -1,89 +1,113 @@
 //! Silence is measured across clones of one cache connection. Only a reply
 //! on that connection can end it. An idle connection is never a failure.
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use utopia_async::sync::watch;
+use utopia_async::sync::{Mutex, watch};
 use utopia_cache::redis::{self, aio::ConnectionLike};
+use utopia_circuit_breaker::{CircuitBreaker, Options, State};
 
 const SILENCE: Duration = Duration::from_millis(1500);
+const OPEN_SECONDS: i64 = 1;
 const PROBE: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
 struct Progress {
     last: Option<Instant>,
-    testing: bool,
+    /// Ignore replies to commands issued before the last recovery.
+    recovered: Option<Instant>,
+    /// Dropped when the detector finishes, waking updates that saw a timeout.
+    testing: Option<watch::Sender<()>>,
 }
 
 pub(crate) struct Health {
     progress: Mutex<Progress>,
-    open: watch::Sender<bool>,
+    pub(crate) breaker: CircuitBreaker,
 }
 
 impl Health {
-    pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self { progress: Mutex::default(), open: watch::Sender::new(false) })
+    pub(crate) fn new(key: String) -> Arc<Self> {
+        let breaker =
+            CircuitBreaker::new(Options { key, timeout: OPEN_SECONDS, success_threshold: 1, ..Options::default() })
+                .expect("valid cache circuit breaker options");
+        Arc::new(Self { progress: Mutex::default(), breaker })
     }
 
-    pub(crate) fn unavailable(&self) -> bool {
-        *self.open.borrow()
+    fn unavailable(&self) -> bool {
+        self.breaker.local_state() != State::Closed
     }
 
-    /// An update that saw a timeout can wait for the probe before taking a connection.
+    /// An update that saw a timeout can wait for the detector before taking a connection.
     pub(crate) async fn before_update(&self) -> bool {
-        let mut open = self.open.subscribe();
-        if *open.borrow_and_update() {
-            return true;
-        }
-        let testing = self.progress.lock().unwrap_or_else(|e| e.into_inner()).testing;
-        if testing {
-            let _ = utopia_async::timeout(SILENCE + PROBE, open.changed()).await;
+        let testing = self.progress.lock().await.testing.as_ref().map(watch::Sender::subscribe);
+        if let Some(mut testing) = testing {
+            utopia_async::select! {
+                biased;
+                _ = self.breaker.wait_for_open() => return true,
+                _ = utopia_async::timeout(SILENCE + PROBE, testing.changed()) => {}
+            }
         }
         self.unavailable()
     }
 
-    pub(crate) fn observe<C: ConnectionLike + Clone + Send + Sync + 'static>(
+    pub(crate) async fn observe<C: ConnectionLike + Clone + Send + Sync + 'static>(
         self: &Arc<Self>,
         connection: &C,
         sent: Instant,
         failed: bool,
     ) {
-        let mut progress = self.progress.lock().unwrap_or_else(|e| e.into_inner());
+        let mut progress = self.progress.lock().await;
+        if self.unavailable() || progress.recovered.is_some_and(|at| sent < at) {
+            return;
+        }
         if !failed {
-            if !self.unavailable() {
-                progress.last = Some(Instant::now());
-            }
+            progress.last = Some(Instant::now());
             return;
         }
-        if progress.testing || progress.last.is_some_and(|last| last > sent) {
+        if progress.testing.is_some() || progress.last.is_some_and(|last| last > sent) {
             return;
         }
-        progress.testing = true;
+        progress.testing = Some(watch::Sender::new(()));
         let health = Arc::downgrade(self);
         let mut connection = connection.clone();
         utopia_async::spawn(async move {
+            // Confirm silence even if no other command is sent. A reply to a concurrent
+            // command also ends this check, but cannot close a tripped circuit.
             loop {
                 let began = Instant::now();
-                let ping = redis::cmd("PING");
-                let reply = utopia_async::timeout(PROBE, ping.query_async::<String>(&mut connection)).await;
-                let Some(health) = health.upgrade() else { break };
+                let remaining = SILENCE.saturating_sub(sent.elapsed());
+                let answered = !remaining.is_zero() && ping(&mut connection, PROBE.min(remaining)).await.is_ok();
+                let Some(health) = health.upgrade() else { return };
                 {
-                    let mut progress = health.progress.lock().unwrap_or_else(|e| e.into_inner());
-                    if matches!(reply, Ok(Ok(ref value)) if value == "PONG")
-                        || progress.last.is_some_and(|last| last > sent)
-                    {
-                        progress.testing = false;
+                    let mut progress = health.progress.lock().await;
+                    if answered || progress.last.is_some_and(|last| last > sent) {
+                        progress.testing = None;
                         progress.last = Some(Instant::now());
-                        if health.open.send_replace(false) {
-                            tracing::warn!("cache circuit closed");
-                        }
+                        return;
+                    }
+                    if sent.elapsed() >= SILENCE {
+                        health.breaker.trip().await.expect("process-local breaker");
+                        tracing::warn!("cache circuit opened");
                         break;
                     }
-                    if sent.elapsed() >= SILENCE && !health.open.send_replace(true) {
-                        tracing::warn!("cache circuit opened");
-                    }
                 }
-                utopia_async::sleep(PROBE.saturating_sub(began.elapsed())).await;
+                utopia_async::sleep(PROBE.saturating_sub(began.elapsed()).min(SILENCE.saturating_sub(sent.elapsed())))
+                    .await;
+            }
+            // Only a fresh PING may take the half-open turn. Bound it inside call so
+            // even a timeout records a failed probe and opens the circuit again.
+            loop {
+                utopia_async::sleep(Duration::from_secs(OPEN_SECONDS as u64)).await;
+                let Some(health) = health.upgrade() else { return };
+                let answered = health.breaker.call(|| false, ping(&mut connection, PROBE)).await;
+                if matches!(answered, Ok(true)) {
+                    let mut progress = health.progress.lock().await;
+                    progress.testing = None;
+                    progress.last = Some(Instant::now());
+                    progress.recovered = progress.last;
+                    tracing::warn!("cache circuit closed");
+                    return;
+                }
             }
         });
     }
@@ -101,15 +125,38 @@ impl Health {
             }
             return command.await;
         }
-        let mut open = self.open.subscribe();
-        if *open.borrow_and_update() {
-            return Err(unavailable());
-        }
         utopia_async::select! {
             biased;
-            _ = open.wait_for(|open| *open) => Err(unavailable()),
+            _ = self.breaker.wait_for_open() => Err(unavailable()),
             result = command => result,
         }
+    }
+}
+
+async fn ping(connection: &mut (impl ConnectionLike + Send), timeout: Duration) -> Result<bool, utopia_cache::Error> {
+    let ping = redis::cmd("PING");
+    match utopia_async::timeout(timeout, ping.query_async::<String>(connection)).await {
+        Ok(Ok(value)) if value == "PONG" => Ok(true),
+        Err(_) => Err(utopia_cache::Error::Timeout("Cache probe timed out".into())),
+        Ok(Err(error)) if error.is_timeout() => Err(utopia_cache::Error::Timeout(error.to_string())),
+        _ => Err(utopia_cache::Error::Redis("Cache probe failed".into())),
+    }
+}
+
+/// Every socket serving this cache must be usable before an update can start.
+pub(crate) struct Connections(pub(crate) Vec<Arc<Health>>);
+
+impl Connections {
+    pub(crate) async fn before_update(&self) -> bool {
+        if let [health] = self.0.as_slice() {
+            return health.before_update().await;
+        }
+        futures_util::future::try_join_all(
+            self.0.iter().map(|health| async { if health.before_update().await { Err(()) } else { Ok(()) } }),
+        )
+        .await
+        .is_err()
+            || self.0.iter().any(|health| health.unavailable())
     }
 }
 

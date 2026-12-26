@@ -138,7 +138,7 @@ pub struct State {
     pub runtime_delay: Option<crate::telemetry::RuntimeDelay>,
     /// How long the cache's connection takes next to a spare one ([`crate::telemetry::CacheConnections`]).
     pub cache_connections: Option<crate::telemetry::CacheConnections>,
-    pub(crate) cache_health: Option<Arc<crate::cache_health::Health>>,
+    pub(crate) cache_health: Option<crate::cache_health::Connections>,
     /// The executions of functions and sites (`executionStore`), in the ClickHouse of
     /// `config.executions_dsn`.
     pub executions: crate::executions::Store,
@@ -246,9 +246,13 @@ impl State {
         let backends = Backends {
             cache: match redis.cache {
                 Some(connection) => {
-                    let connection = crate::telemetry::CountedConnection::new(connection, &*telemetry)
-                        .with_socket(&config.redis.cache.host, config.redis.cache.port);
-                    cache_health = Some(connection.health.clone());
+                    let (connection, health) = crate::telemetry::CountedConnection::pool(
+                        connection.connections(),
+                        &config.redis.cache.host,
+                        config.redis.cache.port,
+                        telemetry.clone(),
+                    );
+                    cache_health = Some(health);
                     let writer = utopia_cache::AnyCodec::named(&config.cache_codec)?;
                     if shadow.is_none() {
                         dedicated = dedicated_cache(connection.clone(), writer, &config);

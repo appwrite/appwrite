@@ -850,13 +850,44 @@ impl<C> CountedConnection<C> {
         for reason in [TIMEOUT, CONNECTION, OTHER] {
             failures.add(0, &[("reason", reason.into())]);
         }
-        Self { connection, failures, socket: None, health: crate::cache_health::Health::new() }
+        Self { connection, failures, socket: None, health: crate::cache_health::Health::new("cache".into()) }
     }
 
     /// Also logs the state of the connection to `host` and `port` when its commands time out.
     pub fn with_socket(mut self, host: &str, port: u16) -> Self {
         self.socket = Some(CacheSocket::start(host, port));
         self
+    }
+
+    /// Each manager gets its own detector and probe. The failure counter and
+    /// socket diagnostics cover the whole pool, as before.
+    pub(crate) fn pool(
+        connections: &[C],
+        host: &str,
+        port: u16,
+        telemetry: Arc<dyn Telemetry>,
+    ) -> (utopia_cache::RoundRobin<Self>, crate::cache_health::Connections)
+    where
+        C: ConnectionLike + Clone + Send + Sync,
+    {
+        let first = Self::new(connections[0].clone(), &*telemetry).with_socket(host, port);
+        let mut counted = vec![first];
+        for (index, connection) in connections.iter().enumerate().skip(1) {
+            counted.push(Self {
+                connection: connection.clone(),
+                health: crate::cache_health::Health::new(format!("cache.{}", index + 1)),
+                failures: counted[0].failures.clone(),
+                socket: counted[0].socket.clone(),
+            });
+        }
+        let health = counted
+            .iter()
+            .map(|c| {
+                c.health.breaker.set_telemetry(telemetry.clone());
+                c.health.clone()
+            })
+            .collect();
+        (utopia_cache::RoundRobin::new(counted), crate::cache_health::Connections(health))
     }
 
     /// Counts `commands` that failed with `error` after `waited`.
@@ -889,7 +920,7 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> ConnectionLike for Count
                 Some(redis::Arg::Simple(b"HGET" | b"HGETALL" | b"HMGET" | b"GET" | b"PING" | b"EXISTS"))
             );
             let answer = self.health.run(read, self.connection.req_packed_command(cmd)).await;
-            self.health.observe(&self.connection, sent, answer.as_ref().is_err_and(|e| e.is_io_error()));
+            self.health.observe(&self.connection, sent, answer.as_ref().is_err_and(|e| e.is_io_error())).await;
             match &answer {
                 Ok(redis::Value::ServerError(error)) => self.refused(Some(error.code()), 1),
                 Ok(_) => {}
@@ -909,7 +940,7 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> ConnectionLike for Count
             let sent = Instant::now();
             let _in_flight = self.socket.as_ref().map(|socket| socket.sending(cmd.len()));
             let answers = self.health.run(false, self.connection.req_packed_commands(cmd, offset, count)).await;
-            self.health.observe(&self.connection, sent, answers.as_ref().is_err_and(|e| e.is_io_error()));
+            self.health.observe(&self.connection, sent, answers.as_ref().is_err_and(|e| e.is_io_error())).await;
             match &answers {
                 Ok(answers) => {
                     for answer in answers {
