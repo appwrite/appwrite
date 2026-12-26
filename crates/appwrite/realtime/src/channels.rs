@@ -1,6 +1,7 @@
 //! The channels and subscriptions a client names in its URL (PHP: `convertChannels`,
 //! `constructSubscriptions` and `convertQueries` of `Appwrite\Messaging\Adapter\Realtime`).
 
+use appwrite_core::platform::RealtimeLimits as Limits;
 use serde_json::Value;
 use utopia_database::Query;
 use utopia_query::Method;
@@ -32,14 +33,6 @@ const ALLOWED: [Method; 13] = [
     Method::Or,
     Method::Select,
 ];
-
-/// The most subscriptions, channels and queries one connection may hold.
-#[derive(Clone, Copy)]
-pub(crate) struct Limits {
-    pub(crate) subscriptions: usize,
-    pub(crate) channels: usize,
-    pub(crate) queries: usize,
-}
 
 pub(crate) struct Subscription {
     /// The key of this subscription among the URL's, as PHP's array keeps it.

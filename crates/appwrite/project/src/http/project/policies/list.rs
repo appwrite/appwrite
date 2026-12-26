@@ -34,16 +34,17 @@ impl From<&Document> for Id {
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { queries, total } = params;
+    let extra = ctx.policies();
 
     // Policies have different fields, so the queries see only their IDs.
-    let rows = PolicyId::IDS
+    let rows = PolicyId::ids(extra)
         .iter()
         .map(|id| Document::from_pairs([("$id", (*id).into())]))
         .collect::<utopia_database::Result<_>>()?;
     let (page, total) = queries.find_page::<Id>(rows, total).await?;
     let policies = page
         .iter()
-        .map(|id| Policy::new(&id.0, ctx.project()).ok_or_else(|| Error::new(ErrorType::GeneralServerError)))
+        .map(|id| Policy::new(&id.0, ctx.project(), extra).ok_or_else(|| Error::new(ErrorType::GeneralServerError)))
         .collect::<Result<_>>()?;
 
     Ok(ctx.ok(&PolicyList { total, policies }))

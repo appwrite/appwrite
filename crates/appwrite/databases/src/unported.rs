@@ -41,10 +41,12 @@ pub enum Unported {
     SchemaModel,
     /// A DocumentsDB document list, which Cloud's PHP serves with its own class.
     SlowQueryLog,
+    /// A schema change whose job goes to a queue this process's broker does not send to.
+    WorkerQueue,
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 14] = [
+pub const ALL: [Unported; 15] = [
     Unported::Transaction,
     Unported::TransactionPermissions,
     Unported::DedicatedDatabase,
@@ -59,6 +61,7 @@ pub const ALL: [Unported; 14] = [
     Unported::DatabaseReplicas,
     Unported::SchemaModel,
     Unported::SlowQueryLog,
+    Unported::WorkerQueue,
 ];
 
 impl Reason for Unported {
@@ -78,6 +81,7 @@ impl Reason for Unported {
             Unported::DatabaseReplicas => "databaseReplicas",
             Unported::SchemaModel => "schemaModel",
             Unported::SlowQueryLog => "slowQueryLog",
+            Unported::WorkerQueue => "workerQueue",
         }
     }
 
@@ -97,6 +101,7 @@ impl Reason for Unported {
             Unported::DatabaseReplicas => "Cloud database replica details are served by PHP.",
             Unported::SchemaModel => "This schema model is served by PHP.",
             Unported::SlowQueryLog => "This document list is served by PHP.",
+            Unported::WorkerQueue => "Schema changes of this project are served by PHP.",
         }
     }
 }
@@ -143,6 +148,7 @@ mod tests {
                 "databaseReplicas",
                 "schemaModel",
                 "slowQueryLog",
+                "workerQueue",
             ]
         );
     }

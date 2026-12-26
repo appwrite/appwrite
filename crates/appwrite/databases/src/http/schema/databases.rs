@@ -12,7 +12,7 @@ use utopia_database::value::from_plain;
 use utopia_database::{Attribute, Collection, Database, Document, Index, Kind, Value};
 use utopia_http::Response;
 
-use super::job::{Fields, Job, Operation};
+use super::job::{Fields, Job, Operation, Queue};
 use super::{database, model, sequence_text};
 use crate::Api;
 
@@ -159,6 +159,7 @@ pub(in crate::http) async fn update(
 pub(in crate::http) async fn delete(context: &mut ActionContext<'_>, api: Api, id: &str) -> Result<Response> {
     let db = context.db()?;
     let document = database(&db, api, id, false).await?;
+    let queue = Queue::of(context)?;
     context.commit();
     if !db.delete_document("databases", id).await? {
         return Err(Error::internal("Failed to remove collection from DB"));
@@ -176,7 +177,7 @@ pub(in crate::http) async fn delete(context: &mut ActionContext<'_>, api: Api, i
         collection: None,
         item: None,
     }
-    .publish(context)
+    .publish(context, &queue)
     .await?;
     Ok(context.no_content())
 }
