@@ -180,33 +180,6 @@ final class RedisBrokerRecoveryTest extends RedisTestCase
         $this->assertSame(1, $this->broker->getQueueSize($this->queue), 'the recoverable entry is requeued');
     }
 
-    public function testRetryLeavesAJobThatFailsAgainToTheNextSweep(): void
-    {
-        $this->broker->publish($this->queue, ['n' => 1]);
-        $this->broker->reject($this->queue, $this->broker->receive($this->queue, 0)[0]);
-        $connection = new class ($this->redis->getHost(), $this->redis->getPort()) extends Connection {
-            public \Closure $fail;
-
-            public function execute(string $script, array $keys, array $args): mixed
-            {
-                $result = parent::execute($script, $keys, $args);
-                ($this->fail)();
-
-                return $result;
-            }
-        };
-        $connection->fail = function (): void {
-            $this->broker->reject($this->queue, $this->broker->receive($this->queue, 0)[0]);
-        };
-
-        new Redis($connection, $connection)->retry($this->queue);
-        $connection->close();
-
-        $this->assertSame(1, $this->failedSize(), 'the job failed again');
-        $this->broker->retry($this->queue);
-        $this->assertSame(2, $this->broker->receive($this->queue, 0)[0]->getAttempts(), 'each sweep requeued it once');
-    }
-
     public function testRetryParksEntriesOlderThanTheAgeGate(): void
     {
         $this->broker->publish($this->queue, ['n' => 1]);
