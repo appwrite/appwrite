@@ -284,7 +284,7 @@ impl OAuth2 {
             Ok(response) => response,
             Err(utopia_client::Error::Destination(message)) => return Err(Exception::new(&message, 400).into()),
             Err(error) => {
-                tracing::info!(error = %error, "OAuth2 provider request failed");
+                tracing::info!(error = error.php_class(), "OAuth2 provider request failed");
                 return Ok(String::new());
             }
         };
