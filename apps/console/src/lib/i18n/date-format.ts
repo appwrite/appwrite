@@ -3,15 +3,10 @@ import type { Locale } from 'date-fns'
 import { enUS } from 'date-fns/locale/en-US'
 import { he as heDateFns } from 'date-fns/locale/he'
 import { ja as jaDateFns } from 'date-fns/locale/ja'
-import { enUS as enDayPickerLocale } from 'react-day-picker/locale/en-US'
-import { he as heDayPickerLocale } from 'react-day-picker/locale/he'
-import { ja as jaDayPickerLocale } from 'react-day-picker/locale/ja'
 import {
   getActiveLanguage,
   type SupportedLanguage,
 } from '@/lib/i18n/active-language'
-
-type DayPickerLocale = typeof enDayPickerLocale
 
 const DATE_FNS_LOCALES: Record<SupportedLanguage, Locale> = {
   en: enUS,
@@ -25,12 +20,6 @@ const INTL_LOCALES: Record<SupportedLanguage, string> = {
   ja: 'ja-JP',
 }
 
-const DAY_PICKER_LOCALES: Record<SupportedLanguage, DayPickerLocale> = {
-  en: enDayPickerLocale,
-  he: heDayPickerLocale,
-  ja: jaDayPickerLocale,
-}
-
 export function getDateFnsLocale(
   language: SupportedLanguage = getActiveLanguage(),
 ): Locale {
@@ -41,12 +30,6 @@ export function getIntlLocale(
   language: SupportedLanguage = getActiveLanguage(),
 ): string {
   return INTL_LOCALES[language] ?? 'en-US'
-}
-
-export function getDayPickerLocale(
-  language: SupportedLanguage = getActiveLanguage(),
-): DayPickerLocale {
-  return DAY_PICKER_LOCALES[language] ?? enDayPickerLocale
 }
 
 /** date-fns `format` with locale derived from the active UI language. */
