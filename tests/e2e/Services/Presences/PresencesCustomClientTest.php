@@ -28,8 +28,22 @@ final class PresencesCustomClientTest extends Scope
 
     private static array $presenceApiKeyCache = [];
 
+    /** The project later tests share, kept while a test uses one of its own. */
+    private ?array $shared = null;
+
+    protected function tearDown(): void
+    {
+        // Realtime removes the presence of a closed connection's user in the background, so no later test may use that user.
+        if ($this->shared !== null) {
+            self::$project = $this->shared;
+        }
+
+        parent::tearDown();
+    }
+
     private function bootstrapIsolatedProject(): array
     {
+        $this->shared = self::$project;
         $project = $this->getProject(true);
         self::$project = $project;
 
