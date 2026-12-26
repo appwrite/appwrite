@@ -9,6 +9,8 @@ use Appwrite\Auth\OAuth2;
 
 class Yammer extends OAuth2
 {
+    protected array $scopes = [];
+
     /**
      * @var string
      */
