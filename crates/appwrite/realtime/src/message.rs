@@ -16,7 +16,7 @@ pub(crate) fn error(code: u16, message: &str) -> String {
 }
 
 /// The answer to the message `raw`.
-pub(crate) fn answer(raw: &[u8]) -> String {
+pub(crate) fn answer(raw: &[u8], admin: bool) -> String {
     let message = match serde_json::from_slice::<Value>(raw) {
         Ok(Value::Object(message)) => message,
         // `json_decode()` gives null for what is no JSON, and a list has neither key.
@@ -29,6 +29,9 @@ pub(crate) fn answer(raw: &[u8]) -> String {
     }
     match message.get("type") {
         Some(Value::String(kind)) if kind == PING => PONG.to_owned(),
+        Some(Value::String(kind)) if admin && kind == "authentication" => {
+            error(FORMAT_INVALID, "Cannot re-authenticate on an admin-mode connection.")
+        }
         _ => error(FORMAT_INVALID, "Message type is not valid."),
     }
 }
