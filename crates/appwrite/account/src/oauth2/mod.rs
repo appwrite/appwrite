@@ -12,8 +12,10 @@
 pub(crate) mod config;
 
 mod apple;
+mod bitbucket;
 mod discord;
 mod github;
+mod gitlab;
 mod google;
 mod microsoft;
 mod mock;
@@ -395,7 +397,9 @@ pub(crate) fn adapter(
         "mock-link-only" => {
             Box::new(mock::Mock::new(mock::Variant::LinkOnly, app_id, app_secret, callback, state, scopes))
         }
+        "bitbucket" => Box::new(bitbucket::Bitbucket::new(app_id, app_secret, callback, state, scopes)),
         "github" => Box::new(github::Github::new(app_id, app_secret, callback, state, scopes)),
+        "gitlab" => Box::new(gitlab::Gitlab::new(app_id, app_secret, callback, state, scopes)),
         "google" => Box::new(google::Google::new(app_id, app_secret, callback, state, scopes)),
         "apple" => Box::new(apple::Apple::new(app_id, app_secret, callback, state, scopes)),
         "microsoft" => Box::new(microsoft::Microsoft::new(app_id, app_secret, callback, state, scopes)),
@@ -407,10 +411,12 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 10] = [
+pub(crate) const PORTED: [&str; 12] = [
     "apple",
+    "bitbucket",
     "discord",
     "github",
+    "gitlab",
     "google",
     "microsoft",
     "mock",
