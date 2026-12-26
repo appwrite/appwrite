@@ -57,24 +57,21 @@ impl Remote {
         let servers: Vec<&str> = servers.split(',').map(str::trim).filter(|server| !server.is_empty()).collect();
         let lookup = Recursive::new(&servers).map_err(|e| e.to_string())?;
         let installed = INSTALLED.get();
-        let public = |client: Client| {
-            installed.cloned().unwrap_or_else(|| {
-                client.with_destinations(Arc::new(destinations.clone())).with_trace_propagation(false)
-            })
-        };
+        let client = installed.cloned().unwrap_or_else(|| {
+            Client::new().with_destinations(Arc::new(destinations.clone())).with_trace_propagation(false)
+        });
+        let photos = installed.cloned().unwrap_or_else(|| {
+            Client::with_adapter(HyperAdapter::negotiated())
+                .with_destinations(Arc::new(destinations.clone()))
+                .with_trace_propagation(false)
+        });
         Ok(Self {
-            photos: public(Client::with_adapter(HyperAdapter::negotiated()))
+            photos: photos
                 .with_max_redirects(MAX_REDIRECTS)
                 .with_connect_timeout(Duration::from_secs(2))
                 .with_timeout(Duration::from_secs(5)),
-            client: public(Client::new())
-                .with_connect_timeout(Duration::from_secs(5))
-                .with_timeout(Duration::from_secs(15)),
-            browser: installed
-                .cloned()
-                .unwrap_or_default()
-                .with_max_redirects(MAX_REDIRECTS)
-                .with_timeout(Duration::from_secs(30)),
+            client: client.with_connect_timeout(Duration::from_secs(5)).with_timeout(Duration::from_secs(15)),
+            browser: installed.cloned().unwrap_or_default().with_timeout(Duration::from_secs(30)),
             hostname: PublicHostname::new(destinations, lookup),
         })
     }
@@ -129,7 +126,7 @@ impl Remote {
             .header("Content-Type", "application/json")
             .body(serde_json::to_vec(screenshot)?);
         let answer = request.send().await?;
-        if answer.status().as_u16() >= 400 {
+        if !answer.status().is_success() {
             return Err(ScreenshotError::Refused(String::from_utf8_lossy(answer.body()).into_owned()));
         }
         let image = answer.into_body();
