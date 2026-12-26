@@ -131,8 +131,13 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
                     silent = Instant::now() + SILENCE;
                     if received.is_text() || received.is_binary() {
                         let response = match message::answer(received.as_payload(), state, &mut opened, &listening).await {
-                            Ok(Some(text)) => text,
-                            Ok(None) => continue,
+                            Ok(message::Answer::Send(text)) => text,
+                            Ok(message::Answer::Queued) => continue,
+                            Ok(message::Answer::Authenticated) => {
+                                // This frame had already left the previous owner's outbox.
+                                writing.next = None;
+                                continue;
+                            }
                             Err(refusal) if matches!(refusal.code, 1008 | TRY_AGAIN_LATER) => {
                                 reject(&mut socket, refusal).await;
                                 break;

@@ -633,6 +633,7 @@ dependencies = [
  "utopia-php-std",
  "utopia-query",
  "utopia-span",
+ "utopia-validators",
 ]
 
 [[package]]

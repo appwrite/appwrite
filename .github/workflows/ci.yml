@@ -2539,14 +2539,12 @@ jobs:
         timeout-minutes: 20
         run: |
           events='RealtimeConsoleClientTest::test(?:CreateDeployment|ExecutionDoesNotLeakToCollidingConsoleUser)'
-          events+='|RealtimeCustomClientTest::test(?:ChannelDatabase|ChannelDocumentsdb|ChannelExecutions|ChannelMirrorEventsAcrossDatabasesAndTablesdb|ChannelVectorsDB|ConnectionRequiresAllFactors)'
-          messages='RealtimeConsoleClientTest::test(?:ManualAuthentication)'
-          messages+='|RealtimeCustomClientTest::test(?:BlockedUserConnectsAsGuest|DenyRealtimeGuestsPolicy|ManualAuthentication)'
+          events+='|RealtimeCustomClientTest::test(?:ChannelDatabase|ChannelDocumentsdb|ChannelExecutions|ChannelMirrorEventsAcrossDatabasesAndTablesdb|ChannelVectorsDB)'
           tail='RealtimeConsoleServerTest::test(?:TailEndsWhenConnectionAuthenticatesAsAnotherUser|TailEndsWhenMembershipIsRemoved|TailEndsWhenProjectIsClaimed|TailEndsWhenProjectIsTransferred|TailRequiresProjectAccess)'
           tail+='|RealtimeCustomClientTest::test(?:ConsoleTailEndsWithJwt|ConsoleTailReceivesCompactMetadata|ConsoleTailSeesEventsNotReadableByTheConsoleUser|ConsoleTailServerSideFilter|ConsoleTailUnauthorizedProjectIsRejected)'
           docker compose exec -T -e CI \
             appwrite vendor/bin/paratest --processes "$(nproc)" /usr/src/code/tests/e2e/Services/Realtime \
-            --exclude-filter "/(?:$events|$messages|$tail)(?: with data set .*)?$/" \
+            --exclude-filter "/(?:$events|$tail)(?: with data set .*)?$/" \
             --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus \
             --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
             --exclude-group responseCacheOutage --fail-on-empty-test-suite
