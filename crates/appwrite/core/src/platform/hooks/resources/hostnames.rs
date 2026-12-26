@@ -24,7 +24,7 @@ pub struct Rule {
 /// The `allowedHostnames` resource. Admin mode carries the console session,
 /// so only console hosts may use it: no platform hostnames, and a rule only
 /// of a trusted console project.
-pub(in crate::platform) fn allowed_hostnames(
+pub fn allowed_hostnames(
     ctx_state: &State,
     project: &Project,
     project_found: bool,
@@ -65,12 +65,7 @@ pub(in crate::platform) fn allowed_hostnames(
 
 /// The `allowedSchemes` resource: the console's schemes, and for a project
 /// outside admin mode `exp`, its callback scheme and its platforms' schemes.
-pub(in crate::platform) fn allowed_schemes(
-    state: &State,
-    project: &Project,
-    project_found: bool,
-    admin: bool,
-) -> Vec<String> {
+pub fn allowed_schemes(state: &State, project: &Project, project_found: bool, admin: bool) -> Vec<String> {
     let mut schemes = state.config.console_schemas.clone();
     if project_found && !project.is_console() && !admin {
         schemes.push("exp".to_owned());
@@ -87,18 +82,14 @@ pub(in crate::platform) fn allowed_schemes(
 }
 
 /// The host of the request's origin, else its referer: the domain [`rule_document`] looks up.
-pub(in crate::platform) fn origin_domain(request: &Request) -> Option<String> {
+pub fn origin_domain(request: &Request) -> Option<String> {
     let source = request.header("origin").and_then(network::url_host).filter(|h| !h.is_empty());
     source.or_else(|| request.header("referer").and_then(network::url_host)).filter(|h| !h.is_empty())
 }
 
 /// The rule stored for `domain`, empty when there is none (or no domain). It needs no project,
 /// so it may be read while the project is resolved.
-pub(in crate::platform) async fn rule_document(
-    state: &State,
-    platform_db: &Database,
-    domain: Option<&str>,
-) -> Result<Document> {
+pub async fn rule_document(state: &State, platform_db: &Database, domain: Option<&str>) -> Result<Document> {
     let Some(domain) = domain else {
         return Ok(Document::default());
     };
@@ -114,7 +105,7 @@ pub(in crate::platform) async fn rule_document(
 
 /// PHP's `rule` resource, of the rule [`rule_document`] read for the request's origin (or
 /// referer): the custom domain rule when it serves `project` or a trusted project.
-pub(in crate::platform) fn rule_for(state: &State, project: &Project, rule: &Document) -> Option<Rule> {
+pub fn rule_for(state: &State, project: &Project, rule: &Document) -> Option<Rule> {
     if rule.is_empty() {
         return None;
     }

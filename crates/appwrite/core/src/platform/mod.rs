@@ -19,6 +19,13 @@ mod lifecycle;
 mod read_ahead;
 mod state;
 
+/// Which origins a project accepts. The realtime server checks the origin of an opening
+/// connection with these, by the rules of a request, and has no request context to ask.
+pub mod origin {
+    pub use super::hooks::resources::hostnames::{
+        Rule, allowed_hostnames, allowed_schemes, origin_domain, rule_document, rule_for,
+    };
+}
 pub mod params;
 pub mod pwned;
 
