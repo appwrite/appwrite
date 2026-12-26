@@ -16,6 +16,7 @@ use php_std::json::Flags;
 use php_std::value as php;
 use serde_json::{Map, Value};
 use utopia_database::adapter::pool::Pooled;
+use utopia_database::database::METADATA;
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, PermissionType};
 
@@ -630,15 +631,13 @@ impl ProjectStore {
         {
             return Ok(Some(hit));
         }
-        // The load reads nothing its request read ahead, which may be older than the callers that
-        // share it.
-        let load = utopia_cache::ReadAhead::scope(async {
+        let load = async {
             let project = load(platform, id).await?.map(Arc::new);
             if let (Some(generation), Some(project)) = (&generation, &project) {
                 self.l1_put(id, generation, project.clone());
             }
             Ok(project)
-        });
+        };
         // A dry run records what its own load does to the cache.
         let Some(pool) = self.pool.as_ref().filter(|_| crate::shadow::dry_run().is_none()) else {
             return load.await;
@@ -649,8 +648,25 @@ impl ProjectStore {
         // Waiting for the loads of others, for their reads of the same document and for connections
         // ends here.
         let deadline = Instant::now() + Duration::from_secs_f64(pool.timeout().min(1e9)) * 2;
-        let load = utopia_pools::until(deadline, load);
-        self.loads.share(id, deadline, kept, load).await.unwrap_or_else(|| Err(waited()))
+        // A shared load cannot use a read started before the other callers arrived.
+        let load = utopia_cache::ReadAhead::scope(load);
+        utopia_pools::until(deadline, async {
+            let definition = if utopia_cache::ReadAhead::active() {
+                Some(platform.cache_base_keys(METADATA, Some("projects")).await?.1)
+            } else {
+                None
+            };
+            let answer = self.loads.share(id, deadline, kept, load).await;
+            // A fill in the shared load cannot clear an earlier miss in this caller's scope.
+            // Discard both reads even if the load failed after filling only the definition.
+            if let Some(definition) = definition {
+                let cache = platform.cache();
+                cache.forget_ahead(&definition);
+                cache.forget_ahead(&document_key);
+            }
+            answer.unwrap_or_else(|| Err(waited()))
+        })
+        .await
     }
 
     /// The copy of project `id` kept in process, whatever its generation and age: a guess at
