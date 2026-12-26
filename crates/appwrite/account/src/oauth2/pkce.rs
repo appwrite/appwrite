@@ -8,7 +8,7 @@ fn encode(bytes: &[u8]) -> String {
     php_std::encoding::base64_encode(bytes).replace('+', "-").replace('/', "_").replace('=', "")
 }
 
-fn decode(value: &str) -> Option<Vec<u8>> {
+pub(super) fn decode(value: &str) -> Option<Vec<u8>> {
     let standard = value.replace('-', "+").replace('_', "/");
     php_std::encoding::base64_decode(standard.as_bytes(), true)
 }

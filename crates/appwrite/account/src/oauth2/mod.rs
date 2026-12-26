@@ -12,6 +12,7 @@
 pub(crate) mod config;
 
 mod apple;
+mod bird_resend;
 mod bitbucket;
 mod discord;
 mod github;
@@ -404,6 +405,17 @@ pub(crate) fn adapter(
         "apple" => Box::new(apple::Apple::new(app_id, app_secret, callback, state, scopes)),
         "microsoft" => Box::new(microsoft::Microsoft::new(app_id, app_secret, callback, state, scopes)),
         "discord" => Box::new(discord::Discord::new(app_id, app_secret, callback, state, scopes)),
+        "bird" => {
+            Box::new(bird_resend::Adapter::new(bird_resend::Service::Bird, app_id, app_secret, callback, state, scopes))
+        }
+        "resend" => Box::new(bird_resend::Adapter::new(
+            bird_resend::Service::Resend,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -411,8 +423,9 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 12] = [
+pub(crate) const PORTED: [&str; 14] = [
     "apple",
+    "bird",
     "bitbucket",
     "discord",
     "github",
@@ -423,6 +436,7 @@ pub(crate) const PORTED: [&str; 12] = [
     "mock-link-only",
     "mock-no-email",
     "mock-unverified",
+    "resend",
     "x",
 ];
 
