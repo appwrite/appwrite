@@ -23,6 +23,8 @@ const LARGEST_MESSAGE: usize = 64_000;
 const SILENCE: Duration = Duration::from_secs(120);
 /// How long a refusal or a close frame may take to be written before the connection is given up.
 const WRITE: Duration = Duration::from_secs(1);
+/// The most pings a client may send while it takes none of the answers.
+const PINGS: usize = 64;
 /// The close code of a client that does not read its frames fast enough.
 const TRY_AGAIN_LATER: u16 = 1013;
 /// How long a client's remaining bytes are discarded after a close frame, before its socket is closed.
@@ -114,7 +116,12 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
                         let _ = tokio::time::timeout(WRITE, socket.flush()).await;
                         break;
                     }
-                    // Else a ping or a pong: the socket answers a ping by itself.
+                    // The socket answers a ping by itself, with a pong it queues beside the
+                    // outbox. A client that takes none of them may not make it queue more.
+                    else if received.is_ping() && writing.pinged() > PINGS {
+                        tracing::debug!(project = opened.project, reason = "slow_client", bound = "pings", "connection closed");
+                        break;
+                    }
                 }
                 // The socket has queued its own close frame: 1009 for a message over the
                 // limit, 1002 for a frame that breaks the protocol.
@@ -146,9 +153,18 @@ struct Writing {
     unflushed: bool,
     /// Whether a frame was handed to the socket yet.
     begun: bool,
+    /// The pings answered since the socket last wrote everything out.
+    pings: usize,
 }
 
 impl Writing {
+    /// Notes a ping, whose answer the socket now holds. The number it holds unwritten.
+    fn pinged(&mut self) -> usize {
+        self.unflushed = true;
+        self.pings += 1;
+        self.pings
+    }
+
     /// Writes as far as the client takes it, until a frame was handed over or one arrived.
     async fn step<S: AsyncRead + AsyncWrite + Unpin>(&mut self, socket: &mut WebSocketStream<S>) -> Step {
         std::future::poll_fn(|context| {
@@ -175,7 +191,10 @@ impl Writing {
                 }
             } else if self.unflushed {
                 match socket.poll_flush_unpin(context) {
-                    Poll::Ready(Ok(())) => self.unflushed = false,
+                    Poll::Ready(Ok(())) => {
+                        self.unflushed = false;
+                        self.pings = 0;
+                    }
                     Poll::Ready(Err(_)) => return Poll::Ready(Step::Broken),
                     Poll::Pending => {}
                 }

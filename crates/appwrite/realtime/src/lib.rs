@@ -7,8 +7,9 @@
 //!
 //! So far: the listener, the upgrade, who may open a connection and with which channels, the
 //! `connected` greeting, `ping`, the limits on a frame and on silence, the stop, and the events
-//! of its subscriptions, filtered by their queries. The messages that change a connection's
-//! subscriptions or its user are not in it yet.
+//! of its subscriptions, filtered by their queries. Not in it yet: the messages that change a
+//! connection's subscriptions or its user, the end of a connection whose access changes or
+//! expires, the limits on connections, usage, presence and the console's own events.
 
 mod caller;
 mod channels;

@@ -4,12 +4,14 @@
 //! each event once and hands it to its receivers. The reader never does an event's work, so a
 //! pub/sub server that drops a subscriber for reading too slowly has no reason to drop this one.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::mpsc::{Receiver, Sender, channel};
@@ -45,6 +47,7 @@ type Queued = (Vec<u8>, OwnedSemaphorePermit);
 #[derive(Deserialize)]
 struct Event<'a> {
     project: String,
+    #[serde(deserialize_with = "names")]
     roles: Vec<String>,
     #[serde(borrow)]
     data: &'a RawValue,
@@ -52,11 +55,30 @@ struct Event<'a> {
 
 #[derive(Deserialize)]
 struct Data<'a> {
+    #[serde(deserialize_with = "names")]
     channels: Vec<String>,
     #[serde(borrow, default)]
     payload: Option<&'a RawValue>,
     #[serde(default)]
     subscriptions: Option<IgnoredAny>,
+}
+
+/// A list of names as PHP encodes it: an array, or an object when the array's keys had gaps.
+fn names<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Names {
+        List(Vec<String>),
+        Keyed(BTreeMap<String, String>),
+    }
+    Ok(match Names::deserialize(deserializer)? {
+        Names::List(names) => names,
+        Names::Keyed(names) => names.into_values().collect(),
+    })
+}
+
+fn millis(time: Duration) -> u64 {
+    u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Ends its task when it is dropped.
@@ -154,12 +176,23 @@ async fn read(state: &State, queue: Sender<Queued>) -> Ended {
         // In a block of its own, so the connection is given up before the reader waits to try again.
         {
             let (mut sink, mut messages) = subscriber.split();
-            // A server that vanishes without closing the connection sends nothing, as a quiet one does.
+            // A server that vanishes without closing the connection sends nothing, as a quiet one
+            // does. So after a beat without a message it is pinged. A message proves it alive as
+            // an answer does: under a backlog the answer may come late, behind the messages.
+            let connected = Instant::now();
+            let heard = AtomicU64::new(0);
+            let since = |heard: &AtomicU64| connected + Duration::from_millis(heard.load(Ordering::Relaxed));
             let silent = async {
                 loop {
-                    tokio::time::sleep(BEAT).await;
+                    tokio::time::sleep_until(since(&heard) + BEAT).await;
+                    if since(&heard).elapsed() < BEAT {
+                        continue;
+                    }
+                    let asked = Instant::now();
                     let answer = tokio::time::timeout(BEAT, sink.ping::<utopia_cache::redis::Value>()).await;
-                    if !matches!(answer, Ok(Ok(_))) {
+                    if matches!(answer, Ok(Ok(_))) {
+                        heard.fetch_max(millis(connected.elapsed()), Ordering::Relaxed);
+                    } else if since(&heard) < asked {
                         return;
                     }
                 }
@@ -177,6 +210,7 @@ async fn read(state: &State, queue: Sender<Queued>) -> Ended {
                     }
                 };
                 let Some(message) = message else { break };
+                heard.fetch_max(millis(connected.elapsed()), Ordering::Relaxed);
                 match enqueue(message.get_payload_bytes().to_vec(), &room, &queue) {
                     Ok(()) => {}
                     Err(Full::Closed) => return Ended::Unqueued,
