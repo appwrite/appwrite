@@ -293,4 +293,17 @@ mod tests {
         let answer = utopia_async::timeout(Duration::from_secs(5), exchange).await.unwrap();
         assert!(answer.is_err_and(|e| e.message.contains("private or reserved")));
     }
+
+    /// Requests need not wait for the check because the client connects to no internal address:
+    /// here the name server never answers, and the host is this machine.
+    #[utopia_async::test]
+    async fn an_internal_host_is_never_connected_to() {
+        let dns = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let web = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let remote = Remote { hostname: local(&dns).hostname, ..Remote::from_env().unwrap() };
+        let url = format!("http://localhost:{}/", web.local_addr().unwrap().port());
+        let request = async { utopia_async::join!(remote.get(&url), remote.follow(url.parse().unwrap())) };
+        let _ = utopia_async::timeout(Duration::from_millis(500), request).await;
+        assert!(utopia_async::timeout(Duration::from_millis(100), web.accept()).await.is_err());
+    }
 }
