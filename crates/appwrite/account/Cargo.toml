@@ -15,6 +15,7 @@ hex.workspace = true
 hmac.workspace = true
 p256.workspace = true
 php-std.workspace = true
+rsa.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
