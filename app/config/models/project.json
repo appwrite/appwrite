@@ -1,0 +1,4265 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "authProvider": {
+            "title": "AuthProvider",
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Auth Provider.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["github"]
+                },
+                "name": {
+                    "description": "Auth Provider name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["GitHub"]
+                },
+                "appId": {
+                    "description": "OAuth 2.0 application ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["259125845563242502"]
+                },
+                "secret": {
+                    "description": "OAuth 2.0 application secret. Might be JSON string if provider requires extra configuration. This property is write-only and always returned empty.",
+                    "type": "string",
+                    "format": "password",
+                    "default": ""
+                },
+                "enabled": {
+                    "description": "Auth Provider is active and can be used to create session.",
+                    "type": "boolean",
+                    "default": false
+                }
+            },
+            "required": ["key", "name", "appId", "secret", "enabled"]
+        },
+        "authProviderList": {
+            "title": "Auth Providers List",
+            "type": "object",
+            "x-appwrite": {
+                "public": false
+            },
+            "properties": {
+                "total": {
+                    "description": "Total number of platforms that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "platforms": {
+                    "description": "List of platforms.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/authProvider"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "platforms"]
+        },
+        "oauth2Base": {
+            "title": "OAuth2Base",
+            "type": "object",
+            "x-appwrite": {
+                "abstract": true
+            },
+            "properties": {
+                "$id": {
+                    "description": "OAuth2 provider ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["github"]
+                },
+                "enabled": {
+                    "description": "OAuth2 provider is active and can be used to create sessions.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                }
+            },
+            "required": ["$id", "enabled"]
+        },
+        "oAuth2Github": {
+            "title": "OAuth2GitHub",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "GitHub OAuth2 client ID. For GitHub Apps, use the \"App ID\" when both an App ID and client ID are available.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["e4d87900000000540733"]
+                },
+                "clientSecret": {
+                    "description": "GitHub OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["5e07c00000000000000000000000000000198bcc"]
+                },
+                "prompt": {
+                    "description": "GitHub OAuth2 prompt values.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["select_account"]
+                    },
+                    "default": [],
+                    "examples": [
+                        ["select_account"]
+                    ]
+                },
+                "$id": {
+                    "const": "github"
+                }
+            },
+            "required": ["clientId", "clientSecret", "prompt"]
+        },
+        "oAuth2Discord": {
+            "title": "OAuth2Discord",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Discord OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["950722000000343754"]
+                },
+                "clientSecret": {
+                    "description": "Discord OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["YmPXnM000000000000000000002zFg5D"]
+                },
+                "prompt": {
+                    "description": "Discord OAuth2 prompt values.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["none", "consent"]
+                    },
+                    "default": [],
+                    "examples": [
+                        ["none"]
+                    ]
+                },
+                "$id": {
+                    "const": "discord"
+                }
+            },
+            "required": ["clientId", "clientSecret", "prompt"]
+        },
+        "oAuth2Figma": {
+            "title": "OAuth2Figma",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Figma OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["byay5H0000000000VtiI40"]
+                },
+                "clientSecret": {
+                    "description": "Figma OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["yEpOYn0000000000000000004iIsU5"]
+                },
+                "$id": {
+                    "const": "figma"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Dropbox": {
+            "title": "OAuth2Dropbox",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "appKey": {
+                    "description": "Dropbox OAuth2 app key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["jl000000000009t"]
+                },
+                "appSecret": {
+                    "description": "Dropbox OAuth2 app secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["g200000000000vw"]
+                },
+                "$id": {
+                    "const": "dropbox"
+                }
+            },
+            "required": ["appKey", "appSecret"]
+        },
+        "oAuth2Dailymotion": {
+            "title": "OAuth2Dailymotion",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "apiKey": {
+                    "description": "Dailymotion OAuth2 API key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["07a9000000000000067f"]
+                },
+                "apiSecret": {
+                    "description": "Dailymotion OAuth2 API secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["a399a90000000000000000000000000000d90639"]
+                },
+                "$id": {
+                    "const": "dailymotion"
+                }
+            },
+            "required": ["apiKey", "apiSecret"]
+        },
+        "oAuth2Bitbucket": {
+            "title": "OAuth2Bitbucket",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Bitbucket OAuth2 key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Knt70000000000ByRc"]
+                },
+                "secret": {
+                    "description": "Bitbucket OAuth2 secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["NMfLZJ00000000000000000000TLQdDx"]
+                },
+                "$id": {
+                    "const": "bitbucket"
+                }
+            },
+            "required": ["key", "secret"]
+        },
+        "oAuth2Bitly": {
+            "title": "OAuth2Bitly",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Bitly OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["d95151000000000000000000000000000067af9b"]
+                },
+                "clientSecret": {
+                    "description": "Bitly OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["a13e250000000000000000000000000000d73095"]
+                },
+                "$id": {
+                    "const": "bitly"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Box": {
+            "title": "OAuth2Box",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Box OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["deglcs00000000000000000000x2og6y"]
+                },
+                "clientSecret": {
+                    "description": "Box OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["OKM1f100000000000000000000eshEif"]
+                },
+                "$id": {
+                    "const": "box"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Autodesk": {
+            "title": "OAuth2Autodesk",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Autodesk OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5zw90v00000000000000000000kVYXN7"]
+                },
+                "clientSecret": {
+                    "description": "Autodesk OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["7I000000000000MW"]
+                },
+                "$id": {
+                    "const": "autodesk"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Google": {
+            "title": "OAuth2Google",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Google OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["120000000095-92ifjb00000000000000000000g7ijfb.apps.googleusercontent.com"]
+                },
+                "clientSecret": {
+                    "description": "Google OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["GOCSPX-2k8gsR0000000000000000VNahJj"]
+                },
+                "prompt": {
+                    "description": "Google OAuth2 prompt values.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["none", "consent", "select_account"]
+                    },
+                    "default": ["consent"],
+                    "examples": [
+                        ["consent"]
+                    ]
+                },
+                "nativeEnabled": {
+                    "description": "Native Google sign-in is active and can be used to create sessions from an ID token. Independent of enabled, which only controls the browser-based flow.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "nativeClientIds": {
+                    "description": "Additional OAuth2 client IDs accepted as ID token audiences for native sign-in, next to the client ID.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["YOUR_ANDROID_CLIENT_ID.apps.googleusercontent.com"]
+                    ]
+                },
+                "$id": {
+                    "const": "google"
+                }
+            },
+            "required": ["clientId", "clientSecret", "prompt", "nativeEnabled", "nativeClientIds"]
+        },
+        "oAuth2Zoom": {
+            "title": "OAuth2Zoom",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Zoom OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["QMAC00000000000000w0AQ"]
+                },
+                "clientSecret": {
+                    "description": "Zoom OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["GAWsG4000000000000000000007U01ON"]
+                },
+                "$id": {
+                    "const": "zoom"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Zoho": {
+            "title": "OAuth2Zoho",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Zoho OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1000.83C178000000000000000000RPNX0B"]
+                },
+                "clientSecret": {
+                    "description": "Zoho OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["fb5cac000000000000000000000000000000a68f6e"]
+                },
+                "prompt": {
+                    "description": "Zoho OAuth2 prompt values.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["consent"]
+                    },
+                    "default": [],
+                    "examples": [
+                        ["consent"]
+                    ]
+                },
+                "$id": {
+                    "const": "zoho"
+                }
+            },
+            "required": ["clientId", "clientSecret", "prompt"]
+        },
+        "oAuth2Yandex": {
+            "title": "OAuth2Yandex",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Yandex OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["6a8a6a0000000000000000000091483c"]
+                },
+                "clientSecret": {
+                    "description": "Yandex OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["bbf98500000000000000000000c75a63"]
+                },
+                "$id": {
+                    "const": "yandex"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2X": {
+            "title": "OAuth2X",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "customerKey": {
+                    "description": "X OAuth2 customer key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["slzZV0000000000000NFLaWT"]
+                },
+                "secretKey": {
+                    "description": "X OAuth2 secret key.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["tkEPkp00000000000000000000000000000000000000FTxbI9"]
+                },
+                "$id": {
+                    "const": "x"
+                }
+            },
+            "required": ["customerKey", "secretKey"]
+        },
+        "oAuth2WordPress": {
+            "title": "OAuth2WordPress",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "WordPress OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["130005"]
+                },
+                "clientSecret": {
+                    "description": "WordPress OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["PlBfJS0000000000000000000000000000000000000000000000000000EdUZJk"]
+                },
+                "$id": {
+                    "const": "wordpress"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Webflow": {
+            "title": "OAuth2Webflow",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Webflow OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["8bb20000000000000000000000000000000000000000000000000000000040dd"]
+                },
+                "clientSecret": {
+                    "description": "Webflow OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["59bf00000000000000000000000000000000000000000000000000000000fe59"]
+                },
+                "$id": {
+                    "const": "webflow"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Twitch": {
+            "title": "OAuth2Twitch",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Twitch OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["vvi0in000000000000000000ikmt9p"]
+                },
+                "clientSecret": {
+                    "description": "Twitch OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["pmapue000000000000000000zylw3v"]
+                },
+                "$id": {
+                    "const": "twitch"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Stripe": {
+            "title": "OAuth2Stripe",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Stripe OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["ca_UKibXX0000000000000000000006byvR"]
+                },
+                "apiSecretKey": {
+                    "description": "Stripe OAuth2 API secret key.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": [
+                        "sk_51SfOd000000000000000000000000000000000000000000000000000000000000000000000000000000000000000QGWYfp"
+                    ]
+                },
+                "$id": {
+                    "const": "stripe"
+                }
+            },
+            "required": ["clientId", "apiSecretKey"]
+        },
+        "oAuth2Spotify": {
+            "title": "OAuth2Spotify",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Spotify OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["6ec271000000000000000000009beace"]
+                },
+                "clientSecret": {
+                    "description": "Spotify OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["db068a000000000000000000008b5b9f"]
+                },
+                "$id": {
+                    "const": "spotify"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Slack": {
+            "title": "OAuth2Slack",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Slack OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["23000000089.15000000000023"]
+                },
+                "clientSecret": {
+                    "description": "Slack OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["81656000000000000000000000f3d2fd"]
+                },
+                "$id": {
+                    "const": "slack"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Podio": {
+            "title": "OAuth2Podio",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Podio OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite-oauth-test-app"]
+                },
+                "clientSecret": {
+                    "description": "Podio OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["Rn247T0000000000000000000000000000000000000000000000000000W2zWTN"]
+                },
+                "$id": {
+                    "const": "podio"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Notion": {
+            "title": "OAuth2Notion",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "oauthClientId": {
+                    "description": "Notion OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["341d8700-0000-0000-0000-000000446ee3"]
+                },
+                "oauthClientSecret": {
+                    "description": "Notion OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["secret_dLUr4b000000000000000000000000000000lFHAa9"]
+                },
+                "$id": {
+                    "const": "notion"
+                }
+            },
+            "required": ["oauthClientId", "oauthClientSecret"]
+        },
+        "oAuth2Salesforce": {
+            "title": "OAuth2Salesforce",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "customerKey": {
+                    "description": "Salesforce OAuth2 consumer key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["3MVG9I0000000000000000000000000000000000000000000000000000000000000000000000000C5Aejq"]
+                },
+                "customerSecret": {
+                    "description": "Salesforce OAuth2 consumer secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["3w000000000000e2"]
+                },
+                "prompt": {
+                    "description": "Salesforce OAuth2 prompt values.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["login", "consent"]
+                    },
+                    "default": [],
+                    "examples": [
+                        ["login"]
+                    ]
+                },
+                "$id": {
+                    "const": "salesforce"
+                }
+            },
+            "required": ["customerKey", "customerSecret", "prompt"]
+        },
+        "oAuth2Yahoo": {
+            "title": "OAuth2Yahoo",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Yahoo OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["dj0yJm000000000000000000000000000000000000000000000000000000000000000000000000000000000000Z4PWRm"]
+                },
+                "clientSecret": {
+                    "description": "Yahoo OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["cf978f0000000000000000000000000000c5e2e9"]
+                },
+                "$id": {
+                    "const": "yahoo"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Cloudflare": {
+            "title": "OAuth2Cloudflare",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Cloudflare OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["4b866000000000000000000000c9e4e2"]
+                },
+                "clientSecret": {
+                    "description": "Cloudflare OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["cfoc_5Q6YRl0000000000000000000000000000000000003d214f"]
+                },
+                "$id": {
+                    "const": "cloudflare"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2HuggingFace": {
+            "title": "OAuth2HuggingFace",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Hugging Face OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["2ab9cff9-d711-40ad-a91e-b08a49c42d24"]
+                },
+                "clientSecret": {
+                    "description": "Hugging Face OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["oauth_app_secret_wcLhRtl000000000000000000000xbNdLt"]
+                },
+                "$id": {
+                    "const": "huggingface"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Instagram": {
+            "title": "OAuth2Instagram",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Instagram OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "clientSecret": {
+                    "description": "Instagram OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "$id": {
+                    "const": "instagram"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Patreon": {
+            "title": "OAuth2Patreon",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Patreon OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "clientSecret": {
+                    "description": "Patreon OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "$id": {
+                    "const": "patreon"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Strava": {
+            "title": "OAuth2Strava",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Strava OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "clientSecret": {
+                    "description": "Strava OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "$id": {
+                    "const": "strava"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2VK": {
+            "title": "OAuth2VK",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "VK OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "clientSecret": {
+                    "description": "VK OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "$id": {
+                    "const": "vk"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Netlify": {
+            "title": "OAuth2Netlify",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Netlify OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "clientSecret": {
+                    "description": "Netlify OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "$id": {
+                    "const": "netlify"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Clerk": {
+            "title": "OAuth2Clerk",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Clerk OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["0000000000000000"]
+                },
+                "clientSecret": {
+                    "description": "Clerk OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "endpoint": {
+                    "description": "Clerk Frontend API domain.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["clerk.example.com"]
+                },
+                "$id": {
+                    "const": "clerk"
+                }
+            },
+            "required": ["clientId", "clientSecret", "endpoint"]
+        },
+        "oAuth2Supabase": {
+            "title": "OAuth2Supabase",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Supabase OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["00000000-0000-0000-0000-000000000000"]
+                },
+                "clientSecret": {
+                    "description": "Supabase OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "$id": {
+                    "const": "supabase"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Railway": {
+            "title": "OAuth2Railway",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Railway OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "clientSecret": {
+                    "description": "Railway OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["00000000000000000000000000000000"]
+                },
+                "$id": {
+                    "const": "railway"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Reddit": {
+            "title": "OAuth2Reddit",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Reddit OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["aBcD0000000000000000aB"]
+                },
+                "clientSecret": {
+                    "description": "Reddit OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["xYz00000000000000000000000000a"]
+                },
+                "$id": {
+                    "const": "reddit"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Vercel": {
+            "title": "OAuth2Vercel",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Vercel OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["cl_0000000000000000000000000000000"]
+                },
+                "clientSecret": {
+                    "description": "Vercel OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["vc_0000000000000000000000000000000000000000000000"]
+                },
+                "$id": {
+                    "const": "vercel"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Atlassian": {
+            "title": "OAuth2Atlassian",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Atlassian OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["uQ7mZ3s0000000000000000000000000"]
+                },
+                "clientSecret": {
+                    "description": "Atlassian OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["ATOA0000000000000000000000000000000000000000000000000000000000000000000000"]
+                },
+                "$id": {
+                    "const": "atlassian"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Line": {
+            "title": "OAuth2Line",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "LINE OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1650000000"]
+                },
+                "clientSecret": {
+                    "description": "LINE OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["a1b2c3d4e5f600000000000000000000"]
+                },
+                "$id": {
+                    "const": "line"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Linear": {
+            "title": "OAuth2Linear",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Linear OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e1c0000000000000000000000000000"]
+                },
+                "clientSecret": {
+                    "description": "Linear OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["9f8e7d6c5b4a00000000000000000000"]
+                },
+                "$id": {
+                    "const": "linear"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Roblox": {
+            "title": "OAuth2Roblox",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Roblox OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1234567890123456789"]
+                },
+                "clientSecret": {
+                    "description": "Roblox OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["RBX-0000000000000000000000000000000000000000000000000000000000000000000000"]
+                },
+                "$id": {
+                    "const": "roblox"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2WorkOS": {
+            "title": "OAuth2WorkOS",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "WorkOS OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["client_01H0000000000000000000000"]
+                },
+                "clientSecret": {
+                    "description": "WorkOS OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["wos0000000000000000000000000000000000000000000000000000000000000"]
+                },
+                "$id": {
+                    "const": "workos"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Linkedin": {
+            "title": "OAuth2Linkedin",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "LinkedIn OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["770000000000dv"]
+                },
+                "primaryClientSecret": {
+                    "description": "LinkedIn OAuth2 primary client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["WPL_AP1.2Bf0000000000000./HtlYw=="]
+                },
+                "$id": {
+                    "const": "linkedin"
+                }
+            },
+            "required": ["clientId", "primaryClientSecret"]
+        },
+        "oAuth2Disqus": {
+            "title": "OAuth2Disqus",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "publicKey": {
+                    "description": "Disqus OAuth2 public key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["cgegH70000000000000000000000000000000000000000000000000000Hr1nYX"]
+                },
+                "secretKey": {
+                    "description": "Disqus OAuth2 secret key.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["W7Bykj00000000000000000000000000000000000000000000000000003o43w9"]
+                },
+                "$id": {
+                    "const": "disqus"
+                }
+            },
+            "required": ["publicKey", "secretKey"]
+        },
+        "oAuth2Amazon": {
+            "title": "OAuth2Amazon",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Amazon OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["amzn1.application-oa2-client.87400c00000000000000000000063d5b2"]
+                },
+                "clientSecret": {
+                    "description": "Amazon OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["79ffe4000000000000000000000000000000000000000000000000000002de55"]
+                },
+                "$id": {
+                    "const": "amazon"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Etsy": {
+            "title": "OAuth2Etsy",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "keyString": {
+                    "description": "Etsy OAuth2 keystring.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["nsgzxh0000000000008j85a2"]
+                },
+                "sharedSecret": {
+                    "description": "Etsy OAuth2 shared secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["tp000000ru"]
+                },
+                "$id": {
+                    "const": "etsy"
+                }
+            },
+            "required": ["keyString", "sharedSecret"]
+        },
+        "oAuth2Facebook": {
+            "title": "OAuth2Facebook",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "appId": {
+                    "description": "Facebook OAuth2 app ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["260600000007694"]
+                },
+                "appSecret": {
+                    "description": "Facebook OAuth2 app secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["2d0b2800000000000000000000d38af4"]
+                },
+                "$id": {
+                    "const": "facebook"
+                }
+            },
+            "required": ["appId", "appSecret"]
+        },
+        "oAuth2Tradeshift": {
+            "title": "OAuth2Tradeshift",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "oauth2ClientId": {
+                    "description": "Tradeshift OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite-test-org.appwrite-test-app"]
+                },
+                "oauth2ClientSecret": {
+                    "description": "Tradeshift OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["7cb52700-0000-0000-0000-000000ca5b83"]
+                },
+                "$id": {
+                    "enum": ["tradeshift", "tradeshiftBox"]
+                }
+            },
+            "required": ["oauth2ClientId", "oauth2ClientSecret"]
+        },
+        "oAuth2Paypal": {
+            "title": "OAuth2Paypal",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "PayPal OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["AdhIEG7-000000000000-0000000000000000000000000000000-0000000000000000000000-2pyB"]
+                },
+                "secretKey": {
+                    "description": "PayPal OAuth2 secret key.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["EH8KCXtew--000000000000000000000000000000000000000_C-1_5UP_000000000000000CB7KDp"]
+                },
+                "$id": {
+                    "enum": ["paypal", "paypalSandbox"]
+                }
+            },
+            "required": ["clientId", "secretKey"]
+        },
+        "oAuth2Gitlab": {
+            "title": "OAuth2Gitlab",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "applicationId": {
+                    "description": "GitLab OAuth2 application ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["d41ffe0000000000000000000000000000000000000000000000000000d5e252"]
+                },
+                "secret": {
+                    "description": "GitLab OAuth2 secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["gloas-838cfa0000000000000000000000000000000000000000000000000000ecbb38"]
+                },
+                "endpoint": {
+                    "description": "GitLab OAuth2 endpoint URL. Defaults to https://gitlab.com for self-hosted instances.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://gitlab.com"]
+                },
+                "$id": {
+                    "const": "gitlab"
+                }
+            },
+            "required": ["applicationId", "secret", "endpoint"]
+        },
+        "oAuth2Appwrite": {
+            "title": "OAuth2Appwrite",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Appwrite OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["6a42000000000000b5a0"]
+                },
+                "clientSecret": {
+                    "description": "Appwrite OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["b86afd000000000000000000000000000000000000000000000000000ced5f93"]
+                },
+                "$id": {
+                    "const": "appwrite"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Authentik": {
+            "title": "OAuth2Authentik",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Authentik OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["dTKOPa0000000000000000000000000000e7G8hv"]
+                },
+                "clientSecret": {
+                    "description": "Authentik OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": [
+                        "ntQadq000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000Hp5WK"
+                    ]
+                },
+                "endpoint": {
+                    "description": "Authentik OAuth2 endpoint domain.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["example.authentik.com"]
+                },
+                "$id": {
+                    "const": "authentik"
+                }
+            },
+            "required": ["clientId", "clientSecret", "endpoint"]
+        },
+        "oAuth2Auth0": {
+            "title": "OAuth2Auth0",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Auth0 OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["OaOkIA000000000000000000005KLSYq"]
+                },
+                "clientSecret": {
+                    "description": "Auth0 OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["zXz0000-00000000000000000000000000000-00000000000000000000PJafnF"]
+                },
+                "prompt": {
+                    "description": "Auth0 OAuth2 prompt values.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["none", "login", "consent"]
+                    },
+                    "default": [],
+                    "examples": [
+                        ["none"]
+                    ]
+                },
+                "endpoint": {
+                    "description": "Auth0 OAuth2 endpoint domain.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["example.us.auth0.com"]
+                },
+                "$id": {
+                    "const": "auth0"
+                }
+            },
+            "required": ["clientId", "clientSecret", "prompt", "endpoint"]
+        },
+        "oAuth2FusionAuth": {
+            "title": "OAuth2FusionAuth",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "FusionAuth OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["b2222c00-0000-0000-0000-000000862097"]
+                },
+                "clientSecret": {
+                    "description": "FusionAuth OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["Jx4s0C0000000000000000000000000000000wGqLsc"]
+                },
+                "endpoint": {
+                    "description": "FusionAuth OAuth2 endpoint domain.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["example.fusionauth.io"]
+                },
+                "$id": {
+                    "const": "fusionauth"
+                }
+            },
+            "required": ["clientId", "clientSecret", "endpoint"]
+        },
+        "oAuth2Keycloak": {
+            "title": "OAuth2Keycloak",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Keycloak OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite-o0000000st-app"]
+                },
+                "clientSecret": {
+                    "description": "Keycloak OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["jdjrJd00000000000000000000HUsaZO"]
+                },
+                "endpoint": {
+                    "description": "Keycloak OAuth2 endpoint domain.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["keycloak.example.com"]
+                },
+                "realmName": {
+                    "description": "Keycloak OAuth2 realm name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite-realm"]
+                },
+                "$id": {
+                    "const": "keycloak"
+                }
+            },
+            "required": ["clientId", "clientSecret", "endpoint", "realmName"]
+        },
+        "oAuth2Oidc": {
+            "title": "OAuth2Oidc",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "OpenID Connect OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["qibI2x0000000000000000000000000006L2YFoG"]
+                },
+                "clientSecret": {
+                    "description": "OpenID Connect OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": [
+                        "Ah68ed000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003qpcHV"
+                    ]
+                },
+                "prompt": {
+                    "description": "OpenID Connect prompt values controlling the authentication and consent screens.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["none", "login", "consent", "select_account"]
+                    },
+                    "default": [],
+                    "examples": [
+                        ["none"]
+                    ]
+                },
+                "wellKnownURL": {
+                    "description": "OpenID Connect well-known configuration URL. When set, authorization, token, and user info endpoints can be discovered automatically.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://myoauth.com/.well-known/openid-configuration"]
+                },
+                "authorizationURL": {
+                    "description": "OpenID Connect authorization endpoint URL.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://myoauth.com/oauth2/authorize"]
+                },
+                "tokenURL": {
+                    "description": "OpenID Connect token endpoint URL.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://myoauth.com/oauth2/token"]
+                },
+                "userInfoURL": {
+                    "description": "OpenID Connect user info endpoint URL.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://myoauth.com/oauth2/userinfo"]
+                },
+                "maxAge": {
+                    "description": "Maximum authentication age in seconds. When set, the user must have authenticated within this many seconds.",
+                    "type": ["integer", "null"],
+                    "default": null,
+                    "examples": [3600]
+                },
+                "$id": {
+                    "const": "oidc"
+                }
+            },
+            "required": ["clientId", "clientSecret", "prompt", "wellKnownURL", "authorizationURL", "tokenURL", "userInfoURL"]
+        },
+        "oAuth2Okta": {
+            "title": "OAuth2Okta",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Okta OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["0oa00000000000000698"]
+                },
+                "clientSecret": {
+                    "description": "Okta OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["Kiq0000000000000000000000000000000000000-00000000000H2L5-3SJ-vRV"]
+                },
+                "prompt": {
+                    "description": "Okta OAuth2 prompt values.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["none", "login", "consent"]
+                    },
+                    "default": [],
+                    "examples": [
+                        ["none"]
+                    ]
+                },
+                "domain": {
+                    "description": "Okta OAuth2 domain.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["trial-6400025.okta.com"]
+                },
+                "authorizationServerId": {
+                    "description": "Okta OAuth2 authorization server ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["aus000000000000000h7z"]
+                },
+                "$id": {
+                    "const": "okta"
+                }
+            },
+            "required": ["clientId", "clientSecret", "prompt", "domain", "authorizationServerId"]
+        },
+        "oAuth2Kick": {
+            "title": "OAuth2Kick",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Kick OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["01KQ7C00000000000001MFHS32"]
+                },
+                "clientSecret": {
+                    "description": "Kick OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["34ac5600000000000000000000000000000000000000000000000000e830c8b"]
+                },
+                "$id": {
+                    "const": "kick"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Vipps": {
+            "title": "OAuth2Vipps",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Vipps MobilePay OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["9a3a4b3e-0000-0000-0000-0f1a6d1c3b2e"]
+                },
+                "clientSecret": {
+                    "description": "Vipps MobilePay OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["Ay1jb000000000000000000000000000000Vx3k"]
+                },
+                "$id": {
+                    "enum": ["vipps", "vippsSandbox"]
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Apple": {
+            "title": "OAuth2Apple",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "$id": {
+                    "description": "OAuth2 provider ID.",
+                    "type": "string",
+                    "const": "apple",
+                    "default": "",
+                    "examples": ["apple"]
+                },
+                "serviceId": {
+                    "description": "Apple OAuth2 service ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["ip.appwrite.app.web"]
+                },
+                "keyId": {
+                    "description": "Apple OAuth2 key ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["P4000000N8"]
+                },
+                "teamId": {
+                    "description": "Apple OAuth2 team ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["D4000000R6"]
+                },
+                "p8File": {
+                    "description": "Apple OAuth2 .p8 private key file contents. The secret key wrapped by the PEM markers is 200 characters long.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["-----BEGIN PRIVATE KEY-----MIGTAg...jy2Xbna-----END PRIVATE KEY-----"]
+                },
+                "nativeEnabled": {
+                    "description": "Native Sign in with Apple is active and can be used to create sessions from an ID token. Independent of enabled, which only controls the browser-based flow.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "nativeClientIds": {
+                    "description": "App bundle IDs accepted as ID token audiences for native Sign in with Apple, next to the Services ID.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["com.example.app"]
+                    ]
+                }
+            },
+            "required": ["$id", "serviceId", "keyId", "teamId", "p8File", "nativeEnabled", "nativeClientIds"]
+        },
+        "oAuth2Microsoft": {
+            "title": "OAuth2Microsoft",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "applicationId": {
+                    "description": "Microsoft OAuth2 application ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["00001111-aaaa-2222-bbbb-3333cccc4444"]
+                },
+                "applicationSecret": {
+                    "description": "Microsoft OAuth2 application secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["A1bC2dE3fH4iJ5kL6mN7oP8qR9sT0u"]
+                },
+                "prompt": {
+                    "description": "Microsoft OAuth2 prompt values.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["none", "login", "consent", "select_account"]
+                    },
+                    "default": [],
+                    "examples": [
+                        ["none"]
+                    ]
+                },
+                "tenant": {
+                    "description": "Microsoft Entra ID tenant identifier. Use 'common', 'organizations', 'consumers' or a specific tenant ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["common"]
+                },
+                "$id": {
+                    "const": "microsoft"
+                }
+            },
+            "required": ["applicationId", "applicationSecret", "prompt", "tenant"]
+        },
+        "oAuth2Resend": {
+            "title": "OAuth2Resend",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Resend OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["f47ac10b-58cc-4372-a567-0e02b2c3d479"]
+                },
+                "clientSecret": {
+                    "description": "Resend OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["9c1e4b00000000000000000000000000000000000000000000000000a72d5f4"]
+                },
+                "$id": {
+                    "const": "resend"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Bird": {
+            "title": "OAuth2Bird",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Bird OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["oac_01m7sv000000000000008r9qt6"]
+                },
+                "clientSecret": {
+                    "description": "Bird OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["D6XGgt0000000000000000000000000000000l7JvQ8"]
+                },
+                "$id": {
+                    "const": "bird"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2TikTok": {
+            "title": "OAuth2TikTok",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "TikTok OAuth2 client key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["awz000000000tyw0"]
+                },
+                "clientSecret": {
+                    "description": "TikTok OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["6wXewM00000000000000000000yXnite"]
+                },
+                "$id": {
+                    "const": "tiktok"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2Kakao": {
+            "title": "OAuth2Kakao",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Kakao OAuth2 REST API key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["839ff5000000000000000000013206de"]
+                },
+                "clientSecret": {
+                    "description": "Kakao OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["jLNVOK00000000000000000000yJebea"]
+                },
+                "prompt": {
+                    "description": "Kakao OAuth2 prompt values.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["none", "login", "create", "select_account"]
+                    },
+                    "default": [],
+                    "examples": [
+                        ["none"]
+                    ]
+                },
+                "$id": {
+                    "const": "kakao"
+                }
+            },
+            "required": ["clientId", "clientSecret", "prompt"]
+        },
+        "oAuth2Naver": {
+            "title": "OAuth2Naver",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/oauth2Base"
+                }
+            ],
+            "properties": {
+                "clientId": {
+                    "description": "Naver OAuth2 client ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["jK8pQ0000000000000Zv"]
+                },
+                "clientSecret": {
+                    "description": "Naver OAuth2 client secret.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["9f42A0000000000c1dEb"]
+                },
+                "$id": {
+                    "const": "naver"
+                }
+            },
+            "required": ["clientId", "clientSecret"]
+        },
+        "oAuth2ProviderList": {
+            "title": "OAuth2 Providers List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of OAuth2 providers in the given project.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "providers": {
+                    "description": "List of OAuth2 providers.",
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/oAuth2Github"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Discord"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Figma"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Dropbox"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Dailymotion"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Bitbucket"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Bitly"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Box"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Autodesk"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Google"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Zoom"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Zoho"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Yandex"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2X"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2WordPress"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Webflow"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Twitch"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Stripe"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Spotify"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Slack"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Podio"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Notion"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Salesforce"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Yahoo"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Linkedin"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Disqus"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Amazon"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Etsy"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Facebook"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Tradeshift"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Paypal"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Gitlab"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Appwrite"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Authentik"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Auth0"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2FusionAuth"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Keycloak"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Oidc"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Apple"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Okta"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Kick"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Microsoft"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2HuggingFace"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Instagram"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Patreon"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Strava"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2VK"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Netlify"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Clerk"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Supabase"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Railway"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Reddit"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Vercel"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Atlassian"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Line"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Linear"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Roblox"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2WorkOS"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Resend"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Bird"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Cloudflare"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2TikTok"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Kakao"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Naver"
+                            },
+                            {
+                                "$ref": "#/$defs/oAuth2Vipps"
+                            }
+                        ]
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "providers"]
+        },
+        "usageProject": {
+            "title": "UsageProject",
+            "type": "object",
+            "properties": {
+                "executionsTotal": {
+                    "description": "Total aggregated number of function executions.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "documentsTotal": {
+                    "description": "Total aggregated  number of documents in legacy/tablesdb.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "documentsdbDocumentsTotal": {
+                    "description": "Total aggregated  number of documents in documentsdb.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "rowsTotal": {
+                    "description": "Total aggregated  number of rows.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "databasesTotal": {
+                    "description": "Total aggregated number of databases.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "documentsdbTotal": {
+                    "description": "Total aggregated number of documentsdb.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "databasesStorageTotal": {
+                    "description": "Total aggregated sum of databases storage size (in bytes).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "documentsdbDatabasesStorageTotal": {
+                    "description": "Total aggregated sum of documentsdb databases storage size (in bytes).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "usersTotal": {
+                    "description": "Total aggregated number of users.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "filesStorageTotal": {
+                    "description": "Total aggregated sum of files storage size (in bytes).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "functionsStorageTotal": {
+                    "description": "Total aggregated sum of functions storage size (in bytes).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "buildsStorageTotal": {
+                    "description": "Total aggregated sum of builds storage size (in bytes).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "deploymentsStorageTotal": {
+                    "description": "Total aggregated sum of deployments storage size (in bytes).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "bucketsTotal": {
+                    "description": "Total aggregated number of buckets.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "executionsMbSecondsTotal": {
+                    "description": "Total aggregated number of function executions mbSeconds.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "buildsMbSecondsTotal": {
+                    "description": "Total aggregated number of function builds mbSeconds.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "databasesReadsTotal": {
+                    "description": "Total number of databases reads.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "databasesWritesTotal": {
+                    "description": "Total number of databases writes.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "documentsdbDatabasesReadsTotal": {
+                    "description": "Total number of documentsdb databases reads.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "documentsdbDatabasesWritesTotal": {
+                    "description": "Total number of documentsdb databases writes.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "requests": {
+                    "description": "Aggregated  number of requests per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "network": {
+                    "description": "Aggregated number of consumed bandwidth per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "users": {
+                    "description": "Aggregated number of users per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "executions": {
+                    "description": "Aggregated number of executions per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "authPhoneTotal": {
+                    "description": "Total aggregated number of phone auth.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "authPhoneEstimate": {
+                    "description": "Estimated total aggregated cost of phone auth.",
+                    "type": "number",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "authPhoneCountryBreakdown": {
+                    "description": "Aggregated breakdown in totals of phone auth by country.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metricBreakdown"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "databasesReads": {
+                    "description": "An array of aggregated number of database reads.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "databasesWrites": {
+                    "description": "An array of aggregated number of database writes.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "documentsdbDatabasesReads": {
+                    "description": "An array of aggregated number of documentsdb database reads.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "documentsdbDatabasesWrites": {
+                    "description": "An array of aggregated number of documentsdb database writes.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "documentsdbDatabasesStorage": {
+                    "description": "An array of aggregated sum of documentsdb databases storage size (in bytes) per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "imageTransformations": {
+                    "description": "An array of aggregated number of image transformations.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "imageTransformationsTotal": {
+                    "description": "Total aggregated number of image transformations.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "vectorsdbDatabasesTotal": {
+                    "description": "Total aggregated number of VectorsDB databases.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "vectorsdbCollectionsTotal": {
+                    "description": "Total aggregated number of VectorsDB collections.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "vectorsdbDocumentsTotal": {
+                    "description": "Total aggregated number of VectorsDB documents.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "vectorsdbDatabasesStorageTotal": {
+                    "description": "Total aggregated VectorsDB storage (bytes).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "vectorsdbDatabasesReadsTotal": {
+                    "description": "Total aggregated number of VectorsDB reads.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "vectorsdbDatabasesWritesTotal": {
+                    "description": "Total aggregated number of VectorsDB writes.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "vectorsdbDatabases": {
+                    "description": "Aggregated VectorsDB databases per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "vectorsdbCollections": {
+                    "description": "Aggregated VectorsDB collections per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "vectorsdbDocuments": {
+                    "description": "Aggregated VectorsDB documents per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "vectorsdbDatabasesStorage": {
+                    "description": "Aggregated VectorsDB storage per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "vectorsdbDatabasesReads": {
+                    "description": "Aggregated VectorsDB reads per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "vectorsdbDatabasesWrites": {
+                    "description": "Aggregated VectorsDB writes per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "embeddingsText": {
+                    "description": "Aggregated number of text embedding calls per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "embeddingsTextTokens": {
+                    "description": "Aggregated number of tokens processed by text embeddings per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "embeddingsTextDuration": {
+                    "description": "Aggregated duration spent generating text embeddings per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "embeddingsTextErrors": {
+                    "description": "Aggregated number of errors while generating text embeddings per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "embeddingsTextTotal": {
+                    "description": "Total aggregated number of text embedding calls.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "embeddingsTextTokensTotal": {
+                    "description": "Total aggregated number of tokens processed by text.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "embeddingsTextDurationTotal": {
+                    "description": "Total aggregated duration spent generating text embeddings.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "embeddingsTextErrorsTotal": {
+                    "description": "Total aggregated number of errors while generating text embeddings.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                }
+            },
+            "required": [
+                "executionsTotal",
+                "documentsTotal",
+                "documentsdbDocumentsTotal",
+                "rowsTotal",
+                "databasesTotal",
+                "documentsdbTotal",
+                "databasesStorageTotal",
+                "documentsdbDatabasesStorageTotal",
+                "usersTotal",
+                "filesStorageTotal",
+                "functionsStorageTotal",
+                "buildsStorageTotal",
+                "deploymentsStorageTotal",
+                "bucketsTotal",
+                "executionsMbSecondsTotal",
+                "buildsMbSecondsTotal",
+                "databasesReadsTotal",
+                "databasesWritesTotal",
+                "documentsdbDatabasesReadsTotal",
+                "documentsdbDatabasesWritesTotal",
+                "requests",
+                "network",
+                "users",
+                "executions",
+                "authPhoneTotal",
+                "authPhoneEstimate",
+                "authPhoneCountryBreakdown",
+                "databasesReads",
+                "databasesWrites",
+                "documentsdbDatabasesReads",
+                "documentsdbDatabasesWrites",
+                "documentsdbDatabasesStorage",
+                "imageTransformations",
+                "imageTransformationsTotal",
+                "vectorsdbDatabasesTotal",
+                "vectorsdbCollectionsTotal",
+                "vectorsdbDocumentsTotal",
+                "vectorsdbDatabasesStorageTotal",
+                "vectorsdbDatabasesReadsTotal",
+                "vectorsdbDatabasesWritesTotal",
+                "vectorsdbDatabases",
+                "vectorsdbCollections",
+                "vectorsdbDocuments",
+                "vectorsdbDatabasesStorage",
+                "vectorsdbDatabasesReads",
+                "vectorsdbDatabasesWrites",
+                "embeddingsText",
+                "embeddingsTextTokens",
+                "embeddingsTextDuration",
+                "embeddingsTextErrors",
+                "embeddingsTextTotal",
+                "embeddingsTextTokensTotal",
+                "embeddingsTextDurationTotal",
+                "embeddingsTextErrorsTotal"
+            ]
+        },
+        "project": {
+            "title": "Project",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Project ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Project creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Project update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Project name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["New Project"]
+                },
+                "teamId": {
+                    "description": "Project team ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1592981250"]
+                },
+                "region": {
+                    "description": "Project region.",
+                    "type": "string",
+                    "default": "default",
+                    "examples": ["fra"]
+                },
+                "smtpEnabled": {
+                    "description": "Status for custom SMTP",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "smtpSenderName": {
+                    "description": "SMTP sender name",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["John Appwrite"]
+                },
+                "smtpSenderEmail": {
+                    "description": "SMTP sender email",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["john@appwrite.io"]
+                },
+                "smtpReplyToName": {
+                    "description": "SMTP reply to name",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Support Team"]
+                },
+                "smtpReplyToEmail": {
+                    "description": "SMTP reply to email",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["support@appwrite.io"]
+                },
+                "smtpHost": {
+                    "description": "SMTP server host name",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["mail.appwrite.io"]
+                },
+                "smtpPort": {
+                    "description": "SMTP server port",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [25]
+                },
+                "smtpUsername": {
+                    "description": "SMTP server username",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["emailuser"]
+                },
+                "smtpPassword": {
+                    "description": "SMTP server password. This property is write-only and always returned empty.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["smtp-password"]
+                },
+                "smtpSecure": {
+                    "description": "SMTP server secure protocol",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["tls"]
+                },
+                "pingCount": {
+                    "description": "Number of times the ping was received for this project.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "pingedAt": {
+                    "description": "Last ping datetime in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "labels": {
+                    "description": "Labels for the project.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["vip"]
+                    ]
+                },
+                "prefs": {
+                    "description": "Project preferences as a key-value object",
+                    "anyOf": [
+                        {
+                            "$ref": "users.json#/$defs/preferences"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": {},
+                    "examples": [
+                        {
+                            "theme": "pink",
+                            "timezone": "UTC"
+                        }
+                    ]
+                },
+                "status": {
+                    "description": "Project status.",
+                    "type": "string",
+                    "default": "active",
+                    "examples": ["active"]
+                },
+                "onboarding": {
+                    "description": "Stage progress (completed or skipped) with timestamps and actor types, keyed by stage id.",
+                    "type": "object",
+                    "default": {},
+                    "examples": [{}]
+                },
+                "authMethods": {
+                    "description": "List of auth methods.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/projectAuthMethod"
+                    },
+                    "default": [],
+                    "examples": [{}]
+                },
+                "services": {
+                    "description": "List of services.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/projectService"
+                    },
+                    "default": [],
+                    "examples": [{}]
+                },
+                "protocols": {
+                    "description": "List of protocols.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/projectProtocol"
+                    },
+                    "default": [],
+                    "examples": [{}]
+                },
+                "blocks": {
+                    "description": "Project blocks information.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "consoleAccessedAt": {
+                    "description": "Last time the project was accessed via console.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "wafEnabled": {
+                    "description": "Whether WAF enforcement is enabled for the project.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "name",
+                "teamId",
+                "region",
+                "smtpEnabled",
+                "smtpSenderName",
+                "smtpSenderEmail",
+                "smtpReplyToName",
+                "smtpReplyToEmail",
+                "smtpHost",
+                "smtpPort",
+                "smtpUsername",
+                "smtpPassword",
+                "smtpSecure",
+                "pingCount",
+                "pingedAt",
+                "labels",
+                "status",
+                "onboarding",
+                "authMethods",
+                "services",
+                "protocols",
+                "blocks",
+                "consoleAccessedAt",
+                "wafEnabled"
+            ]
+        },
+        "projectList": {
+            "title": "Projects List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of projects that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "projects": {
+                    "description": "List of projects.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/project"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "projects"]
+        },
+        "projectAuthMethod": {
+            "title": "ProjectAuthMethod",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Auth method ID.",
+                    "type": "string",
+                    "enum": [
+                        "email-password",
+                        "magic-url",
+                        "email-otp",
+                        "anonymous",
+                        "invites",
+                        "jwt",
+                        "phone",
+                        "passkey",
+                        "qr"
+                    ],
+                    "title": "ProjectAuthMethodId",
+                    "default": "",
+                    "examples": ["email-password"]
+                },
+                "enabled": {
+                    "description": "Auth method status.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                }
+            },
+            "required": ["$id", "enabled"]
+        },
+        "projectService": {
+            "title": "ProjectService",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Service ID.",
+                    "type": "string",
+                    "enum": [
+                        "account",
+                        "avatars",
+                        "databases",
+                        "tablesdb",
+                        "locale",
+                        "health",
+                        "project",
+                        "storage",
+                        "teams",
+                        "users",
+                        "vcs",
+                        "sites",
+                        "functions",
+                        "proxy",
+                        "graphql",
+                        "migrations",
+                        "messaging",
+                        "advisor"
+                    ],
+                    "title": "ProjectServiceId",
+                    "default": "",
+                    "examples": ["sites"]
+                },
+                "enabled": {
+                    "description": "Service status.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                }
+            },
+            "required": ["$id", "enabled"]
+        },
+        "projectProtocol": {
+            "title": "ProjectProtocol",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Protocol ID.",
+                    "type": "string",
+                    "enum": ["rest", "graphql", "websocket"],
+                    "title": "ProjectProtocolId",
+                    "default": "",
+                    "examples": ["graphql"]
+                },
+                "enabled": {
+                    "description": "Protocol status.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                }
+            },
+            "required": ["$id", "enabled"]
+        },
+        "mockNumber": {
+            "title": "Mock Number",
+            "type": "object",
+            "properties": {
+                "number": {
+                    "description": "Mock phone number for testing phone authentication. Useful for testing phone authentication without sending an SMS.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["+1612842323"]
+                },
+                "otp": {
+                    "description": "Mock OTP for the number. ",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["123456"]
+                },
+                "$createdAt": {
+                    "description": "Attribute creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Attribute update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": ["number", "otp", "$createdAt", "$updatedAt"]
+        },
+        "mockNumberList": {
+            "title": "Mock Numbers List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of mockNumbers that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "mockNumbers": {
+                    "description": "List of mockNumbers.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mockNumber"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "mockNumbers"]
+        },
+        "platformBase": {
+            "title": "PlatformBase",
+            "type": "object",
+            "x-appwrite": {
+                "abstract": true
+            },
+            "properties": {
+                "$id": {
+                    "description": "Platform ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Platform creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Platform update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Platform name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["My Web App"]
+                },
+                "type": {
+                    "description": "Platform type. Possible values are: windows, apple, android, linux, web.",
+                    "type": "string",
+                    "enum": ["windows", "apple", "android", "linux", "web"],
+                    "title": "PlatformType",
+                    "default": "",
+                    "examples": ["web"]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "name", "type"]
+        },
+        "platformWeb": {
+            "title": "Platform Web",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/platformBase"
+                }
+            ],
+            "properties": {
+                "hostname": {
+                    "description": "Web app hostname. Empty string for other platforms.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["app.example.com"]
+                },
+                "key": {
+                    "description": "Deprecated for old versions using alias endpoint to create universal platform.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["com.company.appname"],
+                    "x-appwrite": {
+                        "hidden": true
+                    }
+                },
+                "type": {
+                    "enum": [
+                        "web",
+                        "flutter-web",
+                        "unity",
+                        "flutter-macos",
+                        "flutter-ios",
+                        "react-native-ios",
+                        "apple-ios",
+                        "apple-macos",
+                        "apple-watchos",
+                        "apple-tvos",
+                        "flutter-android",
+                        "react-native-android",
+                        "flutter-windows",
+                        "flutter-linux"
+                    ]
+                }
+            },
+            "required": ["hostname", "key"]
+        },
+        "platformApple": {
+            "title": "Platform Apple",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/platformBase"
+                }
+            ],
+            "properties": {
+                "bundleIdentifier": {
+                    "description": "Apple bundle identifier.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["com.company.appname"]
+                },
+                "type": {
+                    "const": "apple"
+                }
+            },
+            "required": ["bundleIdentifier"]
+        },
+        "platformAndroid": {
+            "title": "Platform Android",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/platformBase"
+                }
+            ],
+            "properties": {
+                "applicationId": {
+                    "description": "Android application ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["com.company.appname"]
+                },
+                "fingerprints": {
+                    "description": "SHA-256 fingerprints of the certificates the app is signed with. Passkeys created in the app are accepted when its signature matches one.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42:E6:1D:BE:A8:8A:04:96:B2:3F:CF:44:E5"]
+                },
+                "type": {
+                    "const": "android"
+                }
+            },
+            "required": ["applicationId", "fingerprints"]
+        },
+        "platformWindows": {
+            "title": "Platform Windows",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/platformBase"
+                }
+            ],
+            "properties": {
+                "packageIdentifierName": {
+                    "description": "Windows package identifier name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["com.company.appname"]
+                },
+                "type": {
+                    "const": "windows"
+                }
+            },
+            "required": ["packageIdentifierName"]
+        },
+        "platformLinux": {
+            "title": "Platform Linux",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/platformBase"
+                }
+            ],
+            "properties": {
+                "packageName": {
+                    "description": "Linux package name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["com.company.appname"]
+                },
+                "type": {
+                    "const": "linux"
+                }
+            },
+            "required": ["packageName"]
+        },
+        "platformList": {
+            "title": "Platforms List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of platforms in the given project.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "platforms": {
+                    "description": "List of platforms.",
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/platformWeb"
+                            },
+                            {
+                                "$ref": "#/$defs/platformApple"
+                            },
+                            {
+                                "$ref": "#/$defs/platformAndroid"
+                            },
+                            {
+                                "$ref": "#/$defs/platformWindows"
+                            },
+                            {
+                                "$ref": "#/$defs/platformLinux"
+                            }
+                        ]
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "platforms"]
+        },
+        "emailTemplate": {
+            "title": "EmailTemplate",
+            "type": "object",
+            "properties": {
+                "templateId": {
+                    "description": "Template type",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["verification"]
+                },
+                "locale": {
+                    "description": "Template locale",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["en_us"]
+                },
+                "message": {
+                    "description": "Template message",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Click on the link to verify your account."]
+                },
+                "senderName": {
+                    "description": "Name of the sender",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["My User"]
+                },
+                "senderEmail": {
+                    "description": "Email of the sender",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["mail@appwrite.io"]
+                },
+                "replyToEmail": {
+                    "description": "Reply to email address",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["emails@appwrite.io"]
+                },
+                "replyToName": {
+                    "description": "Reply to name",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Support Team"]
+                },
+                "subject": {
+                    "description": "Email subject",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Please verify your email address"]
+                }
+            },
+            "required": ["templateId", "locale", "message", "senderName", "senderEmail", "replyToEmail", "replyToName", "subject"]
+        },
+        "emailTemplateList": {
+            "title": "Email Templates List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of templates that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "templates": {
+                    "description": "List of templates.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/emailTemplate"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "templates"]
+        },
+        "policyList": {
+            "title": "Policies List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of policies in the given project.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [10]
+                },
+                "policies": {
+                    "description": "List of policies.",
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/policyPasswordDictionary"
+                            },
+                            {
+                                "$ref": "#/$defs/policyPasswordHistory"
+                            },
+                            {
+                                "$ref": "#/$defs/policyPasswordStrength"
+                            },
+                            {
+                                "$ref": "#/$defs/policyPasswordPersonalData"
+                            },
+                            {
+                                "$ref": "#/$defs/policyPasswordPwned"
+                            },
+                            {
+                                "$ref": "#/$defs/policyPasswordRotation"
+                            },
+                            {
+                                "$ref": "#/$defs/policySessionAlert"
+                            },
+                            {
+                                "$ref": "#/$defs/policySessionDuration"
+                            },
+                            {
+                                "$ref": "#/$defs/policySessionInvalidation"
+                            },
+                            {
+                                "$ref": "#/$defs/policySessionLimit"
+                            },
+                            {
+                                "$ref": "#/$defs/policyUserLimit"
+                            },
+                            {
+                                "$ref": "#/$defs/policyMembershipPrivacy"
+                            },
+                            {
+                                "$ref": "#/$defs/policyMfaFactors"
+                            },
+                            {
+                                "$ref": "#/$defs/policyDenyAliasedEmail"
+                            },
+                            {
+                                "$ref": "#/$defs/policyDenyDisposableEmail"
+                            },
+                            {
+                                "$ref": "#/$defs/policyDenyFreeEmail"
+                            },
+                            {
+                                "$ref": "#/$defs/policyDenyCorporateEmail"
+                            },
+                            {
+                                "$ref": "#/$defs/policyDenyRealtimeGuests"
+                            },
+                            {
+                                "$ref": "#/$defs/policyPasskey"
+                            },
+                            {
+                                "$ref": "#/$defs/policyAccountDevices"
+                            }
+                        ]
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "policies"]
+        },
+        "policyBase": {
+            "title": "PolicyBase",
+            "type": "object",
+            "x-appwrite": {
+                "abstract": true
+            },
+            "properties": {
+                "$id": {
+                    "description": "Policy ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["password-dictionary"]
+                }
+            },
+            "required": ["$id"]
+        },
+        "policyPasswordDictionary": {
+            "title": "Policy Password Dictionary",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether password dictionary policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "denyList": {
+                    "description": "Custom passwords blocked by case-sensitive equality when enabled.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["AcmeDefault123!"]
+                    ]
+                },
+                "$id": {
+                    "const": "password-dictionary"
+                }
+            },
+            "required": ["enabled", "denyList"]
+        },
+        "policyPasswordHistory": {
+            "title": "Policy Password History",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "total": {
+                    "description": "Password history length. A value of 0 means the policy is disabled.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "$id": {
+                    "const": "password-history"
+                }
+            },
+            "required": ["total"]
+        },
+        "policyPasswordStrength": {
+            "title": "Policy Password Strength",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "min": {
+                    "description": "Minimum password length required for user passwords.",
+                    "type": "integer",
+                    "default": 8,
+                    "examples": [12]
+                },
+                "uppercase": {
+                    "description": "Whether passwords must include at least one uppercase letter.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "lowercase": {
+                    "description": "Whether passwords must include at least one lowercase letter.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "number": {
+                    "description": "Whether passwords must include at least one number.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "symbols": {
+                    "description": "Whether passwords must include at least one symbol.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "password-strength"
+                }
+            },
+            "required": ["min", "uppercase", "lowercase", "number", "symbols"]
+        },
+        "policyPasswordPersonalData": {
+            "title": "Policy Password Personal Data",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether password personal data policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "denyList": {
+                    "description": "Custom terms blocked by case-insensitive substring matching when enabled.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["appwrite"]
+                    ]
+                },
+                "$id": {
+                    "const": "password-personal-data"
+                }
+            },
+            "required": ["enabled", "denyList"]
+        },
+        "policyPasswordPwned": {
+            "title": "Policy Password Pwned",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether passwords are checked against known data breaches and the result recorded on the user.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "sessions": {
+                    "description": "Whether a sign-in with a breached password is refused until the password is reset.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "users": {
+                    "description": "Whether a breached password is rejected when a user signs up or sets a new password.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "$id": {
+                    "const": "password-pwned"
+                }
+            },
+            "required": ["enabled", "sessions", "users"]
+        },
+        "policyPasswordRotation": {
+            "title": "Policy Password Rotation",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether expired passwords require a reset before email/password sign-in.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "maxAge": {
+                    "description": "Maximum password age in seconds.",
+                    "type": "integer",
+                    "default": 31536000,
+                    "examples": [31536000]
+                },
+                "$id": {
+                    "const": "password-rotation"
+                }
+            },
+            "required": ["enabled", "maxAge"]
+        },
+        "policySessionAlert": {
+            "title": "Policy Session Alert",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether session alert policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "session-alert"
+                }
+            },
+            "required": ["enabled"]
+        },
+        "policySessionDuration": {
+            "title": "Policy Session Duration",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "duration": {
+                    "description": "Session duration in seconds.",
+                    "type": "integer",
+                    "default": 31536000,
+                    "examples": [3600]
+                },
+                "$id": {
+                    "const": "session-duration"
+                }
+            },
+            "required": ["duration"]
+        },
+        "policySessionInvalidation": {
+            "title": "Policy Session Invalidation",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether session invalidation policy is enabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "session-invalidation"
+                }
+            },
+            "required": ["enabled"]
+        },
+        "policySessionLimit": {
+            "title": "Policy Session Limit",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "total": {
+                    "description": "Maximum number of sessions allowed per user. A value of 0 means the policy is disabled.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [10]
+                },
+                "$id": {
+                    "const": "session-limit"
+                }
+            },
+            "required": ["total"]
+        },
+        "policyUserLimit": {
+            "title": "Policy User Limit",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "total": {
+                    "description": "Maximum number of users allowed in the project. A value of 0 means the policy is disabled.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [100]
+                },
+                "$id": {
+                    "const": "user-limit"
+                }
+            },
+            "required": ["total"]
+        },
+        "policyMembershipPrivacy": {
+            "title": "Policy Membership Privacy",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "userId": {
+                    "description": "Whether user ID is visible in memberships.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "userEmail": {
+                    "description": "Whether user email is visible in memberships.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "userPhone": {
+                    "description": "Whether user phone is visible in memberships.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "userName": {
+                    "description": "Whether user name is visible in memberships.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "userMFA": {
+                    "description": "Whether user MFA status is visible in memberships.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "userAccessedAt": {
+                    "description": "Whether user last access time is visible in memberships.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "membership-privacy"
+                }
+            },
+            "required": ["userId", "userEmail", "userPhone", "userName", "userMFA", "userAccessedAt"]
+        },
+        "policyMfaFactors": {
+            "title": "Policy MFA Factors",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "totp": {
+                    "description": "Whether TOTP can be used to complete an MFA challenge.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "email": {
+                    "description": "Whether email can be used to complete an MFA challenge.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "phone": {
+                    "description": "Whether phone (SMS) can be used to complete an MFA challenge.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "custom": {
+                    "description": "Whether the custom factor can be used to complete an MFA challenge.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "mfa-factors"
+                }
+            },
+            "required": ["totp", "email", "phone", "custom"]
+        },
+        "policyPasskey": {
+            "title": "Policy Passkey",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "rpId": {
+                    "description": "Relying party ID passkeys are bound to. Empty until configured.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["example.com"]
+                },
+                "origins": {
+                    "description": "Web origins passkeys work on, from the project's platforms on the relying party ID and a localhost web platform. Read-only.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["https://app.example.com", "http://localhost"]
+                    ]
+                },
+                "$id": {
+                    "const": "passkey"
+                }
+            },
+            "required": ["rpId", "origins"]
+        },
+        "policyDenyAliasedEmail": {
+            "title": "Policy Deny Aliased Email",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether the deny aliased email policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "deny-aliased-email"
+                }
+            },
+            "required": ["enabled"]
+        },
+        "policyDenyDisposableEmail": {
+            "title": "Policy Deny Disposable Email",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether the deny disposable email policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "deny-disposable-email"
+                }
+            },
+            "required": ["enabled"]
+        },
+        "policyDenyFreeEmail": {
+            "title": "Policy Deny Free Email",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether the deny free email policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "deny-free-email"
+                }
+            },
+            "required": ["enabled"]
+        },
+        "policyDenyCorporateEmail": {
+            "title": "Policy Deny Corporate Email",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether the deny non-corporate email policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "deny-corporate-email"
+                }
+            },
+            "required": ["enabled"]
+        },
+        "policyDenyRealtimeGuests": {
+            "title": "Policy Deny Realtime Guests",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether guests are stopped from subscribing to realtime channels.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "deny-realtime-guests"
+                }
+            },
+            "required": ["enabled"]
+        },
+        "policyAccountDevices": {
+            "title": "Policy Account Devices",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether account devices are enabled. When disabled, new account devices can no longer be created.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "account-devices"
+                }
+            },
+            "required": ["enabled"]
+        },
+        "videoProfile": {
+            "title": "Video profile",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Video profile ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Video profile creation time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Video profile update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Video profile name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["360p"]
+                },
+                "codec": {
+                    "description": "Video encode codec: one of `h264`, `hevc`, or `vp9`.",
+                    "type": "string",
+                    "enum": ["h264", "hevc", "vp9"],
+                    "title": "VideoCodecId",
+                    "default": "h264",
+                    "examples": ["h264"]
+                },
+                "videoBitRate": {
+                    "description": "Target video bitrate in bits per second.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [890000]
+                },
+                "audioBitRate": {
+                    "description": "Target audio bitrate in bits per second.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [64000]
+                },
+                "width": {
+                    "description": "Target video width in pixels.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [640]
+                },
+                "height": {
+                    "description": "Target video height in pixels.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [360]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "name", "codec", "videoBitRate", "audioBitRate", "width", "height"]
+        },
+        "videoProfileList": {
+            "title": "Video Profiles List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of profiles that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "profiles": {
+                    "description": "List of profiles.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/videoProfile"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "profiles"]
+        }
+    }
+}

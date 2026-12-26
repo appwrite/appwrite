@@ -333,7 +333,7 @@ export const jaCatalog: EnCatalog = {
         },
       },
       heroDescriptionLineOne:
-        'Appwrite は、思考の速さでアプリを構築しスケールするための MCP＆エージェントファーストのクラウドプラットフォームです。', // pragma: allowlist secret
+        'Appwrite は、思考の速さでアプリを構築、デプロイ、スケールするための MCP＆エージェントファーストのクラウドプラットフォームです。', // pragma: allowlist secret
       heroDescriptionLineTwo:
         'エージェントに Auth、DB、ストレージ、Functions、メッセージング、Realtime、ホスティングを提供し、すべてが一つの場所に。',
       heroPreviewWorkspace: 'Appwrite', // pragma: allowlist secret
@@ -468,6 +468,7 @@ export const jaCatalog: EnCatalog = {
           deploy: 'デプロイ',
           protect: '保護',
           observeAndProtect: '監視と保護',
+          observe: '監視',
         },
         items: {
           ...enCatalog.website.products.navigation.items,

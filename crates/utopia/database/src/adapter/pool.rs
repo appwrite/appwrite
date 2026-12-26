@@ -54,7 +54,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
-use utopia_pools::{Channel, Connection as Lent, Resource, Stack};
+use utopia_pools::{Channel, Connection as Lent, Hold, Resource, Stack};
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::{
@@ -262,7 +262,8 @@ pub async fn tracking_writes<F: Future>(future: F) -> F::Output {
     APPLIED.scope(Arc::new(AtomicBool::new(false)), future).await
 }
 
-/// Whether, in [`tracking_writes`], a write outside a transaction got a pooled connection, or a
+/// Whether, in [`tracking_writes`], a write outside a transaction got a pooled connection (a read
+/// is none, also one that locks or goes to the write pool), or a
 /// transaction committed or could not confirm its commit; `true` outside it. A transaction that
 /// was rolled back, or never sent its commit, leaves it as it was, except for its schema changes,
 /// which MySQL and MariaDB commit at once. Overstates doubt (a write that failed), never
@@ -455,19 +456,30 @@ impl Lane {
 
 /// A connection checked out for one call: destroyed (its capacity freed)
 /// when the call's future is dropped before it ends.
-struct Checkout(Option<Lent<Pooled>>);
+/// Its time counts in the request's timings either way.
+struct Checkout<'a> {
+    connection: Option<Lent<Pooled>>,
+    pool: &'a str,
+    hold: Hold,
+    since: Instant,
+}
 
-impl Checkout {
+impl<'a> Checkout<'a> {
+    fn new(connection: &Lent<Pooled>, pool: &'a str, hold: Hold) -> Self {
+        Checkout { connection: Some(connection.clone()), pool, hold, since: Instant::now() }
+    }
+
     fn done(mut self) {
-        self.0 = None;
+        self.connection = None;
     }
 }
 
-impl Drop for Checkout {
+impl Drop for Checkout<'_> {
     fn drop(&mut self) {
-        if let Some(connection) = self.0.take() {
+        if let Some(connection) = self.connection.take() {
             connection.destroy();
         }
+        utopia_pools::Timings::held_for(self.pool, self.hold, self.since.elapsed());
     }
 }
 
@@ -891,6 +903,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
                 || WRITE_POOL_METADATA_METHODS.contains(&method))
     }
 
+    fn hold(method: &str) -> Hold {
+        if Self::is_write(method, false) { Hold::Write } else { Hold::Read }
+    }
+
     /// Runs `f` on a connection (`delegate()` / `borrowAndInvoke()`): the
     /// pinned one, else one checked out of the pool the call goes to.
     /// A write that got a connection may have applied something ([`may_have_applied`]); in a
@@ -901,9 +917,11 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         Fut: Future<Output = Result<R>> + Send,
         R: Send,
     {
-        let awaits_commit = self.pin().is_some() && (TRANSACTIONAL.contains(&method) || READ_METHODS.contains(&method));
+        let awaits_commit = self.pin().is_some() && TRANSACTIONAL.contains(&method);
         let result = self.route(method, decides_write, f).await;
+        // A read stores nothing, whichever pool it goes to.
         if Self::is_write(method, decides_write)
+            && !READ_METHODS.contains(&method)
             && !NOT_APPLYING.contains(&method)
             && !awaits_commit
             && !result.as_ref().is_err_and(is_exhausted)
@@ -938,7 +956,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             return self.borrow_and_invoke(method, f).await;
         }
         replica.record(method, true);
-        self.checkout(method, &replica.read, f).await
+        self.checkout(method, &replica.read, f).await.map_err(|e| e.of_pool(replica.read.name()))
     }
 
     /// `Pool::borrowAndInvoke()`: the pinned connection under the caller's
@@ -954,9 +972,9 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             let tenant = self.tenant();
             let _called = Called::new(self.pool.name(), method);
             let call = self.invoke(pinned.clone(), f);
-            return pinned.state().tenant().with(tenant, call).await;
+            return pinned.state().tenant().with(tenant, call).await.map_err(|e| e.of_pool(self.pool.name()));
         }
-        self.checkout(method, &self.pool, f).await
+        self.checkout(method, &self.pool, f).await.map_err(|e| e.of_pool(self.pool.name()))
     }
 
     /// Runs `f` on a connection of `pool`, handed back after
@@ -968,7 +986,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         R: Send,
     {
         let connection = pool.pop().await.map_err(pool_error)?;
-        let checkout = Checkout(Some(connection.clone()));
+        let checkout = Checkout::new(&connection, pool.name(), Self::hold(method));
         let adapter = connection.resource().0.clone();
         *lock(&self.last) = Some(adapter.clone());
         let called = Called::new(pool.name(), method);
@@ -1005,7 +1023,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             Some(replica) => {
                 if Self::is_write(method, false) {
                     replica.record(method, false);
-                    let result = self.borrow_sync(pinned, &self.pool, f);
+                    let result = self.borrow_sync(method, pinned, &self.pool, f);
                     replica.stick();
                     return result;
                 }
@@ -1015,8 +1033,8 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             }
         };
         match (&self.replica, read) {
-            (Some(replica), true) => self.borrow_sync(None, &replica.read, f),
-            _ => self.borrow_sync(pinned, &self.pool, f),
+            (Some(replica), true) => self.borrow_sync(method, None, &replica.read, f),
+            _ => self.borrow_sync(method, pinned, &self.pool, f),
         }
     }
 
@@ -1038,6 +1056,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
 
     fn borrow_sync<R>(
         &self,
+        method: &'static str,
         pinned: Option<Arc<dyn Adapter>>,
         pool: &utopia_pools::Pool<Pooled, S>,
         f: impl FnOnce(&dyn Adapter) -> Result<R>,
@@ -1061,7 +1080,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
                 ));
             }
         };
-        let checkout = Checkout(Some(connection.clone()));
+        let checkout = Checkout::new(&connection, pool.name(), Self::hold(method));
         let adapter = connection.resource().0.clone();
         *lock(&self.last) = Some(adapter.clone());
         let result = self.sync_borrowed(&*adapter).and_then(|()| invoke(&*adapter, Box::new(f)));
@@ -1649,7 +1668,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             return Ok(());
         }
         let connection = self.pool.pop().await.map_err(pool_error)?;
-        let checkout = Checkout(Some(connection.clone()));
+        let checkout = Checkout::new(&connection, self.pool.name(), Hold::Transaction);
         let adapter = connection.resource().0.clone();
         *lock(&self.last) = Some(adapter.clone());
         // The body's own failure reaches the caller through `with_transaction`;

@@ -1,0 +1,25 @@
+[package]
+name = "appwrite-project"
+description = "Project settings: reads and SDK route declarations."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+appwrite-core.workspace = true
+base64.workspace = true
+hex.workspace = true
+php-std.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+utopia-database.workspace = true
+utopia-domains = { workspace = true, features = ["validators"] }
+utopia-emails = { workspace = true, features = ["service"] }
+utopia-http.workspace = true
+utopia-query.workspace = true
+utopia-validators = { workspace = true, features = ["object"] }
+
+[lints]
+workspace = true

@@ -5,6 +5,7 @@
 //!
 //! | module        | PHP counterpart                                           |
 //! |---------------|-----------------------------------------------------------|
+//! | [`assets`]    | (Rust only) the repository's files the API reads          |
 //! | [`config`]    | `app/init/constants.php`, env vars                        |
 //! | [`error`]     | `Appwrite\Extend\Exception`, `app/config/errors.php`      |
 //! | [`auth`]      | `Appwrite\Auth`, `app/config/roles.php`, JWT, keys        |
@@ -26,20 +27,26 @@
 //! | [`shadow`]    | (Rust only) read-only shadow mode, `_APP_RUST_SHADOW`     |
 //! | [`share`]     | (Rust only) how much of a database pool one project's lists hold |
 //! | [`span`]      | `app/init/span.php`: server errors to Sentry, `_APP_LOGGING_CONFIG` |
+//! | [`task`]      | `Utopia\Platform` tasks: operator commands                |
 //! | [`unported`]  | (Rust only) refusing what the Rust API has no port of yet  |
 //!
 //! Service modules (Users, Teams, ...) live in their own crates and plug into
 //! [`platform::Platform`]. Appwrite Cloud extends CE by registering extra
 //! modules and implementing [`platform::Hooks`], without forking CE.
 
+pub mod assets;
 pub mod auth;
 pub mod avatars;
 pub mod bus;
+mod cache_socket;
+pub mod cleanups;
+pub mod compute;
 pub mod config;
 pub mod console;
 pub mod crypto;
 pub mod database;
 pub mod detector;
+pub mod device;
 pub mod error;
 pub mod event;
 pub mod executions;
@@ -56,16 +63,21 @@ pub mod profiling;
 pub mod queue;
 pub mod request;
 pub mod response;
+pub mod response_cache;
 pub mod runtimes;
 pub mod searches;
 pub mod shadow;
 pub mod share;
 pub mod span;
 pub mod specification;
+pub mod switches;
+pub mod task;
 pub mod telemetry;
 pub mod template;
 pub mod unported;
+pub mod upload;
 pub mod validators;
+mod videos;
 
 pub use error::{CustomType, Error, ErrorType};
 

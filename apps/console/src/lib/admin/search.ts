@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { stringifySearch } from '@/lib/router-search'
 
 /**
  * Actions an Admin page opens from its URL. A link from another system (a
@@ -6,6 +7,8 @@ import { z } from 'zod'
  * `/admin/projects/<id>?action=block&resourceType=functions&resourceId=<id>`.
  * One link can block organizations, projects and Console accounts together:
  * `/admin/blocks?action=block&organizations=<id>&projects=<id>,<id>&users=<id>`.
+ * `/admin/firewall?action=rule` opens the Console rule form; see
+ * `firewall-rule.ts` for what a link can fill in.
  */
 export const ADMIN_ACTIONS = [
   'block',
@@ -26,6 +29,7 @@ export const ADMIN_ACTIONS = [
   'sessions',
   'mfa',
   'verification',
+  'rule',
 ] as const
 
 export type AdminAction = (typeof ADMIN_ACTIONS)[number]
@@ -90,6 +94,14 @@ export const adminSearchSchema = z.object({
   organizations: text,
   projects: text,
   users: text,
+  /** Create Console rule: its action, name and order. */
+  rule: text,
+  name: text,
+  priority: text,
+  /** Create Console rule: conditions as the API takes them, all of which must match. */
+  conditions: z.array(z.unknown()).optional().catch(undefined),
+  /** Create Console rule: rate limit settings, such as `{"limit":20,"interval":60}`. */
+  config: z.record(z.string(), z.unknown()).optional().catch(undefined),
 })
 
 export type AdminSearch = z.infer<typeof adminSearchSchema>
@@ -117,6 +129,11 @@ export const ADMIN_ACTION_FIELDS = [
   'organizations',
   'projects',
   'users',
+  'rule',
+  'name',
+  'priority',
+  'conditions',
+  'config',
 ] as const satisfies readonly (keyof AdminSearch)[]
 
 export type AdminActionSearch = Partial<
@@ -141,11 +158,6 @@ export function compactSearch<T extends Record<string, unknown>>(search: T): T {
 
 /** Absolute link to the current page with `search`, for sharing an action. */
 export function adminShareUrl(pathname: string, search: AdminSearch): string {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(compactSearch(search))) {
-    params.set(key, String(value))
-  }
-  const query = params.toString()
   const origin = typeof window === 'undefined' ? '' : window.location.origin
-  return `${origin}${pathname}${query ? `?${query}` : ''}`
+  return `${origin}${pathname}${stringifySearch(compactSearch(search))}`
 }

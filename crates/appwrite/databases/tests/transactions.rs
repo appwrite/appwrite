@@ -21,7 +21,7 @@ use support::{
 };
 use utopia_cache::{Adapter, Memory};
 use utopia_database::adapter::pool::Pooled;
-use utopia_database::{Query, Value};
+use utopia_database::{Attribute, Collection, Query, Value};
 use utopia_telemetry::{Kind, MemoryTelemetry};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
@@ -2357,6 +2357,521 @@ async fn a_commit_without_a_connection_ends_failed() {
     remove_databases("tx-no-connection");
 }
 
+/// An edition that notes the stored status of transaction `n` while the row `n` is read.
+struct StatusDuringRead {
+    db: utopia_database::Database,
+    statuses: std::sync::Mutex<Vec<(String, String)>>,
+}
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for StatusDuringRead {
+    async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
+        if let utopia_database::event::Domain::DocumentRead { document, .. } = event
+            && ["n1", "n2"].contains(&document.id())
+        {
+            let read = self.db.get_document("transactions", document.id(), Vec::new(), false);
+            let transaction = self.db.authorization().skip(read).await?;
+            let status = transaction.get("status").map(utopia_database::value::to_text).unwrap_or_default();
+            self.statuses.lock().unwrap().push((document.id().to_owned(), status));
+        }
+        Ok(())
+    }
+}
+
+/// An edition that adds a hook to each database it opens.
+struct Watched<T>(Arc<T>);
+
+impl<T: utopia_database::hook::Lifecycle + 'static> appwrite_core::platform::Hooks for Watched<T> {
+    fn databases_db<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+        database: &'a utopia_database::Document,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+        Box::pin(async move {
+            let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
+            let opened = context.state.databases.tenant(&dsn, &context.project, context.authorization.clone())?;
+            if let Some(db) = &opened {
+                db.add_hook(utopia_database::database::Hook::lifecycle(self.0.clone()))?;
+            }
+            Ok(opened)
+        })
+    }
+}
+
+/// Fails after the commit of a write to a collection whose name ends in `suffix`, when the purge of
+/// its row is announced.
+struct RefusedPurge {
+    suffix: &'static str,
+    calls: AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for RefusedPurge {
+    async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
+        if let utopia_database::event::Domain::DocumentPurged { collection, .. } = event
+            && collection.ends_with(self.suffix)
+        {
+            self.calls.fetch_add(1, SeqCst);
+            return Err(utopia_database::Error::database("refused by the hook"));
+        }
+        Ok(())
+    }
+}
+
+/// An edition that adds a hook to the project's database.
+struct WatchedProject<T>(Arc<T>);
+
+impl<T: utopia_database::hook::Lifecycle + 'static> appwrite_core::platform::Hooks for WatchedProject<T> {
+    fn database(
+        &self,
+        _context: &appwrite_core::platform::Context,
+        db: &utopia_database::Database,
+    ) -> appwrite_core::Result<()> {
+        db.add_hook(utopia_database::database::Hook::lifecycle(self.0.clone()))?;
+        Ok(())
+    }
+}
+
+/// A commit publishes its events before it answers: the cleanup, then each row's events in the order
+/// of the operations. A rollback publishes its cleanup. Nothing is published again afterwards.
+#[utopia_async::test]
+async fn a_commit_publishes_its_events_before_it_answers() {
+    let stack = serving("tx-events-first").await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let changes = [
+        ("update", Some("b1"), json!({"title": "first"})),
+        ("create", Some("n1"), json!({"$id": "n1", "title": "second"})),
+        ("delete", Some("b2"), json!({})),
+    ];
+    stage(&stack, "changed", "pending", &[], &changes).await;
+    stage(&stack, "undone", "pending", &[], &changes).await;
+    stage(&stack, "empty", "pending", &[], &[]).await;
+
+    for (id, body, status, events) in [
+        ("changed", json!({"commit": true}), "committed", 3),
+        ("undone", json!({"rollback": true}), "rolled_back", 0),
+        ("empty", json!({"commit": true}), "committed", 0),
+    ] {
+        stack.sent.lock().unwrap().clear();
+        let target = format!("{}/{id}", TRANSACTIONS[0]);
+        let settled = send_json(&stack.platform, "PATCH", &target, &keyed, Some(&body)).await;
+        let answered = stack.sent.lock().unwrap().clone();
+        assert_eq!(settled.status, 200, "{id}: {}", settled.raw);
+        support::settle().await;
+        let later = stack.sent.lock().unwrap().clone();
+
+        for sent in [answered, later] {
+            let sent: support::Arguments = Arc::new(std::sync::Mutex::new(sent));
+            let cleanups = messages(&sent, "LPUSH", "utopia-queue.queue.v1-deletes");
+            let [cleanup] = &cleanups[..] else { panic!("{id}: {cleanups:?}") };
+            assert_eq!(cleanup["payload"]["document"]["status"], status, "{id}");
+            let published = messages(&sent, "PUBLISH", "realtime");
+            let names: Vec<_> = published
+                .iter()
+                .map(|message| message["data"]["events"][0].as_str().unwrap().rsplit('.').next().unwrap().to_owned())
+                .collect();
+            assert_eq!(names, ["update", "create", "delete"][..events], "{id}");
+            let sent = sent.lock().unwrap();
+            let place = |key: &str| sent.iter().position(|args| args.get(1).is_some_and(|name| name == key));
+            if events > 0 {
+                assert!(place("utopia-queue.queue.v1-deletes") < place("realtime"), "{id}");
+            }
+        }
+    }
+    remove_databases("tx-events-first");
+}
+
+/// What happens to a function's message.
+#[derive(Clone, Copy, PartialEq)]
+enum Fault {
+    Panics,
+    Refused,
+    /// None is sent: the functions cannot be listed.
+    Unlisted,
+    /// It is taken once the broker is `released`.
+    Waits,
+}
+
+/// A broker that takes every message but a function's.
+struct Stuck {
+    fault: Fault,
+    /// The only function's message the fault concerns, counted from one. Zero for every one.
+    only: AtomicUsize,
+    released: AtomicBool,
+    functions: AtomicUsize,
+}
+
+impl appwrite_core::queue::Broker for Stuck {
+    fn publish<'a>(
+        &'a self,
+        queue: &'a str,
+        _payload: &'a serde_json::Value,
+    ) -> appwrite_core::platform::BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            if queue == "v1-functions" {
+                let message = self.functions.fetch_add(1, SeqCst) + 1;
+                if ![0, message].contains(&self.only.load(SeqCst)) {
+                    return Ok(());
+                }
+                assert!(self.fault != Fault::Panics, "the broker panicked");
+                if self.fault == Fault::Refused {
+                    return Err("refused by the broker".to_owned());
+                }
+                while !self.released.load(SeqCst) {
+                    utopia_async::sleep(Duration::from_millis(10)).await;
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+/// An edition whose jobs go to `Stuck`.
+struct StuckEdition(Arc<Stuck>);
+
+impl appwrite_core::platform::Hooks for StuckEdition {
+    fn broker<'a>(
+        &'a self,
+        _config: &'a appwrite_core::config::Config,
+    ) -> appwrite_core::platform::BoxFuture<
+        'a,
+        Result<Option<Arc<dyn appwrite_core::queue::Broker>>, appwrite_core::platform::BootError>,
+    > {
+        Box::pin(async { Ok(Some(self.0.clone() as Arc<dyn appwrite_core::queue::Broker>)) })
+    }
+}
+
+/// A server whose functions listen to updates and whose broker is `Stuck`, with a staged update `t1`.
+async fn stuck(
+    test: &str,
+    fault: Fault,
+    port: u16,
+    telemetry: Arc<MemoryTelemetry>,
+) -> (Arc<appwrite_core::platform::State>, Arc<Stuck>, Stack) {
+    let pools = pools_of(test, 1).await;
+    let seeded = support::seed(&pools).await;
+    if fault != Fault::Unlisted {
+        let events = vec![Attribute::string("events", 256).array(true)];
+        let functions = Collection::create("functions", "functions", events, vec![], None, true, Default::default());
+        seeded.db.create_collection(functions.unwrap()).await.unwrap();
+        let listener = document(
+            "listener",
+            &["any"],
+            &[("events", support::strings(&["databases.*.collections.*.documents.*.update"]))],
+        );
+        seeded.db.create_document("functions", listener).await.unwrap();
+    }
+    let broker = Arc::new(Stuck {
+        fault,
+        only: AtomicUsize::new(0),
+        released: AtomicBool::new(false),
+        functions: AtomicUsize::new(0),
+    });
+    let sent = support::Arguments::default();
+    let redis = support::recording_redis(Default::default(), sent.clone());
+    let hooks = Arc::new(StuckEdition(broker.clone()));
+    let cache = Arc::new(Memory::new());
+    let configure = |config: &mut appwrite_core::config::Config| {
+        config.port = port;
+        config.create_readback_rate = 1.0;
+    };
+    let state = support::state_configured(&pools, cache, redis, None, "cloud", hooks, configure).await;
+    let state = Arc::new(state.with_telemetry(telemetry));
+    let platform = Platform::new(state.clone()).module(&appwrite_databases::Databases);
+    let stack = Stack { platform, seeded, sent };
+    transaction_collections(&stack.seeded.db).await;
+    stage(&stack, "t1", "pending", &[], &[("update", Some("b1"), json!({"title": "stored"}))]).await;
+    (state, broker, stack)
+}
+
+/// The commits whose events were sent, by how it ended and for how many seconds.
+fn sent_events(telemetry: &MemoryTelemetry) -> Vec<(String, u64)> {
+    let points = telemetry.points(Kind::Histogram, "databases.transactions.events.duration").unwrap_or_default();
+    let point = |point: utopia_telemetry::Point| {
+        let utopia_telemetry::Number::Float(seconds) = point.value else { panic!("{:?}", point.value) };
+        let [(name, utopia_telemetry::Value::Str(result))] = &point.attributes[..] else {
+            panic!("{:?}", point.attributes)
+        };
+        assert_eq!(*name, "result");
+        (result.to_string(), seconds as u64)
+    };
+    points.into_iter().map(point).collect()
+}
+
+/// What the checks of committed rows found.
+fn checks(telemetry: &MemoryTelemetry) -> Vec<String> {
+    let points = telemetry.points(Kind::Counter, "databases.creates.readback").unwrap_or_default();
+    let word = |point: utopia_telemetry::Point| {
+        let word = point.attributes.into_iter().find(|(name, _)| name == "word").map(|(_, value)| value);
+        let Some(utopia_telemetry::Value::Str(word)) = word else { panic!("{word:?}") };
+        assert_eq!(point.value, utopia_telemetry::Number::Int(1));
+        word.to_string()
+    };
+    points.into_iter().filter(|point| point.value != utopia_telemetry::Number::Int(0)).map(word).collect()
+}
+
+/// An answer waits for its commit's events for a limited time, and a failure to publish them does
+/// not change it. The check of the row does not wait for them. What is still being sent counts as
+/// the process's work, and is measured to its end.
+#[utopia_async::test]
+async fn a_commit_answers_when_its_events_cannot_be_published() {
+    for (test, fault, result) in [
+        ("tx-events-slow", Fault::Waits, "late"),
+        ("tx-events-panic", Fault::Panics, "failed"),
+        ("tx-events-refused", Fault::Refused, "failed"),
+        ("tx-events-unlisted", Fault::Unlisted, "failed"),
+    ] {
+        let telemetry = Arc::new(MemoryTelemetry::new());
+        let (state, broker, stack) = stuck(test, fault, 0, telemetry.clone()).await;
+        let jobs = state.jobs.clone();
+        let key = key(&["documents.read", "documents.write"]);
+        let keyed = [("x-appwrite-key", key.as_str())];
+
+        let target = format!("{}/t1", TRANSACTIONS[0]);
+        let started = std::time::Instant::now();
+        let settled = send_json(&stack.platform, "PATCH", &target, &keyed, Some(&json!({"commit": true}))).await;
+        let waited = started.elapsed().as_secs();
+        assert_eq!((settled.status, &settled.body["status"]), (200, &json!("committed")), "{test}: {}", settled.raw);
+        let messages = usize::from(fault != Fault::Unlisted);
+        assert_eq!(broker.functions.load(SeqCst), messages, "{test}");
+        let waits = fault == Fault::Waits;
+        assert!(if waits { (10..15).contains(&waited) } else { waited < 5 }, "{test}: {waited} s");
+
+        let soon = || std::time::Instant::now() + Duration::from_secs(1);
+        assert_eq!(jobs.finish(soon()).await, usize::from(waits), "{test}: still being sent");
+        assert_eq!(sent_events(&telemetry).len(), usize::from(!waits), "{test}: measured at the end");
+        assert_eq!(checks(&telemetry), ["match"], "{test}: checked beside the sending");
+        broker.released.store(true, SeqCst);
+        assert_eq!(jobs.finish(soon()).await, 0, "{test}");
+        let measured = sent_events(&telemetry);
+        let [(ended, seconds)] = &measured[..] else { panic!("{test}: {measured:?}") };
+        assert_eq!((ended.as_str(), *seconds >= 10), (result, waits), "{test}: {seconds} s");
+        assert_eq!(broker.functions.load(SeqCst), messages, "{test}: sent once");
+        assert_eq!(checks(&telemetry), ["match"], "{test}: checked once");
+        assert_eq!(stack.get(&target, &keyed).await.body["status"], "committed", "{test}");
+        assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["title"], "stored", "{test}");
+        remove_databases(test);
+    }
+}
+
+/// A commit whose events could not all be sent logs once how many are missing: those that failed, and
+/// those left when the process ends. One whose events were all sent logs nothing.
+#[test]
+fn a_commit_logs_how_many_of_its_events_were_not_sent() {
+    let log = CommitLog::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    // With a single subscriber, another test's thread could turn a log line off for this one too.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    for (test, fault, only, missing) in [
+        ("tx-unsent-none", Fault::Waits, 4, None),
+        ("tx-unsent-one", Fault::Refused, 2, Some("unsent=1 sent=2")),
+        ("tx-unsent-rest", Fault::Waits, 2, Some("unsent=2 sent=1")),
+    ] {
+        log.0.lock().unwrap().clear();
+        let runtime = utopia_async::Builder::current_thread().build().unwrap();
+        runtime.block_on(async {
+            let (_state, broker, stack) = stuck(test, fault, 0, Arc::new(MemoryTelemetry::new())).await;
+            broker.only.store(only, SeqCst);
+            let updates = ["b1", "b2", "b1"].map(|id| ("update", Some(id), json!({"title": "stored"})));
+            stage(&stack, "t3", "pending", &[], &updates).await;
+            let key = key(&["documents.read", "documents.write"]);
+            let keyed = [("x-appwrite-key", key.as_str())];
+            let target = format!("{}/t3", TRANSACTIONS[0]);
+            let body = json!({"commit": true});
+            let commit = send_json(&stack.platform, "PATCH", &target, &keyed, Some(&body));
+            let waits = only == 2 && fault == Fault::Waits;
+            match utopia_async::timeout(Duration::from_secs(3), commit).await {
+                Ok(answer) => assert!(!waits && answer.status == 200, "{test}: {}", answer.raw),
+                Err(_) => assert!(waits, "{test}: no answer"),
+            }
+            assert_eq!(broker.functions.load(SeqCst), if waits { 2 } else { 3 }, "{test}");
+        });
+        // What still runs is dropped with the runtime, as at the end of a process.
+        drop(runtime);
+        let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        let lines = log.lines().filter(|line| line.contains("a commit's events were not all sent")).collect::<Vec<_>>();
+        assert_eq!(lines.len(), usize::from(missing.is_some()), "{test}: {log}");
+        if let Some(missing) = missing {
+            let expected = format!("project=\"p1\" transaction=\"t3\" {missing}");
+            assert!(lines[0].contains("ERROR") && lines[0].ends_with(&expected), "{test}: {}", lines[0]);
+        }
+        remove_databases(test);
+    }
+}
+
+/// A server told to stop while a commit sends its events finishes sending them and answers.
+#[utopia_async::test]
+async fn a_stopping_server_sends_a_commits_events_and_answers() {
+    use std::io::{Read, Write};
+
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let (state, broker, stack) = stuck("tx-events-stop", Fault::Waits, port, telemetry.clone()).await;
+    let stop = Arc::new(utopia_async::sync::Notify::new());
+    let (serving, stopping) = (state.clone(), stop.clone());
+    let service = stack.platform.clone().into_service();
+    let server = utopia_async::spawn(async move {
+        appwrite_core::process::serve_until(&serving, service, async move { stopping.notified().await }).await
+    });
+
+    let request = format!(
+        "PATCH {}/t1 HTTP/1.1\r\nhost: localhost\r\nx-appwrite-project: p1\r\nx-appwrite-key: {}\r\n\
+         content-type: application/json\r\ncontent-length: 15\r\nconnection: close\r\n\r\n{{\"commit\":true}}",
+        TRANSACTIONS[0],
+        key(&["documents.read", "documents.write"]),
+    );
+    let client = std::thread::spawn(move || {
+        let connect = || std::net::TcpStream::connect(("127.0.0.1", port)).ok();
+        let mut stream = (0..100)
+            .find_map(|_| connect().or_else(|| (std::thread::sleep(Duration::from_millis(20)), None).1))
+            .expect("the server listens");
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    });
+    for _ in 0..500 {
+        if broker.functions.load(SeqCst) == 1 {
+            break;
+        }
+        utopia_async::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(broker.functions.load(SeqCst), 1, "the events are being sent");
+
+    stop.notify_one();
+    utopia_async::sleep(Duration::from_secs(1)).await;
+    assert!(!client.is_finished() && !server.is_finished(), "the answer waits for the events");
+    broker.released.store(true, SeqCst);
+    utopia_async::timeout(Duration::from_secs(5), server).await.expect("the server stops").unwrap().unwrap();
+    let answer = client.join().unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.contains("\"status\":\"committed\""), "{answer}");
+    assert_eq!(broker.functions.load(SeqCst), 1, "sent once");
+    assert_eq!(commit_states(&telemetry), ["claimed", "committed"]);
+    assert_eq!(sent_events(&telemetry).iter().map(|sent| sent.0.as_str()).collect::<Vec<_>>(), ["sent"]);
+    remove_databases("tx-events-stop");
+}
+
+/// An error raised after a commit changes no transaction's outcome, whether the staged operations
+/// were committed or the transaction's status: each operation is written once, and its event, the
+/// usage and the cleanup are sent once.
+#[utopia_async::test]
+async fn an_error_raised_after_a_commit_keeps_the_outcome() {
+    for (test, project) in [("tx-after-replay", false), ("tx-after-claim", true)] {
+        let pools = pools_of(test, 1).await;
+        let seeded = support::seed(&pools).await;
+        let suffix = if project { "transactions" } else { seeded.books.clone().leak() };
+        let refused = Arc::new(RefusedPurge { suffix, calls: AtomicUsize::new(0) });
+        let hooks: Arc<dyn appwrite_core::platform::Hooks> =
+            if project { Arc::new(WatchedProject(refused.clone())) } else { Arc::new(Watched(refused.clone())) };
+        let sent = support::Arguments::default();
+        let redis = support::recording_redis(Default::default(), sent.clone());
+        let (platform, telemetry) = metered(&pools, redis, hooks).await;
+        let stack = Stack { platform, seeded, sent };
+        transaction_collections(&stack.seeded.db).await;
+        let key = key(&["documents.read", "documents.write"]);
+        let keyed = [("x-appwrite-key", key.as_str())];
+        let change = [("increment", Some("b1"), json!({"attribute": "pages", "value": 1}))];
+        stage(&stack, "changed", "pending", &[], &change).await;
+        stage(&stack, "undone", "pending", &[], &change).await;
+        stage(&stack, "empty", "pending", &[], &[]).await;
+
+        for (id, body, status) in [
+            ("changed", json!({"commit": true}), "committed"),
+            ("undone", json!({"rollback": true}), "rolled_back"),
+            ("empty", json!({"commit": true}), "committed"),
+        ] {
+            let target = format!("{}/{id}", TRANSACTIONS[0]);
+            let before = refused.calls.load(SeqCst);
+            let settled = write(&stack, "PATCH", &target, &keyed, body).await;
+            assert_eq!((settled.status, &settled.body["status"]), (200, &json!(status)), "{id}: {}", settled.raw);
+            let failed = refused.calls.load(SeqCst) > before;
+            assert_eq!(failed, project || id == "changed", "{test} {id}: the hook failed");
+            assert_eq!(stack.get(&target, &keyed).await.body["status"], status, "{test} {id}");
+
+            let usage = stack.usage().await;
+            let writes = usage.iter().filter(|metric| metric.0 == "databases.operations.writes").map(|metric| metric.1);
+            let changed = usize::from(id == "changed");
+            assert_eq!(writes.collect::<Vec<_>>(), vec![1; changed], "{test} {id}: {usage:?}");
+            assert_eq!(messages(&stack.sent, "PUBLISH", "realtime").len(), changed, "{test} {id}");
+            let cleanups = messages(&stack.sent, "LPUSH", "utopia-queue.queue.v1-deletes");
+            let [cleanup] = &cleanups[..] else { panic!("{test} {id}: {cleanups:?}") };
+            assert_eq!(cleanup["payload"]["document"]["status"], status, "{test} {id}");
+            stack.sent.lock().unwrap().clear();
+        }
+        assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["pages"], 413, "{test}");
+
+        stage(&stack, "refused", "pending", &[], &[("create", Some("b1"), json!({"$id": "b1", "title": "x"}))]).await;
+        let target = format!("{}/refused", TRANSACTIONS[0]);
+        let refusal = write(&stack, "PATCH", &target, &keyed, json!({"commit": true})).await;
+        assert_eq!((refusal.status, refusal.kind()), (409, "transaction_conflict"), "{test}: {}", refusal.raw);
+        // Stored and counted by the first try: the next one would come a second later.
+        let states = ["claimed", "committed", "claimed", "committed", "claimed", "failed"];
+        assert_eq!(commit_states(&telemetry), states, "{test}");
+        assert_eq!(stack.get(&target, &keyed).await.body["status"], "failed", "{test}");
+        remove_databases(test);
+    }
+}
+
+/// A commit stores its status before it prepares its events. When the status cannot be stored, the
+/// events and the usage are sent all the same.
+#[utopia_async::test]
+async fn a_commit_stores_its_status_before_it_prepares_its_events() {
+    let mut pools = pools_of("tx-status-first", 1).await;
+    let project = Arc::new(probe::Probe::new("project"));
+    let pooled = Pooled(project.clone());
+    let connect = move || {
+        let pooled = pooled.clone();
+        async move { Ok::<_, utopia_database::Error>(pooled) }
+    };
+    let pool = utopia_pools::Pool::new(utopia_pools::Channel::new(), "database_db_main", 1, connect, 1.0).unwrap();
+    pools.insert("database_db_main".into(), Connections { pool });
+    let seeded = support::seed(&pools).await;
+    let reads = Arc::new(StatusDuringRead { db: seeded.db.clone(), statuses: Default::default() });
+    let sent = support::Arguments::default();
+    let redis = support::recording_redis(Default::default(), sent.clone());
+    let (platform, telemetry) = metered(&pools, redis, Arc::new(Watched(reads.clone()))).await;
+    let stack = Stack { platform, seeded, sent };
+    transaction_collections(&stack.seeded.db).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    for (id, during, after) in [("n1", "committed", "committed"), ("n2", "committing", "committing")] {
+        stage(&stack, id, "pending", &[], &[("create", Some(id), json!({"$id": id, "title": "Staged"}))]).await;
+        if during == "committing" {
+            // Once the claim and the row are stored, each of the three tries to store the status
+            // fails, and each is a transaction the library tries three times.
+            let (claim, row) = (project.clone(), project.clone());
+            project.pause_next_commit(move || {
+                Box::pin(async move {
+                    claim.pause_next_commit(move || {
+                        Box::pin(async move {
+                            let lost = || utopia_database::Error::transaction("the connection was lost");
+                            row.fail_commits((0..9).map(|_| lost()).collect());
+                        })
+                    });
+                })
+            });
+        }
+        let target = format!("{}/{id}", TRANSACTIONS[0]);
+        let committed = write(&stack, "PATCH", &target, &keyed, json!({"commit": true})).await;
+        assert_eq!((committed.status, &committed.body["status"]), (200, &json!("committed")), "{}", committed.raw);
+        assert_eq!(std::mem::take(&mut *reads.statuses.lock().unwrap()), [(id.to_owned(), during.to_owned())]);
+        assert_eq!(stack.get(&target, &keyed).await.body["status"], after, "{id}");
+
+        let usage = stack.usage().await;
+        assert!(usage.iter().any(|metric| metric.0 == "databases.operations.writes" && metric.1 == 1), "{usage:?}");
+        let published = messages(&stack.sent, "PUBLISH", "realtime");
+        assert_eq!(published.len(), 1, "{published:?}");
+        let event = format!("databases.legacy.collections.books.documents.{id}.create");
+        assert_eq!(published[0]["data"]["events"][0], event);
+        stack.sent.lock().unwrap().clear();
+    }
+    assert_eq!(commit_states(&telemetry), ["claimed", "committed", "claimed"]);
+    remove_databases("tx-status-first");
+}
+
 /// The writer can commit without reading the document. Only the reader gets the realtime event.
 #[utopia_async::test]
 async fn a_write_only_commit_publishes_to_the_reader() {
@@ -2610,6 +3125,63 @@ async fn failure_after_bulk_create_rolls_back_every_row_and_event() {
     assert!(!stack.usage().await.iter().any(|m| m.0 == "databases.operations.writes"));
     assert!(messages(&stack.sent, "PUBLISH", "realtime").is_empty());
     remove_databases("tx-bulk-rollback");
+}
+
+#[derive(Clone, Default)]
+struct CommitLog(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for CommitLog {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Both causes answer the same conflict; the log tells them apart. Another refusal logs its type.
+#[utopia_async::test]
+async fn a_refused_commit_logs_its_cause() {
+    let stack = serving("tx-refused-cause").await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    stage(&stack, "taken", "pending", &[], &[("create", Some("b1"), json!({"title":"Second"}))]).await;
+    stage(&stack, "stale", "pending", &[], &[("update", Some("b1"), json!({"title":"Edited"}))]).await;
+    stage(&stack, "absent", "pending", &[], &[("update", Some("absent"), json!({"title":"Edited"}))]).await;
+    // Move past the millisecond in which the operation was staged.
+    utopia_async::sleep(Duration::from_millis(5)).await;
+    let mut patch = utopia_database::Document::default();
+    patch.put("title", Value::from("Concurrent"));
+    let db = &stack.seeded.db;
+    db.authorization().skip(db.update_document(&stack.seeded.books, "b1", patch)).await.unwrap();
+
+    let log = CommitLog::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    // With a single subscriber, another test's thread could turn a log line off for this one too.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    for (id, kind, cause) in [
+        ("taken", "transaction_conflict", Some("duplicate")),
+        ("stale", "transaction_conflict", Some("changed")),
+        ("absent", "document_not_found", None),
+    ] {
+        log.0.lock().unwrap().clear();
+        let path = format!("{}/{id}", TRANSACTIONS[0]);
+        let refused = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
+        assert_eq!(refused.kind(), kind, "{id}");
+        assert_eq!(stack.get(&path, &keyed).await.body["status"], "failed", "{id}");
+        let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        let lines: Vec<_> = text.lines().filter(|line| line.contains("database commit refused")).collect();
+        assert_eq!(lines.len(), 1, "{id}: {lines:?}");
+        let fields = ["project=\"p1\"".to_owned(), format!("error=\"{kind}\"")];
+        assert!(fields.iter().all(|field| lines[0].contains(field.as_str())), "{id}: {lines:?}");
+        let logged = cause.map(|cause| format!("cause=\"{cause}\""));
+        assert_eq!(lines[0].contains("cause="), logged.is_some(), "{id}: {lines:?}");
+        assert!(logged.is_none_or(|cause| lines[0].contains(&cause)), "{id}: {lines:?}");
+    }
+    remove_databases("tx-refused-cause");
 }
 
 /// Only rows written earlier in this transaction may bypass the upsert timestamp check.

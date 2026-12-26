@@ -60,7 +60,7 @@ final class HooksTest extends Scope
         ], followRedirects: false);
 
         $this->assertEquals(302, $response['headers']['status-code']);
-        $this->assertEquals('http://localhost/?project=console', $response['headers']['location']);
+        $this->assertEquals('http://localhost/console?project=console', $response['headers']['location']);
 
         $response = $this->client->call(Client::METHOD_GET, headers: [
             'host' => 'appwrite.test',
@@ -71,7 +71,7 @@ final class HooksTest extends Scope
         ], followRedirects: false);
 
         $this->assertEquals(302, $response['headers']['status-code']);
-        $this->assertEquals('http://localhost/?project=%24this_project_doesnt_exist', $response['headers']['location']);
+        $this->assertEquals('http://localhost/console?project=%24this_project_doesnt_exist', $response['headers']['location']);
     }
 
     public function testUserHooks()
@@ -167,6 +167,6 @@ final class HooksTest extends Scope
         ], followRedirects: false);
 
         $this->assertEquals(302, $response['headers']['status-code']);
-        $this->assertEquals('http://localhost/', $response['headers']['location']);
+        $this->assertEquals('http://localhost/console', $response['headers']['location']);
     }
 }

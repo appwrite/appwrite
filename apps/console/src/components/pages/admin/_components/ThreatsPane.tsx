@@ -11,6 +11,7 @@ import { SectionPane } from './EntityShell'
 import { FilterSelect, ResourceFilter } from './Filters'
 import { PaneSearch, PaneToolbar } from './Pane'
 import { EntitySelector } from './Selectors'
+import { ThreatCharts } from './ThreatCharts'
 import { ThreatsTable } from './ThreatsTable'
 import { useAdminSearch } from './use-admin-search'
 
@@ -19,13 +20,16 @@ import { useAdminSearch } from './use-admin-search'
  * resource, status and how the threat was found. With no status in the URL
  * it lists open threats; `?status=all` lists every status. `scope` pins the
  * list to one organization or project, whose column and filter it hides.
+ * `charts` adds how many came in, above the list.
  */
 export function ThreatsPane({
   scope = {},
   actions,
+  charts = false,
 }: {
   scope?: { teamId?: string; projectId?: string }
   actions?: ReactNode
+  charts?: boolean
 }) {
   const { search, setSearch } = useAdminSearch()
   const [draft, setDraft] = useState(search.q ?? '')
@@ -36,6 +40,14 @@ export function ThreatsPane({
   const refresh = useAdminRefresh()
   const fetching = useIsFetching({ queryKey: ['admin', 'threats'] }) > 0
   const status = search.status === 'all' ? undefined : (search.status ?? 'open')
+  const filters = {
+    resourceType: search.type,
+    type: search.detection,
+    projectId: scope.projectId ?? search.project,
+    teamId: scope.teamId,
+    resourceId: search.resource,
+    finding: search.q,
+  }
 
   return (
     <SectionPane
@@ -83,21 +95,18 @@ export function ThreatsPane({
         </PaneToolbar>
       }
     >
-      <ThreatsTable
-        filters={{
-          status,
-          resourceType: search.type,
-          type: search.detection,
-          projectId: scope.projectId ?? search.project,
-          teamId: scope.teamId,
-          resourceId: search.resource,
-          finding: search.q,
-        }}
-        hide={[
-          ...(scope.projectId ? (['project'] as const) : []),
-          ...(scope.teamId ? (['organization'] as const) : []),
-        ]}
-      />
+      {charts ? <ThreatCharts filters={filters} /> : null}
+      {/* The list fills what the charts leave; on a short screen it keeps
+          room for a few rows and the pane scrolls. */}
+      <div className="flex min-h-80 flex-1 flex-col">
+        <ThreatsTable
+          filters={{ status, ...filters }}
+          hide={[
+            ...(scope.projectId ? (['project'] as const) : []),
+            ...(scope.teamId ? (['organization'] as const) : []),
+          ]}
+        />
+      </div>
     </SectionPane>
   )
 }

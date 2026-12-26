@@ -3,11 +3,9 @@
 namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Event\Publisher\Alert as AlertPublisher;
-use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
-use Appwrite\Event\Publisher\Maintenance as MaintenancePublisher;
 use Appwrite\Event\Publisher\Messaging as MessagingPublisher;
-use Appwrite\Maintenance\Cohort;
+use Appwrite\Locking\Locks;
 use Swoole\Coroutine as Co;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
@@ -26,7 +24,7 @@ class Schedule extends Action
     public function __construct()
     {
         $this
-            ->desc('Run the function, execution, message, alert rule and project maintenance schedulers in one process')
+            ->desc('Run the function, execution, message and alert rule schedulers in one process')
             ->inject('publisherForFunctions')
             ->inject('publisherForMessaging')
             ->inject('getIsResourceBlocked')
@@ -34,8 +32,6 @@ class Schedule extends Action
             ->inject('getProjectDB')
             ->inject('telemetry')
             ->inject('locks')
-            ->inject('publisherForDeletes')
-            ->inject('publisherForMaintenance')
             ->inject('pools')
             ->inject('publisherForAlerts')
             ->callback($this->action(...));
@@ -48,26 +44,14 @@ class Schedule extends Action
         Database $dbForPlatform,
         callable $getProjectDB,
         Telemetry $telemetry,
-        callable $locks,
-        DeletePublisher $publisherForDeletes,
-        MaintenancePublisher $publisherForMaintenance,
+        Locks $locks,
         Group $pools,
         AlertPublisher $publisherForAlerts,
     ): never {
-        // Parsed before any loop starts: a loop that throws only ends its own coroutine, so an invalid interval
-        // would otherwise leave the process healthy with a cohort of projects never maintained.
-        $cycles = [];
-        foreach (Cohort::cases() as $cohort) {
-            $cycles[] = [$cohort, ScheduleMaintenance::cycle($cohort)];
-        }
-
         $this->loop(ScheduleFunctions::getName(), fn () => (new ScheduleFunctions())->action($publisherForFunctions, $getIsResourceBlocked, $dbForPlatform, $getProjectDB, $telemetry, $pools));
         $this->loop(ScheduleExecutions::getName(), fn () => (new ScheduleExecutions())->action($publisherForFunctions, $getIsResourceBlocked, $dbForPlatform, $getProjectDB, $telemetry, $pools));
         $this->loop(ScheduleMessages::getName(), fn () => (new ScheduleMessages())->action($publisherForMessaging, $getIsResourceBlocked, $dbForPlatform, $getProjectDB, $telemetry, $locks, $pools));
         $this->loop(ScheduleAlerts::getName(), fn () => (new ScheduleAlerts())->action($publisherForAlerts, $dbForPlatform, $telemetry, $pools));
-        foreach ($cycles as [$cohort, $cycle]) {
-            $this->loop(ScheduleMaintenance::getName() . ':' . $cohort->value, fn () => (new ScheduleMaintenance())->run(ScheduleMaintenance::loop($cohort, $cycle, $dbForPlatform, $publisherForDeletes, $publisherForMaintenance, $telemetry), $cohort, $pools));
-        }
 
         while (true) {
             sleep(3600);

@@ -31,6 +31,7 @@ use Utopia\Database\Exception\Limit as LimitException;
 use Utopia\Database\Exception\NotFound as NotFoundException;
 use Utopia\Database\Exception\Query as QueryException;
 use Utopia\Database\Exception\Relationship as RelationshipException;
+use Utopia\Database\Exception\Restricted as RestrictedException;
 use Utopia\Database\Exception\Structure as StructureException;
 use Utopia\Database\Exception\Transaction as TransactionException;
 use Utopia\Database\Exception\Type as TypeException;
@@ -264,6 +265,9 @@ class Update extends Action
 
                 $commit = function () use ($authorization, $dbForDatabases, $transactionState, &$operations, &$totalOperations, &$databaseOperations, &$bulkDocuments, &$currentDocumentId, &$currentAttribute, &$currentChange, $collections) {
                     $state = [];
+                    // Another attempt counts from zero
+                    $totalOperations = 0;
+                    $databaseOperations = [];
 
                     foreach ($operations as $operation) {
                         $databaseInternalId = $operation['databaseInternalId'];
@@ -323,7 +327,9 @@ class Update extends Action
                                 $this->handleUpsertOperation($dbForDatabases, $collectionId, $documentId, $data, $createdAt, $state, $operation->getPermissions() !== []);
                                 break;
                             case 'delete':
-                                $this->handleDeleteOperation($dbForDatabases, $collectionId, $documentId, $createdAt, $state);
+                                $this->forgetRemoved($dbForDatabases, $state, function () use ($dbForDatabases, $collectionId, $documentId, $createdAt, &$state): void {
+                                    $this->handleDeleteOperation($dbForDatabases, $collectionId, $documentId, $createdAt, $state);
+                                });
                                 break;
                             case 'increment':
                             case 'decrement':
@@ -358,7 +364,10 @@ class Update extends Action
                                 $databaseOperations[$databaseInternalId] = ($databaseOperations[$databaseInternalId] ?? 0) + $count;
                                 break;
                             case 'bulkDelete':
-                                $count = $this->handleBulkDeleteOperation($dbForDatabases, $collectionId, $data, $createdAt, $state, $bulkDocuments[$operation->getId()]);
+                                $count = 0;
+                                $this->forgetRemoved($dbForDatabases, $state, function () use ($dbForDatabases, $collectionId, $data, $createdAt, &$state, &$bulkDocuments, $operation, &$count): void {
+                                    $count = $this->handleBulkDeleteOperation($dbForDatabases, $collectionId, $data, $createdAt, $state, $bulkDocuments[$operation->getId()]);
+                                });
                                 $totalOperations += $count;
                                 $databaseOperations[$databaseInternalId] = ($databaseOperations[$databaseInternalId] ?? 0) + $count;
                                 break;
@@ -383,6 +392,9 @@ class Update extends Action
             } catch (DuplicateException | ConflictException $e) {
                 $this->storeFailed($dbForProject, $authorization, $transaction);
                 throw new Exception(Exception::TRANSACTION_CONFLICT, previous: $e);
+            } catch (RestrictedException $e) {
+                $this->storeFailed($dbForProject, $authorization, $transaction);
+                throw new Exception($this->getRestrictedException(), previous: $e);
             } catch (RelationshipException $e) {
                 $this->storeFailed($dbForProject, $authorization, $transaction);
                 throw new Exception(Exception::RELATIONSHIP_VALUE_INVALID, $e->getMessage());
@@ -837,11 +849,15 @@ class Update extends Action
         $dependent = isset($state[$collectionId][$documentId]);
 
         if ($dependent) {
-            $state[$collectionId][$documentId] = $dbForDatabases->updateDocument(
+            $document = $dbForDatabases->updateDocument(
                 $collectionId,
                 $documentId,
                 $this->stripResponseMetadata(new Document($data)),
             );
+            if ($document->isEmpty()) {
+                throw new NotFoundException('');
+            }
+            $state[$collectionId][$documentId] = $document;
             return;
         }
 
@@ -901,10 +917,10 @@ class Update extends Action
                 }
             }
 
-            $state[$collectionId][$documentId] = $dbForDatabases->upsertDocument(
-                $collectionId,
-                $this->stripResponseMetadata($existingDoc),
-            );
+            $existingDoc = $this->stripResponseMetadata($existingDoc);
+            $doc = $dbForDatabases->upsertDocument($collectionId, clone $existingDoc);
+            // An empty result does not replace the merged document
+            $state[$collectionId][$documentId] = $doc->isEmpty() ? $existingDoc : $doc;
             return;
         }
 
@@ -913,7 +929,9 @@ class Update extends Action
                 $collectionId,
                 $this->stripResponseMetadata(new Document($data)),
             );
-            $state[$collectionId][$doc->getId()] = $doc;
+            if (!$doc->isEmpty()) {
+                $state[$collectionId][$doc->getId()] = $doc;
+            }
         });
     }
 
@@ -924,6 +942,55 @@ class Update extends Action
         }
 
         return $document;
+    }
+
+    /**
+     * Run a delete, then drop the rows it removed through relationships from the state.
+     *
+     * A delete purges every row it removes or changes, so only purged rows are looked up again.
+     *
+     * @param Database $dbForDatabases
+     * @param array<string, array<string, Document>> &$state
+     * @param callable(): void $delete
+     * @return void
+     * @throws \Utopia\Database\Exception
+     */
+    private function forgetRemoved(Database $dbForDatabases, array &$state, callable $delete): void
+    {
+        if ($state === []) {
+            $delete();
+            return;
+        }
+
+        // The cache and some databases ignore the case of an ID
+        $purges = \array_change_key_case($dbForDatabases->getCache()->recordPurges($delete));
+
+        foreach ($state as $collectionId => $documents) {
+            $candidates = \array_filter(
+                \array_map(\strval(...), \array_keys($documents)),
+                fn (string $documentId): bool => isset($purges[\strtolower($dbForDatabases->getCacheBaseKeys($collectionId, $documentId)[1])]),
+            );
+
+            foreach (\array_chunk($candidates, \max(1, $dbForDatabases->getMaxQueryValues())) as $batch) {
+                $stored = [];
+                $rows = $dbForDatabases->getAuthorization()->skip(fn () => $dbForDatabases->skipRelationships(
+                    fn () => $dbForDatabases->find($collectionId, [
+                        Query::equal('$id', $batch),
+                        Query::select(['$id']),
+                        Query::limit(\count($batch)),
+                    ])
+                ));
+                foreach ($rows as $row) {
+                    $stored[\strtolower($row->getId())] = true;
+                }
+
+                foreach ($batch as $documentId) {
+                    if (!isset($stored[\strtolower($documentId)])) {
+                        unset($state[$collectionId][$documentId]);
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -948,7 +1015,9 @@ class Update extends Action
         $dependent = isset($state[$collectionId][$documentId]);
 
         if ($dependent) {
-            $dbForDatabases->deleteDocument($collectionId, $documentId);
+            if (!$dbForDatabases->deleteDocument($collectionId, $documentId)) {
+                throw new NotFoundException('');
+            }
             unset($state[$collectionId][$documentId]);
             return;
         }

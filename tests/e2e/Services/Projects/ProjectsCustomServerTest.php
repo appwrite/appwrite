@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\E2E\Services\Projects;
 
 use Appwrite\Event\Event;
-use Appwrite\Maintenance\Cohort;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
@@ -312,41 +311,47 @@ final class ProjectsCustomServerTest extends Scope
         $this->assertSame(204, $response['headers']['status-code']);
     }
 
-    private const string SCHEDULER = 'appwrite-task-scheduler';
-
-    private const string WORKER = 'appwrite-worker';
+    private const string SCHEDULER = 'appwrite-task-schedule-maintenance';
 
     private const int TIMEOUT = 300;
 
     public function testActiveProjectGetsMaintenance(): void
     {
-        $this->assertMaintained(Cohort::Active);
+        $this->assertMaintained('active');
     }
 
     public function testInactiveProjectGetsMaintenance(): void
     {
-        $this->assertMaintained(Cohort::Inactive);
+        $this->assertMaintained('inactive');
     }
 
-    private function assertMaintained(Cohort $cohort): void
+    /**
+     * @param 'active'|'inactive' $cohort
+     */
+    private function assertMaintained(string $cohort): void
     {
         [$variable, $default] = match ($cohort) {
-            Cohort::Active => ['_APP_MAINTENANCE_INTERVAL', '86400'],
-            Cohort::Inactive => ['_APP_MAINTENANCE_INACTIVE_INTERVAL', '604800'],
+            'active' => ['_APP_MAINTENANCE_INTERVAL', '86400'],
+            'inactive' => ['_APP_MAINTENANCE_INACTIVE_INTERVAL', '604800'],
         };
 
         $scheduler = $this->containerEnvironment(self::SCHEDULER);
         if ($scheduler === null) {
-            $this->requireContainer('The ' . self::SCHEDULER . ' container is not running, so nothing schedules project maintenance');
+            $this->requireContainer('The ' . self::SCHEDULER . ' container is not running, so nothing schedules ' . $cohort . ' project maintenance');
         }
 
-        $worker = $this->containerEnvironment(self::WORKER);
+        // The active projects' maintenance goes to the deletes queue directly, the inactive ones' through its own worker.
+        $container = match ($cohort) {
+            'active' => 'appwrite-worker',
+            'inactive' => 'appwrite-worker-maintenance',
+        };
+        $worker = $this->containerEnvironment($container);
         if ($worker === null) {
-            $this->requireContainer('The ' . self::WORKER . ' container is not running, so nothing consumes the maintenance queue');
+            $this->requireContainer('The ' . $container . ' container is not running, so nothing maintains ' . $cohort . ' projects');
         }
         $queue = match ($cohort) {
-            Cohort::Active => ($worker['_APP_DELETE_QUEUE_NAME'] ?? '') ?: Event::DELETE_QUEUE_NAME,
-            Cohort::Inactive => ($worker['_APP_MAINTENANCE_QUEUE_NAME'] ?? '') ?: Event::MAINTENANCE_QUEUE_NAME,
+            'active' => ($worker['_APP_DELETE_QUEUE_NAME'] ?? '') ?: Event::DELETE_QUEUE_NAME,
+            'inactive' => ($worker['_APP_MAINTENANCE_QUEUE_NAME'] ?? '') ?: 'v1-maintenance',
         };
 
         $interval = (int) (($scheduler[$variable] ?? '') ?: $default);
@@ -357,23 +362,23 @@ final class ProjectsCustomServerTest extends Scope
         // For the inactive cohort, keep the presence unexpired past one active snapshot after backdating accessedAt so
         // the active scheduler evicts the newly created project before the row becomes eligible for deletion.
         $activeInterval = (int) (($scheduler['_APP_MAINTENANCE_INTERVAL'] ?? '') ?: '86400');
-        $evictionWait = $cohort === Cohort::Inactive && $activeInterval <= self::TIMEOUT ? $activeInterval : 0;
-        $settleSeconds = $cohort === Cohort::Inactive ? 4 : 0;
+        $evictionWait = $cohort === 'inactive' && $activeInterval <= self::TIMEOUT ? $activeInterval : 0;
+        $settleSeconds = $cohort === 'inactive' ? 4 : 0;
 
         $project = $this->getProject(true);
         $settleUntil = \time() + $settleSeconds;
-        [$presenceId, $expiresAt] = $this->createExpiringPresence($project['$id'], $cohort === Cohort::Inactive ? $settleSeconds + $evictionWait + 2 : 2);
+        [$presenceId, $expiresAt] = $this->createExpiringPresence($project['$id'], $cohort === 'inactive' ? $settleSeconds + $evictionWait + 2 : 2);
 
         // The calls above stamp accessedAt as they finish, so let that settle before overwriting it. The row still
         // expires after the project is placed in its cohort (and evicted from the active scheduler), so no other
         // cohort can reach it first. From here on any API call to an inactive project would refresh accessedAt and
         // move it back to the active projects.
-        while ($cohort === Cohort::Inactive && \time() < $settleUntil) {
+        while ($cohort === 'inactive' && \time() < $settleUntil) {
             \usleep(100_000);
         }
         $accessedAt = match ($cohort) {
-            Cohort::Active => DateTime::now(),
-            Cohort::Inactive => DateTime::addSeconds(new \DateTime(), -60 * 86400),
+            'active' => DateTime::now(),
+            'inactive' => DateTime::addSeconds(new \DateTime(), -60 * 86400),
         };
         $this->withFactory(function ($factory) use ($project, $accessedAt): void {
             $factory->platform()->updateDocument('projects', $project['$id'], new Document([
@@ -388,7 +393,7 @@ final class ProjectsCustomServerTest extends Scope
         }
 
         $this->assertEventually(function () use ($project, $presenceId, $cohort, $queue, $processed): void {
-            $this->assertSame(0, $this->countPresenceRows($project['$id'], $presenceId), 'the scheduler maintained the ' . $cohort->value . ' project and deleted its expired presence');
+            $this->assertSame(0, $this->countPresenceRows($project['$id'], $presenceId), 'the scheduler maintained the ' . $cohort . ' project and deleted its expired presence');
             // The job deletes the presence before the broker counts it as committed.
             $this->assertGreaterThan($processed, $this->countProcessedJobs($queue), 'a worker committed at least one job from the ' . $queue . ' queue while the test waited');
         }, self::TIMEOUT * 1_000, 1_000);
@@ -399,7 +404,7 @@ final class ProjectsCustomServerTest extends Scope
         });
         $cutoff = \time() - 30 * 86400;
         $stamp = (new \DateTime($stored))->getTimestamp();
-        if ($cohort === Cohort::Active) {
+        if ($cohort === 'active') {
             $this->assertGreaterThanOrEqual($cutoff, $stamp, 'the project stayed active for the whole wait');
         } else {
             $this->assertLessThan($cutoff, $stamp, 'the project stayed inactive for the whole wait');
@@ -414,10 +419,7 @@ final class ProjectsCustomServerTest extends Scope
         $this->markTestSkipped($message);
     }
 
-    /**
-     * The broker's count of jobs the queue's consumers committed, which only a worker settling a job moves.
-     */
-    private function countProcessedJobs(string $queue): int
+    private function redis(): \Redis
     {
         $redis = new \Redis();
         $redis->connect(System::getEnv('_APP_REDIS_HOST', 'redis'), (int) System::getEnv('_APP_REDIS_PORT', '6379'));
@@ -426,6 +428,16 @@ final class ProjectsCustomServerTest extends Scope
             $user = System::getEnv('_APP_REDIS_USER', '');
             $redis->auth($user !== '' ? [$user, $password] : $password);
         }
+
+        return $redis;
+    }
+
+    /**
+     * The broker's count of jobs the queue's consumers committed, which only a worker settling a job moves.
+     */
+    private function countProcessedJobs(string $queue): int
+    {
+        $redis = $this->redis();
 
         try {
             return (int) $redis->get('utopia-queue.stats.' . $queue . '.success');

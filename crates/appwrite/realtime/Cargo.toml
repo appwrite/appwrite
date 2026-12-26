@@ -1,0 +1,38 @@
+[package]
+name = "appwrite-realtime"
+description = "Appwrite Realtime server: WebSocket connections that receive a project's events."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "appwrite-realtime"
+path = "src/main.rs"
+
+[dependencies]
+appwrite-core.workspace = true
+base64.workspace = true
+futures-util = { workspace = true, features = ["sink"] }
+http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util = { workspace = true, features = ["tokio"] }
+mimalloc.workspace = true
+php-std.workspace = true
+rand.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "sync", "time"] }
+tokio-websockets = { workspace = true, features = ["server"] }
+tracing.workspace = true
+utopia-abuse = { workspace = true, features = ["redis"] }
+utopia-async.workspace = true
+utopia-database.workspace = true
+utopia-http.workspace = true
+utopia-query.workspace = true
+utopia-span.workspace = true
+
+[lints]
+workspace = true

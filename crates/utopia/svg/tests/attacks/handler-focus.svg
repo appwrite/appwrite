@@ -1,0 +1,2 @@
+<!-- A handler that needs no click -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><a href="#x" tabindex="0" autofocus="autofocus" onfocus="alert(1)" onfocusin="alert(1)"><text y="50">x</text></a></svg>

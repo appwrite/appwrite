@@ -52,7 +52,13 @@ RUN apt-get update \
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-# Cargo resolves the optional stats task in the appwrite manifest even for package builds.
+# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
+COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
+COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
+COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
+COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
+COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
+COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
 COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
 COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 
@@ -69,7 +75,19 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     xargs -d '\n' -a "$envfile" sh -c 'exec env "$@" cargo build --release --locked -p appwrite-server' sh \
     && cp target/release/appwrite-rust /usr/local/bin/appwrite-rust
 
-FROM gcr.io/distroless/cc-debian13:nonroot AS production
+FROM builder AS realtime-builder
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/usr/src/appwrite/target \
+    --mount=type=bind,from=kache,target=/opt/kache \
+    --mount=type=bind,from=kache-config,target=/opt/kache-config \
+    --mount=type=secret,id=kache-env,required=false \
+    envfile=/run/secrets/kache-env; [ -f "$envfile" ] || envfile=/dev/null; \
+    xargs -d '\n' -a "$envfile" sh -c 'exec env "$@" cargo build --release --locked -p appwrite-realtime' sh \
+    && cp target/release/appwrite-realtime /usr/local/bin/appwrite-realtime
+
+FROM gcr.io/distroless/cc-debian13:nonroot AS assets
 
 COPY --from=builder /opt/heif-libs/ /
 
@@ -77,7 +95,9 @@ COPY --from=builder /opt/heif-libs/ /
 # Utopia crates embed their own data (domain lists, the Public Suffix List).
 COPY docs/references /usr/src/code/docs/references
 COPY app/config/alerts.json app/config/auth-methods.json app/config/function-frameworks.json /usr/src/code/app/config/
-COPY app/config/runtime-stages.json app/config/services.json app/config/sdk-security.json app/config/frameworks.json app/config/regions.json app/config/protocols.json app/config/oAuthProviders.json /usr/src/code/app/config/
+COPY app/config/variables.json /usr/src/code/app/config/
+COPY app/config/templates/function.json /usr/src/code/app/config/templates/
+COPY app/config/runtime-stages.json app/config/services.json app/config/sdk-security.json app/config/frameworks.json app/config/regions.json app/config/protocols.json app/config/oAuthProviders.json app/config/videos-codecs.json /usr/src/code/app/config/
 COPY app/config/locale/codes.json app/config/locale/languages.json app/config/locale/templates.json /usr/src/code/app/config/locale/
 COPY app/config/scopes/project.json app/config/scopes/organization.json /usr/src/code/app/config/scopes/
 COPY app/config/storage/outputs.json /usr/src/code/app/config/storage/
@@ -98,10 +118,28 @@ COPY app/config/locale/templates /usr/src/code/app/config/locale/templates
 COPY app/assets/fonts/inter-v8-latin-regular.ttf /usr/src/code/app/assets/fonts/inter-v8-latin-regular.ttf
 COPY app/assets/security/10k-common-passwords /usr/src/code/app/assets/security/10k-common-passwords
 
+# The realtime server, for the end-to-end job that runs the Realtime suite against it. No published image is built from this stage.
+FROM assets AS realtime
+
+COPY --from=realtime-builder /usr/local/bin/appwrite-realtime /usr/local/bin/appwrite-realtime
+
+ENV _APP_RUST_ASSETS=/usr/src/code \
+    PORT=80
+
+EXPOSE 80
+
+HEALTHCHECK --interval=5s --timeout=3s --retries=12 CMD ["/usr/local/bin/appwrite-realtime", "health"]
+
+ENTRYPOINT ["/usr/local/bin/appwrite-realtime"]
+
+FROM assets AS production
+
 COPY --from=builder /usr/local/bin/appwrite-rust /usr/local/bin/appwrite-rust
 
 ENV _APP_RUST_ASSETS=/usr/src/code \
     _APP_RUST_PORT=8080
+
+RUN ["/usr/local/bin/appwrite-rust", "assets"]
 
 EXPOSE 8080
 

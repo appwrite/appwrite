@@ -1,0 +1,2 @@
+<!-- Rules where only one value belongs, for whoever reads the attribute as a stylesheet. From sanitize's tests -->
+<svg xmlns="http://www.w3.org/2000/svg"><g fill="@import 'http://evil.test/a.css';" stroke="red}*{fill:blue"><set attributeName="fill" to="@import 'http://evil.test/b.css'"/></g></svg>

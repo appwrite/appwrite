@@ -8,8 +8,9 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use appwrite_core::bus::events::ExecutionCompleted;
 use appwrite_core::config::Config;
-use appwrite_core::platform::{BootError, BoxFuture, Context, Hooks};
+use appwrite_core::platform::{BootError, BoxFuture, Context, ExecutionStatus, Hooks, Measure};
 use appwrite_core::queue::Broker;
 use serde_json::{Value, json};
 use support::{Commands, document, fake_redis, pools, remove_databases, seed, send_body};
@@ -60,20 +61,35 @@ fn answer(mut socket: TcpStream) {
     }
 }
 
-/// Keeps every job in the order it was published, and marks the usage an edition completes.
+/// Keeps every job in the order it was published and how each request was measured, and marks the
+/// usage an edition completes.
 #[derive(Clone, Default)]
-struct Recorder(Arc<Mutex<Vec<(String, Value)>>>);
+struct Recorder {
+    jobs: Arc<Mutex<Vec<(String, Value)>>>,
+    measured: Arc<Mutex<Vec<Value>>>,
+}
 
 impl Broker for Recorder {
     fn publish<'a>(&'a self, queue: &'a str, message: &'a Value) -> BoxFuture<'a, Result<(), String>> {
-        self.0.lock().unwrap().push((queue.to_owned(), message.clone()));
+        self.jobs.lock().unwrap().push((queue.to_owned(), message.clone()));
         Box::pin(async { Ok(()) })
     }
 }
 
 impl Hooks for Recorder {
-    fn execution_usage<'a>(&'a self, context: &'a Context, message: &'a mut Value) -> BoxFuture<'a, ()> {
+    fn execution_usage<'a>(
+        &'a self,
+        context: &'a Context,
+        _: &'a ExecutionCompleted,
+        message: &'a mut Value,
+    ) -> BoxFuture<'a, ()> {
         Box::pin(async move { message["edition"] = json!(context.project.id) })
+    }
+
+    fn measure(&self, context: &Context) -> Option<Measure> {
+        let measured = self.measured.clone();
+        let ended = context.extensions.get::<ExecutionStatus>().map(|status| status.0);
+        Some(Arc::new(move |status, _| measured.lock().unwrap().push(json!([status, ended]))))
     }
 
     fn broker<'a>(&'a self, _: &'a Config) -> BoxFuture<'a, Result<Option<Arc<dyn Broker>>, BootError>> {
@@ -82,8 +98,9 @@ impl Hooks for Recorder {
 }
 
 /// Runs `form` and compares the messages it published when it was answered `status` with the
-/// fixture of `case`. The generated values are checked, then fixed.
-async fn check(case: &str, form: Value, status: u16) {
+/// fixture of `case`. The generated values are checked, then fixed. The request is measured once,
+/// with how the execution `ended`.
+async fn check(case: &str, form: Value, status: u16, ended: Option<&'static str>) {
     let test = format!("messages-{case}");
     let pools = pools(&test).await;
     let seeded = seed(&pools).await;
@@ -102,7 +119,9 @@ async fn check(case: &str, form: Value, status: u16) {
     let answered = send_body(&api, "POST", "/v1/functions/fn1/executions", &headers, form.to_string().into()).await;
     assert_eq!(answered.status, status, "{case}: {} {}", answered.kind(), answered.body);
 
-    let jobs = recorder.0.lock().unwrap().clone();
+    assert_eq!(*recorder.measured.lock().unwrap(), [json!([status, ended])], "{case}");
+
+    let jobs = recorder.jobs.lock().unwrap().clone();
     let mut published = Vec::new();
     let mut duration = 0.0;
     for (queue, mut message) in jobs {
@@ -148,18 +167,18 @@ async fn check(case: &str, form: Value, status: u16) {
 async fn an_execution_publishes_its_log_and_then_its_usage() {
     let form =
         |path: &str| json!({"async": false, "body": "ping", "path": path, "method": "PUT", "headers": {"x-one": "1"}});
-    check("completed", form("/completed?a=1"), 201).await;
-    check("failed", form("/failed"), 201).await;
-    check("refused", form("/refused"), 201).await;
+    check("completed", form("/completed?a=1"), 201, Some("completed")).await;
+    check("failed", form("/failed"), 201, Some("failed")).await;
+    check("refused", form("/refused"), 201, Some("failed")).await;
 }
 
 #[utopia_async::test]
 async fn a_queued_execution_publishes_its_log_alone() {
-    check("waiting", json!({"async": true, "body": "ping", "path": "/waiting"}), 202).await;
+    check("waiting", json!({"async": true, "body": "ping", "path": "/waiting"}), 202, None).await;
 }
 
 /// Takes the 30 seconds a synchronous execution may.
 #[utopia_async::test]
 async fn an_execution_that_times_out_publishes_both_before_it_is_refused() {
-    check("timeout", json!({"async": false, "path": "/silent"}), 408).await;
+    check("timeout", json!({"async": false, "path": "/silent"}), 408, Some("failed")).await;
 }

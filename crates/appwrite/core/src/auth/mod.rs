@@ -2,6 +2,7 @@
 
 pub mod cookies;
 pub mod device;
+pub mod identity;
 pub mod jwt;
 pub mod otp_token;
 pub mod proofs;
@@ -172,7 +173,7 @@ impl ApiKey {
                 })
             }
             KeyType::Standard => {
-                let stored = project.keys.iter().find(|k| k.secret == header)?;
+                let stored = project.keys.iter().find(|k| hash_equals(&k.secret, header))?;
                 let now = Timestamp::now();
                 let expired = stored.expire.map(|e| e < now).unwrap_or(false);
                 let mut scopes = stored.scopes.clone();
@@ -198,15 +199,16 @@ impl ApiKey {
             }
             // An account key: role `users`, its own scopes only.
             KeyType::Account => {
-                let (user_id, stored) =
-                    owners.account.and_then(|(id, keys)| keys.iter().find(|k| k.secret == header).map(|k| (id, k)))?;
+                let (user_id, stored) = owners
+                    .account
+                    .and_then(|(id, keys)| keys.iter().find(|k| hash_equals(&k.secret, header)).map(|k| (id, k)))?;
                 Some(Self::owned(kind, roles::USERS, stored, String::new(), user_id.to_owned(), String::new()))
             }
             // An organization key: role `keys`, its own scopes only.
             KeyType::Organization => {
                 let (team_id, stored) = owners
                     .organization
-                    .and_then(|(id, keys)| keys.iter().find(|k| k.secret == header).map(|k| (id, k)))?;
+                    .and_then(|(id, keys)| keys.iter().find(|k| hash_equals(&k.secret, header)).map(|k| (id, k)))?;
                 Some(Self::owned(kind, roles::KEYS, stored, String::new(), String::new(), team_id.to_owned()))
             }
             KeyType::OAuth2 | KeyType::Unknown => None,

@@ -4,9 +4,12 @@ use appwrite_core::platform::{Module, Route};
 mod http {
     pub mod reviews;
 }
+mod finding;
 mod model;
 mod report;
+mod service;
 mod summary;
+mod usage;
 
 pub struct Reviews;
 

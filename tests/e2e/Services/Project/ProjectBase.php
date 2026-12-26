@@ -7,6 +7,7 @@ use CURLFile;
 use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\E2E\Client;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Document;
@@ -17,34 +18,24 @@ use Utopia\Database\Validator\Datetime as DatetimeValidator;
 trait ProjectBase
 {
     use Async;
+    use WithoutHandover;
 
-    /**
-     * methodId => response field name exposed by the Project model.
-     */
-    protected static array $authMethods = [
-        'email-password' => 'authEmailPassword',
-        'magic-url'      => 'authUsersAuthMagicURL',
-        'email-otp'      => 'authEmailOtp',
-        'anonymous'      => 'authAnonymous',
-        'invites'        => 'authInvites',
-        'jwt'            => 'authJWT',
-        'phone'          => 'authPhone',
-    ];
+    protected static array $authMethods = ['email-password', 'magic-url', 'email-otp', 'anonymous', 'invites', 'jwt', 'phone'];
 
     // Success flow
 
     public function testDisableAuthMethod(): void
     {
-        foreach (self::$authMethods as $methodId => $responseKey) {
+        foreach (self::$authMethods as $methodId) {
             $response = $this->updateAuthMethod($methodId, false);
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(false, $response['body'][$responseKey]);
+            $this->assertSame(false, $this->switches($response, 'authMethods')[$methodId]);
         }
 
         // Cleanup
-        foreach (self::$authMethods as $methodId => $responseKey) {
+        foreach (self::$authMethods as $methodId) {
             $this->updateAuthMethod($methodId, true);
         }
     }
@@ -52,17 +43,17 @@ trait ProjectBase
     public function testEnableAuthMethod(): void
     {
         // Disable first
-        foreach (self::$authMethods as $methodId => $responseKey) {
+        foreach (self::$authMethods as $methodId) {
             $this->updateAuthMethod($methodId, false);
         }
 
         // Re-enable
-        foreach (self::$authMethods as $methodId => $responseKey) {
+        foreach (self::$authMethods as $methodId) {
             $response = $this->updateAuthMethod($methodId, true);
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(true, $response['body'][$responseKey]);
+            $this->assertSame(true, $this->switches($response, 'authMethods')[$methodId]);
         }
     }
 
@@ -70,11 +61,11 @@ trait ProjectBase
     {
         $first = $this->updateAuthMethod('email-password', false);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(false, $first['body']['authEmailPassword']);
+        $this->assertSame(false, $this->switches($first, 'authMethods')['email-password']);
 
         $second = $this->updateAuthMethod('email-password', false);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(false, $second['body']['authEmailPassword']);
+        $this->assertSame(false, $this->switches($second, 'authMethods')['email-password']);
 
         // Cleanup
         $this->updateAuthMethod('email-password', true);
@@ -84,11 +75,11 @@ trait ProjectBase
     {
         $first = $this->updateAuthMethod('email-password', true);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(true, $first['body']['authEmailPassword']);
+        $this->assertSame(true, $this->switches($first, 'authMethods')['email-password']);
 
         $second = $this->updateAuthMethod('email-password', true);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(true, $second['body']['authEmailPassword']);
+        $this->assertSame(true, $this->switches($second, 'authMethods')['email-password']);
     }
 
     public function testDisableOneMethodDoesNotAffectOther(): void
@@ -99,8 +90,8 @@ trait ProjectBase
 
         $response = $this->updateAuthMethod('email-password', false);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(false, $response['body']['authEmailPassword']);
-        $this->assertSame(true, $response['body']['authUsersAuthMagicURL']);
+        $this->assertSame(false, $this->switches($response, 'authMethods')['email-password']);
+        $this->assertSame(true, $this->switches($response, 'authMethods')['magic-url']);
 
         // Cleanup
         $this->updateAuthMethod('email-password', true);
@@ -169,8 +160,8 @@ trait ProjectBase
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertArrayHasKey('$id', $response['body']);
         $this->assertArrayHasKey('name', $response['body']);
-        foreach (self::$authMethods as $methodId => $responseKey) {
-            $this->assertArrayHasKey($responseKey, $response['body']);
+        foreach (self::$authMethods as $methodId) {
+            $this->assertArrayHasKey($methodId, $this->switches($response, 'authMethods'));
         }
 
         // Cleanup
@@ -335,9 +326,7 @@ trait ProjectBase
         ];
 
         if ($authenticated) {
-            $headers = \array_merge($headers, $this->getHeaders(), [
-                'x-appwrite-response-format' => '1.9.4',
-            ]);
+            $headers = \array_merge($headers, $this->getHeaders());
         }
 
         return $this->client->call(
@@ -3617,9 +3606,26 @@ trait ProjectBase
         $get = $this->getPlatform($platformId);
         $this->assertSame([$release, $debug], $get['body']['fingerprints']);
 
+        // A map replaces the list too, null keeps it
+        $updated = $this->updateAndroidPlatform($platformId, 'Android', 'com.example.android', fingerprints: ['key' => $debug]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame([$debug], $updated['body']['fingerprints']);
+        $updated = $this->client->call(Client::METHOD_PUT, '/project/platforms/android/' . $platformId, $this->buildHeaders(), [
+            'name' => 'Android',
+            'applicationId' => 'com.example.android',
+            'fingerprints' => null,
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame([$debug], $updated['body']['fingerprints']);
+
         $updated = $this->updateAndroidPlatform($platformId, 'Android', 'com.example.android', fingerprints: []);
         $this->assertSame(200, $updated['headers']['status-code']);
         $this->assertSame([], $updated['body']['fingerprints']);
+
+        $platform = $this->createAndroidPlatform(Id::unique(), 'Mapped', 'com.example.mapped', fingerprints: ['key' => $release]);
+        $this->assertSame(201, $platform['headers']['status-code']);
+        $this->assertSame([$release], $platform['body']['fingerprints']);
+        $this->deletePlatform($platform['body']['$id']);
 
         $platform = $this->createAndroidPlatform(Id::unique(), 'No fingerprints', 'com.example.plain');
         $this->assertSame(201, $platform['headers']['status-code']);
@@ -4210,6 +4216,488 @@ trait ProjectBase
 
         // Cleanup
         $this->deletePlatform($platform['body']['$id']);
+    }
+
+    public function testListPlatformsFilterByIdentifier(): void
+    {
+        $platforms = [
+            'bundleIdentifier' => $this->createApplePlatform(Id::unique(), 'Identifier Apple', 'com.example.identifierapple'),
+            'applicationId' => $this->createAndroidPlatform(Id::unique(), 'Identifier Android', 'com.example.identifierandroid'),
+            'packageIdentifierName' => $this->createWindowsPlatform(Id::unique(), 'Identifier Windows', 'com.example.identifierwindows'),
+            'packageName' => $this->createLinuxPlatform(Id::unique(), 'Identifier Linux', 'com.example.identifierlinux'),
+        ];
+
+        foreach ($platforms as $attribute => $platform) {
+            $this->assertSame(201, $platform['headers']['status-code']);
+
+            $filter = Query::equal($attribute, [$platform['body'][$attribute]]);
+            $nested = Query::or([$filter, Query::equal('name', ['No such platform'])]);
+
+            foreach ([$filter, $nested] as $query) {
+                $list = $this->listPlatforms([$query->toString()], true);
+
+                $this->assertSame(200, $list['headers']['status-code']);
+                $this->assertSame(1, $list['body']['total']);
+                $this->assertSame($platform['body'], $list['body']['platforms'][0]);
+            }
+        }
+
+        // Cleanup
+        foreach ($platforms as $platform) {
+            $this->deletePlatform($platform['body']['$id']);
+        }
+    }
+
+    public function testProjectPaths(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $this->ensureSMTPEnabled();
+
+        $platform = $this->createWebPlatform(Id::unique(), 'Old path', 'old-path.example.com');
+        $this->assertSame(201, $platform['headers']['status-code']);
+        $platformId = $platform['body']['$id'];
+
+        $client = $this->client;
+        $this->client = $this->clientWithoutHandover();
+
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+        // The path names the project, the console names itself.
+        $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
+        $oldPath = '/projects/' . $projectId;
+
+        foreach (['/project/prefs', '/project/policies', '/project/policies/password-history', '/project/templates/email'] as $path) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers);
+            $this->assertSame(200, $response['headers']['status-code'], $path);
+        }
+
+        $response = $this->updatePrefs(['path' => 'current']);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $oldPath . '/platforms', $oldHeaders);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertContains($platformId, \array_column($response['body']['platforms'], '$id'));
+
+        $response = $this->client->call(Client::METHOD_GET, $oldPath . '/platforms/' . $platformId, $oldHeaders);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($platformId, $response['body']['$id']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, $oldPath . '/templates/email/otpSession/pt-br', $oldHeaders, [
+            'subject' => 'Old path subject',
+            'message' => 'Old path body',
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $oldPath . '/templates/email/otpSession/pt-br', $oldHeaders);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('Old path subject', $response['body']['subject']);
+        $this->assertSame('Old path subject', $this->getEmailTemplate('otpSession', 'pt-br')['body']['subject']);
+
+        $profiles = $oldPath . '/videos/profiles';
+        $profile = $this->client->call(Client::METHOD_POST, $profiles, $oldHeaders, [
+            'profileId' => Id::unique(),
+            'name' => 'Old path',
+            'videoBitRate' => 1000000,
+            'audioBitRate' => 64000,
+            'width' => 640,
+            'height' => 360,
+        ]);
+        $this->assertSame(201, $profile['headers']['status-code']);
+        $profileId = $profile['body']['$id'];
+
+        // The project's own path finds what the old path wrote.
+        $response = $this->client->call(Client::METHOD_GET, '/project/videos/profiles/' . $profileId, $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $profiles, $oldHeaders);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertContains($profileId, \array_column($response['body']['profiles'], '$id'));
+
+        $response = $this->client->call(Client::METHOD_PATCH, $profiles . '/' . $profileId, $oldHeaders, ['name' => 'Old path updated']);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('Old path updated', $response['body']['name']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, $profiles . '/' . $profileId, $oldHeaders);
+        $this->assertSame(204, $response['headers']['status-code']);
+
+        // Cleanup
+        $this->client = $client;
+        $this->deletePlatform($platformId);
+    }
+
+    public function testWebPlatformBlankHostname(): void
+    {
+        $response = $this->createWebPlatform(Id::unique(), 'Blank hostname', ' ');
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_bad_request', $response['body']['type']);
+
+        $platform = $this->createWebPlatform(Id::unique(), 'Blank hostname', 'blank.example.com');
+        $this->assertSame(201, $platform['headers']['status-code']);
+        $platformId = $platform['body']['$id'];
+
+        $response = $this->updateWebPlatform($platformId, 'Blank hostname', ' ');
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_bad_request', $response['body']['type']);
+        $this->assertSame('blank.example.com', $this->getPlatform($platformId)['body']['hostname']);
+
+        $this->deletePlatform($platformId);
+    }
+
+    public function testPlatformRoutes(): void
+    {
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $client = $this->clientWithoutHandover();
+
+        foreach ([
+            'web' => ['hostname' => 'routes.example.com'],
+            'apple' => ['bundleIdentifier' => 'com.example.routes'],
+            'android' => ['applicationId' => 'com.example.routes'],
+            'windows' => ['packageIdentifierName' => 'com.example.routes'],
+            'linux' => ['packageName' => 'com.example.routes'],
+        ] as $type => $identifier) {
+            $created = $client->call(Client::METHOD_POST, '/project/platforms/' . $type, $headers, [
+                'platformId' => Id::unique(),
+                'name' => 'Routes',
+            ] + $identifier);
+            $this->assertSame(201, $created['headers']['status-code'], $type);
+            $platformId = $created['body']['$id'];
+
+            $updated = $client->call(Client::METHOD_PUT, '/project/platforms/' . $type . '/' . $platformId, $headers, [
+                'name' => 'Routes updated',
+            ] + $identifier);
+            $this->assertSame(200, $updated['headers']['status-code'], $type);
+            $this->assertSame('Routes updated', $updated['body']['name'], $type);
+
+            $deleted = $client->call(Client::METHOD_DELETE, '/project/platforms/' . $platformId, $headers);
+            $this->assertSame(204, $deleted['headers']['status-code'], $type);
+
+            $unnamed = $client->call(Client::METHOD_POST, '/project/platforms/' . $type, $headers, ['platformId' => Id::unique()] + $identifier);
+            $this->assertSame(400, $unnamed['headers']['status-code'], $type);
+            $this->assertSame('general_argument_invalid', $unnamed['body']['type'], $type);
+
+            $missing = $client->call(Client::METHOD_PUT, '/project/platforms/' . $type . '/' . $platformId, $headers, ['name' => 'Routes'] + $identifier);
+            $this->assertSame(404, $missing['headers']['status-code'], $type);
+            $this->assertSame('platform_not_found', $missing['body']['type'], $type);
+
+            $missing = $client->call(Client::METHOD_DELETE, '/project/platforms/' . $platformId, $headers);
+            $this->assertSame(404, $missing['headers']['status-code'], $type);
+            $this->assertSame('platform_not_found', $missing['body']['type'], $type);
+        }
+
+        // The path names the project, the console names itself.
+        $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
+        $oldPath = '/projects/' . $this->getProject()['$id'] . '/platforms';
+
+        $created = $client->call(Client::METHOD_POST, $oldPath, $oldHeaders, [
+            'platformId' => Id::unique(),
+            'name' => 'Old path',
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $platformId = $created['body']['$id'];
+
+        $updated = $client->call(Client::METHOD_PUT, $oldPath . '/' . $platformId, $oldHeaders, [
+            'name' => 'Old path updated',
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame('Old path updated', $this->getPlatform($platformId)['body']['name']);
+
+        $deleted = $client->call(Client::METHOD_DELETE, $oldPath . '/' . $platformId, $oldHeaders);
+        $this->assertSame(204, $deleted['headers']['status-code']);
+        $this->assertSame(404, $this->getPlatform($platformId)['headers']['status-code']);
+
+        $unnamed = $client->call(Client::METHOD_POST, $oldPath, $oldHeaders, [
+            'platformId' => Id::unique(),
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(400, $unnamed['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $unnamed['body']['type']);
+
+        $missing = $client->call(Client::METHOD_PUT, $oldPath . '/' . $platformId, $oldHeaders, [
+            'name' => 'Old path',
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(404, $missing['headers']['status-code']);
+        $this->assertSame('platform_not_found', $missing['body']['type']);
+
+        $missing = $client->call(Client::METHOD_DELETE, $oldPath . '/' . $platformId, $oldHeaders);
+        $this->assertSame(404, $missing['headers']['status-code']);
+        $this->assertSame('platform_not_found', $missing['body']['type']);
+    }
+
+    public function testSettingsRoutes(): void
+    {
+        $guestHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ];
+        $headers = \array_merge($guestHeaders, $this->getHeaders());
+        $client = $this->clientWithoutHandover();
+
+        foreach ([
+            [Client::METHOD_GET, '/project', []],
+            [Client::METHOD_PUT, '/project/labels', ['labels' => []]],
+            [Client::METHOD_PATCH, '/project/protocols/graphql', ['enabled' => true]],
+            [Client::METHOD_PATCH, '/project/services/avatars', ['enabled' => true]],
+            [Client::METHOD_PATCH, '/project/auth-methods/anonymous', ['enabled' => true]],
+        ] as [$method, $path, $params]) {
+            $response = $client->call($method, $path, $headers, $params);
+            $this->assertSame(200, $response['headers']['status-code'], $path);
+            $this->assertSame($this->getProject()['$id'], $response['body']['$id'], $path);
+
+            $guest = $client->call($method, $path, $guestHeaders, $params);
+            $this->assertSame(401, $guest['headers']['status-code'], $path);
+            $this->assertSame('general_unauthorized_scope', $guest['body']['type'], $path);
+        }
+
+        foreach ([
+            [Client::METHOD_PUT, '/project/labels', ['labels' => ['not-valid']]],
+            [Client::METHOD_PATCH, '/project/protocols/unknown', ['enabled' => true]],
+            [Client::METHOD_PATCH, '/project/services/unknown', ['enabled' => true]],
+            [Client::METHOD_PATCH, '/project/auth-methods/unknown', ['enabled' => true]],
+        ] as [$method, $path, $params]) {
+            $invalid = $client->call($method, $path, $headers, $params);
+            $this->assertSame(400, $invalid['headers']['status-code'], $path);
+            $this->assertSame('general_argument_invalid', $invalid['body']['type'], $path);
+        }
+    }
+
+    /**
+     * An edition's plan may not offer every email policy.
+     *
+     * @param array<string, mixed> $response
+     */
+    private function isRefusedByPlan(array $response): bool
+    {
+        $message = $response['body']['message'] ?? '';
+
+        return $response['headers']['status-code'] === 401
+            && \str_starts_with($message, 'Your plan does not support ')
+            && \str_ends_with($message, ' email validation.');
+    }
+
+    public function testPolicyRoutes(): void
+    {
+        // The changed policies must not reach the other tests.
+        $shared = self::$project;
+        self::$project = $this->getProject(true);
+
+        try {
+            $headers = \array_merge([
+                'host' => (string) \parse_url($this->endpoint, PHP_URL_HOST),
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders());
+            $client = $this->clientWithoutHandover();
+
+            $stored = function () use ($client, $headers): array {
+                $list = $client->call(Client::METHOD_GET, '/project/policies', $headers);
+                $this->assertSame(200, $list['headers']['status-code']);
+
+                return \array_column($list['body']['policies'], null, '$id');
+            };
+            $expected = $stored();
+            $guest = \array_intersect_key($headers, ['host' => true, 'content-type' => true, 'x-appwrite-project' => true]);
+
+            // Values unlike the defaults.
+            $changes = [
+                'account-devices' => ['enabled' => false],
+                'deny-aliased-email' => ['enabled' => true],
+                'deny-corporate-email' => ['enabled' => true],
+                'deny-disposable-email' => ['enabled' => true],
+                'deny-free-email' => ['enabled' => true],
+                'deny-realtime-guests' => ['enabled' => true],
+                'membership-privacy' => ['userName' => !$expected['membership-privacy']['userName']],
+                'mfa-factors' => ['totp' => false],
+                'passkey' => ['rpId' => 'example.com'],
+                'password-dictionary' => ['enabled' => true, 'denyList' => ['blocked']],
+                'password-history' => ['total' => 5],
+                'password-personal-data' => ['enabled' => true, 'denyList' => ['blocked']],
+                'password-pwned' => ['enabled' => true, 'sessions' => true, 'users' => true],
+                'password-rotation' => ['enabled' => true, 'maxAge' => 2592000],
+                'password-strength' => ['min' => 12],
+                'session-alert' => ['enabled' => true],
+                'session-duration' => ['duration' => 3600],
+                'session-invalidation' => ['enabled' => false],
+                'session-limit' => ['total' => 5],
+                'user-limit' => ['total' => 100],
+            ];
+            // An edition may have more policies.
+            $this->assertSame([], \array_diff(\array_keys($changes), \array_keys($expected)));
+
+            foreach ($changes as $policy => $params) {
+                $this->assertNotSame($params, \array_intersect_key($expected[$policy], $params), $policy);
+
+                $response = $client->call(Client::METHOD_PATCH, '/project/policies/' . $policy, $guest, $params);
+                $this->assertSame(401, $response['headers']['status-code'], $policy);
+                $response = $client->call(Client::METHOD_PATCH, '/project/policies/' . $policy, $headers, [\array_key_first($params) => 'not valid']);
+                $this->assertSame(400, $response['headers']['status-code'], $policy);
+                $this->assertSame($expected, $stored(), $policy . ' after refused requests');
+
+                $response = $client->call(Client::METHOD_PATCH, '/project/policies/' . $policy, $headers, $params);
+                if ($this->isRefusedByPlan($response)) {
+                    $this->assertSame($expected, $stored(), $policy . ' refused by the plan');
+                    continue;
+                }
+                $this->assertSame(200, $response['headers']['status-code'], $policy);
+                // This one answers with the policy, the others with the project.
+                $this->assertSame($policy === 'password-strength' ? $policy : $this->getProject()['$id'], $response['body']['$id'], $policy);
+
+                // Only this policy changed.
+                $current = $stored();
+                $this->assertSame($params, \array_intersect_key($current[$policy], $params), $policy);
+                $expected[$policy] = $current[$policy];
+                $this->assertSame($expected, $current, $policy);
+            }
+
+            // PHP reads the same from what this API stored.
+            $php = (new Client())->setEndpoint('http://appwrite/v1');
+            $reference = $php->call(Client::METHOD_GET, '/project/policies', $headers, [], false);
+            $actual = $client->call(Client::METHOD_GET, '/project/policies', $headers, [], false);
+            $this->assertSame(200, $reference['headers']['status-code']);
+            $this->assertSame($reference['body'], $actual['body']);
+        } finally {
+            self::$project = $shared;
+        }
+    }
+
+    public function testOldPolicyPaths(): void
+    {
+        // The changed policies must not reach the other tests.
+        $shared = self::$project;
+        self::$project = $this->getProject(true);
+
+        try {
+            $headers = \array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders());
+            // The path names the project, the console names itself.
+            $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
+            $oldPath = '/projects/' . $this->getProject()['$id'] . '/auth/';
+            $client = $this->clientWithoutHandover();
+
+            foreach ([
+                [$oldPath . 'account-devices', $oldHeaders, 'account-devices', ['enabled' => false]],
+                [$oldPath . 'duration', $oldHeaders, 'session-duration', ['duration' => 3600]],
+                [$oldPath . 'limit', $oldHeaders, 'user-limit', ['total' => 100]],
+                [$oldPath . 'max-sessions', $oldHeaders, 'session-limit', ['total' => 5]],
+                [$oldPath . 'memberships-privacy', $oldHeaders, 'membership-privacy', ['userId' => false, 'userEmail' => true]],
+                [$oldPath . 'password-dictionary', $oldHeaders, 'password-dictionary', ['enabled' => true]],
+                [$oldPath . 'password-history', $oldHeaders, 'password-history', ['total' => 5]],
+                [$oldPath . 'personal-data', $oldHeaders, 'password-personal-data', ['enabled' => true]],
+                [$oldPath . 'session-alerts', $oldHeaders, 'session-alert', ['enabled' => true]],
+                [$oldPath . 'session-invalidation', $oldHeaders, 'session-invalidation', ['enabled' => false]],
+                ['/project/auth/canonical-emails', $headers, 'deny-aliased-email', ['enabled' => true]],
+                ['/project/policies/deny-canonical-email', $headers, 'deny-aliased-email', ['enabled' => false]],
+                ['/project/auth/corporate-emails', $headers, 'deny-corporate-email', ['enabled' => true]],
+                ['/project/auth/disposable-emails', $headers, 'deny-disposable-email', ['enabled' => true]],
+                ['/project/auth/free-emails', $headers, 'deny-free-email', ['enabled' => true]],
+            ] as [$path, $sent, $policy, $params]) {
+                $response = $client->call(Client::METHOD_PATCH, $path, $sent, $params);
+                if ($this->isRefusedByPlan($response)) {
+                    continue;
+                }
+                $this->assertSame(200, $response['headers']['status-code'], $path);
+
+                $stored = $client->call(Client::METHOD_GET, '/project/policies/' . $policy, $headers);
+                $this->assertSame(200, $stored['headers']['status-code'], $path);
+                $this->assertSame($params, \array_intersect_key($stored['body'], $params), $path);
+            }
+
+            // An auth method's old path sits beside them, for every method.
+            foreach (self::$authMethods as $methodId) {
+                foreach ([['/project/auth-methods/', $headers, false], [$oldPath, $oldHeaders, true]] as [$path, $sent, $enabled]) {
+                    $response = $client->call(Client::METHOD_PATCH, $path . $methodId, $sent, ['enabled' => $enabled]);
+                    $this->assertSame(200, $response['headers']['status-code'], $path . $methodId);
+
+                    $stored = $client->call(Client::METHOD_GET, '/project', $headers);
+                    $this->assertSame(200, $stored['headers']['status-code'], $path . $methodId);
+                    foreach (self::$authMethods as $other) {
+                        $this->assertSame($other !== $methodId || $enabled, $this->switches($stored, 'authMethods')[$other], $path . $methodId . ' ' . $other);
+                    }
+                }
+            }
+        } finally {
+            self::$project = $shared;
+        }
+    }
+
+    public function testSwitchesAreStoredOneByOne(): void
+    {
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        // The path names the project, the console names itself.
+        $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
+        $oldPath = '/projects/' . $this->getProject()['$id'];
+        $client = $this->clientWithoutHandover();
+
+        foreach ([
+            ['protocols', 'protocolId', 'graphql', 'websocket', $oldPath . '/api'],
+            ['services', 'serviceId', 'avatars', 'teams', $oldPath . '/service'],
+        ] as [$map, $param, $id, $other, $oldAddress]) {
+            $path = '/project/' . $map . '/';
+
+            foreach ([
+                [$path . $id, $headers, $id, false, [$id => false, $other => true]],
+                [$path . $other . '/status', $headers, $other, false, [$id => false, $other => false]],
+                [$path . $id, $headers, $id, true, [$id => true, $other => false]],
+                [$oldAddress, $oldHeaders, $other, true, [$id => true, $other => true]],
+            ] as [$address, $sent, $changed, $enabled, $expected]) {
+                $params = $address === $oldAddress ? [$param => $changed, 'enabled' => $enabled] : ['enabled' => $enabled];
+                $response = $client->call(Client::METHOD_PATCH, $address, $sent, $params);
+                $this->assertSame(200, $response['headers']['status-code'], $address);
+
+                $stored = $client->call(Client::METHOD_GET, '/project', $headers);
+                $this->assertSame(200, $stored['headers']['status-code']);
+                foreach ([$response, $stored] as $answer) {
+                    $switches = $this->switches($answer, $map);
+                    $this->assertSame($expected, [$id => $switches[$id], $other => $switches[$other]], $address);
+                }
+            }
+        }
+
+        $old = $client->call(Client::METHOD_GET, $oldPath, $oldHeaders);
+        $this->assertSame(200, $old['headers']['status-code']);
+        $this->assertSame($this->getProject()['$id'], $old['body']['$id']);
+    }
+
+    public function testProjectIsTheSameFromBothApis(): void
+    {
+        $headers = \array_merge([
+            'host' => (string) \parse_url($this->endpoint, PHP_URL_HOST),
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
+        $client = $this->clientWithoutHandover();
+
+        // Values unlike the defaults.
+        $this->assertSame(200, $this->updateLabels(['one', 'two'])['headers']['status-code']);
+        $this->assertSame(200, $this->updateProtocolStatus('websocket', false)['headers']['status-code']);
+        $this->assertSame(200, $this->updateServiceStatus('avatars', false)['headers']['status-code']);
+
+        foreach (['current', '2.2.0'] as $format) {
+            $sent = $format === 'current' ? $headers : \array_merge($headers, ['x-appwrite-response-format' => $format]);
+            // Compared before decoding: the order of the fields and `{}` count too.
+            $expected = $php->call(Client::METHOD_GET, '/project', $sent, [], false);
+            $actual = $client->call(Client::METHOD_GET, '/project', $sent, [], false);
+            $this->assertSame(200, $expected['headers']['status-code'], $format);
+            $this->assertSame(200, $actual['headers']['status-code'], $format);
+            $this->assertSame($expected['body'], $actual['body'], $format);
+        }
+
+        $this->updateLabels([]);
+        $this->updateProtocolStatus('websocket', true);
+        $this->updateServiceStatus('avatars', true);
     }
 
     // =========================================================================
@@ -4980,6 +5468,11 @@ trait ProjectBase
                 $this->assertSame($denyList, $current['denyList']);
             }
 
+            // A map replaces the list too
+            $response = $this->client->call(Client::METHOD_PATCH, $path, $headers, ['enabled' => true, 'denyList' => ['key' => 'mapped']]);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(['mapped'], \array_values($this->getPolicy($policy)['body']['denyList']));
+
             $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $this->getProject()['$id'] . '/auth/' . $alias, $headers, [
                 'enabled' => true,
                 'denyList' => ['legacy'],
@@ -5066,7 +5559,7 @@ trait ProjectBase
 
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['$id']);
-        $this->assertSame(true, $response['body']['authPasswordDictionary']);
+        $this->assertSame(true, $this->getPolicy('password-dictionary')['body']['enabled']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5083,7 +5576,7 @@ trait ProjectBase
         $response = $this->updatePasswordDictionaryPolicy(false);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(false, $response['body']['authPasswordDictionary']);
+        $this->assertSame(false, $this->getPolicy('password-dictionary')['body']['enabled']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5094,11 +5587,11 @@ trait ProjectBase
     {
         $first = $this->updatePasswordDictionaryPolicy(true);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(true, $first['body']['authPasswordDictionary']);
+        $this->assertSame(true, $this->getPolicy('password-dictionary')['body']['enabled']);
 
         $second = $this->updatePasswordDictionaryPolicy(true);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(true, $second['body']['authPasswordDictionary']);
+        $this->assertSame(true, $this->getPolicy('password-dictionary')['body']['enabled']);
 
         // Cleanup
         $this->updatePasswordDictionaryPolicy(false);
@@ -5258,7 +5751,7 @@ trait ProjectBase
 
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['$id']);
-        $this->assertSame(5, $response['body']['authPasswordHistory']);
+        $this->assertSame(5, $this->getPolicy('password-history')['body']['total']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5273,7 +5766,7 @@ trait ProjectBase
         $response = $this->updatePasswordHistoryPolicy(1);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(1, $response['body']['authPasswordHistory']);
+        $this->assertSame(1, $this->getPolicy('password-history')['body']['total']);
 
         // Cleanup
         $this->updatePasswordHistoryPolicy(null);
@@ -5284,7 +5777,7 @@ trait ProjectBase
         $response = $this->updatePasswordHistoryPolicy(20);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(20, $response['body']['authPasswordHistory']);
+        $this->assertSame(20, $this->getPolicy('password-history')['body']['total']);
 
         // Cleanup
         $this->updatePasswordHistoryPolicy(null);
@@ -5297,7 +5790,7 @@ trait ProjectBase
         $response = $this->updatePasswordHistoryPolicy(null);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(0, $response['body']['authPasswordHistory']);
+        $this->assertSame(0, $this->getPolicy('password-history')['body']['total']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5457,7 +5950,7 @@ trait ProjectBase
 
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['$id']);
-        $this->assertSame(true, $response['body']['authPersonalDataCheck']);
+        $this->assertSame(true, $this->getPolicy('password-personal-data')['body']['enabled']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5474,7 +5967,7 @@ trait ProjectBase
         $response = $this->updatePasswordPersonalDataPolicy(false);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(false, $response['body']['authPersonalDataCheck']);
+        $this->assertSame(false, $this->getPolicy('password-personal-data')['body']['enabled']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5630,7 +6123,7 @@ trait ProjectBase
 
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['$id']);
-        $this->assertSame(true, $response['body']['authSessionAlerts']);
+        $this->assertSame(true, $this->getPolicy('session-alert')['body']['enabled']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5647,7 +6140,7 @@ trait ProjectBase
         $response = $this->updateSessionAlertPolicy(false);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(false, $response['body']['authSessionAlerts']);
+        $this->assertSame(false, $this->getPolicy('session-alert')['body']['enabled']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5722,7 +6215,7 @@ trait ProjectBase
 
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['$id']);
-        $this->assertSame(3600, $response['body']['authDuration']);
+        $this->assertSame(3600, $this->getPolicy('session-duration')['body']['duration']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5737,7 +6230,7 @@ trait ProjectBase
         $response = $this->updateSessionDurationPolicy(60);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(60, $response['body']['authDuration']);
+        $this->assertSame(60, $this->getPolicy('session-duration')['body']['duration']);
 
         // Cleanup
         $this->updateSessionDurationPolicy(31536000);
@@ -5748,7 +6241,7 @@ trait ProjectBase
         $response = $this->updateSessionDurationPolicy(31536000);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(31536000, $response['body']['authDuration']);
+        $this->assertSame(31536000, $this->getPolicy('session-duration')['body']['duration']);
     }
 
     public function testUpdateSessionDurationPolicyBelowMin(): void
@@ -5798,7 +6291,7 @@ trait ProjectBase
 
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['$id']);
-        $this->assertSame(true, $response['body']['authInvalidateSessions']);
+        $this->assertSame(true, $this->getPolicy('session-invalidation')['body']['enabled']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5815,7 +6308,7 @@ trait ProjectBase
         $response = $this->updateSessionInvalidationPolicy(false);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(false, $response['body']['authInvalidateSessions']);
+        $this->assertSame(false, $this->getPolicy('session-invalidation')['body']['enabled']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5855,7 +6348,7 @@ trait ProjectBase
 
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['$id']);
-        $this->assertSame(5, $response['body']['authSessionsLimit']);
+        $this->assertSame(5, $this->getPolicy('session-limit')['body']['total']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5870,7 +6363,7 @@ trait ProjectBase
         $response = $this->updateSessionLimitPolicy(1);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(1, $response['body']['authSessionsLimit']);
+        $this->assertSame(1, $this->getPolicy('session-limit')['body']['total']);
 
         // Cleanup
         $this->updateSessionLimitPolicy(10);
@@ -5881,7 +6374,7 @@ trait ProjectBase
         $response = $this->updateSessionLimitPolicy(100);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(100, $response['body']['authSessionsLimit']);
+        $this->assertSame(100, $this->getPolicy('session-limit')['body']['total']);
 
         // Cleanup
         $this->updateSessionLimitPolicy(10);
@@ -5934,7 +6427,7 @@ trait ProjectBase
 
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['$id']);
-        $this->assertSame(100, $response['body']['authLimit']);
+        $this->assertSame(100, $this->getPolicy('user-limit')['body']['total']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5949,7 +6442,7 @@ trait ProjectBase
         $response = $this->updateUserLimitPolicy(1);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(1, $response['body']['authLimit']);
+        $this->assertSame(1, $this->getPolicy('user-limit')['body']['total']);
 
         // Cleanup
         $this->updateUserLimitPolicy(null);
@@ -5960,7 +6453,7 @@ trait ProjectBase
         $response = $this->updateUserLimitPolicy(10000);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(10000, $response['body']['authLimit']);
+        $this->assertSame(10000, $this->getPolicy('user-limit')['body']['total']);
 
         // Cleanup
         $this->updateUserLimitPolicy(null);
@@ -5973,7 +6466,7 @@ trait ProjectBase
         $response = $this->updateUserLimitPolicy(null);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(0, $response['body']['authLimit']);
+        $this->assertSame(0, $this->getPolicy('user-limit')['body']['total']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -5985,7 +6478,7 @@ trait ProjectBase
         $response = $this->updateUserLimitPolicy(0);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(0, $response['body']['authLimit']);
+        $this->assertSame(0, $this->getPolicy('user-limit')['body']['total']);
     }
 
     public function testUpdateUserLimitPolicyBelowMin(): void
@@ -6042,12 +6535,13 @@ trait ProjectBase
 
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['$id']);
-        $this->assertSame(true, $response['body']['authMembershipsUserId']);
-        $this->assertSame(true, $response['body']['authMembershipsUserEmail']);
-        $this->assertSame(true, $response['body']['authMembershipsUserPhone']);
-        $this->assertSame(true, $response['body']['authMembershipsUserName']);
-        $this->assertSame(true, $response['body']['authMembershipsMfa']);
-        $this->assertSame(true, $response['body']['authMembershipsUserAccessedAt']);
+        $policy = $this->getPolicy('membership-privacy')['body'];
+        $this->assertSame(true, $policy['userId']);
+        $this->assertSame(true, $policy['userEmail']);
+        $this->assertSame(true, $policy['userPhone']);
+        $this->assertSame(true, $policy['userName']);
+        $this->assertSame(true, $policy['userMFA']);
+        $this->assertSame(true, $policy['userAccessedAt']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -6071,12 +6565,13 @@ trait ProjectBase
         ]);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(false, $response['body']['authMembershipsUserId']);
-        $this->assertSame(false, $response['body']['authMembershipsUserEmail']);
-        $this->assertSame(false, $response['body']['authMembershipsUserPhone']);
-        $this->assertSame(false, $response['body']['authMembershipsUserName']);
-        $this->assertSame(false, $response['body']['authMembershipsMfa']);
-        $this->assertSame(false, $response['body']['authMembershipsUserAccessedAt']);
+        $policy = $this->getPolicy('membership-privacy')['body'];
+        $this->assertSame(false, $policy['userId']);
+        $this->assertSame(false, $policy['userEmail']);
+        $this->assertSame(false, $policy['userPhone']);
+        $this->assertSame(false, $policy['userName']);
+        $this->assertSame(false, $policy['userMFA']);
+        $this->assertSame(false, $policy['userAccessedAt']);
 
         $project = $this->getProjectDocument();
         $this->assertSame(200, $project['headers']['status-code']);
@@ -6110,12 +6605,13 @@ trait ProjectBase
         ]);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(true, $response['body']['authMembershipsUserId']);
-        $this->assertSame(false, $response['body']['authMembershipsUserEmail']);
-        $this->assertSame(true, $response['body']['authMembershipsUserPhone']);
-        $this->assertSame(false, $response['body']['authMembershipsUserName']);
-        $this->assertSame(true, $response['body']['authMembershipsMfa']);
-        $this->assertSame(false, $response['body']['authMembershipsUserAccessedAt']);
+        $policy = $this->getPolicy('membership-privacy')['body'];
+        $this->assertSame(true, $policy['userId']);
+        $this->assertSame(false, $policy['userEmail']);
+        $this->assertSame(true, $policy['userPhone']);
+        $this->assertSame(false, $policy['userName']);
+        $this->assertSame(true, $policy['userMFA']);
+        $this->assertSame(false, $policy['userAccessedAt']);
 
         // Cleanup
         $this->updateMembershipPrivacyPolicy([
@@ -6140,32 +6636,21 @@ trait ProjectBase
             'userAccessedAt' => true,
         ]);
 
-        $fields = [
-            'userId' => 'authMembershipsUserId',
-            'userEmail' => 'authMembershipsUserEmail',
-            'userPhone' => 'authMembershipsUserPhone',
-            'userName' => 'authMembershipsUserName',
-            'userMFA' => 'authMembershipsMfa',
-            'userAccessedAt' => 'authMembershipsUserAccessedAt',
-        ];
+        $fields = ['userId', 'userEmail', 'userPhone', 'userName', 'userMFA', 'userAccessedAt'];
 
         // Each field can be toggled individually without clobbering the others
-        foreach ($fields as $param => $attribute) {
+        foreach ($fields as $param) {
             $response = $this->updateMembershipPrivacyPolicy([$param => false]);
             $this->assertSame(200, $response['headers']['status-code']);
-            $this->assertSame(false, $response['body'][$attribute]);
-
-            foreach ($fields as $otherParam => $otherAttribute) {
-                if ($otherParam === $param) {
-                    continue;
-                }
-                $this->assertSame(true, $response['body'][$otherAttribute], $otherAttribute.' should be untouched while only '.$param.' was updated');
+            $policy = $this->getPolicy('membership-privacy')['body'];
+            foreach ($fields as $field) {
+                $this->assertSame($field !== $param, $policy[$field], $field.' after only '.$param.' was updated');
             }
 
             // Restore the field before the next iteration
             $restore = $this->updateMembershipPrivacyPolicy([$param => true]);
             $this->assertSame(200, $restore['headers']['status-code']);
-            $this->assertSame(true, $restore['body'][$attribute]);
+            $this->assertSame(true, $this->getPolicy('membership-privacy')['body'][$param]);
         }
     }
 
@@ -6187,12 +6672,13 @@ trait ProjectBase
         ]);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(false, $response['body']['authMembershipsUserId']);
-        $this->assertSame(false, $response['body']['authMembershipsUserPhone']);
-        $this->assertSame(false, $response['body']['authMembershipsUserAccessedAt']);
-        $this->assertSame(true, $response['body']['authMembershipsUserEmail']);
-        $this->assertSame(true, $response['body']['authMembershipsUserName']);
-        $this->assertSame(true, $response['body']['authMembershipsMfa']);
+        $policy = $this->getPolicy('membership-privacy')['body'];
+        $this->assertSame(false, $policy['userId']);
+        $this->assertSame(false, $policy['userPhone']);
+        $this->assertSame(false, $policy['userAccessedAt']);
+        $this->assertSame(true, $policy['userEmail']);
+        $this->assertSame(true, $policy['userName']);
+        $this->assertSame(true, $policy['userMFA']);
 
         // Cleanup
         $this->updateMembershipPrivacyPolicy([
@@ -6219,12 +6705,13 @@ trait ProjectBase
 
         $response = $this->updateMembershipPrivacyPolicy([]);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(false, $response['body']['authMembershipsUserId']);
-        $this->assertSame(false, $response['body']['authMembershipsUserEmail']);
-        $this->assertSame(false, $response['body']['authMembershipsUserPhone']);
-        $this->assertSame(false, $response['body']['authMembershipsUserName']);
-        $this->assertSame(false, $response['body']['authMembershipsMfa']);
-        $this->assertSame(false, $response['body']['authMembershipsUserAccessedAt']);
+        $policy = $this->getPolicy('membership-privacy')['body'];
+        $this->assertSame(false, $policy['userId']);
+        $this->assertSame(false, $policy['userEmail']);
+        $this->assertSame(false, $policy['userPhone']);
+        $this->assertSame(false, $policy['userName']);
+        $this->assertSame(false, $policy['userMFA']);
+        $this->assertSame(false, $policy['userAccessedAt']);
 
         // Cleanup
         $this->updateMembershipPrivacyPolicy([
@@ -6271,9 +6758,7 @@ trait ProjectBase
         ];
 
         if ($authenticated) {
-            $headers = array_merge($headers, $this->getHeaders(), [
-                'x-appwrite-response-format' => '1.9.4',
-            ]);
+            $headers = array_merge($headers, $this->getHeaders());
         }
 
         return $headers;
@@ -6527,6 +7012,25 @@ trait ProjectBase
         $this->assertSame(400, $response['headers']['status-code']);
     }
 
+    public function testUpdatePrefsInvalidKeepsPrevious(): void
+    {
+        $response = $this->updatePrefs(['theme' => 'dark']);
+
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        foreach (['$id' => 5, '$permissions' => 'invalid'] as $key => $value) {
+            $response = $this->updatePrefs(['theme' => 'light', $key => $value]);
+
+            $this->assertSame(400, $response['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $response['body']['type']);
+
+            $response = $this->getPrefs();
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(['theme' => 'dark'], $response['body']);
+        }
+    }
+
     public function testUpdatePrefsMissing(): void
     {
         $response = $this->client->call(Client::METHOD_PUT, '/project/prefs', array_merge([
@@ -6649,7 +7153,7 @@ trait ProjectBase
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(false, $response['body']['protocolStatusFor' . ucfirst($protocol)]);
+            $this->assertSame(false, $this->switches($response, 'protocols')[$protocol]);
         }
 
         // Cleanup
@@ -6671,7 +7175,7 @@ trait ProjectBase
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(true, $response['body']['protocolStatusFor' . ucfirst($protocol)]);
+            $this->assertSame(true, $this->switches($response, 'protocols')[$protocol]);
         }
     }
 
@@ -6679,11 +7183,11 @@ trait ProjectBase
     {
         $first = $this->updateProtocolStatus('rest', false);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(false, $first['body']['protocolStatusForRest']);
+        $this->assertSame(false, $this->switches($first, 'protocols')['rest']);
 
         $second = $this->updateProtocolStatus('rest', false);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(false, $second['body']['protocolStatusForRest']);
+        $this->assertSame(false, $this->switches($second, 'protocols')['rest']);
 
         // Cleanup
         $this->updateProtocolStatus('rest', true);
@@ -6693,11 +7197,11 @@ trait ProjectBase
     {
         $first = $this->updateProtocolStatus('rest', true);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(true, $first['body']['protocolStatusForRest']);
+        $this->assertSame(true, $this->switches($first, 'protocols')['rest']);
 
         $second = $this->updateProtocolStatus('rest', true);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(true, $second['body']['protocolStatusForRest']);
+        $this->assertSame(true, $this->switches($second, 'protocols')['rest']);
     }
 
     public function testDisabledRestBlocksClientRequest(): void
@@ -6842,9 +7346,7 @@ trait ProjectBase
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertArrayHasKey('$id', $response['body']);
         $this->assertArrayHasKey('name', $response['body']);
-        $this->assertArrayHasKey('protocolStatusForRest', $response['body']);
-        $this->assertArrayHasKey('protocolStatusForGraphql', $response['body']);
-        $this->assertArrayHasKey('protocolStatusForWebsocket', $response['body']);
+        $this->assertEqualsCanonicalizing(self::$protocols, \array_keys($this->switches($response, 'protocols')));
 
         // Cleanup
         $this->updateProtocolStatus('rest', true);
@@ -6903,6 +7405,16 @@ trait ProjectBase
 
     // Helpers
 
+    /**
+     * Whether each auth method, protocol or service of a project's answer is enabled, by ID.
+     *
+     * @return array<string, bool>
+     */
+    protected function switches(array $response, string $map): array
+    {
+        return \array_column($response['body'][$map], 'enabled', '$id');
+    }
+
     protected function updateProtocolStatus(string $protocolId, bool $enabled, bool $authenticated = true): mixed
     {
         $headers = [
@@ -6911,9 +7423,7 @@ trait ProjectBase
         ];
 
         if ($authenticated) {
-            $headers = array_merge($headers, $this->getHeaders(), [
-                'x-appwrite-response-format' => '1.9.4',
-            ]);
+            $headers = array_merge($headers, $this->getHeaders());
         }
 
         return $this->client->call(Client::METHOD_PATCH, '/project/protocols/' . $protocolId, $headers, [
@@ -8344,7 +8854,7 @@ trait ProjectBase
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(false, $response['body']['serviceStatusFor' . ucfirst($service)]);
+            $this->assertSame(false, $this->switches($response, 'services')[$service]);
         }
 
         // Cleanup
@@ -8366,7 +8876,7 @@ trait ProjectBase
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(true, $response['body']['serviceStatusFor' . ucfirst($service)]);
+            $this->assertSame(true, $this->switches($response, 'services')[$service]);
         }
     }
 
@@ -8374,11 +8884,11 @@ trait ProjectBase
     {
         $first = $this->updateServiceStatus('teams', false);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(false, $first['body']['serviceStatusForTeams']);
+        $this->assertSame(false, $this->switches($first, 'services')['teams']);
 
         $second = $this->updateServiceStatus('teams', false);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(false, $second['body']['serviceStatusForTeams']);
+        $this->assertSame(false, $this->switches($second, 'services')['teams']);
 
         // Cleanup
         $this->updateServiceStatus('teams', true);
@@ -8388,11 +8898,11 @@ trait ProjectBase
     {
         $first = $this->updateServiceStatus('teams', true);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(true, $first['body']['serviceStatusForTeams']);
+        $this->assertSame(true, $this->switches($first, 'services')['teams']);
 
         $second = $this->updateServiceStatus('teams', true);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(true, $second['body']['serviceStatusForTeams']);
+        $this->assertSame(true, $this->switches($second, 'services')['teams']);
     }
 
     public function testDisabledServiceBlocksClientRequest(): void
@@ -8534,7 +9044,7 @@ trait ProjectBase
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertArrayHasKey('$id', $response['body']);
         $this->assertArrayHasKey('name', $response['body']);
-        $this->assertArrayHasKey('serviceStatusForTeams', $response['body']);
+        $this->assertArrayHasKey('teams', $this->switches($response, 'services'));
 
         // Cleanup
         $this->updateServiceStatus('teams', true);
@@ -8601,9 +9111,7 @@ trait ProjectBase
         ];
 
         if ($authenticated) {
-            $headers = array_merge($headers, $this->getHeaders(), [
-                'x-appwrite-response-format' => '1.9.4',
-            ]);
+            $headers = array_merge($headers, $this->getHeaders());
         }
 
         return $this->client->call(Client::METHOD_PATCH, '/project/services/' . $serviceId, $headers, [
@@ -9696,6 +10204,31 @@ trait ProjectBase
         ));
         $this->assertCount(1, $matches);
         $this->assertSame($secondSubject, $matches[0]['subject']);
+    }
+
+    public function testListEmailTemplatesKeepsOrderAfterUpdate(): void
+    {
+        $this->ensureSMTPEnabled();
+
+        foreach (['de', 'es', 'it'] as $locale) {
+            $response = $this->updateEmailTemplate('mfaChallenge', $locale, "Order {$locale}", 'Order body');
+            $this->assertSame(200, $response['headers']['status-code']);
+        }
+
+        $before = $this->listEmailTemplates([Query::limit(100)->toString()]);
+        $this->assertSame(200, $before['headers']['status-code']);
+        $this->assertGreaterThanOrEqual(3, $before['body']['total']);
+
+        $first = $before['body']['templates'][0];
+        $response = $this->updateEmailTemplate($first['templateId'], $first['locale'], 'Order updated');
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $after = $this->listEmailTemplates([Query::limit(100)->toString()]);
+        $this->assertSame(200, $after['headers']['status-code']);
+        $this->assertSame('Order updated', $after['body']['templates'][0]['subject']);
+
+        $order = fn (array $list) => \array_map(fn ($template) => $template['templateId'] . '-' . $template['locale'], $list['body']['templates']);
+        $this->assertSame($order($before), $order($after));
     }
 
     public function testListEmailTemplatesTotalFalse(): void

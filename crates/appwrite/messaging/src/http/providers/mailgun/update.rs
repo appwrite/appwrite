@@ -1,21 +1,27 @@
-use appwrite_core::platform::Route;
-use appwrite_core::platform::params::{ProjectUid, Text};
-use appwrite_core::{ok, param, params};
+//! `PATCH /v1/messaging/providers/mailgun/:providerId`: `Modules/Messaging/Http/Providers/Mailgun/Update.php`.
+
+use utopia_database::Value;
+use utopia_http::Response;
+
+use appwrite_core::platform::params::{OptionalEmail, ProjectUid, Text};
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::{Result, ok, params};
 
 use crate::PROVIDERS_WRITE;
-use crate::http::fields::Field;
+use crate::http::providers::fields::{Choice, Domain};
+use crate::http::providers::write::{Kind, Revision, Sender, text};
 
-params! { spec Params {
-    param!("providerId", ProjectUid, "Provider ID."),
-    param!("name", Text(128, ""), "Provider name."),
-    param!("apiKey", Text(0, ""), "Mailgun API Key."),
-    param!("domain", Field::Domain, "Mailgun Domain."),
-    param!("isEuRegion", Field::NullableBool, "Set as EU region."),
-    param!("enabled", Field::NullableBool, "Set as enabled."),
-    param!("fromName", Text(128, ""), "Sender Name."),
-    param!("fromEmail", Field::Email, "Sender email address."),
-    param!("replyToName", Text(128, ""), "Name set in the reply to field for the mail. Default value is sender name."),
-    param!("replyToEmail", Text(128, ""), "Email set in the reply to field for the mail. Default value is sender email."),
+params! { Params {
+    provider_id: param!("providerId", ProjectUid, "Provider ID."),
+    name: param!("name", Text(128, ""), "Provider name."),
+    api_key: param!("apiKey", Text(0, ""), "Mailgun API Key."),
+    domain: param!("domain", Domain, "Mailgun Domain."),
+    is_eu_region: param!("isEuRegion", Choice, "Set as EU region."),
+    enabled: param!("enabled", Choice, "Set as enabled."),
+    from_name: param!("fromName", Text(128, ""), "Sender Name."),
+    from_email: param!("fromEmail", OptionalEmail, "Sender email address."),
+    reply_to_name: param!("replyToName", Text(128, ""), "Name set in the reply to field for the mail. Default value is sender name."),
+    reply_to_email: param!("replyToEmail", Text(128, ""), "Email set in the reply to field for the mail. Default value is sender email."),
 } }
 
 pub const ROUTE: Route = route!(
@@ -30,5 +36,30 @@ pub const ROUTE: Route = route!(
     group: "providers",
     params: Params,
     responses: &[ok!("provider")],
-    serve: Php
+    serve: Rust(action)
 );
+
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params {
+        provider_id,
+        name,
+        api_key,
+        domain,
+        is_eu_region,
+        enabled,
+        from_name,
+        from_email,
+        reply_to_name,
+        reply_to_email,
+    } = params;
+
+    let mut provider = Revision::load(context, Kind::MAILGUN, &provider_id, name).await?;
+    provider.set_options(Sender { from_name, from_email, reply_to_name, reply_to_email }.sent());
+    provider.set_credentials([
+        ("isEuRegion", is_eu_region.map(Value::Bool)),
+        ("apiKey", text(api_key)),
+        ("domain", text(domain)),
+    ]);
+
+    provider.save(context, enabled).await
+}

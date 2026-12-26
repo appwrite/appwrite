@@ -59,6 +59,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           sparse-checkout: .github
@@ -102,6 +103,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
@@ -119,6 +121,7 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -199,6 +202,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -235,8 +239,18 @@ jobs:
       - name: Validate composer.json
         run: composer validate
 
+      - name: Cache Composer downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: |
+            composer-${{ runner.os }}-
+
       - name: Install dependencies
         id: install
+        env:
+          COMPOSER_CACHE_FILES_DIR: ~/.cache/composer/files
         run: composer install --prefer-dist --no-progress --ignore-platform-reqs
 
       - parallel:
@@ -287,6 +301,7 @@ jobs:
     steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -304,6 +319,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -320,6 +336,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: zizmor --format github .github
 
+      - name: Check workflow expressions
+        if: ${{ !cancelled() }}
+        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        with:
+          args: -color -shellcheck= -pyflakes=
+
   static-rules:
     name: Checks / Rules
     needs: changes
@@ -334,6 +356,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -356,10 +379,11 @@ jobs:
           semgrep scan
           --config .semgrep
           --metrics=off
+          --timeout 60
           --exclude .semgrep
           --json
           --output semgrep.json
-          src/Appwrite app/controllers app/init
+          src/Appwrite app/controllers app/init crates/appwrite apps
 
       - name: Fail on new ERROR findings outside the baseline
         run: node .semgrep/baseline.js check semgrep.json
@@ -370,10 +394,11 @@ jobs:
           semgrep scan
           --config .semgrep
           --metrics=off
+          --timeout 60
           --exclude .semgrep
           --sarif
           --output semgrep.sarif
-          src/Appwrite app/controllers app/init
+          src/Appwrite app/controllers app/init crates/appwrite apps
 
       - name: Drop baselined findings from the SARIF
         if: always() && hashFiles('semgrep.json') != '' && hashFiles('semgrep.sarif') != ''
@@ -405,6 +430,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -502,6 +528,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -564,6 +591,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -648,6 +676,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -698,6 +727,7 @@ jobs:
       # utopia-lock's, utopia-abuse's, utopia-feed's and utopia-schedule's a real Redis server.
       # nextest runs the tests with the ignored ones, with the workspace's features so nothing
       # builds twice; it runs no doctests, so cargo test runs those.
+      # utopia-video's and worker-videos' ignored tests drive a real ffmpeg.
       - name: Check the crates
         env:
           TASK: ${{ matrix.task }}
@@ -720,6 +750,7 @@ jobs:
             --env CARGO_INCREMENTAL=0 --env CARGO_PROFILE_DEV_DEBUG=line-tables-only \
             --env CARGO_PROFILE_TEST_DEBUG=line-tables-only utopia-extension-toolchain sh -c '
             . "$HOME/.cargo/env" &&
+            apk add --no-cache ffmpeg &&
             /opt/kache/kache doctor || true
             case "$TASK" in
             checks)
@@ -737,6 +768,9 @@ jobs:
                 fi
               done &&
               [ -z "$ring" ] &&
+              cargo fmt --all --check --manifest-path apps/task-schedule-maintenance/Cargo.toml &&
+              cargo clippy --manifest-path apps/task-schedule-maintenance/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/task-schedule-maintenance/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/task-schedule-alerts/Cargo.toml &&
               cargo clippy --manifest-path apps/task-schedule-alerts/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/task-schedule-alerts/Cargo.toml &&
@@ -758,9 +792,15 @@ jobs:
               cargo fmt --all --check --manifest-path apps/worker-mails/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-mails/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-mails/Cargo.toml &&
+              cargo fmt --all --check --manifest-path apps/worker-maintenance/Cargo.toml &&
+              cargo clippy --manifest-path apps/worker-maintenance/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/worker-maintenance/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/worker-screenshots/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-screenshots/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-screenshots/Cargo.toml &&
+              cargo fmt --all --check --manifest-path apps/worker-videos/Cargo.toml &&
+              cargo clippy --manifest-path apps/worker-videos/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/worker-videos/Cargo.toml -- --include-ignored &&
               cargo fmt --all --check --manifest-path apps/worker-webhooks/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-webhooks/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-webhooks/Cargo.toml
@@ -790,6 +830,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -823,6 +864,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           submodules: recursive
@@ -836,7 +878,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
+            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-maintenance apps/worker-screenshots apps/worker-videos apps/worker-webhooks apps/task-schedule-maintenance app/config/locale/templates app/config/locale/languages.json; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -873,6 +915,22 @@ jobs:
               build-args: |
                 DEBUG=false
                 TESTING=true
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
+          - name: Build and push task-schedule-maintenance
+            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/task-schedule-maintenance/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:task-schedule-maintenance-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-maintenance
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-maintenance
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
@@ -988,6 +1046,22 @@ jobs:
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
+          - name: Build and push worker-maintenance
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/worker-maintenance/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-maintenance-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-maintenance
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-maintenance
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
           - name: Build and push worker-screenshots
             if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
@@ -1000,6 +1074,22 @@ jobs:
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-screenshots
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-screenshots
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-screenshots,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
+          - name: Build and push worker-videos
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/worker-videos/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-videos-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-videos
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-videos
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-videos,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
@@ -1030,6 +1120,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1053,6 +1144,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1112,6 +1204,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1175,6 +1268,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1219,6 +1313,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1298,7 +1393,17 @@ jobs:
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: line-tables-only
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
-        run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers
+        run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers --test lock_conflicts
+
+      - name: Test the account routes over HTTP against MariaDB
+        env:
+          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
+          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
+          KACHE_DEFERRED_DURABILITY: '0'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        run: cargo test --locked -p appwrite-account --test oauth2 a_deadlock
 
   build-rust:
     name: Build / Rust
@@ -1313,18 +1418,23 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 2
           sparse-checkout: |
             .cargo
             crates
+            apps/task-schedule-alerts
+            apps/task-schedule-executions
+            apps/task-schedule-functions
             apps/task-stats-resources
             app/assets/security
             app/assets/fonts
             app/config/avatars
             app/config/scopes
             app/config/locale
+            app/config/templates
             app/config/storage/logos
             docs/references
 
@@ -1383,17 +1493,176 @@ jobs:
       matrix:
         engine: [postgresql, mariadb, mysql]
     env:
-      COMPOSE_PROFILES: ${{ matrix.engine }},rust
+      COMPOSE_PROFILES: ${{ matrix.engine }},mongodb,postgresql,rust,gitea
+      _APP_DOCUMENTSDB: enabled
+      _APP_VECTORSDB: enabled
       # The Storage suite's 100 MiB file, as the PHP E2E job permits it.
       _APP_STORAGE_LIMIT: 134217728
       _APP_DB_ADAPTER: ${{ matrix.engine }}
       _APP_DB_HOST: ${{ matrix.engine }}
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
       _APP_OPTIONS_ROUTER_PROTECTION: enabled
+      _APP_RUST_MODULES: ready
+      _APP_RUST_FALLBACK_RETIRED: >-
+        POST /v1/databases,
+        PUT /v1/databases/:databaseId,
+        DELETE /v1/databases/:databaseId,
+        POST /v1/databases/:databaseId/collections,
+        PUT /v1/databases/:databaseId/collections/:collectionId,
+        DELETE /v1/databases/:databaseId/collections/:collectionId,
+        POST /v1/databases/:databaseId/collections/:collectionId/indexes,
+        DELETE /v1/databases/:databaseId/collections/:collectionId/indexes/:key,
+        DELETE /v1/databases/:databaseId/collections/:collectionId/attributes/:key,
+        POST /v1/tablesdb,
+        PUT /v1/tablesdb/:databaseId,
+        DELETE /v1/tablesdb/:databaseId,
+        POST /v1/tablesdb/:databaseId/tables,
+        PUT /v1/tablesdb/:databaseId/tables/:tableId,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/indexes,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/indexes/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/string,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/string/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/varchar,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/varchar/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/text,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/text/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/mediumtext,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/mediumtext/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/longtext,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/longtext/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/string,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/string/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/varchar,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/varchar/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/text,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/text/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/mediumtext,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/mediumtext/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/longtext,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/longtext/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/integer,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/integer/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/bigint,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/bigint/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/float,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/float/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/boolean,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/boolean/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/datetime,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/datetime/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/integer,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/integer/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/bigint,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/bigint/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/float,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/float/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/boolean,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/boolean/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/datetime,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/datetime/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/email,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/email/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/enum,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/enum/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/ip,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/ip/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/url,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/url/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/relationship,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/relationship/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/email,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/email/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/enum,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/enum/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/ip,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/ip/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/url,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/url/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/relationship,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/relationship/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/point,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/point/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/line,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/line/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/polygon,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/polygon/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/point,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/point/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/line,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/line/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon/:key,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/documents,
+        PUT /v1/databases/:databaseId/collections/:collectionId/documents,
+        DELETE /v1/databases/:databaseId/collections/:collectionId/documents,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/rows,
+        PUT /v1/tablesdb/:databaseId/tables/:tableId/rows,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/rows,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key,
+        GET /v1/documentsdb,
+        GET /v1/documentsdb/:databaseId,
+        GET /v1/documentsdb/:databaseId/collections,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId/indexes,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId/indexes/:key,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId/documents,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        POST /v1/documentsdb/:databaseId/collections/:collectionId/documents/query,
+        GET /v1/documentsdb/transactions,
+        GET /v1/documentsdb/transactions/:transactionId,
+        GET /v1/vectorsdb,
+        GET /v1/vectorsdb/:databaseId,
+        GET /v1/vectorsdb/:databaseId/collections,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId/indexes,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId/indexes/:key,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId/documents,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        POST /v1/vectorsdb/:databaseId/collections/:collectionId/documents/query,
+        GET /v1/vectorsdb/transactions,
+        GET /v1/vectorsdb/transactions/:transactionId,
+        POST /v1/documentsdb,
+        DELETE /v1/documentsdb/:databaseId,
+        PUT /v1/documentsdb/:databaseId,
+        POST /v1/documentsdb/:databaseId/collections,
+        DELETE /v1/documentsdb/:databaseId/collections/:collectionId,
+        PUT /v1/documentsdb/:databaseId/collections/:collectionId,
+        DELETE /v1/documentsdb/:databaseId/collections/:collectionId/documents,
+        PATCH /v1/documentsdb/:databaseId/collections/:collectionId/documents,
+        PUT /v1/documentsdb/:databaseId/collections/:collectionId/documents,
+        DELETE /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PATCH /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PUT /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PATCH /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement,
+        PATCH /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment,
+        POST /v1/documentsdb/:databaseId/collections/:collectionId/indexes,
+        DELETE /v1/documentsdb/:databaseId/collections/:collectionId/indexes/:key,
+        POST /v1/documentsdb/transactions,
+        DELETE /v1/documentsdb/transactions/:transactionId,
+        POST /v1/documentsdb/transactions/:transactionId/operations,
+        POST /v1/vectorsdb,
+        DELETE /v1/vectorsdb/:databaseId,
+        PUT /v1/vectorsdb/:databaseId,
+        POST /v1/vectorsdb/:databaseId/collections,
+        DELETE /v1/vectorsdb/:databaseId/collections/:collectionId,
+        PUT /v1/vectorsdb/:databaseId/collections/:collectionId,
+        DELETE /v1/vectorsdb/:databaseId/collections/:collectionId/documents,
+        PATCH /v1/vectorsdb/:databaseId/collections/:collectionId/documents,
+        PUT /v1/vectorsdb/:databaseId/collections/:collectionId/documents,
+        DELETE /v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PATCH /v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PUT /v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        POST /v1/vectorsdb/:databaseId/collections/:collectionId/indexes,
+        DELETE /v1/vectorsdb/:databaseId/collections/:collectionId/indexes/:key,
+        POST /v1/vectorsdb/transactions,
+        DELETE /v1/vectorsdb/transactions/:transactionId,
+        POST /v1/vectorsdb/transactions/:transactionId/operations
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1412,6 +1681,17 @@ jobs:
             sleep 10
           done
           docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
+
+      - name: Provision Gitea
+        timeout-minutes: 5
+        run: |
+          docker compose up -d --wait gitea
+          docker compose exec -T gitea /setup.sh
+          CREDS=$(docker compose exec -T gitea cat /data/gitea/oauth.json)
+          CLIENT_SECRET=$(echo "$CREDS" | jq -r .client_secret)
+          echo "::add-mask::$CLIENT_SECRET"
+          echo "_APP_VCS_GITEA_CLIENT_ID=$(echo "$CREDS" | jq -r .client_id)" >> $GITHUB_ENV
+          echo "_APP_VCS_GITEA_CLIENT_SECRET=$CLIENT_SECRET" >> $GITHUB_ENV
 
       - name: Start Appwrite
         id: start
@@ -1461,6 +1741,14 @@ jobs:
             /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
             /v1/databases/transactions /v1/tablesdb/transactions \
             /v1/databases/transactions/unknown /v1/tablesdb/transactions/unknown "${schema_paths[@]}" \
+            /v1/documentsdb /v1/documentsdb/unknown /v1/documentsdb/unknown/collections /v1/documentsdb/unknown/collections/unknown \
+            /v1/documentsdb/unknown/collections/unknown/indexes /v1/documentsdb/unknown/collections/unknown/indexes/unknown \
+            /v1/documentsdb/unknown/collections/unknown/documents /v1/documentsdb/unknown/collections/unknown/documents/unknown \
+            /v1/documentsdb/transactions /v1/documentsdb/transactions/unknown \
+            /v1/vectorsdb /v1/vectorsdb/unknown /v1/vectorsdb/unknown/collections /v1/vectorsdb/unknown/collections/unknown \
+            /v1/vectorsdb/unknown/collections/unknown/indexes /v1/vectorsdb/unknown/collections/unknown/indexes/unknown \
+            /v1/vectorsdb/unknown/collections/unknown/documents /v1/vectorsdb/unknown/collections/unknown/documents/unknown \
+            /v1/vectorsdb/transactions /v1/vectorsdb/transactions/unknown \
             /v1/proxy/rules /v1/proxy/rules/unknown \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
@@ -1469,7 +1757,14 @@ jobs:
             /v1/console/resources /v1/console/templates/email/verification /v1/console/variables /v1/console/oauth2-providers /v1/console/scopes/project /v1/console/scopes/organization \
             /v1/reviews /v1/reviews/unknown /v1/reviews/unknown/events /v1/reviews/authors \
             /v1/reviews/categories /v1/reviews/learnings /v1/reviews/repositories /v1/reviews/summary \
-            /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets; do
+            /v1/reviews/repositories/unknown/learnings /v1/reviews/repositories/unknown/pulls/1/reviews \
+            /v1/reviews/repositories/unknown/pulls/1/findings \
+            /v1/webhooks /v1/webhooks/unknown /v1/projects/unknown/webhooks /v1/projects/unknown/webhooks/unknown \
+            /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets \
+            /v1/reports /v1/reports/unknown /v1/reports/unknown/insights /v1/reports/unknown/insights/unknown \
+            /v1/alerts /v1/alerts/unknown /v1/monitors /v1/monitors/unknown \
+            /v1/organization/escalations /v1/organization/escalations/unknown \
+            /v1/migrations /v1/migrations/unknown; do
             for attempt in $(seq 1 15); do
               served="$(backend "$path")"
               [ "$served" = "rust" ] && break
@@ -1490,7 +1785,33 @@ jobs:
           # The header records the gateway hop even when the wildcard hands the request to PHP.
           for route in "POST /v1/account/sessions/id-token" "POST /v1/teams" "PUT /v1/teams/unknown/prefs" \
             "POST /v1/storage/buckets/unknown/files" \
-            "POST /v1/messaging/topics" "DELETE /v1/messaging/messages/unknown" \
+            "POST /v1/messaging/topics" "PATCH /v1/messaging/topics/unknown" "DELETE /v1/messaging/topics/unknown" \
+            "POST /v1/messaging/messages/email" "PATCH /v1/messaging/messages/email/unknown" \
+            "POST /v1/messaging/messages/push" "PATCH /v1/messaging/messages/push/unknown" \
+            "POST /v1/messaging/messages/sms" "PATCH /v1/messaging/messages/sms/unknown" \
+            "DELETE /v1/messaging/messages/unknown" "DELETE /v1/messaging/providers/unknown" \
+            "PATCH /v1/reviews/unknown/status" "PATCH /v1/reviews/unknown/tier" \
+            "POST /v1/reviews/unknown/events" "POST /v1/reviews/unknown/usage" \
+            "POST /v1/reviews/repositories/unknown/usage" "POST /v1/reviews/repositories/unknown/learnings" \
+            "PATCH /v1/reviews/repositories/unknown/pulls/1/findings/status" \
+            "PATCH /v1/reviews/repositories/unknown/strength" "DELETE /v1/reviews/repositories/unknown" \
+            "PATCH /v1/reviews/installations/unknown" "DELETE /v1/reviews/learnings/unknown" \
+            "POST /v1/messaging/providers/appwrite" "PATCH /v1/messaging/providers/appwrite/unknown" \
+            "POST /v1/messaging/providers/apns" "PATCH /v1/messaging/providers/apns/unknown" \
+            "POST /v1/messaging/providers/bird-email" "PATCH /v1/messaging/providers/bird-email/unknown" \
+            "POST /v1/messaging/providers/fcm" "PATCH /v1/messaging/providers/fcm/unknown" \
+            "POST /v1/messaging/providers/mailgun" "PATCH /v1/messaging/providers/mailgun/unknown" \
+            "POST /v1/messaging/providers/resend" "PATCH /v1/messaging/providers/resend/unknown" \
+            "POST /v1/messaging/providers/sendgrid" "PATCH /v1/messaging/providers/sendgrid/unknown" \
+            "POST /v1/messaging/providers/ses" "PATCH /v1/messaging/providers/ses/unknown" \
+            "POST /v1/messaging/providers/smtp" "PATCH /v1/messaging/providers/smtp/unknown" \
+            "POST /v1/messaging/providers/bird-sms" "PATCH /v1/messaging/providers/bird-sms/unknown" \
+            "POST /v1/messaging/providers/msg91" "PATCH /v1/messaging/providers/msg91/unknown" \
+            "POST /v1/messaging/providers/telesign" "PATCH /v1/messaging/providers/telesign/unknown" \
+            "POST /v1/messaging/providers/telnyx" "PATCH /v1/messaging/providers/telnyx/unknown" \
+            "POST /v1/messaging/providers/textmagic" "PATCH /v1/messaging/providers/textmagic/unknown" \
+            "POST /v1/messaging/providers/twilio" "PATCH /v1/messaging/providers/twilio/unknown" \
+            "POST /v1/messaging/providers/vonage" "PATCH /v1/messaging/providers/vonage/unknown" \
             "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
             "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
@@ -1508,7 +1829,10 @@ jobs:
             "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/decrement" \
             "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/increment" \
             "PATCH /v1/account/email" "POST /v1/account/recovery" "PUT /v1/account/verifications/email" \
-            "PATCH /v1/account/sessions/current" "GET /v1/account/sessions/oauth2/mock"; do
+            "PATCH /v1/account/sessions/current" "GET /v1/account/sessions/oauth2/mock" \
+            "POST /v1/monitors/usage" "PATCH /v1/monitors/usage/unknown" "DELETE /v1/monitors/unknown" \
+            "POST /v1/organization/escalations" "PATCH /v1/organization/escalations/unknown" \
+            "DELETE /v1/organization/escalations/unknown"; do
             served="$(backend "${route#* }" "${route%% *}")"
             echo "$route: ${served:-php}"
             if [ "$served" != "rust" ]; then
@@ -1526,11 +1850,23 @@ jobs:
           writes+='|DatabasesCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Databases|TablesDB)CustomServerTest::test(?:UpdateDocument|ManyToOneRelationship)$'
           writes+='|DatabasesCustomServerTest::testMixedBatchFallsBackBeforeStagingAcrossBothApis$'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
-          schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
+          schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?|GetRowInnerJoinMatched'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
+          schema+='|CreateCollectionInline\w+|UpdateCollectionKeepsOmittedFlags|DisableCollection'
+          schema+='|Create(?:Trigram)?Index(?:es|Description|OnAttributeAsSoonAsAvailable|WhileDeletingColumn)?'
+          schema+='|Delete(?:IndexedColumn|ColumnOfProcessingIndex|FailedIndex|StringType(?:Attributes|Columns))'
+          schema+='|UniqueIndexOverDuplicateRowsEndsFailedWithTheReason|IndexLengthPastTheFieldSizeNamesBothSizes'
+          schema+='|(?:Create|Update)(?:Varchar|Text|Mediumtext|Longtext)(?:Attribute|Column)(?:Failures)?'
+          schema+='|UpdateBigIntFromEveryCreationPath|UpdateIntegerAttributeWidensRange|AttributeBooleanDefault|InvalidDocumentStructure|BigIntColumnBoundOutOfRangeStatesTheInt64Range'
+          schema+='|UpdateRelationshipAttribute(?:AliasPrecedence|WithoutOnDelete|OnDeleteReachesBothSides|TakenKey)|CreateRelationshipAttributeDefaultTwoWayKeyConflict'
+          schema+='|(?:OneToOne|OneToMany|ManyToOne|ManyToMany)Relationship'
+          schema+='|UpdateSpatialAttributes|SpatialAttributesMixedCollection|SpatialColCreateOnExistingData(?:WithDefaults)?'
+          schema+='|Bulk(?:Update|Upsert|Delete|Operators|WritesRequireKeyOrPrivilegedUser)|BulkUpdateIntoAUniqueIndexIsAConflict|BulkUpsertOfARepeatedIdNamesTheId'
+          schema+='|Bulk(?:Update|Delete)WithJoinQueryRejected|Bulk(?:Update|Upsert|Delete)Operations'
+          schema+='|PatchAttribute|UpdateEncryptedAttributeSize|UpdateAttribute(?:ClearsDefault|RejectsMismatchedType|Description|Enum(?:ComparesDefaultExactly)?)'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
-          transactions='(?:(?:Databases|TablesDB)CustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|DatabasesCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
+          transactions='(?:(?:Databases|TablesDB)CustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|DatabasesCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes|(?:ListAndGet|UpdateDeleteAndOperations|StagedDocumentAndRowWrites|DocumentAndRowReads)StayOnCreatingFamily))$'
           filter="/$writes|$transactions|(?:Databases|TablesDB)CustomServerTest::test($schema|$strings|$numbers)$/"
           for suite in Databases TablesDB; do
             docker compose exec -T \
@@ -1566,6 +1902,26 @@ jobs:
             fi
           done < "$RUNNER_TEMP/schema-paths"
 
+      - name: Run DocumentsDB and VectorsDB against Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          documents='Update(?:Database|Collection)Description|ListIndexes|CreateIndexDescription|CreateQuery|GetDocument|ListDocuments(?:WithCache)?|EmptyObjectFidelity'
+          documents+='|GetDocumentsDBIndexByKeyWithLengths|CreateOperations|ListTransactions(?:Total|WithCursor)|Mixed(?:Single)?Operations'
+          documents+='|CreateDatabase|CreateCollection|UpdateCollectionKeepsOmittedFlags|DisableCollection|CreateDocumentsDBIndexes'
+          documents+='|(?:Update|Upsert|Delete)Document|DisabledCollectionBlocksIncrement|(?:Increment|Decrement)Attribute|IncrementOfAMissingRecordNamesTheRecord'
+          documents+='|Bulk(?:Update|Upsert|Delete)(?:Operations)?|(?:Create|Update|Upsert|Delete)DocumentInTransaction|IncrementDecrementOperations|TransactionExpiration|TransactionsOfOtherDatabasesAreNotFound|CommitCountsItsWritesOnce'
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/DocumentsDB/DocumentsDBCustomServerTest.php \
+            --testdox --filter "/::test(?:$documents)$/" --exclude-group abuseEnabled --fail-on-empty-test-suite
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit --testdox --filter '/::test(?!.*Embedding)/' --exclude-group abuseEnabled --fail-on-empty-test-suite \
+            /usr/src/code/tests/e2e/Services/VectorsDB/VectorsDBCustomServerTest.php
+
       - name: Run HTTP health checks on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 5
@@ -1574,7 +1930,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Health/HealthCustomServerTest.php \
-            --filter '/::test(HTTPSuccess|GetUsage|AntiVirus|PubSubSuccess|CacheSuccess|DBSuccess|GetGeo|TimeSuccess)$/' \
+            --filter '/::test(HTTPSuccess|GetUsage|AntiVirus|PubSubSuccess|CacheSuccess|DBSuccess|GetGeo|TimeSuccess|GetFailedJobs|StorageLocal|CertificateValidity)$/' \
             --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run GraphQL Users reads on Rust
@@ -1614,6 +1970,33 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Notifications/NotificationsConsoleClientTest.php \
             --fail-on-skipped --fail-on-empty-test-suite
 
+      - name: Run advisor reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Advisor
+
+      - name: Run alerts on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Alerts
+
+      - name: Run migration reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Migrations
+
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
@@ -1651,15 +2034,25 @@ jobs:
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Account \
             --exclude-group abuseEnabled
 
-      - name: Run review reads on Rust
+      - name: Run review routes on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Reviews \
-            --filter 'testListReview|testGetReview' --fail-on-skipped --fail-on-empty-test-suite
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Reviews \
+            --filter '/::(testListReview.*|testGetReview.*|testUpdateReviewResourcesMissing|testServiceNeedsTheSecret|testReviewLifecycle|testSeveralProjectsReviewOneRepository|testMentionReviewAndBodyFindings|testLearnings|testAuthors|testListCategories|testGetSummary)$/' --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run webhook reads and deletes on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Webhooks \
+            --filter 'testGetWebhook|testListWebhooks|testDeleteWebhook|testWebhookOldPaths|testWebhookSignIns|testWebhookSecretNotExposed|testWebhookAuthPasswordNotExposed|testReadOnlyKey' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run static Avatar reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1681,6 +2074,16 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Projects \
             --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation' --fail-on-skipped --fail-on-empty-test-suite
 
+      - name: Run the Project suite through Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Project \
+            --exclude-group abuseEnabled
+
       - name: Run Console reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
@@ -1691,16 +2094,34 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Console \
             --filter 'testGetConsoleResource|testGetDefaultEmailTemplate|testGetVariables|testListOAuth2Provider|testListScopePages|testListKeyScopes|testListOrganizationScopes' --fail-on-skipped --fail-on-empty-test-suite
 
-      - name: Run runtime lists on Rust
+      - name: Run Functions and Sites catalog lists through Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomClientTest.php \
             /usr/src/code/tests/e2e/Services/Sites/SitesCustomServerTest.php \
-            --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+            /usr/src/code/tests/e2e/Services/Sites/SitesCustomClientTest.php \
+            --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes|ListRuntimesAndSpecificationsTotal|ListFunctionFrameworks|ListFunctionFrameworksWithQueries|GetFrameworks|ListFrameworksWithQueries|ListFrameworksAndSpecificationsTotal|ListTemplates|ListTemplatesWithOldParams|GetTemplate)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run Functions writes through Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          timeout 180 bash -c 'until docker logs exc1 2>&1 | grep -q "Executor is ready."; do sleep 1; done'
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsConsoleClientTest.php \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomClientTest.php \
+            /usr/src/code/tests/e2e/Services/FunctionsSchedule/FunctionsScheduleCustomServerTest.php \
+            --filter '/::test(CreateExecutionWithJWT|BinaryResponseIsRefusedWithoutAJSONAcceptHeader|DeleteFunction|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership|DeleteScheduledExecution|DeleteScheduledExecutionRequiresOwnership|CreateFunctionVariable|UpdateVariable|DeleteVariable)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1838,22 +2259,56 @@ jobs:
             exit 1
           fi
 
+      - name: Verify every ready route answered on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: |
+          docker compose logs --no-log-prefix traefik | awk -F'"' -v routes="${_APP_RUST_FALLBACK_RETIRED}" '
+            BEGIN {
+              total = split(routes, listed, /, */)
+              if (!total) {
+                print "::error::No routes to check"
+                exit missing = 1
+              }
+              for (i = 1; i <= total; i++) requests[listed[i]] = 0
+            }
+            /"appwrite_rust_http@docker"/ && $3 ~ /^ 2/ {
+              split($2, request, " ")
+              sub(/[?].*/, "", request[2])
+              size = split(request[2], sent, "/")
+              for (route in requests) {
+                split(route, expected, " ")
+                if (expected[1] != request[1] || split(expected[2], part, "/") != size) continue
+                for (i = 1; i <= size && (part[i] ~ /^:/ || part[i] == sent[i]); i++);
+                if (i > size) requests[route]++
+              }
+            }
+            END {
+              for (route in requests) {
+                print requests[route], route
+                if (!requests[route]) {
+                  print "::error::No successful request to " route " on Rust"
+                  missing = 1
+                }
+              }
+              exit missing
+            }'
+
       # A request Rust refuses as unported is served by PHP (the fallback) and the suites pass all
       # the same, so every refusal the Rust API logged fails here unless it is expected below.
       - name: Verify the Rust API refused nothing as unported
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         env:
-          # `route reason` lines, each a refusal the suites are expected to reach: the Account
-          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported).
+          # `route reason` lines, each a refusal the suites are expected to reach: the Account and Project
+          # suites' OAuth2 sign-ins with providers Rust has no port of (appwrite_account::unported).
           # The filtered transaction suites also stage bulk upserts and numeric changes.
           # A commit that replays staged operations still goes to PHP; only rollback and an empty commit are served.
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
           # Bulk document and row creates share the single-create paths and still go to PHP.
-          # The initials fallback test requests a glyph absent from the bundled Latin font.
           # PHP records a project's first ping. The ping test checks that Rust declines it.
+          # Scheduled executions are created by PHP. The scheduled cancel tests create one each.
           EXPECTED: |-
-            /v1/avatars/initials avatar-unsupported-glyph
             /v1/ping first-ping
+            /v1/functions/:functionId/executions executionForm
             /v1/databases/:databaseId/collections/:collectionId/documents bulk
             /v1/tablesdb/:databaseId/tables/:tableId/rows bulk
             /v1/databases/transactions/:transactionId/operations bulk
@@ -1865,8 +2320,18 @@ jobs:
             /v1/tablesdb/transactions/:transactionId transaction
             /v1/tablesdb/transactions/:transactionId transactionPermissions
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
+            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId join
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
+            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId join
+            /v1/documentsdb/:databaseId/collections/:collectionId/documents bulk
+            /v1/vectorsdb/:databaseId/collections/:collectionId/documents bulk
+            /v1/documentsdb/transactions/:transactionId transaction
+            /v1/vectorsdb/transactions/:transactionId transaction
+            /v1/account/sessions/oauth2/:provider oauth2Provider
             /v1/account/tokens/oauth2/:provider oauth2Provider
+            /v1/project projectFormat
+            /v1/project/protocols/:protocolId projectFormat
+            /v1/project/services/:serviceId projectFormat
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
             | grep 'refused as not implemented' \
@@ -1885,6 +2350,192 @@ jobs:
         run: |
           echo "=== Rust API ==="
           docker compose logs --timestamps appwrite-rust | tail -n 500
+          echo "=== Traefik ==="
+          docker compose logs --timestamps traefik | tail -n 200
+
+  build-realtime-rust:
+    name: Build / Rust realtime
+    needs: [changes, build-rust]
+    if: needs.changes.outputs.same-repo == 'true'
+    runs-on: gcrunner=${{ github.run_id }}/runner=build
+    timeout-minutes: 45
+    env:
+      CACHE: ${{ github.event_name == 'pull_request' && format('realtime-rust-buildcache-{0}', github.event.pull_request.number) || 'realtime-rust-buildcache' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: |
+            .cargo
+            crates
+            apps/task-schedule-alerts
+            apps/task-schedule-executions
+            apps/task-schedule-functions
+            apps/task-stats-resources
+            app/assets/security
+            app/assets/fonts
+            app/config/avatars
+            app/config/scopes
+            app/config/locale
+            app/config/templates
+            app/config/storage/logos
+            docs/references
+
+      - name: Choose the Rust profile
+        id: rust
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+            crates Dockerfile.rust; then
+            printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Expose the runner registry to workflow expressions
+        run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+
+      - name: Set up kache
+        id: kache
+        uses: $/.github/actions/kache
+        with:
+          bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
+          repository: kache-rust
+
+      - name: Build and push the Rust realtime server
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: Dockerfile.rust
+          target: realtime
+          push: true
+          build-contexts: |
+            kache=${{ steps.kache.outputs.bin }}
+            kache-config=${{ steps.kache.outputs.config }}
+          secret-files: |
+            kache-env=${{ steps.kache.outputs.env-file }}
+          tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:realtime-rust-${{ github.sha }}
+          cache-from: |
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
+            ${{ github.event_name == 'pull_request' && format('type=registry,ref={0}/appwrite:rust-buildcache-{1}', env.GCRUNNER_REGISTRY, github.event.pull_request.number) || '' }}
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:realtime-rust-buildcache
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
+          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+          build-args: ${{ steps.rust.outputs.arguments }}
+
+  e2e-realtime-rust:
+    name: Tests / E2E / Realtime on Rust (${{ matrix.engine }})
+    needs: [changes, build, build-rust, build-realtime-rust]
+    runs-on: gcrunner=${{ github.run_id }}/runner=e2e
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mariadb]
+    env:
+      COMPOSE_PROFILES: ${{ matrix.engine }},mongodb,postgresql,rust,realtime-rust
+      _APP_DOCUMENTSDB: enabled
+      _APP_VECTORSDB: enabled
+      _APP_DB_ADAPTER: ${{ matrix.engine }}
+      _APP_DB_HOST: ${{ matrix.engine }}
+      _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
+      _APP_OPTIONS_ROUTER_PROTECTION: enabled
+      _APP_RUST_MODULES: retired
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+
+      - name: Pull images
+        timeout-minutes: 10
+        uses: $/.github/actions/images
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull the Rust API image
+        run: |
+          for attempt in 1 2 3; do
+            docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
+          docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
+
+      - name: Pull the Rust realtime image
+        run: |
+          for attempt in 1 2 3; do
+            docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:realtime-rust-${GITHUB_SHA}" && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
+          docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:realtime-rust-${GITHUB_SHA}" appwrite-realtime-rust-dev
+
+      - name: Start Appwrite
+        id: start
+        timeout-minutes: 10
+        env:
+          _APP_BROWSER_HOST: http://invalid-browser/v1
+        run: docker compose up -d --quiet-pull --no-build --wait
+
+      - name: Give the console its key
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
+
+      - name: Wait for Open Runtimes
+        timeout-minutes: 3
+        run: |
+          while ! docker logs exc1 | grep -q "Executor is ready."; do
+            sleep 1
+          done
+
+      - name: Verify the Rust server holds the realtime route
+        timeout-minutes: 2
+        run: |
+          docker compose exec -T appwrite-realtime-rust /usr/local/bin/appwrite-realtime health
+          backend() {
+            docker compose exec -T appwrite curl -s -o /dev/null -D - -H 'Host: appwrite.test' http://appwrite.test/v1/realtime \
+              | tr -d '\r' | awk -F': ' 'tolower($1) == "x-appwrite-backend" { print $2 }'
+          }
+          until [ "$(backend)" = "rust" ]; do
+            sleep 1
+          done
+          echo "X-Appwrite-Backend of /v1/realtime: $(backend)"
+
+      - name: Run the Realtime suite
+        timeout-minutes: 20
+        run: |
+          events='RealtimeConsoleClientTest::test(?:AttributesCollectionsAPI|AttributesTablesAPI|CreateDeployment|DeleteAttributeCollectionsAPI|DeleteAttributeTablesAPI|DeleteIndexCollectionsAPI|DeleteIndexTablesAPI|ExecutionDoesNotLeakToCollidingConsoleUser|IndexesCollectionAPI|IndexesTablesAPI|Ping)'
+          events+='|RealtimeConsoleServerTest::test(?:MigrationEventsReachOnlyProjectReaders)'
+          events+='|RealtimeCustomClientTest::test(?:ChannelAccount|ChannelDatabase|ChannelDatabaseAtomicOperations|ChannelDatabaseBulkOperationMultipleClient|ChannelDatabaseCollectionPermissions|ChannelDatabaseRelationshipDelete|ChannelDatabaseRelationshipDeletePermissions|ChannelDatabaseTransaction|ChannelDatabaseTransactionMultipleOperations|ChannelDocumentsdb|ChannelExecutions|ChannelFiles|ChannelMemberships|ChannelMembershipsDelete|ChannelMembershipsPrivacy|ChannelMirrorEventsAcrossDatabasesAndTablesdb|ChannelTablesDB|ChannelTablesDBRelationshipDelete|ChannelTablesDBRowUpdate|ChannelTeams|ChannelVectorsDB|ChannelsTablesDB|ConcurrentRealtimeTrafficCoroutines|ConnectionRequiresAllFactors|CreateRelationshipPayloadAlignsWithUpdate|MessageRefusedAfterJwtExpiry|RelationshipPayloadHidesRelatedDoc|TransactionCommitRelationshipPayloadAlignsWithUpdate)'
+          messages='RealtimeConsoleClientTest::test(?:ManualAuthentication)'
+          messages+='|RealtimeCustomClientTest::test(?:AccountChannelWithQuery|BlockedUserConnectsAsGuest|ChannelActionFilterByDocumentId|ChannelActionFilterDeliversDeleteEvents|ChannelActionFilterDeliversOnlyMatchingActions|ChannelActionFilterMultiChannelSubscription|ChannelActionFilterReflectedInConnectedResponse|ChannelActionFilterUnknownSuffixTreatedAsLiteral|CollectionScopedDocumentsChannelReceivesEvents|CollectionScopedDocumentsChannelWithQuery|ConnectionJWTWithMessage|DatabaseChannelWithQuery|DenyRealtimeGuestsPolicy|FilesChannelWithQuery|InvalidQueryShouldNotSubscribeWithMessage|ManualAuthentication|MultipleQueriesWithAndLogic|MultipleSubscriptionsDifferentQueryKeys|ProjectChannelWithHeaderOnlyWithMessage|ProjectChannelWithQuery|QueryKeys|QueryMessageFiltersEvents|SubscribeLimits|SubscribeMessageUpsertCreateAndEdgeCases|SubscribeTotals|TestsChannelWithQueries|UnsubscribeRemovesOnlyMatchingSubscription|UpdateSubscriptionAndEdgeCases)'
+          access='RealtimeConsoleClientTest::test(?:AdminModeEndsWithConsoleAccess|AdminModeEndsWithOrganizationDeletion|AdminModeEndsWithRoleChange)'
+          access+='|RealtimeCustomClientTest::test(?:ConnectionEndsWithAccountClaim|ConnectionEndsWithImpersonatorSession|ConnectionEndsWithJwt|ConnectionEndsWithSession|ImpersonatedConnectionFollowsSessionExtension|SubscriptionPreservedAfterPermissionChange)'
+          tail='RealtimeConsoleServerTest::test(?:TailEndsWhenConnectionAuthenticatesAsAnotherUser|TailEndsWhenMembershipIsRemoved|TailEndsWhenProjectIsClaimed|TailEndsWhenProjectIsTransferred|TailRequiresProjectAccess)'
+          tail+='|RealtimeCustomClientTest::test(?:ConsoleTailEndsWithJwt|ConsoleTailReceivesCompactMetadata|ConsoleTailSeesEventsNotReadableByTheConsoleUser|ConsoleTailServerSideFilter|ConsoleTailUnauthorizedProjectIsRejected|ProjectConnectionCannotTail)'
+          limits='RealtimeCustomClientTest::test(?:ConnectionLimitPerGuest|ConnectionLimitPerUser)'
+          docker compose exec -T -e CI \
+            appwrite vendor/bin/paratest --processes "$(nproc)" /usr/src/code/tests/e2e/Services/Realtime \
+            --exclude-filter "/(?:$events|$messages|$access|$tail|$limits)(?: with data set .*)?$/" \
+            --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus \
+            --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
+            --exclude-group responseCacheOutage --fail-on-empty-test-suite
+
+      - name: Failure logs
+        if: failure()
+        run: |
+          echo "=== Rust realtime ==="
+          docker compose logs --timestamps appwrite-realtime-rust | tail -n 500
           echo "=== Traefik ==="
           docker compose logs --timestamps traefik | tail -n 200
 
@@ -1913,6 +2564,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -2061,6 +2713,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -2136,6 +2789,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -2218,6 +2872,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -2292,6 +2947,7 @@ jobs:
           echo "_APP_VCS_GITEA_CLIENT_SECRET=$CLIENT_SECRET" >> $GITHUB_ENV
 
       - name: Load and Start Appwrite
+        id: start
         timeout-minutes: 5
         env:
           _APP_BROWSER_HOST: http://invalid-browser/v1
@@ -2422,6 +3078,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 1
@@ -2616,6 +3273,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 1
@@ -2633,6 +3291,9 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}" "${IMAGE}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}" "${IMAGE}:after"
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}" appwrite-task-schedule-maintenance-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}" appwrite-task-schedule-maintenance-dev:after
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}" appwrite-task-stats-resources-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}" appwrite-task-stats-resources-dev:after
@@ -2645,9 +3306,15 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}" appwrite-worker-mails-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}" appwrite-worker-mails-dev:after
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-maintenance-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-maintenance-${GITHUB_SHA}" appwrite-worker-maintenance-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-maintenance-${GITHUB_SHA}" appwrite-worker-maintenance-dev:after
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}" appwrite-worker-screenshots-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}" appwrite-worker-screenshots-dev:after
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-videos-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-videos-${GITHUB_SHA}" appwrite-worker-videos-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-videos-${GITHUB_SHA}" appwrite-worker-videos-dev:after
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}" appwrite-worker-webhooks-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}" appwrite-worker-webhooks-dev:after
@@ -2681,6 +3348,16 @@ jobs:
               --build-arg TESTING=true \
               --build-arg VERSION=dev \
               --tag "$IMAGE:before" \
+              /tmp/appwrite-benchmark-before
+          fi
+          BEFORE_MAINTENANCE_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_MAINTENANCE_IMAGE"; then
+            docker tag "$BEFORE_MAINTENANCE_IMAGE" appwrite-task-schedule-maintenance-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/apps/task-schedule-maintenance/Dockerfile ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/apps/task-schedule-maintenance/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-task-schedule-maintenance" \
+              --tag appwrite-task-schedule-maintenance-dev:before \
               /tmp/appwrite-benchmark-before
           fi
           BEFORE_STATS_RESOURCES_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${BENCHMARK_BEFORE_SHA}"
@@ -2723,6 +3400,16 @@ jobs:
               --tag appwrite-worker-mails-dev:before \
               /tmp/appwrite-benchmark-before
           fi
+          BEFORE_WORKER_MAINTENANCE_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-maintenance-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_WORKER_MAINTENANCE_IMAGE"; then
+            docker tag "$BEFORE_WORKER_MAINTENANCE_IMAGE" appwrite-worker-maintenance-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/apps/worker-maintenance/Dockerfile ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/apps/worker-maintenance/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-maintenance" \
+              --tag appwrite-worker-maintenance-dev:before \
+              /tmp/appwrite-benchmark-before
+          fi
           BEFORE_SCREENSHOTS_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${BENCHMARK_BEFORE_SHA}"
           if docker pull "$BEFORE_SCREENSHOTS_IMAGE"; then
             docker tag "$BEFORE_SCREENSHOTS_IMAGE" appwrite-worker-screenshots-dev:before
@@ -2731,6 +3418,16 @@ jobs:
               -f /tmp/appwrite-benchmark-before/apps/worker-screenshots/Dockerfile \
               --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-screenshots" \
               --tag appwrite-worker-screenshots-dev:before \
+              /tmp/appwrite-benchmark-before
+          fi
+          BEFORE_VIDEOS_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-videos-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_VIDEOS_IMAGE"; then
+            docker tag "$BEFORE_VIDEOS_IMAGE" appwrite-worker-videos-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/apps/worker-videos/Dockerfile ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/apps/worker-videos/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-videos" \
+              --tag appwrite-worker-videos-dev:before \
               /tmp/appwrite-benchmark-before
           fi
           BEFORE_WEBHOOKS_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${BENCHMARK_BEFORE_SHA}"
@@ -2765,6 +3462,9 @@ jobs:
           _APP_OPTIONS_ABUSE: disabled
         run: |
           docker tag "$IMAGE:before" "$IMAGE"
+          if docker image inspect appwrite-task-schedule-maintenance-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-task-schedule-maintenance-dev:before appwrite-task-schedule-maintenance-dev
+          fi
           if docker image inspect appwrite-task-stats-resources-dev:before >/dev/null 2>&1; then
             docker tag appwrite-task-stats-resources-dev:before appwrite-task-stats-resources-dev
           fi
@@ -2777,8 +3477,14 @@ jobs:
           if docker image inspect appwrite-worker-mails-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-mails-dev:before appwrite-worker-mails-dev
           fi
+          if docker image inspect appwrite-worker-maintenance-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-worker-maintenance-dev:before appwrite-worker-maintenance-dev
+          fi
           if docker image inspect appwrite-worker-screenshots-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-screenshots-dev:before appwrite-worker-screenshots-dev
+          fi
+          if docker image inspect appwrite-worker-videos-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-worker-videos-dev:before appwrite-worker-videos-dev
           fi
           if docker image inspect appwrite-worker-webhooks-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-webhooks-dev:before appwrite-worker-webhooks-dev
@@ -2850,11 +3556,14 @@ jobs:
           _APP_OPTIONS_ABUSE: disabled
         run: |
           docker tag "$IMAGE:after" "$IMAGE"
+          docker tag appwrite-task-schedule-maintenance-dev:after appwrite-task-schedule-maintenance-dev
           docker tag appwrite-task-stats-resources-dev:after appwrite-task-stats-resources-dev
           docker tag appwrite-worker-executions-dev:after appwrite-worker-executions-dev
           docker tag appwrite-worker-functions-dev:after appwrite-worker-functions-dev
           docker tag appwrite-worker-mails-dev:after appwrite-worker-mails-dev
+          docker tag appwrite-worker-maintenance-dev:after appwrite-worker-maintenance-dev
           docker tag appwrite-worker-screenshots-dev:after appwrite-worker-screenshots-dev
+          docker tag appwrite-worker-videos-dev:after appwrite-worker-videos-dev
           docker tag appwrite-worker-webhooks-dev:after appwrite-worker-webhooks-dev
           docker tag appwrite-rust-dev:after appwrite-rust-dev
           docker compose up -d --wait --no-build
@@ -2943,7 +3652,9 @@ jobs:
       - database-crate
       - build-rust
       - spec-parity
+      - build-realtime-rust
       - e2e-rust
+      - e2e-realtime-rust
       - e2e-rust-dry-run
       - e2e_general
       - e2e_security

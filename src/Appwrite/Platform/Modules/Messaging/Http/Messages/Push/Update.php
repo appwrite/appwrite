@@ -13,6 +13,7 @@ use Appwrite\Platform\Modules\Messaging\Http\Messages\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
@@ -136,7 +137,7 @@ class Update extends Action
             ->callback($this->action(...));
     }
 
-    public function action(string $messageId, ?array $topics, ?array $users, ?array $targets, ?string $title, ?string $body, null|array|string|\stdClass $data, ?string $action, ?string $image, ?string $icon, ?string $sound, ?string $color, ?string $tag, ?int $badge, ?bool $draft, ?string $scheduledAt, ?bool $contentAvailable, ?bool $critical, ?string $priority, ?string $channelId, ?bool $mutableContent, Event $queueForEvents, Database $dbForProject, Database $dbForPlatform, Document $project, MessagingPublisher $publisherForMessaging, Response $response, array $platform, Request $request)
+    public function action(string $messageId, ?array $topics, ?array $users, ?array $targets, ?string $title, ?string $body, null|array|string|\stdClass $data, ?string $action, ?string $image, ?string $icon, ?string $sound, ?string $color, ?string $tag, ?int $badge, ?bool $draft, ?string $scheduledAt, ?bool $contentAvailable, ?bool $critical, ?string $priority, ?string $channelId, ?bool $mutableContent, Event $queueForEvents, Database $dbForProject, Database $dbForPlatform, Project $project, MessagingPublisher $publisherForMessaging, Response $response, array $platform, Request $request)
     {
         $data = $this->normalizeJsonObject($data);
 
@@ -204,44 +205,6 @@ class Update extends Action
         $hasImage = !\is_null($image) || !empty($message->getAttribute('data', [])['image'] ?? null);
         if ($hasImage && !\in_array('files.read', $request->getScopes(), true)) {
             throw new Exception(Exception::GENERAL_UNAUTHORIZED_SCOPE, 'Push notification images require the files.read scope.');
-        }
-
-        // Drafts created with a scheduledAt have no schedule document yet, so create one on demand.
-        if (
-            (\is_null($currentScheduledAt) || \is_null($message->getAttribute('scheduleId')))
-            && !\is_null($scheduledAt ?? $currentScheduledAt)
-        ) {
-            $schedule = $dbForPlatform->createDocument('schedules', new Document([
-                'region' => $project->getAttribute('region'),
-                'resourceType' => SCHEDULE_RESOURCE_TYPE_MESSAGE,
-                'resourceId' => $message->getId(),
-                'resourceInternalId' => $message->getSequence(),
-                'resourceUpdatedAt' => DateTime::now(),
-                'projectId' => $project->getId(),
-                'projectInternalId' => $project->getSequence(),
-                'schedule' => $scheduledAt ?? $currentScheduledAt,
-                'active' => $status === MessageStatus::SCHEDULED,
-            ]));
-
-            $message->setAttribute('scheduleId', $schedule->getId());
-        } elseif (!\is_null($currentScheduledAt)) {
-            $schedule = $dbForPlatform->getDocument('schedules', $message->getAttribute('scheduleId'));
-            $scheduledStatus = ($status ?? $message->getAttribute('status')) === MessageStatus::SCHEDULED;
-
-            if ($schedule->isEmpty()) {
-                throw new Exception(Exception::SCHEDULE_NOT_FOUND);
-            }
-
-            $schedule
-                ->setAttribute('projectInternalId', $project->getSequence())
-                ->setAttribute('resourceUpdatedAt', DateTime::now())
-                ->setAttribute('active', $scheduledStatus);
-
-            if (!\is_null($scheduledAt)) {
-                $schedule->setAttribute('schedule', $scheduledAt);
-            }
-
-            $dbForPlatform->updateDocument('schedules', $schedule->getId(), $schedule);
         }
 
         if (!\is_null($scheduledAt)) {
@@ -332,7 +295,7 @@ class Update extends Action
 
             $file = $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $fileId);
             if ($file->isEmpty()) {
-                throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
+                throw new Exception(Exception::STORAGE_FILE_NOT_FOUND);
             }
 
             if (!\in_array($file->getAttribute('mimeType'), ['image/png', 'image/jpeg'])) {
@@ -355,7 +318,7 @@ class Update extends Action
                 }
                 $file = $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $pushData['image']['fileId']);
                 if ($file->isEmpty()) {
-                    throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
+                    throw new Exception(Exception::STORAGE_FILE_NOT_FOUND);
                 }
             }
 
@@ -377,13 +340,51 @@ class Update extends Action
             $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') == 'disabled' ? 'http' : 'https';
             $endpoint = "$protocol://{$platform['apiHostname']}/v1";
 
-            $pushData['image']['url'] = "{$endpoint}/storage/buckets/{$bucket->getId()}/files/{$file->getId()}/view?project={$project->getId()}&token={$jwt}";
+            $pushData['image']['url'] = "{$endpoint}/storage/buckets/{$bucket->getId()}/files/{$file->getId()}/view?" . \http_build_query([...$project->getAddress(), 'token' => $jwt]);
         }
 
         $message->setAttribute('data', $pushData);
 
         if (!\is_null($status)) {
             $message->setAttribute('status', $status);
+        }
+
+        // Drafts created with a scheduledAt have no schedule document yet, so create one on demand.
+        if (
+            (\is_null($currentScheduledAt) || \is_null($message->getAttribute('scheduleId')))
+            && !\is_null($scheduledAt ?? $currentScheduledAt)
+        ) {
+            $schedule = $dbForPlatform->createDocument('schedules', new Document([
+                'region' => $project->getAttribute('region'),
+                'resourceType' => SCHEDULE_RESOURCE_TYPE_MESSAGE,
+                'resourceId' => $message->getId(),
+                'resourceInternalId' => $message->getSequence(),
+                'resourceUpdatedAt' => DateTime::now(),
+                'projectId' => $project->getId(),
+                'projectInternalId' => $project->getSequence(),
+                'schedule' => $scheduledAt ?? $currentScheduledAt,
+                'active' => $status === MessageStatus::SCHEDULED,
+            ]));
+
+            $message->setAttribute('scheduleId', $schedule->getId());
+        } elseif (!\is_null($currentScheduledAt)) {
+            $schedule = $dbForPlatform->getDocument('schedules', $message->getAttribute('scheduleId'));
+            $scheduledStatus = ($status ?? $message->getAttribute('status')) === MessageStatus::SCHEDULED;
+
+            if ($schedule->isEmpty()) {
+                throw new Exception(Exception::SCHEDULE_NOT_FOUND);
+            }
+
+            $schedule
+                ->setAttribute('projectInternalId', $project->getSequence())
+                ->setAttribute('resourceUpdatedAt', DateTime::now())
+                ->setAttribute('active', $scheduledStatus);
+
+            if (!\is_null($scheduledAt)) {
+                $schedule->setAttribute('schedule', $scheduledAt);
+            }
+
+            $dbForPlatform->updateDocument('schedules', $schedule->getId(), $schedule);
         }
 
         $message = $this->saveUnclaimed($dbForProject, $message);

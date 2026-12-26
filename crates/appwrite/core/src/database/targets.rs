@@ -5,13 +5,12 @@ use async_trait::async_trait;
 use utopia_database::database::Callback;
 use utopia_database::{Database, Document, Kind, Query, Value};
 
-use crate::Result;
 use crate::database::documents::{self, Attributes};
 use crate::database::filters;
 
 /// `Deletes\Targets::delete()`: the targets `queries` match, each with its
 /// subscribers (and their topics' totals).
-pub async fn delete(db: &Database, mut queries: Vec<Query>) -> Result<()> {
+pub async fn delete(db: &Database, mut queries: Vec<Query>) -> utopia_database::Result<()> {
     queries.push(Query::order_asc("", None));
     db.delete_documents("targets", queries, utopia_database::database::BATCH_SIZE, Some(&mut DeleteSubscribers { db }))
         .await?;

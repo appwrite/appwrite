@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # Prove every ERROR class fails the CI scan on a known-bad snippet (with its
 # own rule id) and that the house patterns stay clean. Scratch files live
-# under src/Appwrite/Platform/Modules/Databases only for this process (the
-# narrowest rule path include) and are removed on exit.
+# under src/Appwrite/Platform/Modules/Databases and crates/appwrite/functions
+# only for this process (inside the rule path includes) and are removed on exit.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 SEMGREP="${SEMGREP:-semgrep}"
-SCRATCH="$ROOT/src/Appwrite/Platform/Modules/Databases/_semgrep_prove"
-mkdir -p "$SCRATCH"
-trap 'rm -rf "$SCRATCH"' EXIT
+PHP="$ROOT/src/Appwrite/Platform/Modules/Databases/_semgrep_prove"
+RUST="$ROOT/crates/appwrite/functions/src/_semgrep_prove"
+mkdir -p "$PHP" "$RUST"
+trap 'rm -rf "$PHP" "$RUST"' EXIT
+
+SCRATCH="$PHP" LANGUAGE=php EXTENSION=php
 
 fail() {
     echo "prove: $*" >&2
@@ -29,20 +32,20 @@ scan_error() {
         "$@"
 }
 
-# expect_error <rule-id> <name>: stdin is the PHP snippet.
+# expect_error <rule-id> <name>: stdin is the snippet, in $LANGUAGE.
 expect_error() {
-    local id="$1" file="$SCRATCH/$2.php" out
+    local id="$1" file="$SCRATCH/$2.$EXTENSION" out
     cat >"$file"
     if out="$(scan_error --json "$file")"; then
         fail "expected ERROR $id on $2"
     fi
-    grep -q "php\.appwrite\.$id\"" <<<"$out" || fail "expected $id among findings on $2"
+    grep -q "$LANGUAGE\.appwrite\.$id\"" <<<"$out" || fail "expected $id among findings on $2"
     echo "ok: $id fails on $2"
 }
 
-# expect_clean <name>: stdin is the PHP snippet.
+# expect_clean <name>: stdin is the snippet, in $LANGUAGE.
 expect_clean() {
-    local file="$SCRATCH/$1.php"
+    local file="$SCRATCH/$1.$EXTENSION"
     cat >"$file"
     scan_error "$file" >/dev/null || fail "expected no ERROR findings on $1"
     echo "ok: $1 is clean"
@@ -269,6 +272,17 @@ class XList extends Action
 }
 PHP
 
+expect_error callable-injection callable-injection <<'PHP'
+<?php
+class Create extends Action
+{
+    public function action(string $name, callable $getThing, Response $response): void
+    {
+        $response->json($getThing($name));
+    }
+}
+PHP
+
 expect_clean ok-house-patterns <<'PHP'
 <?php
 class Create extends Action
@@ -326,3 +340,82 @@ final class EncryptionKey
     }
 }
 PHP
+
+SCRATCH="$RUST" LANGUAGE=rust EXTENSION=rs
+
+expect_error authorization-bypass bad_disable <<'RUST'
+async fn action(context: &mut ActionContext<'_>) -> Result<Response> {
+    context.authorization.set_status(false);
+    context.no_content()
+}
+RUST
+
+expect_error authorization-bypass bad_load <<'RUST'
+async fn action(context: &mut ActionContext<'_>) -> Result<Response> {
+    let file = db.authorization().skip(db.get_document("files", &file_id, Vec::new(), false)).await?;
+}
+RUST
+
+expect_error credential-exposure bad_log <<'RUST'
+fn sign_in(session: &Session) {
+    tracing::info!(session = %session.id, secret = %session.secret, "signed in");
+}
+RUST
+
+expect_error credential-exposure bad_model <<'RUST'
+pub static WEBHOOK: Model = Model { rules: &[string("$id", ""), string("secret", "")], filter: unfiltered };
+RUST
+
+expect_error forwarded-header-read bad_ip <<'RUST'
+fn ip(context: &Context) -> Option<String> {
+    context.request.header_line("x-forwarded-for")
+}
+RUST
+
+expect_error unshared-http-client bad_client <<'RUST'
+async fn fetch(url: &str) -> Result<String> {
+    reqwest::get(url).await?.text().await
+}
+RUST
+
+expect_error secret-comparison bad_compare <<'RUST'
+fn find<'a>(keys: &'a [Key], header: &str) -> Option<&'a Key> {
+    keys.iter().find(|k| k.secret == header)
+}
+RUST
+
+expect_error tls-verification-off bad_tls <<'RUST'
+fn client() -> Client {
+    Client::new().with_ssl_verification(false)
+}
+RUST
+
+expect_error cookie-without-http-only bad_cookie <<'RUST'
+fn remember(response: &mut Response, name: String, value: Option<String>) {
+    response.add_cookie(Cookie { name, value, expire: None, path: None, domain: None, secure: Some(true), http_only: Some(false), same_site: None });
+}
+RUST
+
+expect_error secret-env-default bad_default <<'RUST'
+fn secret() -> String {
+    utopia_system::env_or("_APP_EXECUTOR_SECRET", "a-random-secret").into_owned()
+}
+RUST
+
+expect_clean ok_house_patterns <<'RUST'
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let ip = context.client_ip();
+    let host = context.forwarded("x-forwarded-host");
+    let user = db.authorization().skip(db.get_document("users", &user_id, Vec::new(), true)).await?;
+    let file = if context.is_key() || context.is_privileged() {
+        db.authorization().skip(db.get_document("files", &file_id, Vec::new(), false)).await?
+    } else {
+        db.get_document("files", &file_id, Vec::new(), false).await?
+    };
+    let client = utopia_client::Client::new().with_destinations(Arc::new(PublicInternet::new()));
+    tracing::warn!(user = %user.id, has_secret = !secret.is_empty(), "the token was refused");
+    let stored = keys.iter().find(|k| auth::hash_equals(&k.secret, header));
+    let hook = utopia_client::Client::new().with_ssl_verification(webhook.security);
+    let version = utopia_system::env_or("_APP_OPENSSL_KEY_CURRENT", "1");
+}
+RUST

@@ -26,6 +26,9 @@ const ROWS_WRITE: &[&str] = &["rows.write", "documents.write"];
 const LABELS: Labels =
     Labels { resource_type: Some("databases"), read_ahead: Some(read_ahead::read_ahead), ..Labels::NONE };
 
+/// [`LABELS`] of DocumentsDB and VectorsDB.
+const PRODUCT_LABELS: Labels = Labels { read_ahead: Some(read_ahead::product), ..LABELS };
+
 mod api;
 mod commit;
 mod http;
@@ -1221,7 +1224,7 @@ mod tests {
                 (write || post_query)
                     && (route.is_rust()
                         || transaction
-                        || (post_query && route.namespace() == "documentsDB")
+                        || post_query
                         || embeddings
                         || route.scopes().contains(&"documents.write")
                         || route.scopes().iter().any(|scope| scope.ends_with(".documents.write"))),

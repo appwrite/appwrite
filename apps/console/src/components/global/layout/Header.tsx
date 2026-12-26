@@ -2572,7 +2572,8 @@ export function ConsoleHeader({
       ) : null}
       {christmas ? (
         <Suspense fallback={null}>
-          <ChristmasLightsLazy />
+          {/* Rewind draws a 3D scene; twinkling would repaint the page over it. */}
+          <ChristmasLightsLazy isStill={location.pathname === '/rewind'} />
         </Suspense>
       ) : null}
       {hanukkah ? (

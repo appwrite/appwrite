@@ -119,7 +119,7 @@ class Resolvers
 
             $rustModule = $route?->getLabel('graphql.rust', false);
             if ($rustModule) {
-                $endpoint = $rustModule === 'storage'
+                $endpoint = \in_array($rustModule, ['storage', 'avatars'], true)
                     ? (System::getEnv('_APP_RUST_STORAGE_ENDPOINT', '') ?: System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', ''))
                     : System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
                 if ($endpoint !== '') {

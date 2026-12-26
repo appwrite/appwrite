@@ -99,4 +99,15 @@ final class DetectorTest extends TestCase
             'deviceModel' => null,
         ], $detector->getDevice());
     }
+
+    public function testIsIdentified(): void
+    {
+        $this->assertTrue($this->object->isIdentified());
+        $this->assertTrue((new Detector('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'))->isIdentified());
+
+        // A client on its own does not say what it runs on
+        $this->assertFalse((new Detector('curl/8.4.0'))->isIdentified());
+        $this->assertFalse((new Detector('UNKNOWN'))->isIdentified());
+        $this->assertFalse((new Detector(''))->isIdentified());
+    }
 }

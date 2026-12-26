@@ -95,10 +95,11 @@ jobs:
           semgrep scan
           --config .semgrep
           --metrics=off
+          --timeout 60
           --exclude .semgrep
           --json
           --output semgrep.json
-          src/Appwrite app/controllers app/init
+          src/Appwrite app/controllers app/init crates/appwrite apps
 
       - name: Fail on new ERROR findings outside the baseline
         run: node .semgrep/baseline.js check semgrep.json
@@ -109,10 +110,11 @@ jobs:
           semgrep scan
           --config .semgrep
           --metrics=off
+          --timeout 60
           --exclude .semgrep
           --sarif
           --output semgrep.sarif
-          src/Appwrite app/controllers app/init
+          src/Appwrite app/controllers app/init crates/appwrite apps
 
       - name: Drop baselined findings from the SARIF
         if: always() && hashFiles('semgrep.json') != '' && hashFiles('semgrep.sarif') != ''

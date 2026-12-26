@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { HOME_HERO_TEST } from '@/lib/ab-tests'
+import { HOME_HERO_TEST, HOME_PRODUCTS_TEST } from '@/lib/ab-tests'
 import { resolveVisitorVariant } from '@/lib/ab-test-visitor'
 import { getHomePageHead } from '@/components/pages/home/head'
 import { preloadInitOrgPromoBanner } from '@/lib/marketing/MarketingSiteLayout'
@@ -51,7 +51,7 @@ export const Route = createFileRoute('/_marketing/')({
     // The Init banner above the header must be ready before the page paints.
     await preloadInitOrgPromoBanner().catch(() => undefined)
 
-    // The hero test is for guests, as it was while `/` sent everyone else to
+    // The homepage tests are for guests, as they were while `/` sent everyone else to
     // the Console. The session cookie is HttpOnly: the server reads it from the
     // request, and the client goes by the account once it has been looked up.
     const guest =
@@ -64,12 +64,13 @@ export const Route = createFileRoute('/_marketing/')({
     return {
       view: 'home',
       hero: guest ? resolveVisitorVariant(HOME_HERO_TEST) : undefined,
+      products: guest ? resolveVisitorVariant(HOME_PRODUCTS_TEST) : undefined,
     }
   },
   component: RootPage,
 })
 
 function RootPage() {
-  const { hero } = Route.useLoaderData()
-  return <HomeView hero={hero} />
+  const { hero, products } = Route.useLoaderData()
+  return <HomeView hero={hero} products={products} />
 }

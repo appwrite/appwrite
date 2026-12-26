@@ -10,17 +10,17 @@ mod keys;
 
 use http::Method;
 use php_std::json::Flags;
-use serde_json::Value;
 use utopia_database::Database;
 
 use self::access::track_access;
 use self::admin::admin_team;
 use self::keys::{KeyOwner, track_key_usage};
 use crate::Result;
-use crate::auth::{KeyType, roles};
+use crate::auth::{KeyType, identity, roles};
 use crate::database::Project;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::{Context, Mode};
+use crate::platform::hooks::resources;
 use crate::platform::{Group, Impersonation};
 
 /// The `api` group's authentication: `team_sequence` is the sequence of the
@@ -35,7 +35,7 @@ pub(in crate::platform) async fn auth(
     // -- auth (shared/api.php) -----------------------------------------------
     // Project management under `/v1/projects/:projectId` acts on the project
     // in the path: no other project may be named.
-    let path_project = project_id_from_path(context);
+    let path_project = resources::project::from_path(context);
     if !path_project.is_empty() {
         for named in [header_project, context.project.id.as_str()] {
             if !named.is_empty() && named != Project::CONSOLE && named != path_project {
@@ -126,14 +126,8 @@ pub(in crate::platform) async fn auth(
             extra_roles.push(format!("team:{}/owner", key.team_id));
         }
     } else if let Some(team_id) = admin_team(context, platform_db).await? {
-        let team_id = Some(team_id);
-        let source = context.roles_user().cloned().unwrap_or_default();
-        let admin_roles = source
-            .memberships
-            .iter()
-            .find(|m| m.confirm == Some(true) && Some(&m.team_id) == team_id.as_ref())
-            .map(|m| m.roles.clone())
-            .unwrap_or_default();
+        let admin_roles =
+            context.roles_user().map(|user| identity::membership_roles(user, &team_id)).unwrap_or_default();
         if admin_roles.is_empty() {
             return Err(Error::new(ErrorType::UserUnauthorized));
         }
@@ -145,20 +139,10 @@ pub(in crate::platform) async fn auth(
             context.project.id.clone()
         };
         scopes = vec!["teams.read".to_owned(), "projects.read".to_owned()];
-        let project_prefix = format!("project-{project_id}");
-        for admin_role in admin_roles {
-            let team_wide = !admin_role.starts_with("project-");
-            // Role names carry no '-', so everything before the last '-'
-            // must be exactly `project-{projectId}`: a prefix match would
-            // leak a grant on project `app2` to project `app`.
-            let scope = admin_role.rfind('-').map_or("", |at| &admin_role[..at]);
-            if team_wide || (project_id != Project::CONSOLE && scope == project_prefix) {
-                let r =
-                    if team_wide { admin_role.clone() } else { admin_role.rsplit('-').next().unwrap_or("").to_owned() };
-                scopes.extend(role_scopes(&r));
-                extra_roles.push(r.clone());
-                role = r;
-            }
+        for (name, granted) in identity::granted(&admin_roles, &project_id, role_scopes) {
+            scopes.extend(granted);
+            extra_roles.push(name.clone());
+            role = name;
         }
         // The console's project list and project read the platform
         // database, where permissions limit an admin to their projects.
@@ -229,11 +213,13 @@ pub(in crate::platform) async fn auth(
     }
 
     // Admin requests must be able to read the project.
-    if context.user.is_some() && !context.project.is_console() && context.mode == Mode::Admin && context.key.is_none() {
-        let read_roles = context.project.read_roles();
-        if !read_roles.iter().any(|r| context.roles.contains(r)) {
-            return Err(Error::new(ErrorType::ProjectNotFound));
-        }
+    if context.user.is_some()
+        && !context.project.is_console()
+        && context.mode == Mode::Admin
+        && context.key.is_none()
+        && !identity::reads(&context.project, &context.roles)
+    {
+        return Err(Error::new(ErrorType::ProjectNotFound));
     }
 
     let Some(check) = context.route.labels().before_abuse else {
@@ -292,8 +278,10 @@ fn authorize(context: &Context, key_actor: bool, actor_email: Option<String>) ->
 
     // Service and API toggles.
     let privileged_or_key = context.is_privileged() || context.is_key();
+    let mut services =
+        std::iter::once(context.route.namespace()).chain(context.route.labels().services.iter().copied());
     if !context.route.namespace().is_empty()
-        && context.project.service_disabled(&context.route.namespace().to_lowercase())
+        && services.any(|service| context.project.service_disabled(&service.to_lowercase()))
         && !privileged_or_key
     {
         return Err(Error::new(ErrorType::GeneralServiceDisabled));
@@ -315,44 +303,20 @@ fn authorize(context: &Context, key_actor: bool, actor_email: Option<String>) ->
     }
 
     if let Some(u) = context.roles_user().filter(|_| !key_actor) {
-        if u.status == Some(false) {
-            return Err(Error::new(ErrorType::UserBlocked));
-        }
-        if u.reset == Some(true) {
-            return Err(Error::new(ErrorType::UserPasswordResetRequired));
-        }
+        identity::standing(u)?;
     }
 
     // MFA.
-    if let Some(user) = context.user.as_ref().filter(|_| !key_actor) {
-        let minimum = user.minimum_factors();
-        if !context.route.has_group(Group::Mfa) {
-            let impersonating = context.target_user.is_some();
-            let factors = context.session.as_ref().map(|s| s.factors.len());
-            if (impersonating && factors.is_none()) || factors.is_some_and(|f| f < minimum) {
-                return Err(Error::new(ErrorType::UserMoreFactorsRequired));
-            }
+    if let Some(user) = context.user.as_ref().filter(|_| !key_actor)
+        && !context.route.has_group(Group::Mfa)
+    {
+        let impersonating = context.target_user.is_some();
+        let session = context.session.as_ref();
+        if (impersonating && session.is_none()) || identity::factors_owed(user, session) {
+            return Err(Error::new(ErrorType::UserMoreFactorsRequired));
         }
     }
     Ok(())
-}
-
-/// The `projectIdFromPath` resource: the route's `projectId` when the
-/// request path is under `/v1/projects`.
-fn project_id_from_path(context: &Context) -> String {
-    let path = context.request.route_path();
-    path_project(&path, &context.path_params)
-}
-
-fn path_project(path: &str, params: &[(String, Value)]) -> String {
-    let mut segments = path.split('/').filter(|s| !s.is_empty());
-    if segments.next() != Some("v1") || segments.next() != Some("projects") {
-        return String::new();
-    }
-    match params.iter().find(|(k, _)| k == "projectId") {
-        Some((_, Value::String(id))) => id.clone(),
-        _ => String::new(),
-    }
 }
 
 /// Whether the product behind an SDK namespace is on (any namespace but
@@ -365,15 +329,6 @@ fn product_enabled(products: &[(&str, bool)], namespace: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn project_from_path_only_under_projects() {
-        let params = vec![("projectId".to_owned(), Value::String("p1".to_owned()))];
-        assert_eq!(path_project("/v1/projects/p1/keys", &params), "p1");
-        assert_eq!(path_project("//v1//projects/p1", &params), "p1");
-        assert_eq!(path_project("/v1/users", &params), "");
-        assert_eq!(path_project("/v1/projects", &[]), "");
-    }
 
     #[test]
     fn products_are_closed_until_enabled() {

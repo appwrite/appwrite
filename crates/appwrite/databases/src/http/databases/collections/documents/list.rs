@@ -20,14 +20,14 @@ use utopia_validators::object::Range;
 
 use appwrite_core::database::cursor::{cursor_id, set_cursor};
 use appwrite_core::database::{LIMIT_COUNT, server};
-use appwrite_core::platform::params::{Bool, Input, Parameter, ProjectUid, SdkOptions};
+use appwrite_core::platform::params::{Bool, Input, Parameter, ProjectUid, SdkOptions, Uid};
 use appwrite_core::platform::{ActionContext, Context, Labels, ListedQuery, Route};
 use appwrite_core::telemetry::ListTimeoutStage as Stage;
 use appwrite_core::unported::Reason as _;
 use appwrite_core::{Error, ErrorType, Result, ok, params};
 
 use super::get::{QUERY_LENGTH, ReadQueries, TransactionId};
-use crate::api::{self, METRIC_READS, Parents};
+use crate::api::{self, Parents};
 use crate::http::database_fields::Field;
 use crate::list_cache::{self, ListCache};
 use crate::metadata::{Graph, Metadata};
@@ -81,11 +81,14 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
 
 // Tag only the error selected for the response. The outer layer owns the counter.
 fn tagged(context: &mut ActionContext<'_>, api: Api, stage: Stage, error: Error) -> Error {
-    if error.kind == ErrorType::DatabaseTimeout && api == Api::Collections {
+    if error.kind == ErrorType::DatabaseTimeout && api != Api::Tables {
         context.tag_list_timeout(stage);
     }
     error
 }
+
+/// The answer to a list that got no database connection: its query never ran.
+const WAITED: &str = "The request timed out while waiting for a database connection. Retry the request.";
 
 /// The longest `ttl` (`Range(0, 86400)`).
 const TTL_MAX: i64 = 86400;
@@ -110,6 +113,26 @@ impl Input for ListDatabaseId {
         ProjectUid
             .read(context, name)
             .map_err(|error| tagged(&mut ActionContext::new(context), self.0, Stage::Parent, error))
+    }
+}
+
+/// [`ListDatabaseId`] checked by `new UID()`, as DocumentsDB and VectorsDB take it.
+pub struct ProductDatabaseId(pub Api);
+
+impl Parameter for ProductDatabaseId {
+    fn metadata(&self) -> Json {
+        Uid.metadata()
+    }
+}
+
+impl Input for ProductDatabaseId {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        if context.request.method() == "POST" {
+            crate::write::transaction_param(context)?;
+        }
+        Uid.read(context, name).map_err(|error| tagged(&mut ActionContext::new(context), self.0, Stage::Parent, error))
     }
 }
 
@@ -149,7 +172,7 @@ pub(crate) async fn list(
     let db = context.db().map_err(|e| tagged(context, api, Stage::Parent, e))?;
 
     let database =
-        api::database(context, &db, &database_id).await.map_err(|e| tagged(context, api, Stage::Parent, e))?;
+        api::database(context, api, &db, &database_id).await.map_err(|e| tagged(context, api, Stage::Parent, e))?;
     let parents = api::collection(context, api, &db, database, &collection_id)
         .await
         .map_err(|e| tagged(context, api, Stage::Parent, e))?;
@@ -171,7 +194,7 @@ pub(crate) async fn list(
         if parents.has_relationships() {
             return Err(context.refuse(Unported::Transaction));
         }
-        if let Some(transaction) = transaction::transaction(context, &db, transaction_id).await? {
+        if let Some(transaction) = transaction::transaction(context, api, &db, transaction_id).await? {
             let logs = transaction::logs(&db, &transaction).await?;
             if transaction::touches(&logs, &parents.table) {
                 match transaction::replay_table(&logs, &parents.table) {
@@ -201,7 +224,7 @@ pub(crate) async fn list(
         }
         Err(Refusal::Php(reason)) => return Err(context.refuse(reason)),
         Err(Refusal::TimingOut(reason)) => {
-            let error = timing_out(context, reason.name());
+            let error = Error { message: WAITED.into(), ..timing_out(context, reason.name()) };
             return Err(tagged(context, api, Stage::Refusal, error));
         }
         Err(Refusal::Capped) => {
@@ -320,7 +343,7 @@ pub(crate) async fn list(
     } else if ttl > 0 && transaction_id.is_none() {
         let cache = ListCache::new(db.cache(), list_cache::key(&db, &parents.database, &collection_id).await);
         let roles = db.authorization().roles();
-        let field = |kind: &str| list_cache::field(&parents.collection, &roles, &queries, kind);
+        let field = |kind: &str| list_cache::field(api, &parents.collection, &roles, &queries, kind);
         // A shadow reads what PHP cached, and never writes to the cache PHP serves from.
         let saves = !context.is_shadow();
 
@@ -394,7 +417,7 @@ pub(crate) async fn list(
     let duration_ms = started.elapsed().as_secs_f64() * 1000.0;
 
     let database_sequence = parents.database_sequence();
-    context.resource_metric(METRIC_READS, reads.max(1), "database", parents.database.id(), &database_sequence);
+    context.resource_metric(api.reads_metric(), reads.max(1), "database", parents.database.id(), &database_sequence);
 
     let response = model::list(context.render(), api, total, documents, kind)?;
     let listed =
@@ -931,7 +954,7 @@ fn failed(api: Api, collection_id: &str, error: utopia_database::Error) -> Error
         Failure::NotFound => api.parent_not_found(collection_id),
         Failure::Order => {
             let (documents, attribute) = match api {
-                Api::Collections => ("documents", "attribute"),
+                Api::Collections | Api::Documents | Api::Vectors => ("documents", "attribute"),
                 Api::Tables => ("rows", "column"),
             };
             Error::with_message(

@@ -76,7 +76,7 @@ class Upsert extends DocumentUpsert
             ->param('transactionId', null, new UID(), 'Transaction ID for staging the operation.', true)
             ->inject('requestTimestamp')
             ->inject('response')
-            ->inject('user')
+            ->inject('targetUser')
             ->inject('dbForProject')
             ->inject('getDatabasesDB')
             ->inject('queueForEvents')

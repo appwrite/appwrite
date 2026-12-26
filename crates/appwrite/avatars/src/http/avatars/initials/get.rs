@@ -1,10 +1,11 @@
-use crate::http::avatars::{AUTH, GROUPS, LOCATION_AUTH};
+use crate::http::avatars::{AUTH, DRAWN_CACHE_CONTROL, GROUPS, LOCATION_AUTH};
 use crate::render;
-use appwrite_core::avatars::{AvatarRange, Background, Unavailable, initials};
+use appwrite_core::avatars::{AvatarRange, Background, Unavailable};
 use appwrite_core::platform::params::Text;
 use appwrite_core::platform::{ActionContext, Labels, Reply, Route};
 use appwrite_core::{Result, params, route};
 use utopia_http::Method;
+use utopia_image::OutputFormat;
 
 params! { Params {
     name: param!("name", Text(128, ""), "Full Name. When empty, current user name or email will be used. Max length: 128 chars."),
@@ -39,17 +40,17 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     } else {
         &name
     };
-    let Some(letters) = initials(label) else {
-        return Err(ctx.refuse(Unavailable));
-    };
+    let label = label.to_owned();
     let Some(font) = ctx.avatar_font() else {
         return Err(ctx.refuse(Unavailable));
     };
+    let image = utopia_async::spawn_blocking(move || {
+        render::initials(render::letters(&label, &font)?, font, width, height, &background)?
+            .encode(OutputFormat::Png, None)
+    });
 
-    let image = render::initials(letters, font, width, height, background).await;
-
-    match image {
-        Ok(bytes) => Ok(ctx.generated_avatar_png(bytes)),
-        Err(reason) => Err(ctx.refuse(reason)),
+    match image.await {
+        Ok(Ok(bytes)) => Ok(ctx.image("image/png", bytes, DRAWN_CACHE_CONTROL)),
+        _ => Err(ctx.refuse(Unavailable)),
     }
 }

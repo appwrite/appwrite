@@ -1,8 +1,14 @@
-//! Shared avatars module for the CE and Cloud APIs.
+//! Avatars, for the CE and Cloud APIs.
 use appwrite_core::platform::{Module, Route};
 
+mod icon;
+mod photos;
 mod qr;
+mod remote;
 mod render;
+
+#[doc(hidden)]
+pub use remote::install_client;
 
 mod http {
     use appwrite_core::platform::params::SdkOptions;

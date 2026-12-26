@@ -2625,6 +2625,16 @@ final class AccountCustomClientTest extends Scope
         ]);
 
         $this->assertEquals(204, $response['headers']['status-code']);
+
+        // The JWT was issued for a session that is gone now, so it signs nobody in.
+        $response = $this->client->call(Client::METHOD_GET, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-jwt' => $jwt,
+        ]);
+
+        $this->assertEquals(401, $response['headers']['status-code']);
     }
 
     public function testDeleteAccountSessionsKeepCurrent(): void
@@ -11954,6 +11964,7 @@ final class AccountCustomClientTest extends Scope
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
+            'user-agent' => 'curl/8.4.0',
         ]), [
             'email' => $email,
         ]);
@@ -11970,6 +11981,10 @@ final class AccountCustomClientTest extends Scope
         $this->assertNotEmpty($lastEmail, 'Email not found for address: ' . $email);
         $this->assertNotEmpty($lastEmail['subject']);
         $this->assertNotEmpty($lastEmail['text']);
+
+        // The user agent names no device or OS, so the email leaves the client out
+        $this->assertStringContainsString('you can safely ignore this email.', (string) $lastEmail['html']);
+        $this->assertStringNotContainsString('This reset was requested using', (string) $lastEmail['html']);
 
         preg_match_all("/\b\d{6}\b/", $lastEmail['text'], $matches);
         $otp = $matches[0][0] ?? '';
@@ -11998,6 +12013,8 @@ final class AccountCustomClientTest extends Scope
         });
         $this->assertNotEmpty($lastEmail);
         $this->assertStringContainsStringIgnoringCase($phrase, $lastEmail['text']);
+        $this->assertStringContainsString('This reset was requested using <strong>Chrome</strong> on', (string) $lastEmail['html']);
+        $this->assertStringNotContainsString('UNKNOWN', (string) $lastEmail['html']);
 
         /**
          * Test for SUCCESS - unknown email does not reveal account existence

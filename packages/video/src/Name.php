@@ -29,7 +29,7 @@ final class Name
     private const string TEMPLATE = '/^[A-Za-z0-9_.%$-]+$/';
 
     /** A conservative BCP-47 language tag, safe in a muxer list and playlist. */
-    private const string LANGUAGE = '/^[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*$/';
+    private const string LANGUAGE = '/^[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*$/D';
 
     /** One word of muxer vocabulary, such as an hls_flags entry. */
     private const string WORD = '/^[A-Za-z0-9_]+$/';

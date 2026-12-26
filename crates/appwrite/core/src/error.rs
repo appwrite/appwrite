@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::panic::Location;
+use std::sync::Arc;
 
 use crate::platform::DatabaseFailure;
 
@@ -38,7 +39,9 @@ macro_rules! error_types {
             /// `'publish' => false`.
             pub const fn publish(self) -> bool {
                 match self {
-                    ErrorType::UserAuthMethodUnsupported => false,
+                    ErrorType::UserAuthMethodUnsupported
+                    | ErrorType::GeneralServiceUnavailable
+                    | ErrorType::HealthQueueSizeExceeded => false,
                     ErrorType::Custom(t) => t.publish,
                     _ => true,
                 }
@@ -67,7 +70,9 @@ error_types! {
     GeneralInvalidEmail => ("general_invalid_email", 400, "Value must be a valid email address."),
     GeneralInvalidPhone => ("general_invalid_phone", 400, "Value must be a valid phone number. Format this number with a leading '+' and a country code, e.g., +16175551212."),
     GeneralNotImplemented => ("general_not_implemented", 405, "This method was not fully implemented yet. If you believe this is a mistake, please upgrade your Appwrite server version."),
+    GeneralFeatureUnsupported => ("general_feature_unsupported", 400, "This feature is not supported with your current configuration."),
     GeneralCacheUnavailable => ("general_cache_unavailable", 503, "The cache could not confirm the request's changes, so they may or may not have been applied. Read the affected resources back before retrying."),
+    GeneralServiceUnavailable => ("general_service_unavailable", 503, "The request could not be completed and was not applied. This is usually transient. Please try again."),
     GeneralPwnedPasswordsUnavailable => ("general_pwned_passwords_unavailable", 503, "The breached password service could not be reached, so the password could not be verified. Please try again later."),
     ProjectNotFound => ("project_not_found", 404, "Project with the requested ID could not be found. Please check the value of the X-Appwrite-Project header to ensure the correct project ID is being used."),
     ScheduleNotFound => ("schedule_not_found", 404, "Schedule with the requested ID could not be found."),
@@ -148,11 +153,39 @@ error_types! {
     ColumnIndexNotFound => ("column_index_not_found", 404, "Index with the requested key '%s' could not be found."),
     AttributeNotFound => ("attribute_not_found", 404, "Attribute with the requested key '%s' could not be found."),
     AttributeTypeInvalid => ("attribute_type_invalid", 400, "The attribute '%s' type is invalid."),
+    ColumnTypeInvalid => ("column_type_invalid", 400, "The column '%s' type is invalid."),
+    AttributeDefaultUnsupported => ("attribute_default_unsupported", 400, "Default values cannot be set for array or required attributes."),
+    ColumnDefaultUnsupported => ("column_default_unsupported", 400, "Default values cannot be set for array or required columns."),
+    AttributeAlreadyExists => ("attribute_already_exists", 409, "Attribute with the requested key '%s' already exists. Attribute keys must be unique, try again with a different key."),
+    ColumnAlreadyExists => ("column_already_exists", 409, "Column with the requested key '%s' already exists. Column keys must be unique, try again with a different key."),
+    AttributeValueInvalid => ("attribute_value_invalid", 400, "The attribute value is invalid. Please check the type, range and value of the attribute."),
+    ColumnValueInvalid => ("column_value_invalid", 400, "The column value is invalid. Please check the type, range and value of the column."),
+    AttributeInvalidResize => ("attribute_invalid_resize", 400, "Existing data is too large for new size, truncate your existing data then try again."),
+    ColumnInvalidResize => ("column_invalid_resize", 400, "Existing data is too large for new size, truncate your existing data then try again."),
     ColumnNotFound => ("column_not_found", 404, "Column with the requested key '%s' could not be found."),
     AttributeLimitExceeded => ("attribute_limit_exceeded", 400, "The maximum number or size of attributes for collection '%s' has been reached."),
+    AttributeTypeNotSupported => ("ATTRIBUTE_TYPE_NOT_SUPPORTED", 400, "Attribute type '%s' is not supported."),
     ColumnLimitExceeded => ("column_limit_exceeded", 400, "The maximum number or size of columns for table '%s' has been reached."),
+    ColumnTypeNotSupported => ("COLUMN_TYPE_NOT_SUPPORTED", 400, "Column type '%s' is not supported."),
+    DatabaseAlreadyExists => ("database_already_exists", 409, "Database with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
+    CollectionAlreadyExists => ("collection_already_exists", 409, "A collection with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
+    TableAlreadyExists => ("table_already_exists", 409, "A table with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
+    IndexInvalid => ("index_invalid", 400, "Index invalid."),
+    ColumnIndexInvalid => ("column_index_invalid", 400, "Index invalid."),
+    IndexAlreadyExists => ("index_already_exists", 409, "Index with the requested key '%s' already exists. Try again with a different key."),
+    ColumnIndexAlreadyExists => ("column_index_already_exists", 409, "Index with the requested key '%s' already exists. Try again with a different key."),
+    IndexLimitExceeded => ("index_limit_exceeded", 400, "The maximum number of indexes for collection '%s' has been reached."),
+    ColumnIndexLimitExceeded => ("column_index_limit_exceeded", 400, "The maximum number of indexes for table '%s' has been reached."),
+    IndexDependency => ("index_dependency", 409, "Attribute '%s' cannot be renamed or deleted. Please remove the associated index first."),
+    ColumnIndexDependency => ("column_index_dependency", 409, "Column '%s' cannot be renamed or deleted. Please remove the associated index first."),
+    AttributeNotAvailable => ("attribute_not_available", 400, "The requested attribute '%s' is not yet available. Please try again later."),
+    ColumnNotAvailable => ("column_not_available", 400, "The requested column '%s' is not yet available. Please try again later."),
+    AttributeUnknown => ("attribute_unknown", 400, "The attribute '%s' required for the index could not be found. Please confirm all your attributes are in the available state."),
+    ColumnUnknown => ("column_unknown", 400, "The column '%s' required for the index could not be found. Please confirm all your columns are in the available state."),
     RelationshipValueInvalid => ("relationship_value_invalid", 400, "The relationship value is invalid."),
     ProviderIncorrectType => ("provider_incorrect_type", 400, "Provider with the requested ID is of the incorrect type."),
+    ProviderAlreadyExists => ("provider_already_exists", 409, "Provider with the requested ID already exists."),
+    ProviderMissingCredentials => ("provider_missing_credentials", 400, "Provider with the requested ID is missing credentials."),
     DocumentInvalidStructure => ("document_invalid_structure", 400, "The document structure is invalid. Please ensure the attributes match the collection definition."),
     GeneralResourceLocked => ("general_resource_locked", 409, "The requested resource is currently being modified by another request. Please retry after a brief delay."),
     GeneralSmtpDisabled => ("general_smtp_disabled", 503, "SMTP is disabled on your Appwrite instance. You can <a href=\"/docs/email-delivery\">learn more about setting up SMTP</a> in our docs."),
@@ -196,6 +229,11 @@ error_types! {
     StorageFileAlreadyExists => ("storage_file_already_exists", 409, "A storage file with the requested ID already exists."),
     StorageFileNotFound => ("storage_file_not_found", 404, "The requested file could not be found."),
     StorageDeviceNotFound => ("storage_device_not_found", 400, "The requested storage device could not be found."),
+    AvatarNotFound => ("avatar_not_found", 404, "The request avatar could not be found."),
+    AvatarImageNotFound => ("avatar_image_not_found", 404, "The requested image was not found at the URL."),
+    AvatarRemoteUrlFailed => ("avatar_remote_url_failed", 404, "Failed to fetch favicon from the requested URL."),
+    AvatarIconNotFound => ("avatar_icon_not_found", 404, "The requested favicon could not be found."),
+    AvatarSvgSanitizationFailed => ("avatar_svg_sanitization_failed", 400, "SVG sanitization failed."),
     StorageFileEmpty => ("storage_file_empty", 400, "Empty file passed to the endpoint."),
     StorageFileTypeUnsupported => ("storage_file_type_unsupported", 400, "The given file extension is not supported."),
     StorageImageResolutionExceeded => ("storage_image_resolution_exceeded", 400, "The image resolution exceeds the maximum allowed for processing."),
@@ -212,21 +250,65 @@ error_types! {
     FunctionSynchronousTimeout => ("function_synchronous_timeout", 408, "Synchronous function execution timed out. Use asynchronous execution instead, or ensure the execution duration doesn't exceed 30 seconds."),
     BuildNotReady => ("build_not_ready", 400, "Build with the requested ID is building and not ready for execution."),
     FunctionNotFound => ("function_not_found", 404, "Function with the requested ID could not be found."),
+    FunctionTemplateNotFound => ("function_template_not_found", 404, "Function Template with the requested ID could not be found."),
     SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),
     LogNotFound => ("log_not_found", 404, "Log with the requested ID could not be found."),
     DeploymentNotFound => ("deployment_not_found", 404, "Deployment with the requested ID could not be found."),
+    MigrationNotFound => ("migration_not_found", 404, "Migration with the requested ID could not be found. Please verify that the provided ID is correct and try again."),
     PresenceNotFound => ("presence_not_found", 404, "Presence with the requested ID could not be found."),
     PresenceAlreadyExists => ("presence_already_exists", 409, "Presence with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
     ReviewNotFound => ("review_not_found", 404, "Review with the requested ID could not be found."),
+    ReviewLearningNotFound => ("review_learning_not_found", 404, "Learning with the requested ID could not be found."),
+    ReviewChatNotFound => ("review_chat_not_found", 404, "No answer was queued for the requested comment on this repository and pull request."),
+    ReviewStatusInvalid => ("review_status_invalid", 409, "The review has already ended and its status can no longer change."),
+    InstallationNotFound => ("installation_not_found", 404, "Installation with the requested ID could not be found. Check to see if the ID is correct, or create the installation."),
+    RepositoryNotFound => ("repository_not_found", 404, "Repository with the requested ID could not be found. Check to see if the ID is correct, or create the repository."),
+    InsightNotFound => ("insight_not_found", 404, "Insight with the requested ID could not be found."),
+    ReportNotFound => ("report_not_found", 404, "Report with the requested ID could not be found."),
+    MonitorNotFound => ("monitor_not_found", 404, "Monitor with the requested ID could not be found."),
+    MonitorAlreadyExists => ("monitor_already_exists", 409, "Monitor with the same ID already exists. Try again with a different ID."),
+    MonitorRulesInvalid => ("monitor_rules_invalid", 400, "The monitor's rules are invalid. A usage monitor takes one rule comparing a metric with a threshold, optionally scoped with equal('resourceType') and equal('resourceId') rules."),
+    MonitorTypeMismatch => ("monitor_type_mismatch", 400, "The monitor is of a different type. Update it with the route for its type."),
+    MonitorResourceNotFound => ("monitor_resource_not_found", 400, "The resource the monitor watches could not be found in this project."),
+    AlertNotFound => ("alert_not_found", 404, "Alert with the requested ID could not be found."),
+    AlertResolved => ("alert_resolved", 400, "The alert has resolved. Only a firing alert can be acknowledged."),
+    EscalationNotFound => ("escalation_not_found", 404, "Escalation with the requested ID could not be found in this organization."),
+    EscalationAlreadyExists => ("escalation_already_exists", 409, "Escalation with the same ID already exists. Try again with a different ID."),
+    EscalationInUse => ("escalation_in_use", 409, "The escalation is used by a monitor. Move its monitors to another escalation or to `notify` roles first."),
+    EscalationMemberNotFound => ("escalation_member_not_found", 400, "A step names a user who is not a member of the organization."),
     ResourceAlreadyExists => ("resource_already_exists", 409, "Resource with the requested ID already exists. Please choose a different ID and try again."),
+    WebhookNotFound => ("webhook_not_found", 404, "Webhook with the requested ID could not be found."),
+    PlatformNotFound => ("platform_not_found", 404, "Platform with the requested ID could not be found."),
+    PlatformAlreadyExists => ("platform_already_exists", 409, "This platform ID is already in use. Platform IDs must be unique across projects on the same Appwrite instance. Try a different ID."),
+    PlatformMethodUnsupported => ("platform_method_unsupported", 400, "The requested platform has invalid type. Please use corresponding update method for the platform type."),
+    VideoProfileNotFound => ("video_profile_not_found", 404, "Video profile with the requested ID could not be found."),
+    VideoProfileAlreadyExists => ("video_profile_already_exists", 409, "A video profile with the same ID, or the same width, height, bitrates, and codec, already exists."),
+    VideoCodecDisabled => ("video_codec_disabled", 400, "The requested video codec is not enabled on this instance."),
     RuleNotFound => ("rule_not_found", 404, "Rule with the requested ID could not be found. Please check if the ID provided is correct or if the rule actually exists."),
+    ExecutionInProgress => ("execution_in_progress", 400, "Can't delete ongoing execution. Please wait for execution to finish before deleting it."),
     ExecutionNotFound => ("execution_not_found", 404, "Execution with the requested ID could not be found."),
+    VariableAlreadyExists => ("variable_already_exists", 409, "Variable with the same ID already exists in this project. Try again with a different ID."),
+    VariableCannotUnsetSecret => ("variable_cannot_unset_secret", 400, "Secret variables cannot be marked as non-secret. Please re-create the variable if this is your intention."),
     VariableNotFound => ("variable_not_found", 404, "Variable with the requested ID could not be found."),
     TopicNotFound => ("topic_not_found", 404, "Topic with the request ID could not be found."),
+    TopicAlreadyExists => ("topic_already_exists", 409, "Topic with the request ID already exists."),
     SubscriberNotFound => ("subscriber_not_found", 404, "Subscriber with the request ID could not be found."),
     SubscriberAlreadyExists => ("subscriber_already_exists", 409, "Subscriber with the request ID already exists."),
     TargetProviderInvalidType => ("target_provider_invalid_type", 400, "Target has an invalid provider type."),
     MessageNotFound => ("message_not_found", 404, "Message with the requested ID could not be found."),
+    MessageAlreadyExists => ("message_already_exists", 409, "Message with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
+    MessageMissingTarget => ("message_missing_target", 400, "Message with the requested ID has no recipients (topics, users, targets, or emails)."),
+    MessageAlreadySent => ("message_already_sent", 400, "Message with the requested ID has already been sent."),
+    MessageAlreadyProcessing => ("message_already_processing", 400, "Message with the requested ID is already being processed."),
+    MessageAlreadyFailed => ("message_already_failed", 400, "Message with the requested ID has already failed."),
+    MessageAlreadyScheduled => ("message_already_scheduled", 400, "Message with the requested ID has already been scheduled for delivery."),
+    MessageTargetNotEmail => ("message_target_not_email", 400, "Message with the target ID is not an email target."),
+    MessageTargetNotSms => ("message_target_not_sms", 400, "Message with the target ID is not an SMS target."),
+    MessageTargetNotPush => ("message_target_not_push", 400, "Message with the target ID is not a push target."),
+    MessageMissingSchedule => ("message_missing_schedule", 400, "Message can not have status scheduled without a schedule."),
+    HealthQueueSizeExceeded => ("health_queue_size_exceeded", 503, "Queue size threshold hit."),
+    HealthCertificateExpired => ("health_certificate_expired", 404, "The SSL certificate for the specified domain has expired and is no longer valid."),
+    HealthInvalidHost => ("health_invalid_host", 404, "Failed to establish a connection to the specified domain. Please verify the domain name and ensure that the server is running and accessible."),
     TokenResourceTypeInvalid => ("token_resource_type_invalid", 400, "The resource type for the token is invalid."),
 }
 
@@ -274,6 +356,29 @@ pub static UNREACHABLE: CustomType = CustomType {
     publish: true,
 };
 
+/// The type of a request the proxy in front of the database had no connection for in time
+/// ([`CONNECT_TIMEOUT`]): CE's `general_unknown`, 500, kept apart as [`POOL_EXHAUSTED`] is.
+pub static CONNECTION_TIMEOUT: CustomType = CustomType {
+    name: ErrorType::GeneralUnknown.name(),
+    code: 500,
+    description: ErrorType::GeneralUnknown.description(),
+    publish: true,
+};
+
+/// The error number ProxySQL answers with when its connect budget ends before it has a
+/// connection to the database. No statement was sent.
+const CONNECT_TIMEOUT: i64 = 9001;
+
+/// The type of a write the database rolled back over a lock another writer held
+/// ([`utopia_database::Kind::Contention`], once the library's own tries are used up): CE's
+/// `general_unknown`, 500, kept apart as [`POOL_EXHAUSTED`] is.
+pub static CONTENTION: CustomType = CustomType {
+    name: ErrorType::GeneralUnknown.name(),
+    code: 500,
+    description: ErrorType::GeneralUnknown.description(),
+    publish: true,
+};
+
 /// Status codes that pass through to clients; everything else becomes 500.
 const PUBLIC_CODES: [u16; 16] = [400, 401, 402, 403, 404, 405, 408, 409, 410, 412, 416, 422, 429, 451, 501, 503];
 
@@ -284,25 +389,33 @@ pub struct Error {
     pub message: Cow<'static, str>,
     pub code: u16,
     pub location: &'static Location<'static>,
+    /// The connection pool a database failure came from ([`Error::database_failure`]).
+    pub pool: Option<Arc<str>>,
 }
 
 impl Error {
     /// Error with the default message.
     #[track_caller]
     pub fn new(kind: ErrorType) -> Self {
-        Self { kind, message: Cow::Borrowed(kind.description()), code: kind.code(), location: Location::caller() }
+        Self {
+            kind,
+            message: Cow::Borrowed(kind.description()),
+            code: kind.code(),
+            location: Location::caller(),
+            pool: None,
+        }
     }
 
     /// Error with a custom message.
     #[track_caller]
     pub fn with_message(kind: ErrorType, message: impl Into<Cow<'static, str>>) -> Self {
-        Self { kind, message: message.into(), code: kind.code(), location: Location::caller() }
+        Self { kind, message: message.into(), code: kind.code(), location: Location::caller(), pool: None }
     }
 
     /// Error with a custom message and status code.
     #[track_caller]
     pub fn with_code(kind: ErrorType, message: impl Into<Cow<'static, str>>, code: u16) -> Self {
-        Self { kind, message: message.into(), code, location: Location::caller() }
+        Self { kind, message: message.into(), code, location: Location::caller(), pool: None }
     }
 
     /// Error with the default message, its `%s` replaced by `params` in order
@@ -339,6 +452,16 @@ impl Error {
         Self::with_code(ErrorType::GeneralUnknown, message, 500)
     }
 
+    /// A write the database rolled back over a lock another writer held ([`CONTENTION`]),
+    /// logged under its own message. Whether something of the request was stored before is
+    /// [`utopia_database::adapter::pool::may_have_applied`]'s to say: a transaction that was
+    /// rolled back leaves it as it was.
+    #[track_caller]
+    pub fn contention(error: &utopia_database::Error) -> Self {
+        tracing::warn!(error = %error, "database write contention");
+        Self::with_code(ErrorType::Custom(&CONTENTION), error.to_string(), 500)
+    }
+
     /// The status code sent to clients.
     pub fn status(&self) -> u16 {
         if PUBLIC_CODES.contains(&self.code) { self.code } else { 500 }
@@ -354,7 +477,8 @@ impl Error {
     }
 
     /// The database failure an edition may answer with a type of its own
-    /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`], [`UNREACHABLE`]).
+    /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`], [`UNREACHABLE`], [`CONNECTION_TIMEOUT`],
+    /// [`CONTENTION`]).
     pub fn database_failure(&self) -> Option<DatabaseFailure> {
         let ErrorType::Custom(kind) = self.kind else { return None };
         if std::ptr::eq(kind, &POOL_EXHAUSTED) {
@@ -363,6 +487,10 @@ impl Error {
             Some(DatabaseFailure::CommitUnconfirmed)
         } else if std::ptr::eq(kind, &UNREACHABLE) {
             Some(DatabaseFailure::Unreachable)
+        } else if std::ptr::eq(kind, &CONNECTION_TIMEOUT) {
+            Some(DatabaseFailure::ConnectionTimeout)
+        } else if std::ptr::eq(kind, &CONTENTION) {
+            Some(DatabaseFailure::Contention)
         } else {
             None
         }
@@ -377,8 +505,21 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// A device's exceptions keep their code only when it is a missing file's.
+impl From<utopia_storage::Error> for Error {
+    #[track_caller]
+    fn from(error: utopia_storage::Error) -> Self {
+        match error {
+            utopia_storage::Error::NotFound { message, code: 404 } => {
+                Error::with_code(ErrorType::GeneralUnknown, message, 404)
+            }
+            other => Error::internal(other.to_string()),
+        }
+    }
+}
+
 /// Database exceptions as the API reports them: the error hook's mapping
-/// (`general.php`: authorization, timeout, structure) and the ones actions
+/// (`general.php`: authorization, timeout, cache, structure) and the ones actions
 /// catch (duplicates, invalid queries, null cursor order values).
 impl From<utopia_database::Error> for Error {
     #[track_caller]
@@ -400,7 +541,13 @@ impl From<utopia_database::Error> for Error {
         }
         if utopia_database::connection::is_unreachable(&err) {
             tracing::error!(error = %err, "database error");
-            return Error::with_code(ErrorType::Custom(&UNREACHABLE), err.to_string(), 500);
+            let timed_out = std::iter::successors(Some(&err), |error| error.previous())
+                .any(|error| error.kind() == Kind::Driver && error.driver_code() == Some(CONNECT_TIMEOUT));
+            let kind = if timed_out { &CONNECTION_TIMEOUT } else { &UNREACHABLE };
+            return Error {
+                pool: err.pool().map(Arc::from),
+                ..Error::with_code(ErrorType::Custom(kind), err.to_string(), 500)
+            };
         }
         if err.is_a(Kind::Duplicate) {
             return Error::with_message(ErrorType::DocumentAlreadyExists, err.message().to_owned());
@@ -408,6 +555,10 @@ impl From<utopia_database::Error> for Error {
         match err.kind() {
             Kind::Authorization => Error::new(ErrorType::UserUnauthorized),
             Kind::Timeout => Error::new(ErrorType::DatabaseTimeout),
+            Kind::CacheUnavailable => {
+                tracing::error!(error = %err, "database error");
+                Error::new(ErrorType::GeneralCacheUnavailable)
+            }
             Kind::Structure => Error::with_message(ErrorType::GeneralArgumentInvalid, err.message().to_owned()),
             Kind::Query => Error::with_message(ErrorType::GeneralQueryInvalid, err.message().to_owned()),
             Kind::Order => Error::with_message(
@@ -486,8 +637,12 @@ mod tests {
             driver("08006", 0, "SQLSTATE[08006] [7] timeout expired"),
             driver("08006", 0, "SQLSTATE[08006]: server closed the connection unexpectedly"),
         ] {
+            let failure = match unreachable.driver_code() {
+                Some(CONNECT_TIMEOUT) => DatabaseFailure::ConnectionTimeout,
+                _ => DatabaseFailure::Unreachable,
+            };
             let error = Error::from(unreachable);
-            assert_eq!(error.database_failure(), Some(DatabaseFailure::Unreachable));
+            assert_eq!(error.database_failure(), Some(failure));
             assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
             assert_eq!(error.public_message(), "Server Error");
         }
@@ -500,6 +655,31 @@ mod tests {
         }
         let ran = Error::from(driver("HY000", 1205, "SQLSTATE[HY000]: General error: 1205 Lock wait timeout exceeded"));
         assert_eq!(ran.database_failure(), None);
+    }
+
+    /// A write rolled back over a lock answers `general_unknown`, 500, told apart from other
+    /// failures; the conversion of a database error alone does not tell it apart.
+    #[test]
+    fn a_write_rolled_back_over_a_lock_is_general_unknown_told_apart() {
+        let lost = utopia_database::Error::new(utopia_database::Kind::Contention, "Deadlock detected");
+        let error = Error::contention(&lost);
+        assert_eq!(error.database_failure(), Some(DatabaseFailure::Contention));
+        assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
+        assert_eq!(error.public_message(), "Server Error");
+        assert_eq!(Error::from(lost).database_failure(), None);
+    }
+
+    /// A write whose cache purge could not be confirmed answers `general_cache_unavailable`, 503,
+    /// with the type's own message; an unconfirmed commit stays one.
+    #[test]
+    fn a_cache_failure_is_general_cache_unavailable() {
+        let failed = utopia_database::Error::new(utopia_database::Kind::CacheUnavailable, "Failed to flush the cache");
+        let error = Error::from(failed.clone());
+        assert_eq!((error.kind, error.status()), (ErrorType::GeneralCacheUnavailable, 503));
+        assert_eq!(error.public_message(), ErrorType::GeneralCacheUnavailable.description());
+        assert_eq!(error.database_failure(), None);
+        let unconfirmed = utopia_database::Error::unconfirmed("Failed to commit").with_previous(failed);
+        assert_eq!(Error::from(unconfirmed).database_failure(), Some(DatabaseFailure::CommitUnconfirmed));
     }
 
     #[test]

@@ -10,7 +10,7 @@ use utopia_query::schema::feature::Databases;
 use super::exec::ParamType;
 use super::exec::Prepared;
 use super::{Engine, Sql};
-use crate::adapter::{Adapter, SqlSchema};
+use crate::adapter::{Adapter, SqlSchema, with_transaction};
 use crate::error::{Error, Kind, Result};
 use crate::event::Event;
 use crate::query::query_error;
@@ -34,6 +34,12 @@ impl SqlSchema {
             SqlSchema::Sqlite(_) => Err(utopia_query::Error::Unsupported("SQLite has no databases".into())),
         }
     }
+}
+
+/// Whether a statement ended while it may still have been waiting for another transaction: a statement or lock
+/// timeout, or SQLSTATE class 40, such as a deadlock.
+fn interrupted_wait(error: &Error) -> bool {
+    error.state().is_some_and(|state| matches!(state, "57014" | "55P03") || state.starts_with("40"))
 }
 
 impl Sql {
@@ -70,30 +76,56 @@ impl Sql {
         if self.exists(&name).await? {
             return Ok(true);
         }
-        let schema = self.schema();
-        let sql = schema.create_database(&name).map_err(query_error)?.query;
-        let created = self.execute_statement(&sql, Event::DatabaseCreate).await?;
-        if let SqlSchema::PostgreSql(pg) = &schema {
-            for extension in ["postgis", "vector", "pg_trgm"] {
-                let sql = pg.create_extension(extension).map_err(query_error)?.query;
-                // The extension may already exist through a concurrent worker.
-                if let Err(e) = self.execute_statement(&sql, Event::DatabaseCreate).await
-                    && e.kind() != Kind::Driver
-                {
-                    return Err(e);
+        if self.engine != Engine::Postgres {
+            return self.create_schema(&name).await;
+        }
+        // One transaction: concurrent workers see the schema only once its extensions and collation are there too.
+        match with_transaction(self, || self.create_schema_with_prerequisites(&name)).await {
+            Err(error) if error.kind() == Kind::Driver => {
+                if self.exists(&name).await? {
+                    Ok(true)
+                } else {
+                    Err(error)
                 }
             }
-            let collation = pg
+            created => created,
+        }
+    }
+
+    async fn create_schema(&self, name: &str) -> Result<bool> {
+        let sql = self.schema().create_database(name).map_err(query_error)?.query;
+        self.execute_statement(&sql, Event::DatabaseCreate).await
+    }
+
+    async fn create_schema_with_prerequisites(&self, name: &str) -> Result<bool> {
+        let created = self.create_schema(name).await?;
+        if let SqlSchema::PostgreSql(schema) = &self.schema() {
+            for extension in ["postgis", "vector", "pg_trgm"] {
+                let sql = schema.create_extension(extension).map_err(query_error)?.query;
+                // The extension may already exist through a concurrent worker.
+                if let Err(error) = self.create_prerequisite(&sql).await
+                    && error.kind() != Kind::Driver
+                {
+                    return Err(error);
+                }
+            }
+            let collation = schema
                 .create_collation("utf8_ci_ai", &[("provider", "icu"), ("locale", "und-u-ks-level1")], false)
                 .map_err(query_error)?
                 .query;
-            if let Err(e) = self.execute_statement(&collation, Event::DatabaseCreate).await
-                && e.kind() != Kind::Driver
+            // So may the collation, unless the wait for that worker was cut short.
+            if let Err(error) = self.create_prerequisite(&collation).await
+                && (error.kind() != Kind::Driver || interrupted_wait(&error))
             {
-                return Err(e);
+                return Err(error);
             }
         }
         Ok(created)
+    }
+
+    /// A statement behind its own savepoint, so its failure leaves the transaction usable.
+    async fn create_prerequisite(&self, sql: &str) -> Result<bool> {
+        with_transaction(self, || self.execute_statement(sql, Event::DatabaseCreate)).await
     }
 
     /// `update()`: renames a database. Postgres renames the schema;
