@@ -36,8 +36,10 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     }
 
     let (page, total) = db.authorization().skip(ctx.search(&db, COLLECTION, queries, total)).await?;
+    let extension = ctx.monitor_model()?;
     let render = ctx.render();
-    let monitors = page.iter().map(|monitor| Monitor::from(monitor).render(render)).collect();
+    let monitors =
+        page.iter().map(|monitor| Monitor::answer(monitor, render, extension.as_ref())).collect::<Result<_>>()?;
 
     Ok(ctx.ok(&MonitorList { total, monitors }))
 }
