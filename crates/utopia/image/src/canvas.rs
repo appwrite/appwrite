@@ -241,7 +241,8 @@ impl Canvas {
 
     /// The bytes [`encode`](Canvas::encode) to `format` needs at its peak, from the header and
     /// the plan alone: the file itself, with the larger of what decoding holds and the decoded
-    /// canvas with the output while it is encoded. An estimate to plan memory with, not a limit that is enforced.
+    /// canvas with a crop's covering canvas and the output while it is encoded. An estimate to
+    /// plan memory with, not a limit that is enforced.
     pub fn memory(&self, format: OutputFormat) -> u64 {
         let source = canvas_bytes(self.width.into(), self.height.into());
         let (decoding, frames) = self.decoding;
@@ -250,8 +251,16 @@ impl Canvas {
             Source::Blank { .. } => 0,
         };
         let (mut width, mut height) = (u64::from(self.width), u64::from(self.height));
+        let mut cover = 0;
         for step in &self.steps {
             let Step::Transform(transform) = step else { continue };
+            // A crop resamples to the canvas that covers its size before it cuts the centre out.
+            if transform.width > 0 && transform.height > 0 {
+                let from = (u32::try_from(width).unwrap_or(u32::MAX), u32::try_from(height).unwrap_or(u32::MAX));
+                let (wide, high) =
+                    crate::transform::cover(transform.width, transform.height, from.0.max(1), from.1.max(1));
+                cover = cover.max(canvas_bytes(wide.unsigned_abs(), high.unsigned_abs()));
+            }
             (width, height) = match (u64::from(transform.width), u64::from(transform.height)) {
                 (0, 0) => (width, height),
                 (0, target) => ((target * width).checked_div(height).unwrap_or(0).max(1), target),
@@ -266,7 +275,8 @@ impl Canvas {
             }
         }
         let output = width.saturating_mul(height).saturating_mul(frames).saturating_mul(output_bytes(format));
-        decoding.max(source.saturating_mul(frames).saturating_add(output)).saturating_add(encoded)
+        let rendering = source.saturating_add(cover).saturating_mul(frames).saturating_add(output);
+        decoding.max(rendering).saturating_add(encoded)
     }
 
     /// A canvas with `transform` added to its plan. Fails for a colour that cannot be parsed,
