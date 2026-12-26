@@ -28,6 +28,7 @@ mod pkce;
 #[cfg(test)]
 mod requests;
 mod x;
+mod yammer;
 
 use std::sync::{Arc, OnceLock};
 
@@ -431,6 +432,7 @@ pub(crate) fn adapter(
             Box::new(basic::Adapter::new(basic::Service::Spotify, app_id, app_secret, callback, state, scopes))
         }
         "zoom" => Box::new(basic::Adapter::new(basic::Service::Zoom, app_id, app_secret, callback, state, scopes)),
+        "yammer" => Box::new(yammer::Yammer::new(app_id, app_secret, callback, state, scopes)),
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -438,7 +440,7 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 21] = [
+pub(crate) const PORTED: [&str; 22] = [
     "apple",
     "bird",
     "bitbucket",
@@ -459,6 +461,7 @@ pub(crate) const PORTED: [&str; 21] = [
     "spotify",
     "wordpress",
     "x",
+    "yammer",
     "zoom",
 ];
 
