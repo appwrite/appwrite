@@ -259,7 +259,14 @@ impl Canvas {
                 let from = (u32::try_from(width).unwrap_or(u32::MAX), u32::try_from(height).unwrap_or(u32::MAX));
                 let (wide, high) =
                     crate::transform::cover(transform.width, transform.height, from.0.max(1), from.1.max(1));
-                cover = cover.max(canvas_bytes(wide.unsigned_abs(), high.unsigned_abs()));
+                let (wide, high) = (wide.unsigned_abs(), high.unsigned_abs());
+                // One past the limits is refused before it is made.
+                if wide <= self.limits.width
+                    && high <= self.limits.height
+                    && canvas_bytes(wide, high) <= self.limits.memory
+                {
+                    cover = cover.max(canvas_bytes(wide, high));
+                }
             }
             (width, height) = match (u64::from(transform.width), u64::from(transform.height)) {
                 (0, 0) => (width, height),
