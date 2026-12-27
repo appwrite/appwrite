@@ -126,6 +126,7 @@ impl Stack {
                 config.vcs.entire_endpoint = provider;
                 config.vcs.entire_plugin = "appwrite".to_owned();
                 config.vcs.entire_private_key = php_std::encoding::base64_encode(&[1; 32]).into();
+                config.vcs.entire_issuer = "https://appwrite.test".to_owned();
             },
         )
         .await;
