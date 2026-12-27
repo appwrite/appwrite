@@ -66,9 +66,8 @@ impl Catalogs {
         function_templates.extend(hooks.function_templates());
         templates::expand(&mut function_templates, &versions, &enabled);
 
-        // Only Ready writes use this catalog. A missing file leaves those requests on PHP.
-        let events =
-            if config.development && config.ready_routes { read(config.asset(assets::EVENTS)).await } else { None };
+        // A missing file leaves function writes on PHP.
+        let events = read(config.asset(assets::EVENTS)).await;
         Some(Self { versions, function_frameworks, framework_config, events, function_templates })
     }
 

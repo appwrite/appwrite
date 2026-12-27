@@ -62,7 +62,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[(201, "function")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 impl Params {
