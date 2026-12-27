@@ -128,18 +128,18 @@ function coerceArrayItemValue(
   if (raw === '') return ''
   if (elementType === 'integer') {
     const parsed = Number.parseInt(raw, 10)
-    return Number.isFinite(parsed) ? parsed : null
+    return Number.isFinite(parsed) ? parsed : raw
   }
   if (elementType === 'bigint') {
     try {
       return BigInt(raw)
     } catch {
-      return null
+      return raw
     }
   }
   if (elementType === 'double') {
     const parsed = Number.parseFloat(raw)
-    return Number.isFinite(parsed) ? parsed : null
+    return Number.isFinite(parsed) ? parsed : raw
   }
   return raw
 }
