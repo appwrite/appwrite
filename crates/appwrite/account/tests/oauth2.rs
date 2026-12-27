@@ -179,9 +179,19 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     assert!(envelope["effects"]["skipped"].as_array().unwrap().contains(&json!("oauth2-refresh")), "{envelope}");
 
     // The extension refreshes the provider's tokens, and the identity's photo with them.
+    // It writes only those fields: a change made since the session was cached is kept.
+    let cached = get(&platform, "/v1/account/sessions/current", &[("cookie", &me)]).await;
+    assert_eq!(cached.status, 200, "{}", cached.body);
+    let mut updates = utopia_database::Document::default();
+    updates.put("countryCode", "zz".into());
+    stack.db.update_document("sessions", stored.id(), updates).await.unwrap();
     let extended = send(&platform, "PATCH", "/v1/account/sessions/current", &[("cookie", &me)]).await;
     assert_eq!(extended.status, 200, "{}", extended.body);
     assert_eq!(extended.body["providerAccessToken"], json!("refreshed-123456"));
+    assert_eq!(extended.body["$updatedAt"], cached.body["$updatedAt"]);
+    let kept = stack.document("sessions", stored.id()).await;
+    assert_eq!(kept.string("countryCode").as_deref(), Some("zz"));
+    assert_eq!(kept.string("providerAccessToken").as_deref(), Some("refreshed-123456"));
     let identity = stack.db.find_one("identities", vec![Query::equal("userId", [user.id()])]).await.unwrap();
     assert_eq!(
         identity.string("photo").as_deref(),
