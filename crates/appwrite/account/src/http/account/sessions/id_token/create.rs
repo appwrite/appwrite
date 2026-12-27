@@ -8,23 +8,23 @@ use utopia_http::Response;
 use appwrite_core::auth::{self, proofs};
 use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::database::documents::{self, Attributes, User};
-use appwrite_core::platform::params::{RequiredText, Text};
+use appwrite_core::platform::params::RequiredText;
 use appwrite_core::platform::{ActionContext, BoxFuture, Labels, Limit, Part, Route};
 use appwrite_core::{Error, ErrorType, Result, params};
 
 use crate::base::{self, Issued, owner_permissions, user_role};
 use crate::http::account::sessions::oauth2;
-use crate::http::inputs::{AccessTokenExpiry, IdTokenProvider};
+use crate::http::inputs::{AccessTokenExpiry, EmptyText, IdTokenProvider};
 use crate::identities::{self, Person, Resolved, php_empty};
 use crate::{GROUPS_SESSION, SESSIONS_WRITE, audit, id_token};
 
 params! { Params {
     provider: param!("provider", IdTokenProvider, "OAuth2 provider that issued the ID token. Currently, supported providers are: apple, google."),
     id_token: param!("idToken", RequiredText(8192), "OpenID Connect ID token (JWT) obtained natively from the provider, for example via Google Credential Manager or Sign in with Apple."),
-    nonce: param!("nonce", Text(256, ""), "Raw nonce used when requesting the ID token. Required for Apple, and whenever the token carries a nonce claim, which must match it. Ignored when the provider issued the token without a nonce."),
-    access_token: param!("accessToken", Text(4096, ""), "Provider access token to store alongside the session for calling provider APIs. Never used for authentication."),
+    nonce: param!("nonce", EmptyText(256), "Raw nonce used when requesting the ID token. Required for Apple, and whenever the token carries a nonce claim, which must match it. Ignored when the provider issued the token without a nonce."),
+    access_token: param!("accessToken", EmptyText(4096), "Provider access token to store alongside the session for calling provider APIs. Never used for authentication."),
     access_token_expiry: param!("accessTokenExpiry", AccessTokenExpiry, "Seconds until the provider access token expires, as reported by the provider. Stored so clients can tell when the stored token goes stale."),
-    name: param!("name", Text(128, ""), "User name. Only used when creating a new user and the ID token has no name claim, such as on the first Sign in with Apple authorization."),
+    name: param!("name", EmptyText(128), "User name. Only used when creating a new user and the ID token has no name claim, such as on the first Sign in with Apple authorization."),
 } }
 
 const LIMITS: &[Limit] = &[Limit::failures(&[Part::ProjectId, Part::Url, Part::Ip], 10, 3600)];

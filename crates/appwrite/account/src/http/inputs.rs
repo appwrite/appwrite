@@ -99,6 +99,21 @@ impl Parameter for NewPassword {
     }
 }
 
+/// An optional text whose validator accepts an empty string.
+pub(crate) struct EmptyText(pub usize);
+impl Input for EmptyText {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "", &Text::with_min(self.0, 0))?.unwrap_or_default())
+    }
+}
+
+impl Parameter for EmptyText {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Text", "max": self.0, "optional": true})
+    }
+}
+
 pub(crate) struct OldPassword;
 impl Input for OldPassword {
     type Output = String;
