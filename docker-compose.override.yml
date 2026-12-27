@@ -699,6 +699,9 @@ services:
   # with the `rust` profile, which .env enables: the Users module exists only in Rust, so a stack without it
   # cannot serve `/v1/users`. Drop `rust` from COMPOSE_PROFILES only for a PHP-only run that never calls Users.
   appwrite-rust:
+    dns:
+      - 127.0.0.11
+      - 172.16.238.100
     profiles:
       - rust
     build:
