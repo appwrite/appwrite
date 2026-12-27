@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Migrations\Http\Migrations;
 
+use Appwrite\Event\Event;
 use Appwrite\Event\Message\Migration as MigrationMessage;
 use Appwrite\Event\Publisher\Migration as MigrationPublisher;
 use Appwrite\Extend\Exception;
@@ -51,6 +52,7 @@ class Update extends Action
             ->inject('dbForProject')
             ->inject('project')
             ->inject('platform')
+            ->inject('queueForEvents')
             ->inject('publisherForMigrations')
             ->callback($this->action(...));
     }
@@ -62,6 +64,7 @@ class Update extends Action
         Database $dbForProject,
         Document $project,
         array $platform,
+        Event $queueForEvents,
         MigrationPublisher $publisherForMigrations
     ): void {
         $migration = $dbForProject->getDocument('migrations', $migrationId);
@@ -105,6 +108,8 @@ class Update extends Action
             migration: $migration,
             platform: $platform,
         ));
+
+        $queueForEvents->setParam('migrationId', $migration->getId());
 
         $response->noContent();
     }
