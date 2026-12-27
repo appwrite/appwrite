@@ -47,6 +47,13 @@ jobs:
         ${{ github.event_name != 'pull_request'
         || steps.filter.outputs.rust == 'true' || steps.filter.outputs.extension == 'true' }}
       database: ${{ github.event_name != 'pull_request' || steps.filter.outputs.database == 'true' }}
+      worker-executions: ${{ steps.filter.outputs.worker-executions }}
+      worker-functions: ${{ steps.filter.outputs.worker-functions }}
+      worker-mails: ${{ steps.filter.outputs.worker-mails }}
+      worker-maintenance: ${{ steps.filter.outputs.worker-maintenance }}
+      worker-screenshots: ${{ steps.filter.outputs.worker-screenshots }}
+      worker-videos: ${{ steps.filter.outputs.worker-videos }}
+      worker-webhooks: ${{ steps.filter.outputs.worker-webhooks }}
       services: ${{ steps.matrix.outputs.services }}
       shared: ${{ steps.matrix.outputs.shared }}
       groups: ${{ steps.matrix.outputs.groups }}
@@ -1026,7 +1033,7 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-executions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-executions == 'true' && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-functions
             if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
@@ -1042,7 +1049,7 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-functions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-functions == 'true' && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-mails
             if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
@@ -1058,7 +1065,7 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-mails,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-mails == 'true' && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-maintenance
             if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
@@ -1074,7 +1081,7 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-maintenance == 'true' && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-screenshots
             if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
@@ -1090,7 +1097,7 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-screenshots,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-screenshots == 'true' && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-videos
             if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
@@ -1106,7 +1113,7 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-videos,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-videos == 'true' && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-webhooks
             if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
@@ -1122,7 +1129,7 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-webhooks,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-webhooks == 'true' && steps.rust.outputs.arguments || '' }}
 
   spec-parity:
     name: Tests / Rust SDK specs
