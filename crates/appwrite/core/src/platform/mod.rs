@@ -544,6 +544,12 @@ impl Route {
         matches!(self.action, Serve::Ready(_))
     }
 
+    /// Reuse a route in an edition that still serves it through PHP outside development.
+    pub fn into_ready(mut self) -> Self {
+        self.action = self.action.ready();
+        self
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }

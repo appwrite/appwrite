@@ -2092,8 +2092,10 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            -e _APP_RUST_MODULES \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Projects \
-            --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation|testUpdateMockNumbers' --fail-on-skipped --fail-on-empty-test-suite
+            /usr/src/code/tests/e2e/Services/Organization/OrganizationConsoleServerTest.php \
+            --filter 'OrganizationConsoleServerTest::test(GetProject|ListProjects|ListProjectsQuerySelect)$|testListProject$|testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation|testUpdateMockNumbers' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Project suite through Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
