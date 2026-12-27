@@ -51,11 +51,7 @@ export const PLATFORM_RESOURCE_TYPES = options(Object.values(PlatformResourceTyp
 
 export const PROJECT_RESOURCE_TYPES = options(Object.values(ProjectResourceType))
 
-/**
- * Plans an operator moves organizations to. Cloud also refuses the Scale
- * trial (`tier-2-trial`) here. The Console's plan list adds any other plan
- * this account can see.
- */
+/** Plans an operator moves organizations to. A new plan shows once it is added here. */
 export const KNOWN_PLANS = [
   { value: 'tier-0', label: 'Free' },
   { value: 'tier-1-1', label: 'Start' },

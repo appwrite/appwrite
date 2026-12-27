@@ -36,7 +36,14 @@ const PRO_ANNUAL = {
   price: 240,
 }
 const SCALE = { $id: 'tier-2', name: 'Scale', order: 20, price: 599 }
-const PLANS = [FREE, START, START_ANNUAL, PRO, PRO_ANNUAL, SCALE].map(
+/** On Cloud's plan list, but not a plan the Console offers. */
+const TRIAL = {
+  $id: 'tier-1-with-trial',
+  name: 'Pro with trial',
+  order: 10,
+  price: 25,
+}
+const PLANS = [FREE, START, START_ANNUAL, PRO, PRO_ANNUAL, TRIAL, SCALE].map(
   (plan) => ({
     ...plan,
     desc: `The ${plan.name} plan`,
@@ -184,6 +191,7 @@ async function mockAppwriteApi(
         [
           FREE.$id,
           PRO.$id,
+          TRIAL.$id,
           ...(START.eligibleCountries.includes(countryCode) ? [START.$id] : []),
         ].includes(item.$id),
       )
@@ -245,7 +253,11 @@ test.describe('annual plans', () => {
     await expect(interval(page, 'Annual')).toContainText('Save 20%')
     await expect(proCta(page)).toHaveCount(1)
     await expect(page.getByText('$20', { exact: true })).toBeVisible()
-    await expect(page.getByText('$240 billed annually')).toBeVisible()
+    // The year's total waits for the checkout's pay button.
+    await expect(
+      page.getByText('Billed annually', { exact: true }),
+    ).toHaveCount(1)
+    await expect(page.getByText('$240')).toHaveCount(0)
     await interval(page, 'Monthly').click()
     await expect(proCta(page)).toHaveCount(1)
     await expect(page.getByText('$25', { exact: true })).toBeVisible()
@@ -273,6 +285,29 @@ test.describe('annual plans', () => {
       page.getByText('Paid for the year, until', { exact: false }),
     ).toBeVisible()
     expect(changes).toEqual([PRO_ANNUAL.$id])
+  })
+
+  test('a plan Cloud lists stays hidden until the Console offers it', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page)
+    await page.goto(`/upgrade?orgId=${ORG_ID}`)
+
+    await expect(proCta(page)).toHaveCount(1)
+    await expect(page.getByText(TRIAL.name)).toHaveCount(0)
+  })
+
+  test('an organization on a plan the Console does not offer still sees it', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, { currentPlan: TRIAL.$id })
+    await page.goto(`/upgrade?orgId=${ORG_ID}`)
+
+    const current = page.getByRole('region', { name: TRIAL.name })
+    await expect(
+      current.getByRole('button', { name: 'Current plan' }),
+    ).toBeVisible()
+    await expect(proCta(page)).toHaveCount(1)
   })
 
   test('a monthly Pro organization switches to annual', async ({ page }) => {
@@ -351,7 +386,7 @@ test.describe('annual plans', () => {
 
     await expect(startCta(page)).toHaveCount(1)
     await expect(page.getByText('$8', { exact: true })).toBeVisible()
-    await expect(page.getByText('$96 billed annually')).toBeVisible()
+    await expect(page.getByText('$96')).toHaveCount(0)
     await startCta(page).click()
     await page.waitForURL(/plan=tier-1-1-annual/)
     await expect(

@@ -25,12 +25,12 @@ import {
 import {
   BillingPlanTier,
   type BillingPlanTier as BillingPlanTierType,
+  OFFERED_PLAN_IDS,
 } from '@/lib/constants/billing-plan'
 import type { Organization } from '@/lib/utils/mock-data'
 import { listConsoleProjects } from '@/lib/appwrite/console-projects'
 import { sdk } from '@/lib/appwrite/sdk'
 import type { BudgetUpdate } from '@/lib/appwrite/organization-budget'
-import { START_PLAN_ID } from '@/lib/pricing/start-plan'
 import { confirmPayment, confirmSetup } from '@/lib/utils/stripe'
 import {
   resolveStripeProviderMethodId,
@@ -39,8 +39,6 @@ import {
 import {
   getIntervalCounterpart,
   isAnnualPlanId,
-  PRO_ANNUAL_PLAN_ID,
-  START_ANNUAL_PLAN_ID,
 } from '@/lib/billing/annual-plans'
 import { expiringCreditsQueries } from '@/lib/billing/expiring-credits'
 import { fetchConsoleAccount } from '@/lib/console-account-get'
@@ -798,56 +796,32 @@ export async function fetchBillingAddress(billingAddressId: string) {
 }
 
 /**
- * Query function to fetch all available billing plans
+ * Query function to fetch the billing plans the Console offers
+ * (`OFFERED_PLAN_IDS`), each by id and all at once. A server that does not
+ * sell one refuses, and it does not show. `useSelectableBillingPlans` hides
+ * Start outside its countries.
  *
- * @returns Plans list response from the API, transformed to object format
+ * @returns The plans by id, and how many there are
  */
 export async function fetchBillingPlans() {
-  try {
-    const consoleService = sdk.forConsole.console
-    const readPlan = (planId: string) =>
-      consoleService.getPlan({ planId }).catch(() => null)
-    // Cloud keeps some plans it sells off the list, so they are read by id:
-    // annual plans, and Start outside its countries, where an organization
-    // already on it can still change how it pays. `useSelectableBillingPlans`
-    // hides Start from everyone else. A server that does not sell one refuses,
-    // and it does not show. All at once, so no plan waits for another.
-    const [response, startPlan, ...annualPlans] = await Promise.all([
-      consoleService.getPlans(),
-      readPlan(START_PLAN_ID),
-      readPlan(START_ANNUAL_PLAN_ID),
-      readPlan(PRO_ANNUAL_PLAN_ID),
-    ])
-    const plansObject: Record<string, Models.BillingPlan> = {}
-    for (const plan of response.plans) {
-      if (plan.$id) plansObject[plan.$id] = plan
+  const consoleService = sdk.forConsole.console
+  const answers = await Promise.all(
+    OFFERED_PLAN_IDS.map((planId) =>
+      consoleService.getPlan({ planId }).catch(() => null),
+    ),
+  )
+  const sold = new Map(
+    answers.flatMap((plan) => (plan?.$id ? [[plan.$id, plan] as const] : [])),
+  )
+  const plans: Record<string, Models.BillingPlan> = {}
+  for (const [planId, plan] of sold) {
+    // An annual plan is sold where its monthly one is.
+    if (isAnnualPlanId(planId) && !sold.has(getIntervalCounterpart(planId))) {
+      continue
     }
-
-    let total = response.total || 0
-    const add = (plan: Models.BillingPlan) => {
-      if (plansObject[plan.$id]) return
-      plansObject[plan.$id] = plan
-      total += 1
-    }
-    if (startPlan?.$id) add(startPlan)
-    for (const annualPlan of annualPlans) {
-      // An annual plan is sold where its monthly one is.
-      if (
-        annualPlan &&
-        isAnnualPlanId(annualPlan.$id) &&
-        plansObject[getIntervalCounterpart(annualPlan.$id)]
-      ) {
-        add(annualPlan)
-      }
-    }
-
-    return {
-      plans: plansObject,
-      total,
-    }
-  } catch {
-    return { plans: {} as Record<string, Models.BillingPlan>, total: 0 }
+    plans[planId] = plan
   }
+  return { plans, total: Object.keys(plans).length }
 }
 
 /**

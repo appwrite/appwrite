@@ -17,6 +17,20 @@ export const BillingPlanTier = {
 export type BillingPlanTier =
   (typeof BillingPlanTier)[keyof typeof BillingPlanTier]
 
+/**
+ * Every plan the Console offers, in the order it shows them. Cloud lists the
+ * plans it sells, but the Console reads these by id and never that list, so a
+ * plan shows only once it is added here. An organization on any other plan
+ * still sees its own.
+ */
+export const OFFERED_PLAN_IDS = [
+  BillingPlanTier.Tier0,
+  BillingPlanTier.Start,
+  BillingPlanTier.StartAnnual,
+  BillingPlanTier.Tier1,
+  BillingPlanTier.Tier1Annual,
+] as const
+
 /** All valid billing plan tier string values */
 export const BILLING_PLAN_TIER_VALUES: readonly string[] =
   Object.values(BillingPlanTier)
