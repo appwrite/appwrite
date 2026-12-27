@@ -867,7 +867,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [Appwrite, Tasks, Workers]
+        group: [Appwrite, Tasks, Workers, Media and maintenance]
     runs-on: gcrunner=${{ github.run_id }}-build-${{ strategy.job-index }}/runner=build
     timeout-minutes: 60
     env:
@@ -1061,7 +1061,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-maintenance
-            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Media and maintenance'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -1077,7 +1077,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-screenshots
-            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Media and maintenance'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -1093,7 +1093,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-videos
-            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Media and maintenance'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
