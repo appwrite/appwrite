@@ -28,7 +28,16 @@ async fn action(ctx: &mut ActionContext<'_>, Params { id }: Params) -> Result<Re
     if !db.delete_document(REPORTS_COLLECTION, row.id()).await? {
         return Err(Error::with_message(ErrorType::GeneralServerError, "Failed to remove report from DB"));
     }
-    ctx.enqueue_delete("report", utopia_database::Value::Array(row.plain_copy()).to_json()).await;
+    let message = appwrite_core::event::delete_message(
+        &ctx.project().message_payload(),
+        "report",
+        utopia_database::Value::Array(row.plain_copy()).to_json(),
+    );
+    // The row is already gone. Never retry a publish with an unknown outcome here.
+    ctx.publisher()
+        .publish_value(&ctx.config().queue_deletes, message)
+        .await
+        .map_err(|_| Error::new(ErrorType::GeneralServerError))?;
     ctx.event_param("reportId", row.id());
     ctx.event_payload(&report);
     Ok(ctx.no_content())

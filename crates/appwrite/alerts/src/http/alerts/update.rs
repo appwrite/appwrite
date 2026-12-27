@@ -2,6 +2,7 @@ use super::COLLECTION;
 use crate::http::*;
 use crate::{escalations, model::Alert};
 use appwrite_core::database::documents::Attributes;
+use appwrite_core::platform::Audit;
 use appwrite_core::platform::params::RequiredBool;
 use utopia_database::datetime::Timestamp;
 use utopia_validators::object::Boolean;
@@ -14,7 +15,9 @@ params! { Params {
 pub const ROUTE: Route = route!(
     Method::PATCH, "/v1/alerts/:alertId",
     namespace: "alerts", name: "updateAlert", sdk: "update",
-    scopes: &["alerts.write"], groups: ALERTS, labels: Labels::NONE,
+    scopes: &["alerts.write"],
+    audit: Some(Audit { event: "alert.update", resource: "alert/{request.alertId}" }),
+    groups: ALERTS, labels: Labels::NONE,
     summary: "Update alert",
     description: "Acknowledge a firing alert, or undo that. Everyone who can read the alert sees who acknowledged it and when. The alert keeps firing until its monitor recovers; a resolved alert keeps its acknowledgement and cannot be changed.",
     auth: &["Admin", "Key"],
