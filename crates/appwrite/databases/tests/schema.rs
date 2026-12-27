@@ -132,13 +132,14 @@ async fn cloud_databases_are_rendered_by_the_edition_or_declined() {
     let serve = |hooks: Arc<dyn Hooks>| {
         let pools = pools.clone();
         async move {
-            support::platform_with(
+            support::platform_configured(
                 &pools,
                 Arc::new(utopia_cache::Memory::new()),
                 support::fake_redis(support::Commands::default()),
                 None,
                 "cloud",
                 hooks,
+                |config| config.products = vec![("documentsdb", true)],
             )
             .await
             .module(&appwrite_databases::Databases)
@@ -147,9 +148,13 @@ async fn cloud_databases_are_rendered_by_the_edition_or_declined() {
     let declined = serve(Arc::new(DefaultHooks)).await;
     let edition = serve(Arc::new(Edition { collection: "databases" })).await;
     let broken = serve(Arc::new(Edition { collection: "missing" })).await;
-    let token = key(&["databases.read"]);
+    let token = key(&["databases.read", "documentsdb.read"]);
     let headers = [("x-appwrite-key", token.as_str())];
-    for (root, product, id) in [("/v1/databases", "legacy", "legacy"), ("/v1/tablesdb", "tablesdb", "tables")] {
+    for (root, product, id) in [
+        ("/v1/databases", "legacy", "legacy"),
+        ("/v1/tablesdb", "tablesdb", "tables"),
+        ("/v1/documentsdb", "documentsdb", "docs"),
+    ] {
         let one = format!("{root}/{id}");
         for path in [root, &one] {
             let answer = support::get(&declined, path, &headers).await;
@@ -173,8 +178,12 @@ async fn cloud_databases_are_rendered_by_the_edition_or_declined() {
         let page = support::get(&edition, &format!("{root}?total=false&{}", query_param(cursor)), &headers).await;
         assert_eq!(page.body["total"], 0, "{}", page.raw);
         assert_eq!(page.body["databases"].as_array().unwrap(), &items[1..], "{}", page.raw);
-        let missing = support::get(&edition, &format!("{root}/docs"), &headers).await;
+        let other = if product == "documentsdb" { "legacy" } else { "docs" };
+        let missing = support::get(&edition, &format!("{root}/{other}"), &headers).await;
         assert_eq!(missing.body["type"], "database_not_found");
+        // Cloud's product lists take no search, so even one that is too long is ignored.
+        let long = support::get(&edition, &format!("{root}?search={}", "a".repeat(257)), &headers).await;
+        assert_eq!(long.status, if product == "documentsdb" { 200 } else { 400 }, "{}", long.raw);
     }
     remove_databases("schema-cloud");
 }
@@ -209,10 +218,7 @@ async fn cloud_product_routes_carry_their_handover() {
         let write = method != "GET" && rest.contains("/documents") && !rest.ends_with("/query");
         let single = method == "POST" || rest.contains(":documentId");
         let (reason, sent) = match rest {
-            "" | "/:databaseId" => (Some("databaseReplicas"), None),
-            _ if method == "GET" && rest.ends_with("/documents") && path.starts_with("/v1/documentsdb") => {
-                (Some("slowQueryLog"), None)
-            }
+            "" | "/:databaseId" if method != "GET" => (Some("databaseReplicas"), None),
             _ if write && single => (Some("writeShape"), Some(json!({"data": {"count": 1}}))),
             _ if write => (Some("operator"), Some(body.clone())),
             _ => (None, None),
@@ -227,7 +233,7 @@ async fn cloud_product_routes_carry_their_handover() {
         assert_eq!(response.headers.get(HEADER).map(String::as_str), Some(reason), "{method} {path}");
         declined += 1;
     }
-    assert_eq!(declined, 27);
+    assert_eq!(declined, 22);
     remove_databases("products-cloud");
 }
 
