@@ -180,13 +180,18 @@ impl Rule {
     /// Called only after checking the project that owns the rule.
     /// `attributes` are the ones an edition adds after CE's.
     pub(crate) async fn with_certificate(db: &Database, row: &Document, attributes: &[ModelAttribute]) -> Result<Self> {
+        let certificate = Self::certificate(db, row).await?;
+        Self::read(row, &certificate, attributes)
+    }
+
+    pub(crate) async fn certificate(db: &Database, row: &Document) -> Result<Document> {
         let certificate_id = row.string_or_empty("certificateId");
         let certificate = if certificate_id.is_empty() {
             Document::default()
         } else {
             db.authorization().skip(db.get_document("certificates", &certificate_id, Vec::new(), false)).await?
         };
-        Self::read(row, &certificate, attributes)
+        Ok(certificate)
     }
 
     pub(crate) fn read(row: &Document, certificate: &Document, attributes: &[ModelAttribute]) -> Result<Self> {
