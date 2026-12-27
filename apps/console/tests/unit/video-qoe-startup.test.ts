@@ -35,6 +35,8 @@ function player(timing: Partial<StreamPlayerState>): StreamPlayerState {
     requestedAt: null,
     manifestLoadedAt: null,
     firstFrameAt: null,
+    drm: null,
+    fatalDrm: null,
     ...timing,
   }
 }

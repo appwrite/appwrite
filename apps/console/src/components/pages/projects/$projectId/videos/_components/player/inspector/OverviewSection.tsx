@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { keySystemName } from '@/lib/videos/drm-playback'
 import {
   AlertTriangle,
   ArrowDown,
@@ -697,6 +698,19 @@ function SessionDetails({
     ],
     [t('Audio tracks'), String(player.audioTracks.length)],
     [t('Subtitle tracks'), String(player.subtitleTracks.length)],
+    [
+      t('Protection'),
+      player.drm
+        ? ['DRM', player.drm.scheme].filter(Boolean).join(' · ')
+        : t('None'),
+    ],
+    [t('Key system'), player.drm ? keySystemLabel(player.drm.keySystem) : '-'],
+    [
+      t('License time'),
+      player.drm?.licenseTime != null
+        ? `${Math.round(player.drm.licenseTime * 1000)} ms`
+        : '-',
+    ],
   ]
   return (
     <SectionCard title={t('Session details')} bodyClassName="p-0">
@@ -715,4 +729,10 @@ function SessionDetails({
       </dl>
     </SectionCard>
   )
+}
+
+/** A key system ID as people know it, like `Widevine (com.widevine.alpha)`. */
+function keySystemLabel(id: string): string {
+  const name = keySystemName(id)
+  return name ? `${name} (${id})` : id
 }

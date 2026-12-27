@@ -74,7 +74,7 @@ export function buildVideoEmbedIframeHtml(
   return `<iframe
   src="${playerUrl}"
   title="${safeTitle}"
-  allow="autoplay; fullscreen; picture-in-picture"
+  allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
   allowfullscreen
   style="width:100%;aspect-ratio:16/9;border:0;"
 ></iframe>`

@@ -10,6 +10,7 @@ use Utopia\Video\Adapter\FFprobe;
 use Utopia\Video\Adapter\Observable;
 use Utopia\Video\Adapter\Packager as PackagerAdapter;
 use Utopia\Video\Adapter\Probe;
+use Utopia\Video\Adapter\Protector;
 use Utopia\Video\Exception\Input;
 use Utopia\Video\Exception\Runtime;
 use Utopia\Video\Exception\Unsupported;
@@ -237,11 +238,45 @@ class Packager
             );
         }
 
-        if ($this->adapter instanceof EncoderAdapter) {
-            return $this->fused($this->adapter, $source, $this->target, $dir);
+        // Checked here rather than left to the backend, because on the staged
+        // route the backend only meets the codec after every rung is encoded.
+        $format = $this->encoding ?? new X264();
+
+        if (! \in_array($this->target->type(), $format->supports(), true)) {
+            throw new Unsupported(
+                \strtoupper($this->target->type()).' cannot carry '.$format->codec()
+                .'; supported: '.\implode(', ', $format->supports()),
+            );
         }
 
-        return $this->staged($source, $this->target, $dir);
+        $protection = $this->target->protection();
+
+        if ($protection instanceof \Utopia\Video\Protection && ! $this->adapter instanceof Protector) {
+            throw new Unsupported(
+                $this->adapter->getName().' cannot encrypt; a protected output needs a packager that can, such as shaka',
+            );
+        }
+
+        $package = $this->adapter instanceof EncoderAdapter
+            ? $this->fused($this->adapter, $source, $this->target, $dir)
+            : $this->staged($source, $this->target, $dir);
+
+        // A backend that says it encrypts is still checked: what it describes
+        // having written has to be encrypted, every track of it, with this key.
+        // Anything else may already have been handed to a SEGMENT listener, so
+        // the caller has to treat this failure as one that leaked nothing only
+        // if it discards what it was handed.
+        if ($protection instanceof \Utopia\Video\Protection && (
+            $package->scheme() !== $protection->scheme
+            || ! $package->encrypted($protection->key->id)
+        )) {
+            throw new Runtime(
+                $this->adapter->getName().' returned a package that is not encrypted with the key it was given; '
+                .'none of what it wrote may be served',
+            );
+        }
+
+        return $package;
     }
 
     /**
@@ -322,10 +357,12 @@ class Packager
 
             $this->adapter->output($output);
 
-            // Only the log is forwarded here, not progress: a progress-capable
-            // packager would report its own 0-100 after the encodes already
-            // claimed 0-90, and the bar would appear to go backwards.
+            // Progress is not forwarded here: a progress-capable packager would
+            // report its own 0-100 after the encodes already claimed 0-90, and
+            // the bar would appear to go backwards. Segments are, so a listener
+            // shipping them hears this route exactly as it hears the fused one.
             $this->adapter->on(self::LOG, fn (mixed $line) => $this->emit(self::LOG, $line));
+            $this->adapter->on(self::SEGMENT, fn (mixed $written) => $this->emit(self::SEGMENT, $written));
 
             $package = $this->adapter->pack($dir);
 

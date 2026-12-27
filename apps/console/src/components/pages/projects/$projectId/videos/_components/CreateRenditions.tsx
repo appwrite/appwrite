@@ -1,6 +1,8 @@
 import { useEventCallback } from '@/hooks/use-event-callback'
 import { VideoOutput, type Models } from '@appwrite.io/console'
 import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -19,12 +21,15 @@ import {
 } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
+import { isVideoProtected } from '@/lib/videos/drm'
+import { describeVideoDrmError } from '@/lib/videos/drm-errors'
 import {
   getDefaultProfileSelection,
   OutputFormatField,
   ProfilePicker,
   sortProfilesByPixels,
 } from './RenditionOptions'
+import { useProtectedOutputs } from './useProtectedOutputs'
 
 type CreateRenditionsProps = {
   open: boolean
@@ -47,6 +52,10 @@ export function CreateRenditions({
   const { data: codecs } = useVideoCodecs(projectId)
   const { data: renditionsData } = useVideoRenditions(projectId, video.$id)
   const createMutation = useCreateVideoRenditions(projectId, video.$id)
+  const navigate = useNavigate()
+  const isProtected = isVideoProtected(video)
+  const protectedOutputs = useProtectedOutputs(projectId, isProtected)
+  const outputIssue = protectedOutputs.issueFor(output)
 
   // A codec can only be packaged as some outputs (VP9 is DASH only).
   const profiles = useMemo(
@@ -105,9 +114,26 @@ export function CreateRenditions({
           onOpenChange(false)
         },
         onError: (error) => {
-          toast.error(
-            getErrorMessage(error) || t('Failed to create renditions'),
-          )
+          const described = describeVideoDrmError(error)
+          if (!described) {
+            toast.error(
+              getErrorMessage(error) || t('Failed to create renditions'),
+            )
+            return
+          }
+          toast.error(t(described.message), {
+            action:
+              described.action === 'providers'
+                ? {
+                    label: t('DRM providers'),
+                    onClick: () =>
+                      void navigate({
+                        to: '/projects/$projectId/videos/providers',
+                        params: { projectId },
+                      }),
+                  }
+                : undefined,
+          })
         },
       },
     )
@@ -130,7 +156,29 @@ export function CreateRenditions({
             key={open ? 'open' : 'closed'}
             value={output}
             onValueChange={setOutput}
+            disabledReasons={protectedOutputs.disabledReasons}
+            summary={protectedOutputs.summaryFor(output)}
           />
+          {outputIssue === 'unlicensed' ? (
+            <p
+              role="alert"
+              className="flex items-start gap-2 text-[12px] text-amber-600 dark:text-amber-400"
+            >
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                {t(
+                  'This video is protected, and no enabled DRM provider licenses this output yet.',
+                )}{' '}
+                <Link
+                  to="/projects/$projectId/videos/providers"
+                  params={{ projectId }}
+                  className="underline underline-offset-2"
+                >
+                  {t('Open DRM providers')}
+                </Link>
+              </span>
+            </p>
+          ) : null}
           <ProfilePicker
             projectId={projectId}
             profiles={profiles}
@@ -154,7 +202,11 @@ export function CreateRenditions({
           </Button>
           <Button
             onClick={handleSubmit}
-            disabled={selected.size === 0 || createMutation.isPending}
+            disabled={
+              selected.size === 0 ||
+              createMutation.isPending ||
+              outputIssue !== null
+            }
           >
             {t('Create')}
           </Button>

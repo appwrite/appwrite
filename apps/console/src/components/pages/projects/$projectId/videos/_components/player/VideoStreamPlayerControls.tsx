@@ -32,6 +32,7 @@ import {
   RefreshCw,
   RotateCcw,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   SquareArrowOutUpRight,
   Volume1,
@@ -53,6 +54,7 @@ import {
 import type { VideoTimelineCue } from '@/lib/react-query/hooks/videos'
 import { findTimelineCueAtTime } from '@/lib/videos/timeline-cues'
 import type { PlaybackOutput } from '@/lib/videos/playback-output'
+import { keySystemName } from '@/lib/videos/drm-playback'
 import { usePageDirection } from '@/lib/layout/page-direction'
 import { cn } from '@/lib/utils'
 import {
@@ -230,7 +232,22 @@ type VideoStreamPlayerControlsProps = {
   onShortcut?: (flash: PlayerFlash | null) => void
   /** Played progress and volume color; white when unset. */
   accentColor?: string
+  /**
+   * The DRM protection of the stream playing, for a Console member: the key
+   * system once a license opened it. Unset for a clear stream.
+   */
+  protection?: PlayerProtection | null
   className?: string
+}
+
+/** What the player shows of a protected stream. */
+export type PlayerProtection = {
+  /** EME key system in use, like `com.widevine.alpha`; null until a license arrives. */
+  keySystem: string | null
+  /** `cbcs` or `cenc`. */
+  scheme: string | null
+  /** Seconds spent on license requests. */
+  licenseTime: number | null
 }
 
 const PortalContainerContext = createContext<HTMLElement | undefined>(undefined)
@@ -271,6 +288,29 @@ function ControlButton({ className, ...props }: ComponentProps<'button'>) {
       className={cn(CONTROL_BUTTON_CLASS, className)}
       {...props}
     />
+  )
+}
+
+/** `DRM` in the control bar while a protected stream plays, naming its key system. */
+function ProtectionIndicator({ protection }: { protection: PlayerProtection }) {
+  const t = useT()
+  const name = keySystemName(protection.keySystem)
+  const label = name
+    ? t('Protected with {system}').replace('{system}', name)
+    : t('Protected with DRM')
+  return (
+    <ControlTooltip label={label}>
+      <span
+        role="img"
+        tabIndex={0}
+        aria-label={label}
+        data-player-protection={protection.keySystem ?? 'pending'}
+        className="me-0.5 inline-flex h-6 shrink-0 cursor-default items-center gap-1 rounded-md bg-white/10 px-1.5 text-[10px] font-semibold tracking-wide text-white/90 ring-1 ring-white/15 outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+      >
+        <ShieldCheck className="size-3.5" aria-hidden />
+        DRM
+      </span>
+    </ControlTooltip>
   )
 }
 
@@ -563,6 +603,7 @@ type SettingsView =
   | 'size'
   | 'audio'
   | 'format'
+  | 'protection'
   | 'shortcuts'
 
 /** What the keyboard does, listed under Keyboard shortcuts. */
@@ -687,7 +728,9 @@ function SettingsMenu({
   onReload,
   hasNewRenditions,
   onOpenInspector,
+  protection,
 }: {
+  protection?: PlayerProtection | null
   open: boolean
   onOpenChange: (open: boolean) => void
   /** The list showing; the player opens straight to shortcuts on `?`. */
@@ -973,11 +1016,50 @@ function SettingsMenu({
                 key={option.id}
                 value={option.id}
                 label={option.label}
+                badge={
+                  protection && (option.id === 'cmaf' || option.id === 'dash')
+                    ? 'DRM'
+                    : null
+                }
                 disabled={Boolean(option.disabledReason)}
                 description={option.disabledReason}
               />
             ))}
           </DropdownMenuPrimitive.RadioGroup>
+        </>
+      )
+      break
+    case 'protection':
+      body = (
+        <>
+          {header(t('Protection'))}
+          <dl className="px-1 pb-1">
+            {[
+              [
+                t('Key system'),
+                keySystemName(protection?.keySystem) ??
+                  protection?.keySystem ??
+                  t('Waiting for a license'),
+              ],
+              [t('Encryption'), protection?.scheme ?? '-'],
+              [
+                t('License time'),
+                protection?.licenseTime != null
+                  ? `${Math.round(protection.licenseTime * 1000)} ms`
+                  : '-',
+              ],
+            ].map(([label, value]) => (
+              <div
+                key={label}
+                className="flex min-h-8 items-center justify-between gap-3 px-1.5 text-[12px]"
+              >
+                <dt className="min-w-0 text-white/60">{label}</dt>
+                <dd className="shrink-0 text-white/85">
+                  <bdi>{value}</bdi>
+                </dd>
+              </div>
+            ))}
+          </dl>
         </>
       )
       break
@@ -1043,6 +1125,15 @@ function SettingsMenu({
             value={formatLabel}
             onOpen={show}
           />
+          {protection ? (
+            <SettingsRow
+              view="protection"
+              icon={ShieldCheck}
+              label={t('Protection')}
+              value={keySystemName(protection.keySystem) ?? 'DRM'}
+              onOpen={show}
+            />
+          ) : null}
           {onOpenInspector ? (
             <DropdownMenuPrimitive.Item
               className={MENU_ROW_CLASS}
@@ -1186,6 +1277,7 @@ function usePictureInPicture(videoRef: RefObject<HTMLVideoElement | null>) {
 }
 
 export function VideoStreamPlayerControls({
+  protection,
   videoRef,
   output,
   outputOptions,
@@ -1547,6 +1639,9 @@ export function VideoStreamPlayerControls({
             </ControlTooltip>
 
             <div className="ms-auto flex shrink-0 items-center gap-0.5 @3xl:gap-1">
+              {protection ? (
+                <ProtectionIndicator protection={protection} />
+              ) : null}
               {subtitleTracks.length > 0 ? (
                 <ControlTooltip label={t('Subtitles')} shortcut="C">
                   <ControlButton
@@ -1586,6 +1681,7 @@ export function VideoStreamPlayerControls({
                 onReload={onReload}
                 hasNewRenditions={hasNewRenditions}
                 onOpenInspector={onOpenInspector}
+                protection={protection}
               />
 
               {pipAvailable ? (

@@ -2,7 +2,12 @@ import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ID, type Models, VideoOutput } from '@appwrite.io/console'
+import {
+  ID,
+  type Models,
+  VideoOutput,
+  VideoProtection,
+} from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { WizardLayout } from '@/components/global/shared/WizardLayout'
 import type { StorageFileSelection } from '@/components/global/shared/StorageFileExplorer'
@@ -68,6 +73,8 @@ import {
   sortProfilesByPixels,
 } from './RenditionOptions'
 import { CreateProfile } from './CreateProfile'
+import { ProtectionField } from './ProtectionField'
+import { useProtectedOutputs } from './useProtectedOutputs'
 
 interface CreateVideoProps {
   open: boolean
@@ -169,6 +176,12 @@ function CreateVideoWizard({
   const [bucketId, setBucketId] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [output, setOutput] = useState<VideoOutput>(VideoOutput.Cmaf)
+  const [protection, setProtection] = useState<VideoProtection>(
+    VideoProtection.None,
+  )
+  const isProtected = protection === VideoProtection.Drm
+  const protectedOutputs = useProtectedOutputs(projectId, isProtected)
+  const outputIssue = protectedOutputs.issueFor(output)
   const [selectedProfiles, setSelectedProfiles] = useState<Set<string>>(
     new Set(),
   )
@@ -441,6 +454,7 @@ function CreateVideoWizard({
     const options = {
       output,
       profileIds: selectedProfileList.map((p) => p.$id),
+      protection,
     }
     let source = src
     if (src.kind === 'upload') {
@@ -625,7 +639,15 @@ function CreateVideoWizard({
       <Button variant="outline" onClick={handleClose}>
         {t('Cancel')}
       </Button>
-      <Button onClick={handleCreate} disabled={!sourceReady || preparingFile}>
+      <Button
+        onClick={handleCreate}
+        disabled={
+          !sourceReady ||
+          preparingFile ||
+          // Renditions of a protected video need an output a provider licenses.
+          (selectedProfileList.length > 0 && outputIssue !== null)
+        }
+      >
         {t('Create video')}
       </Button>
     </>
@@ -710,7 +732,25 @@ function CreateVideoWizard({
           )}
         </p>
       </div>
-      <OutputFormatField value={output} onValueChange={setOutput} />
+      <ProtectionField
+        projectId={projectId}
+        value={protection}
+        onValueChange={(next) => {
+          setProtection(next)
+          // HLS is MPEG-TS, which DRM does not cover: CMAF plays in HLS players too.
+          if (next === VideoProtection.Drm && output === VideoOutput.Hls) {
+            setOutput(VideoOutput.Cmaf)
+          }
+        }}
+        issue={outputIssue}
+        openProvidersInNewTab
+      />
+      <OutputFormatField
+        value={output}
+        onValueChange={setOutput}
+        disabledReasons={protectedOutputs.disabledReasons}
+        summary={protectedOutputs.summaryFor(output)}
+      />
     </div>
   )
 
@@ -733,6 +773,7 @@ function CreateVideoWizard({
           showEncoding
           output={output}
           profileNames={selectedProfileList.map((p) => p.name)}
+          isProtected={isProtected}
         />
       }
       footer={footer}

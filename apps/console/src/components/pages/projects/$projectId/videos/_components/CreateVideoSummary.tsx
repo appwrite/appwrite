@@ -116,6 +116,7 @@ export function CreateVideoSummary({
   showEncoding,
   output,
   profileNames,
+  isProtected = false,
 }: {
   source: CreateVideoSourceSummary | null
   meta: CreateVideoSourceMeta | null
@@ -124,6 +125,7 @@ export function CreateVideoSummary({
   showEncoding: boolean
   output: VideoOutput
   profileNames: string[]
+  isProtected?: boolean
 }) {
   const t = useT()
   return (
@@ -170,6 +172,9 @@ export function CreateVideoSummary({
       ) : null}
       {showEncoding ? (
         <dl className="divide-y divide-border border-t border-border bg-muted/20 px-4">
+          <Row label={t('Protection')}>
+            {isProtected ? t('DRM') : t('None')}
+          </Row>
           <Row label={t('Output')}>
             <VideoOutputBadge output={output} />
           </Row>

@@ -36,6 +36,7 @@
         "X-SDK-Platform",
         "X-SDK-GraphQL",
         "X-SDK-Profile",
+        "SOAPAction",
         "Range",
         "Cache-Control",
         "Expires",

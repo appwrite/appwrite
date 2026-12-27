@@ -6,13 +6,19 @@
  * along through `onStep`.
  */
 
-import { ID, type Models, type VideoOutput } from '@appwrite.io/console'
+import {
+  ID,
+  VideoProtection,
+  type Models,
+  type VideoOutput,
+} from '@appwrite.io/console'
 import type { QueryClient } from '@tanstack/react-query'
 import { sdk } from '@/lib/appwrite/sdk'
 import { Dependencies } from '@/lib/react-query/hooks/dependencies'
 import { videoKeys } from '@/lib/react-query/hooks/videos'
 import { translate } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
+import { describeVideoDrmError } from './drm-errors'
 import {
   downloadDemoVideo,
   type DemoVideo,
@@ -48,6 +54,14 @@ export type CreateVideoStepState = {
 export type CreateVideoOptions = {
   output: VideoOutput
   profileIds: string[]
+  /** DRM protection; renditions of a protected video are encrypted. */
+  protection?: VideoProtection
+}
+
+/** A step's error in words, with the Console's own copy for DRM refusals. */
+function describeStepError(error: unknown): string {
+  const drm = describeVideoDrmError(error)
+  return drm ? translate(drm.message) : getErrorMessage(error)
 }
 
 export type CreateVideoResult = {
@@ -146,7 +160,7 @@ export async function runCreateVideoPipeline(input: {
       onStep(step, { status: 'done', progress: 100 })
       return result
     } catch (error) {
-      onStep(step, { status: 'error', error: getErrorMessage(error) })
+      onStep(step, { status: 'error', error: describeStepError(error) })
       throw error
     }
   }
@@ -189,10 +203,15 @@ export async function runCreateVideoPipeline(input: {
         bucketId,
         fileId,
         name: input.name.trim() || undefined,
+        // Sent only when on, so a clear video reads the same to any server.
+        protection:
+          options.protection === VideoProtection.Drm
+            ? VideoProtection.Drm
+            : undefined,
       }),
     )
   } catch (error) {
-    throw new CreateVideoError('create', getErrorMessage(error))
+    throw new CreateVideoError('create', describeStepError(error))
   }
   queryClient.setQueryData(videoKeys.detail(projectId, video.$id), video)
   void queryClient.refetchQueries({ queryKey: Dependencies.VIDEOS })

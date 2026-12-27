@@ -39,6 +39,8 @@ export const DEFAULT_SCOPES = [
   'videos.write',
   'project.videos.profiles.read',
   'project.videos.profiles.write',
+  'project.videos.drm.providers.read',
+  'project.videos.drm.providers.write',
   'reviews.read',
   'reviews.write',
   'sandboxes.read',
@@ -78,6 +80,7 @@ export type ConsoleAccess = {
   canSeeTeams: boolean
   canSeeSites: boolean
   canSeeVideos: boolean
+  canSeeVideoProviders: boolean
   canSeeReviews: boolean
   canSeeSandboxes: boolean
   canSeeAIGenerations: boolean
@@ -107,6 +110,7 @@ export type ConsoleAccess = {
   canWriteSites: boolean
   canWriteVideos: boolean
   canWriteVideoProfiles: boolean
+  canWriteVideoProviders: boolean
   canWriteReviews: boolean
   canWriteSandboxes: boolean
   canWriteAIGenerations: boolean
@@ -133,6 +137,19 @@ export function deriveAccessFromRolesScopes(
   // Console roles that predate the Videos API carry no `videos.*` scopes; videos are
   // built from Storage files, so bucket access stands in until the backend grants them.
   const hasVideoScopes = scopes.some((s) => s.startsWith('videos.'))
+  // Profiles and DRM providers are project settings with their own scopes; roles
+  // that predate them fall back to the videos scope.
+  const videoSettingsFallback = hasVideoScopes
+    ? has('videos.write')
+    : has('buckets.write')
+  const canWriteVideoProfiles = scopes.some((s) =>
+    s.startsWith('project.videos.profiles.'),
+  )
+    ? has('project.videos.profiles.write')
+    : videoSettingsFallback
+  const hasVideoProviderScopes = scopes.some((s) =>
+    s.startsWith('project.videos.drm.providers.'),
+  )
 
   return {
     isOwner: roleSet.has('owner'),
@@ -146,6 +163,9 @@ export function deriveAccessFromRolesScopes(
     canSeeTeams: has('teams.read'),
     canSeeSites: has('sites.read'),
     canSeeVideos: hasVideoScopes ? has('videos.read') : has('buckets.read'),
+    canSeeVideoProviders: hasVideoProviderScopes
+      ? has('project.videos.drm.providers.read')
+      : canWriteVideoProfiles,
     canSeeReviews: has('reviews.read'),
     canSeeSandboxes: has('sandboxes.read'),
     canSeeAIGenerations: has('ai.generations.read'),
@@ -171,15 +191,10 @@ export function deriveAccessFromRolesScopes(
     canWriteProviders: has('providers.write'),
     canWriteSites: has('sites.write'),
     canWriteVideos: hasVideoScopes ? has('videos.write') : has('buckets.write'),
-    // Profiles are project settings with their own scope; roles that predate it
-    // fall back to the videos scope.
-    canWriteVideoProfiles: scopes.some((s) =>
-      s.startsWith('project.videos.profiles.'),
-    )
-      ? has('project.videos.profiles.write')
-      : hasVideoScopes
-        ? has('videos.write')
-        : has('buckets.write'),
+    canWriteVideoProfiles,
+    canWriteVideoProviders: hasVideoProviderScopes
+      ? has('project.videos.drm.providers.write')
+      : canWriteVideoProfiles,
     canWriteReviews: has('reviews.write'),
     canWriteSandboxes: has('sandboxes.write'),
     canWriteAIGenerations: has('ai.generations.write'),

@@ -12,6 +12,67 @@ namespace Appwrite\Video;
  */
 final class Dash
 {
+    /** The generic Common Encryption descriptor: its value is the scheme. */
+    private const MP4PROTECTION = 'urn:mpeg:dash:mp4protection:2011';
+
+    /**
+     * How each system is named in a ContentProtection element. Clear Key is
+     * named by the W3C system ID players map to `org.w3.clearkey`; FairPlay has
+     * no DASH signalling, so it is not here.
+     */
+    private const SYSTEMS = [
+        'widevine' => ['schemeIdUri' => 'urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed', 'value' => 'Widevine'],
+        'playready' => ['schemeIdUri' => 'urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95', 'value' => 'MSPR 2.0'],
+        'clearkey' => ['schemeIdUri' => 'urn:uuid:e2719d58-a985-b3c9-781a-b030af78d30e', 'value' => 'ClearKey1.0'],
+    ];
+
+    /**
+     * ContentProtection elements for the adaptation sets of a protected video.
+     *
+     * The generic element names the scheme and the key ID, which every player
+     * reads first. Then each system the project can license gets its own
+     * element, with the PSSH box the packager wrote and the absolute URL its
+     * player posts licence requests to. A system with no licence URL is left
+     * out, so a player never asks a server that is not there.
+     *
+     * @param array<string, mixed> $signalling The rendition's `metadata.protection`.
+     * @param array<string, string> $licenses Licence URL by system.
+     * @return list<array{schemeIdUri: string, value: string, defaultKid?: string, pssh?: string, pro?: string, laurl?: string}>
+     */
+    public static function protection(array $signalling, array $licenses): array
+    {
+        $kid = \strtolower((string) ($signalling['kid'] ?? ''));
+        $systems = \is_array($signalling['systems'] ?? null) ? $signalling['systems'] : [];
+
+        $elements = [[
+            'schemeIdUri' => self::MP4PROTECTION,
+            'value' => (string) ($signalling['scheme'] ?? ''),
+            'defaultKid' => \strlen($kid) === 32
+                ? \substr($kid, 0, 8) . '-' . \substr($kid, 8, 4) . '-' . \substr($kid, 12, 4) . '-' . \substr($kid, 16, 4) . '-' . \substr($kid, 20)
+                : $kid,
+        ]];
+
+        foreach ($licenses as $system => $url) {
+            if (!isset(self::SYSTEMS[$system])) {
+                continue;
+            }
+
+            $element = self::SYSTEMS[$system];
+            $written = \is_array($systems[$system] ?? null) ? $systems[$system] : [];
+
+            foreach (['pssh', 'pro'] as $field) {
+                if (\is_string($written[$field] ?? null) && $written[$field] !== '') {
+                    $element[$field] = $written[$field];
+                }
+            }
+
+            $element['laurl'] = $url;
+            $elements[] = $element;
+        }
+
+        return $elements;
+    }
+
     /**
      * Group packaged stream entries into one AdaptationSet per switchable track.
      *

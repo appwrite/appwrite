@@ -25,6 +25,7 @@ export function VideoUrlRow({
   meta,
   unavailableReason,
   formatKey,
+  openable = true,
 }: {
   label: ReactNode
   term?: VideoGlossaryTerm
@@ -33,6 +34,8 @@ export function VideoUrlRow({
   unavailableReason?: string | null
   /** HLS, DASH, CMAF, or manifest kind for color-coded label. */
   formatKey?: string
+  /** False for an endpoint a browser tab cannot open, like a POST-only license route. */
+  openable?: boolean
 }) {
   const t = useT()
   const unavailable = Boolean(unavailableReason)
@@ -80,13 +83,15 @@ export function VideoUrlRow({
         >
           <Copy className="h-3.5 w-3.5" />
         </IconAction>
-        <IconAction
-          label={t('Open in new tab')}
-          disabled={unavailable}
-          onClick={() => openInNewTab(withAdminMode(url))}
-        >
-          <ExternalLink className="h-3.5 w-3.5" />
-        </IconAction>
+        {openable ? (
+          <IconAction
+            label={t('Open in new tab')}
+            disabled={unavailable}
+            onClick={() => openInNewTab(withAdminMode(url))}
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+          </IconAction>
+        ) : null}
       </div>
     </div>
   )

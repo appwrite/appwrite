@@ -4,17 +4,23 @@ declare(strict_types=1);
 
 namespace Utopia\Video\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Utopia\Video\Adapter\Encoder as EncoderAdapter;
 use Utopia\Video\Adapter\Packager as PackagerAdapter;
 use Utopia\Video\Exception\Input;
+use Utopia\Video\Exception\Runtime;
 use Utopia\Video\Exception\Unsupported;
 use Utopia\Video\Format\Copy;
+use Utopia\Video\Format\VP9;
 use Utopia\Video\Format\X264;
+use Utopia\Video\Key;
 use Utopia\Video\Output\Cmaf;
 use Utopia\Video\Packager;
 use Utopia\Video\Progress;
+use Utopia\Video\Protection;
 use Utopia\Video\Representation;
+use Utopia\Video\Written;
 
 final class PackagerTest extends TestCase
 {
@@ -354,5 +360,119 @@ final class PackagerTest extends TestCase
             ->pack($this->dir.'/out');
 
         $this->assertSame([$this->file], $adapter->opened);
+    }
+
+    /**
+     * Shipping segments while the job runs has to work whichever route the
+     * job takes, or a backend that cannot encode would hand none of them over.
+     */
+    public function testStagedSegmentsReachTheListenerAsTheyAreWritten(): void
+    {
+        $shipped = [];
+
+        $this->packager(new FakeProtector())
+            ->open($this->file)
+            ->add(new Representation(640, 360, 800))
+            ->output(new Cmaf())
+            ->on(Packager::SEGMENT, function (Written $written) use (&$shipped): void {
+                $shipped[] = $written->file;
+            })
+            ->pack($this->dir.'/out');
+
+        $this->assertSame(['stream_chunk_0_00001.m4s'], $shipped);
+    }
+
+    public function testACodecTheOutputCannotCarryIsRefusedBeforeStagedEncoding(): void
+    {
+        $encoder = new FakeEncoder();
+
+        try {
+            $this->packager(encoder: $encoder)
+                ->open($this->file)
+                ->format(new VP9())
+                ->add(new Representation(640, 360, 800))
+                ->output(new Cmaf())
+                ->pack($this->dir.'/out');
+            $this->fail('VP9 in CMAF has to be refused');
+        } catch (Unsupported $e) {
+            $this->assertStringContainsString('CMAF cannot carry', $e->getMessage());
+        }
+
+        $this->assertSame(0, $encoder->encoded, 'nothing should be encoded for a job that cannot be packaged');
+    }
+
+    public function testAProtectedOutputIsRefusedByAPackagerThatCannotEncrypt(): void
+    {
+        $encoder = new FakeEncoder();
+
+        try {
+            $this->packager(new FakePackager(), $encoder)
+                ->open($this->file)
+                ->add(new Representation(640, 360, 800))
+                ->output((new Cmaf())->protect(new Protection(Protection::CBCS, Key::random(iv: true))))
+                ->pack($this->dir.'/out');
+            $this->fail('a packager that cannot encrypt has to be refused');
+        } catch (Unsupported $e) {
+            $this->assertStringContainsString('cannot encrypt', $e->getMessage());
+        }
+
+        $this->assertSame(0, $encoder->encoded, 'nothing should be encoded in the clear');
+    }
+
+    public function testAProtectedOutputIsRefusedByAnEncoderThatPackagesInTheClear(): void
+    {
+        $this->expectException(Unsupported::class);
+
+        $this->packager(new FusedPackager())
+            ->open($this->file)
+            ->add(new Representation(640, 360, 800))
+            ->output((new Cmaf())->protect(new Protection(Protection::CBCS, Key::random(iv: true))))
+            ->pack($this->dir.'/out');
+    }
+
+    public function testAPackageEncryptedWithTheKeyItWasGivenIsReturned(): void
+    {
+        $key = Key::random(iv: true);
+
+        $package = $this->packager(new FakeProtector($key->id, Protection::CBCS))
+            ->open($this->file)
+            ->add(new Representation(640, 360, 800))
+            ->output((new Cmaf())->protect(new Protection(Protection::CBCS, $key)))
+            ->pack($this->dir.'/out');
+
+        $this->assertTrue($package->encrypted($key->id));
+        $this->assertSame(Protection::CBCS, $package->scheme());
+    }
+
+    /**
+     * @return array<string, array{?string, ?string}>
+     */
+    public static function unprotected(): array
+    {
+        return [
+            'in the clear' => [null, null],
+            'under another key' => ['00000000000000000000000000000000', Protection::CBCS],
+            'with another scheme' => ['KID', Protection::CENC],
+            'keyed but with no scheme' => ['KID', null],
+        ];
+    }
+
+    /**
+     * A backend that says it encrypts is still held to what it describes:
+     * nothing it wrote in the clear is handed back as a protected package.
+     */
+    #[DataProvider('unprotected')]
+    public function testAPackageThatIsNotEncryptedWithTheKeyIsAFailure(?string $kid, ?string $scheme): void
+    {
+        $key = Key::random(iv: true);
+
+        $this->expectException(Runtime::class);
+        $this->expectExceptionMessage('not encrypted with the key it was given');
+
+        $this->packager(new FakeProtector($kid === 'KID' ? $key->id : $kid, $scheme))
+            ->open($this->file)
+            ->add(new Representation(640, 360, 800))
+            ->output((new Cmaf())->protect(new Protection(Protection::CBCS, $key)))
+            ->pack($this->dir.'/out');
     }
 }

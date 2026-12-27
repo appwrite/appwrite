@@ -19,6 +19,7 @@ import {
   canShowFunctionSecuritySettings,
   canShowSiteSettingsTab,
   canShowVideoSettings,
+  canSeeVideoProviders,
   canShowTopicSettingsTab,
   canWriteMonitors,
   canAccessOrgSettingsOverview,
@@ -223,6 +224,17 @@ export async function canAccessVideoSettings(
   if (!access) return true
   const features = getActiveProfileFeatures()
   return canShowVideoSettings(access, features)
+}
+
+/** Videos DRM providers. */
+export async function canAccessVideoProviders(
+  queryClient: QueryClient,
+  projectId: string,
+): Promise<boolean> {
+  const access = await getProjectAccess(queryClient, projectId)
+  if (!access) return true
+  const features = getActiveProfileFeatures()
+  return canSeeVideoProviders(access, features)
 }
 
 /** Messaging topic Settings. */
