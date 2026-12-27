@@ -17,7 +17,14 @@ use appwrite_core::platform::{Limit, Route};
 use appwrite_server::{MODULES, RETIRED};
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
-const DIFFERENCES: &[(&str, &str, &str)] = &[];
+///
+/// The action of a video's thumbnail has the response cache of its own that PHP's labels ask the
+/// hooks for.
+const DIFFERENCES: &[(&str, &str, &str)] = &[
+    ("GET", "/v1/videos/:videoId/thumbnails/:thumbnailId", "cache"),
+    ("GET", "/v1/videos/:videoId/thumbnails/:thumbnailId", "cache.resource"),
+    ("GET", "/v1/videos/:videoId/thumbnails/:thumbnailId", "cache.resourceType"),
+];
 
 /// Routes PHP declares in `app/controllers/general.php`, which has no action class to compare.
 const CONTROLLERS: &[(&str, &str)] = &[("GET", "/v1/ping")];
