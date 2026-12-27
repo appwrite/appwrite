@@ -5520,6 +5520,7 @@ final class AccountCustomClientTest extends Scope
         $params = [];
         \parse_str((string) \parse_url((string) $link, PHP_URL_QUERY), $params);
         $this->assertSame($userId, $params['userId'] ?? null, 'The magic link must belong to the signed-in anonymous account');
+        $firstLink = $params;
 
         $account = $this->client->call(Client::METHOD_GET, '/account', $headers);
         $this->assertEquals(200, $account['headers']['status-code']);
@@ -5550,6 +5551,17 @@ final class AccountCustomClientTest extends Scope
         $this->assertSame($userId, $account['body']['$id']);
         $this->assertSame($corrected, $account['body']['email']);
         $this->assertSame([$corrected], \array_column($account['body']['targets'], 'identifier'), 'The replaced address must not stay a target');
+
+        // The link sent to the replaced address no longer signs in
+        $stale = $this->client->call(Client::METHOD_PUT, '/account/sessions/magic-url', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], [
+            'userId' => $firstLink['userId'],
+            'secret' => $firstLink['secret'],
+        ]);
+        $this->assertEquals(401, $stale['headers']['status-code']);
 
         $session = $this->client->call(Client::METHOD_PUT, '/account/sessions/magic-url', [
             'origin' => 'http://localhost',

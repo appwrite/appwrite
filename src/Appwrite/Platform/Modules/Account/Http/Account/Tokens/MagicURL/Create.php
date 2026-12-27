@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\Account\Http\Account\Tokens\MagicURL;
 
 use Appwrite\Abuse\Limit;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\MFA\Type;
 use Appwrite\Detector\Detector;
 use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event;
@@ -239,10 +240,27 @@ class Create extends Action
 
                         $sequence = $current->getSequence();
                         if ($lockedEmail !== $email && $sequence !== '' && $sequence !== null) {
-                            // A magic link sent to the replaced address must not sign in to the account any more
+                            // A link or code sent to the replaced address must not sign in to the account
+                            // or verify the new one
                             $authorization->skip(fn () => $dbForProject->deleteDocuments('tokens', [
                                 Query::equal('userInternalId', [$sequence]),
-                                Query::equal('type', [TOKEN_TYPE_MAGIC_URL]),
+                                Query::equal('type', [
+                                    TOKEN_TYPE_RECOVERY,
+                                    TOKEN_TYPE_RECOVERY_OTP,
+                                    TOKEN_TYPE_VERIFICATION,
+                                    TOKEN_TYPE_VERIFICATION_OTP,
+                                    TOKEN_TYPE_MAGIC_URL,
+                                    TOKEN_TYPE_EMAIL,
+                                ]),
+                            ]));
+                            $authorization->skip(fn () => $dbForProject->deleteDocuments('challenges', [
+                                Query::equal('userInternalId', [$sequence]),
+                                Query::equal('type', [Type::EMAIL]),
+                            ]));
+                            // A pending invite was sent to the old address, so it must not prove the new one
+                            $authorization->skip(fn () => $dbForProject->updateDocuments('memberships', new Document(['secret' => '']), [
+                                Query::equal('userInternalId', [$sequence]),
+                                Query::equal('confirm', [false]),
                             ]));
                         }
 
