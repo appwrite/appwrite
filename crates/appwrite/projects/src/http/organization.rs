@@ -1,5 +1,6 @@
 use crate::unported::Unported;
 use appwrite_core::database::documents::Attributes;
+use appwrite_core::database::filters;
 use appwrite_core::platform::params::Queries;
 use appwrite_core::platform::{ActionContext, Group, Reply};
 use appwrite_core::{Error, ErrorType, Result};
@@ -59,18 +60,23 @@ pub async fn rename(
 }
 
 async fn delete(ctx: &mut ActionContext<'_>, project: &str) -> Result<Reply> {
-    let row = selected(ctx, project).await?;
     let db = ctx.platform_db()?;
+    // The job of an earlier attempt may already have removed the keys that open the row.
+    let mut skipped = filters::names(filters::PROJECTS_SUBQUERIES);
+    skipped.push("encrypt".to_owned());
+    let row = db.skip_filters(Some(skipped.as_slice()), selected(ctx, project)).await?;
     let payload = php_std::Value::Array(row.plain_copy())
         .try_to_json()
         .ok_or_else(|| Error::new(ErrorType::GeneralServerError))?;
     let target = appwrite_core::database::Project::from(&row);
     let message = appwrite_core::event::delete_message(&target.message_payload(), "document", payload);
     ctx.commit();
-    if !db.authorization().skip(db.delete_document("projects", row.id())).await? {
+    // Enqueued first: a failed publish leaves the project in place to retry.
+    ctx.enqueue_required(&ctx.config().queue_deletes, &message).await?;
+    let removal = db.skip_filters(Some(skipped.as_slice()), db.delete_document("projects", row.id()));
+    if !db.authorization().skip(removal).await? {
         return Err(Error::with_message(ErrorType::GeneralServerError, "Failed to remove project from DB"));
     }
     ctx.forget_local_project(row.id());
-    ctx.enqueue_required(&ctx.config().queue_deletes, &message).await?;
     Ok(ctx.no_content())
 }

@@ -68,7 +68,12 @@ class Delete extends Action
         Authorization $authorization,
         Document $team,
     ) {
-        $project = $dbForPlatform->getDocument('projects', $projectId);
+        // Read unopened, as it is removed below: the job of a delete that stopped before removing
+        // the row may have taken the project's keys, and the caller's retry has to finish it
+        $project = $dbForPlatform->skipFilters(
+            fn () => $dbForPlatform->getDocument('projects', $projectId),
+            [...APP_PROJECTS_SUBQUERIES, 'encrypt']
+        );
 
         if ($project->isEmpty()) {
             throw new Exception(Exception::PROJECT_NOT_FOUND);
@@ -78,15 +83,23 @@ class Delete extends Action
             throw new Exception(Exception::PROJECT_NOT_FOUND);
         }
 
-        if (!$authorization->skip(fn () => $dbForPlatform->deleteDocument('projects', $project->getId()))) {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove project from DB');
-        }
-
-        $publisherForDeletes->enqueue(new DeleteMessage(
+        // Enqueued first: a failed publish leaves the project in place to retry
+        $queued = $publisherForDeletes->enqueue(new DeleteMessage(
             project: $project,
             type: DELETE_TYPE_DOCUMENT,
             document: $project,
         ));
+        if ($queued === false) {
+            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to queue the project delete');
+        }
+
+        $deleted = $authorization->skip(fn () => $dbForPlatform->skipFilters(
+            fn () => $dbForPlatform->deleteDocument('projects', $project->getId()),
+            [...APP_PROJECTS_SUBQUERIES, 'encrypt']
+        ));
+        if (!$deleted) {
+            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove project from DB');
+        }
 
         $response->noContent();
     }
