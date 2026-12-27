@@ -28,7 +28,7 @@ const pem = (label: string, der: Uint8Array) =>
   ).join('\n')}\n-----END ${label}-----\n`
 
 /** Key files a person could pick by mistake: never certificates. */
-const rsa = generateKeyPairSync('rsa', { modulusLength: 1024 })
+const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const ec = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
 const PKCS8_KEY = new Uint8Array(
   rsa.privateKey.export({ type: 'pkcs8', format: 'der' }),
