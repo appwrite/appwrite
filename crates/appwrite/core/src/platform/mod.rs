@@ -846,6 +846,11 @@ pub trait Hooks: Send + Sync + 'static {
         Ok(None)
     }
 
+    /// Additional schedule resource type, backing collection and missing resource error.
+    fn schedule_resource(&self) -> Option<(&'static str, &'static str, crate::ErrorType)> {
+        None
+    }
+
     /// Extra policies for validation, list and get. Built-in IDs take precedence.
     fn policies(&self) -> &'static [ProjectPolicy] {
         &[]
