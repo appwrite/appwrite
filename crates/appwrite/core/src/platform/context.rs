@@ -290,11 +290,14 @@ impl Context {
         if let Some(db) = &self.db {
             return Ok(db.clone());
         }
-        let db = self.state.databases.project(&self.project, self.authorization.clone())?;
+        let db = self.state.request_database(&self.route, &self.project, self.authorization.clone())?;
         Databases::scope(&db, &self.scope());
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
-        // The console's database is the platform's, without listeners.
-        if !self.project.is_console() && !self.project.id.is_empty() {
+        // Project listeners belong only on project databases.
+        if !self.project.is_console()
+            && !self.project.id.is_empty()
+            && !self.state.hooks.use_platform_database(&self.route, &self.project, &self.state.config.region)
+        {
             database_listeners::listen(&db, &self.listened)?;
             let hooks = self.state.hooks.clone();
             hooks.database(self, &db)?;

@@ -12,16 +12,17 @@ use utopia_database::adapter::sql::driver::Config as DriverConfig;
 use utopia_database::adapter::sql::{Engine, Sql};
 
 use super::pwned::Pwned;
-use super::{Hooks, Timelimit};
+use super::{Hooks, Route, Timelimit};
 use crate::assets;
 use crate::bus::Bus;
 use crate::config::{Config, DatabaseDsn, RedisDsn, RedisServers};
 use crate::database::project::ProjectStore;
-use crate::database::{Connections, Databases, Product};
+use crate::database::{Connections, Databases, Product, Project};
 use crate::geo::Geo;
 use crate::locale::Translations;
 use crate::shadow::{Blocked, ReadOnlyCache, Shadow};
 use crate::telemetry::HttpInstruments;
+use utopia_database::{Authorization, Database};
 use utopia_telemetry::{Counter, NoTelemetry, Telemetry};
 
 pub(super) async fn check_pubsub_health(pubsub: Option<ConnectionManager>) -> crate::Result<()> {
@@ -168,6 +169,19 @@ pub struct Backends {
 }
 
 impl State {
+    /// Open the acting project's database for a request or its shutdown hooks.
+    pub fn request_database(
+        &self,
+        route: &Route,
+        project: &Project,
+        authorization: Arc<Authorization>,
+    ) -> crate::Result<Database> {
+        if self.hooks.use_platform_database(route, project, &self.config.region) {
+            return self.databases.platform_for_project(authorization);
+        }
+        self.databases.project(project, authorization)
+    }
+
     /// Subscription patterns available to function writes on this server.
     pub fn function_event_catalog(&self) -> Option<&serde_json::Map<String, serde_json::Value>> {
         self.compute.as_ref()?.events.as_ref()
