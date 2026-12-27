@@ -53,11 +53,13 @@ async fn action(ctx: &mut ActionContext<'_>, params: Repositories) -> Result<Rep
         let runtime = detected
             .and_then(|detected| ctx.compute()?.detected_runtime(&detected.name, &ctx.config().functions_runtimes))
             .unwrap_or_default();
+        let default_branch =
+            item["default_branch"].as_str().or_else(|| item["defaultBranch"].as_str()).unwrap_or_default();
         repositories.push(json!({
             "id":text(&item["id"]),"name":name,"organization":organization,
             "provider":provider.row.string_or_empty("provider"),
             "private":item["private"].as_bool().unwrap_or_default(),
-            "defaultBranch":text(&item["defaultBranch"]),
+            "defaultBranch":default_branch,
             "providerInstallationId":provider.id,"authorized":true,
             "pushedAt":text(&item["pushed_at"]),"variables":[],"runtime":runtime
         }));

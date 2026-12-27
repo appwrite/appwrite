@@ -891,7 +891,7 @@ final class VCSGiteaConsoleClientTest extends Scope
         $repository = $this->giteaApiHelper(Client::METHOD_POST, '/api/v1/user/repos', [
             'name' => 'branches-' . \uniqid(),
             'auto_init' => true,
-            'default_branch' => 'main',
+            'default_branch' => 'trunk',
             'private' => false,
         ]);
         $this->assertEquals(201, $repository['headers']['status-code'], \json_encode($repository['body']));
@@ -900,7 +900,7 @@ final class VCSGiteaConsoleClientTest extends Scope
         foreach (['alpha', 'beta'] as $name) {
             $branch = $this->giteaApiHelper(Client::METHOD_POST, $branchesPath, [
                 'new_branch_name' => $name,
-                'old_branch_name' => 'main',
+                'old_branch_name' => 'trunk',
             ]);
             $this->assertEquals(201, $branch['headers']['status-code'], \json_encode($branch['body']));
         }
@@ -910,6 +910,16 @@ final class VCSGiteaConsoleClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ], $this->getHeaders());
+
+        $repositories = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/vcs/github/installations/' . $installationId . '/providerRepositories', $headers, [
+            'type' => 'runtime',
+            'search' => $repository['body']['name'],
+        ]);
+        $this->assertSame(200, $repositories['headers']['status-code']);
+        $listed = $repositories['body']['runtimeProviderRepositories'];
+        $this->assertCount(1, $listed);
+        $this->assertSame($repository['body']['name'], $listed[0]['name']);
+        $this->assertSame('trunk', $listed[0]['defaultBranch']);
 
         $names = [];
         $this->assertEventually(function () use ($path, $headers, &$names) {
