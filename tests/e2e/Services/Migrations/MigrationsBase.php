@@ -1036,13 +1036,36 @@ trait MigrationsBase
         /**
          * Test for SUCCESS
          */
-        $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getNewKey(['migrations.write', 'users.write']),
-        ]);
+        $realtime = $this->getWebsocket(['console'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ], 'console');
 
-        $this->assertSame(204, $retry['headers']['status-code']);
+        try {
+            $connected = json_decode($realtime->receive(), true);
+            $this->assertSame('connected', $connected['type'] ?? null);
+            $this->assertContains('console', $connected['data']['channels'] ?? []);
+
+            $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getNewKey(['migrations.write', 'users.write']),
+            ]);
+
+            $this->assertSame(204, $retry['headers']['status-code']);
+
+            $this->assertEventually(function () use ($realtime, $migrationId) {
+                $message = json_decode($realtime->receive(), true);
+                $this->assertTrue(
+                    ($message['type'] ?? null) === 'event'
+                    && in_array("migrations.{$migrationId}.retry", $message['data']['events'] ?? [], true)
+                    && in_array('projects.' . $this->getProject()['$id'], $message['data']['channels'] ?? [], true),
+                    'Expected the retry event for this migration and project.'
+                );
+            }, 15_000, 50);
+        } finally {
+            $realtime->close();
+        }
 
         $this->assertEventually(function () use ($migrationId, $headers) {
             $response = $this->callMigrations(Client::METHOD_GET, '/migrations/' . $migrationId, $headers);
