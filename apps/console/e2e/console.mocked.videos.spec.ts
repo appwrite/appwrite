@@ -2720,7 +2720,7 @@ test.describe('video DRM (mocked API)', () => {
 
     // Every device fetches the certificate: a key picked by mistake never
     // reaches the form, so it is neither shown nor sent.
-    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 1024 })
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
     await upload.setInputFiles({
       name: 'privatekey.pem',
       mimeType: 'application/x-pem-file',
