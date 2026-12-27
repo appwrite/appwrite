@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use utopia_cache::Cache;
-use utopia_cache::redis::aio::ConnectionManager;
+use utopia_cache::redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use utopia_database::adapter::mongo::Mongo;
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::driver::Config as DriverConfig;
@@ -631,11 +631,11 @@ impl RedisConnections {
     /// Connects to each server with TCP_NODELAY, as phpredis does. The
     /// cache's server gets `count` multiplexed connections and the cache
     /// spreads its commands over them ([`utopia_cache::RoundRobin`]), so a
-    /// slow one slows only its share; the locks and abuse limits use the
-    /// first. Pub/sub and the queues get a connection of their own, also on
-    /// a server they share with the cache, locks or abuse limits (one
-    /// server, `_APP_REDIS_*`, holds them all unless Cloud's connection
-    /// variables split them). Any other server gets one connection.
+    /// slow one slows only its share; the locks use the first. Pub/sub and
+    /// the queues get a connection of their own, also on a server they share
+    /// with the cache or locks (one server, `_APP_REDIS_*`, holds them all
+    /// unless Cloud's connection variables split them), and so do the abuse
+    /// limits ([`limits_connection`]). Any other server gets one connection.
     ///
     /// The cache, the abuse limits and pub/sub may be `none://`, as in PHP:
     /// no connection is opened for them.
@@ -651,11 +651,8 @@ impl RedisConnections {
         }
         let queue = servers.queue.is_redis().then_some(&servers.queue);
         let cache = unless_none(&servers.cache).map(RedisDsn::url);
-        let first: Vec<String> = [unless_none(&servers.cache), unless_none(&servers.abuse), Some(&servers.locks)]
-            .into_iter()
-            .flatten()
-            .map(RedisDsn::url)
-            .collect();
+        let first: Vec<String> =
+            [unless_none(&servers.cache), Some(&servers.locks)].into_iter().flatten().map(RedisDsn::url).collect();
         let last: Vec<String> =
             [unless_none(&servers.pubsub), queue].into_iter().flatten().map(RedisDsn::url).collect();
 
@@ -684,12 +681,21 @@ impl RedisConnections {
         });
         Ok(Self {
             cache,
-            abuse: unless_none(&servers.abuse).map(|dsn| pick(dsn, false)),
+            abuse: unless_none(&servers.abuse).map(|dsn| limits_connection(&dsn.url())).transpose()?,
             locks: pick(&servers.locks, false),
             pubsub: unless_none(&servers.pubsub).map(|dsn| pick(dsn, true)),
             queue: queue.map(|dsn| pick(dsn, true)),
         })
     }
+}
+
+/// The abuse limits' connection, opened by the first check. A check passes when the store is
+/// away, so a lost connection gets one attempt of at most a second per command, not the
+/// manager's default of seven with growing pauses, which every request in between waits for.
+fn limits_connection(url: &str) -> utopia_cache::redis::RedisResult<ConnectionManager> {
+    let config =
+        ConnectionManagerConfig::new().set_connection_timeout(Some(Duration::from_secs(1))).set_number_of_retries(0);
+    ConnectionManager::new_lazy_with_config(redis_client(url)?, config)
 }
 
 /// A client for `url` whose connections set TCP_NODELAY: redis-rs leaves
@@ -1380,8 +1386,8 @@ mod tests {
         drop(timed);
     }
 
-    /// With the default of one cache connection, the cache, locks and abuse
-    /// limits share it and pub/sub still has its own, as when the count
+    /// With the default of one cache connection, the cache and locks
+    /// share it and pub/sub still has its own, as when the count
     /// defaulted to the CPUs (of which only the first and last were used).
     #[utopia_async::test]
     async fn one_cache_connection_still_leaves_pubsub_its_own() {
