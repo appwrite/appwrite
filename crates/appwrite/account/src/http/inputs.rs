@@ -212,6 +212,31 @@ impl Parameter for SessionDuration {
     }
 }
 
+string_input!(
+    IdTokenProvider,
+    WhiteList::new(&["apple", "google", "mock", "mock-unverified"]),
+    json!({
+        "validator": "WhiteList", "default": "",
+        "values": ["apple", "google", "mock", "mock-unverified"],
+        "enum": {"name": "IdTokenProvider", "exclude": ["mock", "mock-unverified"]},
+    })
+);
+
+pub(crate) struct AccessTokenExpiry;
+impl Input for AccessTokenExpiry {
+    type Output = i64;
+    fn read(&self, context: &mut Context, name: &str) -> Result<i64> {
+        let expiry = context.optional(name, json!(0), &Range::new(0, 31_536_000))?;
+        Ok(Range::value(&expiry).unwrap_or_default())
+    }
+}
+
+impl Parameter for AccessTokenExpiry {
+    fn metadata(&self) -> Value {
+        json!({"validator": "Range", "min": 0, "max": 31_536_000, "default": 0, "optional": true})
+    }
+}
+
 pub(crate) struct JwtDuration;
 impl Input for JwtDuration {
     type Output = i64;

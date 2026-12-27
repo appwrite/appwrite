@@ -123,6 +123,7 @@ macro_rules! route {
 mod base;
 mod changes;
 mod http;
+mod id_token;
 mod identities;
 mod links;
 pub mod mock;
@@ -228,6 +229,7 @@ mod tests {
             ("PUT", "/v1/account/recovery/otp", "updateRecoveryOTP"),
             ("GET", "/v1/account/tokens/qr/:tokenId", "getQRToken"),
             ("GET", "/v1/account/tokens/qr/:tokenId/status", "getQRTokenStatus"),
+            ("POST", "/v1/account/sessions/id-token", "createIdTokenSession"),
         ];
         assert_eq!(routes, expected);
     }
