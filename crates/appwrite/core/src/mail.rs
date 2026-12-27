@@ -71,6 +71,13 @@ impl Mail {
         let message = self.message(&context.project, &platform(context));
         context.enqueue(&context.state.config.queue_mails, &message).await;
     }
+
+    /// Queues the mail, now. A mail that can't be queued fails the request.
+    pub async fn enqueue_required(&self, context: &Context) -> Result<()> {
+        let message = self.message(&context.project, &platform(context));
+        context.state.publisher.publish(&context.state.config.queue_mails, &message).await?;
+        Ok(())
+    }
 }
 
 /// An SMS the messaging worker sends through the project's provider

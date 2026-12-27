@@ -417,14 +417,14 @@ impl Invitation {
             } else {
                 Default::default()
             };
-            context.enqueue_mail(&message).await;
+            context.enqueue_mail_required(&message).await?;
         } else if !address.phone.is_empty() {
             if context.config().sms_provider.is_empty() {
                 return Err(Error::with_message(ErrorType::GeneralPhoneDisabled, "Phone provider not configured"));
             }
             let content = context.template_file("sms-base.tpl")?.param("{{token}}", &redirect, false).render();
             let sms = mail::sms(context.project(), &unique_id(), &content, &address.phone);
-            context.enqueue(&context.config().queue_messaging, &sms).await;
+            context.enqueue_required(&context.config().queue_messaging, &sms).await?;
             if let Some(code) = appwrite_core::validators::calling_code(&address.phone) {
                 context.metric(&format!("auth.method.phone.{code}"), 1);
             }

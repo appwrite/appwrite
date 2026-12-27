@@ -92,6 +92,6 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         },
     )?;
     mail.headers = OtpToken::headers(&secret, &context.origin(""));
-    context.enqueue_mail(&mail).await;
+    context.enqueue_mail_required(&mail).await?;
     Ok(respond(context, &token, Some(&secret), &phrase, true))
 }
