@@ -19,7 +19,7 @@ use appwrite_core::database::LIMIT_COUNT;
 use appwrite_core::database::collections::Schema;
 use appwrite_core::database::cursor::{cursor_id, resolve_cursor, set_cursor};
 use appwrite_core::database::documents::{Attributes, sequence_text};
-use appwrite_core::platform::params::{Input, Parameter};
+use appwrite_core::platform::params::{Input, Parameter, Text};
 use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::response::rules::{self, Content, Plain};
 use appwrite_core::unported::refuse;
@@ -64,6 +64,28 @@ async fn collection(db: &Database, api: Api, database: &Document, id: &str) -> R
         return Err(api.parent_not_found(id));
     }
     Ok(doc)
+}
+
+/// The search term of a DocumentsDB or VectorsDB database list. Cloud's lists do not declare it,
+/// so a term sent there is ignored without a check.
+pub(super) struct ProductSearch;
+
+impl ProductSearch {
+    const TERM: Text = Text(256, "");
+}
+
+impl Parameter for ProductSearch {
+    fn metadata(&self) -> serde_json::Value {
+        Self::TERM.metadata()
+    }
+}
+
+impl Input for ProductSearch {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        if context.state.config.edition == "cloud" { Ok(String::new()) } else { Self::TERM.read(context, name) }
+    }
 }
 
 pub(super) struct IndexKey;
