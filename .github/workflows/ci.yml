@@ -1323,11 +1323,15 @@ jobs:
   # The database crate on its own, beside Build: its filter signatures against the image's
   # utopia-php/database, and its SQL and Redis tests against the compat servers.
   database-crate:
-    name: Tests / Database / Crate
+    name: Tests / Database / Crate (${{ matrix.suite }})
     needs: changes
     if: needs.changes.outputs.database == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-database-crate/runner=e2e
+    runs-on: gcrunner=${{ github.run_id }}-database-crate-${{ matrix.suite }}/runner=e2e
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [library, http]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1376,7 +1380,8 @@ jobs:
       # alone gives the same file without waiting for Build. --all-features builds the tests once
       # for both steps.
       - name: Check the filter signatures against the image's utopia-php/database
-        env:
+        if: matrix.suite == 'library'
+        env: &database-crate-env
           RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
           KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
           KACHE_DEFERRED_DURABILITY: '0'
@@ -1395,33 +1400,25 @@ jobs:
       # The crate's SQL and Redis tests skip a server they cannot reach, so the workspace run in
       # the extension job passes them without running them; here the servers are up.
       - name: Test the database crate against the servers
-        env:
-          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
-          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
-          KACHE_DEFERRED_DURABILITY: '0'
-          CARGO_INCREMENTAL: '0'
-          CARGO_PROFILE_DEV_DEBUG: line-tables-only
-          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        if: matrix.suite == 'library'
+        env: *database-crate-env
         run: cargo test --locked -p utopia-database --all-features
 
+      - name: Compile the database and account HTTP tests together
+        if: matrix.suite == 'http'
+        env: *database-crate-env
+        run: >-
+          cargo test --locked --no-run -p appwrite-databases -p appwrite-account
+          --test counter_commits --test slow_answers --test lock_conflicts --test oauth2
+
       - name: Test the databases routes over HTTP against MariaDB and MySQL
-        env:
-          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
-          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
-          KACHE_DEFERRED_DURABILITY: '0'
-          CARGO_INCREMENTAL: '0'
-          CARGO_PROFILE_DEV_DEBUG: line-tables-only
-          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        if: matrix.suite == 'http'
+        env: *database-crate-env
         run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers --test lock_conflicts
 
       - name: Test the account routes over HTTP against MariaDB
-        env:
-          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
-          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
-          KACHE_DEFERRED_DURABILITY: '0'
-          CARGO_INCREMENTAL: '0'
-          CARGO_PROFILE_DEV_DEBUG: line-tables-only
-          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        if: matrix.suite == 'http'
+        env: *database-crate-env
         run: cargo test --locked -p appwrite-account --test oauth2 a_deadlock
 
   build-rust:
