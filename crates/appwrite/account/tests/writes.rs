@@ -207,6 +207,10 @@ async fn a_passkey_is_renamed_and_deleted() {
     let sessionless =
         send(&stack.platform, "DELETE", "/v1/account/passkeys/k1", &[("x-appwrite-jwt", token.as_str())]).await;
     assert_eq!(refused(&sessionless), (401, "user_reauthentication_required"));
+    // Nor one that changes the factors of a session.
+    let factors = json!({"mfa": true});
+    let sessionless = stack.send("PATCH", "/v1/account/mfa", &[("x-appwrite-jwt", token.as_str())], factors).await;
+    assert_eq!(refused(&sessionless), (401, "user_unauthorized"));
     assert!(!stack.document("authenticators", "k1").await.is_empty());
 
     // An unverified passkey is deleted too.
