@@ -17,6 +17,7 @@ mod bird_resend;
 mod bitbucket;
 mod chatgpt;
 mod discord;
+mod domains;
 mod form;
 mod github;
 mod gitlab;
@@ -407,6 +408,15 @@ pub(crate) fn adapter(
         }
         "bitbucket" => Box::new(bitbucket::Bitbucket::new(app_id, app_secret, callback, state, scopes)),
         "chatgpt" => Box::new(chatgpt::ChatGpt::new(app_id, app_secret, callback, state, scopes)),
+        "authentik" => {
+            Box::new(domains::Adapter::new(domains::Service::Authentik, app_id, app_secret, callback, state, scopes)?)
+        }
+        "clerk" => {
+            Box::new(domains::Adapter::new(domains::Service::Clerk, app_id, app_secret, callback, state, scopes)?)
+        }
+        "fusionauth" => {
+            Box::new(domains::Adapter::new(domains::Service::FusionAuth, app_id, app_secret, callback, state, scopes)?)
+        }
         "github" => Box::new(github::Github::new(app_id, app_secret, callback, state, scopes)),
         "gitlab" => Box::new(gitlab::Gitlab::new(app_id, app_secret, callback, state, scopes)),
         "google" => Box::new(google::Google::new(app_id, app_secret, callback, state, scopes)),
@@ -482,17 +492,20 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 31] = [
+pub(crate) const PORTED: [&str; 34] = [
     "apple",
+    "authentik",
     "bird",
     "bitbucket",
     "box",
     "chatgpt",
+    "clerk",
     "dailymotion",
     "discord",
     "dropbox",
     "facebook",
     "figma",
+    "fusionauth",
     "github",
     "gitlab",
     "google",
