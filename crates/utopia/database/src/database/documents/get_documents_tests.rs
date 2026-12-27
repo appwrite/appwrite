@@ -96,6 +96,22 @@ fn one_query_reads_them_and_one_more_confirms_what_is_missing() {
 }
 
 #[test]
+fn one_variant_among_many_missing_ids_takes_few_queries() {
+    block_on(async {
+        let db = sqlite().await;
+        seed(&db, &["a", "variant"]).await;
+        let missing: Vec<String> = (0..255).map(|i| format!("gone{i}")).collect();
+        let mut ids: Vec<&str> = missing.iter().map(String::as_str).collect();
+        ids.extend(["a", "VARIANT"]);
+
+        // The first read, one of the 256 missed, and one of each half on the way down to it.
+        let (queries, documents) = finds(&db, &ids).await;
+        assert_eq!(found(&documents), [("VARIANT", "variant"), ("a", "a")]);
+        assert_eq!(queries, 1 + 1 + 2 * 8);
+    });
+}
+
+#[test]
 fn it_reads_past_the_document_cache() {
     block_on(async {
         let adapter = Arc::new(Memory::new());

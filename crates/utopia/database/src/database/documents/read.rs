@@ -160,15 +160,20 @@ impl Database {
 
                 // The engine compares ids in its own collation, which can ignore case and accents:
                 // `ABC` then finds the stored `abc`, keyed under the stored spelling. So the missed
-                // ids are read again on their own, and only when a row comes back, which is then a
-                // variant of one of them, is each looked up alone.
+                // ids are read again on their own. A row that comes back is then a variant of one
+                // of them, and halving them finds which, passing over each half without a row.
                 let missed: Vec<String> = chunk.iter().filter(|id| !documents.contains_key(*id)).cloned().collect();
-                if missed.is_empty() || self.find_by_id(collection, &missed).await?.is_empty() {
-                    continue;
-                }
-                for id in missed {
-                    if let Some(variant) = self.find_by_id(collection, std::slice::from_ref(&id)).await?.pop() {
-                        documents.insert(id, variant);
+                let mut unread = vec![missed.as_slice()];
+                while let Some(ids) = unread.pop() {
+                    if ids.is_empty() {
+                        continue;
+                    }
+                    let Some(variant) = self.find_by_id(collection, ids).await?.pop() else { continue };
+                    if let [id] = ids {
+                        documents.insert(id.clone(), variant);
+                    } else {
+                        let (left, right) = ids.split_at(ids.len() / 2);
+                        unread.extend([left, right]);
                     }
                 }
             }
