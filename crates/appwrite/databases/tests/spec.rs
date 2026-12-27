@@ -185,8 +185,16 @@ fn every_route_is_its_php_action() {
         let field_write = match route.method().as_str() {
             "POST" => field.is_some_and(|kind| !kind.contains('/')),
             "PATCH" => field.and_then(|kind| kind.strip_suffix("/:key")).is_some_and(|kind| !kind.contains('/')),
+            "DELETE" => field == Some(":key"),
             _ => false,
         };
+        let index_write = matches!(
+            (route.method().as_str(), route.path()),
+            ("POST", "/v1/databases/:databaseId/collections/:collectionId/indexes")
+                | ("DELETE", "/v1/databases/:databaseId/collections/:collectionId/indexes/:key")
+                | ("POST", "/v1/tablesdb/:databaseId/tables/:tableId/indexes")
+                | ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/indexes/:key")
+        );
         let params: Vec<&str> = match route.method().as_str() {
             "GET" if matches!(sdk, "listTransactions" | "getTransaction") => {
                 let spec = spec.as_ref().expect("transaction reads declare their SDK contract");
@@ -226,7 +234,10 @@ fn every_route_is_its_php_action() {
                 params.iter().map(|param| param["name"].as_str().unwrap()).collect()
             }
             "POST" | "PUT" | "PATCH" | "DELETE"
-                if !route.is_rust() || field_write || matches!(sdk, "createCollection" | "createTable") =>
+                if !route.is_rust()
+                    || field_write
+                    || index_write
+                    || matches!(sdk, "createCollection" | "createTable") =>
             {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
                 if matches!(
