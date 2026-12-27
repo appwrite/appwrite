@@ -18,6 +18,7 @@ mod bitbucket;
 mod chatgpt;
 mod discord;
 mod form;
+mod form_pkce;
 mod github;
 mod gitlab;
 mod google;
@@ -445,6 +446,30 @@ pub(crate) fn adapter(
         "paypalSandbox" => {
             Box::new(paypal::Adapter::new(paypal::Service::PayPalSandbox, app_id, app_secret, callback, state, scopes))
         }
+        "line" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Line, app_id, app_secret, callback, state, scopes))
+        }
+        "linear" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Linear, app_id, app_secret, callback, state, scopes))
+        }
+        "railway" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Railway, app_id, app_secret, callback, state, scopes))
+        }
+        "roblox" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Roblox, app_id, app_secret, callback, state, scopes))
+        }
+        "appwrite" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Appwrite, app_id, app_secret, callback, state, scopes))
+        }
+        "kick" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Kick, app_id, app_secret, callback, state, scopes))
+        }
+        "supabase" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Supabase, app_id, app_secret, callback, state, scopes))
+        }
+        "vercel" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Vercel, app_id, app_secret, callback, state, scopes))
+        }
         "cloudflare" => Box::new(marketplace::Adapter::new(
             marketplace::Service::Cloudflare,
             app_id,
@@ -466,8 +491,9 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 29] = [
+pub(crate) const PORTED: [&str; 37] = [
     "apple",
+    "appwrite",
     "bird",
     "bitbucket",
     "box",
@@ -481,6 +507,9 @@ pub(crate) const PORTED: [&str; 29] = [
     "github",
     "gitlab",
     "google",
+    "kick",
+    "line",
+    "linear",
     "microsoft",
     "mock",
     "mock-link-only",
@@ -489,9 +518,13 @@ pub(crate) const PORTED: [&str; 29] = [
     "netlify",
     "paypal",
     "paypalSandbox",
+    "railway",
     "resend",
+    "roblox",
     "spotify",
     "strava",
+    "supabase",
+    "vercel",
     "vk",
     "wordpress",
     "x",
