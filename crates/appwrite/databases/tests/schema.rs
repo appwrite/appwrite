@@ -132,13 +132,14 @@ async fn cloud_databases_are_rendered_by_the_edition_or_declined() {
     let serve = |hooks: Arc<dyn Hooks>| {
         let pools = pools.clone();
         async move {
-            support::platform_with(
+            support::platform_configured(
                 &pools,
                 Arc::new(utopia_cache::Memory::new()),
                 support::fake_redis(support::Commands::default()),
                 None,
                 "cloud",
                 hooks,
+                |config| config.products = vec![("documentsdb", true)],
             )
             .await
             .module(&appwrite_databases::Databases)
