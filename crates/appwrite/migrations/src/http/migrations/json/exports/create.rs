@@ -24,7 +24,7 @@ async fn action(
         &collection_id,
         &queries,
         json!({
-            "bucketId":"default","filename":filename,"columns":columns,"notify":notify
+            "bucketId":"default","filename":filename,"columns":columns,"queries":queries,"notify":notify
         }),
     )
     .await

@@ -35,7 +35,7 @@ async fn action(
         &collection_id,
         &queries,
         json!({
-            "bucketId":"default","filename":filename,"columns":columns,"delimiter":delimiter,
+            "bucketId":"default","filename":filename,"columns":columns,"queries":queries,"delimiter":delimiter,
             "enclosure":enclosure,"escape":escape,"header":header,"notify":notify
         }),
     )
