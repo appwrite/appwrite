@@ -70,8 +70,9 @@ impl Adapter {
         };
         let domain = settings.get(key)?.as_str()?;
         let secret = settings.get("clientSecret")?.as_str()?;
-        if domain.is_empty()
-            || !domain.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+        let (_, suffix) = domain.rsplit_once('.')?;
+        if !php_std::filter::validate_domain(domain.as_bytes(), true)
+            || !suffix.bytes().any(|b| b.is_ascii_alphabetic())
             || secret.is_empty()
         {
             return None;
