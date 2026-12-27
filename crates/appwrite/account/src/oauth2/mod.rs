@@ -18,6 +18,7 @@ mod bitbucket;
 mod chatgpt;
 mod discord;
 mod form;
+mod form_pkce;
 mod github;
 mod gitlab;
 mod google;
@@ -443,6 +444,18 @@ pub(crate) fn adapter(
         "paypalSandbox" => {
             Box::new(paypal::Adapter::new(paypal::Service::PayPalSandbox, app_id, app_secret, callback, state, scopes))
         }
+        "line" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Line, app_id, app_secret, callback, state, scopes))
+        }
+        "linear" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Linear, app_id, app_secret, callback, state, scopes))
+        }
+        "railway" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Railway, app_id, app_secret, callback, state, scopes))
+        }
+        "roblox" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Roblox, app_id, app_secret, callback, state, scopes))
+        }
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -450,7 +463,7 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 26] = [
+pub(crate) const PORTED: [&str; 30] = [
     "apple",
     "bird",
     "bitbucket",
@@ -463,6 +476,8 @@ pub(crate) const PORTED: [&str; 26] = [
     "github",
     "gitlab",
     "google",
+    "line",
+    "linear",
     "microsoft",
     "mock",
     "mock-link-only",
@@ -471,7 +486,9 @@ pub(crate) const PORTED: [&str; 26] = [
     "netlify",
     "paypal",
     "paypalSandbox",
+    "railway",
     "resend",
+    "roblox",
     "spotify",
     "strava",
     "wordpress",
