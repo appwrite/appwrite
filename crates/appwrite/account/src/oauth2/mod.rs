@@ -11,29 +11,36 @@
 
 pub(crate) mod config;
 
+mod amazon_bitly_podio;
 mod apple;
 mod basic;
 mod bird_resend;
 mod bitbucket;
 mod chatgpt;
 mod discord;
+mod disqus_webflow_workos;
 mod domains;
 mod form;
 mod form_pkce;
 mod github;
 mod gitlab;
 mod google;
+mod identity;
+mod kakao_linkedin_naver;
 mod marketplace;
 mod microsoft;
 mod mock;
 mod oidc;
 mod paypal;
 mod pkce;
+mod reddit;
 #[cfg(test)]
 mod requests;
 mod salesforce_yahoo_yandex;
+mod slack_stripe_twitch;
 mod social;
 mod tokens;
+mod tradeshift_vipps;
 mod x;
 
 use std::sync::{Arc, OnceLock};
@@ -455,6 +462,13 @@ pub(crate) fn adapter(
         "wordpress" => {
             Box::new(form::Adapter::new(form::Service::WordPress, app_id, app_secret, callback, state, scopes))
         }
+        "autodesk" => {
+            Box::new(basic::Adapter::new(basic::Service::Autodesk, app_id, app_secret, callback, state, scopes))
+        }
+        "huggingface" => {
+            Box::new(basic::Adapter::new(basic::Service::HuggingFace, app_id, app_secret, callback, state, scopes))
+        }
+        "notion" => Box::new(basic::Adapter::new(basic::Service::Notion, app_id, app_secret, callback, state, scopes)),
         "figma" => Box::new(basic::Adapter::new(basic::Service::Figma, app_id, app_secret, callback, state, scopes)),
         "spotify" => {
             Box::new(basic::Adapter::new(basic::Service::Spotify, app_id, app_secret, callback, state, scopes))
@@ -472,6 +486,7 @@ pub(crate) fn adapter(
         "instagram" => {
             Box::new(social::Adapter::new(social::Service::Instagram, app_id, app_secret, callback, state, scopes))
         }
+        "reddit" => Box::new(reddit::Reddit::new(app_id, app_secret, callback, state, scopes)),
         "salesforce" => Box::new(salesforce_yahoo_yandex::Adapter::new(
             salesforce_yahoo_yandex::Service::Salesforce,
             app_id,
@@ -534,6 +549,143 @@ pub(crate) fn adapter(
         "vk" => {
             Box::new(marketplace::Adapter::new(marketplace::Service::Vk, app_id, app_secret, callback, state, scopes))
         }
+        "tradeshift" => Box::new(tradeshift_vipps::Adapter::new(
+            tradeshift_vipps::Service::Tradeshift,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "tradeshiftBox" => Box::new(tradeshift_vipps::Adapter::new(
+            tradeshift_vipps::Service::TradeshiftBox,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "vipps" => Box::new(tradeshift_vipps::Adapter::new(
+            tradeshift_vipps::Service::Vipps,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "vippsSandbox" => Box::new(tradeshift_vipps::Adapter::new(
+            tradeshift_vipps::Service::VippsSandbox,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "atlassian" => {
+            Box::new(identity::Adapter::new(identity::Service::Atlassian, app_id, app_secret, callback, state, scopes))
+        }
+        "patreon" => {
+            Box::new(identity::Adapter::new(identity::Service::Patreon, app_id, app_secret, callback, state, scopes))
+        }
+        "tiktok" => {
+            Box::new(identity::Adapter::new(identity::Service::TikTok, app_id, app_secret, callback, state, scopes))
+        }
+        "kakao" => Box::new(kakao_linkedin_naver::Adapter::new(
+            kakao_linkedin_naver::Service::Kakao,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "linkedin" => Box::new(kakao_linkedin_naver::Adapter::new(
+            kakao_linkedin_naver::Service::LinkedIn,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "naver" => Box::new(kakao_linkedin_naver::Adapter::new(
+            kakao_linkedin_naver::Service::Naver,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "slack" => Box::new(slack_stripe_twitch::Adapter::new(
+            slack_stripe_twitch::Service::Slack,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "stripe" => Box::new(slack_stripe_twitch::Adapter::new(
+            slack_stripe_twitch::Service::Stripe,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "twitch" => Box::new(slack_stripe_twitch::Adapter::new(
+            slack_stripe_twitch::Service::Twitch,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "disqus" => Box::new(disqus_webflow_workos::Adapter::new(
+            disqus_webflow_workos::Service::Disqus,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "webflow" => Box::new(disqus_webflow_workos::Adapter::new(
+            disqus_webflow_workos::Service::Webflow,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "workos" => Box::new(disqus_webflow_workos::Adapter::new(
+            disqus_webflow_workos::Service::WorkOS,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "amazon" => Box::new(amazon_bitly_podio::Adapter::new(
+            amazon_bitly_podio::Service::Amazon,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "bitly" => Box::new(amazon_bitly_podio::Adapter::new(
+            amazon_bitly_podio::Service::Bitly,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "podio" => Box::new(amazon_bitly_podio::Adapter::new(
+            amazon_bitly_podio::Service::Podio,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -541,19 +693,24 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 49] = [
+pub(crate) const PORTED: [&str; 72] = [
+    "amazon",
     "apple",
     "appwrite",
+    "atlassian",
     "auth0",
     "authentik",
+    "autodesk",
     "bird",
     "bitbucket",
+    "bitly",
     "box",
     "chatgpt",
     "clerk",
     "cloudflare",
     "dailymotion",
     "discord",
+    "disqus",
     "dropbox",
     "etsy",
     "facebook",
@@ -562,31 +719,49 @@ pub(crate) const PORTED: [&str; 49] = [
     "github",
     "gitlab",
     "google",
+    "huggingface",
     "instagram",
+    "kakao",
     "keycloak",
     "kick",
     "line",
     "linear",
+    "linkedin",
     "microsoft",
     "mock",
     "mock-link-only",
     "mock-no-email",
     "mock-unverified",
+    "naver",
     "netlify",
+    "notion",
     "oidc",
     "okta",
+    "patreon",
     "paypal",
     "paypalSandbox",
+    "podio",
     "railway",
+    "reddit",
     "resend",
     "roblox",
     "salesforce",
+    "slack",
     "spotify",
     "strava",
+    "stripe",
     "supabase",
+    "tiktok",
+    "tradeshift",
+    "tradeshiftBox",
+    "twitch",
     "vercel",
+    "vipps",
+    "vippsSandbox",
     "vk",
+    "webflow",
     "wordpress",
+    "workos",
     "x",
     "yahoo",
     "yandex",
