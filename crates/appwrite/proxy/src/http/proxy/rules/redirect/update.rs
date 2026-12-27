@@ -26,7 +26,7 @@ pub const ROUTE: Route = route!(
     summary: "Update redirect rule",
     description: "Update the target URL, status code and parent resource of a redirect proxy rule. The rule domain cannot be changed.",
     group: "rules", auth: AUTH, params: Params, responses: &[ok!("proxyRule")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

@@ -35,6 +35,7 @@ teams = ["dep:appwrite-teams"]
 tokens = ["dep:appwrite-tokens"]
 users = ["dep:appwrite-users"]
 vcs = ["dep:appwrite-vcs"]
+videos = ["dep:appwrite-videos"]
 webhooks = ["dep:appwrite-webhooks"]
 worker = ["dep:appwrite-worker"]
 php-std = ["dep:php-std"]
@@ -128,6 +129,7 @@ appwrite-teams = { workspace = true, optional = true }
 appwrite-tokens = { workspace = true, optional = true }
 appwrite-users = { workspace = true, optional = true }
 appwrite-vcs = { workspace = true, optional = true }
+appwrite-videos = { workspace = true, optional = true }
 appwrite-webhooks = { workspace = true, optional = true }
 appwrite-worker = { path = "../worker", optional = true }
 php-std = { workspace = true, optional = true, default-features = true }

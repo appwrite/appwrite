@@ -1,10 +1,10 @@
 //! Shared SDK parameters for the four database APIs.
 
 use crate::write::PermissionsParam;
-use appwrite_core::Result;
 use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::validators::LIMIT_ARRAY_PARAMS_SIZE;
+use appwrite_core::{Error, Result};
 use serde_json::{Value, json};
 use utopia_database::PermissionType;
 use utopia_query::schema::IndexType;
@@ -502,10 +502,16 @@ fn on_delete(default: Value, nullable: bool) -> Value {
 fn delete_action(
     context: &Context,
     name: &str,
+    nullable: bool,
 ) -> Result<Option<utopia_database::relationship::RelationshipDeleteAction>> {
     use utopia_database::relationship::RelationshipDeleteAction;
     use utopia_validators::object::{Nullable, WhiteList};
-    let action = context.optional(name, Value::Null, &Nullable(WhiteList::strict(&delete_actions())))?;
+    let actions = WhiteList::strict(&delete_actions());
+    let action = if nullable {
+        context.optional(name, Value::Null, &Nullable(actions))?
+    } else {
+        context.optional(name, Value::Null, &actions)?
+    };
     Ok(action.as_str().and_then(RelationshipDeleteAction::try_from_value))
 }
 
@@ -519,7 +525,7 @@ impl Input for OnDelete {
     type Output = Option<utopia_database::relationship::RelationshipDeleteAction>;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
-        delete_action(context, name)
+        delete_action(context, name, self.0)
     }
 }
 
@@ -536,7 +542,9 @@ impl Input for NewOnDelete {
     type Output = utopia_database::relationship::RelationshipDeleteAction;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
-        Ok(delete_action(context, name)?.unwrap_or(Self::Output::Restrict))
+        let action =
+            context.optional(name, Value::Null, &utopia_validators::object::WhiteList::strict(&delete_actions()))?;
+        Ok(action.as_str().and_then(Self::Output::try_from_value).unwrap_or(Self::Output::Restrict))
     }
 }
 
@@ -781,8 +789,8 @@ impl Input for IndexKind {
     }
 }
 
-/// `new Key(true, $dbForProject->getMaxUidLength())`, as an item's validator.
-struct ColumnKey(utopia_database::validator::key::Key);
+/// A database key as a parameter or list item validator.
+pub(super) struct ColumnKey(pub(super) utopia_database::validator::key::Key);
 
 impl utopia_validators::object::Validator for ColumnKey {
     fn description(&self) -> String {
@@ -803,7 +811,7 @@ impl utopia_validators::object::Validator for Coordinates {
     }
 
     fn is_valid(&self, value: &Value) -> bool {
-        value.is_array() && self.0.is_valid(&utopia_database::value::from_plain(php_std::Value::from_json(value)))
+        self.0.is_valid(&utopia_database::value::from_plain(php_std::Value::from_json(value)))
     }
 }
 
@@ -823,6 +831,10 @@ impl Input for SpatialDefault {
         use utopia_database::validator::spatial::Spatial;
         let value =
             sent(context, name, true, &utopia_validators::object::Nullable(Coordinates(Spatial::new(self.0.name()))))?;
+        // Spatial accepts WKT, but the action takes coordinate arrays only.
+        if value.is_string() {
+            return Err(Error::invalid_param(name, "Value must be an array of coordinates or null"));
+        }
         Ok(utopia_database::value::from_plain(php_std::Value::from_json(&value)))
     }
 }

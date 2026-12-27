@@ -139,7 +139,7 @@ mod tests {
                     | "createVcsDeployment"
                     | "updateDeploymentStatus"
             ) {
-                assert!(!route.is_rust());
+                assert_eq!(route.is_rust(), route.name() == "updateFunctionDeployment", "{}", route.path());
                 let spec = route.spec().expect("deployment SDK contract");
                 let (code, model) = match route.name() {
                     "updateFunctionDeployment" => (200, "function"),
@@ -181,7 +181,7 @@ mod tests {
                 continue;
             }
             if matches!(route.name(), "createFunction" | "updateFunction") {
-                assert!(!route.is_rust());
+                assert!(route.is_rust(), "{}", route.path());
                 let spec = route.spec().expect("configuration SDK contract");
                 let create = route.method() == Method::POST;
                 assert_eq!(spec["responses"][0]["code"], if create { 201 } else { 200 });
@@ -207,7 +207,7 @@ mod tests {
                 continue;
             }
             if route.method() == Method::DELETE {
-                assert_eq!(route.is_rust(), route.name() == "deleteVariable", "{}", route.path());
+                assert!(route.is_rust(), "{}", route.path());
                 let spec = route.spec().expect("deletes have SDK contracts");
                 assert_eq!(spec["responses"][0]["code"], 204);
                 assert_eq!(spec["responses"][0]["model"], "none");

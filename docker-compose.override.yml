@@ -176,16 +176,8 @@ services:
   appwrite-worker-videos:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-videos/Dockerfile
+    image: appwrite-worker-videos-dev
   appwrite-worker-certificates:
     build:
       context: .
@@ -781,6 +773,7 @@ services:
         || PathPrefix(`/v1/vcs/installations`)
         || PathPrefix(`/v1/vcs/github/installations/`)
         || PathPrefix(`/v1/tokens/`)
+        || PathPrefix(`/v1/videos`)
         || PathPrefix(`/v1/webhooks`)
         || PathRegexp(`^/v1/projects/[^/]+/webhooks`)
         || PathPrefix(`/v1/monitors`)
