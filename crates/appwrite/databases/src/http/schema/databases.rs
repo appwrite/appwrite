@@ -115,6 +115,14 @@ fn plain(value: &Json) -> utopia_database::value::Array {
     }
 }
 
+/// What an update found.
+enum Updated {
+    Missing,
+    /// PHP serves it.
+    Dedicated,
+    Row(Document),
+}
+
 pub(in crate::http) async fn update(
     context: &mut ActionContext<'_>,
     api: Api,
@@ -126,15 +134,21 @@ pub(in crate::http) async fn update(
     let db = context.db()?;
     // PHP's `if ($name)`.
     let name = name.filter(|name| !name.is_empty() && name != "0");
-    context.commit();
+    let cloud = context.config().edition == "cloud";
+    let writing = AtomicBool::new(false);
     // A missing database is no error inside the transaction, which would run it again.
     let updated = Box::pin(db.with_transaction(|| {
-        let (db, name, description) = (db.clone(), name.clone(), description.clone());
+        let (db, name, description, writing) = (db.clone(), name.clone(), description.clone(), &writing);
         async move {
+            writing.store(false, Ordering::SeqCst);
             let current = db.get_document("databases", id, Vec::new(), true).await?;
             if current.is_empty() || !api.serves(&current) {
-                return Ok(None);
+                return Ok(Updated::Missing);
             }
+            if cloud && dedicated(&current) {
+                return Ok(Updated::Dedicated);
+            }
+            writing.store(true, Ordering::SeqCst);
             let mut updates = Document::empty();
             if let Some(name) = &name {
                 updates.put("name", Value::from(name.as_str()));
@@ -148,32 +162,31 @@ pub(in crate::http) async fn update(
             let name = name.unwrap_or_else(|| current.string_or_empty("name"));
             let description = description.unwrap_or_else(|| current.string_or_empty("description"));
             updates.put("search", Value::from(format!("{id} {name} {description}").as_str()));
-            db.update_document("databases", id, updates).await.map(Some)
+            db.update_document("databases", id, updates).await.map(Updated::Row)
         }
     }))
-    .await?;
-    let Some(mut document) = updated else {
-        return Err(Error::with_params(ErrorType::DatabaseNotFound, &[id]));
+    .await;
+    if writing.load(Ordering::SeqCst) {
+        context.commit();
+    }
+    let document = match updated? {
+        Updated::Row(document) => document,
+        Updated::Missing => return Err(Error::with_params(ErrorType::DatabaseNotFound, &[id])),
+        Updated::Dedicated => return Err(context.refuse(Unported::DedicatedDatabase)),
     };
     context.event_param("databaseId", document.id());
     context.event_database(&document);
-    // Only TablesDB's own update answers with the state of the compute.
-    if api == Api::Collections {
-        document.remove(LINK);
-    }
     let models = databases(context, &db, api, std::slice::from_ref(&document)).await?;
     rules::json(&models[0])
 }
 
-/// The attribute that names a database's dedicated compute.
-const LINK: &str = "dedicatedDatabaseId";
-
 /// Whether a database has a compute of its own, by its link or by a DSN with a user
-/// (`backingComputeId()`). PHP deletes the two together.
+/// (`backingComputeId()`): PHP serves its writes.
 fn dedicated(database: &Document) -> bool {
     let dsn = database.string_or_empty("database");
     let dsn = Dsn::parse(&dsn).or_else(|_| Dsn::parse(&format!("mysql://{dsn}")));
-    !database.string_or_empty(LINK).is_empty() || dsn.is_ok_and(|dsn| dsn.user().is_some_and(|user| !user.is_empty()))
+    !database.string_or_empty("dedicatedDatabaseId").is_empty()
+        || dsn.is_ok_and(|dsn| dsn.user().is_some_and(|user| !user.is_empty()))
 }
 
 pub(in crate::http) async fn delete(context: &mut ActionContext<'_>, api: Api, id: &str) -> Result<Response> {

@@ -217,13 +217,19 @@ async fn cloud_databases_are_rendered_by_the_edition_or_declined() {
         let path = format!("{root}/{id}");
         let named = support::send_json(&edition, "PUT", &path, &headers, Some(&json!({"name": "Named"}))).await;
         assert_eq!((named.status, &named.body), (200, &expected), "{}", named.raw);
-        // A database with a compute of its own is deleted by PHP, together with the compute.
+        // PHP serves both writes of a database with a compute of its own.
         let dedicated = format!("dedicated-{product}");
         support::database(&seeded.db, &dedicated, product, true, "mysql://user:secret@compute/db").await;
-        let answer = support::send_json(&edition, "DELETE", &format!("{root}/{dedicated}"), &headers, None).await;
-        assert_eq!(handover(&answer).as_deref(), Some("dedicatedDatabase"), "{}", answer.raw);
-        assert!(!answer.raw.contains("secret"), "{}", answer.raw);
-        assert!(!seeded.db.get_document("databases", &dedicated, vec![], false).await.unwrap().is_empty());
+        let kept = seeded.db.get_document("databases", &dedicated, vec![], false).await.unwrap();
+        for (method, body) in [("PUT", Some(json!({"name": "Named"}))), ("DELETE", None)] {
+            let answer =
+                support::send_json(&edition, method, &format!("{root}/{dedicated}"), &headers, body.as_ref()).await;
+            assert_eq!(handover(&answer).as_deref(), Some("dedicatedDatabase"), "{method} {}", answer.raw);
+            assert!(!answer.raw.contains("secret"), "{}", answer.raw);
+            let row = seeded.db.get_document("databases", &dedicated, vec![], false).await.unwrap();
+            assert_eq!(row.string_or_empty("name"), kept.string_or_empty("name"), "{method}");
+            assert!(!row.is_empty(), "{method}");
+        }
     }
     remove_databases("schema-cloud");
 }
