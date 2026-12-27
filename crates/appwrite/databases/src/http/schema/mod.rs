@@ -14,7 +14,7 @@ pub(super) mod relationships;
 pub(super) mod spatial;
 pub(super) mod vectors;
 
-use super::database_fields::Field;
+use super::database_fields::{ColumnKey, Field};
 use appwrite_core::database::LIMIT_COUNT;
 use appwrite_core::database::collections::Schema;
 use appwrite_core::database::cursor::{cursor_id, resolve_cursor, set_cursor};
@@ -132,7 +132,9 @@ impl Input for NewKey {
         if context.param(name).is_none_or(serde_json::Value::is_null) {
             return Ok(None);
         }
-        IndexKey.read(context, name).map(Some)
+        let key = ColumnKey(Key::new(false, context.db()?.max_uid_length()));
+        let value = context.optional(name, serde_json::Value::Null, &utopia_validators::object::Nullable(key))?;
+        Ok(value.as_str().map(str::to_owned))
     }
 }
 
