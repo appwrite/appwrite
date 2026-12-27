@@ -103,11 +103,15 @@ class Update extends Action
             ->setAttribute('status', 'pending')
             ->setAttribute('dateUpdated', \time());
 
-        $publisherForMigrations->enqueue(new MigrationMessage(
+        $enqueued = $publisherForMigrations->enqueue(new MigrationMessage(
             project: $project,
             migration: $migration,
             platform: $platform,
         ));
+
+        if ($enqueued === false) {
+            throw new Exception(Exception::GENERAL_SERVER_ERROR);
+        }
 
         $queueForEvents->setParam('migrationId', $migration->getId());
 
