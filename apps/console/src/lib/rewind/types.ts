@@ -116,6 +116,9 @@ export interface RewindData {
   phone: boolean
 }
 
+/** What the story needs to start. Deployments follow on their own. */
+export type RewindStoryData = Omit<RewindData, 'ships'>
+
 export type RewindSlideId =
   | 'opening'
   | 'arrival'

@@ -349,10 +349,12 @@ final class VideosCustomServerTest extends Scope
      * The list returns every codec; one ladder is a Query.equal('codec', [...])
      * filter. Only h264 is enabled here, so no hevc or vp9 profile can exist.
      */
+    #[Group('projectReads')]
     public function testListProfilesByCodec(): void
     {
         $all = $this->client->call(Client::METHOD_GET, '/project/videos/profiles', $this->headers());
         $this->assertEquals(200, $all['headers']['status-code']);
+        $this->assertRustRead($all);
         $allIds = \array_column($all['body']['profiles'], '$id');
         $this->assertNotEmpty($allIds);
         $this->assertEquals(\count($allIds), $all['body']['total']);
@@ -1440,7 +1442,7 @@ final class VideosCustomServerTest extends Scope
             (new Command('docker'))
                 ->argument('exec')
                 ->flag('-i')
-                ->argument('appwrite')
+                ->argument('appwrite-worker-videos')
                 ->argument('ffprobe')
                 ->argument('-v')->argument('error')
                 ->argument('-select_streams')->argument('a:0')
@@ -1820,7 +1822,7 @@ final class VideosCustomServerTest extends Scope
             );
             $outbound = \array_sum(\array_column($usage['body']['metrics'][1]['points'], 'value'));
             $this->assertGreaterThan(0, $outbound);
-            $this->assertLessThan(Base::SOURCE_OPTIONS['request_size'], $outbound, 'a range the worker read was counted as bandwidth');
+            $this->assertLessThan(1024 * 1024, $outbound, 'a range the worker read was counted as bandwidth');
             $this->assertLessThan($size, $outbound);
         }, 60_000, 500);
     }

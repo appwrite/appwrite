@@ -17,16 +17,16 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "get",
     scopes: &["vectorsdb.read"],
     groups: GROUPS,
-    labels: Labels { usage_resource: "database/{request.databaseId}", before_auth: Some(schema::database_route), ..PRODUCT_LABELS },
+    labels: Labels { usage_resource: "database/{request.databaseId}", ..PRODUCT_LABELS },
     summary: "Get database",
     description: "/docs/references/vectorsdb/get.md",
     group: "vectorsdb",
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[ok!("database")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    schema::get_database(&context.db()?, Api::Vectors, &params.database_id).await
+    schema::get_database(context, Api::Vectors, &params.database_id).await
 }

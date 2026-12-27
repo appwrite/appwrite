@@ -28,7 +28,7 @@ pub const ROUTE: Route = route!(
     content_type: "",
     params: Params,
     responses: &[(204, "none")],
-    serve: Ready(action)
+    serve: Rust(action)
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
@@ -47,8 +47,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     context.commit();
     db.delete_document("topics", topic.id()).await?;
     if let Err(error) = context.publisher().publish_value(&context.config().queue_deletes, message).await {
-        tracing::error!(error, project = context.project().id, topic = sequence, "Topic cleanup not queued");
-        return Err(Error::internal("Could not queue the topic's cleanup"));
+        tracing::error!(%error, project = context.project().id, topic = sequence, "Topic cleanup not queued");
+        return Err(error.into());
     }
     context.event_param("topicId", topic.id());
 

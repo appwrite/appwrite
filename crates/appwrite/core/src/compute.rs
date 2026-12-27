@@ -6,8 +6,7 @@ mod versions;
 
 use std::path::PathBuf;
 
-use serde::de::{DeserializeOwned, Error as _};
-use serde::{Deserialize, Deserializer};
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::assets;
@@ -35,30 +34,57 @@ impl Reason for Unavailable {
 pub struct Catalogs {
     versions: Versions,
     function_frameworks: Vec<FunctionFramework>,
+    framework_config: Vec<(String, FunctionFramework)>,
+    pub(crate) events: Option<Map<String, Value>>,
     function_templates: Vec<FunctionTemplate>,
 }
 
 impl Catalogs {
+    /// The latest enabled runtime, falling back to the latest version in the catalog.
+    pub fn detected_runtime(&self, name: &str, enabled: &[String]) -> Option<String> {
+        let versions = self.versions.group(&name.to_uppercase());
+        let enabled = allow_list(enabled);
+        versions.iter().rev().find(|id| enabled.contains(id)).or_else(|| versions.last()).cloned()
+    }
+
     /// `None` when a file is missing or invalid: PHP then serves the lists.
     pub(crate) async fn load(config: &Config, hooks: &dyn Hooks) -> Option<Self> {
         let versions = Versions::load(config).await?;
         let enabled = allow_list(&config.functions_runtimes);
 
-        let Entries(mut function_frameworks) =
-            read::<Entries<FunctionFramework>>(config.asset(assets::FUNCTION_FRAMEWORKS)).await?;
+        let entries = read::<Map<String, Value>>(config.asset(assets::FUNCTION_FRAMEWORKS)).await?;
+        let framework_config = entries
+            .into_iter()
+            .map(|(key, value)| serde_json::from_value(value).map(|framework| (key, framework)))
+            .collect::<Result<Vec<(String, FunctionFramework)>, _>>()
+            .inspect_err(|error| tracing::error!(%error, "invalid function framework"))
+            .ok()?;
+        let mut function_frameworks = framework_config.iter().map(|(_, item)| item.clone()).collect();
         frameworks::expand(&mut function_frameworks, &versions, &enabled);
 
         let mut function_templates: Vec<FunctionTemplate> = read(config.asset(assets::FUNCTION_TEMPLATES)).await?;
         function_templates.extend(hooks.function_templates());
         templates::expand(&mut function_templates, &versions, &enabled);
 
-        Some(Self { versions, function_frameworks, function_templates })
+        // A missing file leaves function writes on PHP.
+        let events = read(config.asset(assets::EVENTS)).await;
+        Some(Self { versions, function_frameworks, framework_config, events, function_templates })
+    }
+
+    /// Function writes validate against the host catalog before checking the runtime stage.
+    pub fn runtime_ids(&self) -> impl Iterator<Item = &str> {
+        self.versions.ids()
+    }
+
+    /// PHP validates against the file keys even when a framework has no enabled versions on the list route.
+    pub fn function_framework_keys(&self) -> impl Iterator<Item = &str> {
+        self.framework_config.iter().map(|(key, _)| key.as_str())
     }
 }
 
 /// `Permission::getPermissions()`: the owners and developers of the project's team, of all its
 /// projects or of this one.
-pub(crate) fn permissions(team: &str, project: &str) -> Vec<String> {
+pub fn permissions(team: &str, project: &str) -> Vec<String> {
     let mut permissions = Vec::new();
     for prefix in [String::new(), format!("project-{project}-")] {
         for action in ["read", "update", "delete"] {
@@ -80,19 +106,6 @@ async fn read<T: DeserializeOwned>(path: PathBuf) -> Option<T> {
     serde_json::from_slice(&bytes)
         .inspect_err(|error| tracing::error!(file = %path.display(), %error, "invalid compute catalog"))
         .ok()
-}
-
-/// The entries of a file keyed by ID, in file order.
-#[derive(Deserialize)]
-#[serde(bound = "T: DeserializeOwned")]
-struct Entries<T>(#[serde(deserialize_with = "values")] Vec<T>);
-
-/// The values of an object, in its order.
-fn values<'de, D: Deserializer<'de>, T: DeserializeOwned>(deserializer: D) -> Result<Vec<T>, D::Error> {
-    Map::<String, Value>::deserialize(deserializer)?
-        .into_iter()
-        .map(|(_, value)| serde_json::from_value(value).map_err(D::Error::custom))
-        .collect()
 }
 
 #[cfg(test)]

@@ -16,7 +16,7 @@ use crate::photos::Owner;
 pub(crate) const SURFACE: &str = "#4F4F4F";
 const FIGURE: &str = "#FFFFFF";
 
-/// heroicons' `user` and `user-group`, solid (MIT), on a 24x24 grid (`Fallback.php`).
+/// heroicons' `user` and `user-group`, solid (MIT), on a 24x24 grid.
 const USER: &str = "M7.5 6a4.5 4.5 0 1 1 9 0a4.5 4.5 0 0 1-9 0ZM3.751 20.105a8.25 8.25 0 0 1 16.498 0 .75.75 0 0 1-.437.695A18.683 18.683 0 0 1 12 22.5c-2.786 0-5.433-.608-7.812-1.7a.75.75 0 0 1-.437-.695Z";
 const TEAM: &str = "M8.25 6.75a3.75 3.75 0 1 1 7.5 0a3.75 3.75 0 0 1-7.5 0ZM15.75 9.75a3 3 0 1 1 6 0a3 3 0 0 1-6 0ZM2.25 9.75a3 3 0 1 1 6 0a3 3 0 0 1-6 0ZM6.31 15.117A6.745 6.745 0 0 1 12 12a6.745 6.745 0 0 1 6.709 7.498a.75 .75 0 0 1-.372 .568A12.696 12.696 0 0 1 12 21.75c-2.305 0-4.47-.612-6.337-1.684a.75 .75 0 0 1-.372-.568a6.787 6.787 0 0 1 1.019-4.38ZM5.082 14.254a8.287 8.287 0 0 0-1.308 5.135a9.687 9.687 0 0 1-1.764-.44l-.115-.04a.563 .563 0 0 1-.373-.487l-.01-.121a3.75 3.75 0 0 1 3.57-4.047ZM20.226 19.389a8.287 8.287 0 0 0-1.308-5.135a3.75 3.75 0 0 1 3.57 4.047l-.01 .121a.563 .563 0 0 1-.373 .486l-.115 .04c-.567 .2-1.156 .349-1.764 .441Z";
 
@@ -117,7 +117,7 @@ pub(crate) fn initials(
     width: u32,
     height: u32,
     background: &str,
-) -> ImageResult<Vec<u8>> {
+) -> ImageResult<Canvas> {
     let width = if width == 0 { 500 } else { width };
     let height = if height == 0 { 500 } else { height };
     // Longer initials shrink to keep fitting the square.
@@ -130,12 +130,12 @@ pub(crate) fn initials(
         x: f64::from(width) / 1.97,
         y: f64::from(height) / 2.0 + size / 3.0,
     };
-    Canvas::blank(width, height, background, Limits::default())?.draw(drawing)?.encode(OutputFormat::Png, None)
+    Canvas::blank(width, height, background, Limits::default())?.draw(drawing)
 }
 
 /// `Fallback::render()`: the mark of a user or team without a photo, just over half as large as
 /// the image, in its centre.
-pub(crate) fn placeholder(owner: Owner, width: u32, height: u32) -> ImageResult<Vec<u8>> {
+pub(crate) fn placeholder(owner: Owner, width: u32, height: u32) -> ImageResult<Canvas> {
     let mark = f64::from(width.min(height)) * 0.55;
     let drawing = Drawing::Path {
         data: match owner {
@@ -148,5 +148,5 @@ pub(crate) fn placeholder(owner: Owner, width: u32, height: u32) -> ImageResult<
         y: (f64::from(height) - mark) / 2.0,
         scale: mark / 24.0,
     };
-    Canvas::blank(width, height, SURFACE, Limits::default())?.draw(drawing)?.encode(OutputFormat::Png, None)
+    Canvas::blank(width, height, SURFACE, Limits::default())?.draw(drawing)
 }

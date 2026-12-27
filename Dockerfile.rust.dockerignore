@@ -19,6 +19,7 @@
 !docs/references
 !app/config/alerts.json
 !app/config/auth-methods.json
+!app/config/events.json
 !app/config/function-frameworks.json
 !app/config/runtime-stages.json
 !app/config/templates/function.json

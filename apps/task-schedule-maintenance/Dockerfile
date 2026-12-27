@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 #
-# Appwrite inactive maintenance scheduler (apps/task-schedule-maintenance).
+# Appwrite maintenance scheduler (apps/task-schedule-maintenance).
 #
 #   docker build -f apps/task-schedule-maintenance/Dockerfile -t appwrite/appwrite:dev-task-schedule-maintenance .
 #

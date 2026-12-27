@@ -146,6 +146,8 @@ function cardBox(
 
 interface RewindStageProps {
   data: RewindData | null
+  /** Some of the data is still on its way. */
+  isLoading: boolean
   canAutoplay: boolean
   /** Shown on the opening while there is no data to tell a story with. */
   intro: ReactNode
@@ -161,6 +163,7 @@ interface RewindStageProps {
 
 export function RewindStage({
   data,
+  isLoading,
   canAutoplay,
   intro,
   onCreateProject,
@@ -629,6 +632,7 @@ export function RewindStage({
             headline={slide.headline}
             earned={earned}
             picked={getCardStampIds(earned, choices)}
+            isLoading={isLoading}
             choices={choices}
             hasProject={data.project !== null}
             onChoose={choose}

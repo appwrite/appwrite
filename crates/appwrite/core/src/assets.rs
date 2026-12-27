@@ -8,6 +8,7 @@ pub const CONTINENTS: &str = "app/config/locale/continents.json";
 pub const COUNTRIES: &str = "app/config/locale/countries.json";
 pub const CURRENCIES: &str = "app/config/locale/currencies.json";
 pub const EUROPEAN_UNION: &str = "app/config/locale/eu.json";
+pub const EVENTS: &str = "app/config/events.json";
 pub const FONT: &str = "app/assets/fonts/inter-v8-latin-regular.ttf";
 pub const FUNCTION_FRAMEWORKS: &str = "app/config/function-frameworks.json";
 pub const FUNCTION_TEMPLATES: &str = "app/config/templates/function.json";

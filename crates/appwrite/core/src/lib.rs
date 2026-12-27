@@ -37,6 +37,8 @@ pub mod assets;
 pub mod auth;
 pub mod avatars;
 pub mod bus;
+mod cache_health;
+mod cache_socket;
 pub mod cleanups;
 pub mod compute;
 pub mod config;

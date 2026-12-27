@@ -77,32 +77,34 @@ class Update extends Action
         Authorization $authorization,
         Event $queueForEvents,
     ): void {
-        $auths = $project->getAttribute('auths', []);
+        $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $userId, $userEmail, $userPhone, $userName, $userMFA, $userAccessedAt): Document {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
 
-        if ($userId !== null) {
-            $auths['membershipsUserId'] = $userId;
-        }
-        if ($userEmail !== null) {
-            $auths['membershipsUserEmail'] = $userEmail;
-        }
-        if ($userPhone !== null) {
-            $auths['membershipsUserPhone'] = $userPhone;
-        }
-        if ($userName !== null) {
-            $auths['membershipsUserName'] = $userName;
-        }
-        if ($userMFA !== null) {
-            $auths['membershipsMfa'] = $userMFA;
-        }
-        if ($userAccessedAt !== null) {
-            $auths['membershipsUserAccessedAt'] = $userAccessedAt;
-        }
+            $auths = $project->getAttribute('auths', []);
 
-        $updates = new Document([
-            'auths' => $auths,
-        ]);
+            if ($userId !== null) {
+                $auths['membershipsUserId'] = $userId;
+            }
+            if ($userEmail !== null) {
+                $auths['membershipsUserEmail'] = $userEmail;
+            }
+            if ($userPhone !== null) {
+                $auths['membershipsUserPhone'] = $userPhone;
+            }
+            if ($userName !== null) {
+                $auths['membershipsUserName'] = $userName;
+            }
+            if ($userMFA !== null) {
+                $auths['membershipsMfa'] = $userMFA;
+            }
+            if ($userAccessedAt !== null) {
+                $auths['membershipsUserAccessedAt'] = $userAccessedAt;
+            }
 
-        $project = $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), $updates));
+            return $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                'auths' => $auths,
+            ])));
+        });
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents

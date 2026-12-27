@@ -2943,6 +2943,7 @@ dependencies = [
 name = "utopia-circuit-breaker"
 version = "0.1.0"
 dependencies = [
+ "event-listener",
  "hex",
  "sha1 0.10.7",
  "thiserror",
@@ -3072,6 +3073,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "utopia-dsn",
+ "utopia-system",
  "xxhash-rust",
 ]
 

@@ -9,7 +9,7 @@ pub const ROUTE: Route = route!(
     summary: "List webhooks",
     description: "Get a list of all webhooks belonging to the project. You can use the query params to filter your results.",
     auth: &["Admin", "Key"], params: List, responses: &[ok!("webhookList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: List) -> Result<Reply> {
@@ -30,7 +30,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: List) -> Result<Reply> {
 
     let (rows, total) = authorization.skip(queries.find_page::<Webhook>(&db, WEBHOOKS, total)).await?;
     let render = ctx.render();
-    let webhooks = rows.into_iter().map(|webhook| WebhookModel { webhook, render }).collect();
+    let webhooks = rows.into_iter().map(|webhook| WebhookModel { secret: None, webhook, render }).collect();
 
     Ok(ctx.ok(&WebhookList { total, webhooks }))
 }

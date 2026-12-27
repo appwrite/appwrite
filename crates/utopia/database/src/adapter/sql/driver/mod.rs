@@ -63,6 +63,25 @@ use crate::value::Value;
 
 pub(crate) use placeholders::Dialect;
 
+/// A PostgreSQL connection to a pre-resolved address with TLS verification
+/// against the original host name. A lost connection is never re-resolved.
+#[cfg(feature = "postgres-tls")]
+pub struct PinnedPostgres(postgres::Conn);
+
+#[cfg(feature = "postgres-tls")]
+impl PinnedPostgres {
+    /// Connect to the checked address, using the configured host for TLS.
+    pub async fn connect(mut config: Config, address: std::net::IpAddr) -> Result<Self> {
+        config.tls = true;
+        postgres::Conn::connect_at(&config, Some(address)).await.map(Self)
+    }
+
+    /// Run a query on the same connection.
+    pub async fn query(&mut self, sql: &str) -> Result<Rows> {
+        self.0.query(sql).await
+    }
+}
+
 /// The driver a [`Connection`] runs on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Driver {

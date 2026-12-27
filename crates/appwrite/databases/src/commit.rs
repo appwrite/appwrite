@@ -116,7 +116,8 @@ impl Operation {
             data.remove(&id);
             previous.set_many(data)?;
             data = previous.into_array();
-        } else if matches!(self.action, Action::Create | Action::Upsert) {
+        } else if matches!(self.action, Action::Create | Action::Upsert) && self.document_id != "0" {
+            // PHP takes the ID "0" for none.
             data.set(id, Value::from(self.document_id.as_str()));
         }
         for key in METADATA {
@@ -614,6 +615,11 @@ pub(crate) async fn replay<'a>(
                         continue;
                     }
                 };
+                let key = if id == "0" && !dependent {
+                    (operation.collection, Cow::Owned(written.id().to_owned()))
+                } else {
+                    key
+                };
                 state.insert(key, if keep_documents { written } else { Document::empty() });
                 writes += 1;
                 events.push((index, None));
@@ -650,6 +656,11 @@ pub(crate) fn refusal(api: Api, failure: Failure<'_>) -> Error {
     }
     if error.is_a(Kind::Duplicate) || error.is_a(Kind::Conflict) {
         return Error::new(ErrorType::TransactionConflict);
+    }
+    if error.is_a(Kind::Restricted) {
+        let kind =
+            if api == Api::Tables { ErrorType::RowDeleteRestricted } else { ErrorType::DocumentDeleteRestricted };
+        return Error::new(kind);
     }
     let kind = if error.is_a(Kind::Relationship) {
         ErrorType::RelationshipValueInvalid

@@ -17,7 +17,14 @@ use appwrite_core::platform::{Limit, Route};
 use appwrite_server::{MODULES, RETIRED};
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
-const DIFFERENCES: &[(&str, &str, &str)] = &[];
+///
+/// The action of a video's thumbnail has the response cache of its own that PHP's labels ask the
+/// hooks for.
+const DIFFERENCES: &[(&str, &str, &str)] = &[
+    ("GET", "/v1/videos/:videoId/thumbnails/:thumbnailId", "cache"),
+    ("GET", "/v1/videos/:videoId/thumbnails/:thumbnailId", "cache.resource"),
+    ("GET", "/v1/videos/:videoId/thumbnails/:thumbnailId", "cache.resourceType"),
+];
 
 /// Routes PHP declares in `app/controllers/general.php`, which has no action class to compare.
 const CONTROLLERS: &[(&str, &str)] = &[("GET", "/v1/ping")];
@@ -223,6 +230,16 @@ fn actions(directory: &Path, found: &mut Vec<Action>) {
             let expanded = base
                 .replace("self::PREFIX . '/*'", &format!("'{prefix}/*'"))
                 .replace("self::PREFIX", &format!("'{prefix}'"));
+            format!("{source}\n{expanded}")
+        } else if source.contains(r"use Appwrite\Platform\Modules\VCS\Http\Authorize\Base;")
+            && source.contains("extends Base")
+        {
+            let provider = returned(&source, "getProvider").expect("authorize action must supply a provider key");
+            let name = returned(&source, "getProviderName").expect("authorize action must supply a provider name");
+            let base =
+                std::fs::read_to_string(root().join("src/Appwrite/Platform/Modules/VCS/Http/Authorize/Base.php"))
+                    .unwrap();
+            let expanded = base.replace("' . $key . '", &provider).replace("' . $name . '", &name);
             format!("{source}\n{expanded}")
         } else {
             source

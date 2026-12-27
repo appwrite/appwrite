@@ -386,10 +386,7 @@ async fn enqueue(context: &ActionContext<'_>, message_id: &str) -> Result<()> {
     });
     let queue = &context.config().queue_messaging;
     context.publisher().publish_value(queue, job).await.map_err(|error| {
-        tracing::error!(error, project = context.project().id, message = message_id, "Message not queued");
-        Error::with_message(
-            ErrorType::GeneralServiceUnavailable,
-            "The message was saved, but could not be confirmed as queued for delivery.",
-        )
+        tracing::error!(%error, project = context.project().id, message = message_id, "Message not queued");
+        error.into()
     })
 }

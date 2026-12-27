@@ -4,7 +4,7 @@ use appwrite_core::database::documents;
 use appwrite_core::database::filters::LIMIT_SUBQUERY;
 use appwrite_core::platform::params::{Bool, Input, Parameter, Queries, QueryList, StaticQueries};
 use appwrite_core::platform::{ActionContext, Audit, Context, Group, Labels, Limit, Part, Reply, Route};
-use appwrite_core::{Error, ErrorType, Result, ok, param, params, route, validators};
+use appwrite_core::{Error, ErrorType, Result, ok, params, route, validators};
 use serde_json::{Value, json};
 use utopia_database::{Database, Query};
 use utopia_http::Method;

@@ -12,7 +12,7 @@ pub const ROUTE: Route = route!(
     summary: "Delete webhook",
     description: "Delete a webhook by its unique ID. Once deleted, the webhook will no longer receive project events. ",
     auth: &["Admin", "Key"], content_type: "", params: ById, responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: ById) -> Result<Reply> {

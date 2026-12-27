@@ -73,7 +73,7 @@ impl Input for ProductTransactionId {
     type Output = Option<String>;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
-        let value = context.optional(name, Json::Null, &Nullable(appwrite_core::validators::uid()))?;
+        let value = context.optional(name, Json::Null, &appwrite_core::validators::uid())?;
         Ok(value.as_str().map(str::to_owned))
     }
 }
@@ -150,6 +150,9 @@ pub(crate) async fn read(
     let parents = api::collection(context, api, &db, database, &collection_id).await?;
 
     let queries = Query::parse_queries(&queries, false)?;
+    if queries.iter().any(|query| query.method().is_join()) {
+        return Err(context.refuse(Unported::Join));
+    }
     let selects = Query::group_by_type(&queries)?.selections;
     // A read within a transaction is served here when it names no queries and the collection
     // has no relationships (PHP's transaction read neither projects nor skips relationships

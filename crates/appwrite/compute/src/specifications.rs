@@ -56,7 +56,11 @@ pub struct Allowed {
 }
 
 impl Allowed {
-    pub fn new(plan: Option<Map<String, Value>>, config: &Config, key: &str) -> Self {
+    pub fn for_plan(context: &ActionContext<'_>, key: &str) -> Self {
+        Self::new(context.plan(), context.config(), key)
+    }
+
+    fn new(plan: Option<Map<String, Value>>, config: &Config, key: &str) -> Self {
         let included = included(plan.as_ref(), key);
         let slugs = available(config)
             .map(|size| size.slug)

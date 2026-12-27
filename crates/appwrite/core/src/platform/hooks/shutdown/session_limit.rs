@@ -19,7 +19,7 @@ impl Job {
             return;
         }
         let Some(mut cleanup) = self.state.cleanups.start(&self.project.id, user_id, limit) else { return };
-        let Ok(db) = self.state.databases.project(&self.project, Databases::unchecked()) else { return };
+        let Ok(db) = self.state.request_database(&self.route, &self.project, Databases::unchecked()) else { return };
         Databases::scope(&db, &self.scope);
         while let Some(limit) = cleanup.take() {
             let Ok(Some(user)) = crate::database::documents::load_user(&db, user_id).await else { break };

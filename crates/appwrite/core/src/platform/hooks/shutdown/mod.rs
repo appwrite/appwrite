@@ -146,14 +146,12 @@ pub(in crate::platform) fn prepare(
     let runs_hooks = status.as_u16() < 400 && !context.state.is_shadow();
     let kept = runs_hooks.then(|| context.state.hooks.finishing(&context)).flatten();
     let user_agent = context.user_agent("");
-    // PHP's events carry the `user` resource's context: empty for a project
-    // or an organization key, the account for an account key.
-    // An action may name the event's user itself (`setUser()`).
-    let actor = match (&context.events.actor, &context.key, context.roles_user()) {
-        (Some(actor), _, _) => actor.clone(),
-        (None, Some(key), Some(u)) if key.kind == KeyType::Account => u.message_payload(),
-        (None, Some(_), _) | (None, None, None) => event::empty_user(),
-        (None, None, Some(u)) => u.message_payload(),
+    // The event's user is the one the action names (`setUser()`), else the one the
+    // request signed in as, whatever key it sends too.
+    let actor = match (&context.events.actor, context.roles_user()) {
+        (Some(actor), _) => actor.clone(),
+        (None, Some(user)) => user.message_payload(),
+        (None, None) => event::empty_user(),
     };
     let audit_actor = audits::actor(
         context.roles_user(),
@@ -309,10 +307,9 @@ fn resource_params(context: &Context, template: &str) -> serde_json::Map<String,
 /// Keep the original response for usage references even when events use a
 /// different payload. Parse it in the usage hook, after scheduling shutdown.
 #[derive(Clone)]
-struct UsageResource {
-    template: &'static str,
-    request: serde_json::Map<String, Value>,
-    response: Option<Bytes>,
+enum UsageResource {
+    Path(String),
+    Template { template: &'static str, request: serde_json::Map<String, Value>, response: Option<Bytes> },
 }
 
 impl UsageResource {
@@ -320,21 +317,30 @@ impl UsageResource {
         if !context.route.has_group(Group::Api) {
             return None;
         }
+        // The action's own path counts in every edition, the route's label only where it is read.
+        if let Some(path) = &context.usage_path {
+            return Some(Self::Path(path.clone()));
+        }
         let template = context.route.labels().usage_resource;
         if template.is_empty() || !context.state.hooks.usage_resource_path() {
             return None;
         }
         let request = resource_params(context, template);
         let reads_response = template.split('{').skip(1).any(|reference| !reference.starts_with("request."));
-        Some(Self { template, request, response: reads_response.then(|| body.clone()) })
+        Some(Self::Template { template, request, response: reads_response.then(|| body.clone()) })
     }
 
     fn render(&self) -> String {
-        let response = match self.response.as_ref().map(|body| serde_json::from_slice::<Value>(body)) {
-            Some(Ok(Value::Object(payload))) => payload,
-            _ => serde_json::Map::new(),
-        };
-        cache_write::render(self.template, &self.request, &response)
+        match self {
+            Self::Path(path) => path.clone(),
+            Self::Template { template, request, response } => {
+                let payload = match response.as_ref().map(|body| serde_json::from_slice::<Value>(body)) {
+                    Some(Ok(Value::Object(payload))) => payload,
+                    _ => serde_json::Map::new(),
+                };
+                cache_write::render(template, request, &payload)
+            }
+        }
     }
 }
 
@@ -565,13 +571,13 @@ impl Job {
 
     async fn publish<T: serde::Serialize>(&self, queue: &str, payload: &T) {
         if let Err(e) = self.state.publisher.publish(queue, payload).await {
-            self.publish_failure(queue, &e);
+            self.publish_failure(queue, &e.to_string());
         }
     }
 
     async fn publish_value(&self, queue: &str, payload: Value) {
         if let Err(e) = self.state.publisher.publish_value(queue, payload).await {
-            self.publish_failure(queue, &e);
+            self.publish_failure(queue, &e.to_string());
         }
     }
 }

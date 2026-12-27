@@ -12,6 +12,7 @@ publish = false
 any_ascii.workspace = true
 appwrite-core.workspace = true
 bytes.workspace = true
+flate2.workspace = true
 hex.workspace = true
 # Only its tokenizer: the icons a page links.
 html5ever.workspace = true
@@ -24,7 +25,7 @@ sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 utopia-async.workspace = true
-utopia-client.workspace = true
+utopia-client = { workspace = true, features = ["http2"] }
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-dns.workspace = true
 utopia-http.workspace = true

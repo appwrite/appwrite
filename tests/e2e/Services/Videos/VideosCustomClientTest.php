@@ -12,6 +12,7 @@ use Tests\E2E\Scopes\SideClient;
 use Tests\E2E\Scopes\VideoCustom;
 use Tests\E2E\Services\Realtime\RealtimeBase;
 use Tests\E2E\Support\Videos\VideosPermissionsScope;
+use Tests\E2E\Traits\Impersonation;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Id;
@@ -39,6 +40,7 @@ final class VideosCustomClientTest extends Scope
         testConnectionFailureUnknownProject as protected;
         testConnectionRegionCheck as protected;
     }
+    use Impersonation;
     use SideClient;
     use VideoCustom;
     use VideosPermissionsScope;
@@ -1515,6 +1517,23 @@ final class VideosCustomClientTest extends Scope
         $this->waitForTimelineTerminalState($videoId);
         $deleted = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId, $this->sessionHeaders());
         $this->assertEquals(204, $deleted['headers']['status-code']);
+    }
+
+    public function testImpersonatedCreateBelongsToTheImpersonatedUser(): void
+    {
+        ['headers' => $headers, 'userId' => $userId] = $this->impersonate();
+
+        $created = $this->client->call(Client::METHOD_POST, '/videos', $headers, [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+        ]);
+        $this->assertEquals(201, $created['headers']['status-code']);
+        $this->assertEquals([
+            Permission::read(Role::user($userId)),
+            Permission::update(Role::user($userId)),
+            Permission::delete(Role::user($userId)),
+        ], $created['body']['$permissions']);
     }
 
     /**

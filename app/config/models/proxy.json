@@ -96,11 +96,11 @@
                     ]
                 },
                 "renewAt": {
-                    "description": "Certificate auto-renewal date in ISO 8601 format.",
+                    "description": "Certificate auto-renewal date in ISO 8601 format. Empty when unknown.",
                     "type": "string",
                     "format": "date-time",
-                    "default": "datetime",
-                    "examples": ["datetime"]
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
                 },
                 "expireAt": {
                     "description": "Certificate expiry date in ISO 8601 format. Empty when unknown or not checked yet.",

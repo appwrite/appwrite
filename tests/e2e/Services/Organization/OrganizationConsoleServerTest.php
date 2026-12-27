@@ -11,6 +11,7 @@ use Tests\E2E\Scopes\ProjectConsole;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
 use Tests\E2E\Support\Projects\ProjectDatabase;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
@@ -25,6 +26,19 @@ final class OrganizationConsoleServerTest extends Scope
     use ProjectConsole;
     use ProjectDatabase;
     use SideConsole;
+    use WithoutHandover;
+
+    private function projectReader(): Client
+    {
+        if (System::getEnv('_APP_RUST_MODULES', '') !== 'ready' || System::getEnv('_APP_E2E_RUST_ENDPOINT', '') === '') {
+            return $this->client;
+        }
+
+        $client = $this->clientWithoutHandover();
+        $client->addHeader('host', (string) \parse_url($this->endpoint, PHP_URL_HOST));
+
+        return $client;
+    }
 
     /**
      * A GraphQL field acts on the organization its own route names, as the same REST call does,
@@ -251,7 +265,7 @@ final class OrganizationConsoleServerTest extends Scope
         /**
          * Test for SUCCESS
          */
-        $response = $this->client->call(Client::METHOD_GET, '/organization/projects/' . $projectId, array_merge([
+        $response = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects/' . $projectId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getOrganizationHeaders()));
@@ -265,7 +279,7 @@ final class OrganizationConsoleServerTest extends Scope
         /**
          * Test for FAILURE - project not found
          */
-        $response = $this->client->call(Client::METHOD_GET, '/organization/projects/' . Id::unique(), array_merge([
+        $response = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects/' . Id::unique(), array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getOrganizationHeaders()));
@@ -298,7 +312,7 @@ final class OrganizationConsoleServerTest extends Scope
         $this->assertEquals(201, $otherProject['headers']['status-code']);
         $otherProjectId = $otherProject['body']['$id'];
 
-        $response = $this->client->call(Client::METHOD_GET, '/organization/projects/' . $otherProjectId, array_merge([
+        $response = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects/' . $otherProjectId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getOrganizationHeaders()));
@@ -416,7 +430,7 @@ final class OrganizationConsoleServerTest extends Scope
         /**
          * Test for SUCCESS - basic list
          */
-        $response = $this->client->call(Client::METHOD_GET, '/organization/projects', array_merge([
+        $response = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getOrganizationHeaders()));
@@ -429,7 +443,7 @@ final class OrganizationConsoleServerTest extends Scope
         /**
          * Test search queries
          */
-        $response = $this->client->call(Client::METHOD_GET, '/organization/projects', array_merge([
+        $response = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getOrganizationHeaders(), [
@@ -444,7 +458,7 @@ final class OrganizationConsoleServerTest extends Scope
         /**
          * Test pagination with limit
          */
-        $response = $this->client->call(Client::METHOD_GET, '/organization/projects', array_merge([
+        $response = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getOrganizationHeaders()), [
@@ -459,7 +473,7 @@ final class OrganizationConsoleServerTest extends Scope
         /**
          * Test pagination with offset
          */
-        $response = $this->client->call(Client::METHOD_GET, '/organization/projects', array_merge([
+        $response = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getOrganizationHeaders()), [
@@ -474,7 +488,7 @@ final class OrganizationConsoleServerTest extends Scope
         /**
          * Test query by name
          */
-        $response = $this->client->call(Client::METHOD_GET, '/organization/projects', array_merge([
+        $response = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getOrganizationHeaders()), [
@@ -490,7 +504,7 @@ final class OrganizationConsoleServerTest extends Scope
         /**
          * Test cursor pagination
          */
-        $response = $this->client->call(Client::METHOD_GET, '/organization/projects', array_merge([
+        $response = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getOrganizationHeaders()));
@@ -498,7 +512,7 @@ final class OrganizationConsoleServerTest extends Scope
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['projects']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/organization/projects', array_merge([
+        $response = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getOrganizationHeaders()), [
@@ -513,7 +527,7 @@ final class OrganizationConsoleServerTest extends Scope
         /**
          * Test for FAILURE - invalid cursor
          */
-        $response = $this->client->call(Client::METHOD_GET, '/organization/projects', array_merge([
+        $response = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getOrganizationHeaders()), [
@@ -541,7 +555,7 @@ final class OrganizationConsoleServerTest extends Scope
         $this->assertEquals(201, $project['headers']['status-code']);
         $projectId = $project['body']['$id'];
 
-        $response = $this->client->call(Client::METHOD_GET, '/organization/projects', array_merge([
+        $response = $this->projectReader()->call(Client::METHOD_GET, '/organization/projects', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getOrganizationHeaders()), [
