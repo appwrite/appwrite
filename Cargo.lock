@@ -171,6 +171,7 @@ dependencies = [
  "appwrite-tokens",
  "appwrite-users",
  "appwrite-vcs",
+ "appwrite-videos",
  "appwrite-webhooks",
  "appwrite-worker",
  "task-schedule-alerts",
@@ -738,6 +739,7 @@ dependencies = [
  "appwrite-tokens",
  "appwrite-users",
  "appwrite-vcs",
+ "appwrite-videos",
  "appwrite-webhooks",
  "async-trait",
  "mimalloc",
@@ -884,6 +886,32 @@ dependencies = [
  "utopia-system",
  "utopia-validators",
  "utopia-vcs",
+]
+
+[[package]]
+name = "appwrite-videos"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "appwrite-storage",
+ "bytes",
+ "hex",
+ "http",
+ "http-body-util",
+ "serde_json",
+ "sha1 0.10.7",
+ "tower",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-image",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-query",
+ "utopia-storage",
+ "utopia-system",
+ "utopia-validators",
 ]
 
 [[package]]

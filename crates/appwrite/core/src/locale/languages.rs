@@ -9,6 +9,9 @@ use utopia_database::Document;
 #[serde(rename_all = "camelCase")]
 pub struct Language {
     code: String,
+    /// The ISO 639-2 code, which no response lists.
+    #[serde(default, skip_serializing)]
+    code2: String,
     name: String,
     native_name: String,
 }
@@ -17,6 +20,7 @@ impl From<&Document> for Language {
     fn from(row: &Document) -> Self {
         Self {
             code: row.string_or_empty("code"),
+            code2: row.string_or_empty("code2"),
             name: row.string_or_empty("name"),
             native_name: row.string_or_empty("nativeName"),
         }
@@ -24,6 +28,10 @@ impl From<&Document> for Language {
 }
 
 impl Language {
+    pub fn code2(&self) -> &str {
+        &self.code2
+    }
+
     fn document(&self) -> utopia_database::Result<Document> {
         Document::from_pairs([
             ("$id", self.code.as_str().into()),

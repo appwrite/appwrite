@@ -39,6 +39,7 @@ appwrite-teams.workspace = true
 appwrite-tokens.workspace = true
 appwrite-users.workspace = true
 appwrite-vcs.workspace = true
+appwrite-videos.workspace = true
 appwrite-webhooks.workspace = true
 async-trait.workspace = true
 mimalloc.workspace = true
