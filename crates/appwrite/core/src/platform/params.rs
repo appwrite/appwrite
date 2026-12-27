@@ -108,7 +108,7 @@ impl<'a> ActionContext<'a> {
         if self.is_shadow() || !self.single_organization() {
             return section.await;
         }
-        let lock = Distributed::new(self.0.state.lock.redis().clone(), "console:organizations:create", 600);
+        let lock = Distributed::new(self.0.state.lock.leases(), "console:organizations:create", 600);
         match lock.with_lock(Wait::For(std::time::Duration::from_secs(3)), section).await {
             Ok(result) => result,
             Err(utopia_lock::Error::Contention(_)) => Err(crate::Error::new(crate::ErrorType::GeneralResourceLocked)),
