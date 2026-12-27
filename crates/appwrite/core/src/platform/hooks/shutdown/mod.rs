@@ -314,14 +314,15 @@ enum UsageResource {
 
 impl UsageResource {
     fn capture(context: &Context, body: &Bytes) -> Option<Self> {
-        if !context.route.has_group(Group::Api) || !context.state.hooks.usage_resource_path() {
+        if !context.route.has_group(Group::Api) {
             return None;
         }
+        // The action's own path counts in every edition, the route's label only where it is read.
         if let Some(path) = &context.usage_path {
             return Some(Self::Path(path.clone()));
         }
         let template = context.route.labels().usage_resource;
-        if template.is_empty() {
+        if template.is_empty() || !context.state.hooks.usage_resource_path() {
             return None;
         }
         let request = resource_params(context, template);
