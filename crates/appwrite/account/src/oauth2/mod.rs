@@ -21,6 +21,7 @@ mod form;
 mod github;
 mod gitlab;
 mod google;
+mod marketplace;
 mod microsoft;
 mod mock;
 mod oidc;
@@ -444,6 +445,20 @@ pub(crate) fn adapter(
         "paypalSandbox" => {
             Box::new(paypal::Adapter::new(paypal::Service::PayPalSandbox, app_id, app_secret, callback, state, scopes))
         }
+        "cloudflare" => Box::new(marketplace::Adapter::new(
+            marketplace::Service::Cloudflare,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "etsy" => {
+            Box::new(marketplace::Adapter::new(marketplace::Service::Etsy, app_id, app_secret, callback, state, scopes))
+        }
+        "vk" => {
+            Box::new(marketplace::Adapter::new(marketplace::Service::Vk, app_id, app_secret, callback, state, scopes))
+        }
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -451,15 +466,17 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 26] = [
+pub(crate) const PORTED: [&str; 29] = [
     "apple",
     "bird",
     "bitbucket",
     "box",
     "chatgpt",
+    "cloudflare",
     "dailymotion",
     "discord",
     "dropbox",
+    "etsy",
     "figma",
     "github",
     "gitlab",
@@ -475,6 +492,7 @@ pub(crate) const PORTED: [&str; 26] = [
     "resend",
     "spotify",
     "strava",
+    "vk",
     "wordpress",
     "x",
     "zoom",
