@@ -718,6 +718,11 @@ services:
       - _APP_DOMAIN_TARGET_CAA
       - _APP_DOMAINS_NAMESERVERS
       - _APP_COMPUTE_BUILD_TIMEOUT
+      - _APP_VCS_GITEA_ENDPOINT
+      - _APP_VCS_GITEA_BROWSER_ENDPOINT
+      - _APP_VCS_GITEA_CLIENT_ID
+      - _APP_VCS_GITEA_CLIENT_SECRET
+      - _APP_VCS_GITEA_WEBHOOK_SECRET
       - _APP_COMPUTE_SIZE_LIMIT
     volumes:
       - appwrite-console-features:/run/appwrite-console:ro
@@ -751,16 +756,23 @@ services:
         || Path(`/v1/console/resources`)
         || PathPrefix(`/v1/storage`)
         || PathPrefix(`/v1/s3`)
+        || PathRegexp(`^/v1/vcs/(github|gitlab|gitea|bitbucket|origin|entire)/authorize$`)
+        || PathPrefix(`/v1/vcs/installations`)
+        || PathPrefix(`/v1/vcs/github/installations/`)
+        || PathPrefix(`/v1/tokens/`)
         || PathPrefix(`/v1/webhooks`)
         || PathRegexp(`^/v1/projects/[^/]+/webhooks`)
         || PathPrefix(`/v1/monitors`)
         || PathPrefix(`/v1/organization/escalations`)
+        || (Method(`PATCH`) && PathRegexp(`^/v1/migrations/[^/]+$`))
+        || (Method(`POST`) && PathRegexp(`^/v1/migrations/(appwrite|firebase|nhost|supabase|csv/exports|json/exports)$`))
         || (Method(`GET`) && (
         PathPrefix(`/v1/reports`)
         || PathPrefix(`/v1/alerts`)
+        || PathRegexp(`^/v1/migrations/(nhost|supabase)/report$`)
         || Path(`/v1/migrations`)
-        || PathRegexp(`^/v1/migrations/[^/]+$`)
         ))
+        || ((Method(`GET`) || Method(`DELETE`)) && PathRegexp(`^/v1/migrations/[^/]+$`))
         )
         && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       traefik.http.routers.appwrite_rust_https.rule: *rust_rule

@@ -35,7 +35,13 @@ pub async fn optional(context: &Context, name: &str) -> Result<String> {
 }
 
 /// `PublicHostname::isValid()`, with the reason of a refusal.
-async fn resolve(host: &str) -> Result<std::result::Result<(), String>> {
+pub async fn resolve(host: &str) -> Result<std::result::Result<(), String>> {
+    Ok(address(host).await?.map(|_| ()))
+}
+
+/// Return the first address only after all destinations have passed validation.
+/// Use this address directly when opening a connection to the validated host.
+pub async fn address(host: &str) -> Result<std::result::Result<IpAddr, String>> {
     let network = network()?;
     let host = host.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0B', '[', ']']).to_lowercase();
     if host.is_empty() {
@@ -52,10 +58,10 @@ async fn resolve(host: &str) -> Result<std::result::Result<(), String>> {
             }));
         }
     }
-    if addresses.is_empty() {
-        return Ok(Err(format!("Hostname {host} does not resolve.")));
-    }
-    Ok(Ok(()))
+    Ok(addresses
+        .first()
+        .and_then(|address| address.parse().ok())
+        .ok_or_else(|| format!("Hostname {host} does not resolve.")))
 }
 
 /// The `publicHostname` resource: public addresses plus the ranges

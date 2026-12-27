@@ -11,6 +11,7 @@ use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
 use Tests\E2E\Support\VCSGitea\GiteaInstallation;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Id;
@@ -24,6 +25,7 @@ final class VCSGiteaConsoleClientTest extends Scope
     use VCSGiteaBase;
     use ProjectCustom;
     use SideConsole;
+    use WithoutHandover;
 
     private const GITEA_USERNAME_SECOND = 'appwrite2';
 
@@ -1863,13 +1865,13 @@ final class VCSGiteaConsoleClientTest extends Scope
 
         // Foreign installation id on the caller's own project never reaches the
         // provider: the ownership guard answers before any Gitea call.
-        $foreign = $this->client->call(Client::METHOD_GET, '/vcs/github/installations/' . $installationA['$id'] . '/providerRepositories', $this->getTenantHeaders($b), [
+        $foreign = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/vcs/github/installations/' . $installationA['$id'] . '/providerRepositories', $this->getTenantHeaders($b), [
             'type' => 'runtime',
         ]);
         $this->assertEquals(404, $foreign['headers']['status-code']);
         $this->assertEquals('installation_not_found', $foreign['body']['type']);
 
-        $foreign = $this->client->call(Client::METHOD_GET, '/vcs/github/installations/' . $installationB['$id'] . '/providerRepositories', $this->getTenantHeaders($a), [
+        $foreign = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/vcs/github/installations/' . $installationB['$id'] . '/providerRepositories', $this->getTenantHeaders($a), [
             'type' => 'runtime',
         ]);
         $this->assertEquals(404, $foreign['headers']['status-code']);
@@ -1877,7 +1879,7 @@ final class VCSGiteaConsoleClientTest extends Scope
 
         // Addressing the other tenant's project directly dies earlier, on team
         // membership, before any VCS code runs.
-        $foreignProject = $this->client->call(Client::METHOD_GET, '/vcs/github/installations/' . $installationA['$id'] . '/providerRepositories', $this->getTenantHeaders($b, $a['projectId']), [
+        $foreignProject = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/vcs/github/installations/' . $installationA['$id'] . '/providerRepositories', $this->getTenantHeaders($b, $a['projectId']), [
             'type' => 'runtime',
         ]);
         $this->assertEquals(401, $foreignProject['headers']['status-code']);
@@ -1912,7 +1914,8 @@ final class VCSGiteaConsoleClientTest extends Scope
         ];
 
         foreach ($probes as [$method, $path, $params]) {
-            $response = $this->client->call($method, $path, $this->getTenantHeaders($b), $params);
+            $client = $path === $base . '/detections' ? $this->clientWithoutHandover() : $this->client;
+            $response = $client->call($method, $path, $this->getTenantHeaders($b), $params);
 
             $this->assertEquals(404, $response['headers']['status-code'], $method . ' ' . $path);
             $this->assertEquals('installation_not_found', $response['body']['type'], $method . ' ' . $path);
@@ -2044,7 +2047,7 @@ final class VCSGiteaConsoleClientTest extends Scope
         $consoleUrl = 'http://localhost/projects/' . $projectId . '/settings';
 
         // Authorize must refuse rather than mint a state its own callback would reject.
-        $authorize = $this->client->call(Client::METHOD_GET, '/vcs/gitea/authorize', \array_merge([
+        $authorize = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/vcs/gitea/authorize', \array_merge([
             'x-appwrite-project' => $projectId,
         ], $this->getHeaders()), [
             'success' => $consoleUrl,

@@ -174,6 +174,7 @@ pub struct Context {
     pub sent: Option<Response>,
     /// The file a `token` query parameter grants (`resourceToken`).
     pub resource_token: Option<super::ResourceToken>,
+    pub usage_path: Option<String>,
     /// Whether the security headers were set when [`Context::send`] sent.
     pub sent_secured: bool,
     /// What an edition's hooks resolve for the request and read again later (Cloud's team and
@@ -238,6 +239,7 @@ impl Context {
             store: Store::default(),
             sent: None,
             resource_token: None,
+            usage_path: None,
             sent_secured: false,
             extensions: http::Extensions::new(),
             geo: None,
