@@ -9,6 +9,20 @@ use utopia_database::{Document, Kind, datetime};
 use utopia_http::Method;
 use utopia_validators::object::{Boolean, Json, Range, Type, Validator, WhiteList};
 
+/// The lookup of an execution has not been compared with PHP on ClickHouse.
+#[derive(Clone, Copy)]
+struct ExecutionSchedule;
+
+impl appwrite_core::unported::Reason for ExecutionSchedule {
+    fn name(self) -> &'static str {
+        "execution-schedule"
+    }
+
+    fn message(self) -> &'static str {
+        "Schedules for an execution are not served here yet."
+    }
+}
+
 struct ResourceType;
 struct Cron;
 struct Active;
@@ -146,11 +160,14 @@ pub const ROUTE: Route = route!(
     description: "/docs/references/projects/create-schedule.md",
     group: "schedules", auth: &["Admin"],
     params: Params, responses: &[(201, "schedule")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let kind = params.resource.kind;
+    if kind == "execution" {
+        return Err(ctx.refuse(ExecutionSchedule));
+    }
     if params.interval != 0 && kind != "function" {
         return Err(Error::with_message(
             ErrorType::GeneralArgumentInvalid,
@@ -165,13 +182,10 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     if project.is_empty() {
         return Err(Error::new(ErrorType::ProjectNotFound));
     }
-    let resource = if kind == "execution" {
-        ctx.execution_store().get(project.id(), &params.id, None).await?
-    } else {
-        ctx.project_db(&Project::from(&project))?
-            .get_document(params.resource.collection, &params.id, Vec::new(), false)
-            .await?
-    };
+    let resource = ctx
+        .project_db(&Project::from(&project))?
+        .get_document(params.resource.collection, &params.id, Vec::new(), false)
+        .await?;
     if resource.is_empty() {
         return Err(Error::with_message(params.resource.missing, "Resource not found"));
     }
