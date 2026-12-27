@@ -1218,7 +1218,9 @@ mod tests {
             assert_eq!(route.labels().resource_type, Some(resource_type), "{}", route.path());
             let container_write = matches!(
                 (route.method().as_str(), route.path()),
-                ("PUT", "/v1/databases/:databaseId/collections/:collectionId")
+                ("POST", "/v1/databases/:databaseId/collections")
+                    | ("PUT", "/v1/databases/:databaseId/collections/:collectionId")
+                    | ("POST", "/v1/tablesdb/:databaseId/tables")
                     | ("PUT", "/v1/tablesdb/:databaseId/tables/:tableId")
             );
             let field_create = route.method().as_str() == "POST"
