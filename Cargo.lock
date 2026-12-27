@@ -595,11 +595,11 @@ name = "appwrite-projects"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
- "php-std",
  "serde",
  "serde_json",
  "utopia-database",
  "utopia-http",
+ "utopia-php-std",
  "utopia-schedule",
  "utopia-validators",
 ]
