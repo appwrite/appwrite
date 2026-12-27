@@ -267,7 +267,7 @@ class Handler implements MqttHandler
         }
 
         $projectDB = $this->getProjectDB($connection->prefix);
-        $userId = $connection->identity['userId'] ?? '';
+        $userId = $connection->identity['userId'];
 
         // Resolve each exact filter to its topic document by id, the primary key rather than the
         // unindexed name: an ordinary filter is already the topic id, a reserved users/<id> filter

@@ -59,19 +59,19 @@ pub struct SmtpConfig {
 impl fmt::Debug for SmtpConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SmtpConfig")
-            .field("host", &self.host)
+            .field("host", &"<redacted>")
             .field("port", &self.port)
-            .field("username", &self.username)
+            .field("username", &"<redacted>")
             .field("password", &"<redacted>")
             .field("secure", &self.secure)
             .field("auto_tls", &self.auto_tls)
-            .field("x_mailer", &self.x_mailer)
+            .field("x_mailer", &"<redacted>")
             .field("keep_alive", &self.keep_alive)
             .field("max_idle", &self.max_idle)
             .field("ping_threshold", &self.ping_threshold)
             .field("restart_threshold", &self.restart_threshold)
             .field("timeouts", &self.timeouts)
-            .field("addresses", &self.addresses)
+            .field("addresses", &"<redacted>")
             .finish()
     }
 }
@@ -194,7 +194,7 @@ impl SmtpTransport {
                     outcomes.push(RecipientOutcome {
                         recipient: recipient.clone(),
                         status: DeliveryStatus::Failed,
-                        error: Some(reply.to_string()),
+                        error: Some("SMTP recipient rejected".into()),
                         code: Some(reply.code),
                         permanent: reply.outcome() == Some(utopia_smtp::Outcome::Permanent),
                     });
@@ -249,8 +249,8 @@ impl Transport for SmtpTransport {
             )));
         }
 
-        let message =
-            to_smtp_message(mail, &self.config.x_mailer).map_err(|e| TransportError::Rejected(e.to_string()))?;
+        let message = to_smtp_message(mail, &self.config.x_mailer)
+            .map_err(|_| TransportError::Rejected("Invalid SMTP message".into()))?;
 
         self.deliver(mail, &message, true).await
     }
@@ -258,9 +258,11 @@ impl Transport for SmtpTransport {
 
 fn map_smtp_error(err: SmtpError) -> TransportError {
     match err {
-        SmtpError::Unconfirmed(msg) => TransportError::Unconfirmed(msg),
-        SmtpError::Message(msg) => TransportError::Rejected(msg),
-        other => TransportError::Delivery(DeliveryFailure::new(other.to_string(), other.is_permanent(), other.code())),
+        SmtpError::Unconfirmed(_) => TransportError::Unconfirmed("SMTP delivery unconfirmed".into()),
+        SmtpError::Message(_) => TransportError::Rejected("Invalid SMTP message".into()),
+        other => {
+            TransportError::Delivery(DeliveryFailure::new("SMTP delivery failed", other.is_permanent(), other.code()))
+        }
     }
 }
 
@@ -318,18 +320,22 @@ fn encryption_from_config(secure: &str, auto_tls: bool) -> Result<Encryption, Tr
     match secure {
         "ssl" => Ok(Encryption::Implicit),
         "tls" => Ok(Encryption::StartTls),
+        "none" => Ok(Encryption::None),
         "" => Ok(if auto_tls { Encryption::Opportunistic } else { Encryption::None }),
-        _ => Err(TransportError::Rejected("Invalid SMTP secure prefix. Must be \"\", \"ssl\" or \"tls\"".to_owned())),
+        _ => Err(TransportError::Rejected(
+            "Invalid SMTP secure prefix. Must be \"\", \"ssl\", \"tls\" or \"none\"".to_owned(),
+        )),
     }
 }
 
 async fn dial_first(config: &SmtpConfig) -> Result<Client, TransportError> {
     let default_encryption = encryption_from_config(&config.secure, config.auto_tls)?;
-    let hosts = parse_smtp_hosts(&config.host, config.port, default_encryption).map_err(TransportError::Rejected)?;
+    let hosts = parse_smtp_hosts(&config.host, config.port, default_encryption)
+        .map_err(|_| TransportError::Rejected("Invalid SMTP host".into()))?;
     let authenticators = build_authenticators(&config.username, &config.password);
     let domain = local_hostname();
 
-    let mut failures = Vec::new();
+    let mut attempted = false;
     let mut permanent = true;
     let mut code = 0u16;
 
@@ -338,7 +344,7 @@ async fn dial_first(config: &SmtpConfig) -> Result<Client, TransportError> {
             match lookup_checked_ip(&config.addresses, &host) {
                 Some(ip) => Target::from_checked_ip(&host, port, ip),
                 None => {
-                    failures.push(format!("{host}:{port} (no checked address)"));
+                    attempted = true;
                     permanent = false;
                     continue;
                 }
@@ -352,7 +358,7 @@ async fn dial_first(config: &SmtpConfig) -> Result<Client, TransportError> {
         match Client::connect(&target, &domain, &authenticators, encryption, config.timeouts, &tls).await {
             Ok(client) => return Ok(client),
             Err(err) => {
-                failures.push(format!("{host}:{port} ({err})"));
+                attempted = true;
                 permanent = permanent && err.is_permanent();
                 if code == 0 {
                     code = err.code();
@@ -361,11 +367,7 @@ async fn dial_first(config: &SmtpConfig) -> Result<Client, TransportError> {
         }
     }
 
-    Err(TransportError::Delivery(DeliveryFailure::new(
-        format!("No SMTP host answered: {}", failures.join("; ")),
-        !failures.is_empty() && permanent,
-        code,
-    )))
+    Err(TransportError::Delivery(DeliveryFailure::new("No SMTP host answered", attempted && permanent, code)))
 }
 
 fn lookup_checked_ip(addresses: &HashMap<String, IpAddr>, host: &str) -> Option<IpAddr> {
@@ -473,6 +475,22 @@ mod tests {
     }
 
     #[test]
+    fn maps_secure_values_to_encryption() {
+        assert_eq!(encryption_from_config("tls", false).unwrap(), Encryption::StartTls);
+        assert_eq!(encryption_from_config("ssl", false).unwrap(), Encryption::Implicit);
+        assert_eq!(encryption_from_config("none", false).unwrap(), Encryption::None);
+        assert_eq!(
+            encryption_from_config("none", true).unwrap(),
+            Encryption::None,
+            "none is plaintext whatever auto TLS says"
+        );
+        assert_eq!(encryption_from_config("", false).unwrap(), Encryption::None);
+        assert_eq!(encryption_from_config("", true).unwrap(), Encryption::Opportunistic);
+        assert!(matches!(encryption_from_config("starttls", false), Err(TransportError::Rejected(_))));
+        assert!(matches!(encryption_from_config("NONE", false), Err(TransportError::Rejected(_))));
+    }
+
+    #[test]
     fn redacts_password_in_debug_and_normalizes_checked_ip_lookup() {
         let mut addresses = HashMap::new();
         addresses.insert("::1".to_owned(), "::1".parse().unwrap());
@@ -554,7 +572,7 @@ mod tests {
                 if line.starts_with("EHLO ") {
                     write.write_all(b"250-mock.local\r\n250 AUTH PLAIN\r\n").await.unwrap();
                 } else if line.starts_with("AUTH PLAIN ") {
-                    write.write_all(b"535 5.7.8 Authentication credentials invalid\r\n").await.unwrap();
+                    write.write_all(b"535 5.7.8 private-smtp-reply\r\n").await.unwrap();
                     break;
                 }
             }
@@ -575,6 +593,8 @@ mod tests {
         );
         let err = transport.send(&mail).await.unwrap_err();
         assert!(matches!(err, TransportError::Delivery(DeliveryFailure { permanent: true, code: 535, .. })));
+        assert!(!err.to_string().contains("private-smtp-reply"));
+        assert!(!format!("{err:?}").contains("private-smtp-reply"));
 
         let listener2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port2 = listener2.local_addr().unwrap().port();

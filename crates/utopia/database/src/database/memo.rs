@@ -3,12 +3,26 @@
 //! longer than [`MAX_IDLE`].
 
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use lru::LruCache;
 
 /// How long an entry is kept without a read using it.
 pub(crate) const MAX_IDLE: Duration = Duration::from_secs(60);
+
+/// Whether the process-wide in-memory model memos retain entries.
+static ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Whether the process-wide in-memory model memos are enabled.
+pub(crate) fn is_enabled() -> bool {
+    ENABLED.load(Ordering::Acquire)
+}
+
+/// Enables or disables the process-wide in-memory model memos.
+pub(crate) fn set_enabled(enabled: bool) {
+    ENABLED.store(enabled, Ordering::Release);
+}
 
 /// Entries by key, each with when a read last used it.
 pub(crate) struct Memo<V> {
@@ -28,6 +42,12 @@ impl<V> Memo<V> {
 
     /// The entry under `key`, now the most recently used.
     pub(crate) fn get(&mut self, key: &str) -> Option<&mut V> {
+        if !is_enabled() {
+            if !self.entries.is_empty() {
+                self.entries.clear();
+            }
+            return None;
+        }
         let now = Instant::now();
         self.expire(now);
         let (used, value) = self.entries.get_mut(key)?;
@@ -38,9 +58,20 @@ impl<V> Memo<V> {
     /// Keeps `value` under `key`, in place of the least recently used entry
     /// when the memo is full.
     pub(crate) fn insert(&mut self, key: String, value: V) {
+        if !is_enabled() {
+            if !self.entries.is_empty() {
+                self.entries.clear();
+            }
+            return;
+        }
         let now = Instant::now();
         self.expire(now);
         self.entries.put(key, (now, value));
+    }
+
+    /// Drops every entry.
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
     }
 
     /// Drops the entries `keep` refuses.

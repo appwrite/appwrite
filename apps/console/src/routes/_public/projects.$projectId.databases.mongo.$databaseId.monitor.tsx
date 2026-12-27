@@ -7,6 +7,10 @@ import {
 import { pageTitle } from '@/lib/utils/page-title'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import {
+  isMongoExecutionCommand,
+  MONGO_OPERATIONS_AVAILABLE,
+} from '@/lib/mongo/commands'
+import {
   mongoCurrentOpsQueryOptions,
   mongoDatabaseStatsQueryOptions,
 } from '@/lib/react-query/hooks/mongo-collections'
@@ -44,20 +48,26 @@ export const Route = createFileRoute(
     void queryClient
       .prefetchQuery(mongoCollectionActivityQueryOptions(projectId, databaseId))
       .catch(() => undefined)
+    // `ensureQueryData` ignores `enabled`, so reads the API refuses are left
+    // out here.
     await Promise.all([
-      queryClient.ensureQueryData({
-        ...mongoCurrentOpsQueryOptions(projectId, databaseId, {
-          idle: true,
-          refetchInterval: false,
-        }),
-        revalidateIfStale: true,
-      }),
+      MONGO_OPERATIONS_AVAILABLE
+        ? queryClient.ensureQueryData({
+            ...mongoCurrentOpsQueryOptions(projectId, databaseId, {
+              idle: true,
+              refetchInterval: false,
+            }),
+            revalidateIfStale: true,
+          })
+        : null,
       queryClient.ensureQueryData(
         mongoDatabaseStatsQueryOptions(projectId, databaseId),
       ),
-      queryClient.ensureQueryData(
-        mongoServerQueryOptions(projectId, databaseId),
-      ),
+      isMongoExecutionCommand('hello')
+        ? queryClient.ensureQueryData(
+            mongoServerQueryOptions(projectId, databaseId),
+          )
+        : null,
     ]).catch(() => {
       /* Monitor still renders with per-query error states */
     })

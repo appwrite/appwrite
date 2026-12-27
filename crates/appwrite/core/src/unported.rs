@@ -91,7 +91,7 @@ pub fn refuse_with_pool_state(context: &mut Context, reason: impl Reason, calm: 
     tracing::info!(
         reason = reason.name(),
         project = context.project.id.as_str(),
-        route = context.route.path,
+        route = context.route.path(),
         mode = mode(&context.state),
         calm,
         "refused as not implemented"
@@ -108,13 +108,13 @@ pub fn decline(context: &mut Context, reason: impl Reason) {
         tracing::error!(
             reason = reason.name(),
             project = context.project.id.as_str(),
-            route = context.route.path,
+            route = context.route.path(),
             "declined after it was committed"
         );
         return;
     }
     context.response_headers.push((HEADER, reason.name().to_owned()));
-    count(&context.state, reason, context.route.path);
+    count(&context.state, reason, context.route.path());
 }
 
 /// Counts a request on `route` declined for `reason` (`unported.requests`).

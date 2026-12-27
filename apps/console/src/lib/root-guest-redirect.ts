@@ -21,6 +21,8 @@ export type RootHomeLoaderData = {
   view: 'home' | 'console'
   /** The guest's homepage hero test variant (`HOME_HERO_TEST`). */
   hero?: string
+  /** The guest's homepage products section test variant (`HOME_PRODUCTS_TEST`). */
+  products?: string
 }
 
 export type RootDocumentRedirectPath = RootGuestRedirectPath

@@ -1,0 +1,283 @@
+name: Email domains
+
+# Refreshes the disposable and free email domain lists in
+# crates/utopia/emails/data from their upstream sources and keeps one pull
+# request open with the result. The utopia extension and the Rust API embed the
+# lists when they are built, and Cloud takes them through appwrite/server-ce, so
+# merging that pull request is what ships new domains; a release of the
+# utopia-php/emails mirror is not needed for either.
+#
+# The pull request is merged once its CI passes, unless the lists changed more
+# than a day explains: that one waits for a person. main requires an approval,
+# so the app has to be allowed to bypass that rule in the branch protection.
+
+on:
+  schedule:
+    - cron: '17 4 * * *'  # 4:17am UTC daily
+  workflow_dispatch:
+
+concurrency:
+  group: email-domains
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  BRANCH: chore/email-domains
+  DATA: crates/utopia/emails/data
+
+jobs:
+  domains:
+    name: Refresh domains
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      head: ${{ steps.push.outputs.head || steps.compare.outputs.head }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+
+      - name: Install dependencies
+        working-directory: packages/emails
+        run: composer install --prefer-dist --no-progress --no-interaction --ignore-platform-req=ext-utopia
+
+      # The importer parses domains with the utopia extension. Its published
+      # build is for Alpine, so the import runs in the stock PHP image, set up
+      # as in crates/extension/README.md.
+      - name: Get the utopia extension
+        run: |
+          set -euo pipefail
+
+          container=$(docker create appwrite/utopia-extension:main true)
+          docker cp "$container:/utopia.so" "$RUNNER_TEMP/utopia.so"
+          docker rm "$container"
+
+      # Fails the job when any source is unreachable or empty, so a partial
+      # list never reaches the pull request.
+      - name: Import domains
+        run: |
+          docker run --rm \
+            --volume "$RUNNER_TEMP/utopia.so:/usr/local/lib/php/utopia.so:ro" \
+            --volume "$PWD:/app" \
+            --workdir /app/packages/emails \
+            php:8.5-cli-alpine sh -euc '
+              apk add --no-cache libheif libstdc++ > /dev/null
+              php -d extension=/usr/local/lib/php/utopia.so import.php all --commit=true
+            '
+
+      # Skip the push when main already has these lists, or when the open pull
+      # request already carries them, so its CI only reruns on new domains. A
+      # matching branch without an open pull request still gets one.
+      - name: Compare
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REMOTE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          if git diff --quiet -- "$DATA"; then
+            echo "Lists match main."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git fetch --depth=1 "$REMOTE" "refs/heads/$BRANCH" 2>/dev/null \
+            && git diff --quiet FETCH_HEAD -- "$DATA" \
+            && [ -n "$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')" ]; then
+            echo "Lists match the open pull request from $BRANCH."
+            echo "head=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Summarize
+        if: steps.compare.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "Refreshes \`$DATA\` from the upstream sources in \`packages/emails/import.php\`."
+            echo
+            echo "| List | Added | Removed |"
+            echo "|------|------:|--------:|"
+            for list in disposable free; do
+              git diff --numstat -- "$DATA/$list-domains.txt" | {
+                read -r added removed _ || { added=0; removed=0; }
+                echo "| $list | $added | $removed |"
+              }
+            done
+
+            # Removals unblock domains, so list them for review.
+            removed=$(git diff -U0 -- "$DATA/disposable-domains.txt" | sed -n '/^---/d; s/^-//p')
+            if [ -n "$removed" ]; then
+              echo
+              echo "<details><summary>Domains no longer treated as disposable</summary>"
+              echo
+              echo '```'
+              head -n 500 <<< "$removed"
+              [ "$(wc -l <<< "$removed")" -le 500 ] || echo "… and $(( $(wc -l <<< "$removed") - 500 )) more"
+              echo '```'
+              echo
+              echo "</details>"
+            fi
+
+            echo
+            echo "Opened by the [Email domains workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+          } > "$body"
+
+          cat "$body" >> "$GITHUB_STEP_SUMMARY"
+
+      # A GitHub App token, not GITHUB_TOKEN: pushes and pull requests made with
+      # GITHUB_TOKEN do not trigger CI.
+      - name: Get token
+        if: steps.compare.outputs.changed == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.EMAIL_DOMAINS_APP_ID }}
+          private-key: ${{ secrets.EMAIL_DOMAINS_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open pull request
+        if: steps.compare.outputs.changed == 'true'
+        id: push
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          REMOTE: https://x-access-token:${{ steps.app-token.outputs.token }}@github.com/${{ github.repository }}.git
+          TITLE: 'chore(emails): refresh disposable and free domains'
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -- "$DATA"
+          git commit --quiet --message "$TITLE"
+
+          # The branch is regenerated from main on every run.
+          git push --force "$REMOTE" "HEAD:refs/heads/$BRANCH"
+
+          number=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
+          fi
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  merge:
+    name: Merge
+    needs: domains
+    if: needs.domains.outputs.head != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      checks: read
+    env:
+      # The commit this run imported: anything pushed to the branch later is not merged.
+      HEAD: ${{ needs.domains.outputs.head }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ needs.domains.outputs.head }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      # The sources are other people's lists. A day changes about 1,000 lines.
+      - name: Check changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          ahead=$(gh api "repos/$GH_REPO/compare/main...$HEAD" --jq .ahead_by)
+          if [ "$ahead" != 1 ]; then
+            echo "::error::$BRANCH has $ahead commits, not only the refresh. Review and merge it by hand."
+            exit 1
+          fi
+
+          if [ -n "$(git diff --name-only HEAD^ HEAD -- . ":(exclude)$DATA")" ]; then
+            echo "::error::The commit changes files outside $DATA. Review and merge it by hand."
+            exit 1
+          fi
+
+          changed=$(git diff --numstat HEAD^ HEAD -- "$DATA" | awk '{ sum += $1 + $2 } END { print sum + 0 }')
+          if [ "$changed" -gt 5000 ]; then
+            echo "::error::$changed lines changed, more than a daily refresh does. Review and merge it by hand."
+            exit 1
+          fi
+
+          added=$(git diff -U0 HEAD^ HEAD -- "$DATA/disposable-domains.txt" | sed -n '/^+++/d; s/^+//p')
+          for domain in gmail.com googlemail.com outlook.com hotmail.com live.com msn.com yahoo.com icloud.com me.com \
+            aol.com proton.me protonmail.com gmx.com gmx.net gmx.de web.de yandex.com yandex.ru mail.ru qq.com 163.com \
+            zoho.com fastmail.com appwrite.io; do
+            if grep -qxF "$domain" <<< "$added"; then
+              echo "::error::$domain would become disposable. Review and merge it by hand."
+              exit 1
+            fi
+          done
+
+      # The branch protection does not require CI, so nothing else waits for it.
+      - name: Wait for CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          for _ in $(seq 240); do
+            result=$(gh api "repos/$GH_REPO/commits/$HEAD/check-runs?check_name=CI&per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions")][0] | .conclusion // .status // empty' || true)
+            case "$result" in
+              success) exit 0 ;;
+              '' | queued | in_progress | waiting | pending | requested) sleep 30 ;;
+              *) echo "::error::CI ended with $result on $HEAD."; exit 1 ;;
+            esac
+          done
+
+          echo "::error::CI did not finish on $HEAD."
+          exit 1
+
+      # A new token: the first job's expires after an hour.
+      - name: Get token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.EMAIL_DOMAINS_APP_ID }}
+          private-key: ${{ secrets.EMAIL_DOMAINS_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Merge pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+
+          number=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            echo "No open pull request from $BRANCH."
+            exit 0
+          fi
+
+          # GitHub refuses when the branch is no longer at this commit.
+          gh api --method PUT "repos/$GH_REPO/pulls/$number/merge" -f sha="$HEAD" -f merge_method=merge

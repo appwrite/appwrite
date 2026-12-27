@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use utopia_client::Client as HttpClient;
 
 use crate::mail::Mail;
-use crate::mailer::{DeliveryFailure, SendOutcome, Transport, TransportError};
+use crate::mailer::{SendOutcome, Transport, TransportError};
 
 /// Maximum total Base64-encoded attachment payload size allowed by Resend (40 MiB).
 const MAX_ATTACHMENT_ENCODED_BYTES: usize = 40 * 1024 * 1024;
@@ -40,8 +40,8 @@ impl fmt::Debug for ResendConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ResendConfig")
             .field("api_key", &"<redacted>")
-            .field("base_url", &self.base_url)
-            .field("user_agent", &self.user_agent)
+            .field("base_url", &"<redacted>")
+            .field("user_agent", &"<redacted>")
             .field("timeout", &self.timeout)
             .field("connect_timeout", &self.connect_timeout)
             .finish()
@@ -84,6 +84,13 @@ impl ResendTransport {
     pub fn new(config: ResendConfig) -> Self {
         let http = HttpClient::new().with_timeout(config.timeout).with_connect_timeout(config.connect_timeout);
         Self { http, config }
+    }
+
+    /// Replace the HTTP client, including its timeouts. Use a single-attempt
+    /// client so a lost response never triggers an implicit second POST.
+    pub fn with_client(mut self, client: HttpClient) -> Self {
+        self.http = client;
+        self
     }
 }
 
@@ -158,20 +165,7 @@ impl Transport for ResendTransport {
             return Ok(SendOutcome::success_for(mail));
         }
 
-        let parsed: Option<Value> = serde_json::from_slice(response.body()).ok();
-        let raw_text = String::from_utf8_lossy(response.body());
-        let message = extract_error_message(
-            parsed.as_ref(),
-            &raw_text,
-            if status >= 500 { "Server error" } else { "Unknown error" },
-        );
-
-        if status == 400 || status == 422 {
-            return Err(TransportError::Rejected(message));
-        }
-
-        let permanent = matches!(status, 401 | 403 | 404 | 413);
-        Err(TransportError::Delivery(DeliveryFailure::new(message, permanent, status)))
+        Err(super::single_http_error(status))
     }
 }
 
@@ -187,7 +181,7 @@ impl ResendTransport {
         } else {
             serde_json::to_vec(payload)
         }
-        .map_err(|e| TransportError::Rejected(format!("Failed to serialize Resend payload: {e}")))?;
+        .map_err(|_| TransportError::Rejected("Invalid email payload".into()))?;
         let base = self.config.base_url.trim_end_matches('/');
         let mut request = self
             .http
@@ -302,21 +296,6 @@ fn unconfirmed(to: &crate::Recipient) -> crate::RecipientOutcome {
     }
 }
 
-fn extract_error_message(parsed: Option<&Value>, raw: &str, default: &str) -> String {
-    if let Some(obj) = parsed.and_then(Value::as_object) {
-        if let Some(msg) = obj.get("message").and_then(Value::as_str) {
-            return msg.to_owned();
-        }
-        if let Some(err) = obj.get("error").and_then(Value::as_str) {
-            return err.to_owned();
-        }
-    }
-    if parsed.is_none() && !raw.is_empty() {
-        return raw.to_owned();
-    }
-    default.to_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -364,7 +343,7 @@ mod tests {
         );
 
         let err = transport.send(&mail).await.unwrap_err();
-        assert!(matches!(err, TransportError::Rejected(msg) if msg.contains("Invalid `to` field.")));
+        assert!(matches!(err, TransportError::Rejected(msg) if msg == "Email request rejected"));
     }
 }
 

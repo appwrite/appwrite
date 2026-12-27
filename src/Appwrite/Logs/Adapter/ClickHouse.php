@@ -95,6 +95,7 @@ class ClickHouse extends Adapter
         $ttl = $retention > 0 ? 'TTL expiresAt DELETE SETTINGS ttl_only_drop_parts = 1' : '';
 
         $this->query("CREATE DATABASE IF NOT EXISTS {$database}");
+        $engine = $this->replicated() ? 'ReplicatedMergeTree' : 'MergeTree';
         $this->query(<<<SQL
             CREATE TABLE IF NOT EXISTS {$table} (
                 projectId String,
@@ -109,7 +110,7 @@ class ClickHouse extends Adapter
                 message String CODEC(ZSTD(3)),
                 expiresAt DateTime64(6)
             )
-            ENGINE = MergeTree
+            ENGINE = {$engine}
             PARTITION BY toYYYYMMDD(expiresAt)
             ORDER BY (projectId, deploymentId, timestamp, id)
             {$ttl}
@@ -541,7 +542,7 @@ class ClickHouse extends Adapter
     private function containsSql(string $column, array $parameters, bool $negated): string
     {
         $parts = \array_map(
-            fn (string $parameter) => "positionCaseSensitive({$column}, {$parameter}) " . ($negated ? '= 0' : '> 0'),
+            fn (string $parameter) => "position({$column}, {$parameter}) " . ($negated ? '= 0' : '> 0'),
             $parameters
         );
 
@@ -552,7 +553,7 @@ class ClickHouse extends Adapter
     private function containsAllSql(string $column, array $parameters): string
     {
         $parts = \array_map(
-            fn (string $parameter) => "positionCaseSensitive({$column}, {$parameter}) > 0",
+            fn (string $parameter) => "position({$column}, {$parameter}) > 0",
             $parameters
         );
 
@@ -771,6 +772,21 @@ class ClickHouse extends Adapter
         $this->secure = \strtolower((string) $dsn->getParam('secure', '')) === 'true';
 
         $this->identifier($this->database);
+    }
+
+    /**
+     * Whether the database replicates its tables. A Replicated database runs
+     * the CREATE on every replica, but a plain MergeTree made there keeps its
+     * rows on the replica that wrote them, so reads miss the others' rows.
+     */
+    private function replicated(): bool
+    {
+        $rows = $this->rows($this->query(
+            'SELECT engine FROM system.databases WHERE name = {database:String} FORMAT JSON',
+            ['database' => $this->database()]
+        ));
+
+        return ($rows[0]['engine'] ?? '') === 'Replicated';
     }
 
     private function database(): string

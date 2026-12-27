@@ -436,15 +436,20 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
         '@react-three/fiber',
         '@react-three/drei',
       ],
-      noExternal: [
-        'recharts',
-        '@reduxjs/toolkit',
-        'react-redux',
-        'immer',
-        'reselect',
-        'redux',
-        'redux-thunk',
-      ],
+      // Sites builds bundle every other dependency too: Appwrite Sites prunes
+      // node_modules when packaging and dropped packages the server imports at
+      // runtime (h3-v2, then react-dom), so previews crashed on start.
+      noExternal: isSitesBuild
+        ? true
+        : [
+            'recharts',
+            '@reduxjs/toolkit',
+            'react-redux',
+            'immer',
+            'reselect',
+            'redux',
+            'redux-thunk',
+          ],
     },
     preview: {
       port: 4173,

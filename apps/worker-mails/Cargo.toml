@@ -32,7 +32,7 @@ utopia-span = { path = "../../crates/utopia/span" }
 utopia-validators = { path = "../../crates/utopia/validators" }
 
 [dev-dependencies]
-async-nats = "0.53"
+async-nats = { version = "0.53", default-features = false, features = ["aws-lc-rs", "crypto", "jetstream", "kv", "nkeys", "nuid", "object-store", "server_2_10", "server_2_11", "server_2_12", "server_2_14", "service", "websockets"] }
 tokio = { version = "1", features = ["io-util", "macros", "net"] }
 
 [profile.release]

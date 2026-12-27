@@ -17,7 +17,7 @@ function changelogSearch(search: Record<string, unknown>): { package?: string } 
 export const Route = createFileRoute('/changelog')({
   validateSearch: changelogSearch,
   head: () => ({
-    meta: share({ title: 'Changelog', description: 'What changed in the crates, the docs, and the move from PHP to Rust.' }),
+    meta: share({ title: 'Changelog', description: 'What changed in the crates and the docs.' }),
   }),
   component: Changelog,
 })
@@ -36,7 +36,7 @@ function Changelog() {
       </aside>
       <div className="grid min-w-0 gap-10">
         <PageHeader eyebrow="Updates" title="Changelog">
-          What changed in the crates, the docs, and the move from PHP to Rust.
+          What changed in the crates and the docs.
         </PageHeader>
         {visible.length ? (
           <ol className="grid">

@@ -16,6 +16,8 @@ use utopia_database::value::{to_plain, to_text};
 use utopia_database::{Document, Value};
 use utopia_http::Response;
 
+use crate::schema::{bucket as bucket_attr, file as file_attr};
+
 /// A rule's `default`.
 #[derive(Clone, Copy)]
 enum Default {
@@ -57,36 +59,36 @@ const BUCKET: [Rule; 16] = [
     datetime("$createdAt"),
     datetime("$updatedAt"),
     rule("$permissions", Default::List),
-    rule("fileSecurity", Default::Bool(false)),
-    rule("name", Default::Text("")),
-    rule("description", Default::Text("")),
-    rule("enabled", Default::Bool(true)),
-    rule("maximumFileSize", Default::Int(0)),
-    rule("allowedFileExtensions", Default::List),
-    rule("compression", Default::Text("")),
-    rule("encryption", Default::Bool(true)),
-    rule("antivirus", Default::Bool(true)),
-    rule("transformations", Default::Bool(true)),
-    rule("stripMetadata", Default::Bool(false)),
-    rule("totalSize", Default::Int(0)),
+    rule(bucket_attr::FILE_SECURITY, Default::Bool(false)),
+    rule(bucket_attr::NAME, Default::Text("")),
+    rule(bucket_attr::DESCRIPTION, Default::Text("")),
+    rule(bucket_attr::ENABLED, Default::Bool(true)),
+    rule(bucket_attr::MAXIMUM_FILE_SIZE, Default::Int(0)),
+    rule(bucket_attr::ALLOWED_FILE_EXTENSIONS, Default::List),
+    rule(bucket_attr::COMPRESSION, Default::Text("")),
+    rule(bucket_attr::ENCRYPTION, Default::Bool(true)),
+    rule(bucket_attr::ANTIVIRUS, Default::Bool(true)),
+    rule(bucket_attr::TRANSFORMATIONS, Default::Bool(true)),
+    rule(bucket_attr::STRIP_METADATA, Default::Bool(false)),
+    rule(bucket_attr::TOTAL_SIZE, Default::Int(0)),
 ];
 
 /// `Model\File`'s rules, in order.
 const FILE: [Rule; 16] = [
     rule("$id", Default::Text("")),
-    rule("bucketId", Default::Text("")),
+    rule(file_attr::BUCKET_ID, Default::Text("")),
     datetime("$createdAt"),
     datetime("$updatedAt"),
     rule("$permissions", Default::List),
-    rule("name", Default::Text("")),
-    rule("folder", Default::Text("")),
+    rule(file_attr::NAME, Default::Text("")),
+    rule(file_attr::FOLDER, Default::Text("")),
     rule("key", Default::Text("")),
-    rule("signature", Default::Text("")),
-    rule("mimeType", Default::Text("")),
-    rule("sizeOriginal", Default::Int(0)),
-    rule("sizeActual", Default::Int(0)),
-    rule("chunksTotal", Default::Int(0)),
-    rule("chunksUploaded", Default::Int(0)),
+    rule(file_attr::SIGNATURE, Default::Text("")),
+    rule(file_attr::MIME_TYPE, Default::Text("")),
+    rule(file_attr::SIZE_ORIGINAL, Default::Int(0)),
+    rule(file_attr::SIZE_ACTUAL, Default::Int(0)),
+    rule(file_attr::CHUNKS_TOTAL, Default::Int(0)),
+    rule(file_attr::CHUNKS_UPLOADED, Default::Int(0)),
     rule("encryption", Default::Bool(false)),
     rule("compression", Default::Text("none")),
 ];
@@ -131,9 +133,9 @@ fn output_with(document: &Document, rules: &[Rule], filtered: impl Fn(&str) -> O
 
 /// `output($bucket, MODEL_BUCKET)`, with `totalSize` set to `0` as both
 /// bucket reads set it.
-pub(crate) fn bucket(document: &Document) -> Array {
+pub fn bucket(document: &Document) -> Array {
     let mut document = document.clone();
-    document.put("totalSize", Value::Int(0));
+    document.put(bucket_attr::TOTAL_SIZE, Value::Int(0));
     output(&document, &BUCKET)
 }
 
@@ -142,14 +144,14 @@ pub(crate) fn bucket(document: &Document) -> Array {
 /// followed by the name.
 fn filter(document: &Document, key: &str) -> Option<Php> {
     match key {
-        "compression" => Some(match document.get("algorithm") {
+        "compression" => Some(match document.get(file_attr::ALGORITHM) {
             Some(algorithm) if algorithm.truthy() => to_plain(algorithm),
             _ => Php::Str(Str::from_static("none")),
         }),
-        "encryption" => Some(Php::Bool(document.get("openSSLCipher").is_some_and(Value::truthy))),
+        "encryption" => Some(Php::Bool(document.get(file_attr::OPENSSL_CIPHER).is_some_and(Value::truthy))),
         "key" => {
-            let folder = document.get("folder").map(to_text).unwrap_or_default();
-            let name = document.get("name").map(to_text).unwrap_or_default();
+            let folder = document.get(file_attr::FOLDER).map(to_text).unwrap_or_default();
+            let name = document.get(file_attr::NAME).map(to_text).unwrap_or_default();
             Some(Php::Str(Str::from(format!("{folder}{name}").as_str())))
         }
         _ => None,
@@ -157,16 +159,20 @@ fn filter(document: &Document, key: &str) -> Option<Php> {
 }
 
 /// `output($file, MODEL_FILE)`.
-pub(crate) fn file(document: &Document) -> Array {
+pub fn file(document: &Document) -> Array {
     output_with(document, &FILE, |key| filter(document, key))
+}
+
+/// `json_encode($content, JSON_UNESCAPED_UNICODE)`.
+pub fn encode(content: Array) -> String {
+    php_std::json::encode(&Php::Array(content), Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
+        .unwrap_or_else(|_| "{}".to_owned())
 }
 
 /// The answer to `$response->dynamic(...)`: `content` as
 /// `json_encode($content, JSON_UNESCAPED_UNICODE)` encodes it.
 pub(crate) fn respond(content: Array) -> Response {
-    let body = php_std::json::encode(&Php::Array(content), Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
-        .unwrap_or_else(|_| "{}".to_owned());
-    Response::json_bytes(StatusCode::OK, Bytes::from(body))
+    Response::json_bytes(StatusCode::OK, Bytes::from(encode(content)))
 }
 
 /// `{total, <key>}`: a `BaseList` of `items`.

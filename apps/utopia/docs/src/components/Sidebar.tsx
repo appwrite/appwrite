@@ -1,8 +1,9 @@
 import { Link, getRouteApi } from '@tanstack/react-router'
 import { Search } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { isTopLevel, moduleSplat, times, type Index, type Navigation } from '@/lib/docs'
-import { StatusBadge } from './Status'
+import { crates, isTopLevel, moduleSplat, type Index, type Navigation } from '@/lib/docs'
+import { useDebug } from '@/lib/prefs'
+import { VersionBadge } from './Page'
 
 const root = getRouteApi('__root__')
 
@@ -79,7 +80,7 @@ export function LibraryMenu({ nav, onNavigate }: { nav: Navigation; onNavigate?:
           <Link to="/$lib" params={{ lib: slug }} className="title truncate text-[19px] leading-none">
             {nav.library.title}
           </Link>
-          <StatusBadge status={nav.library.status} />
+          <VersionBadge lib={nav.library} />
         </div>
         <span className="truncate font-mono text-[11px] text-muted-foreground">{nav.library.rust?.crate ?? nav.library.slug}</span>
       </div>
@@ -109,28 +110,25 @@ export function LibraryMenu({ nav, onNavigate }: { nav: Navigation; onNavigate?:
             </span>
           </span>
         </Link>
-        {nav.library.bench ? (
-          <Link to="/$lib/benchmarks" params={{ lib: slug }} className={row}>
-            <span className="truncate">Benchmarks</span>
-            <span className="ml-auto font-mono text-[10px] whitespace-nowrap text-muted-foreground tabular-nums" title={`${times(nav.library.bench.speedup)} PHP's speed: the geometric mean of ${nav.library.bench.benchmarks} benchmarks`}>
-              {times(nav.library.bench.speedup)} vs PHP
-            </span>
-          </Link>
-        ) : null}
         {body}
       </div>
     </nav>
   )
 }
 
-/** The categories the menus list: those with a library, each with how many it has. */
-export function menuCategories(index: Index) {
-  return index.categories.flatMap((category) => (category.libraries.length ? [{ category, count: category.libraries.length }] : []))
+/** The categories the menus list: those with a crate, each with how many it has (the debug-only ones while `debug`). */
+export function menuCategories(index: Index, debug: boolean) {
+  const slugs = new Set(crates(index.libraries, debug).map((l) => l.slug))
+  return index.categories.flatMap((category) => {
+    const count = category.libraries.filter((s) => slugs.has(s)).length
+    return count ? [{ category, count }] : []
+  })
 }
 
 /** The site's pages and categories as a column: the header's menu, in the drawer on small screens. */
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const index = root.useLoaderData()
+  const debug = useDebug()
   return (
     <nav className="grid content-start gap-3 p-3" onClick={(e) => (e.target as HTMLElement).closest('a') && onNavigate?.()}>
       <div className="grid gap-px">
@@ -140,8 +138,8 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <Link to="/libraries" activeOptions={{ includeSearch: false }} className={row}>
           Libraries
         </Link>
-        <Link to="/benchmarks" className={row}>
-          Benchmarks
+        <Link to="/vs-php" className={row}>
+          vs PHP
         </Link>
         <Link to="/map" className={row}>
           Map
@@ -155,7 +153,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       {index ? (
         <Section title="Categories">
-          {menuCategories(index).map(({ category: c, count }) => (
+          {menuCategories(index, debug).map(({ category: c, count }) => (
             <Link key={c.id} to="/categories/$category" params={{ category: c.id }} className={row}>
               <span className="truncate">{c.title}</span>
               <span className="ml-auto font-mono text-[10px] text-muted-foreground tabular-nums">{count}</span>

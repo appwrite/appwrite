@@ -342,8 +342,12 @@ test.describe('project usage contract (mocked)', () => {
     await expect.poll(() => requests.length).toBeGreaterThan(0)
 
     const initialCount = requests.length
+    // The account keeps the last range picked, so this can also show dates,
+    // such as "Dec 19, 12:00 AM - Dec 25, 11:19 AM".
     const dateRangeTrigger = page
-      .getByRole('button', { name: /^(Last |Today|Yesterday|Custom)/i })
+      .getByRole('button', {
+        name: /^(Last |Today|Yesterday|Custom|[A-Z][a-z]{2} \d)/,
+      })
       .first()
     await expect(dateRangeTrigger).toBeVisible()
     const activePreset = (await dateRangeTrigger.textContent())?.trim() ?? ''
@@ -361,7 +365,9 @@ test.describe('project usage contract (mocked)', () => {
 
     // Switching interval only refetches when the value actually changes, and
     // which options are selectable depends on the date range chosen above.
-    const intervalGroup = page.getByRole('group', { name: 'Chart interval' })
+    const intervalGroup = page.getByRole('radiogroup', {
+      name: 'Chart interval',
+    })
     const switchable = intervalGroup.locator(
       '[role="radio"]:not([disabled]):not([aria-checked="true"])',
     )
@@ -475,7 +481,7 @@ test.describe('project usage contract (mocked)', () => {
       waitUntil: 'domcontentloaded',
     })
 
-    const interval = page.getByRole('group', { name: 'Chart interval' })
+    const interval = page.getByRole('radiogroup', { name: 'Chart interval' })
     await expect(interval).toBeVisible()
     const selectableInterval = interval
       .locator('[role="radio"]:not([disabled])')

@@ -199,4 +199,14 @@ final class OpenSRSTest extends Base
             $this->assertStringContainsString('Domain is not transferable: Domain already exists', $e->getMessage());
         }
     }
+
+    /**
+     * OpenSRS replaces a domain's DS records as a set, which the adapter only uses to clear them.
+     */
+    #[\Override]
+    public function testDelegationSigners(): void
+    {
+        $this->expectExceptionMessage('Method not implemented');
+        $this->registrar->getDelegationSigners('example.com');
+    }
 }

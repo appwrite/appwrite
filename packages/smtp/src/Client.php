@@ -331,6 +331,14 @@ final class Client
             return;
         }
 
+        // Opportunistic falls back to plaintext when STARTTLS is missing, which
+        // is also what an attacker stripping it from the EHLO reply looks like.
+        if (! $this->transport->isTls() && $this->encryption !== Encryption::None) {
+            $this->discard();
+
+            throw new CapabilityException('Refusing to send AUTH credentials over an unencrypted connection');
+        }
+
         $offered = $this->capabilities->mechanisms();
 
         foreach ($this->authenticators as $authenticator) {

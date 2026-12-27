@@ -1,19 +1,17 @@
 /**
- * The generated `Mongo` service plus `createExecution`, which Cloud does not
- * expose for MongoDB yet. It mirrors `postgresql.createExecution` and
- * `mysql.createExecution` with a command document in place of SQL:
+ * The generated `Mongo` service plus `createExecution`, which no published
+ * Console SDK carries yet (appwrite-labs/cloud#9092). It sends the same request
+ * as the generated method:
  *
  *   POST /v1/mongo/{databaseId}/executions
- *   { command: string, timeoutSeconds?: number }
+ *   { command: object, timeoutSeconds?: number }
  *
- * `command` is one database command as canonical Extended JSON v2
- * (`{"find":"orders","filter":{},"limit":{"$numberInt":"20"}}`). A top-level
- * `$db` runs it against another database (`admin` for `$currentOp`,
- * `killOp` and `renameCollection`); without one it runs against the
- * database's own. The reply is a `DedicatedDatabaseExecution`: `rows` holds
- * the cursor's first batch, or the command reply as a single row, in
- * canonical Extended JSON. Delete this file for the generated method once a
- * Console SDK release carries it.
+ * `command` is one `runCommand` document in canonical Extended JSON v2, for
+ * example `{"find":"orders","filter":{},"limit":{"$numberInt":"20"}}`. The
+ * reply is a `DedicatedDatabaseExecution`: `rows` holds the cursor's first
+ * batch, or the command reply as a single row, in canonical Extended JSON.
+ * Delete this file for the generated method once a Console SDK release
+ * carries it.
  */
 
 import { Mongo as GeneratedMongo } from '@appwrite.io/console'
@@ -22,7 +20,7 @@ import type { Models } from '@appwrite.io/console'
 export class Mongo extends GeneratedMongo {
   createExecution(params: {
     databaseId: string
-    command: string
+    command: object
     timeoutSeconds?: number | null
   }): Promise<Models.DedicatedDatabaseExecution> {
     const payload: Record<string, unknown> = { command: params.command }

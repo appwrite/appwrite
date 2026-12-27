@@ -63,7 +63,7 @@ final class ScopesTest extends TestCase
      */
     private function scopes(string $catalog): array
     {
-        return include self::SCOPES . '/' . $catalog . '.php';
+        return \json_decode((string) \file_get_contents(self::SCOPES . '/' . $catalog . '.json'), true, flags: JSON_THROW_ON_ERROR);
     }
 
     /**

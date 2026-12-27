@@ -9,8 +9,10 @@ import {
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { useConnectProjectTab } from '@/lib/react-query/hooks/auth'
 import { DEFAULT_CONNECT_PROJECT_TAB_PREF } from '@/lib/user-prefs-keys'
+import type { AIConnectPrefill } from './AIConnectSection'
 import type { ConnectProjectTab } from './ConnectProject'
 import {
+  type ConnectDialogOptions,
   ProjectConnectDialogContext,
   useProjectConnectDialog,
 } from './project-connect-dialog-context'
@@ -38,27 +40,35 @@ export function ProjectConnectDialogProvider({
   const [initialConnectTab, setInitialConnectTab] = useState<ConnectProjectTab>(
     DEFAULT_CONNECT_PROJECT_TAB_PREF,
   )
+  const [aiPrefill, setAIPrefill] = useState<AIConnectPrefill | null>(null)
 
   const openConnect = useCallback(
-    (tab?: ConnectProjectTab) => {
+    (tab?: ConnectProjectTab, options?: ConnectDialogOptions) => {
       const nextTab =
         tab ??
         (savedConnectTab as ConnectProjectTab) ??
         DEFAULT_CONNECT_PROJECT_TAB_PREF
       setInitialConnectTab(nextTab)
       persistConnectTab(nextTab)
+      // Only the open that asks for a model fills it in: the AI tab may mount
+      // again later, and should then start on its default.
+      setAIPrefill(options?.aiModel ? { model: options.aiModel } : null)
       setOpened(true)
       setOpen(true)
     },
     [persistConnectTab, savedConnectTab],
   )
 
+  // Mounts the dialog closed, so it opens at once.
+  const prepareConnect = useCallback(() => setOpened(true), [])
+
   const value = useMemo(
     () => ({
       openConnect,
+      prepareConnect,
       isOpen: open,
     }),
-    [openConnect, open],
+    [openConnect, prepareConnect, open],
   )
 
   return (
@@ -71,6 +81,7 @@ export function ProjectConnectDialogProvider({
             onOpenChange={setOpen}
             projectId={projectId}
             initialConnectTab={initialConnectTab}
+            aiPrefill={aiPrefill}
           />
         </Suspense>
       ) : null}

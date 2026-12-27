@@ -12,8 +12,12 @@ import {
   S3_STORAGE_API_KEY_SCOPES,
 } from '@/lib/storage-s3'
 import { useCreateApiKey, useProject, useOrganizationScopes } from '@/lib/react-query/hooks'
+import { environmentCodeMarkers } from '@/lib/active-environment'
 import { useT } from '@/lib/i18n/translate'
-import { ApiKeyDrawer } from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
+import {
+  ApiKeyDrawer,
+  type ApiKeyFormData,
+} from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
 import { canCreateKey } from '@/lib/console-access-checks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -114,15 +118,19 @@ function S3StorageScopeList() {
 
 export type S3ConnectSectionProps = {
   projectId: string
+  /** The environment the Console is in, if any: its access key is `<projectId>/<environmentId>`. */
+  environmentId?: string | null
   onViewApiKeys: () => void
 }
 
 export function S3ConnectSection({
   projectId,
+  environmentId,
   onViewApiKeys,
 }: S3ConnectSectionProps) {
   const t = useT()
   const { project, isLoading: projectLoading } = useProject(projectId)
+  const accessKey = environmentId ? `${projectId}/${environmentId}` : projectId
   const { features } = useConsoleProfile()
   const { access } = useOrganizationScopes(project?.teamId)
   const noCreatePermission = !canCreateKey(access, features)
@@ -146,8 +154,8 @@ export function S3ConnectSection({
   )
 
   const codeFiles = useMemo(
-    () => buildS3ExampleFiles(s3Endpoint, projectId, s3Region ?? ''),
-    [s3Endpoint, projectId, s3Region],
+    () => buildS3ExampleFiles(s3Endpoint, accessKey, s3Region ?? ''),
+    [s3Endpoint, accessKey, s3Region],
   )
 
   const codeFileTabs = useMemo(
@@ -173,11 +181,7 @@ export function S3ConnectSection({
     setTimeout(() => setCopiedField(null), 2000)
   }
 
-  const handleCreateApiKey = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreateApiKey = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: (createdKey) => {
         toast.success(t('API key created successfully'))
@@ -207,9 +211,13 @@ export function S3ConnectSection({
               )}
             </p>
             <p className="text-[13px] text-muted-foreground leading-relaxed">
-              {t(
-                'Use your project ID as the access key and an API key with these Storage scopes as the secret:',
-              )}{' '}
+              {environmentId
+                ? t(
+                    'Use your project ID and environment ID, joined by a slash, as the access key and an API key with these Storage scopes as the secret:',
+                  )
+                : t(
+                    'Use your project ID as the access key and an API key with these Storage scopes as the secret:',
+                  )}{' '}
               <S3StorageScopeList />
               . {t('API keys are only shown once at creation.')}
             </p>
@@ -217,10 +225,7 @@ export function S3ConnectSection({
 
           <div className="space-y-3 rounded-xl border border-border bg-muted/30 px-4 py-3">
             <PostgresCopyableField label={t('Endpoint')} value={s3Endpoint} />
-            <PostgresCopyableField
-              label={t('Access key')}
-              value={projectId}
-            />
+            <PostgresCopyableField label={t('Access key')} value={accessKey} />
             <PostgresCopyableField
               label={t('Region')}
               value={s3Region ?? ''}
@@ -260,6 +265,11 @@ export function S3ConnectSection({
             <ConnectCodeExample
               code={selectedFile.code}
               language={selectedFile.language ?? 'plaintext'}
+              highlight={
+                environmentId
+                  ? environmentCodeMarkers(environmentId)
+                  : undefined
+              }
               tabs={codeFileTabs}
               activeTabId={String(selectedFileIndex)}
               onTabChange={(id) => setSelectedFileIndex(Number(id))}
@@ -282,6 +292,7 @@ export function S3ConnectSection({
         createdKeySecret={createdKeySecret}
         onCopy={handleCopyKey}
         copiedField={copiedField}
+        projectId={projectId}
         initialName={initialApiKeyName}
         initialScopes={[...S3_STORAGE_API_KEY_SCOPES]}
       />

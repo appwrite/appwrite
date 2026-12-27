@@ -4,9 +4,12 @@
 #[cfg(feature = "redis")]
 mod redis;
 
+#[cfg(feature = "service")]
 pub mod database;
+#[cfg(feature = "service")]
 mod tables;
 
+#[cfg(feature = "service")]
 pub use database::{COLLECTION, Database, Documents, Entry, Memory};
 #[cfg(feature = "redis-cluster")]
 pub use redis::RedisCluster;
@@ -14,6 +17,7 @@ pub use redis::RedisCluster;
 pub(crate) use redis::with_conn;
 #[cfg(feature = "redis")]
 pub use redis::{NAMESPACE, Redis, RedisPool};
+#[cfg(feature = "service")]
 pub use tables::{
     COLUMNS, Column, DATABASE_NAME, INDEXES, Index, Row, TABLE_ID, TABLE_LOCK, TABLE_NAME, Tables, TablesDb,
 };
@@ -161,7 +165,7 @@ impl<S: Store> TimeLimit<S> {
             return self.unlimited(window);
         }
         let used = self.store.hit(self.key.as_str(), window, self.rule).await?;
-        self.verdict(used, window)
+        Verdict::window(self.rule.limit, used, window, self.rule.seconds)
     }
 
     /// [`Adapter::peek`] at `now` (Unix seconds).
@@ -171,7 +175,7 @@ impl<S: Store> TimeLimit<S> {
             return self.unlimited(window);
         }
         let used = self.store.count(self.key.as_str(), window).await?;
-        self.verdict(used, window)
+        Verdict::window(self.rule.limit, used, window, self.rule.seconds)
     }
 
     /// [`Adapter::reset`] at `now` (Unix seconds): sets the count of the
@@ -196,15 +200,6 @@ impl<S: Store> TimeLimit<S> {
     /// PHP: `release()`.
     pub async fn release(&self) -> Result<()> {
         self.release_at(crate::now_secs()).await
-    }
-
-    fn verdict(&self, used: i64, window: i64) -> Result<Verdict> {
-        Ok(Verdict {
-            limited: used >= self.rule.limit,
-            limit: self.rule.limit,
-            remaining: crate::remaining(self.rule.limit, used)?,
-            reset: crate::add(window, self.rule.seconds, "reset")?,
-        })
     }
 
     fn unlimited(&self, window: i64) -> Result<Verdict> {

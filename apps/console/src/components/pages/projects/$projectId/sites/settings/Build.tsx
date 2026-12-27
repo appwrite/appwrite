@@ -10,6 +10,8 @@ import { SiteBuildSpecificationCard } from './SiteBuildSpecificationCard'
 import { SiteDeploymentRetentionCard } from './SiteDeploymentRetentionCard'
 import { SiteBuildTriggersCard } from './SiteBuildTriggersCard'
 import { SiteScopesCard } from './SiteScopesCard'
+import { SiteGuardrailsCard } from './SiteGuardrailsCard'
+import { useGuardrailsAvailable } from '../../shared/GuardrailsPicker'
 import { useT } from '@/lib/i18n/translate'
 
 export function View() {
@@ -17,6 +19,7 @@ export function View() {
   const { projectId, siteId } = useParams({ strict: false })
   const { data: site, isLoading } = useProjectSite(projectId, siteId)
   const isCloud = true
+  const guardrailsAvailable = useGuardrailsAvailable(projectId)
 
   if (isLoading) {
     return (
@@ -125,6 +128,20 @@ export function View() {
         <SiteScopesCard projectId={projectId} siteId={siteId} site={site} />
       ),
     },
+    ...(projectId && guardrailsAvailable
+      ? [
+          {
+            id: 'guardrails',
+            search: {
+              title: 'Guardrails',
+              description:
+                'Choose the AI guardrails that check the text this site sends to a model and gets back, with the API key generated for every build and SSR execution.',
+              keywords: ['ai', 'secrets', 'pii', 'redact', 'block'],
+            },
+            node: <SiteGuardrailsCard projectId={projectId} site={site} />,
+          } satisfies SettingsCardItem,
+        ]
+      : []),
     {
       id: 'specification',
       search: {

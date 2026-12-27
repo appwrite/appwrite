@@ -34,6 +34,18 @@ final class Adapter implements \Tests\Compat\Adapter, Benchmarks
                 $validator = new RegistrableDomain();
                 return self::checked(static fn () => $validator->isValid('shop.example.co.uk'));
             }],
+            'namecom_quote' => ['Check the purchase quote from availability', static function () use ($cases) {
+                $client = new Replay('namecom_one', $cases['namecom_one']);
+                $provider = new \Utopia\Domains\Registrar\Adapter\NameCom('user', 'test', client: $client);
+                $cache = new Cache(new \Utopia\Cache\Cache(new Memory()));
+                $provider->setCache($cache);
+                $domain = 'd1.example.org';
+                $provider->available([$domain]);
+                return self::checked(static function () use ($cache, $domain) {
+                    $price = $cache->load($domain . '_1', 60)['new']['price'] ?? null;
+                    return $price !== null && is_finite($price) && $price > 0;
+                });
+            }],
             'price_cache' => ['Read a warm premium price from the memory cache', static function () {
                 $mock = new Mock();
                 $mock->setCache(new Cache(new \Utopia\Cache\Cache(new Memory())));

@@ -86,6 +86,7 @@ pub enum Error {
     /// PHP: the exception `utopia-php/auth` throws (see
     /// [`utopia_auth::Error::php_class`]).
     #[error("{0}")]
+    #[cfg(feature = "service")]
     Auth(utopia_auth::Error),
     /// The Redis connection failed.
     ///
@@ -121,6 +122,7 @@ impl Error {
             Error::Client(_) => "Psr\\Http\\Client\\ClientExceptionInterface",
             Error::Jwt(_) => "Ahc\\Jwt\\JWTException",
             Error::Value(_) => "ValueError",
+            #[cfg(feature = "service")]
             Error::Auth(e) => e.php_class(),
             #[cfg(feature = "redis")]
             Error::Redis(_) => "RedisException",

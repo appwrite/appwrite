@@ -9,7 +9,9 @@ import { queryOptions, useQuery } from '@tanstack/react-query'
 import {
   collectionStatsCommand,
   helloCommand,
+  isMongoExecutionCommand,
   listCollectionsCommand,
+  MONGO_OPERATIONS_AVAILABLE,
   parseCollections,
   parseCollectionStats,
   type MongoCurrentOp,
@@ -153,8 +155,10 @@ export function useMongoCollectionActivity(
 // ---------------------------------------------------------------- sampling --
 
 /**
- * Polls running operations, `dbStats` and the server's start while the
- * Monitor is open: its overview KPIs, connection states and health.
+ * Polls running operations, the database's storage and the server's start
+ * while the Monitor is open: its overview KPIs, connection states and
+ * health. Operations and the server's start are read only where the API runs
+ * `$currentOp` and `hello`.
  */
 export function useMongoMetricsSampling(
   projectId: string | null | undefined,
@@ -171,7 +175,7 @@ export function useMongoMetricsSampling(
       idle: true,
       refetchInterval,
     }),
-    enabled,
+    enabled: enabled && MONGO_OPERATIONS_AVAILABLE,
   })
   const databaseStats = useQuery({
     ...mongoDatabaseStatsQueryOptions(projectId, databaseId),
@@ -180,7 +184,7 @@ export function useMongoMetricsSampling(
   })
   const server = useQuery({
     ...mongoServerQueryOptions(projectId, databaseId),
-    enabled,
+    enabled: enabled && isMongoExecutionCommand('hello'),
     refetchInterval,
   })
 

@@ -77,7 +77,7 @@ pub(crate) fn report(state: &State, context: Option<&Context>, error: &Error) {
     }
     if let Some(context) = context {
         span.set("http.method", context.request.method());
-        span.set("http.path", context.route.path);
+        span.set("http.path", context.route.path());
         if !context.project.id.is_empty() {
             span.set("project.id", context.project.id.as_str());
         }

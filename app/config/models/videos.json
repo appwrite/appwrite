@@ -1,0 +1,588 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "video": {
+            "title": "Video",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Video ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Video creation time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Video update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$permissions": {
+                    "description": "Video permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["read(\"any\")"]
+                    ]
+                },
+                "bucketId": {
+                    "description": "Storage bucket ID holding the source file.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "fileId": {
+                    "description": "Source file ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["d5fg5ehg1c168g7c"]
+                },
+                "name": {
+                    "description": "Video name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Product demo"]
+                },
+                "size": {
+                    "description": "Source file size in bytes.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [23647142]
+                },
+                "format": {
+                    "description": "Container format.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["MPEG-4"]
+                },
+                "duration": {
+                    "description": "Video duration in milliseconds.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [92810]
+                },
+                "width": {
+                    "description": "Video width in pixels.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [960]
+                },
+                "height": {
+                    "description": "Video height in pixels.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [544]
+                },
+                "aspectRatio": {
+                    "description": "Video aspect ratio.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["16:9"]
+                },
+                "videoCodec": {
+                    "description": "Video codec.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["h264"]
+                },
+                "videoFormat": {
+                    "description": "Video format.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["AVC"]
+                },
+                "videoFormatProfile": {
+                    "description": "Video format profile.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Baseline@L3.1"]
+                },
+                "videoBitRate": {
+                    "description": "Video bitrate in bits per second.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [564790]
+                },
+                "videoFrameRate": {
+                    "description": "Video frame rate in frames per second.",
+                    "type": "number",
+                    "default": 0,
+                    "examples": [29.97]
+                },
+                "videoFrameRateMode": {
+                    "description": "Video frame rate mode.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["CFR"]
+                },
+                "audioCodec": {
+                    "description": "Audio codec.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["aac"]
+                },
+                "audioFormat": {
+                    "description": "Audio format.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["AAC"]
+                },
+                "audioBitRate": {
+                    "description": "Audio bitrate in bits per second.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [127999]
+                },
+                "audioSampleRate": {
+                    "description": "Audio sample rate in hertz.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [48000]
+                },
+                "timelineStatus": {
+                    "description": "Thumbnail timeline job status: one of `pending`, `started`, `ready`, `skipped` (source has no video track) or `error`.",
+                    "type": "string",
+                    "enum": ["pending", "started", "ready", "skipped", "error"],
+                    "title": "VideoTimelineStatus",
+                    "default": "pending",
+                    "examples": ["ready"]
+                },
+                "timelineError": {
+                    "description": "Why the timeline job failed. Empty unless `timelineStatus` is `error`.",
+                    "type": "string",
+                    "default": "",
+                    "examples": [
+                        "The requested file is not a valid video or audio file (ffprobe: Invalid data found when processing input)"
+                    ]
+                },
+                "renditions": {
+                    "description": "Ready renditions of the video, lowest resolution first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/videoRendition"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "$permissions",
+                "bucketId",
+                "fileId",
+                "name",
+                "size",
+                "format",
+                "duration",
+                "width",
+                "height",
+                "aspectRatio",
+                "videoCodec",
+                "videoFormat",
+                "videoFormatProfile",
+                "videoBitRate",
+                "videoFrameRate",
+                "videoFrameRateMode",
+                "audioCodec",
+                "audioFormat",
+                "audioBitRate",
+                "audioSampleRate",
+                "timelineStatus",
+                "timelineError",
+                "renditions"
+            ]
+        },
+        "videoList": {
+            "title": "Videos List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of videos that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "videos": {
+                    "description": "List of videos.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/video"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "videos"]
+        },
+        "videoCodec": {
+            "title": "Video codec",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Codec ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["h264"]
+                },
+                "name": {
+                    "description": "Codec display name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["H.264"]
+                },
+                "outputs": {
+                    "description": "Streaming output formats this codec may be packaged into.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["hls", "dash", "cmaf"],
+                        "title": "VideoOutput"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["hls", "dash", "cmaf"]
+                    ]
+                }
+            },
+            "required": ["$id", "name", "outputs"]
+        },
+        "videoCodecList": {
+            "title": "Video Codecs List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of codecs that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "codecs": {
+                    "description": "List of codecs.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/videoCodec"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "codecs"]
+        },
+        "videoRendition": {
+            "title": "Video rendition",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Rendition ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Rendition creation time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Rendition update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "videoId": {
+                    "description": "Video ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "profileId": {
+                    "description": "Video profile ID this rendition was encoded against.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["d5fg5ehg1c168g7c"]
+                },
+                "name": {
+                    "description": "Rendition name, derived from its dimensions and bitrate.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1280X720@3679"]
+                },
+                "startedAt": {
+                    "description": "Transcoding start time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "endedAt": {
+                    "description": "Transcoding end time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "width": {
+                    "description": "Rendition width in pixels.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1280]
+                },
+                "height": {
+                    "description": "Rendition height in pixels.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [720]
+                },
+                "videoBitRate": {
+                    "description": "Video bitrate in bits per second.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [3551000]
+                },
+                "audioBitRate": {
+                    "description": "Audio bitrate in bits per second.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128000]
+                },
+                "targetDuration": {
+                    "description": "Longest segment duration in seconds.",
+                    "type": "number",
+                    "default": 0,
+                    "examples": [6.006]
+                },
+                "status": {
+                    "description": "Transcoding status: one of `pending`, `started`, `ended`, `ready`, `error` or `aborted`.",
+                    "type": "string",
+                    "enum": ["pending", "started", "ended", "ready", "error", "aborted"],
+                    "title": "VideoRenditionStatus",
+                    "default": "pending",
+                    "examples": ["ready"]
+                },
+                "error": {
+                    "description": "Why the rendition failed or was aborted. Empty unless `status` is `error` or `aborted`.",
+                    "type": "string",
+                    "default": "",
+                    "examples": [
+                        "The requested file is not a valid video or audio file (ffprobe: Invalid data found when processing input)"
+                    ]
+                },
+                "progress": {
+                    "description": "Transcoding progress as a percentage, from 0 to 100.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [88]
+                },
+                "output": {
+                    "description": "Streaming output format: `hls`, `dash`, or `cmaf`.",
+                    "type": "string",
+                    "enum": ["hls", "dash", "cmaf"],
+                    "title": "VideoOutput",
+                    "default": "hls",
+                    "examples": ["hls"]
+                },
+                "codec": {
+                    "description": "Video encode codec snapshotted from the profile at create time: one of `h264`, `hevc`, or `vp9`.",
+                    "type": "string",
+                    "enum": ["h264", "hevc", "vp9"],
+                    "title": "VideoCodecId",
+                    "default": "h264",
+                    "examples": ["h264"]
+                },
+                "size": {
+                    "description": "Stored rendition size in bytes.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [18350080]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "videoId",
+                "profileId",
+                "name",
+                "startedAt",
+                "endedAt",
+                "width",
+                "height",
+                "videoBitRate",
+                "audioBitRate",
+                "targetDuration",
+                "status",
+                "error",
+                "progress",
+                "output",
+                "codec",
+                "size"
+            ]
+        },
+        "videoRenditionList": {
+            "title": "Video Renditions List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of renditions that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "renditions": {
+                    "description": "List of renditions.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/videoRendition"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "renditions"]
+        },
+        "videoCaption": {
+            "title": "Video caption",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Caption ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Caption creation time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Caption update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "videoId": {
+                    "description": "Video ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "bucketId": {
+                    "description": "Storage bucket ID holding the caption file.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["d5fg5ehg1c168g7c"]
+                },
+                "fileId": {
+                    "description": "Caption file ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["c5fg5emg1c168grr"]
+                },
+                "name": {
+                    "description": "Caption display name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["English"]
+                },
+                "language": {
+                    "description": "Caption ISO 639-2 language code.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["eng"]
+                },
+                "default": {
+                    "description": "Is this the default caption track?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "embedded": {
+                    "description": "Was this track auto-extracted from the source container? Extracted tracks have no backing file; extraction runs once per video, so a deleted extracted track is not re-created.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "targetDuration": {
+                    "description": "Longest segment duration in seconds.",
+                    "type": "number",
+                    "default": 0,
+                    "examples": [93]
+                },
+                "status": {
+                    "description": "Packaging status: one of `pending`, `started`, `ready`, `error` or `aborted`.",
+                    "type": "string",
+                    "enum": ["pending", "started", "ready", "error", "aborted"],
+                    "title": "VideoCaptionStatus",
+                    "default": "pending",
+                    "examples": ["ready"]
+                },
+                "error": {
+                    "description": "Why the caption failed or was aborted. Empty unless `status` is `error` or `aborted`.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Caption is not a proper .srt file (Invalid timestamp delimiter at line 2)"]
+                },
+                "size": {
+                    "description": "Stored caption size in bytes.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [4096]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "videoId",
+                "bucketId",
+                "fileId",
+                "name",
+                "language",
+                "default",
+                "embedded",
+                "targetDuration",
+                "status",
+                "error",
+                "size"
+            ]
+        },
+        "videoCaptionList": {
+            "title": "Video Captions List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of captions that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "captions": {
+                    "description": "List of captions.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/videoCaption"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "captions"]
+        }
+    }
+}

@@ -380,6 +380,24 @@ use Utopia\Storage\Device\Telemetry;
 $device = new Telemetry($telemetryAdapter, new Local('/path/to/storage'));
 ```
 
+## Moving files between devices
+
+The `Fallback` decorator keeps two devices in use while files move from one to the other. Files are written to the first device, looked up on the second when the first has none at the path, and deleted from both:
+
+```php
+use Utopia\Storage\Device\Fallback;
+
+$device = new Fallback($new, $old);
+```
+
+- Both devices need the same root, because paths include it.
+- Only a missing file is looked up on the second device. Any other failure is thrown.
+- An upload in parts continues on the device it was started on.
+- `listFiles()` covers the first device alone.
+- Write each path once: a file rewritten on the second device stays hidden behind the first device's copy.
+
+When several processes share the devices, start with `new Fallback($old, $new)` everywhere and swap the two afterwards. Processes still on the old order then find what the others write.
+
 ## Upgrading from 4.1
 
 - `write()` returns the ETag of the file written, a string, instead of `true`. A `false` never happened: every adapter threw instead. Callers testing the result for truth keep working; callers comparing it with `true` do not.

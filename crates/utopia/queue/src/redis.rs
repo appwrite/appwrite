@@ -26,7 +26,7 @@ const REAP_INTERVAL: Duration = Duration::from_secs(60);
 pub(crate) const REAP_LIMIT: usize = 1_000;
 /// How old a claim without a heartbeat must be before a sweep requeues it, in seconds: the
 /// `reapAfter` appwrite's PHP workers construct `Broker\Redis` with.
-const REAP_AFTER: i64 = 90_000;
+const REAP_AFTER: i64 = 300;
 
 macro_rules! script {
     ($name:literal) => {

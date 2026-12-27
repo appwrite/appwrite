@@ -27,13 +27,16 @@ pub fn lookup(query: &Message, zone: &Zone) -> Result<Message, Error> {
 /// <https://www.usenix.org/sites/default/files/styles/article_embedded/public/tree.png>):
 ///
 /// - no question: `FORMERR`;
+/// - a name at or below `NS` records other than the apex's: a referral to
+///   them, with the addresses the zone has for them (but the zone answers for
+///   the `DS` records there, RFC 4035 section 3.1.4.1);
 /// - records named exactly like the question: the records of its type
 ///   (shuffled, RFC 2181 §5), else its `CNAME`s, else no data with the
-///   `SOA`; a name with `NS` records below the apex is a referral to them;
+///   `SOA`;
 /// - otherwise the closest enclosing wildcard's records, renamed to the
 ///   question's name, chosen the same way;
-/// - otherwise `NXDOMAIN` with the `SOA` (an `SOA` question at the apex is
-///   answered with it).
+/// - otherwise the `SOA` (an `SOA` question at the apex is answered with
+///   it), with `NXDOMAIN` unless a name below the question's has records.
 ///
 /// Shuffles draw from `rng` as PHP's `shuffle()` draws from its Mersenne
 /// Twister, so a seeded generator orders answers as PHP after `mt_srand()`.
@@ -44,52 +47,49 @@ pub fn lookup_with(query: &Message, zone: &Zone, rng: &mut Mt19937) -> Result<Me
         return Message::response(query.header(), RCODE_FORMERR).authoritative(true).build();
     };
     let name = question.name();
-    if let Some(ns) = delegation(name, zone) {
-        return Message::response(query.header(), RCODE_NOERROR)
-            .questions(query.questions().to_vec())
-            .authority(ns)
-            .build();
+    if let Some(owner) = zone.delegation(name)
+        && (question.ty != Record::TYPE_DS || name != owner)
+    {
+        return referral(query, zone, owner);
     }
-    let records = best_records(name, zone);
+    let records = records(name, zone);
     if records.is_empty() {
         if question.ty == Record::TYPE_SOA && name == zone.name() {
             return soa_apex(query, zone);
         }
-        return nxdomain(query, zone);
+        // A name with no records of its own still exists when a name below it does
+        return negative(query, zone, if zone.exists(name) { RCODE_NOERROR } else { RCODE_NXDOMAIN });
     }
-    let owner = records[0].name();
-    if owner == name {
-        return exact(records, query, zone, rng);
-    }
-    if is_wildcard_match(name, owner) {
-        return wildcard(records, query, zone, rng);
-    }
-    nxdomain(query, zone)
+    if records[0].name() == name { exact(records, query, zone, rng) } else { wildcard(records, query, zone, rng) }
 }
 
-/// Returns the `NS` records of the highest zone cut at or above `name` (below
-/// the zone apex), per RFC 1034 section 4.3.2.
-fn delegation(name: &[u8], zone: &Zone) -> Option<Vec<Record>> {
-    let mut cut: Option<&[u8]> = None;
-    let mut cur = name;
-    loop {
-        if cur == zone.name() {
-            break;
-        }
-        if zone.records().iter().any(|r| r.name() == cur && r.ty() == Record::TYPE_NS) {
-            cut = Some(cur);
-        }
-        let Some(dot) = cur.iter().position(|&b| b == b'.') else {
-            break;
-        };
-        cur = &cur[dot + 1..];
-    }
-    let owner = cut?;
-    Some(zone.records().iter().filter(|r| r.name() == owner && r.ty() == Record::TYPE_NS).cloned().collect())
+/// Refers the query to the nameservers `owner` is delegated to, with the
+/// addresses this zone holds for them.
+fn referral(query: &Message, zone: &Zone, owner: &[u8]) -> Result<Message, Error> {
+    let nameservers: Vec<Record> =
+        zone.records().iter().filter(|r| r.name() == owner && r.ty() == Record::TYPE_NS).cloned().collect();
+    let targets: Vec<Vec<u8>> = nameservers
+        .iter()
+        .map(|r| {
+            let end = r.rdata().iter().rposition(|&b| b != b'.').map_or(0, |i| i + 1);
+            r.rdata()[..end].to_ascii_lowercase()
+        })
+        .collect();
+    let addresses = zone
+        .records()
+        .iter()
+        .filter(|r| matches!(r.ty(), Record::TYPE_A | Record::TYPE_AAAA) && targets.iter().any(|t| t == r.name()))
+        .cloned()
+        .collect();
+    Message::response(query.header(), RCODE_NOERROR)
+        .questions(query.questions().to_vec())
+        .authority(nameservers)
+        .additional(addresses)
+        .build()
 }
 
-fn nxdomain(query: &Message, zone: &Zone) -> Result<Message, Error> {
-    Message::response(query.header(), RCODE_NXDOMAIN)
+fn negative(query: &Message, zone: &Zone, response_code: u8) -> Result<Message, Error> {
+    Message::response(query.header(), response_code)
         .questions(query.questions().to_vec())
         .authority(vec![zone.soa().clone()])
         .authoritative(true)
@@ -104,14 +104,6 @@ fn soa_apex(query: &Message, zone: &Zone) -> Result<Message, Error> {
         .build()
 }
 
-fn nodata(query: &Message, zone: &Zone) -> Result<Message, Error> {
-    Message::response(query.header(), RCODE_NOERROR)
-        .questions(query.questions().to_vec())
-        .authority(vec![zone.soa().clone()])
-        .authoritative(true)
-        .build()
-}
-
 fn answer(query: &Message, answers: Vec<Record>) -> Result<Message, Error> {
     Message::response(query.header(), RCODE_NOERROR)
         .questions(query.questions().to_vec())
@@ -120,9 +112,11 @@ fn answer(query: &Message, answers: Vec<Record>) -> Result<Message, Error> {
         .build()
 }
 
-/// The records named like the question, else those of its closest
-/// enclosing wildcard.
-fn best_records<'z>(name: &[u8], zone: &'z Zone) -> Vec<&'z Record> {
+/// The records, of every type, that answer `name`: its own, or those of the
+/// wildcard that covers it.
+///
+/// PHP: `Zone\Resolver::records()`.
+pub fn records<'z>(name: &[u8], zone: &'z Zone) -> Vec<&'z Record> {
     let exact: Vec<&Record> = zone.records().iter().filter(|r| r.name() == name).collect();
     if !exact.is_empty() {
         return exact;
@@ -133,33 +127,25 @@ fn best_records<'z>(name: &[u8], zone: &'z Zone) -> Vec<&'z Record> {
     }
 }
 
-/// `*.b.c.example.com`, then `*.c.example.com`, ...: the first a record has.
+/// The wildcard that covers a name with no records, at any depth below it
+/// (RFC 4592).
+///
+/// A name that exists between the two hides the wildcard. The name itself
+/// does not: when only names below it have records, the wildcard directly
+/// above still answers for it. That departs from RFC 4592, but zones rely on
+/// it.
 fn closest_wildcard<'z>(name: &[u8], zone: &'z Zone) -> Option<&'z [u8]> {
-    let mut candidate = Vec::with_capacity(name.len() + 2);
     let mut rest = name;
     while let Some(dot) = rest.iter().position(|&b| b == b'.') {
         rest = &rest[dot + 1..];
-        candidate.clear();
-        candidate.extend_from_slice(b"*.");
-        candidate.extend_from_slice(rest);
-        if let Some(record) = zone.records().iter().find(|r| r.name() == candidate.as_slice()) {
+        if let Some(record) = zone.records().iter().find(|r| r.name().strip_prefix(b"*.") == Some(rest)) {
             return Some(record.name());
+        }
+        if zone.exists(rest) {
+            return None;
         }
     }
     None
-}
-
-/// Whether `owner` (`*.suffix`) covers `name`: everything after its first
-/// label is the suffix.
-fn is_wildcard_match(name: &[u8], owner: &[u8]) -> bool {
-    let Some(suffix) = owner.strip_prefix(b"*.") else {
-        return false;
-    };
-    let rest = match name.iter().position(|&b| b == b'.') {
-        Some(dot) => &name[dot + 1..],
-        None => b"",
-    };
-    rest == suffix
 }
 
 fn exact(records: Vec<&Record>, query: &Message, zone: &Zone, rng: &mut Mt19937) -> Result<Message, Error> {
@@ -175,7 +161,7 @@ fn exact(records: Vec<&Record>, query: &Message, zone: &Zone, rng: &mut Mt19937)
     if !cnames.is_empty() {
         return answer(query, cnames);
     }
-    nodata(query, zone)
+    negative(query, zone, RCODE_NOERROR)
 }
 
 fn wildcard(records: Vec<&Record>, query: &Message, zone: &Zone, rng: &mut Mt19937) -> Result<Message, Error> {
@@ -193,7 +179,7 @@ fn wildcard(records: Vec<&Record>, query: &Message, zone: &Zone, rng: &mut Mt199
     if !cnames.is_empty() {
         return answer(query, cnames);
     }
-    nodata(query, zone)
+    negative(query, zone, RCODE_NOERROR)
 }
 
 /// PHP's `shuffle()`: Fisher-Yates from the end, each swap index drawn as
@@ -249,5 +235,27 @@ mod tests {
         let apex_resp = lookup(&apex_query, &zone).unwrap();
         assert!(apex_resp.header().authoritative);
         assert_eq!(apex_resp.answers().len(), 1);
+
+        // The zone answers for the DS records of what it delegates, and sends the nameservers' addresses it has
+        let ds_query = Message::query(Question::new("sub.example.com", Record::TYPE_DS), Some(3), true);
+        assert!(lookup(&ds_query, &zone).unwrap().header().authoritative);
+        let mut records = zone.records().to_vec();
+        records.extend([
+            Record::new("deep.sub2.example.com", Record::TYPE_NS).with_rdata("ns.example.com."),
+            Record::new("ns.example.com", Record::TYPE_A).with_rdata("192.0.2.53"),
+            Record::new("a.name.empty.example.com", Record::TYPE_A).with_rdata("192.0.2.3"),
+        ]);
+        let zone = Zone::new("example.com", records, zone.soa().clone()).unwrap();
+        let ask =
+            |name: &str| lookup(&Message::query(Question::new(name, Record::TYPE_A), Some(4), true), &zone).unwrap();
+        assert_eq!(ask("www.deep.sub2.example.com").additional()[0].rdata(), b"192.0.2.53");
+
+        // A name with records only below it exists, and hides the wildcard from the names it has not
+        assert_eq!(ask("name.empty.example.com").header().response_code, RCODE_NOERROR);
+        assert!(ask("name.empty.example.com").answers().is_empty());
+        assert_eq!(ask("missing.empty.example.com").header().response_code, RCODE_NXDOMAIN);
+        // but the wildcard directly above still answers for it, and covers names at any depth
+        assert_eq!(ask("empty.example.com").answers()[0].rdata(), b"192.0.2.1");
+        assert_eq!(ask("x.y.example.com").answers()[0].rdata(), b"192.0.2.1");
     }
 }

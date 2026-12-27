@@ -61,7 +61,7 @@ impl HttpClient {
         let mut http = utopia_async::hyper::Connector::new();
         http.enforce_http(false);
         let https = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
+            .with_provider_and_webpki_roots(rustls::crypto::aws_lc_rs::default_provider())
             .map_err(|e| Error::Client(format!("TLS setup failed: {e}")))?
             .https_or_http()
             .enable_http1()

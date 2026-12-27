@@ -1,0 +1,50 @@
+{
+  "results": [
+    {
+      "dimensions": [
+        "2024-01-30",
+        "/pricing"
+      ],
+      "metrics": [
+        4,
+        5,
+        40,
+        120
+      ]
+    }
+  ],
+  "meta": {},
+  "query": {
+    "site_id": "example.com",
+    "metrics": [
+      "visitors",
+      "visits",
+      "bounce_rate",
+      "visit_duration"
+    ],
+    "date_range": [
+      "2024-01-30T00:00:00+00:00",
+      "2024-01-31T23:59:59+00:00"
+    ],
+    "dimensions": [
+      "time:day",
+      "visit:entry_page"
+    ],
+    "filters": [],
+    "order_by": [
+      [
+        "time:day",
+        "asc"
+      ],
+      [
+        "visitors",
+        "desc"
+      ]
+    ],
+    "include": {},
+    "pagination": {
+      "limit": 10000,
+      "offset": 0
+    }
+  }
+}

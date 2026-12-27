@@ -15,6 +15,7 @@ use Appwrite\Geo\Geo;
 use Appwrite\Hooks\Hooks;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Action;
+use Appwrite\Platform\Modules\Account\Http\Account\LockedUser;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
@@ -44,6 +45,7 @@ use Utopia\Validator\Range;
 class Create extends Action
 {
     use HTTP;
+    use LockedUser;
 
     public static function getName(): string
     {
@@ -247,15 +249,22 @@ class Create extends Action
             $user->getAttribute('hash') !== $proofForPassword->getHash()->getName()
             || \password_needs_rehash($user->getAttribute('password'), PASSWORD_ARGON2ID, $proofForPassword->getHash()->getOptions())
         ) {
-            $user
-                ->setAttribute('password', $proofForPassword->hash($password))
-                ->setAttribute('hash', $proofForPassword->getHash()->getName())
-                ->setAttribute('hashOptions', $proofForPassword->getHash()->getOptions());
-            $dbForProject->updateDocument('users', $user->getId(), new Document([
-                'password' => $user->getAttribute('password'),
-                'hash' => $user->getAttribute('hash'),
-                'hashOptions' => $user->getAttribute('hashOptions'),
-            ]));
+            $verified = (string) $user->getAttribute('password');
+            $upgraded = [
+                'password' => $proofForPassword->hash($password),
+                'hash' => $proofForPassword->getHash()->getName(),
+                'hashOptions' => $proofForPassword->getHash()->getOptions(),
+            ];
+
+            $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $password, $verified, $upgraded) {
+                $current = $this->lockUser($dbForProject, $authorization, $user->getId(), $password, $verified);
+
+                // Only the hash that was verified is replaced: another sign-in may have upgraded it already
+                if ($current->getAttribute('password') === $verified) {
+                    $dbForProject->updateDocument('users', $user->getId(), new Document($upgraded));
+                }
+            });
+            $user->setAttributes($upgraded);
         }
 
         $session = $dbForProject->createDocument('sessions', $session->setAttribute('$permissions', [

@@ -13,5 +13,6 @@ enum ContentType: string
     case HTML = 'text/html';
     case TEXT = 'text/plain';
     case PDF = 'application/pdf';
+    case EVENT_STREAM = 'text/event-stream';
     case ANY = '*/*';
 }

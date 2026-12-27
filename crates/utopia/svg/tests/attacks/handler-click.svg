@@ -1,0 +1,2 @@
+<!-- Handlers that need a click -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><rect width="200" height="200" onclick="alert(1)" onmousedown="alert(1)" onmouseover="alert(1)" onpointerdown="alert(1)"/></svg>

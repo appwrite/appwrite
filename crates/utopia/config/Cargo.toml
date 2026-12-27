@@ -11,11 +11,11 @@ publish.workspace = true
 [dependencies]
 # The value model, and yaml_parse(): a file reads as it does in utopia-php/config.
 php-std = { workspace = true, features = ["yaml"] }
-utopia-config-derive.workspace = true
+utopia-config-derive = { path = "derive", version = "0.1.0" }
 utopia-validators.workspace = true
 
 [package.metadata.utopia]
-category = "platform"
+category = "runtime"
 
 [lints]
 workspace = true

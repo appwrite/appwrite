@@ -1,6 +1,6 @@
 # Getting started
 
-`utopia-client` is an async HTTP/1.1 + TLS client built on `hyper`, `hyper-rustls` (`ring`) and `utopia-async`. It gives services and workers one client for both internal endpoints (ClickHouse, internal APIs) and untrusted user URLs (webhooks, migrations).
+`utopia-client` is an async HTTP/1.1 + TLS client built on `hyper`, `hyper-rustls` (`aws-lc-rs`) and `utopia-async`. It gives services and workers one client for both internal endpoints (ClickHouse, internal APIs) and untrusted user URLs (webhooks, migrations).
 
 ## Send a request
 

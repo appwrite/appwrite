@@ -12,7 +12,9 @@ import { heProductPagesDictionary } from './product-pages'
 import { hePricingDictionary } from './pricing'
 import { heVideosDictionary } from './videos'
 import { heReviewsDictionary } from './reviews'
+import { heRewindDictionary } from './rewind'
 import { heSandboxesDictionary } from './sandboxes'
+import { heAIDictionary } from './ai'
 import { heAlternativesDictionary } from './alternatives'
 import { heEnterpriseDictionary } from './enterprise'
 import { heSolutionsDictionary } from './solutions'
@@ -24,6 +26,7 @@ import { heOnboardingDictionary } from './onboarding'
  * Later entries override earlier ones on key collisions.
  */
 export const heDictionary: Record<string, string> = {
+  ...heRewindDictionary,
   ...heCampaignsDictionary,
   ...heEnterpriseDictionary,
   ...heSolutionsDictionary,
@@ -44,4 +47,5 @@ export const heDictionary: Record<string, string> = {
   ...heReviewsDictionary,
   ...heOnboardingDictionary,
   ...heSandboxesDictionary,
+  ...heAIDictionary,
 }

@@ -14,7 +14,11 @@ use support::{
 };
 use utopia_database::Value;
 
-const READS: [&str; 9] = [
+const READS: [&str; 13] = [
+    "/v1/databases/transactions",
+    "/v1/tablesdb/transactions?total=false",
+    "/v1/databases/transactions/t1",
+    "/v1/tablesdb/transactions/t1",
     "/v1/databases/legacy/collections/books/documents",
     // A cached list: a shadow reads the list cache and never fills it.
     "/v1/databases/legacy/collections/books/documents?ttl=60",
@@ -36,6 +40,9 @@ fn reaches(headers: &[(&str, &str)], target: &str) -> bool {
 async fn shadow_database_reads_write_nothing() {
     let pools = pools("shadow").await;
     let seeded = seed(&pools).await;
+    transaction_collections(&seeded.db).await;
+    let pending = [("status", Value::from("pending")), ("type", Value::from("legacy"))];
+    seeded.db.create_document("transactions", document("t1", &["user:u1"], &pending)).await.unwrap();
     let before = rows(&seeded).await;
     let key = key(&["documents.read"]);
     let callers: [&[(&str, &str)]; 2] = [&[ADA], &[("x-appwrite-key", &key)]];
@@ -370,4 +377,62 @@ async fn a_replay_reads_the_values_sent_as_base64() {
     assert_eq!(rows(&seeded).await, before, "a replay changed the databases");
     assert_eq!(shadow.blocked_total(), 0, "a replay attempted a write the guards had to refuse");
     remove_databases("shadow-base64");
+}
+
+#[utopia_async::test]
+async fn partial_updates_replay_the_seeded_row() {
+    let pools = pools("shadow-partial").await;
+    let seeded = seed(&pools).await;
+    let before = rows(&seeded).await;
+    let shadow = Arc::new(Shadow::new("shadow-key"));
+    let service =
+        platform(&pools, Arc::new(CountingCache::default()), fake_redis(Commands::default()), Some(shadow.clone()))
+            .await;
+    let key = key(&["documents.write", "rows.write"]);
+    let headers = [
+        ("x-appwrite-key", key.as_str()),
+        ("x-appwrite-shadow", "1"),
+        ("x-appwrite-shadow-key", "shadow-key"),
+        ("x-appwrite-shadow-effects", "1"),
+    ];
+    let path = "/v1/databases/legacy/collections/books/documents/b1";
+    let row = "/v1/tablesdb/tables/tables/people/rows/r1";
+    for (table, id, url, data, field) in [
+        (&seeded.books, "b1", path.to_owned(), serde_json::json!({"data":{"pages":5}}), "title"),
+        (&seeded.books, "b1", format!("{path}/pages/increment"), serde_json::json!({"value":1}), "title"),
+        (&seeded.people, "r1", row.to_owned(), serde_json::json!({"data":{"name":"edited"}}), "name"),
+    ] {
+        let grants = serde_json::json!(["read(\"user:u1\")"]);
+        let mut stored = serde_json::json!({
+            "$id":id, "$sequence":"1", "$permissions":grants,
+            "$createdAt":"2026-12-01 00:00:00.000","$updatedAt":"2026-12-01 00:00:00.000",
+        });
+        stored[field] = serde_json::json!("seed");
+        if id == "b1" {
+            stored["pages"] = serde_json::json!(4);
+        }
+        let copy = serde_json::json!({"state":{table.as_str():{(id):stored}},"ids":[],"contentType":"application/json","body":data.to_string()});
+        let answer = support::send_raw(
+            &service,
+            "PATCH",
+            &url,
+            &headers,
+            "application/vnd.appwrite.shadow+json",
+            copy.to_string().as_bytes(),
+        )
+        .await;
+        assert_eq!(answer.body["status"], 200, "{}", answer.raw);
+        let write = &answer.body["effects"]["database"][0]["document"];
+        for document in [&answer.body["body"], write] {
+            assert_eq!(document["$permissions"], grants, "{}", answer.raw);
+            assert_eq!(document[field], if id == "b1" { "seed" } else { "edited" });
+            if id == "b1" {
+                assert_eq!(document["pages"], 5);
+            }
+        }
+    }
+    settle().await;
+    assert_eq!(rows(&seeded).await, before);
+    assert_eq!(shadow.blocked_total(), 0);
+    remove_databases("shadow-partial");
 }

@@ -1,0 +1,782 @@
+{
+    "af": {
+        "name": "Afghanistan",
+        "path": "avatars/flags/af.png"
+    },
+    "ao": {
+        "name": "Angola",
+        "path": "avatars/flags/ao.png"
+    },
+    "al": {
+        "name": "Albania",
+        "path": "avatars/flags/al.png"
+    },
+    "ad": {
+        "name": "Andorra",
+        "path": "avatars/flags/ad.png"
+    },
+    "ae": {
+        "name": "United Arab Emirates",
+        "path": "avatars/flags/ae.png"
+    },
+    "ar": {
+        "name": "Argentina",
+        "path": "avatars/flags/ar.png"
+    },
+    "am": {
+        "name": "Armenia",
+        "path": "avatars/flags/am.png"
+    },
+    "ag": {
+        "name": "Antigua and Barbuda",
+        "path": "avatars/flags/ag.png"
+    },
+    "au": {
+        "name": "Australia",
+        "path": "avatars/flags/au.png"
+    },
+    "at": {
+        "name": "Austria",
+        "path": "avatars/flags/at.png"
+    },
+    "az": {
+        "name": "Azerbaijan",
+        "path": "avatars/flags/az.png"
+    },
+    "bi": {
+        "name": "Burundi",
+        "path": "avatars/flags/bi.png"
+    },
+    "be": {
+        "name": "Belgium",
+        "path": "avatars/flags/be.png"
+    },
+    "bj": {
+        "name": "Benin",
+        "path": "avatars/flags/bj.png"
+    },
+    "bf": {
+        "name": "Burkina Faso",
+        "path": "avatars/flags/bf.png"
+    },
+    "bd": {
+        "name": "Bangladesh",
+        "path": "avatars/flags/bd.png"
+    },
+    "bg": {
+        "name": "Bulgaria",
+        "path": "avatars/flags/bg.png"
+    },
+    "bh": {
+        "name": "Bahrain",
+        "path": "avatars/flags/bh.png"
+    },
+    "bs": {
+        "name": "Bahamas",
+        "path": "avatars/flags/bs.png"
+    },
+    "ba": {
+        "name": "Bosnia and Herzegovina",
+        "path": "avatars/flags/ba.png"
+    },
+    "by": {
+        "name": "Belarus",
+        "path": "avatars/flags/by.png"
+    },
+    "bz": {
+        "name": "Belize",
+        "path": "avatars/flags/bz.png"
+    },
+    "bo": {
+        "name": "Bolivia",
+        "path": "avatars/flags/bo.png"
+    },
+    "br": {
+        "name": "Brazil",
+        "path": "avatars/flags/br.png"
+    },
+    "bb": {
+        "name": "Barbados",
+        "path": "avatars/flags/bb.png"
+    },
+    "bn": {
+        "name": "Brunei Darussalam",
+        "path": "avatars/flags/bn.png"
+    },
+    "bt": {
+        "name": "Bhutan",
+        "path": "avatars/flags/bt.png"
+    },
+    "bw": {
+        "name": "Botswana",
+        "path": "avatars/flags/bw.png"
+    },
+    "cf": {
+        "name": "Central African Republic",
+        "path": "avatars/flags/cf.png"
+    },
+    "ca": {
+        "name": "Canada",
+        "path": "avatars/flags/ca.png"
+    },
+    "ch": {
+        "name": "Switzerland",
+        "path": "avatars/flags/ch.png"
+    },
+    "cl": {
+        "name": "Chile",
+        "path": "avatars/flags/cl.png"
+    },
+    "cn": {
+        "name": "China",
+        "path": "avatars/flags/cn.png"
+    },
+    "ci": {
+        "name": "Côte d'Ivoire",
+        "path": "avatars/flags/ci.png"
+    },
+    "cm": {
+        "name": "Cameroon",
+        "path": "avatars/flags/cm.png"
+    },
+    "cd": {
+        "name": "Democratic Republic of the Congo",
+        "path": "avatars/flags/cd.png"
+    },
+    "cg": {
+        "name": "Republic of the Congo",
+        "path": "avatars/flags/cg.png"
+    },
+    "co": {
+        "name": "Colombia",
+        "path": "avatars/flags/co.png"
+    },
+    "km": {
+        "name": "Comoros",
+        "path": "avatars/flags/km.png"
+    },
+    "cv": {
+        "name": "Cape Verde",
+        "path": "avatars/flags/cv.png"
+    },
+    "cr": {
+        "name": "Costa Rica",
+        "path": "avatars/flags/cr.png"
+    },
+    "cu": {
+        "name": "Cuba",
+        "path": "avatars/flags/cu.png"
+    },
+    "cy": {
+        "name": "Cyprus",
+        "path": "avatars/flags/cy.png"
+    },
+    "cz": {
+        "name": "Czech Republic",
+        "path": "avatars/flags/cz.png"
+    },
+    "de": {
+        "name": "Germany",
+        "path": "avatars/flags/de.png"
+    },
+    "dj": {
+        "name": "Djibouti",
+        "path": "avatars/flags/dj.png"
+    },
+    "dm": {
+        "name": "Dominica",
+        "path": "avatars/flags/dm.png"
+    },
+    "dk": {
+        "name": "Denmark",
+        "path": "avatars/flags/dk.png"
+    },
+    "do": {
+        "name": "Dominican Republic",
+        "path": "avatars/flags/do.png"
+    },
+    "dz": {
+        "name": "Algeria",
+        "path": "avatars/flags/dz.png"
+    },
+    "ec": {
+        "name": "Ecuador",
+        "path": "avatars/flags/ec.png"
+    },
+    "eg": {
+        "name": "Egypt",
+        "path": "avatars/flags/eg.png"
+    },
+    "er": {
+        "name": "Eritrea",
+        "path": "avatars/flags/er.png"
+    },
+    "es": {
+        "name": "Spain",
+        "path": "avatars/flags/es.png"
+    },
+    "ee": {
+        "name": "Estonia",
+        "path": "avatars/flags/ee.png"
+    },
+    "et": {
+        "name": "Ethiopia",
+        "path": "avatars/flags/et.png"
+    },
+    "fi": {
+        "name": "Finland",
+        "path": "avatars/flags/fi.png"
+    },
+    "fj": {
+        "name": "Fiji",
+        "path": "avatars/flags/fj.png"
+    },
+    "fr": {
+        "name": "France",
+        "path": "avatars/flags/fr.png"
+    },
+    "fm": {
+        "name": "Micronesia (Federated States of)",
+        "path": "avatars/flags/fm.png"
+    },
+    "ga": {
+        "name": "Gabon",
+        "path": "avatars/flags/ga.png"
+    },
+    "gb": {
+        "name": "United Kingdom",
+        "path": "avatars/flags/gb.png"
+    },
+    "ge": {
+        "name": "Georgia",
+        "path": "avatars/flags/ge.png"
+    },
+    "gh": {
+        "name": "Ghana",
+        "path": "avatars/flags/gh.png"
+    },
+    "gn": {
+        "name": "Guinea",
+        "path": "avatars/flags/gn.png"
+    },
+    "gm": {
+        "name": "Gambia",
+        "path": "avatars/flags/gm.png"
+    },
+    "gw": {
+        "name": "Guinea-Bissau",
+        "path": "avatars/flags/gw.png"
+    },
+    "gq": {
+        "name": "Equatorial Guinea",
+        "path": "avatars/flags/gq.png"
+    },
+    "gr": {
+        "name": "Greece",
+        "path": "avatars/flags/gr.png"
+    },
+    "gd": {
+        "name": "Grenada",
+        "path": "avatars/flags/gd.png"
+    },
+    "gt": {
+        "name": "Guatemala",
+        "path": "avatars/flags/gt.png"
+    },
+    "gy": {
+        "name": "Guyana",
+        "path": "avatars/flags/gy.png"
+    },
+    "hn": {
+        "name": "Honduras",
+        "path": "avatars/flags/hn.png"
+    },
+    "hr": {
+        "name": "Croatia",
+        "path": "avatars/flags/hr.png"
+    },
+    "ht": {
+        "name": "Haiti",
+        "path": "avatars/flags/ht.png"
+    },
+    "hu": {
+        "name": "Hungary",
+        "path": "avatars/flags/hu.png"
+    },
+    "id": {
+        "name": "Indonesia",
+        "path": "avatars/flags/id.png"
+    },
+    "in": {
+        "name": "India",
+        "path": "avatars/flags/in.png"
+    },
+    "ie": {
+        "name": "Ireland",
+        "path": "avatars/flags/ie.png"
+    },
+    "ir": {
+        "name": "Iran (Islamic Republic of)",
+        "path": "avatars/flags/ir.png"
+    },
+    "iq": {
+        "name": "Iraq",
+        "path": "avatars/flags/iq.png"
+    },
+    "is": {
+        "name": "Iceland",
+        "path": "avatars/flags/is.png"
+    },
+    "il": {
+        "name": "Israel",
+        "path": "avatars/flags/il.png"
+    },
+    "it": {
+        "name": "Italy",
+        "path": "avatars/flags/it.png"
+    },
+    "jm": {
+        "name": "Jamaica",
+        "path": "avatars/flags/jm.png"
+    },
+    "jo": {
+        "name": "Jordan",
+        "path": "avatars/flags/jo.png"
+    },
+    "jp": {
+        "name": "Japan",
+        "path": "avatars/flags/jp.png"
+    },
+    "kz": {
+        "name": "Kazakhstan",
+        "path": "avatars/flags/kz.png"
+    },
+    "ke": {
+        "name": "Kenya",
+        "path": "avatars/flags/ke.png"
+    },
+    "kg": {
+        "name": "Kyrgyzstan",
+        "path": "avatars/flags/kg.png"
+    },
+    "kh": {
+        "name": "Cambodia",
+        "path": "avatars/flags/kh.png"
+    },
+    "ki": {
+        "name": "Kiribati",
+        "path": "avatars/flags/ki.png"
+    },
+    "kn": {
+        "name": "Saint Kitts and Nevis",
+        "path": "avatars/flags/kn.png"
+    },
+    "kr": {
+        "name": "South Korea",
+        "path": "avatars/flags/kr.png"
+    },
+    "kw": {
+        "name": "Kuwait",
+        "path": "avatars/flags/kw.png"
+    },
+    "la": {
+        "name": "Lao People's Democratic Republic",
+        "path": "avatars/flags/la.png"
+    },
+    "lb": {
+        "name": "Lebanon",
+        "path": "avatars/flags/lb.png"
+    },
+    "lr": {
+        "name": "Liberia",
+        "path": "avatars/flags/lr.png"
+    },
+    "ly": {
+        "name": "Libya",
+        "path": "avatars/flags/ly.png"
+    },
+    "lc": {
+        "name": "Saint Lucia",
+        "path": "avatars/flags/lc.png"
+    },
+    "li": {
+        "name": "Liechtenstein",
+        "path": "avatars/flags/li.png"
+    },
+    "lk": {
+        "name": "Sri Lanka",
+        "path": "avatars/flags/lk.png"
+    },
+    "ls": {
+        "name": "Lesotho",
+        "path": "avatars/flags/ls.png"
+    },
+    "lt": {
+        "name": "Lithuania",
+        "path": "avatars/flags/lt.png"
+    },
+    "lu": {
+        "name": "Luxembourg",
+        "path": "avatars/flags/lu.png"
+    },
+    "lv": {
+        "name": "Latvia",
+        "path": "avatars/flags/lv.png"
+    },
+    "ma": {
+        "name": "Morocco",
+        "path": "avatars/flags/ma.png"
+    },
+    "mc": {
+        "name": "Monaco",
+        "path": "avatars/flags/mc.png"
+    },
+    "md": {
+        "name": "Moldova",
+        "path": "avatars/flags/md.png"
+    },
+    "mg": {
+        "name": "Madagascar",
+        "path": "avatars/flags/mg.png"
+    },
+    "mv": {
+        "name": "Maldives",
+        "path": "avatars/flags/mv.png"
+    },
+    "mx": {
+        "name": "Mexico",
+        "path": "avatars/flags/mx.png"
+    },
+    "mh": {
+        "name": "Marshall Islands",
+        "path": "avatars/flags/mh.png"
+    },
+    "mk": {
+        "name": "North Macedonia",
+        "path": "avatars/flags/mk.png"
+    },
+    "ml": {
+        "name": "Mali",
+        "path": "avatars/flags/ml.png"
+    },
+    "mt": {
+        "name": "Malta",
+        "path": "avatars/flags/mt.png"
+    },
+    "mm": {
+        "name": "Myanmar",
+        "path": "avatars/flags/mm.png"
+    },
+    "me": {
+        "name": "Montenegro",
+        "path": "avatars/flags/me.png"
+    },
+    "mn": {
+        "name": "Mongolia",
+        "path": "avatars/flags/mn.png"
+    },
+    "mz": {
+        "name": "Mozambique",
+        "path": "avatars/flags/mz.png"
+    },
+    "mr": {
+        "name": "Mauritania",
+        "path": "avatars/flags/mr.png"
+    },
+    "mu": {
+        "name": "Mauritius",
+        "path": "avatars/flags/mu.png"
+    },
+    "mw": {
+        "name": "Malawi",
+        "path": "avatars/flags/mw.png"
+    },
+    "my": {
+        "name": "Malaysia",
+        "path": "avatars/flags/my.png"
+    },
+    "na": {
+        "name": "Namibia",
+        "path": "avatars/flags/na.png"
+    },
+    "ne": {
+        "name": "Niger",
+        "path": "avatars/flags/ne.png"
+    },
+    "ng": {
+        "name": "Nigeria",
+        "path": "avatars/flags/ng.png"
+    },
+    "ni": {
+        "name": "Nicaragua",
+        "path": "avatars/flags/ni.png"
+    },
+    "nl": {
+        "name": "Netherlands",
+        "path": "avatars/flags/nl.png"
+    },
+    "no": {
+        "name": "Norway",
+        "path": "avatars/flags/no.png"
+    },
+    "np": {
+        "name": "Nepal",
+        "path": "avatars/flags/np.png"
+    },
+    "nr": {
+        "name": "Nauru",
+        "path": "avatars/flags/nr.png"
+    },
+    "nz": {
+        "name": "New Zealand",
+        "path": "avatars/flags/nz.png"
+    },
+    "om": {
+        "name": "Oman",
+        "path": "avatars/flags/om.png"
+    },
+    "pk": {
+        "name": "Pakistan",
+        "path": "avatars/flags/pk.png"
+    },
+    "pa": {
+        "name": "Panama",
+        "path": "avatars/flags/pa.png"
+    },
+    "pe": {
+        "name": "Peru",
+        "path": "avatars/flags/pe.png"
+    },
+    "ph": {
+        "name": "Philippines",
+        "path": "avatars/flags/ph.png"
+    },
+    "pw": {
+        "name": "Palau",
+        "path": "avatars/flags/pw.png"
+    },
+    "pg": {
+        "name": "Papua New Guinea",
+        "path": "avatars/flags/pg.png"
+    },
+    "pl": {
+        "name": "Poland",
+        "path": "avatars/flags/pl.png"
+    },
+    "pf": {
+        "name": "French Polynesia",
+        "path": "avatars/flags/pf.png"
+    },
+    "kp": {
+        "name": "North Korea",
+        "path": "avatars/flags/kp.png"
+    },
+    "pt": {
+        "name": "Portugal",
+        "path": "avatars/flags/pt.png"
+    },
+    "py": {
+        "name": "Paraguay",
+        "path": "avatars/flags/py.png"
+    },
+    "qa": {
+        "name": "Qatar",
+        "path": "avatars/flags/qa.png"
+    },
+    "ro": {
+        "name": "Romania",
+        "path": "avatars/flags/ro.png"
+    },
+    "ru": {
+        "name": "Russia",
+        "path": "avatars/flags/ru.png"
+    },
+    "rw": {
+        "name": "Rwanda",
+        "path": "avatars/flags/rw.png"
+    },
+    "sa": {
+        "name": "Saudi Arabia",
+        "path": "avatars/flags/sa.png"
+    },
+    "sd": {
+        "name": "Sudan",
+        "path": "avatars/flags/sd.png"
+    },
+    "sn": {
+        "name": "Senegal",
+        "path": "avatars/flags/sn.png"
+    },
+    "sg": {
+        "name": "Singapore",
+        "path": "avatars/flags/sg.png"
+    },
+    "sb": {
+        "name": "Solomon Islands",
+        "path": "avatars/flags/sb.png"
+    },
+    "sl": {
+        "name": "Sierra Leone",
+        "path": "avatars/flags/sl.png"
+    },
+    "sv": {
+        "name": "El Salvador",
+        "path": "avatars/flags/sv.png"
+    },
+    "sm": {
+        "name": "San Marino",
+        "path": "avatars/flags/sm.png"
+    },
+    "so": {
+        "name": "Somalia",
+        "path": "avatars/flags/so.png"
+    },
+    "rs": {
+        "name": "Serbia",
+        "path": "avatars/flags/rs.png"
+    },
+    "ss": {
+        "name": "South Sudan",
+        "path": "avatars/flags/ss.png"
+    },
+    "st": {
+        "name": "Sao Tome and Principe",
+        "path": "avatars/flags/st.png"
+    },
+    "sr": {
+        "name": "Suriname",
+        "path": "avatars/flags/sr.png"
+    },
+    "sk": {
+        "name": "Slovakia",
+        "path": "avatars/flags/sk.png"
+    },
+    "si": {
+        "name": "Slovenia",
+        "path": "avatars/flags/si.png"
+    },
+    "se": {
+        "name": "Sweden",
+        "path": "avatars/flags/se.png"
+    },
+    "sz": {
+        "name": "Eswatini",
+        "path": "avatars/flags/sz.png"
+    },
+    "sc": {
+        "name": "Seychelles",
+        "path": "avatars/flags/sc.png"
+    },
+    "sy": {
+        "name": "Syria",
+        "path": "avatars/flags/sy.png"
+    },
+    "td": {
+        "name": "Chad",
+        "path": "avatars/flags/td.png"
+    },
+    "tg": {
+        "name": "Togo",
+        "path": "avatars/flags/tg.png"
+    },
+    "th": {
+        "name": "Thailand",
+        "path": "avatars/flags/th.png"
+    },
+    "tj": {
+        "name": "Tajikistan",
+        "path": "avatars/flags/tj.png"
+    },
+    "tm": {
+        "name": "Turkmenistan",
+        "path": "avatars/flags/tm.png"
+    },
+    "tl": {
+        "name": "Timor-Leste",
+        "path": "avatars/flags/tl.png"
+    },
+    "to": {
+        "name": "Tonga",
+        "path": "avatars/flags/to.png"
+    },
+    "tt": {
+        "name": "Trinidad and Tobago",
+        "path": "avatars/flags/tt.png"
+    },
+    "tn": {
+        "name": "Tunisia",
+        "path": "avatars/flags/tn.png"
+    },
+    "tr": {
+        "name": "Turkey",
+        "path": "avatars/flags/tr.png"
+    },
+    "tv": {
+        "name": "Tuvalu",
+        "path": "avatars/flags/tv.png"
+    },
+    "tz": {
+        "name": "Tanzania",
+        "path": "avatars/flags/tz.png"
+    },
+    "ug": {
+        "name": "Uganda",
+        "path": "avatars/flags/ug.png"
+    },
+    "ua": {
+        "name": "Ukraine",
+        "path": "avatars/flags/ua.png"
+    },
+    "uy": {
+        "name": "Uruguay",
+        "path": "avatars/flags/uy.png"
+    },
+    "us": {
+        "name": "United States",
+        "path": "avatars/flags/us.png"
+    },
+    "uz": {
+        "name": "Uzbekistan",
+        "path": "avatars/flags/uz.png"
+    },
+    "va": {
+        "name": "Vatican City",
+        "path": "avatars/flags/va.png"
+    },
+    "vc": {
+        "name": "Saint Vincent and the Grenadines",
+        "path": "avatars/flags/vc.png"
+    },
+    "ve": {
+        "name": "Venezuela",
+        "path": "avatars/flags/ve.png"
+    },
+    "vn": {
+        "name": "Vietnam",
+        "path": "avatars/flags/vn.png"
+    },
+    "vu": {
+        "name": "Vanuatu",
+        "path": "avatars/flags/vu.png"
+    },
+    "ws": {
+        "name": "Samoa",
+        "path": "avatars/flags/ws.png"
+    },
+    "ye": {
+        "name": "Yemen",
+        "path": "avatars/flags/ye.png"
+    },
+    "za": {
+        "name": "South Africa",
+        "path": "avatars/flags/za.png"
+    },
+    "zm": {
+        "name": "Zambia",
+        "path": "avatars/flags/zm.png"
+    },
+    "zw": {
+        "name": "Zimbabwe",
+        "path": "avatars/flags/zw.png"
+    }
+}

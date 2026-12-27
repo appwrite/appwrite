@@ -16,7 +16,6 @@ import {
 import { ChartSeriesDot } from '@/components/global/shared/ChartSeriesDot'
 import { UsageChartBrushReferenceArea } from '@/components/pages/projects/$projectId/usage/_components/UsageChartBrushReferenceArea'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import { useUsageChartBrushSelect } from '@/hooks/use-usage-chart-brush'
 import { formatLocalizedDate } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
@@ -98,9 +97,7 @@ export function RuntimeLogsVolumeChart({
     >
       <div className="mb-1.5 flex min-h-7 items-center justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          {total === undefined ? (
-            <Skeleton className="h-4 w-28" />
-          ) : (
+          {total !== undefined && (
             <span className="text-[13px] font-medium text-foreground tabular-nums">
               {total === 1
                 ? t('1 line')
@@ -138,7 +135,8 @@ export function RuntimeLogsVolumeChart({
         </div>
       </div>
       {loading && data.length === 0 ? (
-        <Skeleton className="h-24 w-full" />
+        // Same height as the bars, so nothing below moves when they land
+        <div className="h-24 w-full" aria-hidden />
       ) : (
         <div
           // A new window starts a fresh chart, so no tooltip points at an old bar

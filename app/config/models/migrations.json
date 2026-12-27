@@ -1,0 +1,559 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "migration": {
+            "title": "Migration",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Migration ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Migration creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Variable creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "status": {
+                    "description": "Migration status ( pending, processing, failed, completed ) ",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["pending"]
+                },
+                "stage": {
+                    "description": "Migration stage ( init, processing, source-check, destination-check, migrating, finished )",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["init"]
+                },
+                "source": {
+                    "description": "A string containing the type of source of the migration.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Appwrite"]
+                },
+                "destination": {
+                    "description": "A string containing the type of destination of the migration.",
+                    "type": "string",
+                    "default": "Appwrite",
+                    "examples": ["Appwrite"]
+                },
+                "resources": {
+                    "description": "Resources to migrate.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["user"]
+                    ]
+                },
+                "resourceId": {
+                    "description": "ID of the resource being migrated.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["collectionId"]
+                },
+                "resourceInternalId": {
+                    "description": "Internal ID of the resource being migrated.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1"]
+                },
+                "resourceType": {
+                    "description": "Type of the resource being migrated.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["collection"]
+                },
+                "parentResourceId": {
+                    "description": "ID of the parent resource that contains the migrated resource.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["databaseId"]
+                },
+                "parentResourceInternalId": {
+                    "description": "Internal ID of the parent resource that contains the migrated resource.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1"]
+                },
+                "parentResourceType": {
+                    "description": "Type of the parent resource that contains the migrated resource.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["database"]
+                },
+                "destinationResourceId": {
+                    "description": "ID of the destination resource created or overwritten by the migration.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["databaseId"]
+                },
+                "destinationResourceInternalId": {
+                    "description": "Internal ID of the destination resource created or overwritten by the migration.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1"]
+                },
+                "destinationResourceType": {
+                    "description": "Type of the destination resource created or overwritten by the migration.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["database"]
+                },
+                "statusCounters": {
+                    "description": "A group of counters that represent the total progress of the migration.",
+                    "type": "object",
+                    "default": {},
+                    "examples": [
+                        "{\"Database\": {\"PENDING\": 0, \"SUCCESS\": 1, \"ERROR\": 0, \"SKIP\": 0, \"PROCESSING\": 0, \"WARNING\": 0}}"
+                    ]
+                },
+                "resourceData": {
+                    "description": "An array of objects containing the report data of the resources that were migrated.",
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    },
+                    "default": [],
+                    "examples": ["[{\"resource\":\"Database\",\"id\":\"public\",\"status\":\"SUCCESS\",\"message\":\"\"}]"]
+                },
+                "errors": {
+                    "description": "All errors that occurred during the migration process.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "options": {
+                    "description": "Migration options used during the migration process.",
+                    "type": "object",
+                    "default": {},
+                    "examples": ["{\"bucketId\": \"exports\", \"notify\": false}"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "status",
+                "stage",
+                "source",
+                "destination",
+                "resources",
+                "resourceId",
+                "resourceInternalId",
+                "resourceType",
+                "parentResourceId",
+                "parentResourceInternalId",
+                "parentResourceType",
+                "destinationResourceId",
+                "destinationResourceInternalId",
+                "destinationResourceType",
+                "statusCounters",
+                "resourceData",
+                "errors",
+                "options"
+            ]
+        },
+        "migrationList": {
+            "title": "Migrations List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of migrations that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "migrations": {
+                    "description": "List of migrations.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/migration"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "migrations"]
+        },
+        "migrationReport": {
+            "title": "Migration Report",
+            "type": "object",
+            "properties": {
+                "user": {
+                    "description": "Number of users to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [20]
+                },
+                "team": {
+                    "description": "Number of teams to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [20]
+                },
+                "membership": {
+                    "description": "Number of memberships to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [20]
+                },
+                "database": {
+                    "description": "Number of databases to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [20]
+                },
+                "row": {
+                    "description": "Number of rows to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [20]
+                },
+                "file": {
+                    "description": "Number of files to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [20]
+                },
+                "bucket": {
+                    "description": "Number of buckets to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [20]
+                },
+                "function": {
+                    "description": "Number of functions to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [20]
+                },
+                "platform": {
+                    "description": "Number of platforms to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "api-key": {
+                    "description": "Number of API keys to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "project-variable": {
+                    "description": "Number of project variables to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "webhook": {
+                    "description": "Number of webhooks to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "auth-methods": {
+                    "description": "Number of auth-method configs to be migrated (always 0 or 1 — the project-level flag bundle).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "project-protocols": {
+                    "description": "Number of protocol configs to be migrated (always 0 or 1 — the project-level REST/GraphQL/WebSocket flags).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "project-labels": {
+                    "description": "Number of label sets to be migrated (always 0 or 1 — the project-level RBAC label array).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "project-preferences": {
+                    "description": "Number of project preference sets to be migrated (always 0 or 1).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "project-services": {
+                    "description": "Number of service configs to be migrated (always 0 or 1 — the project-level enable/disable flags for all 17 services).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "policies": {
+                    "description": "Number of policy bundles to be migrated (always 0 or 1 — the project-level security policies covering password rules, session behavior, user limits, and membership privacy).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "smtp": {
+                    "description": "Number of SMTP configurations to be migrated (always 0 or 1 — the project-level custom SMTP settings; password is not exposed by the source API).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "rule": {
+                    "description": "Number of custom-domain proxy rules to be migrated. Auto-generated `.appwrite.network` rules are skipped — they are recreated by parent Function/Site migration.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "project-email-template": {
+                    "description": "Number of custom email templates to be migrated (one per templateId × locale pair).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [7]
+                },
+                "project-environment": {
+                    "description": "Number of project environments to be migrated. Each is recreated under a new ID, empty: its own resources belong to a separate project.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [2]
+                },
+                "site": {
+                    "description": "Number of sites to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "provider": {
+                    "description": "Number of providers to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "topic": {
+                    "description": "Number of topics to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [10]
+                },
+                "subscriber": {
+                    "description": "Number of subscribers to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [100]
+                },
+                "message": {
+                    "description": "Number of messages to be migrated.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [50]
+                },
+                "size": {
+                    "description": "Size of files to be migrated in mb.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [30000]
+                },
+                "version": {
+                    "description": "Version of the Appwrite instance to be migrated.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1.4.0"]
+                },
+                "oauth2-provider": {
+                    "description": "Number of OAuth2 provider configurations to be migrated. Secrets (clientSecret, p8File) are never migrated — destination admin must re-enter them per provider.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "analytics-visitors": {
+                    "description": "Number of days of analytics visitor totals to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-pages": {
+                    "description": "Number of days of analytics page breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-entry-pages": {
+                    "description": "Number of days of analytics entry page breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-exit-pages": {
+                    "description": "Number of days of analytics exit page breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-sources": {
+                    "description": "Number of days of analytics referrer source breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-utm-sources": {
+                    "description": "Number of days of analytics UTM source breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-utm-mediums": {
+                    "description": "Number of days of analytics UTM medium breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-utm-campaigns": {
+                    "description": "Number of days of analytics UTM campaign breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-countries": {
+                    "description": "Number of days of analytics country breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-regions": {
+                    "description": "Number of days of analytics region breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-cities": {
+                    "description": "Number of days of analytics city breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-devices": {
+                    "description": "Number of days of analytics device breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-browsers": {
+                    "description": "Number of days of analytics browser breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-operating-systems": {
+                    "description": "Number of days of analytics operating system breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-event-names": {
+                    "description": "Number of days of analytics custom event breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                }
+            },
+            "required": [
+                "user",
+                "team",
+                "membership",
+                "database",
+                "row",
+                "file",
+                "bucket",
+                "function",
+                "platform",
+                "api-key",
+                "project-variable",
+                "webhook",
+                "auth-methods",
+                "project-protocols",
+                "project-labels",
+                "project-preferences",
+                "project-services",
+                "policies",
+                "smtp",
+                "rule",
+                "project-email-template",
+                "project-environment",
+                "site",
+                "provider",
+                "topic",
+                "subscriber",
+                "message",
+                "size",
+                "version",
+                "oauth2-provider",
+                "analytics-visitors",
+                "analytics-pages",
+                "analytics-entry-pages",
+                "analytics-exit-pages",
+                "analytics-sources",
+                "analytics-utm-sources",
+                "analytics-utm-mediums",
+                "analytics-utm-campaigns",
+                "analytics-countries",
+                "analytics-regions",
+                "analytics-cities",
+                "analytics-devices",
+                "analytics-browsers",
+                "analytics-operating-systems",
+                "analytics-event-names"
+            ]
+        },
+        "firebaseProject": {
+            "title": "MigrationFirebaseProject",
+            "type": "object",
+            "properties": {
+                "projectId": {
+                    "description": "Project ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["my-project"]
+                },
+                "displayName": {
+                    "description": "Project display name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["My Project"]
+                }
+            },
+            "required": ["projectId", "displayName"]
+        },
+        "firebaseProjectList": {
+            "title": "Migrations Firebase Projects List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of projects that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "projects": {
+                    "description": "List of projects.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/firebaseProject"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "projects"]
+        }
+    }
+}

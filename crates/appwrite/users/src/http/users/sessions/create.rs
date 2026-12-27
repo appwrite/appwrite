@@ -6,31 +6,43 @@ use utopia_database::datetime::Timestamp;
 use utopia_http::Response;
 
 use appwrite_core::database::documents::{self, Session, text};
-use appwrite_core::platform::{Context, Route};
+use appwrite_core::params;
+use appwrite_core::platform::params::CustomId;
+use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
-use appwrite_core::validators::CustomId;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::audit;
 use crate::base;
 use crate::http::users::sessions::require_server;
 
+params! { Params {
+    user_id: param!("userId", CustomId, "User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+} }
+
 pub const ROUTE: Route = route!(
     POST "/v1/users/:userId/sessions",
     name: "createUserSession",
     sdk: "createSession",
     scopes: &["users.write", "sessions.write"],
+    summary: "Create session",
+    description: "Creates a session for a user. Returns an immediately usable session object.\n\nIf you want to generate a token for a custom authentication flow, use the [POST /users/{userId}/tokens](https://appwrite.io/docs/server/users#createToken) endpoint.",
+    group: "sessions",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[(201, "session")],
     event: "users.[userId].sessions.[sessionId].create",
     audit: audit("session.create", "user/{request.userId}"),
     dry_run: true,
-    action: action
+    serve: Rust(action)
 );
 
 /// `POST /v1/users/:userId/sessions`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let user_id = context.required_str("userId", &CustomId)?;
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { user_id } = params;
     require_server(context)?;
-    let user = base::user_for_change(context, &user_id, &[]).await?;
+    let db = context.db()?;
+    let user = base::load_for_change(&db, &user_id, &[]).await?;
     if user.status == Some(false) {
         return Err(Error::new(ErrorType::UserBlocked));
     }
@@ -38,13 +50,13 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let secret = utopia_auth::proofs::Token::default().token();
     let user_agent = context.user_agent("UNKNOWN");
     let detected = appwrite_core::detector::detect(&user_agent);
-    let duration = context.project.auth_int("duration", 31_536_000);
+    let duration = context.project().auth_int("duration", 31_536_000);
     let expire = Timestamp::now().add_seconds(duration);
-    let country = context.geo().country_code(&context.client_ip()).await.to_lowercase();
+    let country = context.client_country().await;
     let mut session = Document::default();
     session.put("$id", DbValue::from(appwrite_core::database::unique_id().as_str()));
     session.put("userId", DbValue::from(user.id.as_str()));
-    session.put("userInternalId", documents::internal_id(user.sequence));
+    session.put("userInternalId", documents::internal_id(&user.sequence));
     session.put("provider", DbValue::from("server"));
     session.put("secret", DbValue::from(base::token_hash(&secret)?.as_str()));
     session.put("userAgent", DbValue::from(user_agent.as_str()));
@@ -65,7 +77,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     session.put("deviceBrand", text(detected.device_brand.as_deref()));
     session.put("deviceModel", text(detected.device_model.as_deref()));
     session.set("$permissions", base::owner_permissions(&user.id))?;
-    let db = context.db()?;
+    context.commit();
     let session = Session::from(&db.create_document("sessions", session).await?);
     db.purge_cached_document("users", &user.id).await?;
 
@@ -78,7 +90,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         current: false,
         secret: Some(&encoded),
         render: context.render(),
-        attributes: context.state.hooks.session_attributes(context),
+        attributes: context.session_attributes(),
     };
     context.event_param("userId", user.id.clone());
     context.event_param("sessionId", session.id.clone());

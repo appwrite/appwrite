@@ -66,15 +66,45 @@ final readonly class Zone
     }
 
     /**
-     * Check if the zone is authoritative for a given name
+     * Check if the zone is authoritative for a given name: not at or below a delegation.
      */
     public function isAuthoritative(string $name): bool
     {
-        // Check if there's a delegation (NS records) at this name
-        // Root NS records are authoritative, not delegations
-        if ($name === $this->name) {
-            return true;
+        return $this->delegation($name) === null;
+    }
+
+    /**
+     * The name at or above $name whose NS records hand it to other nameservers, or null when this
+     * zone answers for it. A delegation hides everything below it, so the one nearest the apex wins.
+     */
+    public function delegation(string $name): ?string
+    {
+        $delegation = null;
+        foreach ($this->records as $record) {
+            // NS records at the apex name this zone's own nameservers
+            if ($record->type !== Record::TYPE_NS) {
+                continue;
+            }
+            if ($record->name === $this->name) {
+                continue;
+            }
+            if ($name !== $record->name && !str_ends_with($name, ".$record->name")) {
+                continue;
+            }
+            if ($delegation === null || \strlen($record->name) < \strlen($delegation)) {
+                $delegation = $record->name;
+            }
         }
-        return array_all($this->records, fn (\Utopia\DNS\Message\Record $record): bool => $record->name !== $name || $record->type !== Record::TYPE_NS);
+
+        return $delegation;
+    }
+
+    /**
+     * Check if a name exists: it has records, or a name below it does (RFC 8020). The apex always exists.
+     */
+    public function exists(string $name): bool
+    {
+        return $name === $this->name
+            || array_any($this->records, fn (Record $record): bool => $record->name === $name || str_ends_with($record->name, ".$name"));
     }
 }

@@ -51,6 +51,24 @@ trait FunctionsBase
         return $response;
     }
 
+    /**
+     * Sends the test's further requests straight to Rust when the Rust endpoint is set.
+     */
+    protected function useRust(): void
+    {
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust === '') {
+            return;
+        }
+
+        // The project and its user are created on the usual endpoint.
+        $this->getHeaders();
+        $this->client->addHeader('host', (string) \parse_url($this->endpoint, PHP_URL_HOST));
+        // A declined request must fail here instead of being served by the PHP fallback.
+        $this->client->addHeader('x-appwrite-fallback', '1');
+        $this->client->setEndpoint($rust);
+    }
+
     protected function setupFunction(mixed $params): string
     {
         $function = $this->callWithAuthRetry(Client::METHOD_POST, '/functions', [
@@ -363,6 +381,24 @@ trait FunctionsBase
         ], $this->getHeaders()), $params);
 
         return $execution;
+    }
+
+    protected function assertSyncExecutionStatus(string $functionId): void
+    {
+        // The API creates an execution even when the function returns an error.
+        foreach ([499 => 'completed', 500 => 'failed'] as $code => $status) {
+            $execution = $this->createExecution($functionId, [
+                'async' => false,
+                'path' => '/custom-response?code=' . $code . '&body=reply' . $code,
+            ]);
+
+            $this->assertSame(201, $execution['headers']['status-code']);
+            $this->assertSame($status, $execution['body']['status']);
+            $this->assertSame($code, $execution['body']['responseStatusCode']);
+            $this->assertSame('reply' . $code, $execution['body']['responseBody']);
+            $headers = \array_column($execution['body']['responseHeaders'], 'value', 'name');
+            $this->assertSame($execution['body']['$id'], $headers['x-appwrite-execution-id']);
+        }
     }
 
     /**

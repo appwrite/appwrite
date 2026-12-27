@@ -12,6 +12,8 @@ class APNS extends PushAdapter
 {
     protected const NAME = 'APNS';
 
+    protected const string JWT_ALGORITHM = 'ES256';
+
     public function __construct(
         private readonly string $authKey,
         private readonly string $authKeyId,
@@ -115,7 +117,7 @@ class APNS extends PushAdapter
         $jwt = JWT::encode(
             $claims,
             $this->authKey,
-            'ES256',
+            self::JWT_ALGORITHM,
             $this->authKeyId,
         );
 

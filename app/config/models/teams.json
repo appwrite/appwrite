@@ -1,0 +1,220 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "team": {
+            "title": "Team",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Team ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Team creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Team update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Team name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["VIP"]
+                },
+                "total": {
+                    "description": "Total number of team members.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [7]
+                },
+                "prefs": {
+                    "description": "Team preferences as a key-value object",
+                    "$ref": "users.json#/$defs/preferences",
+                    "default": {},
+                    "examples": [
+                        {
+                            "theme": "pink",
+                            "timezone": "UTC"
+                        }
+                    ]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "name", "total", "prefs"]
+        },
+        "teamList": {
+            "title": "Teams List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of teams that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "teams": {
+                    "description": "List of teams.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/team"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "teams"]
+        },
+        "membership": {
+            "title": "Membership",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Membership ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Membership creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Membership update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "userId": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "userName": {
+                    "description": "User name. Hide this attribute by toggling membership privacy in the Console.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["John Doe"]
+                },
+                "userEmail": {
+                    "description": "User email address. Hide this attribute by toggling membership privacy in the Console.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["john@appwrite.io"]
+                },
+                "userPhone": {
+                    "description": "User phone number. Hide this attribute by toggling membership privacy in the Console.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["+1 555 555 5555"]
+                },
+                "teamId": {
+                    "description": "Team ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "teamName": {
+                    "description": "Team name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["VIP"]
+                },
+                "invited": {
+                    "description": "Date, the user has been invited to join the team in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "joined": {
+                    "description": "Date, the user has accepted the invitation to join the team in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "confirm": {
+                    "description": "User confirmation status, true if the user has joined the team or false otherwise.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "mfa": {
+                    "description": "Multi factor authentication status, true if the user has MFA enabled or false otherwise. Hide this attribute by toggling membership privacy in the Console.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "userAccessedAt": {
+                    "description": "Most recent access date in ISO 8601 format. Show this attribute by toggling membership privacy in the Console.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "roles": {
+                    "description": "User list of roles",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["owner"]
+                    ]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "userId",
+                "userName",
+                "userEmail",
+                "userPhone",
+                "teamId",
+                "teamName",
+                "invited",
+                "joined",
+                "confirm",
+                "mfa",
+                "userAccessedAt",
+                "roles"
+            ]
+        },
+        "membershipList": {
+            "title": "Memberships List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of memberships that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "memberships": {
+                    "description": "List of memberships.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/membership"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "memberships"]
+        }
+    }
+}

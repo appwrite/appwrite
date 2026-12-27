@@ -1,0 +1,2 @@
+<!-- Another scheme that runs a script -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><a  href="vbscript:msgbox(1)"><rect width="200" height="200" fill="red"/></a></svg>

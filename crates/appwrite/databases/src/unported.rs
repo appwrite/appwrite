@@ -10,9 +10,11 @@ use appwrite_core::unported::Reason;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unported {
     /// A `transactionId`: a read or a staged write that needs what the port of `TransactionState`
-    /// does not replay, a staged write of a collection with relationships, or a staged upsert,
-    /// increment or decrement.
+    /// does not replay, a staged write of a collection with relationships, or a staged increment
+    /// or decrement of its own route.
     Transaction,
+    /// The commit of a transaction with a staged update or upsert that sets permissions.
+    TransactionPermissions,
     /// A database whose `database` DSN names another server than the project's (a dedicated
     /// database), which only PHP's database factory connects to.
     DedicatedDatabase,
@@ -37,13 +39,16 @@ pub enum Unported {
     DatabaseReplicas,
     /// A schema type without a Rust response model.
     SchemaModel,
-    /// A transaction list shares the database get path.
-    TransactionList,
+    /// A DocumentsDB document list, which Cloud's PHP serves with its own class.
+    SlowQueryLog,
+    /// A schema change whose job goes to a queue this process's broker does not send to.
+    WorkerQueue,
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 13] = [
+pub const ALL: [Unported; 15] = [
     Unported::Transaction,
+    Unported::TransactionPermissions,
     Unported::DedicatedDatabase,
     Unported::Join,
     Unported::Bulk,
@@ -55,13 +60,15 @@ pub const ALL: [Unported; 13] = [
     Unported::PoolWait,
     Unported::DatabaseReplicas,
     Unported::SchemaModel,
-    Unported::TransactionList,
+    Unported::SlowQueryLog,
+    Unported::WorkerQueue,
 ];
 
 impl Reason for Unported {
     fn name(self) -> &'static str {
         match self {
             Unported::Transaction => "transaction",
+            Unported::TransactionPermissions => "transactionPermissions",
             Unported::DedicatedDatabase => "dedicatedDatabase",
             Unported::Join => "join",
             Unported::Bulk => "bulk",
@@ -73,13 +80,15 @@ impl Reason for Unported {
             Unported::PoolWait => "poolWait",
             Unported::DatabaseReplicas => "databaseReplicas",
             Unported::SchemaModel => "schemaModel",
-            Unported::TransactionList => "transactionList",
+            Unported::SlowQueryLog => "slowQueryLog",
+            Unported::WorkerQueue => "workerQueue",
         }
     }
 
     fn message(self) -> &'static str {
         match self {
             Unported::Transaction => "This request within a transaction is not served here yet.",
+            Unported::TransactionPermissions => "Commits that set permissions are not served here yet.",
             Unported::DedicatedDatabase => "A database on a dedicated server is not served here yet.",
             Unported::Join => "Join queries are not served here yet.",
             Unported::UpsertAdapter => "This database adapter cannot upsert documents.",
@@ -91,7 +100,8 @@ impl Reason for Unported {
             Unported::PoolWait => "Lists wait long for the database's connections here.",
             Unported::DatabaseReplicas => "Cloud database replica details are served by PHP.",
             Unported::SchemaModel => "This schema model is served by PHP.",
-            Unported::TransactionList => "Transaction lists are served by PHP.",
+            Unported::SlowQueryLog => "This document list is served by PHP.",
+            Unported::WorkerQueue => "Schema changes of this project are served by PHP.",
         }
     }
 }
@@ -125,6 +135,7 @@ mod tests {
             names,
             [
                 "transaction",
+                "transactionPermissions",
                 "dedicatedDatabase",
                 "join",
                 "bulk",
@@ -136,7 +147,8 @@ mod tests {
                 "poolWait",
                 "databaseReplicas",
                 "schemaModel",
-                "transactionList"
+                "slowQueryLog",
+                "workerQueue",
             ]
         );
     }

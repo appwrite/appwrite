@@ -380,6 +380,7 @@ impl Database {
                     self.purge_cached_document_internal(collection.id(), Some(id)).await?;
                     self.queue_document_purge(collection.id(), id).await?;
 
+                    super::super::readback::observe_counter(self, collection, &document, &updated_at);
                     document.put(attribute, result);
                     self.observe_written(collection.id(), &document);
                     self.join(event, || {

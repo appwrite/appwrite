@@ -1,0 +1,44 @@
+suites.json holds strings from the tests of these projects, all under the MIT License.
+
+ammonia, https://github.com/rust-ammonia/ammonia
+    Copyright (c) 2015-2022 The ammonia Developers
+dom-sanitizer, https://github.com/rhukster/dom-sanitizer
+    Copyright (c) 2021 Andy Miller
+html5lib-tests, https://github.com/html5lib/html5lib-tests
+    Copyright (c) 2006-2013 James Graham, Geoffrey Sneddon, and other contributors
+htmlsanitizer, https://github.com/mganss/HtmlSanitizer
+    Copyright (c) 2013-2016 Michael Ganss and HtmlSanitizer contributors
+jsoup, https://github.com/jhy/jsoup
+    Copyright (c) 2009-2026 Jonathan Hedley <https://jsoup.org/>
+loofah, https://github.com/flavorjones/loofah
+    Copyright (c) 2009 -- 2018 by Mike Dalessio, Bryan Helmkamp
+php-svg-optimizer, https://github.com/MathiasReker/php-svg-optimizer
+    Copyright (c) 2024 Mathias Reker
+rails-html-sanitizer, https://github.com/rails/rails-html-sanitizer
+    Copyright (c) 2013-2023 Rafael Mendonça França, Kasper Timm Hansen, Mike Dalessio
+sanitize, https://github.com/rgrove/sanitize
+    Copyright Ryan Grove
+sanitize-html, https://github.com/apostrophecms/sanitize-html
+    Copyright (c) 2013, 2014, 2015 P'unk Avenue LLC
+svg-hush, https://github.com/cloudflare/svg-hush
+    Copyright 2022 Cloudflare, Inc.
+
+The MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

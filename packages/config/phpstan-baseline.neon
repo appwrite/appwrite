@@ -127,7 +127,7 @@ parameters:
 			path: tests/Parser/JSONTest.php
 
 		-
-			message: '#^Parameter \#2 \$array of method PHPUnit\\Framework\\Assert\:\:assertArrayHasKey\(\) expects array\<mixed\>\|ArrayAccess\<\(int\|string\), covariant mixed\>, mixed given\.$#'
+			message: '#^Parameter \#2 \$array of method PHPUnit\\Framework\\Assert\:\:assertArrayHasKey\(\) expects array\<mixed\>\|ArrayAccess\<\*, \*\>, mixed given\.$#'
 			identifier: argument.type
 			count: 3
 			path: tests/Parser/JSONTest.php
@@ -211,7 +211,7 @@ parameters:
 			path: tests/Parser/PHPTest.php
 
 		-
-			message: '#^Parameter \#2 \$array of method PHPUnit\\Framework\\Assert\:\:assertArrayHasKey\(\) expects array\<mixed\>\|ArrayAccess\<\(int\|string\), covariant mixed\>, mixed given\.$#'
+			message: '#^Parameter \#2 \$array of method PHPUnit\\Framework\\Assert\:\:assertArrayHasKey\(\) expects array\<mixed\>\|ArrayAccess\<\*, \*\>, mixed given\.$#'
 			identifier: argument.type
 			count: 3
 			path: tests/Parser/PHPTest.php
@@ -295,7 +295,7 @@ parameters:
 			path: tests/Parser/YAMLTest.php
 
 		-
-			message: '#^Parameter \#2 \$array of method PHPUnit\\Framework\\Assert\:\:assertArrayHasKey\(\) expects array\<mixed\>\|ArrayAccess\<\(int\|string\), covariant mixed\>, mixed given\.$#'
+			message: '#^Parameter \#2 \$array of method PHPUnit\\Framework\\Assert\:\:assertArrayHasKey\(\) expects array\<mixed\>\|ArrayAccess\<\*, \*\>, mixed given\.$#'
 			identifier: argument.type
 			count: 3
 			path: tests/Parser/YAMLTest.php

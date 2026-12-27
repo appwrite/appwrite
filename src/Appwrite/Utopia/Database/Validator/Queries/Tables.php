@@ -16,6 +16,6 @@ class Tables extends Base
      */
     public function __construct()
     {
-        parent::__construct('collections', self::ALLOWED_COLUMNS);
+        parent::__construct('collections', self::ALLOWED_COLUMNS, ['rowSecurity' => 'documentSecurity']);
     }
 }

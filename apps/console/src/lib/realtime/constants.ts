@@ -13,6 +13,9 @@ export const CONSOLE_CHANNELS = ['console'] as const
  */
 export const PROJECT_CHANNELS = ['console'] as const
 
+/** Channels for events about the signed-in user, such as their notifications */
+export const ACCOUNT_CHANNELS = ['account'] as const
+
 /** Event name patterns we listen to (for branching in the handler) */
 export const REALTIME_EVENTS = {
   // Sites
@@ -57,6 +60,9 @@ export const REALTIME_EVENTS = {
   // Project & platform
   PROJECT_PING: 'projects.', // prefix: projects.${projectId}.ping
   STATS_CONNECTIONS: 'stats.connections',
+
+  // Inbox
+  NOTIFICATIONS_ANY: '.notifications.', // infix: users.${userId}.notifications.${notificationId}.create
 
   // Domains / rules (proxy)
   RULES_UPDATE: 'rules.*.update',

@@ -79,6 +79,9 @@ $console = [
         'googleEnabled' => true,
         'googleSecret' => System::getEnv('_APP_CONSOLE_GOOGLE_SECRET', ''),
         'googleAppid' => System::getEnv('_APP_CONSOLE_GOOGLE_APP_ID', ''),
+        'chatgptEnabled' => true,
+        'chatgptSecret' => System::getEnv('_APP_CONSOLE_CHATGPT_SECRET', ''),
+        'chatgptAppid' => System::getEnv('_APP_CONSOLE_CHATGPT_APP_ID', ''),
     ],
     'smtpBaseTemplate' => APP_BRANDED_EMAIL_BASE_TEMPLATE,
 ];

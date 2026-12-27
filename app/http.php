@@ -6,6 +6,9 @@ require_once __DIR__ . '/init/span.php';
 $setRequestContext = require __DIR__ . '/init/resources/request.php';
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Platform\Modules\Console\Http\OAuth2Providers\XList as OAuth2Providers;
+use Appwrite\Platform\Retired;
+use Appwrite\SMTP\Secure;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Swoole\Constant;
@@ -43,6 +46,11 @@ if (EncryptionKey::isInsecure(System::getEnv('_APP_EXECUTOR_SECRET'))) {
     Console::warning('_APP_EXECUTOR_SECRET is the public default "' . EncryptionKey::PLACEHOLDER . '". Set a unique secret.');
 }
 
+$smtpWarning = Secure::warningFor(System::getEnv('_APP_SMTP_HOST', ''), System::getEnv('_APP_SMTP_SECURE', Secure::Legacy->value));
+if ($smtpWarning !== null) {
+    Console::warning($smtpWarning);
+}
+
 $files = new Files();
 $files->load(__DIR__ . '/../public');
 
@@ -58,6 +66,15 @@ $container->set('pools', function ($register) {
 
 $payloadSize = 12 * (1024 * 1024); // 12MB - adding slight buffer for headers and other data that might be sent with the payload - update later with valid testing
 $totalWorkers = intval(System::getEnv('_APP_CPU_NUM', swoole_cpu_num())) * intval(System::getEnv('_APP_WORKER_PER_CORE', 6));
+
+// Development Compose mounts this directory read-only in Rust. Never reuse a previous boot's flags.
+$consoleFeatures = '/run/appwrite-console/features.json';
+$consoleProviders = '/run/appwrite-console/oauth2-providers.json';
+foreach ([$consoleFeatures, $consoleProviders] as $file) {
+    if (\is_file($file)) {
+        \unlink($file);
+    }
+}
 
 if (\is_file(APP_READINESS_MARKER)) {
     \unlink(APP_READINESS_MARKER);
@@ -178,11 +195,11 @@ function createDatabase(Container $resources, string $resourceKey, string $dbNam
     Span::current()?->finish();
 }
 
-$http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorkers, $container) {
+$http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorkers, $container, $consoleFeatures, $consoleProviders) {
     /** @var \Utopia\Pools\Group $pools */
     $pools = $container->get('pools');
 
-    go(function () use ($container, $pools) {
+    go(function () use ($container, $pools, $consoleFeatures, $consoleProviders) {
 
         /** @var array $collections */
         $collections = Config::getParam('collections', []);
@@ -334,6 +351,32 @@ $http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorke
             Span::current()?->finish();
         }
 
+        if (\is_dir(\dirname($consoleFeatures))) {
+            try {
+                $features = [
+                    'providers' => $container->get('vcsFactory')->getProviders(),
+                    'reviews' => System::getEnv('_APP_REVIEWS_SECRET', '') !== '',
+                ];
+                $temporary = $consoleFeatures . '.tmp';
+                if (\file_put_contents($temporary, \json_encode($features, JSON_THROW_ON_ERROR)) !== false) {
+                    \rename($temporary, $consoleFeatures);
+                }
+            } catch (\Throwable) {
+                // A missing file leaves Console variables on PHP.
+                Console::warning('Console integration status unavailable for Rust.');
+            }
+
+            try {
+                $catalog = \json_encode(OAuth2Providers::catalog(), JSON_THROW_ON_ERROR);
+                $temporary = $consoleProviders . '.tmp';
+                if (\file_put_contents($temporary, $catalog) === \strlen($catalog)) {
+                    \rename($temporary, $consoleProviders);
+                }
+            } catch (\Throwable) {
+                Console::warning('Console OAuth2 catalog unavailable for Rust.');
+            }
+        }
+
         // The container healthcheck gates on this file. The listener opens before this
         // coroutine runs, so until the core schema exists every request that reaches a
         // collection this loop has not created yet answers 500, not 404.
@@ -463,6 +506,17 @@ $swoole->onRequest(function ($utopiaRequest, $utopiaResponse) use ($files, $swoo
             ->addHeader('Cache-Control', 'public, max-age=' . $time)
             ->addHeader('Expires', \date('D, d M Y H:i:s', \time() + $time) . ' GMT') // 45 days cache
             ->send($files->getFileContents($request->getURI()));
+
+        return;
+    }
+
+    // A retired module has no routes here: the Rust API answers for it.
+    $rust = Retired::endpoint($request);
+    if ($rust !== '' && Retired::serves($request)) {
+        $status = (new Retired($rust))->forward($request, $utopiaResponse->getSwooleResponse());
+        Span::add('http.forwarded', 'rust');
+        Span::add('http.response.code', $status);
+        Span::current()?->finish();
 
         return;
     }

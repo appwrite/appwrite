@@ -34,8 +34,8 @@
  * (see `fetchPostgresDatabaseConnections` / `fetchPostgresActiveConnections`).
  * Query EXPLAIN runs via `postgresql.createExecution` with `EXPLAIN (FORMAT JSON)`.
  *
- * Note: `mongo` has no `getPooler`, and its `createExecution` (hand-written
- * in `@/lib/appwrite/mongo`) takes a command document instead of SQL.
+ * Note: `mongo` has no `getPooler`, and its `createExecution` takes a
+ * `runCommand` document instead of SQL.
  */
 import type { Models } from '@appwrite.io/console'
 import type { ProjectSdk } from '@/lib/appwrite/sdk'

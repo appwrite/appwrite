@@ -2,7 +2,7 @@
 
 /// A token a challenge issued: the signed value the client sends back with
 /// its answer. A kind whose client needs more to answer has its own token,
-/// as [`super::proof_of_work::Token`] does.
+/// as [`crate::ProofToken`] does.
 ///
 /// PHP: `Utopia\Abuse\Challenge\Token`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

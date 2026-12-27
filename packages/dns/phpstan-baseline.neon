@@ -37,7 +37,7 @@ parameters:
 			path: src/Adapter/Swoole/Http.php
 
 		-
-			message: '#^Parameter \#1 \$codepoint of function chr expects int\<0, 255\>, int\<\-764, 255\> given\.$#'
+			message: '#^Parameter \#1 \$codepoint of function chr expects int\<0, 255\>, int\<min, 255\> given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Message/Record.php

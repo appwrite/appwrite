@@ -161,7 +161,7 @@ class StatsUsage extends Action
                     'queryKeys' => $metric['queryKeys'] ?? '',
                 ];
                 $tags = array_merge($this->resolveUserAgentTags((string) ($metric['userAgent'] ?? '')), $tags);
-                $tags = array_filter($tags, static fn (mixed $value): bool => $value !== '' && $value !== null);
+                $tags = array_filter($tags, static fn (mixed $value): bool => !\in_array($value, ['', null], true));
 
                 $accumulator->collect(
                     $tenant,

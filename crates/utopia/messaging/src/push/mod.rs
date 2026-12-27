@@ -118,13 +118,39 @@ fn retryable(description: &'static str) -> Status {
     Status::Failure(Failure { retryable: true, ..Failure::rejected(description, "") })
 }
 
+struct Batch {
+    statuses: Vec<Status>,
+    token_refusals: Vec<usize>,
+}
+
+trait PushSender: Sync {
+    fn submit(&self, message: &Push, to: &[String]) -> impl Future<Output = Result<Batch, Error>> + Send;
+
+    // One refresh per batch. Only explicit provider-token refusals prove the
+    // corresponding devices were not reached. Keep every other outcome in place.
+    async fn refresh_once(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
+        let Batch { mut statuses, token_refusals } = self.submit(message, to).await?;
+        if !token_refusals.is_empty() {
+            let refused: Vec<_> = token_refusals.iter().map(|&i| to[i].clone()).collect();
+            // A local signing or request error on refresh cannot undo prior deliveries.
+            if let Ok(retry) = self.submit(message, &refused).await {
+                for (index, status) in token_refusals.into_iter().zip(retry.statuses) {
+                    statuses[index] = status;
+                }
+            }
+        }
+        Ok(statuses)
+    }
+}
+
 async fn multi(
     client: &Client,
     requests: Vec<Request<Bytes>>,
     provider: Provider,
     cache: &Mutex<Option<Token>>,
     used: &Arc<str>,
-) -> Vec<Status> {
+) -> Batch {
+    let mut token_refusals = Vec::new();
     // Fill each freed slot immediately, preserving input order in the report.
     let mut statuses = vec![Status::Unconfirmed("Push delivery unconfirmed"); requests.len()];
     let mut replies = stream::iter(
@@ -155,6 +181,7 @@ async fn multi(
                     }
                 };
                 if invalid {
+                    token_refusals.push(index);
                     // A late refusal must not evict a newer token from another send.
                     let mut slot = cache.lock().await;
                     if slot.as_ref().is_some_and(|token| Arc::ptr_eq(&token.bearer, used)) {
@@ -171,7 +198,7 @@ async fn multi(
             _ => continue,
         };
     }
-    statuses
+    Batch { statuses, token_refusals }
 }
 
 #[async_trait]
@@ -187,6 +214,12 @@ impl Adapter<Push> for Apns {
     }
     async fn process(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
         message.validate()?;
+        self.refresh_once(message, to).await
+    }
+}
+
+impl PushSender for Apns {
+    async fn submit(&self, message: &Push, to: &[String]) -> Result<Batch, Error> {
         let body = Bytes::from(
             php_std::json::to_vec(&payload::apple(message), php_std::json::Flags::NONE).map_err(|_| Error::Request)?,
         );
@@ -257,8 +290,10 @@ impl Fcm {
         }
         Ok(token)
     }
+}
 
-    async fn submit(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
+impl PushSender for Fcm {
+    async fn submit(&self, message: &Push, to: &[String]) -> Result<Batch, Error> {
         // Serialize refresh, never hold the token lock during device sends.
         let authorization = {
             let mut slot = self.token.lock().await;
@@ -269,7 +304,12 @@ impl Fcm {
                 let jwt = sign::google(&self.key, &self.email, now)?;
                 let access = match self.exchange(&jwt).await {
                     Ok(access) => access,
-                    Err(error) => return Ok(vec![Status::Failure(error); to.len()]),
+                    Err(error) => {
+                        return Ok(Batch {
+                            statuses: vec![Status::Failure(error); to.len()],
+                            token_refusals: Vec::new(),
+                        });
+                    }
                 };
                 slot.insert(Token::new(&access.access_token, now, access.expires_in.unwrap_or(3600))).bearer.clone()
             }
@@ -299,7 +339,7 @@ impl Adapter<Push> for Fcm {
     }
     async fn process(&self, message: &Push, to: &[String]) -> Result<Vec<Status>, Error> {
         message.validate()?;
-        self.submit(message, to).await
+        self.refresh_once(message, to).await
     }
 }
 

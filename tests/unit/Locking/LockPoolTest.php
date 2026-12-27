@@ -39,7 +39,7 @@ final class LockPoolTest extends TestCase
         $called = false;
 
         try {
-            $this->locks($pool)('test', 10, function () use (&$called): void {
+            $this->locks($pool)->withLock('test', 10, function () use (&$called): void {
                 $called = true;
             });
             $this->fail('Expected lock contention');
@@ -56,7 +56,7 @@ final class LockPoolTest extends TestCase
         $pool = $this->lockPool();
 
         try {
-            $this->locks($pool)('test', 10, function (): void {
+            $this->locks($pool)->withLock('test', 10, function (): void {
                 throw new \Exception("Pool 'database' could not provide a connection");
             });
             $this->fail('Expected the callback exception');
@@ -74,9 +74,9 @@ final class LockPoolTest extends TestCase
         return new Pool(new Stack(), 'lock', 1, fn (): \Redis => new FakeLockRedis(), timeout: 0.0);
     }
 
-    private function locks(Pool $pool): callable
+    private function locks(Pool $pool): Locks
     {
-        return Locks::using((new Group())->add($pool));
+        return new Locks((new Group())->add($pool));
     }
 }
 

@@ -16,14 +16,13 @@ import {
 import { requireOperationalDatabase } from '@/lib/databases/dedicated-database-write-lock'
 import {
   aggregateCommand,
-  buildInfoCommand,
   collModCommand,
   collectionStatsCommand,
   countCommand,
   createCollectionCommand,
   createIndexesCommand,
   currentOpCommand,
-  databaseStatsCommand,
+  databaseStorageCommand,
   deleteCommand,
   dropCollectionCommand,
   dropIndexCommand,
@@ -39,6 +38,10 @@ import {
   parseCollections,
   parseCollectionStats,
   parseCurrentOps,
+  isMongoExecutionCommand,
+  isSystemCollection,
+  MONGO_OPERATIONS_AVAILABLE,
+  MONGO_STORAGE_BATCH,
   parseDatabaseStats,
   parseIndexes,
   parseProfilerEntries,
@@ -59,7 +62,6 @@ import {
   type CreateIndexInput,
   type MongoCollectionInfo,
   type MongoCommand,
-  type MongoExplainVerbosity,
   type MongoFindQuery,
   type MongoIndex,
   type MongoProfilerLevel,
@@ -80,6 +82,8 @@ import { translate } from '@/lib/i18n/translate'
 import { DEFAULT_STALE_TIME } from './constants'
 import {
   executeMongoCommand,
+  fetchMongoDatabase,
+  mongoDatabaseName,
   runMongoCommand,
   runMongoCursor,
 } from './mongo-databases'
@@ -243,10 +247,39 @@ export function mongoDatabaseStatsQueryOptions(
   const scope = { projectId, databaseId }
   return queryOptions({
     queryKey: dataKey(scope, 'database-stats'),
-    queryFn: async () =>
-      parseDatabaseStats(
-        await runMongoCommand(projectId!, databaseId!, databaseStatsCommand()),
-      ),
+    queryFn: async () => {
+      const [listing, database] = await Promise.all([
+        runMongoCursor(projectId!, databaseId!, listCollectionsCommand()),
+        fetchMongoDatabase(projectId!, databaseId!),
+      ])
+      const collections = parseCollections(listing)
+      const stored = collections.filter(
+        (item) => item.type !== 'view' && !isSystemCollection(item.name),
+      )
+      // A time series collection is a view on its buckets, so inside a
+      // `$unionWith` its `$collStats` is no longer the first stage: each one
+      // is read on its own.
+      const batches = stored
+        .filter((item) => item.type === 'timeseries')
+        .map((item) => [item.name])
+      const names = stored
+        .filter((item) => item.type !== 'timeseries')
+        .map((item) => item.name)
+      for (let start = 0; start < names.length; start += MONGO_STORAGE_BATCH) {
+        batches.push(names.slice(start, start + MONGO_STORAGE_BATCH))
+      }
+      const rows: EJsonObject[] = []
+      for (const batch of batches) {
+        rows.push(
+          ...(await runMongoCursor(
+            projectId!,
+            databaseId!,
+            databaseStorageCommand(batch),
+          )),
+        )
+      }
+      return parseDatabaseStats(mongoDatabaseName(database), collections, rows)
+    },
     enabled: enabled(scope),
     ...baseOptions,
     gcTime: 5 * 60 * 1000,
@@ -258,30 +291,6 @@ export function useMongoDatabaseStats(
   databaseId: string | null | undefined,
 ) {
   return useQuery(mongoDatabaseStatsQueryOptions(projectId, databaseId))
-}
-
-export function mongoBuildInfoQueryOptions(
-  projectId: string | null | undefined,
-  databaseId: string | null | undefined,
-) {
-  const scope = { projectId, databaseId }
-  return queryOptions({
-    queryKey: dataKey(scope, 'build-info'),
-    queryFn: async () => {
-      const reply = await runMongoCommand(
-        projectId!,
-        databaseId!,
-        buildInfoCommand(),
-      )
-      return {
-        version: typeof reply.version === 'string' ? reply.version : null,
-      }
-    },
-    enabled: enabled(scope),
-    ...baseOptions,
-    staleTime: 10 * 60 * 1000,
-    gcTime: 30 * 60 * 1000,
-  })
 }
 
 export function useCreateMongoCollection(
@@ -604,17 +613,11 @@ export function useExplainMongoCommand(
   databaseId: string | null | undefined,
 ) {
   return useMutation({
-    mutationFn: async ({
-      command,
-      verbosity,
-    }: {
-      command: MongoCommand
-      verbosity?: MongoExplainVerbosity
-    }) => {
+    mutationFn: async ({ command }: { command: MongoCommand }) => {
       const reply = await runMongoCommand(
         projectId!,
         databaseId!,
-        explainCommand(command, verbosity),
+        explainCommand(command),
       )
       return { raw: reply, summary: summarizeExplain(reply) }
     },
@@ -951,7 +954,7 @@ export function mongoCurrentOpsQueryOptions(
           currentOpCommand({ idle: options.idle }),
         ),
       ),
-    enabled: enabled(scope),
+    enabled: enabled(scope) && MONGO_OPERATIONS_AVAILABLE,
     ...baseOptions,
     staleTime: 0,
     refetchInterval: options.refetchInterval,
@@ -1012,7 +1015,7 @@ export function mongoProfilerStatusQueryOptions(
       parseProfilerStatus(
         await runMongoCommand(projectId!, databaseId!, profilerStatusCommand()),
       ),
-    enabled: enabled(scope),
+    enabled: enabled(scope) && isMongoExecutionCommand('profile'),
     ...baseOptions,
     gcTime: 5 * 60 * 1000,
   })

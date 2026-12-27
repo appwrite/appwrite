@@ -15,9 +15,11 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use appwrite_core::bus::events::EmailVerified;
+use appwrite_core::bus::{Event, EventType, Listener, event};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, BootError, BoxFuture, Hooks, Platform, State};
+use appwrite_core::platform::{Backends, BootError, BoxFuture, Context, Hooks, Platform, State};
 use appwrite_core::queue::Broker;
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
@@ -577,7 +579,7 @@ fn replay_body(body: &str, state: &Json, ids: &[&str]) -> String {
 /// The build both platforms run as (`_APP_VERSION`), unlike the server version they share.
 const BUILD: &str = "1.53.250";
 
-/// The shadow process's key ([`appwrite_core::shadow::key`] of `_APP_OPENSSL_KEY_V1`).
+/// The shadow process's key ([`appwrite_core::shadow::key`] of the signing key).
 const SHADOW_KEY: &str = "shadow-key";
 
 /// The headers of a replay: the mark, the content type and the key.
@@ -610,6 +612,36 @@ impl Hooks for Supplying {
     fn broker<'a>(&'a self, _config: &'a Config) -> BoxFuture<'a, Result<Option<Arc<dyn Broker>>, BootError>> {
         let broker: Arc<dyn Broker> = self.0.clone();
         Box::pin(async move { Ok(Some(broker)) })
+    }
+
+    fn listeners(&self) -> Vec<Box<dyn Listener>> {
+        vec![Box::new(VerifiedEmails(self.0.clone()))]
+    }
+}
+
+/// Keeps the user of each `EmailVerified` among the jobs, as an edition's listener would queue it.
+struct VerifiedEmails(Arc<Recording>);
+
+impl Listener for VerifiedEmails {
+    fn name(&self) -> &'static str {
+        "verifiedEmails"
+    }
+
+    fn events(&self) -> &'static [EventType] {
+        const { &[event::<EmailVerified>()] }
+    }
+
+    fn handle<'a>(
+        &'a self,
+        _context: &'a mut Context,
+        event: &'a dyn Event,
+    ) -> BoxFuture<'a, appwrite_core::Result<()>> {
+        Box::pin(async move {
+            let event = (event as &dyn std::any::Any).downcast_ref::<EmailVerified>().unwrap();
+            assert_eq!(event.user.email_verification, Some(true));
+            self.0.0.lock().unwrap().push(("EmailVerified".to_owned(), json!(event.user.id)));
+            Ok(())
+        })
     }
 }
 
@@ -1003,13 +1035,24 @@ async fn a_replay_reads_a_row_as_php_s_mariadb_adapter_gives_it() {
     rig.assert_untouched(&untouched).await;
 
     // The other three routes of the first phase read the same row.
-    let labels = rig.replay("PUT", "/v1/users/php1/labels", r#"{"labels":["beta","new"]}"#, &state, &[]).await;
+    let labels = rig.replay("PUT", "/v1/users/php1/labels", r#"{"labels":["beta","new","beta"]}"#, &state, &[]).await;
     assert_eq!(labels["status"], 200, "{labels}");
     assert_eq!(labels["body"]["labels"], json!(["beta", "new"]));
     assert_eq!(labels["body"]["name"], row["name"]);
     let prefs = rig.replay("PATCH", "/v1/users/php1/prefs", r#"{"prefs":{"theme":"light"}}"#, &state, &[]).await;
     assert_eq!(prefs["status"], 200, "{prefs}");
     assert_eq!(prefs["body"], json!({ "theme": "light" }));
+    for input in [r#"{"prefs":{}}"#, r#"{"prefs":[]}"#] {
+        let empty = rig.replay("PATCH", "/v1/users/php1/prefs", input, &state, &[]).await;
+        assert_eq!(empty["status"], 200);
+        assert_eq!(empty["body"], json!({}));
+    }
+    let cleared = rig.replay("PATCH", "/v1/users/php1/name", r#"{"name":""}"#, &state, &[]).await;
+    assert_eq!(cleared["status"], 200);
+    assert_eq!(cleared["body"]["name"], "");
+    let invalid =
+        rig.replay("PATCH", "/v1/users/php1/verification", r#"{"emailVerification":"true"}"#, &state, &[]).await;
+    assert_eq!(invalid["status"], 400);
     let status = rig.replay("PATCH", "/v1/users/php1/status", r#"{"status":false}"#, &state, &[]).await;
     assert_eq!(status["status"], 200, "{status}");
     assert_eq!(status["body"]["status"], false);
@@ -1169,6 +1212,48 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
 async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it() {
     let rig = Rig::new("current").await;
     let untouched = rig.stores().await;
+    // These records belong to u2. A request through u1 must not mutate them.
+    for (method, path, body) in [
+        ("PATCH", "/v1/users/u1/targets/t-email", r#"{"name":"Other"}"#),
+        ("DELETE", "/v1/users/u1/targets/t-email", ""),
+        ("DELETE", "/v1/users/u1/sessions/s1", ""),
+        ("PATCH", "/v1/users/u1/passkeys/pk1", r#"{"name":"Other"}"#),
+        ("DELETE", "/v1/users/u1/passkeys/pk1", ""),
+    ] {
+        let denied = rig.dry_run(method, path, body).await;
+        assert_eq!(denied["status"], 404);
+        assert!(writes(&denied).is_empty());
+    }
+    rig.assert_untouched(&untouched).await;
+
+    for (method, path, body) in [
+        ("POST", "/v1/users/u2/tokens", r#"{"length":3}"#),
+        ("POST", "/v1/users/u2/tokens", r#"{"expire":59}"#),
+        ("POST", "/v1/users/u2/jwts", r#"{"duration":3601}"#),
+        ("POST", "/v1/users/u2/jwts", r#"{"duration":0}"#),
+        ("DELETE", "/v1/users/u2/mfa/authenticators/unknown", ""),
+    ] {
+        let denied = rig.dry_run(method, path, body).await;
+        assert_eq!(denied["status"], 400, "{path}");
+        assert!(writes(&denied).is_empty());
+    }
+    rig.assert_untouched(&untouched).await;
+
+    // Invalid import options must fail during parameter validation, before user creation.
+    for (route, field, invalid) in [
+        ("/v1/users/sha", "passwordVersion", json!("unknown")),
+        ("/v1/users/scrypt", "passwordMemory", json!(17)),
+        ("/v1/users/scrypt", "passwordLength", json!(15)),
+    ] {
+        let case = CASES.iter().find(|case| case.route == route).unwrap();
+        let mut body = parsed(case.body);
+        body[field] = invalid;
+        let denied = rig.dry_run("POST", route, &body.to_string()).await;
+        assert_eq!(denied["status"], 400, "{field}");
+        assert!(writes(&denied).is_empty());
+    }
+    rig.assert_untouched(&untouched).await;
+
     let name = r#"{"name":"Bob"}"#;
 
     let envelope = rig.dry_run("PATCH", "/v1/users/u1/name", name).await;
@@ -1339,6 +1424,63 @@ async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_t
         "{published:?}"
     );
     rig.assert_untouched(&untouched).await;
+    rig.done();
+}
+
+/// An admin who verifies an address announces it once, and a dry run does not.
+#[utopia_async::test]
+async fn an_admin_s_verification_dispatches_email_verified_once() {
+    let rig = Rig::new("email-verified").await;
+    let path = "/v1/users/u2/verification";
+    let (unverify, verify) = (r#"{"emailVerification":false}"#, r#"{"emailVerification":true}"#);
+    let verified = |jobs: Vec<(String, Json)>| -> Vec<Json> {
+        jobs.into_iter().filter(|(name, _)| name == "EmailVerified").map(|(_, id)| id).collect()
+    };
+    let (status, body, jobs, _) = rig.live("PATCH", path, unverify).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(verified(jobs).is_empty());
+    assert_eq!(rig.dry_run("PATCH", path, verify).await["status"], 200);
+    assert!(rig.shadow_jobs.jobs().is_empty(), "the dry run ran the listener");
+    for expected in [vec![json!("u2")], Vec::new()] {
+        let (status, body, jobs, _) = rig.live("PATCH", path, verify).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(verified(jobs), expected);
+    }
+    rig.done();
+}
+
+/// A role leaves out the identifier `0`, so a user of that ID could not be stored.
+#[utopia_async::test]
+async fn a_new_user_cannot_have_the_id_zero() {
+    let rig = Rig::new("zero").await;
+    let creates: Vec<&Case> = CASES.iter().filter(|case| case.method == "POST" && !case.route.contains(':')).collect();
+    assert_eq!(creates.len(), 8);
+    let named = |case: &Case, id: &str| {
+        let mut body = parsed(case.body);
+        body["userId"] = id.into();
+        body["email"] = format!("{}@example.com", case.name).into();
+        body.as_object_mut().unwrap().remove("phone");
+        body.to_string()
+    };
+    let users = async || {
+        rig.project_db
+            .find("users", vec![utopia_database::Query::limit(100)], PermissionType::Read)
+            .await
+            .unwrap()
+            .len()
+    };
+    let before = users().await;
+    for case in &creates {
+        let (status, answer, jobs, _) = rig.live(case.method, case.target, &named(case, "0")).await;
+        assert_eq!((status, &parsed(&answer)["type"]), (400, &json!("general_argument_invalid")), "{}", case.name);
+        assert!(jobs.is_empty(), "{}: {jobs:?}", case.name);
+    }
+    assert_eq!(users().await, before, "a refused user was stored");
+    for (place, case) in creates.iter().enumerate() {
+        let id = if place == 0 { "0a".to_owned() } else { "0".repeat(place + 1) };
+        let (status, answer, ..) = rig.live(case.method, case.target, &named(case, &id)).await;
+        assert_eq!((status, &parsed(&answer)["$id"]), (201, &json!(id)), "{}", case.name);
+    }
     rig.done();
 }
 
@@ -1524,6 +1666,22 @@ async fn check(name: &'static str) {
     rig.done();
 }
 
+#[utopia_async::test]
+async fn removing_a_target_or_an_identity_is_audited() {
+    let rig = Rig::new("removal_audits").await;
+    for (path, event, resource) in [
+        ("/v1/users/u2/targets/t-email", "target.delete", "target/t-email"),
+        ("/v1/users/identities/i1", "identity.delete", "identity/i1"),
+    ] {
+        let (status, body, jobs, _) = rig.live("DELETE", path, "").await;
+        assert_eq!(status, 204, "{body}");
+        let audits: Vec<_> = jobs.iter().filter(|(queue, _)| queue == "v1-audits").map(|(_, audit)| audit).collect();
+        assert_eq!(audits.len(), 1, "{path}");
+        assert_eq!((&audits[0]["event"], &audits[0]["resource"]), (&json!(event), &json!(resource)));
+    }
+    rig.done();
+}
+
 macro_rules! cases {
     ($($name:ident: $method:literal $route:literal as $target:literal, $body:expr, $status:literal, $generated:expr;)*) => {
         const CASES: &[Case] = &[$(Case {
@@ -1553,7 +1711,7 @@ const NONE: [&str; 0] = [];
 
 cases! {
     create: "POST" "/v1/users" as "/v1/users",
-        r#"{"userId":"unique()","email":"new@example.com","phone":"+14155550111","password":"correct-horse-battery","name":"New"}"#,
+        r#"{"userId":"unique()","email":"new@example.com","phone":"+262692000000","password":"correct-horse-battery","name":"New"}"#,
         201, CREATED;
     create_argon2: "POST" "/v1/users/argon2" as "/v1/users/argon2",
         r#"{"userId":"imported","email":"new@example.com","password":"$argon2i$v=19$m=20,t=3,p=2$YXBwd3JpdGU$A/54i238ed09ZR4NwlACU5XnkjNBZU9QeOEuhjLiexI","name":"New"}"#,
@@ -1625,10 +1783,10 @@ fn every_write_route_is_dry_run_and_checked() {
     let writes: Vec<(String, &str)> = appwrite_users::Users
         .routes()
         .iter()
-        .filter(|route| route.method.as_str() != "GET")
+        .filter(|route| route.method().as_str() != "GET")
         .map(|route| {
-            assert!(route.labels.dry_run, "{} {} is not labelled for dry runs", route.method, route.path);
-            (route.method.to_string(), route.path)
+            assert!(route.labels().dry_run, "{} {} is not labelled for dry runs", route.method(), route.path());
+            (route.method().to_string(), route.path())
         })
         .collect();
     assert_eq!(writes.len(), 34);

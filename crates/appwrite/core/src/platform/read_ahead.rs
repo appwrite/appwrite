@@ -12,7 +12,7 @@ use utopia_cache::ReadAhead as Scope;
 use utopia_database::{Database, Document};
 
 use super::context::{Context, Mode};
-use super::hooks::resources::{query_or_header, user};
+use super::hooks::resources::{project, query_or_header, user};
 use super::{BoxFuture, ReadAhead};
 use crate::database::{Databases, Project};
 
@@ -22,7 +22,8 @@ pub(super) fn start<'a>(context: &Context, platform_db: &'a Database) -> Option<
     if !Scope::active() || crate::shadow::dry_run().is_some() {
         return None;
     }
-    let project_id = query_or_header(&context.request, "project", "x-appwrite-project");
+    let project_id = project::from_old_path(context)
+        .unwrap_or_else(|| query_or_header(&context.request, "project", "x-appwrite-project"));
     if project_id.is_empty() || project_id == Project::CONSOLE {
         return None;
     }
@@ -45,13 +46,16 @@ fn in_project(context: &Context, project: Arc<Project>) -> Option<BoxFuture<'sta
         return None;
     }
     let state = context.state.clone();
+    if !state.hooks.project_read_ahead(&project, &state.config.region) {
+        return None;
+    }
     let authorization = context.authorization.clone();
     let db = state.databases.project(&project, authorization.clone()).ok()?;
     let scope = context.scope();
     Databases::scope(&db, &scope);
     let cookie = state.hooks.project_names(&project).session;
     let ((session_user, _), _) = user::session_in(request, &cookie, state.hooks.session_cookie(context));
-    let route = context.route.labels.read_ahead;
+    let route = context.route.labels().read_ahead;
     let params = context.path_params.clone();
     Some(Box::pin(async move {
         if !session_user.is_empty() {

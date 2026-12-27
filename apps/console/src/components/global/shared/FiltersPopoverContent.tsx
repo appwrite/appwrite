@@ -275,6 +275,7 @@ export function FiltersPopoverContent({
         ? false
         : !!resolvedCol.fulltextSearchable,
       enumOptional: valueType === 'enum' ? resolvedCol.optional : undefined,
+      array: resolvedCol.customAttributeSlot ? false : resolvedCol.array,
     })
     const opMeta = operators.find((o) => o.key === key.o)
     if (opMeta?.noValue) {
@@ -409,6 +410,7 @@ export function FiltersPopoverContent({
         ? false
         : !!col.fulltextSearchable,
       enumOptional: valueType === 'enum' ? col.optional : undefined,
+      array: col.customAttributeSlot ? false : col.array,
     }).find((o) => o.key === filterOperatorKey)
     if (!op) return
     const isBetweenOp =

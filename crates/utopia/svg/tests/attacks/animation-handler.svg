@@ -1,0 +1,2 @@
+<!-- An animation that sets a handler -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><rect width="200" height="200"><set attributeName="onclick" to="alert(1)"/><set attributeName="onmouseover" to="alert(1)"/></rect></svg>

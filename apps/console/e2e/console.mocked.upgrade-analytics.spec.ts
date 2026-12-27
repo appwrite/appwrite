@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test'
 import type { Models } from '@appwrite.io/console'
 import { RUNTIME_CONFIG_WINDOW_KEY } from '../src/lib/runtime-config-shared'
 import {
-  UPGRADE_ENTRY_TEST,
+  UPGRADE_COLUMN_TEST,
   getAbTestReportedId,
   getAbTestVariant,
 } from '../src/lib/ab-tests'
@@ -249,8 +249,8 @@ test.describe('upgrade page analytics', () => {
       mode: 'change',
       from_plan: 'free',
       // The A/B test the page reports, as it stands today.
-      experiment: getAbTestReportedId(UPGRADE_ENTRY_TEST),
-      variant: getAbTestVariant(UPGRADE_ENTRY_TEST, 'user-owner', null),
+      experiment: getAbTestReportedId(UPGRADE_COLUMN_TEST),
+      variant: getAbTestVariant(UPGRADE_COLUMN_TEST, 'user-owner', null),
       route: '/upgrade',
     }
     expect(propsOf(events, 'Upgrade Page Viewed')).toEqual([

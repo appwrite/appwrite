@@ -47,6 +47,19 @@ final class OAuthProvidersTest extends TestCase
      * The login routes build the adapter from `class`, so a sandbox provider
      * pointed at the live adapter sends its users to the production host.
      */
+    /**
+     * ChatGPT is a Console login provider. It stays out of the project Auth
+     * catalog until OpenAI opens Sign in with ChatGPT beyond partner waves.
+     */
+    public function testChatGPTIsConsoleOnly(): void
+    {
+        $providers = Config::getParam('oAuthProviders');
+
+        $this->assertTrue($providers['chatgpt']['console']);
+        $this->assertSame('Appwrite\\Auth\\OAuth2\\ChatGPT', $providers['chatgpt']['class']);
+        $this->assertArrayNotHasKey('idToken', $providers['chatgpt']);
+    }
+
     public function testSandboxProvidersUseSandboxAdapters(): void
     {
         $providers = \array_filter(Config::getParam('oAuthProviders'), fn (array $provider) => !empty($provider['sandbox']));

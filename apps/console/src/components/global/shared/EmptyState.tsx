@@ -171,7 +171,7 @@ export function EmptyState({
       </p>
       <p
         className={cn(
-          'text-muted-foreground',
+          'whitespace-pre-line text-muted-foreground',
           isHeroEmpty
             ? 'max-w-md text-[14px] leading-relaxed'
             : 'text-[13px]',

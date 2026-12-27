@@ -897,6 +897,8 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     '確認リンクをメールアドレスに送信しました。リンクをクリックしてアカウントを確認し、コンソールにアクセスしてください。',
   'Your password has been successfully reset. You can now sign in with your new password.':
     'パスワードが正常にリセットされました。新しいパスワードでサインインできます。',
+  'This account cannot use the Appwrite Console - access is blocked or restricted. Contact the administrator of this Appwrite instance to restore access.':
+    'このアカウントは Appwrite Console を利用できません。アクセスがブロックまたは制限されています。アクセスを復旧するには、この Appwrite インスタンスの管理者にお問い合わせください。',
   'This account cannot use the Appwrite Console - access is blocked or restricted, which may include a Terms of Service violation. For questions about this restriction or to request a review of your account, contact support@appwrite.io.':
     'このアカウントは Appwrite Console を利用できません。利用規約違反などにより、アクセスがブロックまたは制限されている可能性があります。この制限についてのご質問や、アカウントの再審査をご希望の場合は、support@appwrite.io までお問い合わせください。',
   'Manage your organizations, projects, and all their resources on your behalf.':
@@ -1384,7 +1386,6 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     'パスキーでのサインインの有効期限が切れました。もう一度お試しください。',
   'Passkey sign-in is not available right now.':
     '現在、パスキーでのサインインは利用できません。',
-  'This account has been blocked.': 'このアカウントはブロックされています。',
   'Your browser could not use a passkey. Please try again.':
     'ブラウザーでパスキーを使用できませんでした。もう一度お試しください。',
   'For your security, sign in again before changing your passkeys.':

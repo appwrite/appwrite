@@ -1,5 +1,5 @@
 //! The connections of a database pool one project's list reads may hold at once in this process:
-//! a quarter of the pool ([`most`]), so a project whose lists are slow leaves the rest to the
+//! a quarter of the pool by default ([`most`]), so a project whose lists are slow leaves the rest to the
 //! other projects of its database. Not in PHP, which has no such limit.
 //!
 //! A request takes a [`Share`] before it asks the pool for a connection, and runs its statements
@@ -31,9 +31,12 @@ use utopia_telemetry::{Counter, Telemetry, Value};
 use crate::error::POOL_EXHAUSTED;
 use crate::{Error, ErrorType, Result};
 
+pub(crate) const DEFAULT_PERCENT: usize = 25;
+
 /// How many connections of a pool of `size` one project's list reads hold at most.
-fn most(size: usize) -> usize {
-    (size / 4).max(1)
+fn most(size: usize, percent: usize) -> usize {
+    // Split before multiplying so the calculation also fits for large pools.
+    (size / 100 * percent + size % 100 * percent / 100).max(1)
 }
 
 /// A project's ID and the identity of a pool it reads from.
@@ -51,6 +54,7 @@ type Projects = Arc<Mutex<HashMap<Key, Project>>>;
 pub struct Shares {
     projects: Projects,
     waits: Counter,
+    percent: usize,
 }
 
 /// Leave to run one statement at a time on the pool, given back when dropped.
@@ -64,18 +68,18 @@ pub struct Share {
 struct Holder {
     projects: Projects,
     key: Key,
-    size: usize,
+    limit: usize,
     connections: Arc<Semaphore>,
 }
 
 impl Holder {
-    fn enter(projects: &Projects, key: Key, size: usize) -> Self {
+    fn enter(projects: &Projects, key: Key, limit: usize) -> Self {
         let mut held = projects.lock().unwrap_or_else(PoisonError::into_inner);
         let project = held
             .entry(key.clone())
-            .or_insert_with(|| Project { connections: Arc::new(Semaphore::new(most(size))), holders: 0 });
+            .or_insert_with(|| Project { connections: Arc::new(Semaphore::new(limit)), holders: 0 });
         project.holders += 1;
-        Holder { projects: projects.clone(), key, size, connections: project.connections.clone() }
+        Holder { projects: projects.clone(), key, limit, connections: project.connections.clone() }
     }
 }
 
@@ -96,7 +100,7 @@ impl Share {
     /// while holding the first.
     pub fn another(&self) -> Option<Share> {
         let connection = self.holder.connections.clone().try_acquire_owned().ok()?;
-        let holder = Holder::enter(&self.holder.projects, self.holder.key.clone(), self.holder.size);
+        let holder = Holder::enter(&self.holder.projects, self.holder.key.clone(), self.holder.limit);
         Some(Share { _connection: connection, holder })
     }
 
@@ -153,7 +157,15 @@ impl<F: Future + Send + 'static> Drop for Finishing<F> {
 
 impl Shares {
     pub fn new(telemetry: &dyn Telemetry) -> Self {
-        Self { projects: Projects::default(), waits: telemetry.counter("project.share.waits", Some("{request}"), None) }
+        Self::with_percent(telemetry, DEFAULT_PERCENT)
+    }
+
+    pub(crate) fn with_percent(telemetry: &dyn Telemetry, percent: usize) -> Self {
+        Self {
+            percent,
+            projects: Projects::default(),
+            waits: telemetry.counter("project.share.waits", Some("{request}"), None),
+        }
     }
 
     /// A share of `db`'s pool for a request of `project` on `route`, waiting for one while the
@@ -167,7 +179,8 @@ impl Shares {
         if adapter.in_transaction() {
             return Ok(None);
         }
-        let holder = Holder::enter(&self.projects, (project.to_owned(), spare.pool), spare.size);
+        let limit = most(spare.size, self.percent);
+        let holder = Holder::enter(&self.projects, (project.to_owned(), spare.pool), limit);
         if let Ok(connection) = holder.connections.clone().try_acquire_owned() {
             return Ok(Some(Arc::new(Share { _connection: connection, holder })));
         }
@@ -177,7 +190,7 @@ impl Shares {
             _ => {
                 self.count(route, "timeout");
                 tracing::warn!(project, route, "no connection of the project's share of its pool in time");
-                Err(exhausted(spare.size, timeout))
+                Err(exhausted(spare.size, limit, timeout))
             }
         }
     }
@@ -187,10 +200,9 @@ impl Shares {
     }
 }
 
-fn exhausted(size: usize, waited: Duration) -> Error {
+fn exhausted(size: usize, limit: usize, waited: Duration) -> Error {
     let message = format!(
-        "The project's share of its database pool ({} of {size}) could not provide a connection within {}s",
-        most(size),
+        "The project's share of its database pool ({limit} of {size}) could not provide a connection within {}s",
         waited.as_secs_f64(),
     );
     Error::with_code(ErrorType::Custom(&POOL_EXHAUSTED), message, 500)

@@ -107,6 +107,11 @@ export const DEBUG_ENV_CATALOG: readonly DebugEnvEntry[] = [
     description: 'Override Account browser alerts and build notifications',
   },
   {
+    key: 'VITE_CONSOLE_POPUP_BANNERS',
+    group: 'Runtime',
+    description: 'Pop-up banners (false hides them; unset = shown)',
+  },
+  {
     key: 'VITE_CONSOLE_BLOG_DRAFTS',
     group: 'Runtime',
     description: 'Override draft blog post visibility',
@@ -272,6 +277,7 @@ function readRuntimePresence(): Record<string, boolean> {
     VITE_CONSOLE_COOKIE_BANNER: isNonEmpty(config.cookieBanner),
     VITE_CONSOLE_BROWSER_API: isNonEmpty(config.browserApi),
     VITE_CONSOLE_BROWSER_ALERTS: isNonEmpty(config.browserAlerts),
+    VITE_CONSOLE_POPUP_BANNERS: isNonEmpty(config.popupBanners),
     VITE_CONSOLE_BLOG_DRAFTS: isNonEmpty(config.blogDrafts),
     VITE_CONSOLE_SCREENSHOT_MODE: isNonEmpty(config.screenshotMode),
     VITE_CONSOLE_DATABASE_PITR_RESTORE: isNonEmpty(config.databasePitrRestore),

@@ -2,11 +2,11 @@
 //!
 //! PHP: `Trait\Collections`.
 
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Mutex, OnceLock};
 
 use utopia_query::schema::{ColumnType, IndexType};
 
-use super::memo::Memo;
+use super::memo::{self, Memo};
 use super::relationships::relationship_attribute;
 use super::{Database, MAX_ARRAY_INDEX_LENGTH, METADATA};
 use crate::attribute::Attribute;
@@ -34,7 +34,20 @@ type Built = (String, Option<String>, (bool, Value), Array, Option<Collection>);
 
 /// The collections found from cached definition copies, by the field of
 /// their slot.
-static BUILT: LazyLock<Mutex<Memo<Built>>> = LazyLock::new(|| Mutex::new(Memo::new(STORED_COLLECTIONS_LIMIT)));
+static BUILT: OnceLock<Mutex<Memo<Built>>> = OnceLock::new();
+
+/// Stored collections built from metadata documents, by tenant and collection ID.
+static KEPT: OnceLock<Mutex<Memo<(Array, Collection)>>> = OnceLock::new();
+
+/// Drops any entries kept in this module's in-memory collection memos.
+pub(crate) fn clear_memos() {
+    if let Some(built) = BUILT.get() {
+        built.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+    if let Some(kept) = KEPT.get() {
+        kept.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
 
 /// The collection built the last time slot `document_key` served the same
 /// copy for `field` with the metadata's document type `class`, under the
@@ -46,7 +59,11 @@ fn built_collection(
     scope: &(bool, Value),
     copy: &Array,
 ) -> Option<Option<Collection>> {
-    let mut built = BUILT.lock().unwrap_or_else(|e| e.into_inner());
+    if !memo::is_enabled() {
+        return None;
+    }
+    let built = BUILT.get()?;
+    let mut built = built.lock().unwrap_or_else(|e| e.into_inner());
     let (key, built_class, built_scope, source, collection) = built.get(field)?;
     (key == document_key
         && built_class == class
@@ -65,7 +82,11 @@ fn keep_collection(
     copy: Array,
     collection: Option<Collection>,
 ) {
-    BUILT.lock().unwrap_or_else(|e| e.into_inner()).insert(field, (document_key, class, scope, copy, collection));
+    if !memo::is_enabled() {
+        return;
+    }
+    let built = BUILT.get_or_init(|| Mutex::new(Memo::new(STORED_COLLECTIONS_LIMIT)));
+    built.lock().unwrap_or_else(|e| e.into_inner()).insert(field, (document_key, class, scope, copy, collection));
 }
 
 /// The keys of a collection definition `createCollection()` sets itself
@@ -512,8 +533,10 @@ impl Database {
     /// collection: the collection built the last time the same definition
     /// was read, with the attribute and index models it has read.
     fn stored_collection(&self, stored: Document) -> Result<Collection> {
-        static KEPT: LazyLock<Mutex<Memo<(Array, Collection)>>> =
-            LazyLock::new(|| Mutex::new(Memo::new(STORED_COLLECTIONS_LIMIT)));
+        if !memo::is_enabled() {
+            return Collection::from_array(stored.into_array());
+        }
+        let memo = KEPT.get_or_init(|| Mutex::new(Memo::new(STORED_COLLECTIONS_LIMIT)));
         let adapter = &self.inner.adapter;
         let key = format!(
             "{}:{}:{}:{}",
@@ -522,19 +545,19 @@ impl Database {
             super::keys::json(&adapter.tenant()),
             stored.id()
         );
-        let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
+        let kept = memo.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
         let stored = stored.into_array();
         if let Some((source, collection)) = kept {
             if source.shares(&stored) {
                 return Ok(collection);
             }
             if source.same_as(&stored) {
-                KEPT.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (stored, collection.clone()));
+                memo.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (stored, collection.clone()));
                 return Ok(collection);
             }
         }
         let collection = Collection::from_array(stored.clone())?;
-        KEPT.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (stored, collection.clone()));
+        memo.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (stored, collection.clone()));
         Ok(collection)
     }
 

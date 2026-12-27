@@ -3,12 +3,12 @@
 namespace Appwrite\Deployment;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 
 /**
  * Short-lived, self-contained presigned token for a deployment artifact.
  *
- * Signed with the current server key (HS256), it lets the jobs-service sidecar
+ * Signed with the current signing key (HS256), it lets the jobs-service sidecar
  * hit the deployment source-download endpoint without a session or API key. The
  * token binds the deployment id and the artifact type ("source"), so a leaked
  * token cannot be repurposed for another deployment or artifact.
@@ -19,7 +19,7 @@ final class Token
 
     public static function sign(string $deploymentId, string $type, int $ttl): string
     {
-        return (new JWT(EncryptionKey::current(), 'HS256', $ttl))->encode([
+        return (new JWT(SigningKey::current(), 'HS256', $ttl))->encode([
             'deploymentId' => $deploymentId,
             'type' => $type,
         ]);
@@ -37,7 +37,7 @@ final class Token
         }
 
         try {
-            $payload = EncryptionKey::decode($token);
+            $payload = SigningKey::decode($token);
         } catch (\Throwable) {
             return false;
         }

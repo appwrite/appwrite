@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
 use appwrite_core::platform::{
-    Backends, BootError, BoxFuture, Context, DefaultHooks, Finished, Hooks, Platform, State,
+    ActionContext, Backends, BootError, BoxFuture, Context, DefaultHooks, Finished, Hooks, Platform, State,
 };
 use appwrite_core::queue::Broker;
 use appwrite_core::shadow::{Blocked, Shadow};
@@ -749,6 +749,26 @@ impl utopia_database::hook::Lifecycle for Updates {
 }
 
 impl Hooks for Watching {
+    fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, appwrite_core::Result<()>> {
+        Box::pin(async move {
+            let authorization = context.authorization.clone();
+            let scope = format!("api.{}.{}", context.request.method(), context.request.uri());
+            let shadow = context.state.is_shadow();
+            context.platform_db()?.set_metadata("probe", Value::from("cached"));
+            assert!(ActionContext::new(context).extension::<Arc<Seen>>().is_none());
+            context.extensions.insert(self.0.clone());
+
+            let typed = ActionContext::new(context);
+            assert!(Arc::ptr_eq(typed.extension::<Arc<Seen>>().unwrap(), &self.0));
+            assert_eq!(typed.is_shadow(), shadow);
+            let db = typed.platform_db()?;
+            assert!(Arc::ptr_eq(&db.authorization(), &authorization));
+            assert!(db.metadata().contains(&("scope".into(), Value::from(scope.as_str()))));
+            assert!(db.metadata().contains(&("probe".into(), Value::from("cached"))));
+            Ok(())
+        })
+    }
+
     fn database(&self, _context: &Context, db: &Database) -> appwrite_core::Result<()> {
         db.add_hook(utopia_database::database::Hook::lifecycle(Arc::new(Updates(self.0.clone()))))
             .map(drop)
@@ -778,8 +798,11 @@ async fn an_edition_s_database_and_shutdown_hooks_see_a_live_write_and_nothing_o
             .await;
     let (status, body) = send(&shadowed, "GET", "/v1/users/u1", "").await;
     assert_eq!(status, 200, "{body}");
+    let (status, body) = send(&shadowed, "PATCH", "/v1/users/u1/name", r#"{"name":"Bob"}"#).await;
+    assert_eq!(status, 405, "{body}");
     settle().await;
-    assert!(seen.finished.lock().unwrap().is_empty(), "the shutdown hook ran for a shadow read");
+    assert!(seen.updated.lock().unwrap().is_empty());
+    assert!(seen.finished.lock().unwrap().is_empty(), "the shutdown hook ran in shadow mode");
 
     let live = with_hooks(&pools, Arc::new(CountingCache::default()), port, None, hooks).await;
     let (status, body) = send(&live, "PATCH", "/v1/users/u1/name", r#"{"name":"Bob"}"#).await;

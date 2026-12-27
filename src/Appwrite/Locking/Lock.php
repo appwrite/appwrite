@@ -203,7 +203,9 @@ final class Lock
         Span::add('lock.target', $target);
         Span::add('lock.project', $this->projectInternalId);
         // Strip trailing document ID to keep aggregator cardinality bounded.
-        Span::add('lock.key_pattern', preg_replace('/:[^:]+$/', ':*', $key));
+        $separator = \strrpos($key, ':');
+        $hasId = $separator !== false && $separator < \strlen($key) - 1;
+        Span::add('lock.key_pattern', $hasId ? \substr($key, 0, $separator) . ':*' : $key);
         Span::add('lock.error', $e->getMessage());
         Span::add('lock.error_code', $e->getCode());
     }

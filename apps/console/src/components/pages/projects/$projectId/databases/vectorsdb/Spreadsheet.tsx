@@ -1,7 +1,11 @@
 import type { TableColumn } from '@/lib/utils/database-columns'
 // Table spreadsheet UI (rows, columns, indexes, security, settings) for this database product.
 import { cn } from '@/lib/utils'
-import { resolveRowSaveTarget } from '@/lib/database-row-save'
+import {
+  buildSparseRowUpdatePayload,
+  payloadForRowSave,
+  resolveRowSaveTarget,
+} from '@/lib/database-row-save'
 import {
   horizontalResizeDeltaPx,
   horizontalSplitHandleStyle,
@@ -858,6 +862,7 @@ function RowEditDrawer({
   }, [dataTabFieldKeys, columns])
 
   const [formData, setFormData] = useState<Record<string, FormFieldValue>>({})
+  const initialFormDataRef = useRef<Record<string, FormFieldValue>>({})
   const [touchedFields, setTouchedFields] = useState<Set<string>>(new Set())
   const [embeddingGenerateIntents, setEmbeddingGenerateIntents] = useState<
     Record<string, EmbeddingGenerateIntent | null>
@@ -960,6 +965,7 @@ function RowEditDrawer({
         if (!colKey || colKey in initialData) continue
         initialData[colKey] = defaultFormValueForColumn(col)
       }
+      initialFormDataRef.current = initialData
       setFormData(initialData)
       setTouchedFields(new Set())
       fieldRefs.current = {}
@@ -976,6 +982,7 @@ function RowEditDrawer({
       })
       initialData['$createdAt'] = new Date().toISOString()
       initialData['$updatedAt'] = new Date().toISOString()
+      initialFormDataRef.current = initialData
       setFormData(initialData)
       setTouchedFields(new Set())
       fieldRefs.current = {}
@@ -1354,7 +1361,10 @@ function RowEditDrawer({
       })
       onSave(
         idToSaveInline,
-        payload as Record<string, FormFieldValue>,
+        payloadForRowSave(isCreateMode, payload, row?.data) as Record<
+          string,
+          FormFieldValue
+        >,
         customIdFromJson,
         permissionsInline,
       )
@@ -1516,21 +1526,35 @@ function RowEditDrawer({
       }
     }
 
-    if (
-      payload['$createdAt'] === null ||
-      payload['$createdAt'] === undefined ||
-      payload['$createdAt'] === ''
-    ) {
-      payload['$createdAt'] = now
+    if (isCreateMode) {
+      if (
+        payload['$createdAt'] === null ||
+        payload['$createdAt'] === undefined ||
+        payload['$createdAt'] === ''
+      ) {
+        payload['$createdAt'] = now
+      }
+      if (
+        payload['$updatedAt'] === null ||
+        payload['$updatedAt'] === undefined ||
+        payload['$updatedAt'] === ''
+      ) {
+        payload['$updatedAt'] = now
+      }
     }
-    if (
-      payload['$updatedAt'] === null ||
-      payload['$updatedAt'] === undefined ||
-      payload['$updatedAt'] === ''
-    ) {
-      payload['$updatedAt'] = now
-    }
-    onSave(idToSave, payload, customIdToSave, permissionsToSave)
+    onSave(
+      idToSave,
+      (isCreateMode
+        ? payload
+        : buildSparseRowUpdatePayload({
+            converted: payload,
+            current: formData,
+            initial: initialFormDataRef.current,
+            original: row?.data,
+          })) as typeof payload,
+      customIdToSave,
+      permissionsToSave,
+    )
     // Don't close drawer here - wait for mutation to complete
   }
 

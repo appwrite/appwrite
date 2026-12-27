@@ -890,6 +890,8 @@ export function PaymentMethodForm({
         className={cn(
           'flex items-center justify-end gap-2',
           variant === 'dialog' &&
+            // Not sticky: Stripe draws address suggestions in a popup frame
+            // inside the form, and a pinned footer would cover them.
             '-mx-6 -mb-4 px-6 py-4 border-t border-border bg-muted/30 flex-col-reverse sm:flex-row sm:justify-end',
           embedded && 'hidden',
         )}

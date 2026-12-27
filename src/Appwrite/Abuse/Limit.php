@@ -4,6 +4,7 @@ namespace Appwrite\Abuse;
 
 use Appwrite\Utopia\Request;
 use Utopia\Database\Document;
+use Utopia\Emails\Email;
 use Utopia\Http\Route;
 
 /**
@@ -35,6 +36,7 @@ final readonly class Limit
         public int $seconds,
         public bool $failures,
         public bool $everyone,
+        public bool $successes = false,
     ) {
         if ($by === [] || $limit < 1 || $seconds < 1) {
             throw new \InvalidArgumentException('An abuse limit needs at least one part, a limit and a window of at least 1.');
@@ -77,6 +79,18 @@ final readonly class Limit
     public static function failures(array $by, int $limit, int $seconds = 3600, bool $everyone = false): self
     {
         return new self($by, $limit, $seconds, true, $everyone);
+    }
+
+    /**
+     * Only requests that succeed count: each is refused once the window is full, and takes its hit only after it
+     * succeeded, so a failed attempt (a weak password, a taken address) costs nothing. Concurrent requests are not
+     * counted against each other until they finish, so a burst can overshoot by the requests in flight.
+     *
+     * @param list<string> $by
+     */
+    public static function successes(array $by, int $limit, int $seconds = 3600, bool $everyone = false): self
+    {
+        return new self($by, $limit, $seconds, false, $everyone, true);
     }
 
     /**
@@ -146,9 +160,10 @@ final readonly class Limit
         foreach (\array_merge($request->getParams(), $pathParams) as $key => $value) {
             if (! empty($value)) {
                 $value = (\is_array($value) || \is_object($value)) ? (string) \json_encode($value) : (string) $value;
-                // Sign in matches emails, and directories match usernames, case-insensitively, so the limit must too
+                // Sign in matches emails, and directories match usernames, case-insensitively, so the limit must too. On
+                // the console the aliases of one inbox (`a.lex+1@gmail.com`, `alex@gmail.com`) share a count too.
                 $values['param.' . $key] = match ($key) {
-                    'email' => \strtolower($value),
+                    'email' => $project->getId() === 'console' ? self::canonical(\strtolower($value)) : \strtolower($value),
                     'username' => \strtolower(\trim($value)),
                     default => $value,
                 };
@@ -156,5 +171,18 @@ final readonly class Limit
         }
 
         return $values;
+    }
+
+    /**
+     * The canonical form of an address, or the address as written when it has none: the route rejects an address
+     * it cannot parse, and until then the address counts on its own.
+     */
+    private static function canonical(string $email): string
+    {
+        try {
+            return (new Email($email))->getCanonical();
+        } catch (\Throwable) {
+            return $email;
+        }
     }
 }

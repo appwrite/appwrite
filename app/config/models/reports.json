@@ -1,0 +1,319 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "insight": {
+            "title": "Insight",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Insight ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Insight creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Insight update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "reportId": {
+                    "description": "Parent report ID. Insights always belong to a report.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "type": {
+                    "description": "Insight type. One of databaseIndex (legacy), tablesDBIndex, documentsDBIndex, vectorsDBIndex, databasePerformance, sitePerformance, siteAccessibility, siteSeo, functionPerformance. The index types are engine-specific so each CTA can pair the right service+method (databases.createIndex, tablesDB.createIndex, documentsDB.createIndex, or vectorsDB.createIndex).",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["tablesDBIndex"]
+                },
+                "severity": {
+                    "description": "Insight severity. One of info, warning, critical.",
+                    "type": "string",
+                    "default": "info",
+                    "examples": ["warning"]
+                },
+                "status": {
+                    "description": "Insight status. One of active, dismissed.",
+                    "type": "string",
+                    "default": "active",
+                    "examples": ["active"]
+                },
+                "resourceType": {
+                    "description": "Type of the resource the insight is about. Plural noun, e.g. databases, sites, functions.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["databases"]
+                },
+                "resourceId": {
+                    "description": "ID of the resource the insight is about.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["main"]
+                },
+                "parentResourceType": {
+                    "description": "Plural noun for the parent resource that contains the insight's resource, e.g. an insight about a column index on a table → resourceType=indexes, parentResourceType=tables. Empty when the resource has no parent.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["tables"]
+                },
+                "parentResourceId": {
+                    "description": "ID of the parent resource. Empty when the resource has no parent.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["orders"]
+                },
+                "title": {
+                    "description": "Insight title.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Missing index on collection orders"]
+                },
+                "summary": {
+                    "description": "Short markdown summary describing the insight.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Queries against `orders.status` are scanning the full collection."]
+                },
+                "ctas": {
+                    "description": "List of call-to-action buttons attached to this insight.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/insightCTA"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "analyzedAt": {
+                    "description": "Time the insight was analyzed in ISO 8601 format.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "dismissedAt": {
+                    "description": "Time the insight was dismissed in ISO 8601 format. Empty when not dismissed.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "dismissedBy": {
+                    "description": "User ID that dismissed the insight. Empty when not dismissed.",
+                    "type": ["string", "null"],
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "reportId",
+                "type",
+                "severity",
+                "status",
+                "resourceType",
+                "resourceId",
+                "parentResourceType",
+                "parentResourceId",
+                "title",
+                "summary",
+                "ctas"
+            ]
+        },
+        "insightList": {
+            "title": "Insights List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of insights that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "insights": {
+                    "description": "List of insights.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/insight"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "insights"]
+        },
+        "insightCTA": {
+            "title": "InsightCTA",
+            "type": "object",
+            "properties": {
+                "label": {
+                    "description": "Human-readable label for the CTA, used in UI.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Create missing index"]
+                },
+                "service": {
+                    "description": "Public API service (SDK namespace) the client should invoke. Must match the engine that owns the resource — for index suggestions: databases (legacy), tablesDB, documentsDB, or vectorsDB.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["tablesDB"]
+                },
+                "method": {
+                    "description": "Public API method on the chosen service the client should invoke when this CTA is triggered.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["createIndex"]
+                },
+                "params": {
+                    "description": "Parameter map the client should pass to the service method when this CTA is triggered. Keys match the target API's parameter names (e.g. databaseId/tableId/columns for tablesDB, databaseId/collectionId/attributes for the legacy Databases API).",
+                    "type": "object",
+                    "default": {},
+                    "examples": [
+                        {
+                            "databaseId": "main",
+                            "tableId": "orders",
+                            "key": "_idx_status",
+                            "type": "key",
+                            "columns": ["status"]
+                        }
+                    ]
+                }
+            },
+            "required": ["label", "service", "method", "params"]
+        },
+        "report": {
+            "title": "Report",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Report ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Report creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Report update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "appId": {
+                    "description": "ID of the third-party app that submitted the report.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "type": {
+                    "description": "Analyzer that produced this report. e.g. lighthouse, audit, databaseAnalyzer.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["lighthouse"]
+                },
+                "title": {
+                    "description": "Short, human-readable title for the report.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Lighthouse audit for https://appwrite.io/"]
+                },
+                "summary": {
+                    "description": "Markdown summary describing the report.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Performance score 78. 4 opportunities found."]
+                },
+                "targetType": {
+                    "description": "Plural noun describing what the report analyzes, e.g. databases, sites, urls.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["urls"]
+                },
+                "target": {
+                    "description": "Free-form target identifier (URL for lighthouse, resource ID for db).",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://appwrite.io/"]
+                },
+                "categories": {
+                    "description": "Categories covered by the report, e.g. performance, accessibility.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["performance", "accessibility"]
+                    ]
+                },
+                "insights": {
+                    "description": "Insights nested under this report.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/insight"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "analyzedAt": {
+                    "description": "Time the report was analyzed in ISO 8601 format.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "appId",
+                "type",
+                "title",
+                "summary",
+                "targetType",
+                "target",
+                "categories",
+                "insights"
+            ]
+        },
+        "reportList": {
+            "title": "Reports List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of reports that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "reports": {
+                    "description": "List of reports.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/report"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "reports"]
+        }
+    }
+}

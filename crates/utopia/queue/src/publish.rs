@@ -23,21 +23,28 @@ use std::time::{Duration, Instant};
 
 use async_nats::HeaderMap;
 use async_nats::jetstream::context::{
-    GetStreamError, GetStreamErrorKind, PublishErrorKind, RequestError, RequestErrorKind,
+    ConsumerInfoErrorKind, GetStreamError, GetStreamErrorKind, PublishError, PublishErrorKind, RequestError,
+    RequestErrorKind,
 };
+use async_nats::jetstream::stream::RawMessageErrorKind;
 use async_nats::jetstream::{Context, ErrorCode};
-use redis::aio::ConnectionManager;
+use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use serde_json::Value;
 use utopia_dsn::Dsn;
 
 use crate::metrics::Failures;
-use crate::nats::{CONTENT_TYPE, nats, token};
+use crate::nats::{CONSUMER, CONTENT_TYPE, nats, token};
 use crate::provision::{IDENTITY, NAMESPACE};
 use crate::{Error, Provision, Result, Worker};
 
 /// `Codec\Json::contentType()`.
 pub const JSON: &str = "application/json";
 const MESSAGE_ID: &str = "Nats-Msg-Id";
+
+/// The lists `Broker\Redis::getFailedCount()` adds up.
+const FAILED: [&str; 3] = ["failed", "dead", "poison"];
+/// The HTTP-like code JetStream answers for a stream or a consumer that does not exist.
+const NOT_FOUND: usize = 404;
 
 /// `Broker\Nats::PUBLISH_RETRY_DELAYS`: the wait before each republish.
 const RETRY_DELAYS: [Duration; 4] =
@@ -47,6 +54,9 @@ const RETRY_BUDGET: Duration = Duration::from_secs(10);
 /// `ConnectionOptions::$requestTimeout`: how long one JetStream API request or acknowledgement may
 /// take. The client's own default for an API request is the whole [`RETRY_BUDGET`].
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+/// The default `_APP_REDIS_TIMEOUT` of the PHP publishers: how long a connect or a push may take. A push
+/// that times out may still be stored, so the client's own 500 ms would store a message twice.
+const REDIS_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Publishes to one queue connection: a `nats://` or `redis://` DSN, as the PHP producers'
 /// `publisher_<name>` pools take it.
@@ -93,7 +103,10 @@ impl Publisher {
             }
             "redis" => {
                 let client = redis::Client::open(dsn)?;
-                Ok(Self::new(Broker::Redis(client.get_connection_manager().await?)))
+                let config = ConnectionManagerConfig::new()
+                    .set_connection_timeout(Some(REDIS_TIMEOUT))
+                    .set_response_timeout(Some(REDIS_TIMEOUT));
+                Ok(Self::new(Broker::Redis(client.get_connection_manager_with_config(config).await?)))
             }
             scheme => Err(Error::Dsn(format!("expected the nats or redis scheme, got {scheme}"))),
         }
@@ -137,6 +150,29 @@ impl Publisher {
         Ok(pids)
     }
 
+    /// `getQueueSize(new Queue($queue), $failed)`: the messages waiting on the queue, or the ones
+    /// it keeps as failed.
+    ///
+    /// On NATS these are the work consumer's pending messages and the dead stream's messages; a
+    /// stream or consumer that is not provisioned yet counts 0. On Redis they are the length of
+    /// the waiting list and of the failed, dead and poison lists together.
+    pub async fn size(&self, queue: &str, failed: bool) -> Result<u64> {
+        match &self.broker {
+            Broker::Nats(broker) => broker.size(queue, failed).await,
+            Broker::Redis(redis) => {
+                let mut redis = redis.clone();
+                let lists: &[&str] = if failed { &FAILED } else { &["queue"] };
+                let mut size = 0;
+                for list in lists {
+                    let length: u64 =
+                        redis::cmd("LLEN").arg(format!("{NAMESPACE}.{list}.{queue}")).query_async(&mut redis).await?;
+                    size += length;
+                }
+                Ok(size)
+            }
+        }
+    }
+
     async fn enqueue(&self, queue: &str, messages: Vec<(String, Vec<u8>)>) -> Result<()> {
         let count = messages.len();
         let enqueued = match &self.broker {
@@ -155,6 +191,24 @@ impl Publisher {
         enqueued
     }
 
+    /// `getQueueAge()`: how long the oldest message no worker has taken yet has waited, in seconds.
+    ///
+    /// 0 for a queue with none waiting or not created yet, and for a message whose envelope cannot be
+    /// read.
+    pub async fn age(&self, queue: &str) -> Result<u64> {
+        let oldest = match &self.broker {
+            Broker::Nats(broker) => broker.oldest(queue).await?,
+            Broker::Redis(redis) => {
+                redis::cmd("LINDEX")
+                    .arg(format!("{NAMESPACE}.queue.{queue}"))
+                    .arg(-1)
+                    .query_async::<Option<Vec<u8>>>(&mut redis.clone())
+                    .await?
+            }
+        };
+        Ok(oldest.map_or(0, |data| waited(&data, now())))
+    }
+
     /// Publishes the stream stored as duplicates of an id it already held (`duplicates()`): a
     /// retry that collapsed rather than delivering twice.
     pub fn duplicates(&self) -> u64 {
@@ -169,7 +223,8 @@ impl Publisher {
 enum Attempt {
     /// No stream answered: one is missing, or electing a leader.
     NoResponders(Error),
-    /// The connection was lost, or the acknowledgement never came.
+    /// The connection was lost, the acknowledgement never came, or an earlier attempt at the same
+    /// message is still in process.
     Lost(Error),
     /// Refused: it would be refused identically again.
     Refused(Error),
@@ -237,6 +292,29 @@ impl Nats {
         Ok(())
     }
 
+    /// `getQueueSize()` and `getFailedCount()`, with `count()`'s 0 for what JetStream answers 404.
+    async fn size(&self, queue: &str, failed: bool) -> Result<u64> {
+        let stream = work_stream(queue);
+        if failed {
+            return match self.js.get_stream(format!("{stream}_DEAD")).await {
+                Ok(dead) => Ok(dead.cached_info().state.messages),
+                Err(error) if matches!(error.kind(), GetStreamErrorKind::JetStream(e) if e.code() == NOT_FOUND) => {
+                    Ok(0)
+                }
+                Err(error) => Err(nats(error)),
+            };
+        }
+        let work = self.js.get_stream_no_info(&stream).await.map_err(nats)?;
+        match work.consumer_info(CONSUMER).await {
+            Ok(consumer) => Ok(consumer.num_pending),
+            Err(error) => match error.kind() {
+                ConsumerInfoErrorKind::NotFound | ConsumerInfoErrorKind::StreamNotFound => Ok(0),
+                ConsumerInfoErrorKind::JetStream(e) if e.code() == NOT_FOUND => Ok(0),
+                _ => Err(nats(error)),
+            },
+        }
+    }
+
     /// `streamIsAbsent()`: only JetStream's "stream not found" says absent. A stream electing a
     /// leader, or a read that timed out, is not.
     async fn absent(&self, queue: &str) -> bool {
@@ -246,6 +324,38 @@ impl Nats {
                 error.kind(),
                 GetStreamErrorKind::JetStream(e) if e.error_code() == ErrorCode::STREAM_NOT_FOUND
             ),
+        }
+    }
+
+    /// The message after the last one the workers' consumer delivered. `None` when none is waiting, and
+    /// for what JetStream answers "not found" for: a stream or a consumer nothing has created, or a
+    /// message that has been delivered and removed since.
+    async fn oldest(&self, queue: &str) -> Result<Option<Vec<u8>>> {
+        let missing = |error: &async_nats::jetstream::Error| error.code() == 404;
+        let stream = match self.js.get_stream(work_stream(queue)).await {
+            Ok(stream) => stream,
+            Err(error) if matches!(error.kind(), GetStreamErrorKind::JetStream(e) if missing(&e)) => return Ok(None),
+            Err(error) => return Err(nats(error)),
+        };
+        let consumer = match stream.consumer_info(CONSUMER).await {
+            Ok(consumer) => consumer,
+            Err(error) if matches!(error.kind(), ConsumerInfoErrorKind::JetStream(e) if missing(&e)) => {
+                return Ok(None);
+            }
+            Err(error) => return Err(nats(error)),
+        };
+        if consumer.num_pending == 0 {
+            return Ok(None);
+        }
+        match stream.get_raw_message(consumer.delivered.stream_sequence + 1).await {
+            Ok(message) => Ok(Some(message.payload.to_vec())),
+            Err(error)
+                if matches!(error.kind(), RawMessageErrorKind::NoMessageFound)
+                    || matches!(error.kind(), RawMessageErrorKind::JetStream(e) if missing(&e)) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(nats(error)),
         }
     }
 
@@ -283,13 +393,21 @@ impl Nats {
     }
 }
 
-fn attempt(error: async_nats::jetstream::context::PublishError) -> Attempt {
+fn attempt(error: PublishError) -> Attempt {
     match error.kind() {
         // async-nats reports a 503 No Responders as StreamNotFound.
         PublishErrorKind::StreamNotFound => Attempt::NoResponders(nats(error)),
         PublishErrorKind::TimedOut | PublishErrorKind::BrokenPipe => Attempt::Lost(nats(error)),
+        PublishErrorKind::Other if in_process(&error) => Attempt::Lost(nats(error)),
         _ => Attempt::Refused(nats(error)),
     }
+}
+
+/// Whether the stream is still storing an earlier message of this id. Another attempt learns whether it did.
+fn in_process(error: &PublishError) -> bool {
+    std::error::Error::source(error)
+        .and_then(|source| source.downcast_ref::<async_nats::jetstream::Error>())
+        .is_some_and(|error| error.error_code() == ErrorCode::STREAM_DUPLICATE_MESSAGE_CONFLICT)
 }
 
 /// Why the stream's owner could not be read. A request that got no answer says nothing about the
@@ -337,6 +455,12 @@ struct Envelope<'a> {
     payload: &'a Value,
 }
 
+/// Seconds from an envelope's `timestamp` to `now`, 0 when it has none that can be read.
+fn waited(envelope: &[u8], now: i64) -> u64 {
+    let envelope: Value = serde_json::from_slice(envelope).unwrap_or_default();
+    envelope["timestamp"].as_i64().map_or(0, |timestamp| u64::try_from(now.saturating_sub(timestamp)).unwrap_or(0))
+}
+
 /// `time()`.
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
@@ -371,5 +495,101 @@ mod tests {
             panic!("a scalar payload was accepted")
         };
         assert_eq!(message, "A payload must be an array, 1 given");
+    }
+
+    #[test]
+    fn a_message_has_waited_since_its_envelope_was_written() {
+        let envelope = encode("q", &serde_json::json!({}), 1_700_000_000, "x").unwrap();
+        assert_eq!(waited(&envelope, 1_700_000_061), 61);
+        // A clock behind the publisher's, and bytes that name no moment.
+        assert_eq!(waited(&envelope, 1_699_999_999), 0);
+        assert_eq!(waited(b"\x82\xa3pid", 1_700_000_061), 0);
+        assert_eq!(waited(b"{}", 1_700_000_061), 0);
+    }
+
+    const STORED: &str = r#"{"stream":"Q_Q","seq":1}"#;
+    const DUPLICATE: &str = r#"{"stream":"Q_Q","seq":1,"duplicate":true}"#;
+    const IN_PROCESS: &str =
+        r#"{"error":{"code":409,"err_code":10158,"description":"duplicate message id is in process"}}"#;
+    const FULL: &str = r#"{"error":{"code":503,"err_code":10077,"description":"maximum messages exceeded"}}"#;
+
+    /// A NATS server that answers each publish with the next of `answers`, the last one from then
+    /// on. The ids it was sent come back in order.
+    async fn answering(answers: &'static [&'static str]) -> (Publisher, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (sent, ids) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let (mut read, mut write) = listener.accept().await.unwrap().0.into_split();
+            write
+                .write_all(b"INFO {\"server_id\":\"t\",\"version\":\"2.12.0\",\"proto\":1,\"headers\":true,\"max_payload\":1048576}\r\n")
+                .await
+                .unwrap();
+            let mut lines = BufReader::new(&mut read);
+            let (mut sid, mut answers, mut line) = (String::new(), answers.iter(), String::new());
+            let mut last = "";
+            while lines.read_line(&mut line).await.unwrap_or(0) > 0 {
+                let words: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+                line.clear();
+                match words[0].as_str() {
+                    "PING" => write.write_all(b"PONG\r\n").await.unwrap(),
+                    "SUB" => sid = words.last().unwrap().clone(),
+                    "PUB" | "HPUB" => {
+                        let mut data = vec![0; words.last().unwrap().parse::<usize>().unwrap() + 2];
+                        lines.read_exact(&mut data).await.unwrap();
+                        let answer = if words[1].starts_with("$JS.API") {
+                            r#"{"error":{"code":404,"err_code":10059,"description":"stream not found"}}"#
+                        } else {
+                            let text = String::from_utf8_lossy(&data).into_owned();
+                            let id = text.lines().find_map(|line| line.strip_prefix("Nats-Msg-Id: ")).unwrap();
+                            sent.send(id.to_owned()).unwrap();
+                            last = answers.next().unwrap_or(&last);
+                            last
+                        };
+                        let reply = format!("MSG {} {sid} {}\r\n{answer}\r\n", words[2], answer.len());
+                        write.write_all(reply.as_bytes()).await.unwrap();
+                    }
+                    _ => {}
+                }
+            }
+        });
+        (Publisher::connect(&format!("nats://{address}")).await.unwrap(), ids)
+    }
+
+    fn drain(mut ids: tokio::sync::mpsc::UnboundedReceiver<String>) -> Vec<String> {
+        std::iter::from_fn(|| ids.try_recv().ok()).collect()
+    }
+
+    #[tokio::test]
+    async fn repeats_a_message_that_is_still_in_process() {
+        let (publisher, ids) = answering(&[IN_PROCESS, IN_PROCESS, DUPLICATE]).await;
+        let id = publisher.publish("q", &serde_json::json!({ "a": 1 })).await.unwrap();
+        assert_eq!(drain(ids), [id.as_str(); 3]);
+        assert_eq!(publisher.duplicates(), 1);
+    }
+
+    #[tokio::test]
+    async fn repeats_a_batch_with_a_message_in_process_under_the_same_ids() {
+        let (publisher, ids) = answering(&[STORED, IN_PROCESS, DUPLICATE, STORED]).await;
+        let batch = [serde_json::json!({ "a": 1 }), serde_json::json!({ "a": 2 })];
+        let sent = publisher.publish_many("q", &batch).await.unwrap();
+        assert_eq!(drain(ids), [sent.clone(), sent].concat());
+        assert_eq!(publisher.duplicates(), 1);
+    }
+
+    #[tokio::test]
+    async fn gives_up_on_a_message_that_stays_in_process() {
+        let (publisher, ids) = answering(&[IN_PROCESS]).await;
+        publisher.publish("q", &serde_json::json!({ "a": 1 })).await.unwrap_err();
+        assert_eq!(drain(ids).len(), 1 + RETRY_DELAYS.len());
+    }
+
+    #[tokio::test]
+    async fn does_not_repeat_a_refused_message() {
+        let (publisher, ids) = answering(&[FULL]).await;
+        publisher.publish("q", &serde_json::json!({ "a": 1 })).await.unwrap_err();
+        assert_eq!(drain(ids).len(), 1);
     }
 }

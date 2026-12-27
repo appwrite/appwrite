@@ -832,3 +832,258 @@ async fn list_files_and_delete_path_stream_paginated_listings() {
     assert!(deletes[0].contains("<Key>root/dir/a &amp; 1.txt</Key>"), "{}", deletes[0]);
     assert!(deletes[1].contains("<Key>root/dir/b.txt</Key>"), "{}", deletes[1]);
 }
+
+#[utopia_async::test]
+async fn hashed_body_reuses_valid_precomputed_sha256() {
+    let marker = "a".repeat(64);
+    let body = Body::from_bytes_with_sha256(Bytes::from_static(b"hello world"), marker.clone());
+    let hashed = Hashed::body(body).await.unwrap();
+    assert_eq!(hashed.sha256, marker);
+    assert_eq!(hashed.length, 11);
+}
+
+#[utopia_async::test]
+async fn hashed_body_ignores_invalid_precomputed_sha256() {
+    let body = Body::from_bytes_with_sha256(Bytes::from_static(b"hello world"), "not-a-sha256".to_owned());
+    let hashed = Hashed::body(body).await.unwrap();
+    assert_eq!(hashed.sha256, sha256_hex(b"hello world"));
+    assert_eq!(hashed.length, 11);
+}
+
+#[utopia_async::test]
+async fn hashed_body_offloads_large_unsigned_payload() {
+    let raw = Bytes::from(vec![0x5Au8; BLOCKING_HASH_THRESHOLD + 1024]);
+    let expected = sha256_hex(&raw);
+    let hashed = Hashed::body(Body::from(raw.clone())).await.unwrap();
+    assert_eq!(hashed.sha256, expected);
+    assert_eq!(hashed.length, raw.len() as u64);
+}
+
+#[utopia_async::test]
+async fn complete_multipart_checks_200_error_and_whitespace_xml() {
+    struct MpClient {
+        fail: std::sync::atomic::AtomicBool,
+    }
+    #[async_trait]
+    impl Client for MpClient {
+        async fn send(&self, _request: &Request) -> std::result::Result<Response, TransportError> {
+            if self.fail.load(std::sync::atomic::Ordering::Relaxed) {
+                Ok(Response::new(200)
+                    .with_header("Content-Type", "application/xml; charset=utf-8")
+                    .with_header("x-amz-request-id", "req-mp-err")
+                    .with_body(
+                        b"   \n<?xml version=\"1.0\" encoding=\"UTF-8\"?><Error><Code>OperationAborted</Code><Message>assembly failed</Message></Error>"
+                            .as_slice(),
+                    ))
+            } else {
+                Ok(Response::new(200)
+                    .with_header("Content-Type", "text/xml; charset=utf-8")
+                    .with_body(
+                        b"  \n\t<?xml version=\"1.0\" encoding=\"UTF-8\"?><CompleteMultipartUploadResult><ETag>\"done\"</ETag></CompleteMultipartUploadResult>"
+                            .as_slice(),
+                    ))
+            }
+        }
+    }
+
+    let client = Arc::new(MpClient { fail: std::sync::atomic::AtomicBool::new(true) });
+    let device = S3::new("root", "k", "s", "https://b.s3.us-east-1.amazonaws.com", "us-east-1")
+        .unwrap()
+        .with_bucket("b")
+        .unwrap()
+        .with_client(client.clone());
+
+    let mut parts = IndexMap::new();
+    parts.insert(1, Part::Etag("\"p1\"".into()));
+    let err = device.complete_multipart_upload("obj.bin", "u1", &parts).await.unwrap_err();
+    match err {
+        Error::Remote { code, error_code, message } => {
+            assert_eq!(code, 200);
+            assert_eq!(error_code.as_deref(), Some("OperationAborted"));
+            assert!(message.contains("assembly failed"), "{message}");
+            assert!(message.contains("req-mp-err"), "{message}");
+        }
+        other => panic!("expected Remote error, got {other:?}"),
+    }
+
+    client.fail.store(false, std::sync::atomic::Ordering::Relaxed);
+    device.complete_multipart_upload("obj.bin", "u1", &parts).await.unwrap();
+}
+
+#[utopia_async::test]
+async fn copy_object_handles_whitespace_xml_200_not_found_and_zero_size_fallback() {
+    struct CopyClient {
+        mode: std::sync::atomic::AtomicU8,
+    }
+    #[async_trait]
+    impl Client for CopyClient {
+        async fn send(&self, request: &Request) -> std::result::Result<Response, TransportError> {
+            match self.mode.load(std::sync::atomic::Ordering::Relaxed) {
+                0 => Ok(Response::new(200).with_header("Content-Type", "application/xml; charset=utf-8").with_body(
+                    b" \n <?xml version=\"1.0\"?><CopyObjectResult><ETag>\"ok\"</ETag></CopyObjectResult>".as_slice(),
+                )),
+                1 => Ok(Response::new(200)
+                    .with_header("Content-Type", "application/xml")
+                    .with_body(b"<Error><Code>NoSuchKey</Code><Message>gone</Message></Error>".as_slice())),
+                _ => match request.method {
+                    Method::Put => Ok(Response::new(400).with_header("Content-Type", "application/xml").with_body(
+                        b"<Error><Code>InvalidArgument</Code><Message>Copy source too large</Message></Error>"
+                            .as_slice(),
+                    )),
+                    Method::Head => Ok(Response::new(200).with_header("Content-Length", "0")),
+                    _ => Ok(Response::new(405)),
+                },
+            }
+        }
+    }
+
+    let client = Arc::new(CopyClient { mode: std::sync::atomic::AtomicU8::new(0) });
+    let device = S3::new("root", "k", "s", "https://b.s3.us-east-1.amazonaws.com", "us-east-1")
+        .unwrap()
+        .with_bucket("b")
+        .unwrap()
+        .with_client(client.clone());
+
+    assert!(device.copy_object("root/a.bin", "root/b.bin").await.unwrap());
+
+    client.mode.store(1, std::sync::atomic::Ordering::Relaxed);
+    let err = device.copy_object("root/a.bin", "root/b.bin").await.unwrap_err();
+    assert!(matches!(err, Error::NotFound { .. }), "expected NotFound, got {err:?}");
+
+    client.mode.store(2, std::sync::atomic::Ordering::Relaxed);
+    let err = device.copy_object("root/a.bin", "root/b.bin").await.unwrap_err();
+    assert!(matches!(err, Error::Remote { .. }), "expected clean Remote error on zero-size fallback, got {err:?}");
+}
+
+/// Answers every request with an ETag, `content_type` and `body`.
+struct Typed {
+    content_type: &'static str,
+    body: &'static str,
+}
+
+impl Typed {
+    fn device(content_type: &'static str, body: &'static str) -> S3 {
+        addressed("https://s3.example.com", "bucket", None).with_client(Arc::new(Typed { content_type, body }))
+    }
+}
+
+#[async_trait]
+impl Client for Typed {
+    async fn send(&self, _request: &Request) -> std::result::Result<Response, TransportError> {
+        Ok(Response::new(200)
+            .with_header("ETag", "\"abc\"")
+            .with_header("Content-Length", "36")
+            .with_header("Content-Type", self.content_type)
+            .with_body(self.body.as_bytes()))
+    }
+}
+
+const XML_TYPES: [&str; 4] =
+    ["text/xml", "application/xml", "application/xml; charset=utf-8", "text/xml; charset=utf-8"];
+
+#[utopia_async::test]
+async fn the_headers_of_a_stored_xml_file_are_read() {
+    for content_type in XML_TYPES {
+        let device = Typed::device(content_type, "");
+        let path = device.path("feed.xml");
+        let info = device.file_info(&path).await.unwrap();
+        assert_eq!(info.size, 36, "{content_type}");
+        assert_eq!(info.etag.as_deref(), Some("abc"), "{content_type}");
+        assert_eq!(info.mime_type.as_deref(), content_type.split(';').next(), "{content_type}");
+        assert_eq!(device.file_size(&path).await.unwrap(), 36, "{content_type}");
+        assert_eq!(device.file_hash(&path).await.unwrap(), "abc", "{content_type}");
+        assert_eq!(device.file_mime_type(&path).await.unwrap(), content_type);
+        assert!(device.exists(&path).await.unwrap(), "{content_type}");
+    }
+}
+
+#[utopia_async::test]
+async fn a_write_answered_without_a_body_needs_no_xml() {
+    for content_type in XML_TYPES {
+        for body in ["", " \r\n"] {
+            let device = Typed::device(content_type, body);
+            let path = device.path("feed.xml");
+            assert_eq!(device.write(&path, Body::from("<a/>"), content_type).await.unwrap(), "abc", "{content_type}");
+            let part = device.upload_part(Hashed::empty(), &path, content_type, 1, "u1").await.unwrap();
+            assert_eq!(part, "\"abc\"", "{content_type}");
+            assert!(device.abort(&path, "u1").await.unwrap(), "{content_type}");
+            assert!(device.delete(&path, false).await.unwrap(), "{content_type}");
+        }
+    }
+}
+
+/// These operations report their result, or that they failed, in the body of a 200.
+#[utopia_async::test]
+async fn an_operation_that_answers_in_xml_fails_without_it() {
+    for content_type in XML_TYPES {
+        for body in ["", " \r\n"] {
+            let device = Typed::device(content_type, body);
+            let path = device.path("feed.xml");
+            let message = |error: Error| match error {
+                Error::Remote { message, .. } => message,
+                other => panic!("{content_type}: {other:?}"),
+            };
+            let parts = IndexMap::from([(1, Part::Etag("\"p1\"".into()))]);
+            assert_eq!(
+                message(device.create_multipart_upload(&path, content_type).await.unwrap_err()),
+                "Missing upload ID in S3 response"
+            );
+            assert_eq!(
+                message(device.complete_multipart_upload(&path, "u1", &parts).await.unwrap_err()),
+                "Unexpected S3 complete multipart response"
+            );
+            assert_eq!(
+                message(device.copy_object(&path, &device.path("copy.xml")).await.unwrap_err()),
+                "Unexpected S3 copy response"
+            );
+            assert_eq!(
+                message(device.list_uploads("", 10, None).await.unwrap_err()),
+                "Unexpected S3 upload listing response"
+            );
+            assert_eq!(
+                message(device.list_files(&device.path(""), 10, None).await.unwrap_err()),
+                "Failed to decode S3 XML response"
+            );
+        }
+    }
+}
+
+#[utopia_async::test]
+async fn a_body_that_is_no_xml_is_named_without_its_content() {
+    let device = Typed::device("text/xml", "secret <");
+    let error = device.write(&device.path("feed.xml"), Body::from("<a/>"), "text/xml").await.unwrap_err();
+    let Error::Remote { message, .. } = error else { panic!("{error:?}") };
+    assert_eq!(message, "Failed to decode S3 XML response: PUT answered 200 with 8 bytes of text/xml");
+}
+
+/// Lists one object, and answers its deletion with nothing but `content_type`.
+struct Emptied {
+    content_type: &'static str,
+}
+
+#[async_trait]
+impl Client for Emptied {
+    async fn send(&self, request: &Request) -> std::result::Result<Response, TransportError> {
+        let response = Response::new(200);
+        if request.method == Method::Post {
+            return Ok(response.with_header("Content-Type", self.content_type));
+        }
+        Ok(response.with_header("Content-Type", "application/xml").with_body(
+            b"<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>root/feeds/a.xml</Key></Contents></ListBucketResult>"
+                .as_slice(),
+        ))
+    }
+}
+
+#[utopia_async::test]
+async fn an_empty_xml_result_confirms_no_deletion() {
+    for content_type in XML_TYPES {
+        let device =
+            addressed("https://s3.example.com", "bucket", None).with_client(Arc::new(Emptied { content_type }));
+        let error = device.delete_path("feeds").await.unwrap_err();
+        assert!(
+            matches!(&error, Error::Remote { message, .. } if message == "Unexpected S3 delete response"),
+            "{content_type}: {error:?}"
+        );
+    }
+}

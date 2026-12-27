@@ -141,6 +141,12 @@ async fn connect(config: Config) -> Result<(MailRunner, Worker), Failure> {
     let default_transport: Option<Arc<dyn Transport>> = if !config.resend_api_key.expose().trim().is_empty() {
         Some(Arc::new(ResendTransport::new(ResendConfig::new(config.resend_api_key.expose().to_owned()))))
     } else if !config.smtp.host.trim().is_empty() {
+        if let Some(warning) = config.smtp.plaintext_warning() {
+            span(&config, "smtp.plaintext")
+                .set("smtp.secure", config.smtp.secure.as_str())
+                .set("smtp.warning", warning)
+                .finish_with(Some(Level::Warn), None);
+        }
         Some(Arc::new(SmtpTransport::new(SmtpConfig {
             host: config.smtp.host.clone(),
             port: config.smtp.port as u16,

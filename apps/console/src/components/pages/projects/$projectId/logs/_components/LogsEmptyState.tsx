@@ -181,8 +181,9 @@ function LogStreamVisual() {
 }
 
 /**
- * The project Logs page before any line arrives, laid out like the other
- * Observe pages: what lands here, then how to narrow and read it.
+ * The project Logs page while nothing has been written all day, laid out like
+ * the other Observe pages' first view: what lands here, then how to narrow
+ * and read it.
  */
 export function LogsEmptyState() {
   const t = useT()
@@ -193,7 +194,7 @@ export function LogsEmptyState() {
         icon={FileText}
         title={t("Your project's runtime logs")}
         description={t(
-          'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in this time range yet.',
+          'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in the last 24 hours.',
         )}
         actions={
           <ProductEmptyStateDocsButton path="/docs/products/functions/develop#logging" />

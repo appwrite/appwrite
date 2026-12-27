@@ -2,11 +2,11 @@ import { useSyncExternalStore } from 'react'
 import { trackDocsEvent } from '@/lib/analytics'
 
 // Per-reader preferences, kept in this browser: how library lists are laid
-// out (cards or rows). The server renders the default; the stored choice
-// applies once the page hydrates.
+// out (cards or rows), and whether the hidden debug menu is open. The server
+// renders the default; the stored choice applies once the page hydrates.
 
-type Key = 'layout'
-const DEFAULTS: Record<Key, string> = { layout: 'grid' }
+type Key = 'layout' | 'debug'
+const DEFAULTS: Record<Key, string> = { layout: 'grid', debug: 'off' }
 const listeners = new Set<() => void>()
 
 function read(key: Key): string {
@@ -49,3 +49,8 @@ export const setLayout = (layout: Layout) => {
   write('layout', layout)
   trackDocsEvent('library_layout_changed', { layout })
 }
+
+/** Whether the hidden debug menu is open: it lists the debug-only crates, drawn in purple. Typing `pink` toggles it. */
+export const useDebug = () => usePref('debug') === 'on'
+export const setDebug = (open: boolean) => write('debug', open ? 'on' : 'off')
+export const toggleDebug = () => setDebug((memory.debug ?? read('debug')) !== 'on')

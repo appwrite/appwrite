@@ -18,6 +18,7 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Template\Template;
 use Appwrite\Utopia\Database\Validator\CustomId;
+use Appwrite\Utopia\Database\Validator\RoleId;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Auth\Proofs\Code as ProofsCode;
@@ -131,6 +132,11 @@ class Create extends Action
         if (!$result->isEmpty()) {
             $recipient = $result;
         } else {
+            $newUserId = new RoleId(false, $dbForProject->getMaxUidLength());
+            if (!$newUserId->isValid($userId)) {
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid `userId` param: ' . $newUserId->getDescription());
+            }
+
             $limit = $project->getAttribute('auths', [])['limit'] ?? 0;
 
             if ($limit !== 0) {
@@ -322,7 +328,7 @@ class Create extends Action
         $message
             ->setParam('{{hello}}', $locale->getText("emails.otpSession.hello"))
             ->setParam('{{description}}', $locale->getText("emails.otpSession.description"))
-            ->setParam('{{clientInfo}}', $locale->getText("emails.otpSession.clientInfo"))
+            ->setParam('{{clientInfo}}', $locale->getText($detector->isIdentified() ? 'emails.otpSession.clientInfo' : 'emails.otpSession.clientInfoUnknown'))
             ->setParam('{{thanks}}', $locale->getText("emails.otpSession.thanks"))
             ->setParam('{{signature}}', $locale->getText("emails.otpSession.signature"));
 
@@ -404,9 +410,9 @@ class Create extends Action
             'user' => $recipient->getAttribute('name'),
             'project' => $projectName,
             'otp' => $tokenSecret,
-            'agentDevice' => $agentDevice['deviceBrand'] ?? $agentDevice['deviceBrand'] ?? 'UNKNOWN',
-            'agentClient' => $agentClient['clientName'] ?? 'UNKNOWN',
-            'agentOs' => $agentOs['osName'] ?? 'UNKNOWN',
+            'agentDevice' => $agentDevice['deviceBrand'] ?? '',
+            'agentClient' => $agentClient['clientName'],
+            'agentOs' => $agentOs['osName'],
             'phrase' => !empty($phrase) ? $phrase : '',
             // TODO: remove unnecessary team variable from this email
             'team' => '',

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Usage;
 
 use Appwrite\Usage\Context;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ContextTest extends TestCase
@@ -56,16 +57,36 @@ final class ContextTest extends TestCase
         $this->assertSame('limit,offset', $metric['queryKeys']);
     }
 
-    public function testQueryKeysHoldsOnlyNames(): void
+    #[DataProvider('queries')]
+    public function testQueryRecordsBoundedParameterNames(string $query, string $expected): void
     {
-        // queryKeys is documented to exclude values; the caller joins names only.
         $context = new Context();
-        $context->setQueryKeys('limit,offset,cursor')->addMetric('files.storage', 1);
+        $context->setQuery($query)->addMetric('files.storage', 1);
 
-        $queryKeys = $context->getMetrics()[0]['queryKeys'];
+        $this->assertSame($expected, $context->getMetrics()[0]['queryKeys']);
+    }
 
-        $this->assertSame('limit,offset,cursor', $queryKeys);
-        $this->assertStringNotContainsString('=', $queryKeys);
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function queries(): iterable
+    {
+        yield 'no query' => ['', ''];
+        yield 'names without values, lowercased, once' => ['queries%5B%5D=a&Search=b&queries%5B%5D=c', 'queries[],search'];
+        yield 'numbered brackets merge' => ['queries[0]=a&queries[1]=b&search=x&total=1', 'queries[],search,total'];
+        yield 'a repeat stays where it first appeared' => ['queries[0]=a&search=x&queries[1]=b', 'queries[],search'];
+        yield 'named brackets stay' => ['a[b]=1&a[12][c]=2', 'a[b],a[][c]'];
+        yield 'every numbered bracket' => ['a[1][2]=1', 'a[][]'];
+        yield 'order as sent' => ['search=1&limit=2', 'search,limit'];
+        yield 'the other order as sent' => ['limit=2&search=1', 'limit,search'];
+        yield 'empty names' => ['&&=x&a&B=1&b=2&c+d=3', 'a,b,c d'];
+        yield 'numeric names' => ['9=a&10=b', '9,10'];
+        yield 'invalid UTF-8' => ['%FF=1&a=2', 'a'];
+        yield 'a comma in a name' => ['a%2Cb=1&c=2', 'c'];
+        yield 'a name of 64 bytes' => [\str_repeat('a', 64) . '=1&b=2', \str_repeat('a', 64) . ',b'];
+        yield 'a name of 65 bytes' => [\str_repeat('a', 65) . '=1&b=2', 'b'];
+        $names = \array_map(fn (int $number): string => \sprintf('n%02d', $number), \range(21, 1));
+        yield 'the first 20 names' => [\implode('=1&', $names) . '=1', \implode(',', \array_slice($names, 0, 20))];
     }
 
     public function testResetClearsRequestMetadata(): void

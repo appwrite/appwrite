@@ -414,12 +414,15 @@ function Furniture({ plan }: { plan: Plan }) {
 /** The drawing itself: the board and the blocks, with the loop writing their positions straight to the DOM. */
 const Scene = memo(function Scene({
   plan,
+  debug,
   onBlock,
   onLeave,
   onOpen,
   label,
 }: {
   plan: Plan
+  /** Crates listed only while the debug menu is open, drawn in its purple. */
+  debug: Set<string>
   onBlock: (b: Block) => void
   onLeave: () => void
   onOpen: (slug: string) => void
@@ -458,7 +461,7 @@ const Scene = memo(function Scene({
         </g>
         <g data-blocks>
           {drawn.map((b) => (
-            <g key={b.order} data-block={b.order} className={`blk ${b.shape}`} onPointerEnter={() => onBlock(b)} onClick={() => onOpen(b.slug)}>
+            <g key={b.order} data-block={b.order} className={`blk ${b.shape}${debug.has(b.slug) ? ' debug' : ''}`} onPointerEnter={() => onBlock(b)} onClick={() => onOpen(b.slug)}>
               <g>
                 <Faces b={b} />
               </g>
@@ -653,6 +656,7 @@ export function Factory({ plan, libraries }: { plan: Plan; libraries: LibrarySum
   const onOpen = useCallback((slug: string) => navigate({ to: '/$lib', params: { lib: slug } }), [navigate])
 
   const bySlug = useMemo(() => new Map(libraries.map((l) => [l.slug, l])), [libraries])
+  const debug = useMemo(() => new Set(libraries.filter((l) => l.debug).map((l) => l.slug)), [libraries])
   const uses = useMemo(() => new Map(plan.shared), [plan])
   const focus = hover?.slug ?? readout.focus
   const lib = focus ? bySlug.get(focus) : undefined
@@ -671,7 +675,7 @@ export function Factory({ plan, libraries }: { plan: Plan; libraries: LibrarySum
 
   return (
     <div ref={host} className="factory relative grid gap-4">
-      <Scene plan={plan} onBlock={onBlock} onLeave={onLeave} onOpen={onOpen} label={label} />
+      <Scene plan={plan} debug={debug} onBlock={onBlock} onLeave={onLeave} onOpen={onOpen} label={label} />
 
       {/* The readout: what the board is doing, the log of placed blocks, and the block in focus. Under the board on phones, in its top corner wider. */}
       <div className="pointer-events-none grid w-full max-w-[320px] min-w-0 content-start gap-3 font-mono text-[11px] md:absolute md:top-0 md:left-0">

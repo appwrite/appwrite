@@ -21,6 +21,8 @@ import { Route as LibSplatRouteImport } from './routes/$lib/$'
 import { Route as LibBenchmarksRouteImport } from './routes/$lib/benchmarks'
 import { Route as LibDependenciesRouteImport } from './routes/$lib/dependencies'
 import { Route as CategoriesCategoryRouteImport } from './routes/categories/$category'
+import { Route as VsPhpIndexRouteImport } from './routes/vs-php/index'
+import { Route as VsPhpLibRouteImport } from './routes/vs-php/$lib'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -82,6 +84,16 @@ const CategoriesCategoryRoute = CategoriesCategoryRouteImport.update({
   path: '/categories/$category',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VsPhpIndexRoute = VsPhpIndexRouteImport.update({
+  id: '/vs-php/',
+  path: '/vs-php/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VsPhpLibRoute = VsPhpLibRouteImport.update({
+  id: '/vs-php/$lib',
+  path: '/vs-php/$lib',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -95,7 +107,9 @@ export interface FileRoutesByFullPath {
   '/$lib/benchmarks': typeof LibBenchmarksRoute
   '/$lib/dependencies': typeof LibDependenciesRoute
   '/categories/$category': typeof CategoriesCategoryRoute
+  '/vs-php/$lib': typeof VsPhpLibRoute
   '/$lib/': typeof LibIndexRoute
+  '/vs-php/': typeof VsPhpIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -108,7 +122,9 @@ export interface FileRoutesByTo {
   '/$lib/benchmarks': typeof LibBenchmarksRoute
   '/$lib/dependencies': typeof LibDependenciesRoute
   '/categories/$category': typeof CategoriesCategoryRoute
+  '/vs-php/$lib': typeof VsPhpLibRoute
   '/$lib': typeof LibIndexRoute
+  '/vs-php': typeof VsPhpIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -123,7 +139,9 @@ export interface FileRoutesById {
   '/$lib/benchmarks': typeof LibBenchmarksRoute
   '/$lib/dependencies': typeof LibDependenciesRoute
   '/categories/$category': typeof CategoriesCategoryRoute
+  '/vs-php/$lib': typeof VsPhpLibRoute
   '/$lib/': typeof LibIndexRoute
+  '/vs-php/': typeof VsPhpIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -139,7 +157,9 @@ export interface FileRouteTypes {
     | '/$lib/benchmarks'
     | '/$lib/dependencies'
     | '/categories/$category'
+    | '/vs-php/$lib'
     | '/$lib/'
+    | '/vs-php/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -152,7 +172,9 @@ export interface FileRouteTypes {
     | '/$lib/benchmarks'
     | '/$lib/dependencies'
     | '/categories/$category'
+    | '/vs-php/$lib'
     | '/$lib'
+    | '/vs-php'
   id:
     | '__root__'
     | '/'
@@ -166,7 +188,9 @@ export interface FileRouteTypes {
     | '/$lib/benchmarks'
     | '/$lib/dependencies'
     | '/categories/$category'
+    | '/vs-php/$lib'
     | '/$lib/'
+    | '/vs-php/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -178,6 +202,8 @@ export interface RootRouteChildren {
   LibrariesRoute: typeof LibrariesRoute
   MapRoute: typeof MapRoute
   CategoriesCategoryRoute: typeof CategoriesCategoryRoute
+  VsPhpLibRoute: typeof VsPhpLibRoute
+  VsPhpIndexRoute: typeof VsPhpIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -266,6 +292,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CategoriesCategoryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/vs-php/': {
+      id: '/vs-php/'
+      path: '/vs-php'
+      fullPath: '/vs-php/'
+      preLoaderRoute: typeof VsPhpIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/vs-php/$lib': {
+      id: '/vs-php/$lib'
+      path: '/vs-php/$lib'
+      fullPath: '/vs-php/$lib'
+      preLoaderRoute: typeof VsPhpLibRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -294,6 +334,8 @@ const rootRouteChildren: RootRouteChildren = {
   LibrariesRoute: LibrariesRoute,
   MapRoute: MapRoute,
   CategoriesCategoryRoute: CategoriesCategoryRoute,
+  VsPhpLibRoute: VsPhpLibRoute,
+  VsPhpIndexRoute: VsPhpIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

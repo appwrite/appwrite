@@ -42,7 +42,6 @@ import {
   ONBOARDING_FIRST_PROMPTS,
   ONBOARDING_OTHER_PROMPT_PLATFORM,
   ONBOARDING_PROMPT_PLATFORMS,
-  pickOnboardingFirstPrompt,
 } from '@/lib/onboarding/connect'
 import {
   ONBOARDING_EVENTS,
@@ -198,14 +197,11 @@ const PROMPT_FRAMEWORK_SLOT = '\u0001'
  */
 export function AgentPath({
   project,
-  building,
   track,
   simulatedConnected,
   credits,
 }: {
   project: OnboardingConnectProject
-  /** "What are you building?" answers; the first prompt opens on a match. */
-  building: readonly string[]
   track: OnboardingTrack
   /** Debug simulation answer; live accounts poll their OAuth consents. */
   simulatedConnected: boolean | null
@@ -230,9 +226,7 @@ export function AgentPath({
   )
   const [toolId, setToolId] = useState(tools[0]!.id)
   const tool = tools.find((item) => item.id === toolId) ?? tools[0]!
-  const [promptId, setPromptId] = useState(
-    () => pickOnboardingFirstPrompt(building).id,
-  )
+  const [promptId, setPromptId] = useState(ONBOARDING_FIRST_PROMPTS[0]!.id)
   const prompt =
     ONBOARDING_FIRST_PROMPTS.find((item) => item.id === promptId) ??
     ONBOARDING_FIRST_PROMPTS[0]!

@@ -92,17 +92,6 @@ export const jaOnboardingDictionary: Record<string, string> = {
   'An established company': '既存の企業',
   'Clients (agency or freelance)': 'クライアント（制作会社・フリーランス）',
   'School or a course': '学校・講座',
-  'What are you building?': '何を開発していますか？',
-  'Pick all that apply.': '当てはまるものをすべて選んでください。',
-  'Pick what you are building to continue':
-    '続けるには、開発しているものを選んでください',
-  'SaaS or B2B product': 'SaaS・B2B プロダクト',
-  'AI app or agent': 'AI アプリ・エージェント',
-  'Internal tool or dashboard': '社内ツール・ダッシュボード',
-  'Website or landing page': 'ウェブサイト・ランディングページ',
-  'Online store or marketplace': 'オンラインストア・マーケットプレイス',
-  'Social or chat app': 'ソーシャル・チャットアプリ',
-  'Backend for an existing app': '既存アプリのバックエンド',
   'Something else': '上記以外',
 
   // Step 4: project

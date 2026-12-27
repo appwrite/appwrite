@@ -1,5 +1,5 @@
 //! Rule-table models rendered as `Response::output()` renders a model, for the services that
-//! answer with `php_std` arrays (Functions, Sites, Messaging): the model's `filter()`, then each
+//! answer with `php_std` arrays (Functions, Sites): the model's `filter()`, then each
 //! rule in order, the document's value as it holds it or the rule's default, `null` for an
 //! optional rule it does not hold, a nested model's document through that model, sensitive rules
 //! blanked for callers who may not see them, dates given their offset, and an edition's extra
@@ -8,9 +8,9 @@
 //! `K` is the service's own tag for a model (the kind its format filters match on), `()` when it
 //! has none.
 
-use bytes::Bytes;
-use php_std::json::Flags;
-use php_std::types::ArrayKey;
+use php_std::json::{DEFAULT_DEPTH, ErrorCode};
+use php_std::types::{ArrayKey, KeyRef};
+use serde::ser::{Error as _, Serialize, SerializeMap, Serializer};
 use utopia_database::value::{Array, Ext, to_plain};
 use utopia_database::{Document, Value};
 use utopia_http::{Response, StatusCode};
@@ -196,13 +196,73 @@ pub fn list_content<K>(model: &Model<K>, total: i64, items: Vec<Plain>) -> Conte
     content
 }
 
-/// `json()`: `json_encode($content, JSON_UNESCAPED_UNICODE)`, `{}` for an empty array.
+/// Borrow the ordered PHP fields without converting through a JSON map. An
+/// empty model is an object, while an empty nested PHP array remains a list.
+struct Fields<'a> {
+    content: &'a Content,
+    object: bool,
+    depth: i64,
+}
+
+impl Serialize for Fields<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        if self.depth > DEFAULT_DEPTH {
+            return Err(S::Error::custom(ErrorCode::Depth.message()));
+        }
+        let item = |value| FieldValue(value, self.depth);
+        if !self.object && self.content.is_list() {
+            return serializer.collect_seq(self.content.values().map(item));
+        }
+        let mut map = serializer.serialize_map(None)?;
+        for (key, value) in self.content.iter() {
+            match key {
+                KeyRef::Int(index) => map.serialize_entry(&index, &item(value))?,
+                // stdClass hides protected and private properties.
+                KeyRef::Str([0, ..]) if self.object => continue,
+                KeyRef::Str(bytes) => {
+                    let name = std::str::from_utf8(bytes).map_err(|_| S::Error::custom(ErrorCode::Utf8.message()))?;
+                    map.serialize_entry(name, &item(value))?;
+                }
+            }
+        }
+        map.end()
+    }
+}
+
+/// A rendered model as the payload of an event, written as [`json`] writes it.
+pub struct Payload<'a>(pub &'a Content);
+
+impl Serialize for Payload<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        Fields { content: self.0, object: self.0.is_empty(), depth: 1 }.serialize(serializer)
+    }
+}
+
+struct FieldValue<'a>(&'a Plain, i64);
+
+impl Serialize for FieldValue<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        match self.0 {
+            Plain::Null => serializer.serialize_none(),
+            Plain::Bool(value) => serializer.serialize_bool(*value),
+            Plain::Int(value) => serializer.serialize_i64(*value),
+            Plain::Float(value) if value.is_finite() => serializer.serialize_f64(*value),
+            Plain::Float(_) => Err(S::Error::custom(ErrorCode::InfOrNan.message())),
+            Plain::Str(value) => {
+                let text =
+                    std::str::from_utf8(value.as_bytes()).map_err(|_| S::Error::custom(ErrorCode::Utf8.message()))?;
+                serializer.serialize_str(text)
+            }
+            Plain::Array(content) | Plain::Object(content) => {
+                Fields { content, object: matches!(self.0, Plain::Object(_)), depth: self.1 + 1 }.serialize(serializer)
+            }
+            Plain::Ext(never) => match *never {},
+        }
+    }
+}
+
 pub fn json(content: &Content) -> Result<Response> {
-    let body = if content.is_empty() {
-        "{}".to_owned()
-    } else {
-        php_std::json::encode(&Plain::Array(content.clone()), Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
-            .map_err(|e| Error::internal(format!("Failed to parse response: {}", e.message())))?
-    };
-    Ok(Response::json_bytes(StatusCode::OK, Bytes::from(body)))
+    let model = Fields { content, object: content.is_empty(), depth: 1 };
+    let body = super::encode(&model).map_err(|error| Error::internal(format!("Failed to parse response: {error}")))?;
+    Ok(Response::json_bytes(StatusCode::OK, body))
 }

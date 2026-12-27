@@ -8,6 +8,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\System\System;
 
 /**
@@ -20,13 +21,14 @@ final class VCSEntireConsoleClientTest extends Scope
 {
     use ProjectCustom;
     use SideConsole;
+    use WithoutHandover;
 
     public function testCreateInstallationWhenNotConfigured(): void
     {
         /**
          * Test for FAILURE
          */
-        $response = $this->client->call(Client::METHOD_GET, '/vcs/entire/authorize', \array_merge([
+        $response = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/vcs/entire/authorize', \array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));
@@ -34,7 +36,7 @@ final class VCSEntireConsoleClientTest extends Scope
         $this->assertEquals(500, $response['headers']['status-code']);
 
         // Starting an installation creates one, so read access alone is not enough
-        $response = $this->client->call(Client::METHOD_GET, '/vcs/entire/authorize', [
+        $response = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/vcs/entire/authorize', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['vcs.read']),

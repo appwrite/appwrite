@@ -128,6 +128,10 @@ export function generateEnv({
         '_APP_NOTIFICATIONS_PUSH_FCM=',
       )
       .replace(/^_APP_JOBS_SECRET=.*$/m, `_APP_JOBS_SECRET=${randomJobsSecret()}`)
+      .replace(
+        /^_APP_SIGNING_KEY_V1=.*$/m,
+        `_APP_SIGNING_KEY_V1=${randomJobsSecret()}`,
+      )
       // One set of passwords per install instead of the template's shared ones.
       .replace(/^_APP_DB_PASS=.*$/m, `_APP_DB_PASS=${randomPassword()}`)
       .replace(

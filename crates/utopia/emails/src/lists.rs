@@ -1,7 +1,8 @@
 //! The free and disposable domain lists an address's domain is classified
 //! with.
 //!
-//! PHP: `data/free-domains.php` and `data/disposable-domains.php`.
+//! Maintained in `data/{free,disposable}-domains.txt` (refreshed by
+//! `packages/emails/import.php`).
 //!
 //! The embedded lists are the `data/*.txt` text itself plus, built by
 //! `build.rs`, a hash table of their lines' byte offsets (`table.rs`): a lookup
@@ -119,12 +120,11 @@ pub struct Lists {
 static GLOBAL: Lists = Lists::embedded();
 
 impl Lists {
-    /// The free domains the crate embeds: one per line, in the order of
-    /// `data/free-domains.php`, which `data/export.php` writes them from.
+    /// The free domains the crate embeds: one per line, refreshed by
+    /// `packages/emails/import.php`.
     pub const FREE: &'static str = include_str!("../data/free-domains.txt");
 
-    /// The disposable domains the crate embeds, from
-    /// `data/disposable-domains.php`, in the format of [`Self::FREE`].
+    /// The disposable domains the crate embeds, in the format of [`Self::FREE`].
     pub const DISPOSABLE: &'static str = include_str!("../data/disposable-domains.txt");
 
     /// One list: a domain per line.

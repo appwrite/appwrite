@@ -1,0 +1,41 @@
+---
+layout: changelog
+title: "PHP 8.5.14 security update for Cloud and self-hosted Appwrite"
+date: 2026-12-18
+tags: security, infrastructure, functions
+---
+
+On December 17, the PHP project released [PHP 8.5.14](https://www.php.net/archive/2026.php#2026-12-17-1), which fixes 15 security advisories, five of them rated critical. We checked each one against Appwrite.
+
+**Appwrite Cloud** is already patched, and you don't need to do anything. The Cloud API, its workers, the edge network and DNS moved to PHP 8.5.14 on the day of the release. Our review also found that none of the critical advisories could be reached on Cloud before the update.
+
+**Self-hosted Appwrite** 2.1.0 to 2.8.0 runs PHP with the JIT compiler turned on, and one critical advisory, a [memory corruption bug in the JIT](https://github.com/php/php-src/security/advisories/GHSA-72xx-jh52-448m), may be reachable in that setup. We haven't reproduced it against Appwrite, but we're treating these versions as affected. Upgrade to 2.8.1, which brings PHP 8.5.14 and patched dependencies and makes no API or schema changes:
+
+```bash
+docker run -it --rm \
+    --volume /var/run/docker.sock:/var/run/docker.sock \
+    --volume "$(pwd)"/appwrite:/usr/src/code/appwrite:rw \
+    --entrypoint="upgrade" \
+    appwrite/appwrite:2.8.1
+```
+
+Appwrite 2.0.0 and 1.5.0 to 1.9.x run with the JIT off, so no urgent action is needed. Versions 1.4.x and earlier turn the JIT on and use older PHP builds, so upgrade them or turn the JIT off as shown below. The other four critical advisories need Apache's PHP module, a non-UTF-8 system locale or a GB18030 database connection, and no Appwrite version uses any of them.
+
+If you can't upgrade yet, turn the JIT off. In your `appwrite` directory, run `echo 'opcache.jit=disable' > jit-off.ini`. Then add this volume to every service in `docker-compose.yml` that uses the `appwrite/appwrite` image, and run `docker compose up -d`:
+
+```yaml
+    volumes:
+      - ./jit-off.ini:/usr/local/etc/php/conf.d/zzz-jit-off.ini:ro
+```
+
+After that, `docker compose exec appwrite php -i | grep opcache.jit` shows `disable`. With the JIT off, requests use a little more CPU, and nothing else changes.
+
+**PHP serverless functions:** we rebuilt the PHP 8.2, 8.3 and 8.4 runtimes on the patched PHP releases. On self-hosted Appwrite, pull them with `docker pull openruntimes/php:v5-8.4` (and `v5-8.3` and `v5-8.2`). PHP 8.0 and 8.1 are end of life and get no fix from the PHP project, so move functions that use them to PHP 8.3 or 8.4. PHP 8.2 also reaches end of life on December 31.
+
+{% arrow_link href="/docs/advanced/self-hosting/production/updates" %}
+Learn how to upgrade self-hosted Appwrite
+{% /arrow_link %}
+
+{% arrow_link href="https://www.php.net/archive/2026.php#2026-12-17-1" %}
+Read the PHP release announcement
+{% /arrow_link %}

@@ -3,17 +3,16 @@
 namespace Appwrite\Platform\Modules\Projects\Http\Projects;
 
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Extend\Exception;
 use Appwrite\Hooks\Hooks;
+use Appwrite\Platform\Modules\Projects\Tables;
 use Appwrite\Utopia\Database\Validator\ProjectId;
 use Appwrite\Utopia\Database\Validator\Queries\Projects;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
-use Utopia\Audit\Adapter\Database as AdapterDatabase;
-use Utopia\Audit\Audit;
 use Utopia\Cache\Cache;
 use Utopia\Config\Config;
-use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
@@ -31,6 +30,7 @@ use Utopia\Validator\WhiteList;
 class Create extends Action
 {
     use HTTP;
+    use Tables;
 
     public static function getName()
     {
@@ -54,6 +54,7 @@ class Create extends Action
             ->inject('request')
             ->inject('response')
             ->inject('dbForPlatform')
+            ->inject('projectKeys')
             ->inject('cache')
             ->inject('databaseFactory')
             ->inject('pools')
@@ -61,7 +62,7 @@ class Create extends Action
             ->callback($this->action(...));
     }
 
-    public function action(string $projectId, string $name, string $teamId, string $region, Request $request, Response $response, Database $dbForPlatform, Cache $cache, Provisioner $databaseFactory, Group $pools, Hooks $hooks)
+    public function action(string $projectId, string $name, string $teamId, string $region, Request $request, Response $response, Database $dbForPlatform, Keys $projectKeys, Cache $cache, Provisioner $databaseFactory, Group $pools, Hooks $hooks)
     {
         $team = $dbForPlatform->getDocument('teams', $teamId);
 
@@ -162,27 +163,34 @@ class Create extends Action
         }
 
         try {
-            $project = $dbForPlatform->createDocument('projects', new Document([
-                '$id' => $projectId,
-                '$permissions' => $this->getPermissions($teamId, $projectId),
-                'name' => $name,
-                'teamInternalId' => $team->getSequence(),
-                'teamId' => $team->getId(),
-                'region' => $region,
-                'version' => APP_VERSION_STABLE,
-                'services' => new \stdClass(),
-                'platforms' => null,
-                'oAuthProviders' => [],
-                'webhooks' => null,
-                'keys' => null,
-                'auths' => $auths,
-                'accessedAt' => DateTime::now(),
-                'search' => implode(' ', [$projectId, $name]),
-                'database' => $dsn,
-                'labels' => [],
-                'prefs' => new \stdClass(),
-                'status' => PROJECT_STATUS_ACTIVE,
-            ]));
+            // The project and its first data key are created together, or neither is
+            $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $projectKeys, $projectId, $name, $teamId, $team, $region, $auths, $dsn) {
+                $project = $dbForPlatform->createDocument('projects', new Document([
+                    '$id' => $projectId,
+                    '$permissions' => $this->getPermissions($teamId, $projectId),
+                    'name' => $name,
+                    'teamInternalId' => $team->getSequence(),
+                    'teamId' => $team->getId(),
+                    'region' => $region,
+                    'version' => APP_VERSION_STABLE,
+                    'services' => new \stdClass(),
+                    'platforms' => null,
+                    'oAuthProviders' => [],
+                    'webhooks' => null,
+                    'keys' => null,
+                    'auths' => $auths,
+                    'accessedAt' => DateTime::now(),
+                    'search' => implode(' ', [$projectId, $name]),
+                    'database' => $dsn,
+                    'labels' => [],
+                    'prefs' => new \stdClass(),
+                    'status' => PROJECT_STATUS_ACTIVE,
+                    'encryptionKeyVersion' => 1,
+                ]));
+                $projectKeys->create($project, 1);
+
+                return $project;
+            });
         } catch (Duplicate) {
             throw new Exception(Exception::PROJECT_ALREADY_EXISTS);
         }
@@ -198,35 +206,7 @@ class Create extends Action
         $projectTables = !\in_array($dsn->getHost(), $sharedTables);
 
         if ($projectTables) {
-            $dbForProject = $databaseFactory->provisioning($project);
-
-            $dbForProject->create();
-
-            $adapter = new AdapterDatabase($dbForProject);
-            $audit = new Audit($adapter);
-            $audit->setup();
-
-            /** @var array $collections */
-            $collections = Config::getParam('collections', [])['projects'] ?? [];
-
-            foreach ($collections as $key => $collection) {
-                if (($collection['$collection'] ?? '') !== Database::METADATA) {
-                    continue;
-                }
-
-                $attributes = $collection['attributes'];
-                $indexes = $collection['indexes'];
-
-                try {
-                    $dbForProject->createCollection(Collection::create(
-                        id: $key,
-                        attributes: $attributes,
-                        indexes: $indexes,
-                    ));
-                } catch (Duplicate) {
-                    // Collection already exists
-                }
-            }
+            $this->createTables($dbForPlatform, $databaseFactory, $project);
         }
 
         // Hook allowing instant project mirroring during migration

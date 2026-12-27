@@ -127,7 +127,7 @@ echo Parallel::run(fn () => array_sum(range(1, 1000000))), "\n"; // 500000500000
 
 ## Spawn tasks and share state
 
-Below the facades is the engine's API, which Swoole gives PHP code natively: `spawn` starts a task, `sleep` and `timeout` wait, and `sync` has the channels, mutexes and semaphores tasks coordinate with. Waiting parks the task, not the thread.
+Below the facades is the engine's API: `spawn` starts a task, `sleep` and `timeout` wait, and `sync` has the channels, mutexes and semaphores tasks coordinate with. Waiting parks the task, not the thread.
 
 ```
 use std::sync::Arc;
@@ -279,4 +279,4 @@ async fn spawns_in_parallel() {
 
 ## Switch the engine
 
-The engine is the `Adapter` of the build, `utopia_async::Engine`: `Tokio` with the default `tokio` feature. An engine is added as a module of `utopia_async::adapter` that implements `Adapter` and its resource traits (`TcpStream`, `File`, `Child`, ...), behind a feature of its name; no crate that uses `utopia_async` changes. PHP picks an adapter per facade when the program runs (`Promise::setAdapter()`); Rust picks the engine when it compiles, so every call goes straight to it.
+The engine is the `Adapter` of the build, `utopia_async::Engine`: `Tokio` with the default `tokio` feature. An engine is added as a module of `utopia_async::adapter` that implements `Adapter` and its resource traits (`TcpStream`, `File`, `Child`, ...), behind a feature of its name; no crate that uses `utopia_async` changes. The engine is picked when the program compiles, so every call goes straight to it.

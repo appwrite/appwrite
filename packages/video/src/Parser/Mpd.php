@@ -200,9 +200,17 @@ final class Mpd
         }
 
         $number = $start;
+        $seen = [];
 
         foreach ($list->getElementsByTagName('SegmentURL') as $url) {
-            $segments[] = self::segment($id, $dir, $url->getAttribute('media'), $duration, false, $number, $shipped);
+            $segment = self::segment($id, $dir, $url->getAttribute('media'), $duration, false, $number, $shipped);
+
+            if (isset($seen[$segment->file])) {
+                throw self::repeated($id, $segment->file);
+            }
+
+            $seen[$segment->file] = true;
+            $segments[] = $segment;
             $number++;
         }
 
@@ -247,6 +255,10 @@ final class Mpd
             // declared ahead of it, so it has to be carried across entries.
             $time = 0;
 
+            // A name that comes back is no other segment, however often it is
+            // repeated, so a timeline never outgrows the files it describes.
+            $seen = [];
+
             foreach ($timeline->getElementsByTagName('S') as $entry) {
                 $units = (int) $entry->getAttribute('d');
                 $length = $units / $timescale;
@@ -260,7 +272,7 @@ final class Mpd
                 }
 
                 for ($i = 0; $i <= $repeat; $i++) {
-                    $segments[] = self::segment(
+                    $segment = self::segment(
                         $id,
                         $dir,
                         self::expand($media, $id, $number, $bandwidth, $time),
@@ -269,6 +281,13 @@ final class Mpd
                         $number,
                         $shipped,
                     );
+
+                    if (isset($seen[$segment->file])) {
+                        throw self::repeated($id, $segment->file);
+                    }
+
+                    $seen[$segment->file] = true;
+                    $segments[] = $segment;
                     $number++;
                     $time += $units;
                 }
@@ -285,10 +304,11 @@ final class Mpd
         }
 
         $count = (int) \ceil($duration / $length);
+        $seen = [];
 
         for ($i = 0; $i < $count; $i++) {
             $number = $start + $i;
-            $segments[] = self::segment(
+            $segment = self::segment(
                 $id,
                 $dir,
                 self::expand($media, $id, $number, $bandwidth, $i * $units),
@@ -297,6 +317,13 @@ final class Mpd
                 $number,
                 $shipped,
             );
+
+            if (isset($seen[$segment->file])) {
+                throw self::repeated($id, $segment->file);
+            }
+
+            $seen[$segment->file] = true;
+            $segments[] = $segment;
         }
 
         return [$segments, $timescale, $start];
@@ -366,6 +393,11 @@ final class Mpd
             number: $number,
             size: $size,
         );
+    }
+
+    private static function repeated(string $id, string $file): Runtime
+    {
+        return new Runtime('Representation "'.$id.'" names segment "'.$file.'" more than once');
     }
 
     /**

@@ -316,7 +316,7 @@ pub(crate) fn limits() -> Limits {
         document_size: 0,
         min_date_time: DateTime::new(b"0000-01-01", None, &utc).expect("a date"),
         max_date_time: DateTime::new(b"9999-12-31", None, &utc).expect("a date"),
-        id_type: ColumnType::String,
+        id_type: ColumnType::Integer,
         keywords: Vec::new(),
         internal_index_keys: Vec::new(),
         escalated_string_byte_cap: true,

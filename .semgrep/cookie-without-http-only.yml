@@ -1,0 +1,21 @@
+rules:
+  - id: rust.appwrite.cookie-without-http-only
+    message: >
+      Cookie built with http_only other than Some(true). Session, nonce and
+      token cookies must stay HttpOnly so a script on the page cannot read
+      them.
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: correctness
+      technology: [rust]
+    paths:
+      include:
+        - "**/crates/appwrite/**"
+        - "**/apps/**"
+    patterns:
+      - pattern: $RESPONSE.add_cookie($COOKIE)
+      - metavariable-regex:
+          metavariable: $COOKIE
+          regex: (?s)^(?:\w+::)*Cookie\s*\{(?!.*\bhttp_only:\s*Some\(true\)\s*[,}])
+      - pattern-not-inside: mod tests { ... }

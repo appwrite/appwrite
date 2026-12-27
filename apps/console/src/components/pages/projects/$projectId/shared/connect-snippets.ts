@@ -14,18 +14,15 @@
  * enforces this in CI.
  */
 import type { CodeBlockLanguage } from '@/components/global/shared/CodeBlock'
+import type { CodeFile } from './connect-install'
 
-export interface CodeFile {
-  label: string
-  code: string
-  language?: CodeBlockLanguage
-}
-
-export interface InstallOption {
-  label: string
-  code: string
-  language?: CodeBlockLanguage
-}
+export {
+  buildConnectSdkPrompt,
+  getInstallInstructions,
+  type CodeFile,
+  type ConnectSdkPromptInput,
+  type InstallOption,
+} from './connect-install'
 
 const SNIPPET_SOURCES = import.meta.glob('./connect-snippets/**/*', {
   query: '?raw',
@@ -196,6 +193,23 @@ function snippetFilesIn(dir: string): string[] {
     .sort(compareSnippetFiles)
 }
 
+/** `KEY=value` lines for the endpoint, project and, in an environment, its ID. */
+function envFile(
+  prefix: string,
+  endpoint: string,
+  projectId: string,
+  environmentId: string | null,
+): string {
+  const lines = [
+    `${prefix}APPWRITE_ENDPOINT=${endpoint}`,
+    `${prefix}APPWRITE_PROJECT_ID=${projectId}`,
+  ]
+  if (environmentId) {
+    lines.push(`${prefix}APPWRITE_ENVIRONMENT_ID=${environmentId}`)
+  }
+  return lines.join('\n')
+}
+
 function getEnvExample(
   sdkId: string,
   runtime: 'client' | 'server',
@@ -203,50 +217,140 @@ function getEnvExample(
   usingId: string,
   endpoint: string,
   projectId: string,
+  environmentId: string | null,
 ): string {
   const isServer = runtime === 'server' || sdkId === 'node' || sdkId === 'deno'
   // Client-side mobile SDKs: each platform has its own config channel, and
   // none of them can read a plain process environment at runtime.
   if (sdkId === 'react-native') {
     // Metro only inlines EXPO_PUBLIC_-prefixed variables.
-    return `EXPO_PUBLIC_APPWRITE_ENDPOINT=${endpoint}\nEXPO_PUBLIC_APPWRITE_PROJECT_ID=${projectId}`
+    return envFile('EXPO_PUBLIC_', endpoint, projectId, environmentId)
   }
   if (sdkId === 'flutter') {
     // Consumed by `flutter run --dart-define-from-file=env.json`.
-    return `{\n  "APPWRITE_ENDPOINT": "${endpoint}",\n  "APPWRITE_PROJECT_ID": "${projectId}"\n}`
+    const entries = [
+      `  "APPWRITE_ENDPOINT": "${endpoint}"`,
+      `  "APPWRITE_PROJECT_ID": "${projectId}"`,
+    ]
+    if (environmentId) {
+      entries.push(`  "APPWRITE_ENVIRONMENT_ID": "${environmentId}"`)
+    }
+    return `{\n${entries.join(',\n')}\n}`
   }
   if (sdkId === 'android') {
     // Read by build.gradle.kts and baked into BuildConfig.
-    return `APPWRITE_ENDPOINT=${endpoint}\nAPPWRITE_PROJECT_ID=${projectId}`
+    return envFile('', endpoint, projectId, environmentId)
   }
   if (sdkId === 'apple') {
     // xcconfig treats // as the start of a comment, which would truncate the
     // endpoint to "https:". $() is an empty variable placed BETWEEN the two
     // slashes so the raw text never contains //; it expands to nothing, so
     // the build setting still reads https://host/v1.
-    return [
-      '// Add to the target config, then point both Info.plist keys at',
-      '// $(APPWRITE_ENDPOINT) and $(APPWRITE_PROJECT_ID).',
+    const lines = environmentId
+      ? [
+          '// Add to the target config, then point the Info.plist keys at',
+          '// $(APPWRITE_ENDPOINT), $(APPWRITE_PROJECT_ID) and',
+          '// $(APPWRITE_ENVIRONMENT_ID).',
+        ]
+      : [
+          '// Add to the target config, then point both Info.plist keys at',
+          '// $(APPWRITE_ENDPOINT) and $(APPWRITE_PROJECT_ID).',
+        ]
+    lines.push(
       `APPWRITE_ENDPOINT = ${endpoint.replace('//', '/$()/')}`,
       `APPWRITE_PROJECT_ID = ${projectId}`,
-    ].join('\n')
+    )
+    if (environmentId) {
+      lines.push(`APPWRITE_ENVIRONMENT_ID = ${environmentId}`)
+    }
+    return lines.join('\n')
   }
   if (sdkId === 'web' && !isServer) {
     if (frameworkId === 'next') {
-      return `NEXT_PUBLIC_APPWRITE_ENDPOINT=${endpoint}\nNEXT_PUBLIC_APPWRITE_PROJECT_ID=${projectId}`
+      return envFile('NEXT_PUBLIC_', endpoint, projectId, environmentId)
     }
     if (frameworkId === 'react' && usingId === 'cra') {
-      return `REACT_APP_APPWRITE_ENDPOINT=${endpoint}\nREACT_APP_APPWRITE_PROJECT_ID=${projectId}`
+      return envFile('REACT_APP_', endpoint, projectId, environmentId)
     }
     if (frameworkId === 'sveltekit' || frameworkId === 'astro') {
-      return `PUBLIC_APPWRITE_ENDPOINT=${endpoint}\nPUBLIC_APPWRITE_PROJECT_ID=${projectId}`
+      return envFile('PUBLIC_', endpoint, projectId, environmentId)
     }
     if (frameworkId === 'angular') {
-      return `export const environment = {\n  appwriteEndpoint: '${endpoint}',\n  appwriteProjectId: '${projectId}',\n}`
+      const fields = [
+        `  appwriteEndpoint: '${endpoint}',`,
+        `  appwriteProjectId: '${projectId}',`,
+      ]
+      if (environmentId) {
+        fields.push(`  appwriteEnvironmentId: '${environmentId}',`)
+      }
+      return `export const environment = {\n${fields.join('\n')}\n}`
     }
-    return `VITE_APPWRITE_ENDPOINT=${endpoint}\nVITE_APPWRITE_PROJECT_ID=${projectId}`
+    return envFile('VITE_', endpoint, projectId, environmentId)
   }
-  return `APPWRITE_ENDPOINT=${endpoint}\nAPPWRITE_PROJECT_ID=${projectId}\nAPPWRITE_API_KEY=your-api-key`
+  return `${envFile('', endpoint, projectId, environmentId)}\nAPPWRITE_API_KEY=your-api-key`
+}
+
+/**
+ * Names in a snippet that read or set the project, and their environment
+ * counterparts: every SDK names its environment setter after its project one,
+ * and every snippet names the environment variable after the project's.
+ */
+const PROJECT_TO_ENVIRONMENT: [string, string][] = [
+  ['setProject', 'setEnvironment'],
+  ['set_project', 'set_environment'],
+  ['SetProject', 'SetEnvironment'],
+  ['WithProject', 'WithEnvironment'],
+  ['PROJECT_ID', 'ENVIRONMENT_ID'],
+  ['ProjectId', 'EnvironmentId'],
+  ['_projectId', '_environmentId'],
+]
+
+function namesProject(line: string): boolean {
+  return PROJECT_TO_ENVIRONMENT.some(([project]) => line.includes(project))
+}
+
+function toEnvironment(line: string): string {
+  return PROJECT_TO_ENVIRONMENT.reduce(
+    (acc, [project, environment]) => acc.replaceAll(project, environment),
+    line,
+  )
+}
+
+/**
+ * A snippet pointed at an environment: each line that reads or sets the project
+ * is followed by its environment twin, so `.setProject(...)` gains a
+ * `.setEnvironment(...)` and an import or config entry gains its own. A chained
+ * call's closing `;` moves to the new last link. Gradle's multi-line
+ * `buildConfigField(...)` is copied whole.
+ */
+function withEnvironment(code: string): string {
+  const lines = code.split('\n')
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.trim() === 'buildConfigField(') {
+      let end = i
+      while (end < lines.length - 1 && lines[end].trim() !== ')') end++
+      const block = lines.slice(i, end + 1)
+      out.push(...block)
+      if (block.some(namesProject)) out.push(...block.map(toEnvironment))
+      i = end
+      continue
+    }
+    if (!namesProject(line)) {
+      out.push(line)
+      continue
+    }
+    const trimmed = line.trimEnd()
+    const chained =
+      line.trimStart().startsWith('.') || line.trimStart().startsWith('->')
+    if (chained && trimmed.endsWith(';')) {
+      out.push(trimmed.slice(0, -1), toEnvironment(line))
+    } else {
+      out.push(line, toEnvironment(line))
+    }
+  }
+  return out.join('\n')
 }
 
 /**
@@ -288,6 +392,7 @@ export function getCodeFiles(
   endpoint: string,
   projectId: string,
   packageManagerId: string,
+  environmentId: string | null = null,
 ): CodeFile[] {
   const candidates = [
     `${sdkId}/${frameworkId}/${usingId}`,
@@ -316,14 +421,23 @@ export function getCodeFiles(
           usingId,
           endpoint,
           projectId,
+          environmentId,
         ),
         language: override?.envLanguage ?? 'env',
       },
-      ...files.map((file) => ({
-        label: file,
-        code: getSnippet(`${dir}/${file}`, vars),
-        language: languageForFile(file),
-      })),
+      ...files.map((file) => {
+        const code = getSnippet(`${dir}/${file}`, vars)
+        return {
+          label: file,
+          code: environmentId
+            ? withEnvironment(code).replaceAll(
+                `appwrite-callback-${projectId}`,
+                `appwrite-callback-${projectId}.${environmentId}`,
+              )
+            : code,
+          language: languageForFile(file),
+        }
+      }),
     ]
   }
   // Unknown SDK - fall back to the vanilla web quick start.
@@ -335,363 +449,6 @@ export function getCodeFiles(
     endpoint,
     projectId,
     'npm',
+    environmentId,
   )
-}
-
-/**
- * Install instructions per SDK; for web/node can filter by package manager.
- * These render in the Connect modal's narrow left column, which fits only
- * ~53 monospace chars at full modal width - keep every code line at 52 or
- * fewer chars or it scrolls horizontally.
- */
-export function getInstallInstructions(
-  sdkId: string,
-  packageManagerId: string,
-): { title: string; options: InstallOption[] } {
-  switch (sdkId) {
-    case 'web': {
-      const options: InstallOption[] = [
-        { label: 'npm', code: 'npm install appwrite', language: 'bash' },
-        { label: 'bun', code: 'bun add appwrite', language: 'bash' },
-        { label: 'pnpm', code: 'pnpm add appwrite', language: 'bash' },
-        { label: 'yarn', code: 'yarn add appwrite', language: 'bash' },
-      ]
-      const filtered =
-        packageManagerId && packageManagerId !== 'any'
-          ? options.filter((o) => o.label === packageManagerId)
-          : options
-      return { title: 'Install the Web SDK', options: filtered }
-    }
-    case 'node': {
-      const options: InstallOption[] = [
-        { label: 'npm', code: 'npm install node-appwrite', language: 'bash' },
-        { label: 'bun', code: 'bun add node-appwrite', language: 'bash' },
-        { label: 'pnpm', code: 'pnpm add node-appwrite', language: 'bash' },
-        { label: 'yarn', code: 'yarn add node-appwrite', language: 'bash' },
-      ]
-      const filtered =
-        packageManagerId && packageManagerId !== 'any'
-          ? options.filter((o) => o.label === packageManagerId)
-          : options
-      return { title: 'Install the Node.js SDK', options: filtered }
-    }
-    case 'bun': {
-      const options: InstallOption[] = [
-        { label: 'npm', code: 'npm install node-appwrite', language: 'bash' },
-        { label: 'bun', code: 'bun add node-appwrite', language: 'bash' },
-        { label: 'pnpm', code: 'pnpm add node-appwrite', language: 'bash' },
-        { label: 'yarn', code: 'yarn add node-appwrite', language: 'bash' },
-      ]
-      const filtered =
-        packageManagerId && packageManagerId !== 'any'
-          ? options.filter((o) => o.label === packageManagerId)
-          : options
-      return { title: 'Install the Bun SDK', options: filtered }
-    }
-    case 'deno': {
-      const options: InstallOption[] = [
-        {
-          label: 'jsr',
-          code: 'deno add jsr:@appwrite/sdk',
-          language: 'bash',
-        },
-        {
-          label: 'npm',
-          code: 'deno add npm:node-appwrite',
-          language: 'bash',
-        },
-      ]
-      const filtered =
-        packageManagerId && packageManagerId !== 'any'
-          ? options.filter((o) => o.label === packageManagerId)
-          : options
-      return { title: 'Install the Deno SDK', options: filtered }
-    }
-    case 'flutter':
-      return {
-        title: 'Install the Flutter SDK',
-        options: [
-          {
-            label: '1. Add to pubspec.yaml',
-            code: 'dependencies:\n  appwrite: ^25.4.0',
-            language: 'plaintext',
-          },
-          {
-            label: '2. Install packages',
-            code: 'flutter pub get',
-            language: 'bash',
-          },
-        ],
-      }
-    case 'apple':
-      return {
-        title: 'Install the Apple SDK',
-        options: [
-          {
-            label: 'Xcode (Swift Package Manager)',
-            code: 'File → Add Package Dependencies\nhttps://github.com/appwrite/sdk-for-apple',
-            language: 'plaintext',
-          },
-          {
-            label: 'Package.swift',
-            code: '.package(\n  url: "https://github.com/appwrite/sdk-for-apple",\n  from: "18.3.0"\n)',
-            language: 'swift',
-          },
-        ],
-      }
-    case 'android':
-      return {
-        title: 'Install the Android SDK',
-        options: [
-          {
-            label: '1. Add to build.gradle.kts (module)',
-            code: 'implementation("io.appwrite:sdk-for-android:26.0.0")',
-            language: 'kotlin',
-          },
-          {
-            label: '2. Sync project',
-            code: 'Sync your Gradle project in Android Studio.',
-            language: 'plaintext',
-          },
-        ],
-      }
-    case 'react-native': {
-      const options: InstallOption[] = [
-        {
-          label: 'npm',
-          code: 'npm install react-native-appwrite',
-          language: 'bash',
-        },
-        {
-          label: 'bun',
-          code: 'bun add react-native-appwrite',
-          language: 'bash',
-        },
-        {
-          label: 'pnpm',
-          code: 'pnpm add react-native-appwrite',
-          language: 'bash',
-        },
-        {
-          label: 'yarn',
-          code: 'yarn add react-native-appwrite',
-          language: 'bash',
-        },
-      ]
-      const filtered =
-        packageManagerId && packageManagerId !== 'any'
-          ? options.filter((o) => o.label === packageManagerId)
-          : options
-      return { title: 'Install the React Native SDK', options: filtered }
-    }
-    case 'python':
-      return {
-        title: 'Install the Python SDK',
-        options: [
-          { label: 'pip', code: 'pip install appwrite', language: 'bash' },
-        ],
-      }
-    case 'dart':
-      return {
-        title: 'Install the Dart SDK',
-        options: [
-          {
-            label: 'Add to pubspec.yaml',
-            code: 'dependencies:\n  appwrite: ^25.4.0',
-            language: 'plaintext',
-          },
-          { label: 'Install', code: 'dart pub get', language: 'bash' },
-        ],
-      }
-    case 'php':
-      return {
-        title: 'Install the PHP SDK',
-        options: [
-          {
-            label: 'Composer',
-            code: 'composer require appwrite/appwrite',
-            language: 'bash',
-          },
-        ],
-      }
-    case 'ruby':
-      return {
-        title: 'Install the Ruby SDK',
-        options: [
-          { label: 'Gem', code: 'gem install appwrite', language: 'bash' },
-        ],
-      }
-    case 'dotnet':
-      return {
-        title: 'Install the .NET SDK',
-        options: [
-          {
-            label: 'NuGet',
-            code: 'dotnet add package Appwrite',
-            language: 'bash',
-          },
-        ],
-      }
-    case 'go':
-      return {
-        title: 'Install the Go SDK',
-        options: [
-          {
-            label: 'go get',
-            code: 'go get github.com/appwrite/sdk-for-go',
-            language: 'bash',
-          },
-        ],
-      }
-    case 'java':
-      return {
-        title: 'Install the Java SDK',
-        options: [
-          {
-            label: 'Gradle (build.gradle.kts)',
-            code: 'implementation("io.appwrite:sdk-for-kotlin:19.1.0")\nimplementation("com.google.code.gson:gson:2.14.0")',
-            language: 'kotlin',
-          },
-          {
-            label: 'Maven (pom.xml)',
-            code: '<dependency>\n  <groupId>io.appwrite</groupId>\n  <artifactId>sdk-for-kotlin</artifactId>\n  <version>19.1.0</version>\n</dependency>\n<dependency>\n  <groupId>com.google.code.gson</groupId>\n  <artifactId>gson</artifactId>\n  <version>2.14.0</version>\n</dependency>',
-            language: 'markup',
-          },
-        ],
-      }
-    case 'rust':
-      return {
-        title: 'Install the Rust SDK',
-        options: [
-          {
-            label: 'cargo',
-            code: 'cargo add appwrite',
-            language: 'bash',
-          },
-        ],
-      }
-    case 'swift':
-      return {
-        title: 'Install the Swift SDK',
-        options: [
-          {
-            label: 'Package.swift',
-            code: '.package(\n  url: "https://github.com/appwrite/sdk-for-swift",\n  from: "20.0.0"\n)',
-            language: 'swift',
-          },
-        ],
-      }
-    case 'kotlin':
-      return {
-        title: 'Install the Kotlin SDK',
-        options: [
-          {
-            label: 'Add to build.gradle.kts',
-            code: 'implementation("io.appwrite:sdk-for-kotlin:19.1.0")\nimplementation("com.google.code.gson:gson:2.14.0")',
-            language: 'kotlin',
-          },
-        ],
-      }
-    default:
-      return getInstallInstructions('web', 'npm')
-  }
-}
-
-function markdownFenceLanguage(
-  language: CodeBlockLanguage | undefined,
-  fileLabel: string,
-): string {
-  if (!language || language === 'plaintext') {
-    const ext = fileLabel.split('.').pop()?.toLowerCase()
-    if (ext && ext !== fileLabel.toLowerCase()) return ext
-    return ''
-  }
-  if (language === 'markup') {
-    const ext = fileLabel.split('.').pop()?.toLowerCase()
-    if (ext === 'svelte' || ext === 'vue' || ext === 'html' || ext === 'xml') {
-      return ext
-    }
-    return 'html'
-  }
-  if (language === 'node' || language === 'deno' || language === 'bun') {
-    return 'javascript'
-  }
-  if (language === 'dotnet') return 'csharp'
-  return language
-}
-
-export type ConnectSdkPromptInput = {
-  projectId: string
-  projectName?: string
-  endpoint: string
-  sdkLabel: string
-  runtime: 'client' | 'server'
-  frameworkLabel?: string
-  usingLabel?: string
-  packageManagerLabel?: string
-  installTitle: string
-  installOptions: InstallOption[]
-  codeFiles: CodeFile[]
-}
-
-/** Markdown handoff for coding agents from the Connect SDK tab. */
-export function buildConnectSdkPrompt(input: ConnectSdkPromptInput): string {
-  const lines: string[] = [
-    'Connect this app to Appwrite using the SDK setup below.',
-    'Apply the install step and create each file with the exact contents shown.',
-    '',
-    '## Project',
-    '',
-    `- Project ID: \`${input.projectId}\``,
-  ]
-
-  if (input.projectName?.trim()) {
-    lines.push(`- Project name: ${input.projectName.trim()}`)
-  }
-
-  lines.push(
-    `- Endpoint: \`${input.endpoint}\``,
-    `- SDK / Platform: ${input.sdkLabel} (${input.runtime})`,
-  )
-
-  if (input.frameworkLabel) {
-    lines.push(`- Framework: ${input.frameworkLabel}`)
-  }
-  if (input.usingLabel) {
-    lines.push(`- Using: ${input.usingLabel}`)
-  }
-  if (input.packageManagerLabel) {
-    lines.push(`- Package manager: ${input.packageManagerLabel}`)
-  }
-
-  lines.push('', `## ${input.installTitle}`, '')
-
-  for (const option of input.installOptions) {
-    const fence = markdownFenceLanguage(option.language, option.label)
-    if (input.installOptions.length > 1) {
-      lines.push(`### ${option.label}`, '')
-    }
-    lines.push(`\`\`\`${fence}`, option.code.trimEnd(), '```', '')
-  }
-
-  if (input.codeFiles.length > 0) {
-    lines.push('## Project files', '')
-    for (const file of input.codeFiles) {
-      const fence = markdownFenceLanguage(file.language, file.label)
-      lines.push(`### \`${file.label}\``, '', `\`\`\`${fence}`, file.code.trimEnd(), '```', '')
-    }
-  }
-
-  lines.push('## Notes', '')
-  if (input.runtime === 'server') {
-    lines.push(
-      '- Server and backend code need an Appwrite API key with the right scopes. Create one in the project console and keep it secret (do not commit it).',
-    )
-  }
-  lines.push(
-    '- Prefer the latest Appwrite SDK release when installing packages.',
-    '- Docs: https://appwrite.io/docs',
-  )
-
-  return lines.join('\n').trimEnd() + '\n'
 }

@@ -6,7 +6,6 @@ import {
   ONBOARDING_FIRST_PROMPTS,
   ONBOARDING_PROMPT_LAUNCH,
   ONBOARDING_PROMPT_PLATFORMS,
-  pickOnboardingFirstPrompt,
 } from '../../src/lib/onboarding/connect'
 import {
   canViewOnboarding,
@@ -71,7 +70,7 @@ describe('parseOnboardingPrefs', () => {
         source: 'coding-agent',
         sourceDetail: 'x'.repeat(ONBOARDING_DETAIL_MAX_LENGTH + 50),
         role: '',
-        building: 'web',
+        building: ['web'],
         projectId: 'project1',
         path: 'agent',
         sdk: 'flutter',
@@ -80,7 +79,8 @@ describe('parseOnboardingPrefs', () => {
     expect(parsed.community).toEqual(['github', 'discord'])
     expect(parsed.sourceDetail?.length).toBe(ONBOARDING_DETAIL_MAX_LENGTH)
     expect(parsed.role).toBeNull()
-    expect(parsed.building).toEqual([])
+    // Accounts onboarded before the question was removed still store it.
+    expect(parsed).not.toHaveProperty('building')
     expect(parsed.step).toBe('role')
     expect(parsed.path).toBe('agent')
     expect(parsed.sdk).toBe('flutter')
@@ -234,17 +234,6 @@ describe('first prompt ideas', () => {
     for (const item of ONBOARDING_PROMPT_PLATFORMS) {
       expect(item.phrase).toContain('{framework}')
     }
-  })
-
-  test('open on the idea that fits what they build', () => {
-    expect(pickOnboardingFirstPrompt([]).id).toBe('task-board')
-    expect(pickOnboardingFirstPrompt(['social']).id).toBe('photo-feed')
-    expect(pickOnboardingFirstPrompt(['website']).id).toBe('blog')
-    expect(pickOnboardingFirstPrompt(['ecommerce']).id).toBe('listings')
-    expect(pickOnboardingFirstPrompt(['other', 'backend', 'saas']).id).toBe(
-      'file-sharing',
-    )
-    expect(pickOnboardingFirstPrompt(['ai']).id).toBe('task-board')
   })
 
   test('fill in the project, platform, launch and the sentences for products that are on', () => {

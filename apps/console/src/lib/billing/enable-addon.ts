@@ -5,8 +5,10 @@ import {
   isPaymentAuthentication,
   resolveStripeProviderMethodId,
 } from '@/lib/billing/addons'
+import { confirmDomainAddonPayment } from '@/lib/domains/protection'
 import { refetchOrganizationBillingQueries } from '@/lib/billing/refetch-organization-billing-queries'
 import {
+  domainAddonsQueryOptions,
   organizationAddonPriceQueryOptions,
   organizationAddonsQueryOptions,
   projectAddonPriceQueryOptions,
@@ -14,10 +16,11 @@ import {
 } from '@/lib/react-query/hooks/addons'
 import { confirmPayment } from '@/lib/utils/stripe'
 
-/** What an add-on belongs to: a project, or an organization. */
+/** What an add-on belongs to: a project, an organization, or a domain. */
 export type AddonTarget =
   | { scope: 'project'; projectId: string }
   | { scope: 'organization'; organizationId: string }
+  | { scope: 'domain'; domainId: string }
 
 export type EnableAddonResult = 'enabled' | 'already_active'
 
@@ -41,31 +44,39 @@ export async function refreshAddonQueries(
   organizationId?: string,
 ) {
   await Promise.all([
-    ...(target.scope === 'project'
+    ...(target.scope === 'domain'
       ? [
           queryClient.refetchQueries({
-            queryKey: projectAddonsQueryOptions(target.projectId).queryKey,
-          }),
-          queryClient.refetchQueries({
-            queryKey: projectAddonPriceQueryOptions(target.projectId, addonKey)
-              .queryKey,
-          }),
-          queryClient.refetchQueries({
-            queryKey: ['project', target.projectId],
+            queryKey: domainAddonsQueryOptions(target.domainId).queryKey,
           }),
         ]
-      : [
-          queryClient.refetchQueries({
-            queryKey: organizationAddonsQueryOptions(target.organizationId)
-              .queryKey,
-          }),
-          queryClient.refetchQueries({
-            queryKey: organizationAddonPriceQueryOptions(
-              target.organizationId,
-              addonKey,
-            ).queryKey,
-          }),
-        ]),
+      : target.scope === 'project'
+        ? [
+            queryClient.refetchQueries({
+              queryKey: projectAddonsQueryOptions(target.projectId).queryKey,
+            }),
+            queryClient.refetchQueries({
+              queryKey: projectAddonPriceQueryOptions(
+                target.projectId,
+                addonKey,
+              ).queryKey,
+            }),
+            queryClient.refetchQueries({
+              queryKey: ['project', target.projectId],
+            }),
+          ]
+        : [
+            queryClient.refetchQueries({
+              queryKey: organizationAddonsQueryOptions(target.organizationId)
+                .queryKey,
+            }),
+            queryClient.refetchQueries({
+              queryKey: organizationAddonPriceQueryOptions(
+                target.organizationId,
+                addonKey,
+              ).queryKey,
+            }),
+          ]),
     ...(organizationId
       ? [refetchOrganizationBillingQueries(queryClient, organizationId)]
       : []),
@@ -74,6 +85,9 @@ export async function refreshAddonQueries(
 
 /** Confirm a paid add-on with the API, at its scope. */
 export function confirmAddonPayment(target: AddonTarget, addonId: string) {
+  if (target.scope === 'domain') {
+    return confirmDomainAddonPayment(target.domainId, addonId)
+  }
   return target.scope === 'project'
     ? sdk.forConsole.projects.confirmAddonPayment({
         projectId: target.projectId,
@@ -105,7 +119,7 @@ async function confirmSettledAddonPayment(
 }
 
 /**
- * Enables an addon of a project or an organization (payment + confirm when
+ * Enables an addon of a project, an organization or a domain (payment + confirm when
  * required). `create` asks the API for the addon `addonKey`.
  */
 export async function enableAddon(

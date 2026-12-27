@@ -3,6 +3,7 @@
 
 mod api;
 pub mod chat;
+pub use chat::{Chat, Webhook};
 mod delivery;
 #[cfg(feature = "push")]
 pub mod push;

@@ -27,12 +27,21 @@ pub trait Source: Send {
     fn memory_bytes(&self) -> Option<Bytes> {
         None
     }
+
+    /// Caller-supplied lowercase hex SHA-256 of the entire body, if already computed
+    /// (for example, already verified against `x-amz-content-sha256`).
+    #[cfg(feature = "s3")]
+    fn precomputed_sha256(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// In-memory bytes.
 struct Memory {
     data: Bytes,
     position: usize,
+    #[cfg(feature = "s3")]
+    sha256: Option<String>,
 }
 
 #[async_trait]
@@ -56,6 +65,11 @@ impl Source for Memory {
     #[cfg(feature = "s3")]
     fn memory_bytes(&self) -> Option<Bytes> {
         Some(self.data.clone())
+    }
+
+    #[cfg(feature = "s3")]
+    fn precomputed_sha256(&self) -> Option<&str> {
+        self.sha256.as_deref()
     }
 }
 
@@ -386,6 +400,22 @@ impl Body {
         self.0.memory_bytes()
     }
 
+    /// Returns a caller-supplied lowercase hex SHA-256 of the whole body, if present.
+    #[cfg(feature = "s3")]
+    pub(crate) fn precomputed_sha256(&self) -> Option<&str> {
+        self.0.precomputed_sha256()
+    }
+
+    /// An in-memory body paired with its verified lowercase 64-char hex SHA-256
+    /// digest so S3 writes can sign `x-amz-content-sha256` without hashing the
+    /// payload a second time. Falls back to hashing if `sha256` is not a valid
+    /// 64-character lowercase hex digest.
+    #[cfg(feature = "s3")]
+    pub fn from_bytes_with_sha256(data: Bytes, sha256: String) -> Self {
+        let valid = sha256.len() == 64 && sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        Body(Box::new(Memory { data, position: 0, sha256: valid.then_some(sha256) }))
+    }
+
     /// The rest of the body, read to its end.
     ///
     /// PHP: `(string) $stream` (which reads from the start of a seekable
@@ -421,7 +451,12 @@ impl std::fmt::Debug for Body {
 
 impl From<Bytes> for Body {
     fn from(data: Bytes) -> Self {
-        Body(Box::new(Memory { data, position: 0 }))
+        Body(Box::new(Memory {
+            data,
+            position: 0,
+            #[cfg(feature = "s3")]
+            sha256: None,
+        }))
     }
 }
 

@@ -4,6 +4,9 @@ namespace Appwrite\Docker;
 
 class Env
 {
+    private const string WHITESPACE = " \t\n\r\v\f";
+    private const string NAME_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_';
+
     /**
      * @var array<string, string|null>
      */
@@ -162,8 +165,12 @@ class Env
             }
 
             // Strip inline comments preceded by whitespace.
-            if (\preg_match('/\s+#/', $raw, $matches, PREG_OFFSET_CAPTURE) === 1) {
-                $raw = \substr($raw, 0, $matches[0][1]);
+            $comment = \strpos($raw, '#');
+            while ($comment !== false && ($comment === 0 || !\str_contains(self::WHITESPACE, $raw[$comment - 1]))) {
+                $comment = \strpos($raw, '#', $comment + 1);
+            }
+            if ($comment !== false) {
+                $raw = \rtrim(\substr($raw, 0, $comment), self::WHITESPACE);
             }
 
             $this->vars[$key] = \rtrim($raw, " \t");
@@ -220,7 +227,16 @@ class Env
         $lineStart = $lineStart === false ? 0 : $lineStart + 1;
         $before = \substr($data, $lineStart, $quoteOffset - $lineStart);
 
-        return \preg_match('/^\s*[A-Za-z_][A-Za-z0-9_]*\s*=\s*$/', $before) === 1;
+        $before = \trim($before, self::WHITESPACE);
+        if (!\str_ends_with($before, '=')) {
+            return false;
+        }
+
+        $name = \rtrim(\substr($before, 0, -1), self::WHITESPACE);
+
+        return $name !== ''
+            && !\ctype_digit($name[0])
+            && \strspn($name, self::NAME_CHARACTERS) === \strlen($name);
     }
 
     /**

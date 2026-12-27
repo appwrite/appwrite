@@ -95,7 +95,8 @@ impl Table {
         *self.rows.lock().unwrap() = rows;
     }
 
-    /// Gives the source a change feed that reports `rows`.
+    /// Gives the source a change feed that reports `rows`, those with an activation moment only
+    /// when it is not before the moment asked for.
     pub fn feed(&self, rows: Vec<Row<Spec>>) {
         *self.changes.lock().unwrap() = Some(rows);
     }
@@ -131,8 +132,10 @@ impl Source for Table {
         Ok(Entry::shared(trigger, row.id.clone()))
     }
 
-    async fn since(&self, _: OffsetDateTime) -> Result<Option<Vec<Row<Spec>>>, BoxError> {
-        Ok(self.changes.lock().unwrap().clone())
+    async fn since(&self, moment: OffsetDateTime) -> Result<Option<Vec<Row<Spec>>>, BoxError> {
+        let changes = self.changes.lock().unwrap().clone();
+        Ok(changes
+            .map(|rows| rows.into_iter().filter(|row| row.active_from.is_none_or(|from| from >= moment)).collect()))
     }
 }
 

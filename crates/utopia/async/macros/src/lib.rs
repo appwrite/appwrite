@@ -1,6 +1,6 @@
 //! The attributes of `utopia-async`: `#[utopia_async::main]` and
 //! `#[utopia_async::test]`. Use them through `utopia_async`, which
-//! re-exports them; the expansions name `::utopia_async`.
+//! re-exports them. Set `runtime = path` when importing through a re-export.
 #![forbid(unsafe_code)]
 
 use proc_macro::TokenStream;
@@ -35,10 +35,18 @@ fn expand(
     test: bool,
 ) -> syn::Result<proc_macro2::TokenStream> {
     let mut function: ItemFn = syn::parse2(item)?;
+    let mut runtime: syn::Path = syn::parse_quote!(::utopia_async);
     let mut threads: Option<usize> = None;
     for option in Punctuated::<MetaNameValue, Token![,]>::parse_terminated.parse2(args)? {
+        if option.path.is_ident("runtime") {
+            let Expr::Path(path) = option.value else {
+                return Err(syn::Error::new_spanned(option.value, "`runtime` takes a module path"));
+            };
+            runtime = path.path;
+            continue;
+        }
         if !option.path.is_ident("threads") {
-            return Err(syn::Error::new_spanned(&option.path, "unknown option: the only option is `threads = N`"));
+            return Err(syn::Error::new_spanned(&option.path, "expected `threads = N` or `runtime = path`"));
         }
         let Expr::Lit(ExprLit { lit: Lit::Int(count), .. }) = &option.value else {
             return Err(syn::Error::new_spanned(&option.value, "`threads` takes a number of worker threads"));
@@ -56,8 +64,8 @@ fn expand(
         return Err(syn::Error::new_spanned(&function.sig.inputs, "the function takes no arguments"));
     }
     let builder = match threads {
-        Some(threads) => quote!(::utopia_async::Builder::multi_thread().threads(#threads)),
-        None => quote!(::utopia_async::Builder::current_thread()),
+        Some(threads) => quote!(#runtime::Builder::multi_thread().threads(#threads)),
+        None => quote!(#runtime::Builder::current_thread()),
     };
     let body = &function.block;
     let attrs = &function.attrs;

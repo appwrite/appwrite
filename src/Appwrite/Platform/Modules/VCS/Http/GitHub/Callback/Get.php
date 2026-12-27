@@ -2,8 +2,8 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\GitHub\Callback;
 
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\OAuth2\Github as OAuth2Github;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\VCS\Http\Callback\Ownership;
 use Appwrite\Platform\Permission as AppwritePermission;
@@ -85,7 +85,7 @@ class Get extends Action
         // This endpoint is public -- without verifying the signature the
         // Authorize action put in state, anyone could pass an arbitrary
         // projectId here and attach an installation to another project.
-        $state = State::verify($state, ...EncryptionKey::accepted());
+        $state = State::verify($state, ...SigningKey::accepted());
 
         if ($state === null) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid state parameter. Please restart the installation from the Appwrite Console.');

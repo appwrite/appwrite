@@ -21,6 +21,7 @@ pub const BENCHES: &[(&str, &str)] = &[
     ("namecom_loopback", "Name.com build and parse one lookup over loopback HTTP"),
     ("public", "Check the host of a public URL"),
     ("registrable", "Check a subdomain under a multi-label suffix"),
+    ("namecom_quote", "Check the purchase quote from availability"),
     ("price_cache", "Read a warm premium price from the memory cache"),
 ];
 
@@ -125,12 +126,26 @@ async fn replay(name: &str) -> Result<Bench, Fault> {
             black_box(sign());
         }));
     }
-    let case = &cases[name];
+    let case = &cases[if name == "namecom_quote" { "namecom_one" } else { name }];
     let check = Arc::new(AtomicBool::new(true));
     let local = name
         .ends_with("_loopback")
         .then(|| (Arc::new(HyperAdapter::new()), format!("http://127.0.0.1:18996/{name}").parse().unwrap()));
     let client = Replay { case: case.clone(), check: check.clone(), local };
+    if name == "namecom_quote" {
+        let mut provider = NameCom::new("user", "test").with_client(client);
+        provider.cache = Cache::new(utopia_cache::Memory::new());
+        let provider = Arc::new(provider);
+        let domain = "d1.example.org";
+        provider.available(&[domain.into()]).await.unwrap();
+        assert!(provider.has_purchase_quote(domain, 1).await.unwrap());
+        return Ok(Bench::future(move || {
+            let provider = Arc::clone(&provider);
+            async move {
+                black_box(provider.has_purchase_quote(domain, 1).await.unwrap());
+            }
+        }));
+    }
     let provider: Box<dyn Registrar> = if name.starts_with("opensrs_") {
         Box::new(OpenSrs::new("key", "user", "pass").with_client(client))
     } else {

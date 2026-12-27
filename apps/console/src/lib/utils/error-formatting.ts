@@ -356,6 +356,14 @@ export const CONSOLE_ACCOUNT_ACCESS_BLOCKED: FormattedError = {
   isUserFriendly: true,
 }
 
+/** Self-hosted has no Appwrite support or Terms of Service behind it: the instance's admin blocks accounts. */
+export const CONSOLE_ACCOUNT_ACCESS_BLOCKED_SELF_HOSTED: FormattedError = {
+  title: 'Account access blocked',
+  message:
+    'This account cannot use the Appwrite Console - access is blocked or restricted. Contact the administrator of this Appwrite instance to restore access.',
+  isUserFriendly: true,
+}
+
 /**
  * Formats an error into a user-friendly message
  * @param error - The error object (Error, ErrorWithCode, or unknown)

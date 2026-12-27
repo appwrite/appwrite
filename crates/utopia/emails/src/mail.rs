@@ -7,32 +7,38 @@ use bytes::Bytes;
 use utopia_smtp::mime::RESERVED_HEADERS;
 
 /// Structured outgoing message validation error.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ValidationError {
     /// A recipient address is empty.
     #[error("Email address must not be empty.")]
     RecipientEmpty,
     /// A recipient address is syntactically invalid.
-    #[error("Email address \"{0}\" is not a valid address.")]
+    #[error("Invalid recipient address")]
     RecipientMalformed(String),
     /// A recipient domain cannot receive mail (invalid TLD).
-    #[error("Email address \"{0}\" has a domain that cannot receive mail.")]
+    #[error("Invalid recipient domain")]
     RecipientDomainInvalid(String),
     /// Sender (`from`) or `reply_to` address is invalid.
-    #[error("{0}")]
+    #[error("Invalid sender address")]
     SenderMalformed(String),
     /// A display name contains control characters.
     #[error("Display name must not contain control characters.")]
     NameMalformed,
     /// A custom header is invalid, reserved, or duplicated by case.
-    #[error("{0}")]
+    #[error("Invalid header")]
     HeaderMalformed(String),
     /// Subject contains CR, LF, or NUL.
     #[error("Subject must be a single-line string without CR, LF, or NUL.")]
     SubjectMalformed,
     /// An attachment filename or content type is invalid.
-    #[error("{0}")]
+    #[error("Invalid attachment")]
     AttachmentMalformed(String),
+}
+
+impl std::fmt::Debug for ValidationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.code())
+    }
 }
 
 impl ValidationError {

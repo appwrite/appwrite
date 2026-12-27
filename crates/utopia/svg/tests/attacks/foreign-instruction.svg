@@ -1,0 +1,3 @@
+<?xml-stylesheet type="text/css" href="//evil.test/a.css"?>
+<?xml-stylesheet type="text/xsl" href="#x"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="9"><?php echo 1 ?><?x ><img src=x onerror=alert(1)> ?><rect width="9"/></svg>

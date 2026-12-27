@@ -67,15 +67,19 @@ class Update extends Action
         Authorization $authorization,
         Event $queueForEvents,
     ): void {
-        $auths = $project->getAttribute('auths', []);
-        $auths['passwordRotation'] = [
-            'enabled' => $enabled ?? $auths['passwordRotation']['enabled'] ?? false,
-            'maxAge' => $maxAge ?? $auths['passwordRotation']['maxAge'] ?? 31536000,
-        ];
+        $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $enabled, $maxAge): Document {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
 
-        $project = $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-            'auths' => $auths,
-        ])));
+            $auths = $project->getAttribute('auths', []);
+            $auths['passwordRotation'] = [
+                'enabled' => $enabled ?? $auths['passwordRotation']['enabled'] ?? false,
+                'maxAge' => $maxAge ?? $auths['passwordRotation']['maxAge'] ?? 31536000,
+            ];
+
+            return $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                'auths' => $auths,
+            ])));
+        });
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents

@@ -26,6 +26,7 @@ flate2.workspace = true
 gif.workspace = true
 image.workspace = true
 image-webp.workspace = true
+jpeg-decoder.workspace = true
 jpeg-encoder.workspace = true
 kamadak-exif.workspace = true
 libheif-rs = { workspace = true, optional = true }
@@ -40,7 +41,7 @@ zeno = "0.3"
 serde_json.workspace = true
 
 [package.metadata.utopia]
-category = "utilities"
+category = "processing"
 php-sync = "00c1817a3dc2e54e687b958178837cf4ad06a552"
 
 [lints]

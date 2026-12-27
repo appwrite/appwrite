@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { MongoPerformance } from '@/components/pages/projects/$projectId/databases/mongo/MongoPerformance'
 import { MONGO_DATABASE_TAB_LABELS } from '@/lib/mongo-database-routes'
+import { isMongoExecutionCommand } from '@/lib/mongo/commands'
 import { mongoProfilerStatusQueryOptions } from '@/lib/react-query/hooks/mongo-collections'
 import { pageTitle } from '@/lib/utils/page-title'
 
@@ -13,7 +14,8 @@ export const Route = createFileRoute(
     ],
   }),
   loader: async ({ params, context }) => {
-    if (typeof window === 'undefined') return
+    if (typeof window === 'undefined' || !isMongoExecutionCommand('profile'))
+      return
     // A failed read shows on the page.
     await context.queryClient
       .ensureQueryData(

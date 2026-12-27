@@ -6,24 +6,9 @@ use Appwrite\Utopia\Response;
 
 class Preferences extends Any
 {
-    /**
-     * Get Name
-     *
-     * @return string
-     */
-    public function getName(): string
+    public function __construct()
     {
-        return 'Preferences';
-    }
-
-    /**
-     * Get Type
-     *
-     * @return string
-     */
-    public function getType(): string
-    {
-        return Response::MODEL_PREFERENCES;
+        parent::__construct(Response::MODEL_PREFERENCES);
     }
 
     public function getSampleData(): array

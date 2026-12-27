@@ -25,7 +25,7 @@ span = ["utopia-client/span"]
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }
 
 [package.metadata.utopia]
-category = "transport"
+category = "data"
 
 [lints]
 workspace = true

@@ -72,9 +72,11 @@ export interface RuntimeLogsToolbarProps {
 }
 
 /**
- * The runtime logs toolbar, laid out like every Console list: search first,
- * then filters and the shared date range picker, with live, wrap, refresh and
- * download on the end. Labels fold into icons when the view is narrow.
+ * The runtime logs toolbar, laid out like the page header toolbars beside it
+ * (Requests, Executions, Activity): the pickers that scope the list, search,
+ * filters and the wrap toggle first; the date range, live tail, refresh and
+ * download on the end, as Usage, Analytics and Firewall place them. Labels
+ * fold into icons when the view is narrow.
  */
 export function RuntimeLogsToolbar({
   start,
@@ -119,12 +121,12 @@ export function RuntimeLogsToolbar({
     <TooltipProvider delayDuration={0}>
       <div
         className={cn(
-          '@container/runtime-logs flex min-w-0 flex-wrap items-center gap-2 border-b border-border py-3',
+          '@container/runtime-logs flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border py-4',
           insetClassName,
         )}
       >
         {start}
-        <div className="relative min-w-[160px] flex-1 @[720px]/runtime-logs:max-w-xs">
+        <div className="relative min-w-[160px] flex-1 @[720px]/runtime-logs:w-64 @[720px]/runtime-logs:flex-none">
           <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             type="search"
@@ -234,16 +236,35 @@ export function RuntimeLogsToolbar({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <DateRangePicker
-          dateRange={dateRange}
-          onDateRangeChange={onDateRangeChange}
-          presetId={presetId}
-          presetGroups={RUNTIME_LOG_DATE_RANGE_PRESET_GROUPS}
-          popoverContentAlign="start"
-          className="h-9 min-w-[160px] shrink-0 text-[13px]"
-        />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              className={cn(
+                TOOL_BUTTON,
+                'w-9 shrink-0 p-0',
+                wrap && 'bg-accent text-foreground',
+              )}
+              onClick={() => onWrapChange(!wrap)}
+              aria-pressed={wrap}
+              aria-label={t('Wrap lines')}
+            >
+              <WrapText className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{t('Wrap lines')}</TooltipContent>
+        </Tooltip>
 
         <div className="ms-auto flex shrink-0 items-center gap-2">
+          <DateRangePicker
+            dateRange={dateRange}
+            onDateRangeChange={onDateRangeChange}
+            presetId={presetId}
+            presetGroups={RUNTIME_LOG_DATE_RANGE_PRESET_GROUPS}
+            popoverContentAlign="end"
+            className="h-9 min-w-[160px] shrink-0 text-[13px]"
+          />
           <Button
             variant="outline"
             size="sm"
@@ -270,25 +291,6 @@ export function RuntimeLogsToolbar({
             </span>
             {t('Live')}
           </Button>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                className={cn(
-                  TOOL_BUTTON,
-                  'w-9 p-0',
-                  wrap && 'bg-accent text-foreground',
-                )}
-                onClick={() => onWrapChange(!wrap)}
-                aria-pressed={wrap}
-                aria-label={t('Wrap lines')}
-              >
-                <WrapText className="h-4 w-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">{t('Wrap lines')}</TooltipContent>
-          </Tooltip>
           <RefreshButton
             onClick={onRefresh}
             isRefreshing={refreshing}

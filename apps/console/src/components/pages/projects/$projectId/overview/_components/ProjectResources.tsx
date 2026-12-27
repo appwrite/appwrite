@@ -24,6 +24,7 @@ import {
   OverviewListRow,
   OverviewListRowIcon,
   overviewListBodyHeight,
+  type OverviewTrack,
 } from './OverviewListCard'
 import { ResourceQuickStart } from './ResourceQuickStart'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
@@ -387,6 +388,11 @@ function ResourceCard({
   const t = useT()
   const config = RESOURCES[id]
   const createLink = resourceCreateLink(id, projectId)
+  const listLink = resourceListLink(id, projectId)
+  const titleTrack: OverviewTrack = {
+    event: 'Overview Resource View All Clicked',
+    props: { resource: id, placement: 'title' },
+  }
   const noPermission = t("You don't have permission to perform this action.")
 
   if (state.total === 0) {
@@ -394,6 +400,8 @@ function ResourceCard({
       <OverviewListCard
         icon={config.icon}
         title={t(config.title)}
+        titleLink={listLink}
+        titleTrack={titleTrack}
         bodyHeight={BODY_HEIGHT}
         footer={
           config.start ? (
@@ -443,6 +451,8 @@ function ResourceCard({
     <OverviewListCard
       icon={config.icon}
       title={t(config.title)}
+      titleLink={listLink}
+      titleTrack={titleTrack}
       count={state.total ?? undefined}
       bodyHeight={BODY_HEIGHT}
       action={{
@@ -458,10 +468,10 @@ function ResourceCard({
       footer={
         <OverviewListFooter
           label={t(config.viewAll)}
-          link={resourceListLink(id, projectId)}
+          link={listLink}
           track={{
             event: 'Overview Resource View All Clicked',
-            props: { resource: id },
+            props: { resource: id, placement: 'footer' },
           }}
         />
       }

@@ -44,10 +44,25 @@
     {
       "name": "Databases",
       "runner": "e2e-large",
-      "functional": false,
-      "processes": 3,
       "documentsdb": true,
-      "embedding": true
+      "embedding": true,
+      "suites": [
+        {
+          "name": "Databases",
+          "functional": false,
+          "processes": 3
+        },
+        {
+          "name": "DocumentsDB",
+          "functional": false,
+          "processes": 3
+        },
+        {
+          "name": "VectorsDB",
+          "functional": false,
+          "processes": 3
+        }
+      ]
     },
     {
       "name": "TablesDB",
@@ -181,6 +196,7 @@
       "runner": "e2e",
       "functional": true,
       "processes": null,
+      "shared": true,
       "documentsdb": true
     },
     {
@@ -256,7 +272,7 @@
       "storage_antivirus": "enabled",
       "compose_profiles": "antivirus",
       "wait": "clamav",
-      "services": ["Events"]
+      "services": ["Events", "Identity"]
     },
     {
       "label": "S3 Storage",
@@ -299,9 +315,9 @@
       "path": "/usr/src/code/tests/e2e/Services",
       "options_abuse": "disabled",
       "storage_antivirus": "disabled",
-      "compose_profiles": "",
+      "compose_profiles": "mongodb",
       "wait": "executor",
-      "services": ["Functions", "Events"]
+      "services": ["Functions", "Events", "Projects"]
     }
   ]
 }

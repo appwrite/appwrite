@@ -31,13 +31,15 @@ impl RequestInfo {
     /// The metadata of the request `context` serves.
     pub(in crate::platform) fn of(context: &Context) -> Self {
         let request = &context.request;
-        let origin_host = request.header("origin").and_then(crate::network::url_host);
         RequestInfo {
             path: request.path().to_owned(),
             query: request.query_string().unwrap_or_default().to_owned(),
             method: request.method().to_owned(),
             user_agent: request.header_or_empty("user-agent").to_owned(),
-            hostname: origin_host.unwrap_or_else(|| context.hostname.clone()),
+            hostname: match request.header_or_empty("origin") {
+                "" => context.hostname.clone(),
+                origin => crate::network::origin_hostname(origin),
+            },
             ip: context.ip.clone(),
             sdk: request.header_or_empty("x-sdk-name").to_lowercase(),
             sdk_name: request.header_or_empty("x-sdk-name").to_owned(),
@@ -51,9 +53,6 @@ impl RequestInfo {
             protocol: request.protocol(),
             accept: request.header_or_empty("accept").to_owned(),
             accept_language: request.header_or_empty("accept-language").to_owned(),
-            // PHP's `Request::getSize()` adds `php://input`, which Swoole leaves
-            // empty: the body is never counted. Kept for parity (a PHP bug to fix
-            // in both runtimes together).
             size: request.size(),
         }
     }

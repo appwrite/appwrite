@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import {
   aggregateCommand,
+  assertMongoExecutionCommand,
+  databaseStorageCommand,
   explainCommand,
+  MONGO_EXECUTION_COMMANDS,
+  MongoCommandUnavailableError,
+  parseDatabaseStats,
   isKillOpUnauthorized,
   isValidateBeforeCheckpoint,
   MONGO_STAGE_OPERATORS,
@@ -16,20 +21,159 @@ import {
 } from '../../src/lib/mongo/ejson'
 
 describe('explainCommand', () => {
-  test('moves $db to the outer command', () => {
-    const command = explainCommand(
-      aggregateCommand(1, [{ $currentOp: {} }], { $db: 'admin' }),
-      'queryPlanner',
-    )
-    expect(command.$db).toBe('admin')
-    expect(command.explain).not.toHaveProperty('$db')
-    expect(Object.keys(command)[0]).toBe('explain')
+  test('explains a find as the same read in an aggregation', () => {
+    expect(
+      explainCommand({
+        find: 'orders',
+        filter: { status: 'paid' },
+        sort: { total: -1 },
+        projection: { total: 1 },
+        skip: 20,
+        limit: 10,
+        batchSize: 10,
+        maxTimeMS: 15_000,
+      }),
+    ).toEqual({
+      aggregate: 'orders',
+      pipeline: [
+        { $match: { status: 'paid' } },
+        { $sort: { total: -1 } },
+        { $skip: 20 },
+        { $limit: 10 },
+        { $project: { total: 1 } },
+      ],
+      explain: true,
+      maxTimeMS: 15_000,
+    })
   })
 
-  test('adds no $db when the command has none', () => {
-    expect(explainCommand({ find: 'orders', filter: {} })).toEqual({
-      explain: { find: 'orders', filter: {} },
-      verbosity: 'executionStats',
+  test('leaves out an empty filter and a zero skip or limit', () => {
+    expect(
+      explainCommand({ find: 'orders', filter: {}, skip: 0, limit: 0 }),
+    ).toEqual({ aggregate: 'orders', pipeline: [], explain: true })
+  })
+
+  test('explains an aggregation without its cursor', () => {
+    const command = explainCommand(
+      aggregateCommand('orders', [{ $match: { a: 1 } }]),
+    )
+    expect(command).not.toHaveProperty('cursor')
+    expect(command.explain).toBe(true)
+    expect(command.pipeline).toEqual([{ $match: { a: 1 } }])
+  })
+
+  test('explains a count and a distinct as pipelines', () => {
+    expect(explainCommand({ count: 'orders', query: { a: 1 } })).toEqual({
+      aggregate: 'orders',
+      pipeline: [{ $match: { a: 1 } }, { $count: 'count' }],
+      explain: true,
+    })
+    expect(explainCommand({ distinct: 'orders', key: 'status' })).toEqual({
+      aggregate: 'orders',
+      pipeline: [{ $group: { _id: '$status' } }],
+      explain: true,
+    })
+  })
+
+  test('refuses a write, which only the explain command can plan', () => {
+    expect(() => explainCommand({ update: 'orders', updates: [] })).toThrow(
+      MongoCommandUnavailableError,
+    )
+  })
+})
+
+describe('assertMongoExecutionCommand', () => {
+  test('lets every command the API runs through', () => {
+    for (const name of MONGO_EXECUTION_COMMANDS) {
+      expect(() =>
+        assertMongoExecutionCommand({ [name]: 'orders' }),
+      ).not.toThrow()
+    }
+  })
+
+  test('stops commands the API refuses before they are sent', () => {
+    for (const command of [
+      { dbStats: 1 },
+      { explain: { find: 'orders' } },
+      { renameCollection: 'a.b', to: 'a.c' },
+      { killOp: 1, op: 1 },
+      { find: 'orders', $db: 'admin' },
+      { aggregate: 1, pipeline: [{ $currentOp: {} }], cursor: {} },
+      {
+        aggregate: 'orders',
+        pipeline: [{ $facet: { a: [{ $listSessions: {} }] } }],
+        cursor: {},
+      },
+    ]) {
+      expect(() => assertMongoExecutionCommand(command)).toThrow(
+        MongoCommandUnavailableError,
+      )
+    }
+  })
+
+  test('takes a refused stage name inside a filter as data', () => {
+    expect(() =>
+      assertMongoExecutionCommand({
+        find: 'orders',
+        filter: { $currentOp: 1 },
+      }),
+    ).not.toThrow()
+  })
+})
+
+describe('databaseStorageCommand', () => {
+  test('reads every collection in one aggregation', () => {
+    const command = databaseStorageCommand(['a', 'b', 'c'])
+    expect(command.aggregate).toBe('a')
+    const pipeline = command.pipeline as Record<string, unknown>[]
+    expect(Object.keys(pipeline[0])).toEqual(['$collStats'])
+    expect(pipeline.slice(2).map((stage) => stage.$unionWith)).toEqual([
+      { coll: 'b', pipeline: pipeline.slice(0, 2) },
+      { coll: 'c', pipeline: pipeline.slice(0, 2) },
+    ])
+  })
+
+  test('sums the storage rows into database totals', () => {
+    const stats = parseDatabaseStats(
+      'shop',
+      [
+        {
+          name: 'a',
+          type: 'collection',
+          options: {},
+          readOnly: false,
+          uuid: null,
+        },
+        { name: 'v', type: 'view', options: {}, readOnly: true, uuid: null },
+      ],
+      [
+        {
+          count: { $numberInt: '3' },
+          size: 300,
+          storageSize: 4096,
+          nindexes: 1,
+          totalIndexSize: 4096,
+        },
+        {
+          count: 1,
+          size: 100,
+          storageSize: 4096,
+          nindexes: 2,
+          totalIndexSize: 8192,
+        },
+      ],
+    )
+    expect(stats).toMatchObject({
+      name: 'shop',
+      collections: 1,
+      views: 1,
+      objects: 4,
+      dataSize: 400,
+      avgObjSize: 100,
+      storageSize: 8192,
+      indexes: 3,
+      indexSize: 12288,
+      totalSize: 20480,
     })
   })
 })

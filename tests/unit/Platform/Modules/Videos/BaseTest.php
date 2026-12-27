@@ -19,7 +19,7 @@ final class BaseTest extends TestCase
 {
     protected function setUp(): void
     {
-        Config::setParam('videos-codecs', require \dirname(__DIR__, 5) . '/app/config/videos-codecs.php');
+        Config::setParam('videos-codecs', \json_decode((string) \file_get_contents(\dirname(__DIR__, 5) . '/app/config/videos-codecs.json'), true, 512, JSON_THROW_ON_ERROR));
 
         if (!\defined('APP_STORAGE_VIDEOS_TMP')) {
             \define('APP_STORAGE_VIDEOS_TMP', \sys_get_temp_dir() . '/appwrite-videos-tmp-' . \uniqid('', true));

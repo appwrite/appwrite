@@ -10,6 +10,7 @@ use Utopia\Domains\Exception as DomainsException;
 use Utopia\Domains\Registrar;
 use Utopia\Domains\Registrar\Adapter;
 use Utopia\Domains\Registrar\Contact;
+use Utopia\Domains\Registrar\DelegationSigner;
 use Utopia\Domains\Registrar\Domain;
 use Utopia\Domains\Registrar\Exception\AuthException;
 use Utopia\Domains\Registrar\Exception\DomainNotFoundException;
@@ -229,6 +230,76 @@ class NameCom extends Adapter
     }
 
     /**
+     * The DS records of a domain at the registry
+     *
+     * @see https://docs.name.com/api/v1/reference/dnssecs/list-dnssecs
+     *
+     * @return list<DelegationSigner>
+     */
+    public function getDelegationSigners(string $domain): array
+    {
+        /** @var array{dnssec?: list<array{keyTag: int, algorithm: int, digestType: int, digest: string}>} $response */
+        $response = $this->sendDnssec('list', 'GET', $domain);
+
+        return array_map(fn (array $record): DelegationSigner => new DelegationSigner(
+            keyTag: $record['keyTag'],
+            algorithm: $record['algorithm'],
+            digestType: $record['digestType'],
+            digest: $record['digest'],
+        ), $response['dnssec'] ?? []);
+    }
+
+    /**
+     * Add a DS record to a domain at the registry, next to those it has
+     *
+     * @see https://docs.name.com/api/v1/reference/dnssecs/create-dnssec
+     */
+    public function addDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->sendDnssec('add', 'POST', $domain, data: [
+            'keyTag' => $signer->keyTag,
+            'algorithm' => $signer->algorithm,
+            'digestType' => $signer->digestType,
+            'digest' => $signer->digest,
+        ]);
+    }
+
+    /**
+     * Remove one DS record of a domain from the registry
+     *
+     * @see https://docs.name.com/api/v1/reference/dnssecs/delete-dnssec
+     */
+    public function removeDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->sendDnssec('remove', 'DELETE', $domain, '/' . rawurlencode($signer->digest));
+    }
+
+    /**
+     * Turn off DNSSEC by removing every DS record of a domain from the registry
+     */
+    public function removeDnssec(string $domain): void
+    {
+        foreach ($this->getDelegationSigners($domain) as $signer) {
+            $this->removeDelegationSigner($domain, $signer);
+        }
+    }
+
+    /**
+     * @param array<string, int|string>|null $data
+     * @return array<mixed>
+     */
+    private function sendDnssec(string $action, string $method, string $domain, string $path = '', ?array $data = null): array
+    {
+        try {
+            return $this->send($method, "/core/v1/domains/{$domain}/dnssec{$path}", $data);
+        } catch (RateLimitException $e) {
+            throw $e;
+        } catch (Exception $e) {
+            throw new DomainsException("Failed to {$action} DNSSEC: " . $e->getMessage(), $e->getCode(), $e);
+        }
+    }
+
+    /**
      * Contacts whose email verification is still pending, across the account
      *
      * Name.com adds a record about every 10 minutes after a registration or a
@@ -295,7 +366,11 @@ class NameCom extends Adapter
         try {
             $result = $this->send('POST', '/core/v1/contacts/verify/' . rawurlencode($verificationId) . ':resend', []);
 
-            return ($result['sent'] ?? false) === true;
+            if (!is_bool($result['sent'] ?? null)) {
+                throw new DomainsException('Missing verification confirmation');
+            }
+
+            return $result['sent'];
         } catch (RateLimitException $e) {
             throw $e;
         } catch (Exception $e) {
@@ -598,7 +673,7 @@ class NameCom extends Adapter
                 throw new PriceNotFoundException("Price not found for domain: {$domain}", 400);
             }
 
-            if ($this->cache && !$availabilityFailed) {
+            if ($this->cache instanceof \Utopia\Domains\Cache && !$availabilityFailed) {
                 $cacheData = array_map(
                     fn ($price): array => ['price' => $price !== null ? (float) $price : null, 'premium' => $isPremium],
                     $priceMap,
@@ -722,7 +797,17 @@ class NameCom extends Adapter
         }
 
         try {
-            $this->send('PATCH', "/core/v1/domains/{$domain}", $data);
+            $result = $this->send('PATCH', "/core/v1/domains/{$domain}", $data);
+            if (($result['domainName'] ?? null) !== $domain) {
+                throw new DomainsException('Missing domain update confirmation');
+            }
+
+            foreach ($data as $field => $expected) {
+                if (($result[$field] ?? null) !== $expected) {
+                    throw new DomainsException('Missing domain update confirmation');
+                }
+            }
+
             return true;
         } catch (RateLimitException|DomainsException $e) {
             throw $e;

@@ -1,0 +1,58 @@
+{
+    "aa": {
+        "name": "Avant Browser",
+        "path": "avatars/browsers/avant.png"
+    },
+    "an": {
+        "name": "Android WebView Beta",
+        "path": "avatars/browsers/android-webview-beta.png"
+    },
+    "ch": {
+        "name": "Google Chrome",
+        "path": "avatars/browsers/chrome.png"
+    },
+    "ci": {
+        "name": "Google Chrome (iOS)",
+        "path": "avatars/browsers/chrome.png"
+    },
+    "cm": {
+        "name": "Google Chrome (Mobile)",
+        "path": "avatars/browsers/chrome.png"
+    },
+    "cr": {
+        "name": "Chromium",
+        "path": "avatars/browsers/chromium.png"
+    },
+    "ff": {
+        "name": "Mozilla Firefox",
+        "path": "avatars/browsers/firefox.png"
+    },
+    "sf": {
+        "name": "Safari",
+        "path": "avatars/browsers/safari.png"
+    },
+    "mf": {
+        "name": "Mobile Safari",
+        "path": "avatars/browsers/safari.png"
+    },
+    "ps": {
+        "name": "Microsoft Edge",
+        "path": "avatars/browsers/edge.png"
+    },
+    "oi": {
+        "name": "Microsoft Edge (iOS)",
+        "path": "avatars/browsers/edge.png"
+    },
+    "om": {
+        "name": "Opera Mini",
+        "path": "avatars/browsers/opera-mini.png"
+    },
+    "op": {
+        "name": "Opera",
+        "path": "avatars/browsers/opera.png"
+    },
+    "on": {
+        "name": "Opera (Next)",
+        "path": "avatars/browsers/opera.png"
+    }
+}

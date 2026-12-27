@@ -1,0 +1,2 @@
+<!-- A script of the XHTML namespace -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><h:script xmlns:h="http://www.w3.org/1999/xhtml">alert(1)</h:script></svg>

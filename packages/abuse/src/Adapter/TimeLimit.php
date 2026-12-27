@@ -58,7 +58,7 @@ abstract readonly class TimeLimit extends Adapter
             return $this->unlimited($window);
         }
 
-        return $this->result($this->hit($this->key(), $window), $window);
+        return Result::window($this->limit, $this->hit($this->key(), $window), $window, $this->seconds);
     }
 
     #[\Override]
@@ -70,7 +70,7 @@ abstract readonly class TimeLimit extends Adapter
             return $this->unlimited($window);
         }
 
-        return $this->result($this->count($this->key(), $window), $window);
+        return Result::window($this->limit, $this->count($this->key(), $window), $window, $this->seconds);
     }
 
     #[\Override]
@@ -90,16 +90,6 @@ abstract readonly class TimeLimit extends Adapter
         }
 
         $this->unhit($this->key(), $this->window($this->now()));
-    }
-
-    private function result(int $used, int $window): Result
-    {
-        return new Result(
-            limited: $used >= $this->limit,
-            limit: $this->limit,
-            remaining: \max(0, $this->limit - $used - 1),
-            reset: $window + $this->seconds,
-        );
     }
 
     private function unlimited(int $window): Result

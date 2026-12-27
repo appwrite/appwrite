@@ -12,7 +12,7 @@ use crate::{Error, Result};
 /// PHP: `Utopia\Abuse\Challenge\Identity`.
 ///
 /// ```
-/// use utopia_abuse::challenge::Identity;
+/// use utopia_abuse::Identity;
 ///
 /// let identity = Identity::new(24, 48)?;
 /// assert_eq!(identity.ip_prefix(b"203.0.113.45")?, b"203.0.113.0/24");
@@ -69,30 +69,40 @@ impl Identity {
     ///
     /// PHP: `ipPrefix($ip)`.
     pub fn ip_prefix(&self, ip: &[u8]) -> Result<Vec<u8>> {
+        let mut out = Vec::with_capacity(48);
+        self.write_prefix(ip, &mut out, php_std::net::inet_ntop)?;
+        Ok(out)
+    }
+
+    /// Append the prefix to a reusable buffer. PHP formats IPv4-compatible
+    /// IPv6 addresses according to the host libc, so accept its formatter.
+    pub fn write_prefix(
+        &self,
+        ip: &[u8],
+        out: &mut Vec<u8>,
+        format_ipv6: impl FnOnce(&[u8]) -> Option<String>,
+    ) -> Result<()> {
+        use php_std::net::PackedAddr;
+        use std::io::Write;
+
         let ip = php_std::string::trim(ip, php_std::string::TRIM_CHARACTERS);
-        if ip.is_empty() {
-            return Ok(Vec::new());
-        }
         let packed = php_std::net::inet_pton(ip).map_err(|e| Error::Value(e.to_string()))?;
-        let Some(packed) = packed else {
-            return Ok(ip.to_vec());
-        };
-        let binary = packed.as_bytes();
-        let bits = if binary.len() == 4 { self.ipv4_bits } else { self.ipv6_bits };
-        let masked: Vec<u8> = binary
-            .iter()
-            .enumerate()
-            .map(|(i, byte)| {
-                let keep = (bits - i as i64 * 8).clamp(0, 8);
-                byte & ((0xFF_u32 << (8 - keep)) & 0xFF) as u8
-            })
-            .collect();
-        let mut prefix = match php_std::net::inet_ntop(&masked) {
-            Some(prefix) => prefix.into_bytes(),
-            None => ip.to_vec(),
-        };
-        prefix.extend_from_slice(format!("/{bits}").as_bytes());
-        Ok(prefix)
+        match packed {
+            None => out.extend_from_slice(ip),
+            Some(PackedAddr::V4(bytes)) => {
+                let mask = u32::MAX.checked_shl((32 - self.ipv4_bits) as u32).unwrap_or(0);
+                let address = std::net::Ipv4Addr::from(u32::from_be_bytes(bytes) & mask);
+                write!(out, "{address}/{}", self.ipv4_bits).expect("writing to a Vec");
+            }
+            Some(PackedAddr::V6(bytes)) => {
+                let mask = u128::MAX.checked_shl((128 - self.ipv6_bits) as u32).unwrap_or(0);
+                let masked = (u128::from_be_bytes(bytes) & mask).to_be_bytes();
+                let text = format_ipv6(&masked);
+                out.extend_from_slice(text.as_ref().map_or(ip, String::as_bytes));
+                write!(out, "/{}", self.ipv6_bits).expect("writing to a Vec");
+            }
+        }
+        Ok(())
     }
 
     /// The SHA-256 of the User-Agent, in hex, so a credential minted for one
@@ -100,7 +110,14 @@ impl Identity {
     ///
     /// PHP: `userAgentHash($userAgent)`.
     pub fn user_agent_hash(&self, user_agent: &[u8]) -> String {
-        hex::encode(Sha256::digest(user_agent))
+        String::from_utf8(self.user_agent_hex(user_agent).to_vec()).expect("hexadecimal ASCII")
+    }
+
+    /// Write the same SHA-256 hex digits without allocating a Rust string.
+    pub fn user_agent_hex(&self, user_agent: &[u8]) -> [u8; 64] {
+        let mut hex = [0; 64];
+        hex::encode_to_slice(Sha256::digest(user_agent), &mut hex).expect("64 hex digits");
+        hex
     }
 }
 

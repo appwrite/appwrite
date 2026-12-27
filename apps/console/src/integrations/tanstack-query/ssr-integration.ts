@@ -2,15 +2,11 @@ import {
   defaultShouldDehydrateQuery,
   dehydrate,
   hydrate,
+  type DehydratedState,
   type Query,
   type QueryClient,
 } from '@tanstack/react-query'
 import type { AnyRouter } from '@tanstack/react-router'
-
-type DehydratedQuery = {
-  queryKey: unknown
-  state?: { status?: string; dataUpdatedAt?: number }
-}
 
 /**
  * Session and header queries must stay on the client QueryClient. SSR payloads
@@ -108,9 +104,9 @@ export function setupQueryClientRouterIntegration(
   router.options.hydrate = async (dehydrated) => {
     await ogHydrate?.(dehydrated)
     const incoming = dehydrated.dehydratedQueryClient as
-      | { queries?: DehydratedQuery[]; mutations?: unknown[] }
+      | DehydratedState
       | undefined
-    if (!incoming?.queries?.length) return
+    if (!incoming?.queries.length) return
 
     hydrate(queryClient, {
       ...incoming,

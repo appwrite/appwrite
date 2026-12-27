@@ -143,10 +143,10 @@ describe('planStatement', () => {
       'db.orders.explain("executionStats").find({ total: { $gt: 10 } })',
     ]) {
       const { command } = step(text)
-      expect(command.verbosity).toBe('executionStats')
-      expect(command.explain).toMatchObject({
-        find: 'orders',
-        filter: { total: { $gt: int(10) } },
+      expect(command).toMatchObject({
+        aggregate: 'orders',
+        pipeline: [{ $match: { total: { $gt: int(10) } } }],
+        explain: true,
       })
     }
   })

@@ -25,6 +25,7 @@ import { DatabaseSidebarNavItem } from '../_components/DatabaseSidebarNavItem'
 import { DedicatedDatabaseSafeguardWarningIcon } from '../_components/DedicatedDatabaseSafeguardWarningIcon'
 import { useDedicatedDatabaseSafeguards } from '../_components/useDedicatedDatabaseSafeguards'
 import { useT } from '@/lib/i18n/translate'
+import { MONGO_OPERATIONS_AVAILABLE } from '@/lib/mongo/commands'
 
 type MongoDatabaseNavProps = {
   projectId: string
@@ -97,17 +98,19 @@ export function MongoDatabaseNav({
             </span>
           </DatabaseSidebarNavItem>
         ) : null}
-        <DatabaseSidebarNavItem
-          disabled={provisioning}
-          disabledTooltip={DEDICATED_DATABASE_PROVISIONING_RESTRICTED_MESSAGE}
-          className={navLinkClass(activeTab === 'connections')}
-          {...nav.connections()}
-        >
-          <Cable className="h-3.5 w-3.5 shrink-0" />
-          <span className={SECONDARY_SIDEBAR_NAV_LINK_LABEL_CLASS}>
-            {t('Connections')}
-          </span>
-        </DatabaseSidebarNavItem>
+        {MONGO_OPERATIONS_AVAILABLE ? (
+          <DatabaseSidebarNavItem
+            disabled={provisioning}
+            disabledTooltip={DEDICATED_DATABASE_PROVISIONING_RESTRICTED_MESSAGE}
+            className={navLinkClass(activeTab === 'connections')}
+            {...nav.connections()}
+          >
+            <Cable className="h-3.5 w-3.5 shrink-0" />
+            <span className={SECONDARY_SIDEBAR_NAV_LINK_LABEL_CLASS}>
+              {t('Connections')}
+            </span>
+          </DatabaseSidebarNavItem>
+        ) : null}
         {features.databaseBackups ? (
           <DatabaseSidebarNavItem
             disabled={provisioning}

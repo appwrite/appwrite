@@ -4,11 +4,11 @@
 
 use std::sync::Mutex;
 
-use serde_json::{Map, Value as Json};
+use serde_json::Value as Json;
 use utopia_validators::object::Validator;
 
-use appwrite_core::mail::{self, Mail};
-use appwrite_core::platform::Context;
+use appwrite_core::mail;
+use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::{Error, ErrorType, Result};
 
 /// The `redirectValidator` resource as a param validator: its description is the reason the
@@ -22,12 +22,11 @@ pub(crate) struct Redirect {
 
 impl Redirect {
     pub(crate) fn of(context: &Context) -> Self {
-        Self {
-            hosts: context.allowed_hostnames(),
-            schemes: context.allowed_schemes(),
-            force_https: context.state.config.force_https,
-            error: Mutex::new("Invalid URI.".to_owned()),
-        }
+        Self::new(context.allowed_hostnames(), context.allowed_schemes(), context.state.config.force_https)
+    }
+
+    pub(crate) fn new(hosts: Vec<String>, schemes: Vec<String>, force_https: bool) -> Self {
+        Self { hosts, schemes, force_https, error: Mutex::new("Invalid URI.".to_owned()) }
     }
 
     /// `setAllowedHostnames([...getAllowedHostnames(), $host])`.
@@ -57,72 +56,9 @@ impl Validator for Redirect {
 
 /// The project's base template for a mail (`smtpBaseTemplate`), or `GENERAL_BAD_REQUEST` when
 /// the `FileName` validator refuses it.
-pub(crate) fn base_template(context: &Context) -> Result<String> {
-    mail::base_template(&context.project)
+pub(crate) fn base_template(context: &ActionContext<'_>) -> Result<String> {
+    mail::base_template(context.project())
         .ok_or_else(|| Error::with_message(ErrorType::GeneralBadRequest, "Invalid template path"))
 }
 
-/// The link mail of `kind` (`verification` or `recovery`): the locale's texts in the inner base
-/// template, or the project's custom template when it has custom SMTP, in the project's base
-/// template, with the link `redirect` the account follows.
-pub(crate) struct LinkMail<'a> {
-    pub kind: &'static str,
-    pub template: &'static str,
-    pub base: &'a str,
-    pub email: &'a str,
-    pub name: &'a str,
-    /// The `user` variable.
-    pub user: Json,
-    pub redirect: &'a str,
-    /// Whether the variables open with the locale's `heading` (the verification mail does).
-    pub heading: bool,
-}
-
-/// [`LinkMail`] as the mail queued (`Verifications/Email/Create.php:93-221`).
-pub(crate) fn link_mail(context: &Context, input: LinkMail<'_>) -> Result<Mail> {
-    let kind = input.kind;
-    let text = |key: &str| context.text(&format!("emails.{kind}.{key}"), None);
-    let subject = text("subject");
-    let preview = text("preview");
-    let custom = mail::custom_template(context, &format!("email.{kind}"));
-    let mut template = mail::template_file(context, "email-inner-base.tpl")?.param("{{body}}", &text("body"), false);
-    for key in ["hello", "footer", "thanks", "buttonText", "signature"] {
-        template = template.param(&format!("{{{{{key}}}}}"), &text(key), true);
-    }
-    let mut body = template.render();
-    let (smtp, replaced) = mail::token_smtp(context, &custom, &subject);
-    let subject = match replaced {
-        Some((custom_body, custom_subject)) => {
-            body = custom_body;
-            custom_subject
-        }
-        None => subject,
-    };
-
-    let mut variables = Map::new();
-    if input.heading {
-        variables.insert("heading".into(), Json::String(text("heading")));
-    }
-    variables.insert("direction".into(), Json::String(context.text("settings.direction", None)));
-    variables.insert("user".into(), input.user);
-    variables.insert("redirect".into(), Json::String(input.redirect.to_owned()));
-    variables.insert("project".into(), mail::project_name(context));
-    variables.insert("team".into(), Json::String(String::new()));
-    let platform = &context.state.config.platform;
-    if input.base == mail::BRANDED {
-        mail::branded_variables(platform, &mut variables);
-    }
-    Ok(Mail {
-        recipient: input.email.to_owned(),
-        name: input.name.to_owned(),
-        subject,
-        template: input.template,
-        body_template: mail::config_template_path(context, &format!("{}.tpl", input.base)),
-        body,
-        preview,
-        smtp,
-        variables,
-        custom_mail_options: if context.project.is_console() { mail::platform_sender(platform) } else { Map::new() },
-        headers: Map::new(),
-    })
-}
+pub(crate) use appwrite_core::mail::{LinkMail, link_mail};

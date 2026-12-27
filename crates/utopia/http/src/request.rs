@@ -139,7 +139,7 @@ impl Request {
         let mut form = Form::None;
         for (name, value) in headers {
             if name.eq_ignore_ascii_case("cookie") {
-                // Swoole parses cookies out of the headers (`http_parse_cookie`).
+                // Keep cookie parsing separate from normal header lookups.
                 cookie_lines.push(value.to_owned());
                 continue;
             }
@@ -813,6 +813,13 @@ impl Request {
                     total += 2;
                 }
                 total += v.len();
+            }
+        }
+        // PHP counts Cookie as one header, joining repeated values with ", ".
+        if let Some((first, rest)) = self.cookie_lines.split_first() {
+            total += usize::from(!self.headers.is_empty()) + "cookie: ".len() + first.len();
+            for line in rest {
+                total += 2 + line.len();
             }
         }
         total + self.raw_payload().len()

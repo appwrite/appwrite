@@ -18,7 +18,7 @@ pub(in crate::platform) fn security(context: &mut Context) -> Result<()> {
     // -- CORS / origin (I4) ----------------------------------------------------
     let origin = context.request.header_or_empty("origin").to_owned();
     let authenticated_by_key = context.key.as_ref().is_some_and(|k| k.role == roles::KEYS && !k.expired);
-    if !origin.is_empty() && !authenticated_by_key && !context.route.labels.any_origin {
+    if !origin.is_empty() && !authenticated_by_key && !context.route.labels().any_origin {
         // An edition's bearer credential is sent by any origin: it only has to be a URL.
         if context.state.hooks.bearer(context) {
             if utopia_validators::url_str(&utopia_validators::url_ascii(origin.as_bytes())) {

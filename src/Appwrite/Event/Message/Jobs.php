@@ -8,7 +8,9 @@ use Utopia\Database\Document;
  * A single jobs-service callback (CloudEvents envelope) handed off to the jobs
  * worker. `project` provides the DI context so the worker can resolve
  * `dbForProject`; `event` is the CloudEvent `type`; `data` is the event `data`
- * payload; `id` is the CloudEvent id used for de-duplication.
+ * payload; `id` is the CloudEvent id used for de-duplication; `time` is when
+ * the jobs-service emitted it, so a callback delivered late is not timed by
+ * its arrival.
  */
 final class Jobs extends Base
 {
@@ -17,6 +19,7 @@ final class Jobs extends Base
         public readonly string $id,
         public readonly string $event,
         public readonly array $data = [],
+        public readonly string $time = '',
     ) {
     }
 
@@ -28,6 +31,7 @@ final class Jobs extends Base
             'id' => $this->id,
             'event' => $this->event,
             'data' => $this->data,
+            'time' => $this->time,
         ];
     }
 
@@ -39,6 +43,7 @@ final class Jobs extends Base
             id: $data['id'] ?? '',
             event: $data['event'] ?? '',
             data: $data['data'] ?? [],
+            time: $data['time'] ?? '',
         );
     }
 }

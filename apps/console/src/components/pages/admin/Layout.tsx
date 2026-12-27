@@ -31,6 +31,7 @@ import { adminStaffQueryOptions } from '@/lib/react-query/hooks/admin'
 import { consoleAccountQueryOptions } from '@/lib/react-query/hooks/auth'
 import { cn } from '@/lib/utils'
 import { AdminActionHost } from './actions/ActionHost'
+import { REVEAL_CLASSNAME } from './_components/Cells'
 import { RailLayout, SplitLayout } from './_components/Columns'
 import { OperationsNav } from './_components/OperationsNav'
 import { AdminRail, focusAdminSearch } from './_components/Rail'
@@ -241,33 +242,29 @@ function StaffStack() {
         className="flex h-8 w-20 cursor-pointer items-center justify-end -space-x-2 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label="Staff"
       >
-        {staff.isPending
-          ? Array.from({ length: STAFF_AVATARS }, (_, index) => (
+        {people.map((person, index) => (
+          <Tooltip key={person.$id}>
+            <TooltipTrigger asChild>
               <span
-                key={index}
-                className={cn(AVATAR_FRAME, 'animate-pulse bg-muted')}
-                style={{ zIndex: STAFF_AVATARS - index }}
-              />
-            ))
-          : people.map((person, index) => (
-              <Tooltip key={person.$id}>
-                <TooltipTrigger asChild>
-                  <span className={AVATAR_FRAME} style={{ zIndex: STAFF_AVATARS + 1 - index }}>
-                    <PhotoAvatar
-                      userId={person.$id}
-                      name={person.name || person.email}
-                      size="md"
-                      className="h-full w-full"
-                    />
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>{person.name || person.email}</TooltipContent>
-              </Tooltip>
-            ))}
+                className={cn(AVATAR_FRAME, REVEAL_CLASSNAME)}
+                style={{ zIndex: STAFF_AVATARS + 1 - index }}
+              >
+                <PhotoAvatar
+                  userId={person.$id}
+                  name={person.name || person.email}
+                  size="md"
+                  className="h-full w-full"
+                />
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{person.name || person.email}</TooltipContent>
+          </Tooltip>
+        ))}
         {more > 0 ? (
           <span
             className={cn(
               AVATAR_FRAME,
+              REVEAL_CLASSNAME,
               'flex items-center justify-center bg-muted text-[11px] font-medium leading-none tabular-nums text-foreground/80',
             )}
           >

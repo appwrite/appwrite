@@ -13,7 +13,7 @@ dependencies {
   implementation("io.ktor:ktor-server-netty:3.5.2")
   implementation("io.ktor:ktor-server-content-negotiation:3.5.2")
   implementation("io.ktor:ktor-serialization-gson:3.5.2")
-  implementation("io.appwrite:sdk-for-kotlin:19.1.0")
+  implementation("io.appwrite:sdk-for-kotlin:25.0.0")
 }
 
 application {

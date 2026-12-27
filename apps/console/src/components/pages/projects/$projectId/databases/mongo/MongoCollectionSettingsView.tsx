@@ -42,9 +42,10 @@ import {
   useUpdateMongoCollection,
   useValidateMongoCollection,
 } from '@/lib/react-query/hooks'
-import type {
-  MongoCollectionInfo,
-  MongoCollectionStats,
+import {
+  isMongoExecutionCommand,
+  type MongoCollectionInfo,
+  type MongoCollectionStats,
 } from '@/lib/mongo/commands'
 import {
   formatShell,
@@ -166,6 +167,10 @@ function typeLabel(
     return t('Clustered collection')
   return t('Collection')
 }
+
+/** Whether the API runs `renameCollection` and `validate`. */
+const RENAME_AVAILABLE = isMongoExecutionCommand('renameCollection')
+const VALIDATE_AVAILABLE = isMongoExecutionCommand('validate')
 
 function ValidateResult({ reply }: { reply: EJsonObject }) {
   const t = useT()
@@ -347,7 +352,16 @@ export function MongoCollectionSettingsView({
         )
       : isTimeseries
         ? t('Time series collections cannot be renamed.')
-        : undefined)
+        : !RENAME_AVAILABLE
+          ? t(
+              'Renaming needs the renameCollection command, which the Console cannot run on this database. Connect with mongosh to rename the collection.',
+            )
+          : undefined)
+  const validateReason = VALIDATE_AVAILABLE
+    ? undefined
+    : t(
+        'Checking needs the validate command, which the Console cannot run on this database. Connect with mongosh and run db.collection.validate().',
+      )
 
   const handleRename = async () => {
     const next = name.trim()
@@ -878,6 +892,7 @@ export function MongoCollectionSettingsView({
                 <>
                   <ActionButton
                     variant="outline"
+                    disabledReason={validateReason}
                     disabled={validateCollection.isPending}
                     onClick={() => void handleValidate()}
                   >
@@ -891,6 +906,7 @@ export function MongoCollectionSettingsView({
                       id="mongo-validate-full"
                       checked={fullValidate}
                       onCheckedChange={setFullValidate}
+                      disabled={Boolean(validateReason)}
                     />
                     <Label
                       htmlFor="mongo-validate-full"
@@ -906,7 +922,7 @@ export function MongoCollectionSettingsView({
                 <ValidateResult reply={validateReply} />
               ) : (
                 <p className="text-[13px] text-muted-foreground">
-                  {t('Run a check to see the result here.')}
+                  {validateReason ?? t('Run a check to see the result here.')}
                 </p>
               )}
             </Card>

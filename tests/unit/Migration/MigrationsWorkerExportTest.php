@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Migration;
 
+use Appwrite\Auth\SigningKey;
 use Appwrite\Event\Publisher\Mail as MailPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
@@ -46,6 +47,7 @@ final class MigrationsWorkerExportTest extends TestCase
             ->with(
                 'bucket_1',
                 $this->callback(function (Document $document) use (&$files): bool {
+                    $document->setAttribute('$sequence', \count($files) + 1);
                     $files[] = $document;
                     return true;
                 })
@@ -103,8 +105,10 @@ final class MigrationsWorkerExportTest extends TestCase
         };
 
         $previousKey = \getenv('_APP_OPENSSL_KEY_V1');
+        $previousSigningKey = \getenv('_APP_SIGNING_KEY_V1');
         $previousDomain = \getenv('_APP_DOMAIN');
         \putenv('_APP_OPENSSL_KEY_V1=test-key');
+        \putenv('_APP_SIGNING_KEY_V1=test-signing-key');
         \putenv('_APP_DOMAIN=example.test');
 
         try {
@@ -132,13 +136,26 @@ final class MigrationsWorkerExportTest extends TestCase
                 $this->assertSame($case['name'], $file->getAttribute('name'));
                 $this->assertSame('/tmp/' . $case['id'] . '.json', $file->getAttribute('path'));
                 $this->assertSame('signature:/tmp/' . $case['id'] . '.json', $file->getAttribute('signature'));
-                $this->assertStringContainsString(
-                    '/v1/storage/buckets/default/files/' . $file->getId() . '/push',
-                    (string) $migration->getAttribute('options')['downloadUrl']
-                );
+                $downloadUrl = (string) $migration->getAttribute('options')['downloadUrl'];
+                $components = \parse_url($downloadUrl);
+                $this->assertIsArray($components);
+                $this->assertSame('/v1/storage/buckets/default/files/' . $file->getId() . '/download', $components['path'] ?? '');
+                \parse_str($components['query'] ?? '', $query);
+                $this->assertSame('console', $query['project'] ?? null);
+                $this->assertIsString($query['token'] ?? null);
+                $this->assertLessThanOrEqual(512, \strlen($query['token']));
+                $claims = SigningKey::decode($query['token']);
+                $this->assertSame(TOKENS_RESOURCE_TYPE_FILES, $claims['resourceType'] ?? null);
+                $this->assertSame('console', $claims['projectId'] ?? null);
+                $this->assertSame('default', $claims['bucketId'] ?? null);
+                $this->assertSame($file->getId(), $claims['fileId'] ?? null);
+                $this->assertSame('1', $claims['bucketInternalId'] ?? null);
+                $this->assertSame((string) $file->getSequence(), $claims['fileInternalId'] ?? null);
+                $this->assertIsInt($claims['exp'] ?? null);
             }
         } finally {
             $this->restoreEnvironment('_APP_OPENSSL_KEY_V1', $previousKey);
+            $this->restoreEnvironment('_APP_SIGNING_KEY_V1', $previousSigningKey);
             $this->restoreEnvironment('_APP_DOMAIN', $previousDomain);
         }
 

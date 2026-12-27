@@ -1,6 +1,6 @@
 [package]
 name = "utopia-compression"
-description = "Compression algorithms (Brotli, Deflate, GZIP, LZ4, Snappy, XZ, Zstd) and Accept-Encoding negotiation, byte for byte as PHP's extensions."
+description = "Compression algorithms (Brotli, Deflate, GZIP, LZ4, Snappy, XZ, Zstd) behind one trait, and Accept-Encoding negotiation."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -17,7 +17,7 @@ brotli = ["dep:brotlic-sys"]
 lz4 = ["dep:lz4-sys"]
 xz = ["dep:lzma-rust2"]
 zlib = ["dep:libz-sys"]
-zstd = ["dep:zstd-safe"]
+zstd = ["dep:zstd-safe", "dep:zstd-sys"]
 
 [dependencies]
 # The C libraries PHP's extensions link, at the same versions: brotli 1.2.1 and LZ4 1.10.0 built
@@ -32,9 +32,11 @@ thiserror.workspace = true
 # Legacy frames (zstd v0.5 to v0.7) are recognised, as by the libzstd PHP links; `experimental`
 # for contexts on a caller's allocator (`ZSTD_createCCtx_advanced()`).
 zstd-safe = { workspace = true, optional = true, features = ["legacy", "experimental"] }
+# Not called directly: holds the bundled libzstd at 1.5.7 (see the workspace manifest).
+zstd-sys = { workspace = true, optional = true }
 
 [package.metadata.utopia]
-category = "utilities"
+category = "processing"
 php-sync = "8053de67394b55f7237191aa4569a16f666da749"
 
 [lints]

@@ -63,6 +63,7 @@ import {
 } from '@/lib/usage/storage-usage'
 import { isUsageBreakdownResourceLookupPending } from '@/lib/usage/usage-resource-filters'
 import { formatApiEndpointDisplay, getApiEndpoint } from '@/lib/appwrite/sdk'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip,
@@ -72,7 +73,7 @@ import {
 } from '@/components/ui/tooltip'
 import type { ProjectPlatform } from '@/lib/utils/platform'
 import type { AddAppKind } from '@/lib/add-app-wizard/types'
-import { ApiKeyDrawer } from '../api-keys/ApiKeyDrawer'
+import { ApiKeyDrawer, type ApiKeyFormData } from '../api-keys/ApiKeyDrawer'
 import { PlatformDrawer } from '../apps/_components/PlatformDrawer'
 import { toast } from 'sonner'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -153,6 +154,7 @@ export function View({ projectId }: ViewProps) {
     useState<ProjectPlatform | null>(null)
   const { features, isCloud } = useConsoleProfile()
   const { project } = useProject(projectId)
+  const environmentId = useActiveEnvironmentId(projectId)
   const { plan: organizationPlan } = useOrganizationPlan(project?.teamId)
   const usageLogRetentionHours = useMemo(
     () => getUsageLogRetentionHoursFromPlan(organizationPlan),
@@ -829,11 +831,7 @@ export function View({ projectId }: ViewProps) {
     setCreateDrawerOpen(true)
   }
 
-  const handleCreate = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreate = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: () => {
         toast.success(t('API key created successfully'))
@@ -886,11 +884,7 @@ export function View({ projectId }: ViewProps) {
     setUpdateDrawerOpen(true)
   }
 
-  const handleUpdateSubmit = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleUpdateSubmit = (data: ApiKeyFormData) => {
     if (!selectedKeyId) return
 
     updateMutation.mutate(
@@ -985,6 +979,32 @@ export function View({ projectId }: ViewProps) {
             {/* Right: Project ID and Region/Endpoint labels */}
             <TooltipProvider delayDuration={0}>
               <div className="flex items-center gap-2 overflow-hidden">
+                {/* Environment ID first, purple like an environment's lines in code */}
+                {environmentId ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        onClick={() =>
+                          copyToClipboard(environmentId, 'environmentId')
+                        }
+                        className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-purple-500/40 bg-purple-500/15 px-2.5 py-1.5 font-mono text-[12px] text-purple-700 transition-colors hover:bg-purple-500/25 dark:text-purple-300"
+                      >
+                        <span className="truncate max-w-[120px] sm:max-w-[180px]">
+                          {environmentId}
+                        </span>
+                        {copiedField === 'environmentId' ? (
+                          <Check className="h-3 w-3 shrink-0 text-emerald-500" />
+                        ) : (
+                          <Copy className="h-3 w-3 shrink-0" />
+                        )}
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom">
+                      <p>{t('Copy environment ID')}</p>
+                    </TooltipContent>
+                  </Tooltip>
+                ) : null}
+
                 {/* Project ID Label */}
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -1459,6 +1479,7 @@ export function View({ projectId }: ViewProps) {
         onOpenChange={setCreateDrawerOpen}
         onSubmit={handleCreate}
         isLoading={createMutation.isPending}
+        projectId={projectId}
       />
 
       {/* Update Drawer */}
@@ -1474,6 +1495,7 @@ export function View({ projectId }: ViewProps) {
         onSubmit={handleUpdateSubmit}
         isLoading={updateMutation.isPending}
         apiKey={updateKeyData}
+        projectId={projectId}
       />
 
       {/* Delete Confirmation Dialog */}

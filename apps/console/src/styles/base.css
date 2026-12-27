@@ -730,6 +730,22 @@ pre.prism-code .token-line > span {
 }
 
 @layer components {
+  /* SpriteIcon draws Lucide icons through <use>, so the Lucide stroke defaults live here. */
+  .sprite-icon {
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* ProductAvatarsList renders on the homepage and pricing page, not only where home.css loads. */
+  .product-avatar {
+    @apply flex size-9 items-center justify-center rounded-full border border-muted-foreground/6 bg-muted-foreground/[0.025] shadow-none ring-1 ring-background backdrop-blur-sm transition-[border-color,opacity,transform] duration-300 hover:z-10 hover:scale-105 hover:border-muted-foreground/10 hover:bg-muted-foreground/[0.04] sm:size-10 dark:bg-muted/10;
+  }
+
   /* Neutral inline links - dotted underline, no brand pink. */
   .link-neutral,
   :is(.docs-prose, .policy-prose, .prose-links-neutral) a[href]:not(.link-unstyled) {

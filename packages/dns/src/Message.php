@@ -4,6 +4,7 @@ namespace Utopia\DNS;
 
 use Utopia\DNS\Exception\Message\DecodingException;
 use Utopia\DNS\Exception\Message\PartialDecodingException;
+use Utopia\DNS\Message\Edns;
 use Utopia\DNS\Message\Header;
 use Utopia\DNS\Message\Question;
 use Utopia\DNS\Message\Record;
@@ -21,6 +22,12 @@ final readonly class Message
      */
     public const int MAX_UDP_SIZE = 512;
 
+    /**
+     * Largest UDP message to send or ask for with EDNS: fits the smallest IPv6 packet, so it is
+     * never fragmented (RFC 9715).
+     */
+    public const int MAX_EDNS_SIZE = 1232;
+
     public const int RCODE_NOERROR = 0;
     public const int RCODE_FORMERR = 1;
     public const int RCODE_SERVFAIL = 2;
@@ -32,6 +39,9 @@ final readonly class Message
     public const int RCODE_NXRRSET = 8;
     public const int RCODE_NOTAUTH = 9;
     public const int RCODE_NOTZONE = 10;
+
+    /** Needs EDNS: its high bits travel in the OPT record. */
+    public const int RCODE_BADVERS = 16;
 
     /**
      * @param Header $header The header of the message.
@@ -85,6 +95,7 @@ final readonly class Message
         Question $question,
         ?int $id = null,
         bool $recursionDesired = true,
+        ?Edns $edns = null,
     ): self {
         if ($id === null) {
             $id = random_int(0, 0xFFFF);
@@ -102,10 +113,10 @@ final readonly class Message
             questionCount: 1,
             answerCount: 0,
             authorityCount: 0,
-            additionalCount: 0,
+            additionalCount: $edns instanceof Edns ? 1 : 0,
         );
 
-        return new self($header, [$question]);
+        return new self($header, [$question], additional: $edns instanceof Edns ? [$edns->toRecord()] : []);
     }
 
     /**
@@ -204,14 +215,24 @@ final readonly class Message
      * RFC 2181 Section 9:
      * - Sections are dropped from the end first (additional → authority → answers)
      * - Authority and additional are all-or-nothing; answers allow partial inclusion
-     * - TC flag is only set when answer records couldn't all fit
+     * - TC flag is only set when answer records, or a signed proof in authority, couldn't all fit
+     * - An OPT record always fits: room is kept for it
      * - Questions are always preserved
      *
      * @param int|null $maxSize Maximum packet size (e.g., 512 for UDP per RFC 1035)
+     * @param Edns|null $edns EDNS options to send with the message
      * @return string The encoded DNS packet
      */
-    public function encode(?int $maxSize = null): string
+    public function encode(?int $maxSize = null, ?Edns $edns = null): string
     {
+        if ($edns instanceof Edns) {
+            $options = $edns->toRecord()->encode();
+            $packet = $this->encode($maxSize === null ? null : $maxSize - \strlen($options));
+            $additionalCount = Header::decode($packet)->additionalCount + 1;
+
+            return substr_replace($packet, pack('n', $additionalCount), Header::LENGTH - 2, 2) . $options;
+        }
+
         $packet = $this->header->encode();
         foreach ($this->questions as $question) {
             $packet .= $question->encode();
@@ -262,6 +283,7 @@ final readonly class Message
         // TC=1 response that merely encoded zero answers isn't NODATA — the
         // client will retry over TCP and the AA claim remains accurate.
         $authorityDropped = $authorityCount < \count($this->authority);
+        $proofDropped = $authorityDropped && array_any($this->authority, fn (Record $record): bool => $record->type === Record::TYPE_RRSIG);
         $isNodataOrNxdomain = ($this->header->responseCode === self::RCODE_NOERROR && $this->answers === [])
             || $this->header->responseCode === self::RCODE_NXDOMAIN;
         $authoritative = ($authorityDropped && $isNodataOrNxdomain)
@@ -276,7 +298,7 @@ final readonly class Message
             isResponse: $this->header->isResponse,
             opcode: $this->header->opcode,
             authoritative: $authoritative,
-            truncated: $answersTruncated || $this->header->truncated,
+            truncated: $answersTruncated || $proofDropped || $this->header->truncated,
             recursionDesired: $this->header->recursionDesired,
             recursionAvailable: $this->header->recursionAvailable,
             responseCode: $this->header->responseCode,
@@ -284,6 +306,7 @@ final readonly class Message
             answerCount: $answerCount,
             authorityCount: $authorityCount,
             additionalCount: $additionalCount,
+            authenticated: $this->header->authenticated,
         );
 
         return $header->encode() . substr($packet, Header::LENGTH);

@@ -320,7 +320,7 @@ export function InstallTrackingDialog({
 
         <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-6 py-5 md:grid-cols-[0.8fr_1.6fr] md:overflow-hidden">
           {/* Left: what the code does, caveats, IDs and live status. */}
-          <div className="flex min-h-0 min-w-0 flex-col gap-5 md:overflow-y-auto">
+          <div className="flex min-w-0 flex-col gap-5 md:min-h-0 md:overflow-y-auto">
             <div>
               <h4 className="text-[13px] font-semibold text-foreground">
                 {t('What the code does')}

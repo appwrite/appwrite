@@ -103,11 +103,11 @@ export function UploadFile({
       bucket?.allowedFileExtensions &&
       bucket.allowedFileExtensions.length > 0
     ) {
+      const allowed = bucket.allowedFileExtensions.map((ext) =>
+        ext.trim().replace(/^\./, '').toLowerCase(),
+      )
       const fileExtension = fileToValidate.name.split('.').pop()?.toLowerCase()
-      if (
-        !fileExtension ||
-        !bucket.allowedFileExtensions.includes(fileExtension)
-      ) {
+      if (!fileExtension || !allowed.includes(fileExtension)) {
         return `${t('Only')} ${bucket.allowedFileExtensions.join(', ')} ${t('files allowed')}`
       }
     }

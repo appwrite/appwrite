@@ -1,13 +1,11 @@
 import { Link, createFileRoute, getRouteApi, notFound } from '@tanstack/react-router'
-import { ArrowUpRight, Gauge, Network } from 'lucide-react'
-import { advantage } from '@/components/Bench'
+import { ArrowUpRight, Network, Star } from 'lucide-react'
 import { CodeBlock, ExampleView, Examples } from '@/components/Code'
+import { GitHubMark } from '@/components/Logo'
 import { Markdown } from '@/components/Markdown'
-import { PageHeader, Section, WithToc } from '@/components/Page'
-import { StatusBadge } from '@/components/Status'
+import { PageHeader, Section, VersionBadge, WithToc } from '@/components/Page'
 import { Time } from '@/components/Time'
-import { SizeLine } from '@/components/Size'
-import { KIND_ORDER, KIND_TITLE, STATUS, formatCount, guideHeadings, isTopLevel, itemHash, loadLibrary, moduleSplat, slug, summary, type LibrarySummary } from '@/lib/docs'
+import { KIND_ORDER, KIND_TITLE, formatCount, guideHeadings, isTopLevel, itemHash, loadLibrary, moduleSplat, slug, summary, type LibrarySummary } from '@/lib/docs'
 
 const root = getRouteApi('__root__')
 
@@ -21,7 +19,6 @@ export const Route = createFileRoute('/$lib/')({
       install: lib.install,
       overview: lib.overview,
       guide: lib.guide,
-      classes: lib.classes,
       examples: lib.examples,
       modules: lib.modules
         .filter((m) => m.path)
@@ -32,7 +29,7 @@ export const Route = createFileRoute('/$lib/')({
   component: LibraryPage,
 })
 
-/** Where the library sits: its dependencies, its dependents, its place on the map, and its links out. */
+/** Where the library sits: its dependencies, its dependents, its place on the map, and its links out (docs.rs, and its GitHub repository with its stars). */
 function Ecosystem({ l }: { l: LibrarySummary }) {
   const { rust, used_by } = l.counts.dependencies
   const link = 'inline-flex items-center gap-1 hover:text-foreground'
@@ -41,12 +38,6 @@ function Ecosystem({ l }: { l: LibrarySummary }) {
       <Link to="/$lib/dependencies" params={{ lib: l.slug }} className={link}>
         {rust} {rust === 1 ? 'dependency' : 'dependencies'} · {[used_by ? `used by ${used_by} ${used_by === 1 ? 'crate' : 'crates'}` : null, l.counts.appwrite ? 'in Appwrite' : null].filter(Boolean).join(', ') || 'used by nothing yet'}
       </Link>
-      {l.bench ? (
-        <Link to="/$lib/benchmarks" params={{ lib: l.slug }} className={`${link} text-ink-soft`}>
-          <Gauge className="size-3.5 text-rust" />
-          {advantage(l.bench.speedup)} than PHP
-        </Link>
-      ) : null}
       <Link to="/map" hash={l.slug} className={link}>
         <Network className="size-3.5" />
         On the map
@@ -54,6 +45,19 @@ function Ecosystem({ l }: { l: LibrarySummary }) {
       {l.rust ? (
         <a href={l.rust.docs} className={link}>
           docs.rs
+          <ArrowUpRight className="size-3" />
+        </a>
+      ) : null}
+      {l.rust?.repository ? (
+        <a href={l.rust.repository} className={link} title={l.rust.stars == null ? undefined : `${formatCount(l.rust.stars)} ${l.rust.stars === 1 ? 'star' : 'stars'} on GitHub`}>
+          <GitHubMark className="size-3.5" />
+          GitHub
+          {l.rust.stars == null ? null : (
+            <span className="inline-flex items-center gap-1 font-mono text-[12px] tabular-nums">
+              <Star className="size-3" />
+              {formatCount(l.rust.stars)}
+            </span>
+          )}
           <ArrowUpRight className="size-3" />
         </a>
       ) : null}
@@ -66,54 +70,12 @@ function Ecosystem({ l }: { l: LibrarySummary }) {
   )
 }
 
-/** What Appwrite runs of this library today: the classes the extension serves from Rust, and what is still PHP. */
-function Migration({ l, classes }: { l: LibrarySummary; classes: { rust: string[]; php: string[] } }) {
-  const list = (title: string, names: string[]) =>
-    names.length ? (
-      <details>
-        <summary className="cursor-pointer text-[11px] tracking-wider text-muted-foreground uppercase select-none hover:text-foreground">
-          {title} ({names.length})
-        </summary>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {names.map((n) => (
-            <code key={n} className="rounded border border-border px-1.5 py-0.5 font-mono text-[11.5px] [overflow-wrap:anywhere]">
-              {n}
-            </code>
-          ))}
-        </div>
-      </details>
-    ) : null
-  return (
-    <Section id="migration" title="In Appwrite" description={STATUS[l.status].note}>
-      <div className="grid gap-4 rounded-lg border border-border bg-card p-4 text-[13px]">
-        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
-          {l.classes.rust ? (
-            <span>
-              <b className="font-display text-[20px] font-medium tabular-nums">{formatCount(l.classes.rust)}</b> PHP classes served from Rust
-            </span>
-          ) : null}
-          {l.classes.php ? (
-            <span>
-              <b className="font-display text-[20px] font-medium tabular-nums">{formatCount(l.classes.php)}</b> still PHP
-            </span>
-          ) : null}
-          <SizeLine lib={l} />
-        </div>
-        {list('Served from Rust', classes.rust)}
-        {list('Still PHP', classes.php)}
-      </div>
-    </Section>
-  )
-}
-
 function LibraryPage() {
   const d = Route.useLoaderData()
   const index = root.useLoaderData()
   const l = d.library
   const category = index?.categories.find((c) => c.id === l.category)
-  const migration = !!(l.classes.rust || l.classes.php)
   const toc = [
-    ...(migration ? [{ id: 'migration', label: 'In Appwrite' }] : []),
     { id: 'install', label: 'Install' },
     ...(d.guide.length ? [{ id: 'getting-started', label: 'Getting started' }, ...guideHeadings(d.guide).map((h) => ({ id: slug(h), label: h, depth: 1 }))] : []),
     ...(d.overview || d.examples.length ? [{ id: 'overview', label: d.guide.length ? 'Reference' : 'Overview' }] : []),
@@ -131,13 +93,11 @@ function LibraryPage() {
           ) : null
         }
         title={l.title}
-        aside={<StatusBadge status={l.status} />}
+        aside={<VersionBadge lib={l} />}
       >
         {l.description}
         <Ecosystem l={l} />
       </PageHeader>
-
-      {migration ? <Migration l={l} classes={d.classes} /> : null}
 
       <Section id="install" title="Install">
         <CodeBlock code={d.install.cargo} lang="bash" />

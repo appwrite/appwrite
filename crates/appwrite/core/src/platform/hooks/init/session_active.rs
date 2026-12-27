@@ -11,7 +11,7 @@ use crate::platform::context::Context;
 /// an account switching device, which may hold several accounts at once: the
 /// create action adds the new session to it.
 pub(in crate::platform) async fn session_active(context: &mut Context) -> Result<()> {
-    if !context.route.has_group(Group::Session) || context.route.labels.session_allow_active {
+    if !context.route.has_group(Group::Session) || context.route.labels().session_allow_active {
         return Ok(());
     }
     if context.user.is_none() || context.auth_device().await?.is_some() {

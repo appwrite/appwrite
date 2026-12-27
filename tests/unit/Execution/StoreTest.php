@@ -386,7 +386,7 @@ final class StoreTest extends TestCase
 
         $this->store($client)->setup();
 
-        $this->assertCount(4, $client->requests);
+        $this->assertCount(5, $client->requests);
         $requests = \implode("\n", \array_map(
             fn (RequestInterface $request) => (string) $request->getBody(),
             $client->requests

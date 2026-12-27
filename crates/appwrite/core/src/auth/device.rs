@@ -30,7 +30,7 @@ pub async fn attach(context: &mut Context, device: &Device, session: &Document) 
         replaced = true;
         let document = serde_json::json!({
             "$id": held.id,
-            "$sequence": held.document.sequence_i64().to_string(),
+            "$sequence": held.document.sequence_text(),
             "$collection": "sessions",
             "userId": held.user_id,
             "userInternalId": held.document.string("userInternalId"),
@@ -46,7 +46,7 @@ pub async fn attach(context: &mut Context, device: &Device, session: &Document) 
     let mut updates = Document::default();
     updates.put("secret", Value::from(proofs::token_hash(&secret)?.as_str()));
     updates.put("activeSessionId", Value::from(session.id()));
-    updates.put("activeSessionInternalId", Value::from(session.sequence_i64().to_string().as_str()));
+    updates.put("activeSessionInternalId", Value::from(session.sequence_text().as_str()));
     updates.put("expire", latest_expire(&device.document, session));
     unchecked.skip(db.update_document("devices", &device.id, updates)).await?;
     if !user_id.is_empty() {

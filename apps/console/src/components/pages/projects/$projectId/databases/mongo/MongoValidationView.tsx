@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, Loader2, ScanSearch, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { RefreshButton } from '@/components/global/shared/RefreshButton'
@@ -29,9 +29,9 @@ import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import {
-  mongoBuildInfoQueryOptions,
   mongoSchemaQueryOptions,
   useMongoCollection,
+  useMongoDatabase,
   useMongoDocuments,
   useMongoDocumentsCount,
   useUpdateMongoValidation,
@@ -187,14 +187,14 @@ export function MongoValidationView({
     ),
   })
   const updateValidation = useUpdateMongoValidation(projectId, databaseId)
-  const buildInfo = useQuery(mongoBuildInfoQueryOptions(projectId, databaseId))
-  // Offer errorAndLog only where the server accepts it, or where it is
-  // already saved.
+  const { database } = useMongoDatabase(projectId, databaseId)
+  // Offer errorAndLog only where the server accepts it (by the version the
+  // database reports), or where it is already saved.
   const actions = ACTIONS.filter(
     (item) =>
       item.value !== 'errorAndLog' ||
       saved.action === 'errorAndLog' ||
-      supportsErrorAndLog(buildInfo.data?.version),
+      supportsErrorAndLog(database?.version),
   )
 
   const [text, setText] = useState(savedText || EMPTY_RULES)

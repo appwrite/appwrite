@@ -8,6 +8,11 @@ use Utopia\Database\Document as DatabaseDocument;
 
 class Row extends Any
 {
+    public function __construct()
+    {
+        parent::__construct(Response::MODEL_ROW);
+    }
+
     private const array STORED_ATTRIBUTES = [
         '$id',
         '$sequence',
@@ -22,77 +27,6 @@ class Row extends Any
         '$databaseId',
         '$tableId',
     ];
-
-    /**
-     * Get Name
-     *
-     * @return string
-     */
-    public function getName(): string
-    {
-        return 'Row';
-    }
-
-    /**
-     * Get Type
-     *
-     * @return string
-     */
-    public function getType(): string
-    {
-        return Response::MODEL_ROW;
-    }
-
-    public function __construct()
-    {
-        $this
-            ->addRule('$id', [
-                'type' => self::TYPE_STRING,
-                'description' => 'Row ID.',
-                'default' => '',
-                'example' => '5e5ea5c16897e',
-            ])
-            ->addRule('$sequence', [
-                'type' => self::TYPE_ID,
-                'description' => 'Row sequence ID.',
-                'default' => '',
-                'example' => '1',
-                'readOnly' => true,
-            ])
-            ->addRule('$tableId', [
-                'type' => self::TYPE_STRING,
-                'description' => 'Table ID.',
-                'default' => '',
-                'example' => '5e5ea5c15117e',
-                'readOnly' => true,
-            ])
-            ->addRule('$databaseId', [
-                'type' => self::TYPE_STRING,
-                'description' => 'Database ID.',
-                'default' => '',
-                'example' => '5e5ea5c15117e',
-                'readOnly' => true,
-            ])
-            ->addRule('$createdAt', [
-                'type' => self::TYPE_DATETIME,
-                'description' => 'Row creation date in ISO 8601 format.',
-                'default' => '',
-                'example' => self::TYPE_DATETIME_EXAMPLE,
-            ])
-            ->addRule('$updatedAt', [
-                'type' => self::TYPE_DATETIME,
-                'description' => 'Row update date in ISO 8601 format.',
-                'default' => '',
-                'example' => self::TYPE_DATETIME_EXAMPLE,
-            ])
-            ->addRule('$permissions', [
-                'type' => self::TYPE_STRING,
-                'description' => 'Row permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).',
-                'default' => '',
-                'example' => ['read("any")'],
-                'array' => true,
-            ]);
-    }
 
     public function filter(DatabaseDocument $document): DatabaseDocument
     {

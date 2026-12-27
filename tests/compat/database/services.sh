@@ -5,6 +5,7 @@
 # runtimes see the server Appwrite runs on.
 #
 #   tests/compat/database/services.sh up     # start it
+#   tests/compat/database/services.sh up-replay  # fresh servers for recorded cases only
 #   bin/compat check database
 #   tests/compat/database/services.sh down   # stop it
 #
@@ -85,6 +86,13 @@ mysql_up() {
 # and the runner dial it directly, since the set advertises its member by its
 # network name. Each case works in its own database (`${ns}`).
 mongo_up() {
+    # Recorded TTL polls replay without PHP's sleeps. Keep the expired row
+    # until both drivers have checked it. Normal up retains physical expiry
+    # for the recorder and the database integration suite.
+    local ttl_monitor=true
+    if [ "$1" = up-replay ]; then
+        ttl_monitor=false
+    fi
     if ! docker ps --format '{{.Names}}' | grep -qx compat-database-mongo; then
         # A replica set with authentication needs a keyfile its members share. WiredTiger keeps
         # a file open per collection and index, and the cases make thousands, so the open-file
@@ -104,6 +112,7 @@ mongo_up() {
             try {
                 const hello = db.adminCommand({hello: 1});
                 if (hello.isWritablePrimary && hello.setName === 'rs0') {
+                    if (!db.adminCommand({setParameter: 1, ttlMonitorEnabled: $ttl_monitor}).ok) quit(1);
                     // Writes acknowledged by the one member, so a write's
                     // latency is its round trip, not the journal's interval.
                     db.adminCommand({setDefaultRWConcern: 1, defaultWriteConcern: {w: 1}});
@@ -124,7 +133,7 @@ mongo_up() {
 }
 
 case "${1:-up}" in
-up)
+up|up-replay)
     pids=()
     for each in "$image" "$redis_image" "$mariadb_image" "$mysql_image" "$mongo_image"; do
         pull "$each" &
@@ -165,7 +174,7 @@ up)
                 >/dev/null
             mysql_up compat-database-mariadb "$mariadb_image" 16306 mariadbd mariadb
             mysql_up compat-database-mysql "$mysql_image" 16307 mysqld mysql --skip-log-bin
-            mongo_up
+            mongo_up "${1:-up}"
             exit 0
         fi
         sleep 1
@@ -180,7 +189,7 @@ down)
     docker stop compat-database-mongo >/dev/null 2>&1 || true
     ;;
 *)
-    echo "usage: $0 up|down" >&2
+    echo "usage: $0 up|up-replay|down" >&2
     exit 2
     ;;
 esac

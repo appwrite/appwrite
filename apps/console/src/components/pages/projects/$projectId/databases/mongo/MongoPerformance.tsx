@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/tooltip'
 import { examinesTooMany, type MongoIndexSuggestion } from '@/lib/mongo/advisor'
 import {
+  isMongoExecutionCommand,
   MONGO_SQL_API_APP_NAME,
   profiledRead,
   withoutDriverFields,
@@ -169,6 +170,26 @@ type ProfilerDraft = {
   level: MongoProfilerLevel
   slowms: string
   samplePercent: string
+}
+
+/** Whether the API runs `profile`, which reads and sets the profiler. */
+const PROFILER_AVAILABLE = isMongoExecutionCommand('profile')
+
+/** In place of the settings where the API refuses `profile`. */
+function ProfilerUnavailable() {
+  const t = useT()
+  return (
+    <div className="overflow-hidden rounded-xl border border-border bg-card/50 px-6 py-4">
+      <h3 className="text-[15px] font-semibold text-foreground">
+        {t('Profiler')}
+      </h3>
+      <p className="mt-1 max-w-3xl text-[13px] text-muted-foreground">
+        {t(
+          'The Console cannot read or change the profiler on this database, because it cannot run the profile command. To record slow operations, connect with mongosh and run db.setProfilingLevel(1, { slowms: 100 }). Operations it records appear below.',
+        )}
+      </p>
+    </div>
+  )
 }
 
 function ProfilerSettings({
@@ -834,12 +855,15 @@ function SlowOperations({
                   )
                 : collection !== ALL_COLLECTIONS || minMillis
                   ? t('No recorded operations match these filters.')
-                  : profiler?.level === 2
-                    ? t('Recorded operations appear here.')
-                    : t('Operations slower than {ms} ms appear here.').replace(
-                        '{ms}',
-                        String(profiler?.slowms ?? 100),
+                  : !profiler
+                    ? t(
+                        'Operations the profiler records appear here. It records nothing until it is turned on.',
                       )
+                    : profiler.level === 2
+                      ? t('Recorded operations appear here.')
+                      : t(
+                          'Operations slower than {ms} ms appear here.',
+                        ).replace('{ms}', String(profiler?.slowms ?? 100))
             }
             isEmpty
             className="w-full"
@@ -1017,7 +1041,11 @@ export function MongoPerformance({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="w-full space-y-8 px-4 py-4 sm:px-6 sm:py-6">
-        <ProfilerSettings projectId={projectId} databaseId={databaseId} />
+        {PROFILER_AVAILABLE ? (
+          <ProfilerSettings projectId={projectId} databaseId={databaseId} />
+        ) : (
+          <ProfilerUnavailable />
+        )}
         <IndexSuggestions
           projectId={projectId}
           databaseId={databaseId}

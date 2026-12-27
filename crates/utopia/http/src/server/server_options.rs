@@ -11,8 +11,13 @@ pub struct ServerOptions {
     pub max_body: usize,
     /// Keep-alive connections.
     pub keep_alive: bool,
-    /// Header read timeout (slowloris protection).
+    /// Time allowed to read a request's headers once its first bytes have
+    /// arrived (slowloris protection).
     pub header_read_timeout: Duration,
+    /// Time a kept connection may wait for its next request. Keep it above
+    /// the idle time of a proxy in front, so the proxy closes first.
+    /// An idle time below [`Self::header_read_timeout`] counts as that time.
+    pub idle_timeout: Duration,
     /// Time allowed for in-flight connections after a shutdown signal (`max_wait_time`).
     pub shutdown_grace: Duration,
     /// Requests in flight before new ones get a 503 (`max_concurrency`).
@@ -38,7 +43,7 @@ pub struct ServerOptions {
 
 impl Default for ServerOptions {
     /// 32 MiB bodies with 1 GiB of them in memory at once and two minutes to
-    /// read one, keep-alive, 30 seconds to read headers and to drain on
+    /// read one, keep-alive for 120 idle seconds, 30 seconds to read headers and to drain on
     /// shutdown, 1000 requests in flight, rejected bodies read for up to
     /// 64 MiB or 10 seconds, `x-forwarded-proto` trusted, requests run to their end when
     /// their client leaves.
@@ -47,6 +52,7 @@ impl Default for ServerOptions {
             max_body: 32 * 1024 * 1024,
             keep_alive: true,
             header_read_timeout: Duration::from_secs(30),
+            idle_timeout: Duration::from_secs(120),
             shutdown_grace: Duration::from_secs(30),
             max_concurrency: 1_000,
             max_body_memory: 1024 * 1024 * 1024,

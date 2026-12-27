@@ -76,8 +76,7 @@ class Update extends Action
         Authorization $authorization,
         Event $queueForEvents,
     ): void {
-        $auths = $project->getAttribute('auths', []);
-        $current = $auths['passkeyRpId'] ?? '';
+        $current = $project->getAttribute('auths', [])['passkeyRpId'] ?? '';
 
         // WebAuthn also allows `localhost` as the relying party for local development
         $host = new AnyOf([new WhiteList([Origin::LOCALHOST], true), new RegistrableDomain()]);
@@ -100,11 +99,16 @@ class Update extends Action
             }
         }
 
-        $auths['passkeyRpId'] = $rpId;
+        $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $rpId): Document {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
 
-        $project = $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-            'auths' => $auths,
-        ])));
+            $auths = $project->getAttribute('auths', []);
+            $auths['passkeyRpId'] = $rpId;
+
+            return $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                'auths' => $auths,
+            ])));
+        });
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents

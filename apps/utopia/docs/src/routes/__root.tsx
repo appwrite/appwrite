@@ -2,9 +2,11 @@ import { HeadContent, Outlet, Scripts, createRootRoute, useMatch, useRouterState
 import { useEffect, useState, type ReactNode } from 'react'
 import appCss from '../styles.css?url'
 import { Analytics } from '@/components/Analytics'
+import { DebugMenu } from '@/components/Debug'
 import { Header } from '@/components/Header'
 import { Footer } from '@/components/Footer'
 import { LibraryMenu, Sidebar } from '@/components/Sidebar'
+import { Now } from '@/components/Time'
 import { loadIndex, type Navigation } from '@/lib/docs'
 import { share } from '@/lib/share'
 
@@ -17,7 +19,7 @@ export const Route = createRootRoute({
       // Safari tints its toolbar to the page.
       { name: 'theme-color', content: '#11100D' },
       ...share({
-        description: 'Small, focused crates for HTTP, validation, authentication, databases, queues and storage, built and maintained by Appwrite.',
+        description: 'Small, focused crates for HTTP, validation, authentication, databases, queues and storage, to build products, microservices and distributed systems. By Appwrite.',
       }),
     ],
     links: [
@@ -62,34 +64,37 @@ function Layout() {
   const nav = useMatch({ from: '/$lib', shouldThrow: false })?.loaderData as Navigation | undefined
   useEffect(() => setMenu(false), [path])
   return (
-    <div className="min-h-screen">
-      <Analytics />
-      <Header onMenu={() => setMenu(true)} />
-      {/* The site's pages are in the header; a library's pages add its own menu on the left. */}
-      <div className={nav ? 'lg:grid lg:grid-cols-[300px_minmax(0,1fr)]' : ''}>
-        {nav ? (
-          <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] overflow-y-auto border-r border-border bg-sidebar lg:block">
-            <LibraryMenu key={nav.library.slug} nav={nav} />
-          </aside>
-        ) : null}
-        {menu ? (
-          <div className="fixed inset-0 z-40 lg:hidden">
-            <button type="button" className="absolute inset-0 bg-black/40" aria-label="Close navigation" onClick={() => setMenu(false)} />
-            <aside className="absolute inset-y-0 left-0 w-[300px] max-w-[85vw] overflow-y-auto border-r border-border bg-sidebar">
-              {nav ? (
-                <div className="border-b border-border">
-                  <LibraryMenu key={nav.library.slug} nav={nav} onNavigate={() => setMenu(false)} />
-                </div>
-              ) : null}
-              <Sidebar onNavigate={() => setMenu(false)} />
+    <Now.Provider value={index?.generated_at ?? null}>
+      <div className="min-h-screen">
+        <Analytics />
+        <DebugMenu />
+        <Header onMenu={() => setMenu(true)} />
+        {/* The site's pages are in the header; a library's pages add its own menu on the left. */}
+        <div className={nav ? 'lg:grid lg:grid-cols-[300px_minmax(0,1fr)]' : ''}>
+          {nav ? (
+            <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] overflow-y-auto border-r border-border bg-sidebar lg:block">
+              <LibraryMenu key={nav.library.slug} nav={nav} />
             </aside>
-          </div>
-        ) : null}
-        <main className="min-w-0 px-5 pt-8 pb-16 md:px-10">
-          <Outlet />
-          {index ? <Footer index={index} /> : null}
-        </main>
+          ) : null}
+          {menu ? (
+            <div className="fixed inset-0 z-40 lg:hidden">
+              <button type="button" className="absolute inset-0 bg-black/40" aria-label="Close navigation" onClick={() => setMenu(false)} />
+              <aside className="absolute inset-y-0 left-0 w-[300px] max-w-[85vw] overflow-y-auto border-r border-border bg-sidebar">
+                {nav ? (
+                  <div className="border-b border-border">
+                    <LibraryMenu key={nav.library.slug} nav={nav} onNavigate={() => setMenu(false)} />
+                  </div>
+                ) : null}
+                <Sidebar onNavigate={() => setMenu(false)} />
+              </aside>
+            </div>
+          ) : null}
+          <main className="min-w-0 px-5 pt-8 pb-16 md:px-10">
+            <Outlet />
+            {index ? <Footer index={index} /> : null}
+          </main>
+        </div>
       </div>
-    </div>
+    </Now.Provider>
   )
 }

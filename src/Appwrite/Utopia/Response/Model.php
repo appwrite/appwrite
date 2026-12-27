@@ -5,7 +5,7 @@ namespace Appwrite\Utopia\Response;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 
-abstract class Model
+class Model
 {
     public const TYPE_STRING = 'string';
     public const TYPE_INTEGER = 'integer';
@@ -18,6 +18,41 @@ abstract class Model
     public const TYPE_ARRAY = 'array';
     public const TYPE_ENUM = 'enum';
     public const TYPE_ID = 'id';
+
+    /**
+     * JSON Schema types and formats whose rule type has another name.
+     */
+    private const array TYPES = [
+        'number' => self::TYPE_FLOAT,
+        'object' => self::TYPE_JSON,
+    ];
+
+    private const array FORMATS = [
+        'date-time' => self::TYPE_DATETIME,
+        'id' => self::TYPE_ID,
+    ];
+
+    /**
+     * JSON Schema keywords that are also rule options. Options without a keyword are under `x-appwrite`,
+     * as they are in the generated specs.
+     */
+    private const array KEYWORDS = ['description', 'default', 'readOnly'];
+
+    /**
+     * @var array<string, array<string, mixed>>|null
+     */
+    private static ?array $schemas = null;
+
+    /**
+     * Schemas marked `abstract`: only extended, never a response model.
+     *
+     * @var array<string, array<string, mixed>>
+     */
+    private static array $bases = [];
+
+    protected string $type = '';
+
+    protected string $name = '';
 
     /**
      * @var bool
@@ -44,6 +79,23 @@ abstract class Model
      */
     public array $conditions = [];
 
+    public function __construct(?string $type = null)
+    {
+        if ($type === null) {
+            return;
+        }
+
+        $schema = self::resolve($type);
+
+        $this->type = $type;
+        $this->name = $schema['name'];
+        $this->public = $schema['public'];
+        $this->any = $schema['any'];
+        $this->none = $schema['none'];
+        $this->conditions = $schema['conditions'];
+
+        $this->applyRules($schema['rules']);
+    }
 
     /**
      * Filter Document Structure
@@ -127,14 +179,20 @@ abstract class Model
      *
      * @return string
      */
-    abstract public function getName(): string;
+    public function getName(): string
+    {
+        return $this->name;
+    }
 
     /**
      * Get Collection
      *
      * @return string
      */
-    abstract public function getType(): string;
+    public function getType(): string
+    {
+        return $this->type;
+    }
 
     /**
      * Get Rules
@@ -167,6 +225,220 @@ abstract class Model
         ], $options);
 
         return $this;
+    }
+
+    /**
+     * Apply rules from a named schema onto this model (used by downstream overlay subclasses).
+     */
+    protected function applySchema(string $type): void
+    {
+        $this->applyRules(self::resolve($type)['rules']);
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $rules
+     */
+    private function applyRules(array $rules): void
+    {
+        foreach ($rules as $key => $rule) {
+            if ($rule['defaultNow'] ?? false) {
+                unset($rule['defaultNow']);
+                $rule['default'] = DateTime::now();
+            }
+
+            $this->addRule($key, $rule);
+        }
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    public static function allSchemas(): array
+    {
+        if (self::$schemas !== null) {
+            return self::$schemas;
+        }
+
+        self::$schemas = [];
+        self::loadDirectory(__DIR__ . '/../../../../app/config/models');
+
+        return self::$schemas;
+    }
+
+    public static function loadDirectory(string $directory): void
+    {
+        if (self::$schemas === null) {
+            self::allSchemas();
+        }
+
+        $files = \glob($directory . '/*.json') ?: [];
+        \sort($files);
+        foreach ($files as $file) {
+            self::loadFile($file);
+        }
+    }
+
+    public static function loadFile(string $path): void
+    {
+        if (self::$schemas === null) {
+            self::allSchemas();
+        }
+
+        /** @var \stdClass $raw */
+        $raw = \json_decode((string) \file_get_contents($path), false, 512, JSON_THROW_ON_ERROR);
+        foreach (\get_object_vars($raw->{'$defs'}) as $type => $def) {
+            $entry = self::decodeDefinition($def);
+            if ($def->{'x-appwrite'}->abstract ?? false) {
+                self::$bases[$type] = $entry;
+            } else {
+                self::$schemas[$type] = $entry;
+            }
+        }
+    }
+
+    /**
+     * Read a model from its JSON Schema. A property that only has `const` or `enum` is a condition
+     * on an attribute, not a rule.
+     *
+     * @return array<string, mixed>
+     */
+    private static function decodeDefinition(\stdClass $def): array
+    {
+        $required = \array_flip($def->required ?? []);
+        $rules = [];
+        $conditions = [];
+        foreach (\get_object_vars($def->properties ?? new \stdClass()) as $key => $property) {
+            $isRule = isset($property->type) || isset($property->{'$ref'}) || isset($property->oneOf) || isset($property->anyOf);
+            if ($isRule) {
+                $rules[$key] = self::decodeRule($property, isset($required[$key]));
+            }
+            if (isset($property->const)) {
+                $conditions[$key] = $property->const;
+            } elseif (!$isRule) {
+                $conditions[$key] = $property->enum;
+            }
+        }
+
+        $entry = [
+            'name' => $def->title,
+            'public' => $def->{'x-appwrite'}->public ?? true,
+            'any' => $def->additionalProperties ?? false,
+            'none' => $def->type === 'null',
+            'conditions' => $conditions,
+            'rules' => $rules,
+        ];
+        if (isset($def->allOf)) {
+            $entry['extends'] = self::referencedType($def->allOf[0]->{'$ref'});
+        }
+
+        return $entry;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function decodeRule(\stdClass $property, bool $required): array
+    {
+        $rule = ['required' => $required, ...\get_object_vars($property->{'x-appwrite'} ?? new \stdClass())];
+        foreach (self::KEYWORDS as $keyword) {
+            if (\property_exists($property, $keyword)) {
+                $rule[$keyword] = self::decodeValue($property->{$keyword});
+            }
+        }
+        if (isset($property->examples)) {
+            $rule['example'] = self::decodeValue($property->examples[0]);
+        }
+
+        $value = $property;
+        if (isset($property->items)) {
+            $rule['array'] = true;
+            $value = $property->items;
+        }
+
+        $rule['type'] = self::decodeType($value);
+        if (isset($value->format) && !isset(self::FORMATS[$value->format])) {
+            $rule['format'] = $value->format;
+        }
+        if (isset($value->enum)) {
+            $rule['enum'] = \array_values(\array_filter($value->enum, static fn (mixed $item): bool => $item !== null));
+        }
+        if (isset($value->title)) {
+            $rule['enumSDKName'] = $value->title;
+        }
+
+        return $rule;
+    }
+
+    /**
+     * The rule type of a value. `null` is left out: a rule that is not required already renders as null.
+     *
+     * @return string|list<string>
+     */
+    private static function decodeType(\stdClass $value): string|array
+    {
+        if (isset($value->{'$ref'})) {
+            return self::referencedType($value->{'$ref'});
+        }
+
+        $options = $value->oneOf ?? $value->anyOf ?? [];
+        if ($options !== []) {
+            $types = [];
+            foreach ($options as $option) {
+                if (isset($option->{'$ref'})) {
+                    $types[] = self::referencedType($option->{'$ref'});
+                }
+            }
+
+            return \count($types) === 1 ? $types[0] : $types;
+        }
+
+        if (isset($value->enum)) {
+            return self::TYPE_ENUM;
+        }
+
+        $type = \array_find((array) $value->type, static fn (string $type): bool => $type !== 'null') ?? 'null';
+
+        return self::FORMATS[$value->format ?? ''] ?? self::TYPES[$type] ?? $type;
+    }
+
+    /**
+     * `compute.json#/$defs/deployment` is the model `deployment`: a type is unique across the files.
+     */
+    private static function referencedType(string $reference): string
+    {
+        return \substr($reference, \strrpos($reference, '/') + 1);
+    }
+
+    /**
+     * Objects become arrays, except empty ones, which would otherwise render as a list.
+     */
+    private static function decodeValue(mixed $value): mixed
+    {
+        if ($value instanceof \stdClass) {
+            $value = \get_object_vars($value);
+            if ($value === []) {
+                return new \stdClass();
+            }
+        }
+
+        return \is_array($value) ? \array_map(self::decodeValue(...), $value) : $value;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function resolve(string $type): array
+    {
+        $schemas = self::allSchemas();
+        $schema = $schemas[$type] ?? self::$bases[$type];
+
+        if (isset($schema['extends'])) {
+            $parent = self::resolve($schema['extends']);
+            $schema['rules'] = \array_merge($parent['rules'], $schema['rules']);
+            $schema['conditions'] = \array_merge($parent['conditions'], $schema['conditions']);
+        }
+
+        return $schema;
     }
 
     /**

@@ -1,7 +1,7 @@
 parameters:
 	ignoreErrors:
 		-
-			message: '#^Method Utopia\\Http\\Adapter\\FPM\\Request\:\:generateCookies\(\) should return array\<string, string\> but returns array\<mixed\>\.$#'
+			message: '#^Method Utopia\\Http\\Adapter\\FPM\\Request\:\:generateCookies\(\) should return array\<string, array\<mixed\>\|string\> but returns array\<mixed\>\.$#'
 			identifier: return.type
 			count: 1
 			path: src/Adapter/FPM/Request.php
@@ -25,7 +25,7 @@ parameters:
 			path: src/Adapter/FPM/Request.php
 
 		-
-			message: '#^Property Utopia\\Http\\Request\:\:\$cookies \(array\<string, string\>\|null\) does not accept array\<mixed\>\.$#'
+			message: '#^Property Utopia\\Http\\Request\:\:\$cookies \(array\<string, array\<mixed\>\|string\>\|null\) does not accept array\<mixed\>\.$#'
 			identifier: assign.propertyType
 			count: 1
 			path: src/Adapter/FPM/Request.php
@@ -67,7 +67,7 @@ parameters:
 			path: src/Adapter/Swoole/Request.php
 
 		-
-			message: '#^Method Utopia\\Http\\Adapter\\Swoole\\Request\:\:generateCookies\(\) should return array\<string, string\> but returns array\.$#'
+			message: '#^Method Utopia\\Http\\Adapter\\Swoole\\Request\:\:generateCookies\(\) should return array\<string, array\<mixed\>\|string\> but returns array\.$#'
 			identifier: return.type
 			count: 1
 			path: src/Adapter/Swoole/Request.php
@@ -103,7 +103,7 @@ parameters:
 			path: src/Adapter/Swoole/Request.php
 
 		-
-			message: '#^Property Utopia\\Http\\Request\:\:\$cookies \(array\<string, string\>\|null\) does not accept mixed\.$#'
+			message: '#^Property Utopia\\Http\\Request\:\:\$cookies \(array\<string, array\<mixed\>\|string\>\|null\) does not accept mixed\.$#'
 			identifier: assign.propertyType
 			count: 1
 			path: src/Adapter/Swoole/Request.php
@@ -711,7 +711,7 @@ parameters:
 		-
 			message: '#^Cannot call method getCookie\(\) on Utopia\\Http\\Adapter\\FPM\\Request\|null\.$#'
 			identifier: method.nonObject
-			count: 4
+			count: 5
 			path: tests/RequestTest.php
 
 		-

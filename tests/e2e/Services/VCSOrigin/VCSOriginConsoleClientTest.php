@@ -8,6 +8,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
+use Tests\E2E\Traits\WithoutHandover;
 
 /**
  * Origin has no self-hostable instance and registers apps out of band on
@@ -20,13 +21,14 @@ final class VCSOriginConsoleClientTest extends Scope
 {
     use ProjectCustom;
     use SideConsole;
+    use WithoutHandover;
 
     public function testCreateInstallationWhenNotConfigured(): void
     {
         /**
          * Test for FAILURE
          */
-        $response = $this->client->call(Client::METHOD_GET, '/vcs/origin/authorize', \array_merge([
+        $response = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/vcs/origin/authorize', \array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));
@@ -34,13 +36,15 @@ final class VCSOriginConsoleClientTest extends Scope
         $this->assertEquals(500, $response['headers']['status-code']);
 
         // Starting an installation creates one, so read access alone is not enough
-        $response = $this->client->call(Client::METHOD_GET, '/vcs/origin/authorize', [
+        $headers = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['vcs.read']),
-        ]);
-
-        $this->assertEquals(401, $response['headers']['status-code']);
+        ];
+        foreach (['origin', 'github', 'gitlab', 'bitbucket'] as $provider) {
+            $response = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/vcs/' . $provider . '/authorize', $headers);
+            $this->assertSame(401, $response['headers']['status-code'], $provider);
+        }
     }
 
     public function testCreateInstallationWithoutReceipt(): void

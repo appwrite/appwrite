@@ -1,8 +1,4 @@
-import {
-  Framework,
-  SiteTemplateUseCase,
-  type Models,
-} from '@appwrite.io/console'
+import { Framework, type Models } from '@appwrite.io/console'
 
 /** Public catalog project for site templates (use sdk.forConsole, not forProject admin mode). */
 export const MARKETING_SITE_TEMPLATES_PROJECT_ID = 'console'
@@ -17,19 +13,28 @@ export const MARKETING_SITE_TEMPLATES_COLUMNS = 4
 /** @deprecated Use SITE_TEMPLATE_GALLERY_DEFAULT_PAGE_SIZE */
 export const PRODUCT_SITES_TEMPLATES_PREVIEW_LIMIT = SITE_TEMPLATE_GALLERY_DEFAULT_PAGE_SIZE
 
-/** Use case options for template filtering (must match API enum values). */
+/** Use case options for template filtering (must match the API's `useCases` values). */
 export const SITE_TEMPLATE_USE_CASE_OPTIONS = [
   { value: 'all', label: 'All use cases' },
-  { value: SiteTemplateUseCase.Starter, label: 'Starter' },
-  { value: SiteTemplateUseCase.Ai, label: 'AI' },
-  { value: SiteTemplateUseCase.Portfolio, label: 'Portfolio' },
-  { value: SiteTemplateUseCase.Events, label: 'Events' },
-  { value: SiteTemplateUseCase.Ecommerce, label: 'Ecommerce' },
-  { value: SiteTemplateUseCase.Documentation, label: 'Documentation' },
-  { value: SiteTemplateUseCase.Blog, label: 'Blog' },
-  { value: SiteTemplateUseCase.Forms, label: 'Forms' },
-  { value: SiteTemplateUseCase.Dashboard, label: 'Dashboard' },
+  { value: 'starter', label: 'Starter' },
+  { value: 'ai', label: 'AI' },
+  { value: 'portfolio', label: 'Portfolio' },
+  { value: 'events', label: 'Events' },
+  { value: 'ecommerce', label: 'Ecommerce' },
+  { value: 'documentation', label: 'Documentation' },
+  { value: 'blog', label: 'Blog' },
+  { value: 'forms', label: 'Forms' },
+  { value: 'dashboard', label: 'Dashboard' },
 ] as const
+
+/**
+ * A use case of the site templates. The API filters templates with queries
+ * now, so the SDK no longer has an enum for it.
+ */
+export type SiteTemplateUseCase = Exclude<
+  (typeof SITE_TEMPLATE_USE_CASE_OPTIONS)[number]['value'],
+  'all'
+>
 
 const SITE_TEMPLATE_SCREENSHOT_PATH = '/images/sites/templates/'
 

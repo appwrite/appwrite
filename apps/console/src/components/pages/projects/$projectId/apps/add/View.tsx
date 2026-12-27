@@ -65,6 +65,7 @@ import {
 import { getPlatformDisplayName } from '@/lib/utils/platform'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
 import { useT } from '@/lib/i18n/translate'
 import {
   WizardProgress,
@@ -124,6 +125,10 @@ function normalizeConfigureStep(
 export function View({ projectId, search }: ViewProps) {
   const t = useT()
   const navigate = useNavigate()
+  const environmentId = useActiveEnvironmentId(projectId)
+  const environmentLine = environmentId
+    ? `\nAPPWRITE_ENVIRONMENT_ID="${environmentId}"`
+    : ''
   const step = search.step ?? 'configure'
   const kind = normalizeKind(search.kind)
   const framework = normalizeFramework(search.framework)
@@ -276,26 +281,34 @@ export function View({ projectId, search }: ViewProps) {
         projectId: project.$id,
         projectName: project.name ?? '',
         endpoint,
+        environmentId,
       })
       return generatePromptFromConfig(cfg)
     }
-    const configCode = `APPWRITE_PROJECT_ID="${project.$id}"
+    const configCode = `APPWRITE_PROJECT_ID="${project.$id}"${environmentLine}
 APPWRITE_PROJECT_NAME="${project.name ?? ''}"
 APPWRITE_ENDPOINT="${endpoint}"`
     const cfg = buildNativePromptConfig(
       resolvedVariant,
       configCode,
-      `Install the Appwrite SDK for this target. Configure the client with the endpoint and project ID above. Add a control that calls client.ping() so the user can verify connectivity.`,
+      `Install the Appwrite SDK for this target. Configure the client with the endpoint and project ID above${environmentId ? `, and call setEnvironment with APPWRITE_ENVIRONMENT_ID so it reaches this environment, not production` : ''}. Add a control that calls client.ping() so the user can verify connectivity.`,
     )
     return generatePromptFromConfig(cfg)
-  }, [resolvedVariant, framework, project, endpoint])
+  }, [
+    resolvedVariant,
+    framework,
+    project,
+    endpoint,
+    environmentId,
+    environmentLine,
+  ])
 
   const nativeEnvBlock = useMemo(
     () =>
-      `APPWRITE_PROJECT_ID="${project?.$id ?? ''}"
+      `APPWRITE_PROJECT_ID="${project?.$id ?? ''}"${environmentLine}
 APPWRITE_PROJECT_NAME="${project?.name ?? ''}"
 APPWRITE_ENDPOINT="${endpoint}"`,
-    [project, endpoint],
+    [project, endpoint, environmentLine],
   )
 
   const manualBlocks = useMemo(() => {
@@ -308,10 +321,10 @@ cd ${repo}`
         framework === 'angular'
           ? `export const environment = {
   appwriteEndpoint: '${endpoint}',
-  appwriteProjectId: '${project?.$id ?? ''}',
+  appwriteProjectId: '${project?.$id ?? ''}',${environmentId ? `\n  appwriteEnvironmentId: '${environmentId}',` : ''}
   appwriteProjectName: '${project?.name ?? ''}',
 };`
-          : `APPWRITE_PROJECT_ID="${project?.$id ?? ''}"
+          : `APPWRITE_PROJECT_ID="${project?.$id ?? ''}"${environmentLine}
 APPWRITE_PROJECT_NAME="${project?.name ?? ''}"
 APPWRITE_ENDPOINT="${endpoint}"`
       return {
@@ -330,7 +343,7 @@ APPWRITE_ENDPOINT="${endpoint}"`
     const native = buildNativePromptConfig(
       resolvedVariant,
       nativeEnvBlock,
-      `Install the Appwrite SDK for this target and wire endpoint + project ID.`,
+      `Install the Appwrite SDK for this target and wire endpoint + project ID${environmentId ? ' + environment ID (setEnvironment)' : ''}.`,
     )
     const lang: CodeBlockLanguage =
       native.configLanguage === 'kotlin'
@@ -356,7 +369,15 @@ APPWRITE_ENDPOINT="${endpoint}"`
       installRun,
       port: resolvedVariant === 'flutter-web' ? 8080 : 0,
     }
-  }, [resolvedVariant, framework, endpoint, project, nativeEnvBlock])
+  }, [
+    resolvedVariant,
+    framework,
+    endpoint,
+    project,
+    nativeEnvBlock,
+    environmentId,
+    environmentLine,
+  ])
 
   const asidePlatformSlug = resolvedVariant === 'web' ? 'web' : resolvedVariant
 

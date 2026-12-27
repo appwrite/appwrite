@@ -69,6 +69,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { useT } from '@/lib/i18n/translate'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
 
 type OAuth2ServerFormState = {
   enabled: boolean
@@ -487,10 +488,12 @@ function CopyableUrl({
 function DiscoveryEndpoints({
   projectId,
   region,
+  environmentId,
   deviceFlowEnabled,
 }: {
   projectId: string
   region?: string
+  environmentId: string | null
   deviceFlowEnabled: boolean
 }) {
   const t = useT()
@@ -520,7 +523,7 @@ function DiscoveryEndpoints({
           </p>
           <CopyableUrl
             label={t('OAuth authorization server metadata URL')}
-            value={getOAuth2ServerMetadataUrl(projectId, region)}
+            value={getOAuth2ServerMetadataUrl(projectId, region, environmentId)}
           />
           {OAUTH2_SERVER_COMMON_ENDPOINTS.map((endpoint) => (
             <CopyableUrl
@@ -537,6 +540,7 @@ function DiscoveryEndpoints({
                 projectId,
                 endpoint.path,
                 region,
+                environmentId,
               )}
             />
           ))}
@@ -616,6 +620,7 @@ export function View({ projectId }: OAuth2ServerViewProps) {
   const t = useT()
   const queryClient = useQueryClient()
   const { project, projectData } = useProject(projectId)
+  const environmentId = useActiveEnvironmentId(projectId)
   const { features } = useConsoleProfile()
   const { access } = useOrganizationScopes(project?.teamId)
   const canEdit = canShowProjectOAuth2Server(access, features)
@@ -652,8 +657,9 @@ export function View({ projectId }: OAuth2ServerViewProps) {
   }, [serverState])
 
   const discoveryUrl = useMemo(
-    () => getOAuth2ServerDiscoveryUrl(projectId, project?.region),
-    [projectId, project?.region],
+    () =>
+      getOAuth2ServerDiscoveryUrl(projectId, project?.region, environmentId),
+    [projectId, project?.region, environmentId],
   )
 
   const updateMutation = useMutation({
@@ -985,6 +991,7 @@ export function View({ projectId }: OAuth2ServerViewProps) {
             <DiscoveryEndpoints
               projectId={projectId}
               region={project?.region}
+              environmentId={environmentId}
               deviceFlowEnabled={deviceFlowEnabled}
             />
           </SettingsSection>

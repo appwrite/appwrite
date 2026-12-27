@@ -115,7 +115,7 @@ scheduler
 
 ## Share the claim between replicas
 
-Give every replica the same `Store` and only one of them dispatches: the claim carries a lease and the committed watermark, and a standby takes over, from that watermark, once the lease runs out. `MemoryStore` shares it within a process; `RedisStore` shares it across hosts, in the record `utopia-php/schedule` keeps, so schedulers of both kinds can stand by for one another.
+Give every replica the same `Store` and only one of them dispatches: the claim carries a lease and the committed watermark, and a standby takes over, from that watermark, once the lease runs out. `MemoryStore` shares it within a process; `RedisStore` shares it across hosts.
 
 ```
 use time::macros::datetime;

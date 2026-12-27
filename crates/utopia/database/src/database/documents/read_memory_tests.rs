@@ -220,6 +220,24 @@ fn a_cursor_batch_above_the_maximum_is_refused_and_the_maximum_accepted() {
     });
 }
 
+#[test]
+fn deleting_a_read_row_between_cursor_pages_skips_no_later_row() {
+    block_on(async {
+        // The first row, and the last one, which the next page continues from.
+        for deleted in ["doc1", "doc2"] {
+            let db = seeded(5).await;
+            let mut stream =
+                db.cursor(POSTS, vec![Query::order_asc("$sequence", None)], 2, PermissionType::Read).await.unwrap();
+            for id in ["doc1", "doc2"] {
+                assert_eq!(stream.next().await.unwrap().unwrap().id(), id);
+            }
+            assert!(db.delete_document(POSTS, deleted).await.unwrap());
+            let rest: Vec<Document> = stream.map(|d| d.unwrap()).collect().await;
+            assert_eq!(ids(&rest), ["doc3", "doc4", "doc5"], "after deleting {deleted}");
+        }
+    });
+}
+
 // ---- Documents/GetDocumentFallbackTest ------------------------------------
 
 async fn sessions(adapter: Arc<dyn Adapter>, cache: Arc<utopia_cache::Cache>) -> Database {

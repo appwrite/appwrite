@@ -9,7 +9,21 @@
 //! the content of Linux's `/proc` and `/sys` files, so they can be used on
 //! their own.
 //!
-//! PHP: ports `utopia-php/system`.
+//! A [`Host`] covers everything a [`System`] reads: the machine's identity,
+//! files under `/proc` and `/sys`, the output of commands such as `sysctl`,
+//! directory listings, disk space, and the wait between two samples. Results
+//! that divide are [`Number`]s: an integer or a float depending on the
+//! division, and a float where integer arithmetic overflows.
+//!
+//! Features: `async` (default) makes [`Machine`] wait between two samples on
+//! `utopia-async`'s timer. Without it the crate has no async runtime
+//! dependency and [`Machine`] blocks the thread for the wait; a [`Host`] can
+//! wait its own way, and the measurement futures complete on their first poll
+//! when its wait does.
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/system`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -24,17 +38,12 @@
 //! | `getIOUsage($duration)`, `getNetworkUsage($duration)` | [`System::io_usage`], [`System::network_usage`] |
 //! | `\Exception`, `\DivisionByZeroError` | [`Error::Exception`], [`Error::DivisionByZero`] |
 //!
-//! PHP: everything PHP reads from the machine (`php_uname`, files under
-//! `/proc` and `/sys`, `shell_exec('sysctl …')`, `scandir`, `disk_*_space`,
-//! `sleep`) goes through a [`Host`]. The parsers keep PHP's exact semantics,
-//! including integer arithmetic that overflows into floats and results that
-//! are integers or floats depending on the division ([`Number`]).
-//!
-//! Features: `async` (default) makes [`Machine`] wait between two samples on
-//! `utopia-async`'s timer. Without it the crate has no async runtime
-//! dependency and [`Machine`] blocks the thread for the wait; a [`Host`] can
-//! wait its own way (the PHP extension calls PHP's `sleep()`), and the
-//! measurement futures complete on their first poll when its wait does.
+//! Everything PHP reads from the machine (`php_uname`, files under `/proc` and
+//! `/sys`, `shell_exec('sysctl …')`, `scandir`, `disk_*_space`, `sleep`) goes
+//! through a [`Host`]. The parsers keep PHP's exact semantics, including
+//! integer arithmetic that overflows into floats and results that are integers
+//! or floats depending on the division ([`Number`]). Without the `async`
+//! feature, the PHP extension's [`Host`] waits with PHP's `sleep()`.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

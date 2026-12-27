@@ -185,7 +185,6 @@ export function ConnectStep({
         {path === 'agent' ? (
           <AgentPath
             project={project}
-            building={prefs.building}
             track={track}
             simulatedConnected={
               simulation ? simulation.scenario.agentConnected : null

@@ -13,8 +13,18 @@
 //! cookies and the body once, compressed when the client accepts it, or in
 //! chunks. [`serve`] runs an application on a TCP socket.
 //!
-//! PHP: the port of `utopia-php/http`. Requests are parsed with the semantics
-//! of the Swoole adapter Appwrite serves with.
+//! Response compression is `utopia-compression`'s ([`compression`] adds the
+//! levels and content types [`Response::send`] uses). [`telemetry`] holds
+//! the server metrics [`Http::run`] records and the instrument traits an
+//! exporter implements to receive them.
+//!
+//! Everything but the routing table is behind the `server` feature, on by
+//! default. Without it the crate is [`Router`] and [`Error`] alone (no hyper,
+//! no Tokio).
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/http`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -32,27 +42,25 @@
 //! | `Utopia\Http\Request` + `Adapter\Swoole\Request` | [`Request`] |
 //! | `Utopia\Http\Response` + adapter `Response`s | [`Response`], what it sends: [`Wire`], cookies: [`Cookie`] |
 //! | `Utopia\Http\TrustedHeaders` | [`TrustedHeaders`] |
-//! | `Utopia\Http\View` | [`View`] |
+//! | `Utopia\Http\View` | none (nothing uses it) |
 //! | `Utopia\Http\Exception` (and the other classes raised) | [`Error`] |
 //! | `Adapter\Swoole\Server`, `Adapter\SwooleCoroutine\Server`, `Adapter\FPM\Server` | [`serve`] with [`App`] or any [`tower::Service`] |
 //! | `Adapter\Swoole\Mode` | [`Mode`], [`Settings`], [`ServerOptions`] |
 //! | `Utopia\Compression\Compression::fromAcceptEncoding()` | [`compression::from_accept_encoding`] |
 //! | `Http::setTelemetry()`, `Utopia\Telemetry\Adapter` | [`Http::set_telemetry`], [`telemetry::Telemetry`] |
 //!
-//! Where Rust departs from PHP (types that make an input unrepresentable,
-//! the request model being UTF-8, hyper's parser) is recorded under
-//! `deviations` in `tests/compat/http/spec.json`; PHP behaviour kept on
-//! purpose is under `quirks` there.
+//! Requests are parsed with the semantics of the Swoole adapter Appwrite
+//! serves with. Where Rust departs from PHP (types that make an input
+//! unrepresentable, the request model being UTF-8, hyper's parser) is
+//! recorded under `deviations` in `tests/compat/http/spec.json`; PHP
+//! behaviour kept on purpose is under `quirks` there.
 //!
-//! Response compression is `utopia-compression`'s ([`compression`] adds the
-//! levels and content types `Response::send()` uses). `utopia-php/telemetry`
-//! has no crate yet: [`telemetry`] holds the part of it this crate uses.
-//! `Utopia\Servers\Hook` (from `utopia-php/servers`) is [`Hook`].
+//! `utopia-php/telemetry` has no crate yet: [`telemetry`] holds the part of
+//! it this crate uses. `Utopia\Servers\Hook` (from `utopia-php/servers`) is
+//! [`Hook`].
 //!
-//! Everything but the routing table is behind the `server` feature, on by
-//! default. Without it the crate is [`Router`] and [`Error`] alone (no hyper,
-//! no Tokio): what the `utopia` PHP extension serves `Utopia\Http\Router`
-//! with.
+//! Without the `server` feature, the crate is what the `utopia` PHP extension
+//! serves `Utopia\Http\Router` with.
 
 #![warn(missing_docs)]
 

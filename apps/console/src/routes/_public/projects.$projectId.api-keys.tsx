@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { z } from 'zod'
 import { View } from '@/components/pages/projects/$projectId/api-keys/View'
 import {
   apiKeysQueryOptions,
@@ -7,8 +8,14 @@ import {
 } from '@/lib/react-query/hooks'
 import { pageTitle } from '@/lib/utils/page-title'
 
+const searchSchema = z.object({
+  /** Opens the update drawer of this API key once, then is stripped. */
+  keyId: z.string().optional().catch(undefined),
+})
+
 export const Route = createFileRoute('/_public/projects/$projectId/api-keys')({
   head: () => ({ meta: [{ title: pageTitle('API keys') }] }),
+  validateSearch: searchSchema,
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return undefined
 

@@ -16,7 +16,7 @@ type OptionRowsProps = {
   renderInline?: (option: OnboardingOption) => ReactNode
 }
 
-/** Rows and chips before any answer, once answered, and the chosen ones. */
+/** Rows before any answer, once answered, and the chosen one. */
 type OptionState = 'idle' | 'muted' | 'selected'
 
 const ROW_ICON_CLASS: Record<OptionState, string> = {
@@ -31,13 +31,6 @@ const ROW_LABEL_CLASS: Record<OptionState, string> = {
   muted:
     'text-muted-foreground group-hover:text-foreground dark:text-muted-foreground/70 dark:group-hover:text-foreground',
   selected: 'text-foreground',
-}
-
-const CHIP_CLASS: Record<OptionState, string> = {
-  idle: 'border-border text-foreground/80 hover:bg-muted/50 hover:text-foreground',
-  muted:
-    'border-border text-muted-foreground hover:bg-muted/50 hover:text-foreground dark:text-muted-foreground/70 dark:hover:text-foreground',
-  selected: 'border-foreground/35 bg-muted/60 text-foreground',
 }
 
 /**
@@ -114,56 +107,6 @@ export function OptionRows({
               <div className="px-3 pb-4 ps-[42px]">{expanded}</div>
             ) : null}
           </div>
-        )
-      })}
-    </div>
-  )
-}
-
-type OptionChipsProps = {
-  options: readonly OnboardingOption[]
-  value: readonly string[]
-  onToggle: (id: string) => void
-  label: string
-}
-
-/** Multiple-choice pills ("pick all that apply"); the rest mute once one is picked. */
-export function OptionChips({
-  options,
-  value,
-  onToggle,
-  label,
-}: OptionChipsProps) {
-  const t = useT()
-  const answered = value.length > 0
-  return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
-      {options.map((option) => {
-        const selected = value.includes(option.id)
-        const state: OptionState = selected
-          ? 'selected'
-          : answered
-            ? 'muted'
-            : 'idle'
-        const Icon = option.icon
-        return (
-          <button
-            key={option.id}
-            type="button"
-            aria-pressed={selected}
-            onClick={() => onToggle(option.id)}
-            className={cn(
-              'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-              CHIP_CLASS[state],
-            )}
-          >
-            {selected ? (
-              <Check className="h-3.5 w-3.5 text-foreground" />
-            ) : (
-              <Icon className="h-3.5 w-3.5 text-muted-foreground" />
-            )}
-            {t(option.label)}
-          </button>
         )
       })}
     </div>

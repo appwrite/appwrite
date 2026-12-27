@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use Rector\Config\RectorConfig;
-use Rector\DeadCode\Rector\FunctionLike\RemoveDeadReturnRector;
 use Rector\Php74\Rector\If_\IfToNullCoalescingAssignRector;
 use Rector\TypeDeclaration\Rector\ClassMethod\AddVoidReturnTypeWhereNoReturnRector;
 
@@ -28,5 +27,4 @@ return RectorConfig::configure()
     ->withSkip([
         AddVoidReturnTypeWhereNoReturnRector::class,
         IfToNullCoalescingAssignRector::class,
-        RemoveDeadReturnRector::class,
     ]);

@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { z } from 'zod'
 import { View } from '@/components/pages/projects/$projectId/sandboxes/View'
 import {
   projectQueryOptions,
@@ -7,9 +8,15 @@ import {
 import { DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { pageTitle } from '@/lib/utils/page-title'
 
+/** `?create=sandbox` opens the create dialog, e.g. from the header's create menu. */
+const searchSchema = z.object({
+  create: z.literal('sandbox').optional().catch(undefined),
+})
+
 export const Route = createFileRoute('/_public/projects/$projectId/sandboxes/')(
   {
     head: () => ({ meta: [{ title: pageTitle('Sandboxes') }] }),
+    validateSearch: searchSchema,
     loader: async ({ params, context }) => {
       if (typeof window === 'undefined') return
       const { projectId } = params

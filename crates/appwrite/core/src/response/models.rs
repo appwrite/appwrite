@@ -13,15 +13,30 @@ fn s(v: &Option<String>) -> &str {
     v.as_deref().unwrap_or("")
 }
 
-/// `prefs` as PHP outputs it: an object (`{}` when empty).
-pub fn prefs_value(prefs: &Option<Value>) -> Value {
-    match prefs {
-        Some(Value::Object(m)) if !m.is_empty() => Value::Object(m.clone()),
-        Some(Value::Array(a)) if !a.is_empty() => {
-            // A PHP list stored as prefs is output as a JSON list.
-            Value::Array(a.clone())
+/// Preferences are an object when empty. PHP preserves a non-empty list.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum PreferencesModel<'a> {
+    Object(&'a Map<String, Value>),
+    List(&'a [Value]),
+    Empty {},
+}
+
+impl<'a> From<&'a Option<Value>> for PreferencesModel<'a> {
+    fn from(prefs: &'a Option<Value>) -> Self {
+        match prefs {
+            Some(Value::Object(fields)) => Self::Object(fields),
+            Some(Value::Array(items)) if !items.is_empty() => Self::List(items),
+            _ => Self::Empty {},
         }
-        _ => Value::Object(Map::new()),
+    }
+}
+
+pub fn prefs_value(prefs: &Option<Value>) -> Value {
+    match PreferencesModel::from(prefs) {
+        PreferencesModel::Object(fields) => Value::Object(fields.clone()),
+        PreferencesModel::List(items) => Value::Array(items.to_vec()),
+        PreferencesModel::Empty {} => Value::Object(Map::new()),
     }
 }
 
@@ -513,7 +528,7 @@ impl Serialize for TeamModel<'_> {
         m.serialize_entry("$updatedAt", &dt(&t.updated_at))?;
         m.serialize_entry("name", s(&t.name))?;
         m.serialize_entry("total", &t.total)?;
-        m.serialize_entry("prefs", &prefs_value(&t.prefs))?;
+        m.serialize_entry("prefs", &PreferencesModel::from(&t.prefs))?;
         if let Some(extension) = self.extension {
             for (key, value) in extension {
                 m.serialize_entry(key, value)?;

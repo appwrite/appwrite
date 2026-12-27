@@ -1,0 +1,2 @@
+<!-- A stylesheet of another type, and attributes on it -->
+<svg xmlns="http://www.w3.org/2000/svg"><style type="text/less" src="http://evil.test/a" href="http://evil.test/b" onload="alert(1)">@import "http://evil.test/c";</style></svg>

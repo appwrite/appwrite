@@ -4,6 +4,7 @@ import {
   useProjectFunction,
 } from '@/lib/react-query/hooks'
 import { RuntimeLogsView } from '@/components/global/shared/RuntimeLogsView'
+import { RUNTIME_LOGS_DEPLOYMENTS_LIMIT } from '@/lib/react-query/hooks/runtime-logs'
 import {
   runtimeLogFiltersFromSearch,
   runtimeLogsSearchFromFilters,
@@ -11,9 +12,6 @@ import {
 } from '@/lib/runtime-log-filters'
 import { Route } from '@/routes/_public/projects.$projectId.functions.$functionId.runtime-logs'
 import { DeploymentSelect } from '../shared/DeploymentSelect'
-
-/** Newest deployments offered in the picker. */
-const DEPLOYMENTS_LIMIT = 100
 
 export function View() {
   const { projectId, functionId } = Route.useParams()
@@ -25,7 +23,7 @@ export function View() {
     projectId,
     functionId,
     0,
-    DEPLOYMENTS_LIMIT,
+    RUNTIME_LOGS_DEPLOYMENTS_LIMIT,
   )
 
   const deploymentId =

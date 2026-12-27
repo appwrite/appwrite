@@ -48,13 +48,19 @@ export const jaCatalog: EnCatalog = {
         newAgent: '新規エージェント',
         buildSection: '構築',
         deploySection: 'デプロイ',
+        observeSection: '監視',
         protectSection: '保護',
         newDatabase: '新規データベース',
         newUser: '新規ユーザー',
         newBucket: '新規バケット',
         newFunction: '新規関数',
+        newSandbox: '新規サンドボックス',
         newMessage: '新規メッセージ',
+        newVideo: '新規動画',
+        newAnalyticsProperty: '新規アナリティクスプロパティ',
+        newMonitor: '新規モニター',
         newFirewallRule: '新規 Firewall ルール',
+        reviewRepository: 'リポジトリをレビュー',
         newSite: '新規サイト',
       },
       permissions: {
@@ -68,6 +74,12 @@ export const jaCatalog: EnCatalog = {
         createFirewallRules:
           'ファイアウォールルールを作成する権限がありません。',
         createSites: 'サイトを作成する権限がありません。',
+        createSandboxes: 'サンドボックスを作成する権限がありません。',
+        createVideos: '動画を作成する権限がありません。',
+        createAnalyticsProperties:
+          'アナリティクスプロパティを作成する権限がありません。',
+        createMonitors: 'モニターを管理する権限がありません。',
+        addReviewRepositories: 'リポジトリを追加する権限がありません。',
       },
       accountMenu: {
         ...enCatalog.app.header.accountMenu,
@@ -245,6 +257,7 @@ export const jaCatalog: EnCatalog = {
         messaging: 'メッセージング',
         videos: '動画',
         sandboxes: 'サンドボックス',
+        ai: 'AI',
         reviews: 'コードレビュー',
         sites: 'サイト',
         distribution: 'Distribution',
@@ -319,7 +332,7 @@ export const jaCatalog: EnCatalog = {
         },
       },
       heroDescriptionLineOne:
-        'Appwrite は、思考の速さでアプリを構築しスケールするための MCP＆エージェントファーストのクラウドプラットフォームです。', // pragma: allowlist secret
+        'Appwrite は、思考の速さでアプリを構築、デプロイ、スケールするための MCP＆エージェントファーストのクラウドプラットフォームです。', // pragma: allowlist secret
       heroDescriptionLineTwo:
         'エージェントに Auth、DB、ストレージ、Functions、メッセージング、Realtime、ホスティングを提供し、すべてが一つの場所に。',
       heroPreviewWorkspace: 'Appwrite', // pragma: allowlist secret
@@ -454,6 +467,7 @@ export const jaCatalog: EnCatalog = {
           deploy: 'デプロイ',
           protect: '保護',
           observeAndProtect: '監視と保護',
+          observe: '監視',
         },
         items: {
           ...enCatalog.website.products.navigation.items,

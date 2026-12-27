@@ -132,7 +132,7 @@ impl<S: Store> TokenBucket<S> {
             return Ok(self.unlimited(now));
         }
         let available = self.store.hit(self.key.as_str(), now, self.rule).await?;
-        self.verdict(available, now, true)
+        Verdict::bucket(self.rule.tokens, self.rule.refill_rate, available, now, true)
     }
 
     /// [`Adapter::peek`] at `now` (Unix seconds, with a fraction).
@@ -141,7 +141,7 @@ impl<S: Store> TokenBucket<S> {
             return Ok(self.unlimited(now));
         }
         let available = self.store.count(self.key.as_str(), now, self.rule).await?;
-        self.verdict(available, now, false)
+        Verdict::bucket(self.rule.tokens, self.rule.refill_rate, available, now, false)
     }
 
     /// [`Adapter::reset`]: the bucket is full again.
@@ -151,22 +151,6 @@ impl<S: Store> TokenBucket<S> {
 
     fn unlimited(&self, now: f64) -> Verdict {
         Verdict { limited: false, limit: 0, remaining: 0, reset: php_std::format::dval_to_lval(now) }
-    }
-
-    fn verdict(&self, available: f64, now: f64, consumed: bool) -> Result<Verdict> {
-        let limited = available < 1.0;
-        let balance = if consumed && !limited { available - 1.0 } else { available };
-        if self.rule.refill_rate == 0.0 {
-            return Err(Error::DivisionByZero("Division by zero".into()));
-        }
-        let floor = php_std::format::dval_to_lval(available.floor());
-        let full = now + (self.rule.tokens as f64 - balance) / self.rule.refill_rate;
-        Ok(Verdict {
-            limited,
-            limit: self.rule.tokens,
-            remaining: floor.checked_sub(1).unwrap_or(0).max(0),
-            reset: php_std::format::dval_to_lval(full.ceil()),
-        })
     }
 }
 

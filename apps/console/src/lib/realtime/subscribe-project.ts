@@ -27,6 +27,10 @@ import {
   isVideoRealtimeSignal,
 } from './video-cache'
 import {
+  handleAIGenerationRealtimeEvents,
+  isAIGenerationRealtimeSignal,
+} from './ai-generation-cache'
+import {
   resolveDeploymentResourceId,
   type DeploymentResourceType,
 } from './deployment-events'
@@ -419,6 +423,10 @@ function handleRealtimeEvent(
 
   if (isVideoRealtimeSignal(events)) {
     handleVideoRealtimeEvents(queryClient, projectId, events, payload)
+  }
+
+  if (isAIGenerationRealtimeSignal(events)) {
+    handleAIGenerationRealtimeEvents(queryClient, projectId, events, payload)
   }
 
   if (

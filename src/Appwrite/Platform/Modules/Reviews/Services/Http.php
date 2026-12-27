@@ -34,33 +34,33 @@ class Http extends Service
     {
         $this->type = Service::TYPE_HTTP;
 
-        $this->addAction(CreateRepository::getName(), new CreateRepository());
-        $this->addAction(ListRepositories::getName(), new ListRepositories());
-        $this->addAction(UpdateRepositoryStrength::getName(), new UpdateRepositoryStrength());
-        $this->addAction(DeleteRepository::getName(), new DeleteRepository());
-        $this->addAction(UpdateInstallation::getName(), new UpdateInstallation());
+        $this->addAction('createReviewRepository', CreateRepository::class);
+        $this->addAction('listReviewRepositories', ListRepositories::class);
+        $this->addAction('updateReviewRepositoryStrength', UpdateRepositoryStrength::class);
+        $this->addAction('deleteReviewRepository', DeleteRepository::class);
+        $this->addAction('updateReviewInstallation', UpdateInstallation::class);
 
-        $this->addAction(ListReviews::getName(), new ListReviews());
-        $this->addAction(GetReview::getName(), new GetReview());
-        $this->addAction(ListReviewEvents::getName(), new ListReviewEvents());
+        $this->addAction('listReviews', ListReviews::class);
+        $this->addAction('getReview', GetReview::class);
+        $this->addAction('listReviewEvents', ListReviewEvents::class);
 
-        $this->addAction(ListAuthors::getName(), new ListAuthors());
-        $this->addAction(ListCategories::getName(), new ListCategories());
-        $this->addAction(GetSummary::getName(), new GetSummary());
-        $this->addAction(ListLearnings::getName(), new ListLearnings());
-        $this->addAction(DeleteLearning::getName(), new DeleteLearning());
+        $this->addAction('listReviewAuthors', ListAuthors::class);
+        $this->addAction('listReviewCategories', ListCategories::class);
+        $this->addAction('getSummary', GetSummary::class);
+        $this->addAction('listReviewLearnings', ListLearnings::class);
+        $this->addAction('deleteReviewLearning', DeleteLearning::class);
 
         // Called by the review service, not by projects
-        $this->addAction(CreateRepositoryToken::getName(), new CreateRepositoryToken());
-        $this->addAction(UpdateReviewStatus::getName(), new UpdateReviewStatus());
-        $this->addAction(CreateReviewEvents::getName(), new CreateReviewEvents());
-        $this->addAction(CreateReviewUsage::getName(), new CreateReviewUsage());
-        $this->addAction(CreateRepositoryUsage::getName(), new CreateRepositoryUsage());
-        $this->addAction(UpdateReviewTier::getName(), new UpdateReviewTier());
-        $this->addAction(ListPullReviews::getName(), new ListPullReviews());
-        $this->addAction(ListPullFindings::getName(), new ListPullFindings());
-        $this->addAction(UpdatePullFindingsStatus::getName(), new UpdatePullFindingsStatus());
-        $this->addAction(ListRepositoryLearnings::getName(), new ListRepositoryLearnings());
-        $this->addAction(CreateRepositoryLearning::getName(), new CreateRepositoryLearning());
+        $this->addAction('createRepositoryToken', CreateRepositoryToken::class);
+        $this->addAction('updateReviewStatus', UpdateReviewStatus::class);
+        $this->addAction('createReviewEvents', CreateReviewEvents::class);
+        $this->addAction('createReviewUsage', CreateReviewUsage::class);
+        $this->addAction('createRepositoryUsage', CreateRepositoryUsage::class);
+        $this->addAction('updateReviewTier', UpdateReviewTier::class);
+        $this->addAction('listPullReviews', ListPullReviews::class);
+        $this->addAction('listPullFindings', ListPullFindings::class);
+        $this->addAction('updatePullFindingsStatus', UpdatePullFindingsStatus::class);
+        $this->addAction('listRepositoryLearnings', ListRepositoryLearnings::class);
+        $this->addAction('createRepositoryLearning', CreateRepositoryLearning::class);
     }
 }

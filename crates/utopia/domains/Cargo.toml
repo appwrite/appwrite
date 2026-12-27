@@ -34,7 +34,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [package.metadata.utopia]
-category = "utilities"
+category = "processing"
 php-sync = "6c36c95a3796f405b16eac58caa42660b885d2c0"
 
 [lints]

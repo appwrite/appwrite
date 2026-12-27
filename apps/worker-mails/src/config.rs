@@ -4,7 +4,7 @@
 use utopia_client::{IpRange, PublicInternet};
 use utopia_config::Secret;
 use utopia_smtp::RecursiveLookup;
-use utopia_validators::{Range, Text};
+use utopia_validators::{Range, Text, WhiteList};
 
 /// Everything the worker is configured with.
 #[derive(utopia_config::Config, Debug)]
@@ -157,8 +157,27 @@ pub struct Smtp {
     /// SMTP password. It has no place in a file.
     #[key(env = "_APP_SMTP_PASSWORD", default = "")]
     pub password: Secret<String>,
-    #[key(env = "_APP_SMTP_SECURE", path = "smtp.secure", default = "")]
+    /// `tls` for STARTTLS, `ssl` for implicit TLS, `none` for plaintext. Left empty it is plaintext
+    /// too, which is deprecated.
+    #[key(env = "_APP_SMTP_SECURE", path = "smtp.secure", WhiteList::new(&["tls", "ssl", "none", ""]), default = "")]
     pub secure: String,
+}
+
+impl Smtp {
+    /// Why mail to the server goes out in plaintext, or `None` when it is encrypted.
+    pub fn plaintext_warning(&self) -> Option<&'static str> {
+        match self.secure.as_str() {
+            "none" => Some(
+                "_APP_SMTP_SECURE is none, so mail and SMTP credentials are sent in plaintext. Set it to tls for \
+                 STARTTLS or ssl for implicit TLS.",
+            ),
+            "" => Some(
+                "_APP_SMTP_SECURE is empty, so mail and SMTP credentials are sent in plaintext. An empty value is \
+                 deprecated: set it to tls for STARTTLS, ssl for implicit TLS, or none to keep plaintext explicitly.",
+            ),
+            _ => None,
+        }
+    }
 }
 
 /// Mail defaults and link generation settings.
@@ -212,6 +231,7 @@ pub fn parse_destinations(raw: &str) -> Result<PublicInternet, String> {
 #[cfg(test)]
 mod tests {
     use redis::IntoConnectionInfo as _;
+    use utopia_config::{Config as _, Environment, Found, Key, Source, Value};
 
     use super::*;
 
@@ -231,6 +251,49 @@ mod tests {
         let settings = info.redis_settings();
         assert_eq!(settings.username(), Some("us:er"));
         assert_eq!(settings.password(), Some("p/a?s#s@"));
+    }
+
+    #[test]
+    fn warns_only_when_the_server_is_reached_in_plaintext() {
+        let smtp = |secure: &str| Smtp {
+            host: "smtp.example.com".to_owned(),
+            port: 587,
+            username: Secret::new(String::new()),
+            password: Secret::new(String::new()),
+            secure: secure.to_owned(),
+        };
+
+        assert_eq!(smtp("tls").plaintext_warning(), None);
+        assert_eq!(smtp("ssl").plaintext_warning(), None);
+
+        let none = smtp("none").plaintext_warning().unwrap();
+        assert!(none.contains("plaintext") && none.contains("tls") && none.contains("ssl"));
+
+        let empty = smtp("").plaintext_warning().unwrap();
+        assert!(
+            empty.contains("deprecated") && empty.contains("tls") && empty.contains("ssl") && empty.contains("none")
+        );
+    }
+
+    #[test]
+    fn loads_an_explicitly_empty_secure_value() {
+        struct EmptySecure(Value);
+
+        impl Source for EmptySecure {
+            fn get(&self, key: &Key<'_>) -> Option<Found<'_>> {
+                (key.path == Some("smtp.secure"))
+                    .then(|| Found { value: &self.0, origin: "smtp.secure (test)".to_owned() })
+            }
+        }
+
+        let environment = Environment::from_iter([("_APP_SMTP_SECURE", "")]);
+        let file = EmptySecure(Value::Str("".into()));
+
+        for sources in [&[&environment as &dyn Source][..], &[&file]] {
+            let config = Config::load(sources).unwrap();
+            assert_eq!(config.smtp.secure, "");
+            assert!(config.smtp.plaintext_warning().unwrap().contains("deprecated"));
+        }
     }
 
     #[test]

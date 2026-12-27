@@ -9,6 +9,7 @@
 - The Appwrite source's SDK client is `Sources\Appwrite\Client`, a subclass of the SDK client, and it never follows
   redirects: a 3xx response throws, except for `location` responses, which return the redirect target.
 - Requires `appwrite/appwrite` `^30.4.0` and no longer requires `utopia-php/dsn`, which nothing used.
+- Requires `utopia-php/database` `^10.6.3` and `utopia-php/query` `^0.8.0`.
 
 ### Added
 

@@ -25,6 +25,13 @@ pub struct Detection {
     pub device_model: Option<String>,
 }
 
+impl Detection {
+    /// `isIdentified()`: the user agent names both a client and an OS.
+    pub fn is_identified(&self) -> bool {
+        !self.client_name.is_empty() && !self.os_name.is_empty()
+    }
+}
+
 /// `$value ?? ''`.
 fn or_empty(value: &Option<Text<'_>>) -> String {
     value.as_deref().map(String::from_utf8_lossy).map(Cow::into_owned).unwrap_or_default()
@@ -116,5 +123,18 @@ mod tests {
         assert_eq!(d.client_type, "library");
         assert_eq!(d.client_name, "curl");
         assert_eq!(d.client_version, "8.4");
+    }
+
+    #[test]
+    fn identified() {
+        for user_agent in [
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/70.0.3538.77 Safari/537.36",
+            "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/112.0.0.0 Mobile Safari/537.36",
+        ] {
+            assert!(detect(user_agent).is_identified(), "{user_agent}");
+        }
+        for user_agent in ["", "UNKNOWN", "curl/8.4.0"] {
+            assert!(!detect(user_agent).is_identified(), "{user_agent}");
+        }
     }
 }

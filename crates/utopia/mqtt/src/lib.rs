@@ -1,5 +1,9 @@
-//! MQTT 3.1.1 and 5 broker primitives matching the PHP Utopia MQTT package.
+//! MQTT 3.1.1 and 5 broker primitives: packets, subscriptions and transport-independent dispatch.
 //! Borrow packet fields from one complete frame. Keep the unconsumed tail for the next read.
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/mqtt`, and its broker primitives match that package's.
 mod wire;
 pub use wire::*;
 

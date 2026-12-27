@@ -26,7 +26,7 @@ final class GoogleTest extends TestCase
         ), '127.0.0.1', 53, Protocol::Udp));
 
         $this->assertNotEmpty($response->answers);
-        $this->assertInstanceOf(Record::class, $response->answers[0] ?? null);
+        $this->assertInstanceOf(Record::class, $response->answers[0]);
 
         $record = $response->answers[0];
         $this->assertSame(Record::TYPE_A, $record->type);
@@ -46,7 +46,7 @@ final class GoogleTest extends TestCase
         ), '127.0.0.1', 53, Protocol::Udp));
 
         $this->assertNotEmpty($response->answers);
-        $this->assertInstanceOf(Record::class, $response->answers[0] ?? null);
+        $this->assertInstanceOf(Record::class, $response->answers[0]);
 
         $record = $response->answers[0];
         $this->assertSame(Record::TYPE_AAAA, $record->type);

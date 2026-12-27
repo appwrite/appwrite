@@ -27,7 +27,7 @@ impl Status {
     /// `rejected`, `replay` or `unavailable`.
     ///
     /// PHP: `Status::$value`.
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Status::Valid => "valid",
             Status::InvalidToken => "invalid_token",
