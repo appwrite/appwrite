@@ -12,7 +12,9 @@
 //! publish waits for the stream's acknowledgement, and is repeated on `Broker\Nats`'s schedule
 //! while the failure says the server could not take it yet (no stream leader, a lost connection,
 //! an acknowledgement that never came) rather than that it refused it. The read of the stream's
-//! owner before a queue's first publish is repeated on the same schedule.
+//! owner before a queue's first publish is repeated on the same schedule when no stream answers. When
+//! it gets no answer at all the message is handed to the client all the same, which can still send it
+//! after reconnecting.
 //!
 //! On Redis a message is pushed onto `utopia-queue.queue.<name>`.
 
@@ -264,8 +266,17 @@ impl Nats {
         messages: &[(String, bytes::Bytes)],
         provisioned: &mut bool,
     ) -> std::result::Result<(), Attempt> {
-        self.guard(queue).await?;
+        // A client that has lost its connection can still send what it is handed once it is back, so an
+        // owner nobody answered for does not hold the message back. The next publish asks again.
+        let unread = match self.guard(queue).await {
+            Ok(()) => false,
+            Err(Attempt::Lost(_)) => true,
+            Err(refused) => return Err(refused),
+        };
         match self.attempt(subject, messages).await {
+            Err(Attempt::Lost(Error::Nats(error))) if unread => {
+                Err(Attempt::Lost(nats(format!("{error}; the stream's owner was not read"))))
+            }
             Err(Attempt::NoResponders(_)) if !*provisioned && self.absent(queue).await => {
                 *provisioned = true;
                 Worker::provision(&self.js, queue, &self.provision).await.map_err(Attempt::Refused)?;
@@ -282,7 +293,13 @@ impl Nats {
             let mut headers = HeaderMap::new();
             headers.insert(CONTENT_TYPE, JSON);
             headers.insert(MESSAGE_ID, pid.as_str());
-            acks.push(self.js.publish_with_headers(subject.to_owned(), headers, data.clone()).await.map_err(attempt)?);
+            let sending = self.js.publish_with_headers(subject.to_owned(), headers, data.clone());
+            acks.push(match tokio::time::timeout(REQUEST_TIMEOUT, sending).await {
+                Ok(Ok(ack)) => ack,
+                Ok(Err(error)) if error.kind() != PublishErrorKind::TimedOut => return Err(attempt(error)),
+                // The client is full of messages it could not send yet, and did not take this one.
+                _ => return Err(Attempt::Lost(nats("the client did not take the message in time"))),
+            });
         }
         for ack in acks {
             if ack.await.map_err(attempt)?.duplicate {
@@ -363,15 +380,18 @@ impl Nats {
     /// read per queue per process. Only a stream confirmed to be this queue's own is remembered,
     /// under the queue's identity, so a second queue whose name maps to the same stream is still
     /// checked. An absent stream is created by [`Worker::provision`], which runs the same check.
-    /// Nothing has been sent yet, so a read that got no answer is worth another attempt; an error
-    /// JetStream answered with is not, as `guardStreamName()` rethrows it.
+    /// A read that got no answer is [`Attempt::Lost`] and says nothing about the owner; an error
+    /// JetStream answered with is a refusal, as `guardStreamName()` rethrows it.
     async fn guard(&self, queue: &str) -> std::result::Result<(), Attempt> {
         let stream = work_stream(queue);
         let identity = identity(queue);
         if self.owned.lock().unwrap_or_else(|e| e.into_inner()).get(&stream) == Some(&identity) {
             return Ok(());
         }
-        let owner = match self.js.get_stream(&stream).await {
+        let Ok(read) = tokio::time::timeout(REQUEST_TIMEOUT, self.js.get_stream(&stream)).await else {
+            return Err(Attempt::Lost(nats("the stream's owner could not be read in time")));
+        };
+        let owner = match read {
             Ok(found) => found.cached_info().config.metadata.get(IDENTITY).cloned(),
             Err(error) if matches!(error.kind(), GetStreamErrorKind::JetStream(e) if e.error_code() == ErrorCode::STREAM_NOT_FOUND) =>
             {
