@@ -15,7 +15,8 @@
 //! the last delay is repeated, with no new attempt after 10 seconds. The read of the stream's
 //! owner before a queue's first publish is repeated on the same schedule when no stream answers. When
 //! it gets no answer at all the message is handed to the client all the same, which can still send it
-//! after reconnecting.
+//! after reconnecting. A message handed over without a connection is not handed over again before the
+//! next one.
 //!
 //! On Redis a message is pushed onto `utopia-queue.queue.<name>`.
 
@@ -25,6 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use async_nats::HeaderMap;
+use async_nats::connection::State;
 use async_nats::jetstream::context::{
     ConsumerInfoErrorKind, GetStreamError, GetStreamErrorKind, PublishError, PublishErrorKind, RequestError,
     RequestErrorKind,
@@ -54,6 +56,10 @@ const RETRY_DELAYS: [Duration; 4] =
     [Duration::ZERO, Duration::from_millis(250), Duration::from_secs(1), Duration::from_secs(2)];
 /// `Broker\Nats::PUBLISH_RETRY_BUDGET`: no republish starts after this.
 const RETRY_BUDGET: Duration = Duration::from_secs(10);
+/// How many messages the client holds for a connection it has lost.
+const HELD_MESSAGES: usize = 8192;
+/// How often a publish whose message the client holds looks whether it has reconnected.
+const RECONNECT_POLL: Duration = Duration::from_millis(100);
 /// `ConnectionOptions::$requestTimeout`: how long one JetStream API request or acknowledgement may
 /// take. The client's own default for an API request is the whole [`RETRY_BUDGET`].
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -115,7 +121,12 @@ impl Publisher {
             "nats" => {
                 let provision = Provision::from_dsn(&parsed)?;
                 let (options, server) = crate::nats::options(&parsed);
-                let client = options.retry_on_initial_connect().connect(server).await.map_err(nats)?;
+                let client = options
+                    .client_capacity(HELD_MESSAGES)
+                    .retry_on_initial_connect()
+                    .connect(server)
+                    .await
+                    .map_err(nats)?;
                 Ok(Self::nats(async_nats::jetstream::new(client), provision))
             }
             "redis" => {
@@ -130,7 +141,8 @@ impl Publisher {
     }
 
     /// A publisher on an existing JetStream context. A missing stream is created as `provision`
-    /// describes it. The publisher's own requests wait 5 seconds, whatever `js` waits.
+    /// describes it. The publisher's own requests wait 5 seconds, whatever `js` waits, and what is held
+    /// for a lost connection is up to the client's own capacity.
     pub fn nats(mut js: Context, provision: Provision) -> Self {
         js.set_timeout(REQUEST_TIMEOUT);
         Self::new(Broker::Nats(Nats { js, provision, owned: Mutex::default(), duplicates: AtomicU64::new(0) }))
@@ -245,6 +257,9 @@ enum Attempt {
     /// The connection was lost, the acknowledgement never came, or an earlier attempt at the same
     /// message is still in process.
     Lost(Error),
+    /// The client was handed the message without a connection, after so many connections, and got no
+    /// acknowledgement. It holds the message until the next one.
+    Held(Error, u64),
     /// Refused: it would be refused identically again.
     Refused(Error),
 }
@@ -265,6 +280,13 @@ impl Nats {
                 // The server says so at once, and an election can outlast the schedule.
                 Err(Attempt::NoResponders(error)) => (error, RETRY_DELAYS.last()),
                 Err(Attempt::Lost(error)) => (error, None),
+                Err(Attempt::Held(error, connects)) => {
+                    // Another copy would take the place of another message.
+                    while self.disconnected() == Some(connects) && Instant::now() < deadline {
+                        tokio::time::sleep(RECONNECT_POLL).await;
+                    }
+                    (error, None)
+                }
                 Err(Attempt::Refused(error)) => return Err(error),
             };
             let Some(delay) = RETRY_DELAYS.get(republishes).or(last).copied() else { return Err(error) };
@@ -293,9 +315,8 @@ impl Nats {
             Err(refused) => return Err(refused),
         };
         match self.attempt(subject, messages).await {
-            Err(Attempt::Lost(Error::Nats(error))) if unread => {
-                Err(Attempt::Lost(nats(format!("{error}; the stream's owner was not read"))))
-            }
+            Err(Attempt::Lost(Error::Nats(error))) if unread => Err(Attempt::Lost(unowned(&error))),
+            Err(Attempt::Held(Error::Nats(error), connects)) if unread => Err(Attempt::Held(unowned(&error), connects)),
             Err(Attempt::NoResponders(_)) if !*provisioned && self.absent(queue).await => {
                 *provisioned = true;
                 Worker::provision(&self.js, queue, &self.provision).await.map_err(Attempt::Refused)?;
@@ -305,7 +326,14 @@ impl Nats {
         }
     }
 
+    /// How many connections the client has had, when it has none now.
+    fn disconnected(&self) -> Option<u64> {
+        let client = self.js.client();
+        (client.connection_state() != State::Connected).then(|| client.statistics().connects.load(Ordering::Relaxed))
+    }
+
     async fn attempt(&self, subject: &str, messages: &[(String, bytes::Bytes)]) -> std::result::Result<(), Attempt> {
+        let disconnected = self.disconnected();
         let mut acks = Vec::with_capacity(messages.len());
         for (pid, data) in messages {
             // A fresh map per message, as contentTypeHeader() makes one: the id is per message.
@@ -321,7 +349,11 @@ impl Nats {
             });
         }
         for ack in acks {
-            if ack.await.map_err(attempt)?.duplicate {
+            let ack = ack.await.map_err(|error| match (attempt(error), disconnected) {
+                (Attempt::Lost(error), Some(connects)) => Attempt::Held(error, connects),
+                (failed, _) => failed,
+            })?;
+            if ack.duplicate {
                 self.duplicates.fetch_add(1, Ordering::Relaxed);
             }
         }
@@ -430,6 +462,10 @@ impl Nats {
             None => Ok(()),
         }
     }
+}
+
+fn unowned(error: &async_nats::Error) -> Error {
+    nats(format!("{error}; the stream's owner was not read"))
 }
 
 fn attempt(error: PublishError) -> Attempt {
