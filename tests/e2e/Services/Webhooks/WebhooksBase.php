@@ -1869,6 +1869,7 @@ trait WebhooksBase
 
     // Get webhook tests
 
+    #[Group('projectReads')]
     public function testGetWebhook(): void
     {
         $webhook = $this->createWebhook(
@@ -1888,6 +1889,7 @@ trait WebhooksBase
         $get = $this->getWebhook($webhookId);
 
         $this->assertEquals(200, $get['headers']['status-code']);
+        $this->assertRustRead($get);
         $this->assertEquals($webhookId, $get['body']['$id']);
         $this->assertEquals('Get Test Webhook', $get['body']['name']);
         $this->assertSame('', $get['body']['description']);
@@ -1949,6 +1951,7 @@ trait WebhooksBase
 
     // List webhooks tests
 
+    #[Group('projectReads')]
     public function testListWebhooks(): void
     {
         // Create multiple webhooks
@@ -1992,6 +1995,7 @@ trait WebhooksBase
         $list = $this->listWebhooks(null, true);
 
         $this->assertEquals(200, $list['headers']['status-code']);
+        $this->assertRustRead($list);
         $this->assertGreaterThanOrEqual(3, $list['body']['total']);
         $this->assertGreaterThanOrEqual(3, \count($list['body']['webhooks']));
         $this->assertIsArray($list['body']['webhooks']);
@@ -2126,6 +2130,11 @@ trait WebhooksBase
 
         // Cleanup
         $this->deleteWebhook($webhook['body']['$id']);
+
+        // The field has no fulltext index.
+        $list = $this->listWebhooks([Query::search('name', 'Filter')->toString()], true);
+        $this->assertSame(400, $list['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $list['body']['type']);
     }
 
     public function testListWebhooksFilterByEnabled(): void

@@ -59,14 +59,18 @@ impl Recursive {
 
     async fn ask(&self, host: &str, port: u16, hostname: &str) -> Option<Vec<String>> {
         let client = Client::new(host, port, Duration::from_secs(5), true).ok()?;
-        let mut addresses: Vec<String> = Vec::new();
-        for ty in [Record::TYPE_A, Record::TYPE_AAAA] {
-            let query = Message::query(Question::new(hostname, ty), None, true);
-            let response = client.query(&query).await.ok()?;
-            let code = response.header().response_code;
-            if code != RCODE_NOERROR && code != RCODE_NXDOMAIN {
-                return None;
+        let family = |ty| {
+            let client = &client;
+            async move {
+                let response = client.query(&Message::query(Question::new(hostname, ty), None, true)).await.ok()?;
+                let code = response.header().response_code;
+                (code == RCODE_NOERROR || code == RCODE_NXDOMAIN).then_some((ty, response))
             }
+        };
+        // Each query has a connection of its own, so neither waits for the other.
+        let (a, aaaa) = utopia_async::join!(family(Record::TYPE_A), family(Record::TYPE_AAAA));
+        let mut addresses: Vec<String> = Vec::new();
+        for (ty, response) in [a?, aaaa?] {
             for record in response.answers() {
                 if record.ty() == ty {
                     let address = String::from_utf8_lossy(record.rdata()).into_owned();

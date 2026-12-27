@@ -258,10 +258,11 @@ export const OWNERSHIP_RECORD_TYPE = 'TXT' as const
 export const OWNERSHIP_RECORD_PREFIX = '_appwrite'
 
 /**
- * TXT record that proves a project owns a domain: the project ID at
- * `_appwrite.<domain>`, named relative to the registrable domain.
+ * TXT record that proves who owns a domain, at `_appwrite.<domain>`, named
+ * relative to the registrable domain. Its value is the project ID for a
+ * project, or an organization's `domainClaim` for a domain another holds.
  */
-export function getClaimRecord(domain: string, projectId: string) {
+export function getClaimRecord(domain: string, value: string) {
   const name = getRecordName(domain)
   return {
     type: OWNERSHIP_RECORD_TYPE,
@@ -269,7 +270,7 @@ export function getClaimRecord(domain: string, projectId: string) {
       name === '@'
         ? OWNERSHIP_RECORD_PREFIX
         : `${OWNERSHIP_RECORD_PREFIX}.${name}`,
-    value: projectId,
+    value,
     ttl: 3600,
   }
 }
@@ -304,16 +305,17 @@ export function isOwnershipPending(rule: {
   return !!check?.required && check.status !== 'verified'
 }
 
-export type DomainClaimReason = 'pointed' | 'held' | 'organization'
+export type DomainClaimReason = 'pointed' | 'held' | 'organization' | 'apex'
 
 /**
- * Why a rule create was refused until the project proves it owns the domain
- * with the claim record, or null when it was refused for another reason.
+ * Why adding a domain was refused until a claim record proves who owns it, or
+ * null when it was refused for another reason.
  * Cloud answers 400 `rule_verification_failed` for a domain that already
  * points to Appwrite (self-hosted never does on a create), both answer 409
  * `rule_claim_required` for one another project holds, and Cloud answers 403
  * `domain_owned_by_different_organization` for one in a zone another
- * organization manages.
+ * organization manages. `apex` is the organization domain create before the
+ * rule: another organization holds the apex, which the record moves.
  */
 export function getDomainClaimReason(error: unknown): DomainClaimReason | null {
   switch (getAppwriteErrorInfo(error).type) {
@@ -323,12 +325,14 @@ export function getDomainClaimReason(error: unknown): DomainClaimReason | null {
       return 'held'
     case 'domain_owned_by_different_organization':
       return 'organization'
+    case ORGANIZATION_DOMAIN_CLAIM_REQUIRED:
+      return 'apex'
     default:
       return null
   }
 }
 
-/** Whether a rule create was refused until the claim record is added. */
+/** Whether adding a domain was refused until the claim record is added. */
 export function isDomainClaimError(error: unknown): boolean {
   return getDomainClaimReason(error) !== null
 }
@@ -339,18 +343,6 @@ export function isDomainClaimError(error: unknown): boolean {
  * is in place.
  */
 export const ORGANIZATION_DOMAIN_CLAIM_REQUIRED = 'domain_claim_required'
-
-/**
- * The TXT record that lets an organization claim a domain another organization
- * holds. Its value is its own, not the `team:<id>` a single sign-on domain keeps
- * published, so consenting to another organization's sign-on never hands it the zone.
- */
-export function getOrganizationDomainClaimRecord(
-  domain: string,
-  organizationId: string,
-) {
-  return getClaimRecord(domain, `domain:${organizationId}`)
-}
 
 /** Whether an organization domain create waits for the claim record. */
 export function isOrganizationDomainClaimError(error: unknown): boolean {

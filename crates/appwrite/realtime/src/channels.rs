@@ -1,12 +1,13 @@
 //! The channels and subscriptions a client names in its URL (PHP: `convertChannels`,
 //! `constructSubscriptions` and `convertQueries` of `Appwrite\Messaging\Adapter\Realtime`).
 
+use appwrite_core::platform::RealtimeLimits as Limits;
 use serde_json::Value;
 use utopia_database::Query;
 use utopia_query::Method;
 
 /// PHP's `APP_LIMIT_ARRAY_PARAMS_SIZE` and `APP_LIMIT_ARRAY_ELEMENT_SIZE`.
-const MOST_VALUES: usize = 100;
+pub(crate) const MOST_VALUES: usize = 100;
 const LONGEST_QUERY: usize = 4096;
 
 const ACCOUNT: &str = "account";
@@ -33,14 +34,7 @@ const ALLOWED: [Method; 13] = [
     Method::Select,
 ];
 
-/// The most subscriptions, channels and queries one connection may hold.
-#[derive(Clone, Copy)]
-pub(crate) struct Limits {
-    pub(crate) subscriptions: usize,
-    pub(crate) channels: usize,
-    pub(crate) queries: usize,
-}
-
+#[derive(Clone)]
 pub(crate) struct Subscription {
     /// The key of this subscription among the URL's, as PHP's array keeps it.
     pub(crate) key: String,
@@ -188,7 +182,7 @@ fn place(subscriptions: &mut Vec<Subscription>, key: &str, limits: Limits) -> Re
 }
 
 /// The queries of one subscription, parsed and checked.
-fn queries(raw: &[&Value]) -> Result<Vec<Query>, String> {
+pub(crate) fn queries(raw: &[&Value]) -> Result<Vec<Query>, String> {
     let mut texts = Vec::with_capacity(raw.len());
     for query in raw {
         let Some(text) = query.as_str() else {
@@ -239,7 +233,7 @@ fn selects_all(query: &utopia_query::Query) -> bool {
 }
 
 /// How many queries these are, counting the ones nested in `and` and `or`.
-fn count(queries: &[Query]) -> usize {
+pub(crate) fn count(queries: &[Query]) -> usize {
     let mut stack: Vec<&utopia_query::Query> = queries.iter().map(|query| &**query).collect();
     let mut count = 0;
     while let Some(query) = stack.pop() {

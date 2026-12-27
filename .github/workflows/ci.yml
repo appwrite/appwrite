@@ -8,6 +8,8 @@ env:
   COMPOSE_FILE: docker-compose.yml:docker-compose.override.yml
   IMAGE: appwrite-dev
   K6_VERSION: '0.53.0'
+  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_TIME: '75'
   DOCKERHUB_AUTH_AVAILABLE: ${{ secrets.DOCKERHUB_TOKEN != '' }}
   # Older API response format for e2e: 2.3.0, 2.0.0, 1.9.0, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0; empty for latest
   API_RESPONSE_FORMAT: ${{ inputs.response_format }}
@@ -59,6 +61,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: &shallow-checkout
+          GIT_HTTP_LOW_SPEED_LIMIT: '524288'
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -103,6 +107,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -202,6 +207,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -301,6 +307,7 @@ jobs:
     steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -319,6 +326,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -356,6 +364,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -528,6 +537,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -591,6 +601,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -676,6 +687,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -830,6 +842,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -864,6 +877,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1120,6 +1134,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1144,6 +1159,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1204,6 +1220,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1268,6 +1285,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1309,10 +1327,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.database == 'true'
     runs-on: gcrunner=${{ github.run_id }}-database-crate/runner=e2e
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1418,6 +1437,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1662,6 +1682,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2072,7 +2093,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Projects \
-            --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation' --fail-on-skipped --fail-on-empty-test-suite
+            --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation|testUpdateMockNumbers' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Project suite through Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2332,6 +2353,7 @@ jobs:
             /v1/project projectFormat
             /v1/project/protocols/:protocolId projectFormat
             /v1/project/services/:serviceId projectFormat
+            /v1/projects/:projectId/auth/mock-numbers projectFormat
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
             | grep 'refused as not implemented' \
@@ -2364,6 +2386,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2451,6 +2474,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2514,19 +2538,15 @@ jobs:
       - name: Run the Realtime suite
         timeout-minutes: 20
         run: |
-          events='RealtimeConsoleClientTest::test(?:AttributesCollectionsAPI|AttributesTablesAPI|CreateDeployment|DeleteAttributeCollectionsAPI|DeleteAttributeTablesAPI|DeleteIndexCollectionsAPI|DeleteIndexTablesAPI|ExecutionDoesNotLeakToCollidingConsoleUser|IndexesCollectionAPI|IndexesTablesAPI|Ping)'
-          events+='|RealtimeConsoleServerTest::test(?:MigrationEventsReachOnlyProjectReaders)'
-          events+='|RealtimeCustomClientTest::test(?:ChannelAccount|ChannelDatabase|ChannelDatabaseAtomicOperations|ChannelDatabaseBulkOperationMultipleClient|ChannelDatabaseCollectionPermissions|ChannelDatabaseRelationshipDelete|ChannelDatabaseRelationshipDeletePermissions|ChannelDatabaseTransaction|ChannelDatabaseTransactionMultipleOperations|ChannelDocumentsdb|ChannelExecutions|ChannelFiles|ChannelMemberships|ChannelMembershipsDelete|ChannelMembershipsPrivacy|ChannelMirrorEventsAcrossDatabasesAndTablesdb|ChannelTablesDB|ChannelTablesDBRelationshipDelete|ChannelTablesDBRowUpdate|ChannelTeams|ChannelVectorsDB|ChannelsTablesDB|ConcurrentRealtimeTrafficCoroutines|ConnectionRequiresAllFactors|CreateRelationshipPayloadAlignsWithUpdate|MessageRefusedAfterJwtExpiry|RelationshipPayloadHidesRelatedDoc|TransactionCommitRelationshipPayloadAlignsWithUpdate)'
+          events='RealtimeConsoleClientTest::test(?:CreateDeployment|ExecutionDoesNotLeakToCollidingConsoleUser)'
+          events+='|RealtimeCustomClientTest::test(?:ChannelDatabase|ChannelDocumentsdb|ChannelExecutions|ChannelMirrorEventsAcrossDatabasesAndTablesdb|ChannelVectorsDB|ConnectionRequiresAllFactors)'
           messages='RealtimeConsoleClientTest::test(?:ManualAuthentication)'
-          messages+='|RealtimeCustomClientTest::test(?:AccountChannelWithQuery|BlockedUserConnectsAsGuest|ChannelActionFilterByDocumentId|ChannelActionFilterDeliversDeleteEvents|ChannelActionFilterDeliversOnlyMatchingActions|ChannelActionFilterMultiChannelSubscription|ChannelActionFilterReflectedInConnectedResponse|ChannelActionFilterUnknownSuffixTreatedAsLiteral|CollectionScopedDocumentsChannelReceivesEvents|CollectionScopedDocumentsChannelWithQuery|ConnectionJWTWithMessage|DatabaseChannelWithQuery|DenyRealtimeGuestsPolicy|FilesChannelWithQuery|InvalidQueryShouldNotSubscribeWithMessage|ManualAuthentication|MultipleQueriesWithAndLogic|MultipleSubscriptionsDifferentQueryKeys|ProjectChannelWithHeaderOnlyWithMessage|ProjectChannelWithQuery|QueryKeys|QueryMessageFiltersEvents|SubscribeLimits|SubscribeMessageUpsertCreateAndEdgeCases|SubscribeTotals|TestsChannelWithQueries|UnsubscribeRemovesOnlyMatchingSubscription|UpdateSubscriptionAndEdgeCases)'
-          access='RealtimeConsoleClientTest::test(?:AdminModeEndsWithConsoleAccess|AdminModeEndsWithOrganizationDeletion|AdminModeEndsWithRoleChange)'
-          access+='|RealtimeCustomClientTest::test(?:ConnectionEndsWithAccountClaim|ConnectionEndsWithImpersonatorSession|ConnectionEndsWithJwt|ConnectionEndsWithSession|ImpersonatedConnectionFollowsSessionExtension|SubscriptionPreservedAfterPermissionChange)'
+          messages+='|RealtimeCustomClientTest::test(?:BlockedUserConnectsAsGuest|DenyRealtimeGuestsPolicy|ManualAuthentication)'
           tail='RealtimeConsoleServerTest::test(?:TailEndsWhenConnectionAuthenticatesAsAnotherUser|TailEndsWhenMembershipIsRemoved|TailEndsWhenProjectIsClaimed|TailEndsWhenProjectIsTransferred|TailRequiresProjectAccess)'
-          tail+='|RealtimeCustomClientTest::test(?:ConsoleTailEndsWithJwt|ConsoleTailReceivesCompactMetadata|ConsoleTailSeesEventsNotReadableByTheConsoleUser|ConsoleTailServerSideFilter|ConsoleTailUnauthorizedProjectIsRejected|ProjectConnectionCannotTail)'
-          limits='RealtimeCustomClientTest::test(?:ConnectionLimitPerGuest|ConnectionLimitPerUser)'
+          tail+='|RealtimeCustomClientTest::test(?:ConsoleTailEndsWithJwt|ConsoleTailReceivesCompactMetadata|ConsoleTailSeesEventsNotReadableByTheConsoleUser|ConsoleTailServerSideFilter|ConsoleTailUnauthorizedProjectIsRejected)'
           docker compose exec -T -e CI \
             appwrite vendor/bin/paratest --processes "$(nproc)" /usr/src/code/tests/e2e/Services/Realtime \
-            --exclude-filter "/(?:$events|$messages|$access|$tail|$limits)(?: with data set .*)?$/" \
+            --exclude-filter "/(?:$events|$messages|$tail)(?: with data set .*)?$/" \
             --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus \
             --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
             --exclude-group responseCacheOutage --fail-on-empty-test-suite
@@ -2564,6 +2584,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2713,6 +2734,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2789,6 +2811,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2872,6 +2895,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -3078,6 +3102,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -3273,6 +3298,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false

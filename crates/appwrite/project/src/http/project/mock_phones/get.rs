@@ -1,4 +1,13 @@
+use super::store;
+use crate::http::project::inputs::MockPhone;
 use crate::http::project::*;
+use crate::model::mock_phones::MockNumber;
+use appwrite_core::Result;
+use appwrite_core::platform::{ActionContext, Reply};
+
+params! { Params {
+    number: param!("number", MockPhone, "Phone number associated with the mock phone. Must be a valid E.164 formatted phone number."),
+} }
 
 pub const ROUTE: Route = route!(
     Method::GET, "/v1/project/mock-phones/:number",
@@ -8,6 +17,13 @@ pub const ROUTE: Route = route!(
     summary: "Get project mock phone",
     description: "Get a mock phone by its unique number. This endpoint returns the mock phone's OTP.",
     group: "mocks", auth: &["Admin","Key"],
-    params: GetMockPhoneParams, responses: &[ok!("mockNumber")],
-    serve: Php,
+    params: Params, responses: &[ok!("mockNumber")],
+    serve: Ready(action),
 );
+
+async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+    let numbers = store::all(&ctx.project().document);
+    let position = store::position(&numbers, &params.number)?;
+
+    Ok(ctx.ok(&MockNumber::new(&numbers[position], ctx.render())))
+}

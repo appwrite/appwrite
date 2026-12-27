@@ -54,6 +54,11 @@ impl Membership {
         }
     }
 
+    /// The connection's number among this process's.
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+
     /// Returns when the server asks this connection to close, also when it asked earlier.
     pub(crate) async fn closing(&self) {
         self.close.notified().await;

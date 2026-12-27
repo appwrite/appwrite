@@ -1,6 +1,10 @@
 //! What the server answers to a client's message (PHP: `$server->onMessage` in
 //! `app/realtime.php` and `Appwrite\Realtime\Message\Dispatcher`).
 
+use crate::index::Listening;
+use crate::open::{Opened, Refusal};
+use crate::subscriptions;
+use appwrite_core::platform::State;
 use serde_json::Value;
 
 /// `realtime_message_format_invalid`'s code, which PHP sends in the error frame.
@@ -16,19 +20,34 @@ pub(crate) fn error(code: u16, message: &str) -> String {
 }
 
 /// The answer to the message `raw`.
-pub(crate) fn answer(raw: &[u8]) -> String {
+pub(crate) async fn answer(
+    raw: &[u8],
+    state: &State,
+    opened: &mut Opened,
+    listening: &Listening,
+) -> Result<Option<String>, Refusal> {
+    let admin = opened.binding.as_ref().is_some_and(|binding| binding.is_admin());
     let message = match serde_json::from_slice::<Value>(raw) {
         Ok(Value::Object(message)) => message,
         // `json_decode()` gives null for what is no JSON, and a list has neither key.
-        Ok(Value::Null | Value::Array(_)) | Err(_) => return error(FORMAT_INVALID, "Message format is not valid."),
+        Ok(Value::Null | Value::Array(_)) | Err(_) => {
+            return Ok(Some(error(FORMAT_INVALID, "Message format is not valid.")));
+        }
         // PHP's `array_key_exists()` throws on a scalar, which the handler reports as a server error.
-        Ok(_) => return error(0, "Error: Server Error"),
+        Ok(_) => return Ok(Some(error(0, "Error: Server Error"))),
     };
     if !message.contains_key("type") && !message.contains_key("data") {
-        return error(FORMAT_INVALID, "Message format is not valid.");
+        return Ok(Some(error(FORMAT_INVALID, "Message format is not valid.")));
     }
-    match message.get("type") {
+    Ok(Some(match message.get("type") {
+        Some(Value::String(kind)) if matches!(kind.as_str(), "subscribe" | "unsubscribe") => {
+            subscriptions::apply(state, opened, listening, kind, message.get("data").unwrap_or(&Value::Null)).await?;
+            return Ok(None);
+        }
         Some(Value::String(kind)) if kind == PING => PONG.to_owned(),
+        Some(Value::String(kind)) if admin && kind == "authentication" => {
+            error(FORMAT_INVALID, "Cannot re-authenticate on an admin-mode connection.")
+        }
         _ => error(FORMAT_INVALID, "Message type is not valid."),
-    }
+    }))
 }

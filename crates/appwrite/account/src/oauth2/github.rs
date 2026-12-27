@@ -112,7 +112,7 @@ impl Provider for Github {
         &mut self.base
     }
 
-    fn login_url(&self) -> String {
+    fn login_url(&self, _signing_key: &str) -> String {
         let scope = self.base.scope();
         let state = self.base.state_json();
         let prompt = self.prompt();
@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn the_login_url_prompts_only_when_the_secret_asks() {
         let github = Github::new("app", "secret", "https://cb", Map::new(), &[]);
-        let url = github.login_url();
+        let url = github.login_url("test");
         assert!(
             url.starts_with(
                 "https://github.com/login/oauth/authorize?client_id=app&redirect_uri=https%3A%2F%2Fcb&scope=user%3Aemail&state="
@@ -208,7 +208,7 @@ mod tests {
         assert!(!url.contains("prompt"));
         let github =
             Github::new("app", r#"{"clientSecret":"s","prompt":["select_account"]}"#, "https://cb", Map::new(), &[]);
-        assert!(github.login_url().ends_with("&prompt=select_account"));
+        assert!(github.login_url("test").ends_with("&prompt=select_account"));
         assert_eq!(github.base.client_secret(), "s");
     }
 

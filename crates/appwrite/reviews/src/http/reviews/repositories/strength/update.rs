@@ -19,7 +19,7 @@ pub const ROUTE: Route = route!(
     group: "repositories", auth: &["Admin", "Key"],
     preview_only: true,
     params: Params, responses: &[ok!("reviewRepository")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
