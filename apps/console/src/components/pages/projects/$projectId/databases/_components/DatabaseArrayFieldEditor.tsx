@@ -125,7 +125,7 @@ function coerceArrayItemValue(
   elementType: DatabaseArrayElementType,
   raw: string,
 ): RowCellValue {
-  if (raw === '') return null
+  if (raw === '') return ''
   if (elementType === 'integer') {
     const parsed = Number.parseInt(raw, 10)
     return Number.isFinite(parsed) ? parsed : null
@@ -239,7 +239,7 @@ export function DatabaseArrayFieldEditor({
           value={isNull ? '' : String(item ?? '')}
           ref={setFirstControlRef}
           autoFocus={autoFocus && index === 0}
-          disabled={disabled || isNull}
+          disabled={disabled || (showNullCheckbox && isNull)}
           onChange={(event) => {
             updateItem(index, coerceArrayItemValue(elementType, event.target.value))
           }}
