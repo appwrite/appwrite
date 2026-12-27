@@ -87,6 +87,7 @@ final class GeneratorTest extends TestCase
         $this->assertSame(['combined'], $compose['services']['appwrite-worker']['profiles']);
         $this->assertSame(['combined'], $compose['services']['appwrite-task-scheduler']['profiles']);
         $this->assertArrayHasKey('appwrite-worker-screenshots', $compose['services']);
+        $this->assertArrayHasKey('appwrite-worker-videos', $compose['services']);
         $this->assertArrayHasKey('appwrite-worker-executions', $compose['services']);
         $this->assertArrayHasKey('appwrite-worker-functions', $compose['services']);
         $this->assertArrayHasKey('appwrite-task-scheduler-functions', $compose['services']);
