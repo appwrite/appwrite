@@ -423,6 +423,7 @@ pub(crate) fn adapter(
         "keycloak" => {
             Box::new(domains::Adapter::new(domains::Service::Keycloak, app_id, app_secret, callback, state, scopes)?)
         }
+        "oidc" => Box::new(domains::Adapter::new(domains::Service::Oidc, app_id, app_secret, callback, state, scopes)?),
         "okta" => Box::new(domains::Adapter::new(domains::Service::Okta, app_id, app_secret, callback, state, scopes)?),
         "github" => Box::new(github::Github::new(app_id, app_secret, callback, state, scopes)),
         "gitlab" => Box::new(gitlab::Gitlab::new(app_id, app_secret, callback, state, scopes)),
@@ -499,7 +500,7 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 37] = [
+pub(crate) const PORTED: [&str; 38] = [
     "apple",
     "auth0",
     "authentik",
@@ -525,6 +526,7 @@ pub(crate) const PORTED: [&str; 37] = [
     "mock-no-email",
     "mock-unverified",
     "netlify",
+    "oidc",
     "okta",
     "paypal",
     "paypalSandbox",

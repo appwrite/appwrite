@@ -1,8 +1,9 @@
-//! Providers using a project-configured domain and a JSON client secret.
+//! Providers using configured HTTPS endpoints and a JSON client secret.
 
 use appwrite_core::Error;
 use async_trait::async_trait;
 use serde_json::{Map, Value as Json};
+use utopia_client::Uri;
 
 use super::{Failure, GET, OAuth2, Outcome, POST, Provider, assoc, empty, field, is_true, query, urlencode};
 
@@ -13,30 +14,60 @@ pub(crate) enum Service {
     Clerk,
     FusionAuth,
     Keycloak,
+    Oidc,
     Okta,
+}
+
+struct Endpoints {
+    authorize: String,
+    token: String,
+    userinfo: String,
+}
+
+fn hostname(domain: &str) -> bool {
+    domain.rsplit_once('.').is_some_and(|(_, suffix)| suffix.bytes().any(|b| b.is_ascii_alphabetic()))
+        && php_std::filter::validate_domain(domain.as_bytes(), true)
+}
+
+// Only accept explicit HTTPS endpoints here. Discovery stays on PHP for the entire flow.
+fn explicit_endpoint(value: &Json) -> Option<String> {
+    let url = value.as_str()?;
+    let uri = url.parse::<Uri>().ok()?;
+    if uri.scheme_str()? != "https"
+        || uri.authority()?.as_str() != uri.host()?
+        || !hostname(uri.host()?)
+        || uri.query().is_some()
+        || url.contains(['#', '\\'])
+    {
+        return None;
+    }
+    Some(url.to_owned())
 }
 
 pub(crate) struct Adapter {
     service: Service,
     base: OAuth2,
-    endpoint: String,
+    endpoints: Endpoints,
+    max_age: Option<String>,
     prompt: Option<String>,
     tokens: Map<String, Json>,
     user: Map<String, Json>,
 }
 
-impl Adapter {
-    pub(crate) fn new(
-        service: Service,
-        app_id: &str,
-        app_secret: &str,
-        callback: &str,
-        state: Map<String, Json>,
-        scopes: &[String],
-    ) -> Option<Self> {
-        // Decline configurations outside the supported form before starting a sign-in.
-        let settings = assoc(app_secret)?;
+impl Endpoints {
+    fn new(service: Service, settings: &Map<String, Json>) -> Option<Self> {
         let (key, path) = match service {
+            Service::Oidc => {
+                let profile = match settings.get("userInfoEndpoint") {
+                    None | Some(Json::Null) => settings.get("userinfoEndpoint")?,
+                    Some(value) => value,
+                };
+                return Some(Self {
+                    authorize: explicit_endpoint(settings.get("authorizationEndpoint")?)?,
+                    token: explicit_endpoint(settings.get("tokenEndpoint")?)?,
+                    userinfo: explicit_endpoint(profile)?,
+                });
+            }
             Service::Auth0 => ("auth0Domain", String::new()),
             Service::Authentik => ("authentikDomain", "/application/o".to_owned()),
             Service::Clerk => ("clerkDomain", "/oauth".to_owned()),
@@ -60,47 +91,67 @@ impl Adapter {
                 ("oktaDomain", format!("/oauth2/{server}/v1"))
             }
         };
+        let domain = settings.get(key)?.as_str()?;
+        if !hostname(domain) {
+            return None;
+        }
+        let base = format!("https://{domain}{path}");
+        let suffix = if service == Service::Authentik { "/" } else { "" };
+        let authorize = if service == Service::Keycloak { "auth" } else { "authorize" };
+        let token = if service == Service::Auth0 { "oauth/token" } else { "token" };
+        Some(Self {
+            authorize: format!("{base}/{authorize}{suffix}"),
+            token: format!("{base}/{token}{suffix}"),
+            userinfo: format!("{base}/userinfo{suffix}"),
+        })
+    }
+}
+
+impl Adapter {
+    pub(crate) fn new(
+        service: Service,
+        app_id: &str,
+        app_secret: &str,
+        callback: &str,
+        state: Map<String, Json>,
+        scopes: &[String],
+    ) -> Option<Self> {
+        // Decline configurations outside the supported form before starting a sign-in.
+        let settings = assoc(app_secret)?;
+        let endpoints = Endpoints::new(service, &settings)?;
+        let secret = settings.get("clientSecret")?.as_str()?;
+        if secret.is_empty() {
+            return None;
+        }
         let prompt = match (service, settings.get("prompt")) {
-            (Service::Auth0 | Service::Okta, Some(value)) if !value.is_null() => {
+            (Service::Oidc, Some(Json::String(value))) => (!matches!(value.as_str(), "" | "0")).then(|| value.clone()),
+            (Service::Auth0 | Service::Okta | Service::Oidc, Some(value)) if !value.is_null() => {
                 let parts = value.as_array()?.iter().map(Json::as_str).collect::<Option<Vec<_>>>()?;
                 let joined = parts.join(" ");
                 (!matches!(joined.as_str(), "" | "0")).then_some(joined)
             }
             _ => None,
         };
-        let domain = settings.get(key)?.as_str()?;
-        let secret = settings.get("clientSecret")?.as_str()?;
-        let (_, suffix) = domain.rsplit_once('.')?;
-        if !php_std::filter::validate_domain(domain.as_bytes(), true)
-            || !suffix.bytes().any(|b| b.is_ascii_alphabetic())
-            || secret.is_empty()
-        {
-            return None;
-        }
-        let base =
-            OAuth2::new(&["openid", "profile", "email", "offline_access"], app_id, secret, callback, state, scopes);
-        Some(Self {
-            service,
-            base,
-            prompt,
-            endpoint: format!("https://{domain}{path}"),
-            tokens: Map::new(),
-            user: Map::new(),
-        })
-    }
-
-    fn url(&self, action: &str) -> String {
-        let action = match (self.service, action) {
-            (Service::Keycloak, "authorize") => "auth",
-            (Service::Auth0, "token") => "oauth/token",
-            _ => action,
+        let max_age = match (service, settings.get("maxAge")) {
+            (Service::Oidc, Some(Json::String(value))) if value.is_empty() => None,
+            (Service::Oidc, Some(Json::String(value))) => {
+                Some(php_std::format::str_to_int(value.as_bytes()).to_string())
+            }
+            (Service::Oidc, Some(Json::Number(value))) => Some(value.as_i64()?.to_string()),
+            (Service::Oidc, Some(value)) if !value.is_null() => return None,
+            _ => None,
         };
-        let suffix = if self.service == Service::Authentik { "/" } else { "" };
-        format!("{}/{action}{suffix}", self.endpoint)
+        let defaults: &[&str] = if service == Service::Oidc {
+            &["openid", "profile", "email"]
+        } else {
+            &["openid", "profile", "email", "offline_access"]
+        };
+        let base = OAuth2::new(defaults, app_id, secret, callback, state, scopes);
+        Some(Self { service, base, endpoints, prompt, max_age, tokens: Map::new(), user: Map::new() })
     }
 
     async fn exchange(&mut self, payload: &str) -> Outcome<()> {
-        let answer = self.base.request(POST, &self.url("token"), &[], payload).await?;
+        let answer = self.base.request(POST, &self.endpoints.token, &[], payload).await?;
         self.tokens =
             assoc(&answer).ok_or_else(|| Failure::Server(Error::internal("Invalid OAuth2 token response.")))?;
         Ok(())
@@ -109,7 +160,7 @@ impl Adapter {
     async fn profile(&mut self, token: &str) -> Outcome<&Map<String, Json>> {
         if self.user.is_empty() {
             let bearer = format!("Bearer {}", urlencode(token));
-            let answer = self.base.request(GET, &self.url("userinfo"), &[("Authorization", &bearer)], "").await?;
+            let answer = self.base.request(GET, &self.endpoints.userinfo, &[("Authorization", &bearer)], "").await?;
             self.user = match assoc(&answer) {
                 Some(user) => user,
                 // Clerk defaults a null decode to an empty profile, but rejects other scalars.
@@ -147,8 +198,9 @@ impl Provider for Adapter {
             ("scope", Some(&self.base.scope())),
             ("response_type", Some("code")),
             ("prompt", self.prompt.as_deref()),
+            ("max_age", self.max_age.as_deref()),
         ]);
-        format!("{}?{params}", self.url("authorize"))
+        format!("{}?{params}", self.endpoints.authorize)
     }
 
     async fn tokens(&mut self, code: &str) -> Outcome<Map<String, Json>> {
