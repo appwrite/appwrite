@@ -51,12 +51,10 @@ trait MigrationsBase
         $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
         // A declined request must fail here instead of being served by the PHP fallback.
         $headers['x-appwrite-fallback'] = '1';
-        $this->client->setEndpoint($rust);
-        try {
-            return $this->client->call($method, $path, $headers, $params);
-        } finally {
-            $this->client->setEndpoint($this->endpoint);
-        }
+        $client = clone $this->client;
+        $client->setEndpoint($rust);
+
+        return $client->call($method, $path, $headers, $params);
     }
 
     /**
