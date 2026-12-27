@@ -176,6 +176,13 @@ fn every_route_is_its_php_action() {
         let api = if route.namespace() == "tablesDB" { Api::Tables } else { Api::Collections };
         let group = api.group_param();
         let spec = route.spec();
+        let field_create = route.method().as_str() == "POST"
+            && [
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/",
+            ]
+            .iter()
+            .any(|fields| route.path().strip_prefix(fields).is_some_and(|kind| !kind.contains('/')));
         let params: Vec<&str> = match route.method().as_str() {
             "GET" if matches!(sdk, "listTransactions" | "getTransaction") => {
                 let spec = spec.as_ref().expect("transaction reads declare their SDK contract");
@@ -214,7 +221,9 @@ fn every_route_is_its_php_action() {
                 assert_eq!(spec["responses"][0]["model"], model, "{at}");
                 params.iter().map(|param| param["name"].as_str().unwrap()).collect()
             }
-            "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
+            "POST" | "PUT" | "PATCH" | "DELETE"
+                if !route.is_rust() || field_create || matches!(sdk, "createCollection" | "createTable") =>
+            {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
                 if matches!(
                     sdk,

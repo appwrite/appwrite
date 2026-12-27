@@ -38,7 +38,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(202, "attributeFloat")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.createFloatColumn" },
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

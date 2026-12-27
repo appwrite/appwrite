@@ -826,7 +826,7 @@ impl Input for SpatialDefault {
         let value =
             sent(context, name, true, &utopia_validators::object::Nullable(Coordinates(Spatial::new(self.0.name()))))?;
         // Spatial accepts WKT, but the action takes coordinate arrays only.
-        if !value.is_null() && !value.is_array() {
+        if value.is_string() {
             return Err(Error::invalid_param(name, "Value must be an array of coordinates or null"));
         }
         Ok(utopia_database::value::from_plain(php_std::Value::from_json(&value)))

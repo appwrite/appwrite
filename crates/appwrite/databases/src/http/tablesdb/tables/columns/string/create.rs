@@ -38,7 +38,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(202, "columnString")],
     sdk_options: SdkOptions::Deprecated { since: "1.9.0", replacement: "tablesDB.createTextColumn" },
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
