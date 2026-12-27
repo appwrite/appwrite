@@ -275,6 +275,7 @@ dependencies = [
  "any_ascii",
  "appwrite-core",
  "bytes",
+ "flate2",
  "futures-util",
  "hex",
  "html5ever",

@@ -3,10 +3,12 @@
 //! A request names these URLs, so each one is checked ([`Remote::check`]) before its answer is
 //! used, and the client checks the address it connects to, on every redirect.
 
+use std::io::Read;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bytes::Bytes;
+use flate2::read::MultiGzDecoder;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use utopia_client::{Client, HyperAdapter, RequestBuilder, Response, StatusCode, Uri, redirect};
@@ -151,10 +153,13 @@ impl Remote {
     }
 }
 
-/// The answer to `request`, refused once it is larger than [`MAX_BODY`].
+/// The answer to `request`, unpacked, refused once it is larger than [`MAX_BODY`] packed or not.
+/// Some servers refuse a request without `Accept`, and some pack their answer unasked.
 async fn fetch(request: RequestBuilder<'_>) -> std::result::Result<Response<Bytes>, utopia_client::Error> {
     let mut body = Vec::new();
     let answer = request
+        .header("Accept", "*/*")
+        .header("Accept-Encoding", "gzip")
         .stream(|chunk| {
             if body.len() + chunk.len() > MAX_BODY {
                 return Err("Maximum file size exceeded".into());
@@ -163,7 +168,20 @@ async fn fetch(request: RequestBuilder<'_>) -> std::result::Result<Response<Byte
             Ok(())
         })
         .await?;
+    let encoding = answer.headers().get("content-encoding").map(|encoding| encoding.as_bytes().to_ascii_lowercase());
+    if !body.is_empty() && matches!(encoding.as_deref(), Some(b"gzip" | b"x-gzip")) {
+        let unpacked = utopia_async::spawn_blocking(move || unpack(&body)).await;
+        body =
+            unpacked.map_err(|error| error.to_string()).and_then(|body| body).map_err(utopia_client::Error::Stream)?;
+    }
     Ok(answer.map(|_| body.into()))
+}
+
+fn unpack(body: &[u8]) -> std::result::Result<Vec<u8>, String> {
+    let mut unpacked = Vec::new();
+    let mut limited = MultiGzDecoder::new(body).take(MAX_BODY as u64 + 1);
+    limited.read_to_end(&mut unpacked).map_err(|error| error.to_string())?;
+    if unpacked.len() > MAX_BODY { Err("Maximum file size exceeded".to_owned()) } else { Ok(unpacked) }
 }
 
 /// What the browser is asked for. A field left out keeps the browser's own setting.
