@@ -25,6 +25,13 @@ pub(crate) enum Answer {
     Authenticated,
 }
 
+/// Only authentication can replace an expired session. The handler still validates it.
+pub(crate) fn replacing(message: &tokio_websockets::Message) -> bool {
+    (message.is_text() || message.is_binary())
+        && serde_json::from_slice::<Value>(message.as_payload())
+            .is_ok_and(|value| value.get("type").and_then(Value::as_str) == Some("authentication"))
+}
+
 /// The answer to the message `raw`.
 pub(crate) async fn answer(
     raw: &[u8],
