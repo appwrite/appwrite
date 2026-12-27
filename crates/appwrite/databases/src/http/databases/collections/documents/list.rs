@@ -1339,15 +1339,21 @@ mod tests {
         assert_eq!(page_and_total(ok("page"), None::<Read<i64>>).await, Ok(("page", 0)));
     }
 
-    /// The total is not read once the page failed.
+    /// The total is not read while the page is, nor once the page failed.
     #[utopia_async::test]
-    async fn a_failed_page_is_not_counted() {
+    async fn a_page_is_read_before_it_is_counted() {
         let counted = std::sync::atomic::AtomicBool::new(false);
-        let total = async {
+        let total = || async {
             counted.store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(2)
         };
-        assert_eq!(page_and_total(err::<()>("page"), Some(total)).await, Err("page"));
+        assert_eq!(page_and_total(err::<()>("page"), Some(total())).await, Err("page"));
         assert!(!counted.load(std::sync::atomic::Ordering::SeqCst));
+
+        let page = async {
+            utopia_async::sleep(Duration::from_millis(20)).await;
+            Ok::<_, &str>(counted.load(std::sync::atomic::Ordering::SeqCst))
+        };
+        assert_eq!(page_and_total(page, Some(total())).await, Ok((false, 2)));
     }
 }
