@@ -630,8 +630,13 @@ impl<'a> ActionContext<'a> {
 
     pub async fn forget_project_by_id(&self, db: &Database, id: &str) -> Result<()> {
         db.purge_cached_document("projects", id).await?;
-        self.0.state.projects.forget(id);
+        self.forget_local_project(id);
         Ok(())
+    }
+
+    /// Drop the in-process copy when the database has already purged its document cache.
+    pub fn forget_local_project(&self, id: &str) {
+        self.0.state.projects.forget(id);
     }
 
     pub async fn check_rule_domain(&self, domain: &str) -> Result<()> {
