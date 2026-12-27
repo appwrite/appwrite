@@ -326,6 +326,7 @@ export const hePricingDictionary: Record<string, string> = {
   'Annual': 'שנתי',
   'Save {percent}%': 'חיסכון של {percent}%',
   '{price} billed annually': 'חיוב שנתי של {price}',
+  'Billed annually': 'חיוב שנתי',
   'Billed monthly': 'חיוב חודשי',
   'How does annual billing work?': 'איך עובד חיוב שנתי?',
   'You pay for the whole year at once. Pro is {annual} instead of {monthly}, which saves {savings}%. Add-ons and usage beyond your plan are still billed monthly. You can switch back to monthly at any time, and the unused part of the year becomes credit for your organization.':

@@ -246,15 +246,6 @@ async function mockAppwriteApi(
         PLANS.find((item) => item.$id === billingPlan),
       )
     }
-    if (path === '/console/plans') {
-      // As Cloud: annual plans are left out, and Start outside its countries.
-      const plans = PLANS.filter(
-        (item) =>
-          !item.$id.endsWith('-annual') &&
-          (item.eligibleCountries?.includes(countryCode) ?? true),
-      )
-      return json(200, { total: plans.length, plans })
-    }
     const plan = PLANS.find((item) => path === `/console/plans/${item.$id}`)
     if (plan) return json(200, plan)
     if (path === '/organization/projects') {
@@ -408,7 +399,9 @@ test.describe('prices by country', () => {
     await page.goto(`/upgrade?orgId=${ORG_ID}`)
 
     await expect(page.getByText('£16', { exact: true })).toBeVisible()
-    await expect(page.getByText('£192 billed annually')).toBeVisible()
+    await expect(
+      page.getByText('Billed annually', { exact: true }),
+    ).toBeVisible()
     await proCta(page).click()
     await expect(
       page.getByText('Then £192.00 / year', { exact: false }),
@@ -461,7 +454,7 @@ test.describe('prices by country', () => {
     })
     await page.goto('/upgrade')
 
-    await expect(page.getByText('€228 billed annually')).toBeVisible()
+    await expect(page.getByText('€19', { exact: true })).toBeVisible()
     await proCta(page).click()
     await page.getByLabel('Organization name').fill('Currency Org')
     await page.getByRole('button', { name: /Pay €228\.00/ }).click()
@@ -549,7 +542,7 @@ test.describe('prices by country', () => {
       await page.goto(path)
       const price = (amount: string) =>
         page.getByText(amount, { exact: true }).first()
-      const start = page.getByText('$96 billed annually')
+      const start = page.getByText('$8', { exact: true })
       await expect(price('$20')).toBeVisible()
 
       await page.keyboard.type('pink')

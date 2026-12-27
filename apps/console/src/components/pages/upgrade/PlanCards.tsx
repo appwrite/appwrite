@@ -201,13 +201,7 @@ function PlanColumn({
           { trimWholeAmounts: true },
         )}
         suffix={t('/month')}
-        annualTotal={
-          annual
-            ? formatCurrency(plan.price, plan.currency, {
-                trimWholeAmounts: true,
-              })
-            : undefined
-        }
+        annual={annual}
         paid={plan.price > 0}
       />
 
@@ -239,7 +233,10 @@ function PlanColumn({
         <div aria-hidden />
       )}
 
-      <FeatureList features={card?.features ?? []} trailingNote={trailingNote} />
+      <FeatureList
+        features={card?.features ?? []}
+        trailingNote={trailingNote}
+      />
     </section>
   )
 }
@@ -290,13 +287,13 @@ function PlanPrice({
   prefix,
   price,
   suffix,
-  annualTotal,
+  annual = false,
   paid = false,
 }: {
   prefix?: string
   price: string
   suffix?: string
-  annualTotal?: string
+  annual?: boolean
   paid?: boolean
 }) {
   const t = useT()
@@ -313,7 +310,8 @@ function PlanPrice({
           <span className="text-[13px] text-muted-foreground">{suffix}</span>
         ) : null}
       </p>
-      <BillingNote annualTotal={annualTotal} paid={paid} className="mt-1" />
+      {/* The year's total is on the checkout's pay button. */}
+      <BillingNote annual={annual} paid={paid} className="mt-1" />
     </div>
   )
 }

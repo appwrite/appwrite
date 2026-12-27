@@ -98,10 +98,13 @@ export function BillingIntervalToggle({
  * to say, so plans side by side stay aligned and switching moves nothing.
  */
 export function BillingNote({
+  annual = false,
   annualTotal,
   paid,
   className,
 }: {
+  /** Paid by the year, where the total shows elsewhere. */
+  annual?: boolean
   /** The year's price, on an annual plan. */
   annualTotal?: string
   paid: boolean
@@ -110,9 +113,11 @@ export function BillingNote({
   const t = useT()
   const note = annualTotal
     ? t('{price} billed annually').replace('{price}', annualTotal)
-    : paid
-      ? t('Billed monthly')
-      : null
+    : annual
+      ? t('Billed annually')
+      : paid
+        ? t('Billed monthly')
+        : null
   return (
     <p
       className={cn(

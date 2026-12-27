@@ -297,6 +297,7 @@ export const jaPricingDictionary: Record<string, string> = {
   'Annual': '毎年',
   'Save {percent}%': '{percent}% お得',
   '{price} billed annually': '年額 {price} を一括請求',
+  'Billed annually': '毎年請求',
   'Billed monthly': '毎月請求',
   'How does annual billing work?': '年払いの仕組みを教えてください',
   'You pay for the whole year at once. Pro is {annual} instead of {monthly}, which saves {savings}%. Add-ons and usage beyond your plan are still billed monthly. You can switch back to monthly at any time, and the unused part of the year becomes credit for your organization.':
