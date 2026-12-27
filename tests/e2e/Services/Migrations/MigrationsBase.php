@@ -5,6 +5,7 @@ namespace Tests\E2E\Services\Migrations;
 use Appwrite\Tests\Retry;
 use CURLFile;
 use PHPUnit\Framework\Attributes\Depends;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Services\Functions\FunctionsBase;
@@ -4488,6 +4489,7 @@ trait MigrationsBase
      *
      * @return array{databaseId: string, tableId: string, migrationId: string}
      */
+    #[Group('projectReads')]
     public function testCreateCSVImport(): array
     {
         // Make a database
@@ -4645,6 +4647,7 @@ trait MigrationsBase
             ], $this->getHeaders()));
 
             $this->assertEquals(200, $migration['headers']['status-code']);
+            $this->assertRustRead($migration);
             $this->assertEquals('finished', $migration['body']['stage']);
             $this->assertEquals('failed', $migration['body']['status']);
             $this->assertEquals('CSV', $migration['body']['source']);
@@ -4802,6 +4805,7 @@ trait MigrationsBase
      * @param array{databaseId: string, tableId: string, migrationId: string} $data
      */
     #[Depends('testCreateCSVImport')]
+    #[Group('projectReads')]
     public function testListMigrationsByDatabaseResource(array $data): void
     {
         $databaseId = $data['databaseId'];
@@ -4831,6 +4835,7 @@ trait MigrationsBase
         ]);
 
         $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertRustRead($response);
         $this->assertContains($data['migrationId'], array_column($response['body']['migrations'], '$id'));
 
         $migration = null;
