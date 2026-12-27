@@ -135,6 +135,11 @@ async fn seeded(test: &str) -> (std::collections::HashMap<String, appwrite_core:
         let (stored, fields) = segmented(&small, before);
         put(&db, &dir, public, Fixture { id, stored, fields, ..Fixture::plain(id, &small) }).await;
     }
+    // Its key wrapped by the project's key, which is not served yet.
+    let (stored, mut fields) = segmented(&small, "");
+    let metadata = serde_json::json!({"encryption": {"key": "a2V5", "projectKey": "1:1"}});
+    fields[1] = ("metadata", Value::from(metadata.to_string().as_str()));
+    put(&db, &dir, public, Fixture { id: "projectkey", stored, fields, ..Fixture::plain("projectkey", &small) }).await;
     let large = bytes(LARGE, 3);
     let (stored, fields) = segmented(&large, "");
     put(
@@ -357,6 +362,20 @@ async fn refusals() {
     cleanup("contents-refusals");
 }
 
+/// A file whose key is wrapped by its project's key is not served yet, with its reason.
+#[utopia_async::test]
+async fn project_key_files_are_not_served_yet() {
+    let (platform, _) = serving("contents-project-key").await;
+    for action in ["download", "view"] {
+        let answer = get(&platform, &format!("{FILES}/projectkey/{action}"), &[ADA]).await;
+        assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented".to_owned()), "{action}");
+        assert_eq!(answer.header("x-appwrite-unported-reason"), "projectKey", "{action}");
+        // A key wrapped by the master key is still served here.
+        assert_eq!(get(&platform, &format!("{FILES}/segmented/{action}"), &[ADA]).await.status, 200, "{action}");
+    }
+    cleanup("contents-project-key");
+}
+
 /// `Download/Get.php:99-110`: a resource token opens its own file in any bucket, and only it.
 #[utopia_async::test]
 async fn resource_tokens() {
@@ -551,6 +570,16 @@ async fn stateless_resource_tokens() {
     // Console export token cannot be replayed against `p1` (or vice versa).
     let replay = get(&platform, &format!("{closed}/download?token={valid_console}"), &[]).await;
     assert_eq!((replay.status, replay.kind()), (401, "user_unauthorized".to_owned()));
+
+    // A token with a row of its own, sent without a project, is refused as no token.
+    let mut row = serde_json::Map::new();
+    row.insert("tokenId".into(), "t1".into());
+    let row = appwrite_core::auth::jwt::encode(OPENSSL_KEY, row, 900);
+    let export = "/v1/storage/buckets/default/files/export1/view";
+    let without = get(&platform, export, &[("x-appwrite-project", "")]).await;
+    let lost = get(&platform, &format!("{export}?token={row}"), &[("x-appwrite-project", "")]).await;
+    assert_eq!((lost.status, lost.kind()), (404, "storage_file_not_found".to_owned()));
+    assert_eq!((lost.status, lost.kind()), (without.status, without.kind()));
 
     cleanup("contents-stateless-tokens");
 }

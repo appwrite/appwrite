@@ -1,0 +1,141 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "webhook": {
+            "title": "Webhook",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Webhook ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Webhook creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Webhook update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Webhook name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["My Webhook"]
+                },
+                "description": {
+                    "description": "Optional description for the webhook.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Notifies the billing service about new users."]
+                },
+                "url": {
+                    "description": "Webhook URL endpoint.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://example.com/webhook"]
+                },
+                "events": {
+                    "description": "Webhook trigger events.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["databases.tables.update", "databases.collections.update"]
+                    ]
+                },
+                "tls": {
+                    "description": "Indicates if SSL / TLS certificate verification is enabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "authUsername": {
+                    "description": "HTTP basic authentication username.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["username"]
+                },
+                "authPassword": {
+                    "description": "HTTP basic authentication password. Write-only: always returned empty.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["webhook-password"]
+                },
+                "secret": {
+                    "description": "Signature key which can be used to validate incoming webhook payloads. Only returned on creation and secret rotation.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["ad3d581ca230e2b7059c545e5a"]
+                },
+                "enabled": {
+                    "description": "Indicates if this webhook is enabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "logs": {
+                    "description": "Webhook error logs from the most recent failure.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Failed to connect to remote server."]
+                },
+                "attempts": {
+                    "description": "Number of consecutive failed webhook attempts.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [10]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "name",
+                "description",
+                "url",
+                "events",
+                "tls",
+                "authUsername",
+                "authPassword",
+                "secret",
+                "enabled",
+                "logs",
+                "attempts"
+            ]
+        },
+        "webhookList": {
+            "title": "Webhooks List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of webhooks that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "webhooks": {
+                    "description": "List of webhooks.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/webhook"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "webhooks"]
+        }
+    }
+}

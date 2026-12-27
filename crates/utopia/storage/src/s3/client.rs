@@ -462,6 +462,7 @@ type Outgoing = http_body_util::combinators::UnsyncBoxBody<Bytes, io::Error>;
 /// `Retry` with `S3\RetryStrategy` unless given a client.
 pub struct HttpClient {
     inner: hyper_util::client::legacy::Client<hyper_rustls::HttpsConnector<utopia_async::hyper::Connector>, Outgoing>,
+    timeout: Option<Duration>,
 }
 
 impl Default for HttpClient {
@@ -490,7 +491,13 @@ impl HttpClient {
             .enable_http1()
             .wrap_connector(http);
         let inner = hyper_util::client::legacy::Client::builder(utopia_async::hyper::Executor).build(tls);
-        HttpClient { inner }
+        HttpClient { inner, timeout: None }
+    }
+
+    /// Bounds each request (and each streamed body read) to `timeout`.
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
     }
 
     /// Sends a request and waits for the head of its response.
@@ -512,7 +519,15 @@ impl HttpClient {
         let http = builder
             .body(request.body.outgoing())
             .map_err(|e| TransportError::Network { message: e.to_string(), code: 0 })?;
-        let response = self.inner.request(http).await.map_err(|e| {
+        let send = self.inner.request(http);
+        let response = match self.timeout {
+            Some(limit) => utopia_async::time::timeout(limit, send).await.map_err(|_| TransportError::Timeout {
+                message: format!("Operation timed out after {} milliseconds", limit.as_millis()),
+                code: 28,
+            })?,
+            None => send.await,
+        }
+        .map_err(|e| {
             let message = e.to_string();
             if e.is_connect() {
                 let source = std::error::Error::source(&e).map(|s| s.to_string()).unwrap_or_default();
@@ -542,18 +557,31 @@ impl Client for HttpClient {
     async fn send(&self, request: &Request) -> Result<Response, TransportError> {
         use http_body_util::BodyExt;
 
-        let (status, headers, body) = self.request(request).await?;
-        let body = body
-            .collect()
-            .await
-            .map_err(|e| TransportError::Connection { message: e.to_string(), code: 56 })?
-            .to_bytes();
-        Ok(Response { status, headers, body })
+        let run = async {
+            let (status, headers, body) = self.request(request).await?;
+            let body = body
+                .collect()
+                .await
+                .map_err(|e| TransportError::Connection { message: e.to_string(), code: 56 })?
+                .to_bytes();
+            Ok(Response { status, headers, body })
+        };
+        match self.timeout {
+            Some(limit) => utopia_async::time::timeout(limit, run).await.map_err(|_| TransportError::Timeout {
+                message: format!("Operation timed out after {} milliseconds", limit.as_millis()),
+                code: 28,
+            })?,
+            None => run.await,
+        }
     }
 
     async fn stream(&self, request: &Request) -> Result<Response<Body>, TransportError> {
         let (status, headers, body) = self.request(request).await?;
-        Ok(Response { status, headers, body: Body::new(Incoming { body, pending: Bytes::new() }) })
+        Ok(Response {
+            status,
+            headers,
+            body: Body::new(Incoming { body, pending: Bytes::new(), timeout: self.timeout }),
+        })
     }
 
     fn supports_response_streaming(&self) -> bool {
@@ -566,6 +594,7 @@ struct Incoming {
     body: hyper::body::Incoming,
     /// What is left of the last frame.
     pending: Bytes,
+    timeout: Option<Duration>,
 }
 
 #[async_trait]
@@ -577,7 +606,13 @@ impl Source for Incoming {
             return Ok(Bytes::new());
         }
         while self.pending.is_empty() {
-            match self.body.frame().await {
+            let next = match self.timeout {
+                Some(limit) => utopia_async::time::timeout(limit, self.body.frame())
+                    .await
+                    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "response stream timed out"))?,
+                None => self.body.frame().await,
+            };
+            match next {
                 None => return Ok(Bytes::new()),
                 Some(Err(e)) => return Err(io::Error::other(e)),
                 // Trailers carry no bytes.

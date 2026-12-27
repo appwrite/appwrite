@@ -9,8 +9,8 @@ use utopia_query::schema::ColumnType;
 
 use super::GROUPS;
 use super::get::SCOPES;
-use crate::LABELS;
 use crate::transaction::model::{Transaction, TransactionList};
+use crate::{Api, LABELS};
 
 const TRANSACTIONS: Schema =
     Schema { attributes: &[("status", ColumnType::String, false), ("expiresAt", ColumnType::Datetime, false)] };
@@ -38,7 +38,12 @@ pub const ROUTE: Route = appwrite_core::route!(
     serve: Rust(action),
 );
 
-pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    list(context, Api::Collections, params).await
+}
+
+/// `Transactions\XList::action()`.
+pub(crate) async fn list(context: &mut ActionContext<'_>, api: Api, params: Params) -> Result<Response> {
     let Params {
         mut queries,
         // A requested total includes matches above APP_LIMIT_COUNT.
@@ -47,8 +52,10 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 
     let db = context.db()?;
 
-    queries.resolve_cursor::<Transaction>(&db, "transactions", "Transaction", Transaction::is_visible).await?;
-    queries.push(Transaction::current_or_legacy());
+    queries
+        .resolve_cursor::<Transaction>(&db, "transactions", "Transaction", |transaction| transaction.is_visible(api))
+        .await?;
+    queries.push(Transaction::of(api));
     let queries = queries.into_inner();
 
     let transactions = documents::find::<Transaction>(&db, "transactions", queries.clone()).await?;

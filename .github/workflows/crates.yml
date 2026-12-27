@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   publish:
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-publish/runner=deploy
     permissions:
       contents: read
       id-token: write # crates.io trusted publishing exchanges the OIDC token for a short-lived one
@@ -41,6 +41,15 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
           persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          if ! command -v rustup > /dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup toolchain install
 
       - name: Resolve the crate
         id: crate
@@ -181,7 +190,7 @@ jobs:
   attest:
     needs: publish
     if: ${{ !cancelled() && needs.publish.outputs.attest == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-attest/runner=standard
     permissions:
       id-token: write
       attestations: write

@@ -1,7 +1,6 @@
 //! Configuration for `task-stats-resources`, read from the environment, an optional YAML file
 //! named as the first positional argument, and an optional `--interval` CLI flag.
 
-use std::collections::HashMap;
 use std::ffi::OsString;
 
 use utopia_config::{Config as _, Environment, Errors, File, Secret, Yaml};
@@ -175,10 +174,11 @@ impl Config {
 
     /// Platform console DB DSN (`_APP_CONNECTIONS_DB_CONSOLE`, falling back to `_APP_DB_*`).
     pub fn console_db_dsn(&self) -> String {
-        if let Some(raw) = self.database.console.as_ref().map(|v| v.expose().trim()).filter(|v| !v.is_empty())
-            && let Some(dsn) = extract_named_or_first_dsn(raw, "console")
-        {
-            return dsn;
+        if let Some(raw) = self.database.console.as_ref().map(|v| v.expose().trim()).filter(|v| !v.is_empty()) {
+            let dsn = utopia_dsn::list::named(raw, "console");
+            if !dsn.is_empty() {
+                return dsn.to_owned();
+            }
         }
         let adapter = self.database.adapter.trim();
         let auth = format_userinfo(&self.database.user, self.database.pass.expose());
@@ -187,7 +187,8 @@ impl Config {
 
     /// The ClickHouse usage DSN with any leading `name=` label stripped.
     pub fn usage_db_dsn(&self) -> Option<String> {
-        extract_named_or_first_dsn(self.usage_db.expose(), "usage")
+        let dsn = utopia_dsn::list::named(self.usage_db.expose(), "usage");
+        (!dsn.is_empty()).then(|| dsn.to_owned())
     }
 
     /// Resolves the queue DSN for `v1-stats-resources`:
@@ -198,8 +199,8 @@ impl Config {
     pub fn queue_dsn(&self) -> Result<String, String> {
         let override_raw = self.queue.as_ref().map(|value| value.expose().trim()).unwrap_or("");
         if override_raw.contains("://") {
-            return Ok(extract_named_or_first_dsn(override_raw, DEFAULT_QUEUE_CONNECTION)
-                .unwrap_or_else(|| override_raw.to_owned()));
+            let dsn = utopia_dsn::list::named(override_raw, DEFAULT_QUEUE_CONNECTION);
+            return Ok(if dsn.is_empty() { override_raw } else { dsn }.to_owned());
         }
 
         let shared_raw = self.queues.as_ref().map(|value| value.expose().trim()).unwrap_or("");
@@ -215,14 +216,18 @@ impl Config {
             ));
         }
 
-        let map = parse_named_dsns(shared_raw);
-        if let Some(dsn) = map.get(target_name) {
-            return Ok(dsn.clone());
+        if let Some(dsn) = utopia_dsn::list::find(shared_raw, target_name) {
+            return Ok(dsn.to_owned());
         }
 
         // Single unnamed DSN in _APP_CONNECTIONS_QUEUE.
-        if shared_raw.contains("://") && !shared_raw.contains(',') && map.is_empty() {
-            return Ok(shared_raw.to_owned());
+        if override_raw.is_empty() && shared_raw.contains("://") {
+            let mut items = utopia_dsn::list::entries(shared_raw);
+            if let (Some(single), None) = (items.next(), items.next())
+                && utopia_dsn::list::split(single).0.is_none()
+            {
+                return Ok(single.to_owned());
+            }
         }
 
         Err(format!("queue connection '{target_name}' not found in _APP_CONNECTIONS_QUEUE"))
@@ -230,76 +235,13 @@ impl Config {
 }
 
 fn format_userinfo(user: &str, pass: &str) -> String {
+    let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
     match (user, pass) {
         ("", "") => String::new(),
-        ("", pass) => format!(":{}@", percent_encode_userinfo(pass)),
-        (user, "") => format!("{}@", percent_encode_userinfo(user)),
-        (user, pass) => format!("{}:{}@", percent_encode_userinfo(user), percent_encode_userinfo(pass)),
+        ("", pass) => format!(":{}@", encode(pass)),
+        (user, "") => format!("{}@", encode(user)),
+        (user, pass) => format!("{}:{}@", encode(user), encode(pass)),
     }
-}
-
-fn percent_encode_userinfo(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for byte in raw.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(byte as char);
-        } else {
-            use std::fmt::Write as _;
-            let _ = write!(&mut out, "%{byte:02X}");
-        }
-    }
-    out
-}
-
-/// Parses comma-separated `name=dsn` pairs (keeping the first entry for duplicate names).
-fn parse_named_dsns(raw: &str) -> HashMap<String, String> {
-    let mut out = HashMap::new();
-    for entry in raw.split(',') {
-        let trimmed = entry.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Some((name, dsn)) = split_label(trimmed)
-            && !name.is_empty()
-            && !dsn.is_empty()
-        {
-            out.entry(name.to_owned()).or_insert_with(|| dsn.to_owned());
-        }
-    }
-    out
-}
-
-/// Extracts `preferred_name`'s DSN from a `name=dsn[,name=dsn]` list, falling back to the first
-/// entry (with any leading `name=` label stripped).
-fn extract_named_or_first_dsn(raw: &str, preferred_name: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let named = parse_named_dsns(trimmed);
-    if let Some(dsn) = named.get(preferred_name) {
-        return Some(dsn.clone());
-    }
-    let first = trimmed.split(',').next()?.trim();
-    if first.is_empty() {
-        return None;
-    }
-    let dsn = match split_label(first) {
-        Some((_, dsn)) => dsn,
-        None => first,
-    };
-    if dsn.is_empty() { None } else { Some(dsn.to_owned()) }
-}
-
-/// Splits `name=scheme://...` only when `=` appears before `://` (query params have `=` after `://`).
-fn split_label(entry: &str) -> Option<(&str, &str)> {
-    let eq_pos = entry.find('=')?;
-    if let Some(scheme_pos) = entry.find("://")
-        && eq_pos > scheme_pos
-    {
-        return None;
-    }
-    Some((entry[..eq_pos].trim(), entry[eq_pos + 1..].trim()))
 }
 
 /// Parses optional `[config.yaml]` and `--interval[=N]` flags from argv.

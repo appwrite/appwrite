@@ -1,14 +1,39 @@
-//! Request services for execution creation. Preserve the distinction between an
-//! account key and a project key when selecting the user forwarded to a function.
+//! Request services for execution reads and creation.
 
 use super::ActionContext;
-use crate::auth::{KeyType, execution_session};
+use crate::auth::execution_session;
 use crate::database::documents::User;
 use serde_json::Value;
 
 impl ActionContext<'_> {
+    pub fn execution_store(&self) -> &crate::executions::Store {
+        &self.0.state.executions
+    }
+
+    pub fn observe_execution_read(&self, stage: &'static str, error: Option<&crate::Error>) {
+        let Some(counter) = &self.0.state.execution_list_reads else { return };
+        if self.0.request.method() != "GET" {
+            return;
+        }
+        // Classify only the existing ClickHouse HTTP error. Never export its contents.
+        let outcome = match error {
+            None => "ok",
+            Some(e)
+                if e.message.starts_with("ClickHouse execution query failed: HTTP ")
+                    && e.message.contains("MEMORY_LIMIT_EXCEEDED") =>
+            {
+                "memory_signature"
+            }
+            Some(_) => "other_error",
+        };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            counter.add(1, &[("stage", stage.into()), ("outcome", outcome.into())]);
+        }));
+    }
+
+    /// The user a function runs for: the one the request signed in as, whatever key it sends too.
     pub fn execution_user(&self) -> Option<&User> {
-        self.roles_user().filter(|_| self.0.key.as_ref().is_none_or(|key| key.kind == KeyType::Account))
+        self.user()
     }
 
     pub fn execution_jwt(&self, user: &User, lifetime: i64) -> String {
@@ -34,12 +59,12 @@ impl ActionContext<'_> {
         &self.0.state.publisher
     }
 
+    /// Keeps the status a synchronous execution ended with for [`crate::platform::Hooks::measure`].
+    pub fn execution_ended(&mut self, status: &'static str) {
+        self.0.extensions.insert(crate::platform::ExecutionStatus(status));
+    }
+
     pub fn execution_publish_failed(&self, step: &'static str) {
-        tracing::error!(step, "execution publish failed");
-        self.0
-            .state
-            .telemetry
-            .counter("functions.execution.publish.failures", None, None)
-            .add(1, &[("step", utopia_telemetry::Value::from(step))]);
+        self.0.state.execution_publish_failed(step);
     }
 }

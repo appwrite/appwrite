@@ -21,8 +21,6 @@ fn keys(attributes: &[Attribute]) -> Vec<String> {
     attributes.iter().map(|a| a.key.clone()).collect()
 }
 
-// ---- FindCollectionTest -------------------------------------------------
-
 #[test]
 fn find_collection_returns_the_stored_collection() {
     block_on(async {
@@ -132,8 +130,6 @@ fn another_tenants_collection_is_not_found() {
     });
 }
 
-// ---- GetCollectionThrowsTest -------------------------------------------
-
 #[test]
 fn missing_collections_are_not_found_everywhere() {
     block_on(async {
@@ -183,8 +179,6 @@ fn update_collection_replaces_permissions() {
     });
 }
 
-// ---- ExtrasTest ---------------------------------------------------------
-
 #[test]
 fn known_keys_survive_create_collection() {
     block_on(async {
@@ -219,8 +213,6 @@ fn an_unknown_extra_throws_on_create_collection() {
         assert!(db.find_collection("books").await.unwrap().is_none());
     });
 }
-
-// ---- CollectionDefinitionTest (both) -----------------------------------
 
 #[test]
 fn the_metadata_collection_is_defined() {
@@ -392,8 +384,6 @@ fn internal_attributes_keep_their_stored_shape() {
     });
 }
 
-// ---- CollectionGuardsTest ----------------------------------------------
-
 #[test]
 fn deleting_the_metadata_collection_drops_its_table() {
     block_on(async {
@@ -474,8 +464,6 @@ fn a_lost_creation_race_keeps_the_table() {
     });
 }
 
-// ---- CreateCollectionRaceTest ------------------------------------------
-
 #[test]
 fn create_collection_does_not_drop_an_uncommitted_peer_table() {
     block_on(async {
@@ -498,8 +486,6 @@ fn create_collection_does_not_drop_an_uncommitted_peer_table() {
     });
 }
 
-// ---- CreateCollectionCleanupTest (Memory instead of SQLite) -----------
-
 #[test]
 fn create_collection_drops_its_table_when_the_definition_is_not_stored() {
     block_on(async {
@@ -520,8 +506,6 @@ fn create_collection_drops_its_table_when_the_definition_is_not_stored() {
         assert!(db.find_collection("logs").await.unwrap().is_none());
     });
 }
-
-// ---- UnconfirmedSchemaChangeTest (an unconfirmed metadata write) -------
 
 #[test]
 fn a_collection_or_attribute_whose_definition_is_unconfirmed_keeps_its_storage() {
@@ -555,8 +539,6 @@ fn a_collection_or_attribute_whose_definition_is_unconfirmed_keeps_its_storage()
         assert_eq!(adapter.count("updateDocument"), 1);
     });
 }
-
-// ---- CollectionValidationTest (Memory) ---------------------------------
 
 #[test]
 fn a_point_attribute_is_refused_on_memory_when_validating() {
@@ -639,8 +621,6 @@ fn list_collections_returns_the_stored_definitions() {
         assert!(db.collection_exists("col1", None).await.unwrap());
     });
 }
-
-// ---- SharedCollectionCleanupTest (Memory) ------------------------------
 
 #[test]
 fn a_shared_create_whose_definition_is_not_stored_keeps_the_shared_table() {

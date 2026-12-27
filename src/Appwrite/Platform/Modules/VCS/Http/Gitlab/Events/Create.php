@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Gitlab\Events;
 
+use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Publisher\Review as ReviewPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -46,7 +47,6 @@ class Create extends Action
             ->groups(['api', 'vcs'])
             ->label('scope', 'public')
             ->inject('vcsFactory')
-            ->inject('vcsWebhookSecret')
             ->inject('installationTokens')
             ->inject('request')
             ->inject('response')
@@ -54,7 +54,7 @@ class Create extends Action
             ->inject('authorization')
             ->inject('bus')
             ->inject('getProjectDB')
-            ->inject('deploymentsFactory')
+            ->inject('deployments')
             ->inject('platform')
             ->inject('publisherForReviews')
             ->callback($this->action(...));
@@ -62,7 +62,6 @@ class Create extends Action
 
     public function action(
         VcsFactory $vcsFactory,
-        callable $vcsWebhookSecret,
         InstallationTokens $installationTokens,
         Request $request,
         Response $response,
@@ -70,7 +69,7 @@ class Create extends Action
         Authorization $authorization,
         Bus $bus,
         callable $getProjectDB,
-        callable $deploymentsFactory,
+        Deployments $deployments,
         array $platform,
         ReviewPublisher $publisherForReviews,
     ) {
@@ -81,7 +80,7 @@ class Create extends Action
 
         $payload = $request->getRawPayload();
         $signature = $request->getHeaderLine($vcs->getSignatureHeaderName(), '');
-        $secretKey = $vcsWebhookSecret('gitlab');
+        $secretKey = $vcsFactory->getWebhookSecret('gitlab');
 
         $valid = !empty($secretKey) && $vcs->validateWebhookEvent($payload, $signature, $secretKey);
         Span::add('vcs.gitlab.event.signature.valid', $valid);
@@ -104,8 +103,8 @@ class Create extends Action
             }
 
             match ($event) {
-                'Push Hook' => $this->handlePushEvent($parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
-                'Merge Request Hook' => $this->handlePullRequestEvent($parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
+                'Push Hook' => $this->handlePushEvent($parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments),
+                'Merge Request Hook' => $this->handlePullRequestEvent($parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments),
                 default => null,
             };
         }
@@ -158,7 +157,7 @@ class Create extends Action
         Bus $bus,
         callable $getProjectDB,
         array $platform,
-        callable $deploymentsFactory,
+        Deployments $deployments,
     ) {
         $providerBranchDeleted = $parsedPayload['branchDeleted'] ?? false;
         $providerBranch = $parsedPayload['branch'] ?? '';
@@ -199,7 +198,7 @@ class Create extends Action
 
             $providerInstallationId = $repository->getAttribute('installationId', '');
 
-            $this->createGitDeployments($adapter, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory);
+            $this->createGitDeployments($adapter, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments);
         }
 
         if (!empty($errors)) {
@@ -216,7 +215,7 @@ class Create extends Action
         Bus $bus,
         callable $getProjectDB,
         array $platform,
-        callable $deploymentsFactory,
+        Deployments $deployments,
     ) {
         $action = $parsedPayload['action'] ?? '';
 
@@ -273,7 +272,7 @@ class Create extends Action
                     ...array_filter(array_column($prFiles, 'previous_filename')),
                 ];
 
-                $this->createGitDeployments($adapter, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthor, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, $providerPullRequestId, $providerAffectedFiles, $external, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory);
+                $this->createGitDeployments($adapter, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthor, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, $providerPullRequestId, $providerAffectedFiles, $external, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments);
             }
 
             if (!empty($errors)) {

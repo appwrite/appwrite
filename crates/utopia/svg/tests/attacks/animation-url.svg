@@ -1,0 +1,2 @@
+<!-- An animation that loads a file -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><rect width="9" height="9"><animate attributeName="fill" values="url(http://evil.test/a#a);url(http://evil.test/b#b)" dur="1s"/><set attributeName="filter" to="url(//evil.test/c#c)"/><set attributeName="style" to="background:url(//evil.test/d)"/></rect></svg>

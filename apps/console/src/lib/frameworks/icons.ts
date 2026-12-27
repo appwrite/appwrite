@@ -207,6 +207,7 @@ export const FRAMEWORK_ICON_MAP: Record<string, string> = {
   emergent: 'emergent.svg',
   bolt: 'bolt.svg',
   zenflow: 'zenflow.svg',
+  autohive: 'autohive.svg',
   windsurf: 'windsurf.svg',
   zed: 'zed.svg',
   grok: 'grok-build.svg',

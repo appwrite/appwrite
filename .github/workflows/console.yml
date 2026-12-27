@@ -21,7 +21,7 @@ permissions:
 jobs:
   changes:
     name: Console / Changes
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-console-changes/runner=standard', github.run_id) || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-console-changes/runner=standard
     timeout-minutes: 5
     permissions:
       contents: read
@@ -70,11 +70,7 @@ jobs:
     name: Console / Checks
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.console == 'true' }}
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-console-checks/runner=standard', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-console-checks/runner=standard
     timeout-minutes: 20
     defaults:
       run:
@@ -354,7 +350,7 @@ jobs:
     name: Console
     if: always()
     needs: [changes, checks, e2e]
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-console-gate/runner=standard', github.run_id) || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-console-gate/runner=standard
     steps:
       - name: Checkout repository
         if: ${{ always() && needs.changes.outputs.session != '' }}

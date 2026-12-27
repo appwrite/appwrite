@@ -41,6 +41,7 @@ utopia-dsn = { path = "../../crates/utopia/dsn" }
 utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
 utopia-span = { path = "../../crates/utopia/span" }
 utopia-validators = { path = "../../crates/utopia/validators" }
+zeroize = "1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["io-util", "macros", "net", "time"] }

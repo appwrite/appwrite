@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Webhooks;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
@@ -39,13 +40,14 @@ final class WebhooksCustomServerTest extends Scope
             'x-appwrite-key' => $this->getNewKey(['webhooks.read']),
         ];
 
-        $get = $this->client->call(Client::METHOD_GET, '/webhooks/' . $webhookId, $headers);
+        $client = $this->clientWithoutHandover();
+        $get = $client->call(Client::METHOD_GET, '/webhooks/' . $webhookId, $headers);
         $this->assertSame(200, $get['headers']['status-code']);
         $this->assertSame('hook-user', $get['body']['authUsername']);
         $this->assertSame('', $get['body']['authPassword']);
         $this->assertSame('', $get['body']['secret']);
 
-        $list = $this->client->call(Client::METHOD_GET, '/webhooks', $headers);
+        $list = $client->call(Client::METHOD_GET, '/webhooks', $headers);
         $this->assertSame(200, $list['headers']['status-code']);
         $this->assertNotEmpty($list['body']['webhooks']);
         foreach ($list['body']['webhooks'] as $item) {
@@ -54,6 +56,56 @@ final class WebhooksCustomServerTest extends Scope
         }
 
         $this->deleteWebhook($webhookId);
+    }
+
+    public function testWebhookSignIns(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $user = $this->getUser();
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+        $session = $headers + ['cookie' => 'a_session_' . $projectId . '=' . $user['session']];
+        $jwt = $this->client->call(Client::METHOD_POST, '/account/jwts', $session);
+        $this->assertSame(201, $jwt['headers']['status-code']);
+        $console = $headers + ['cookie' => 'a_session_console=' . $this->getRoot()['session']];
+        $scope = 'general_unauthorized_scope';
+
+        $signIns = [
+            'key' => [$headers + ['x-appwrite-key' => $this->getNewKey(['webhooks.read', 'webhooks.write'])], null, null],
+            'read key' => [$headers + ['x-appwrite-key' => $this->getNewKey(['webhooks.read'])], null, $scope],
+            'key without the scope' => [$headers + ['x-appwrite-key' => $this->getNewKey(['locale.read'])], $scope, $scope],
+            'admin' => [$console + ['x-appwrite-mode' => 'admin'], null, null],
+            'console session without admin mode' => [$console, $scope, $scope],
+            'session' => [$session, $scope, $scope],
+            'jwt' => [$headers + ['x-appwrite-jwt' => $jwt['body']['jwt']], $scope, $scope],
+            'guest' => [$headers, $scope, $scope],
+        ];
+
+        $client = $this->clientWithoutHandover();
+        foreach ($signIns as $name => [$signIn, $readError, $writeError]) {
+            $webhook = $this->createWebhook(Id::unique(), 'Sign in', ['users.*.create'], null, 'https://appwrite.io', true, null, null);
+            $this->assertSame(201, $webhook['headers']['status-code'], $name);
+            $webhookId = $webhook['body']['$id'];
+
+            foreach (['/webhooks', '/webhooks/' . $webhookId] as $path) {
+                $read = $client->call(Client::METHOD_GET, $path, $signIn);
+                $this->assertSame($readError === null ? 200 : 401, $read['headers']['status-code'], $name . ' ' . $path);
+                $this->assertSame($readError, $read['body']['type'] ?? null, $name . ' ' . $path);
+            }
+
+            $delete = $client->call(Client::METHOD_DELETE, '/webhooks/' . $webhookId, $signIn);
+            $this->assertSame($writeError === null ? 204 : 401, $delete['headers']['status-code'], $name);
+            $this->assertSame($writeError, $delete['body']['type'] ?? null, $name);
+
+            $left = $this->getWebhook($webhookId);
+            $this->assertSame($writeError === null ? 404 : 200, $left['headers']['status-code'], $name);
+            if ($writeError !== null) {
+                $this->deleteWebhook($webhookId);
+            }
+        }
     }
 
     public function testDeliveryToAPrivateAddressIsRefusedBeforeConnecting(): void
@@ -90,11 +142,26 @@ final class WebhooksCustomServerTest extends Scope
         }
     }
 
-    public function testWebhookNameWithLineBreaksIsDelivered(): void
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function provideWebhookNames(): array
     {
-        // Test for SUCCESS: a name with line breaks is accepted and delivered without them in its header.
+        return [
+            'line breaks are left out' => ["Line\r\nBreak\tName", 'LineBreakName'],
+            'accented' => ['Café señal', 'Café señal'],
+            'japanese' => ['注文の通知', '注文の通知'],
+            'emoji' => ['Orders 🚀', 'Orders 🚀'],
+            'non-ASCII with line breaks' => ["Zażółć\r\nGęślą 日本語", 'ZażółćGęślą 日本語'],
+        ];
+    }
+
+    #[DataProvider('provideWebhookNames')]
+    public function testWebhookNameIsDelivered(string $name, string $expected): void
+    {
+        // Test for SUCCESS: any name is accepted, and delivered in its header as UTF-8.
         $userId = Id::unique();
-        $webhook = $this->createWebhook(Id::unique(), "Line\r\nBreak\tName", ["users.{$userId}.create"], true, 'http://request-catcher-webhook:5000/', false, null, null);
+        $webhook = $this->createWebhook(Id::unique(), $name, ["users.{$userId}.create"], true, 'http://request-catcher-webhook:5000/', false, null, null);
         $this->assertSame(201, $webhook['headers']['status-code']);
         $webhookId = $webhook['body']['$id'];
 
@@ -114,7 +181,9 @@ final class WebhooksCustomServerTest extends Scope
             }, 15000, 500);
 
             $delivery = $this->webhookDeliveries($webhookId)[0];
-            $this->assertSame('LineBreakName', $delivery['headers']['X-Appwrite-Webhook-Name'] ?? null);
+            // The request catcher shows each byte of a header as one ISO-8859-1 character.
+            $received = \mb_convert_encoding($delivery['headers']['X-Appwrite-Webhook-Name'] ?? '', 'ISO-8859-1', 'UTF-8');
+            $this->assertSame($expected, $received);
             $this->assertSame(0, $this->getWebhook($webhookId)['body']['attempts']);
         } finally {
             $this->deleteWebhook($webhookId);

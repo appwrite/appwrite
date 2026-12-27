@@ -1,0 +1,2 @@
+<!-- GHSA-c6gr-qvv4-5v3f: a link only HTML reads as one -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><a id="l" href="#x"><rect width="200" height="200" fill="red"/><set attributename="href" to="javascript:alert(1)"/><set ATTRIBUTENAME="HREF" TO="javascript:alert(1)"/></a></svg>

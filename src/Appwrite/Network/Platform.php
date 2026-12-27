@@ -4,6 +4,8 @@ namespace Appwrite\Network;
 
 class Platform
 {
+    private const string SCHEME_CHARACTERS = 'abcdefghijklmnopqrstuvwxyz0123456789+.-';
+
     public const TYPE_UNKNOWN = 'unknown';
     public const TYPE_WEB = 'web';
     public const TYPE_APPLE = 'apple';
@@ -195,7 +197,7 @@ class Platform
 
             switch ($type) {
                 case self::TYPE_SCHEME:
-                    if (!empty($scheme) && preg_match('/^[a-z][a-z0-9+.-]*$/', $scheme)) {
+                    if (!empty($scheme) && ctype_lower($scheme[0]) && strspn($scheme, self::SCHEME_CHARACTERS) === strlen($scheme)) {
                         $schemes[] = $scheme;
                     }
                     break;

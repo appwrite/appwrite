@@ -11,6 +11,7 @@ import { useAnalytics } from '@/hooks/use-analytics'
 import { isConsoleImpersonationActive } from '@/lib/console-impersonation'
 import { GITHUB_STAR_WIZARD_BANNER_ID } from '@/lib/console-banners/catalog'
 import { useDebugConsoleBannerPreviews } from '@/lib/console-banners/debug-preview'
+import { useIsRewindPromoVisible } from '@/lib/console-banners/use-rewind-promo-visibility'
 import { isMarketingPagePath } from '@/lib/marketing/is-marketing-page'
 import type { ConsoleAccountCache } from '@/lib/react-query/hooks/auth'
 import { useGithubStarPrompt } from '@/lib/react-query/hooks/github-star-prompt'
@@ -84,8 +85,12 @@ export function GithubStarPromptProvider() {
     trackedOpenRef.current = false
   }, [accountId])
 
+  // Waits its turn: one promotion on screen at a time.
+  const isRewindPromoVisible = useIsRewindPromoVisible()
+
   const open =
     !isScreenshotModeActive &&
+    !isRewindPromoVisible &&
     !closed &&
     !suppressed &&
     !isImpersonating &&

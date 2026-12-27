@@ -1,0 +1,2 @@
+<!-- A handler after a slash, as HTML splits attributes -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><rect width="9"/onload="alert(1)" height="9"/></svg>

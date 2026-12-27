@@ -1454,12 +1454,15 @@ export const jaSharedUiDictionary: Record<string, string> = {
   // MongoDB collection tools (documents, indexes, aggregations, transfer)
   'Matched {matched}, updated {modified}, inserted {inserted}':
     '{matched} 件が一致、{modified} 件を更新、{inserted} 件を挿入しました',
-  'Matched {matched}, updated {modified}': '{matched} 件が一致、{modified} 件を更新しました',
+  'Matched {matched}, updated {modified}':
+    '{matched} 件が一致、{modified} 件を更新しました',
   '{count} documents deleted': '{count} 件のドキュメントを削除しました',
-  '{count} documents match this filter.': '{count} 件のドキュメントがこのフィルターに一致します。',
+  '{count} documents match this filter.':
+    '{count} 件のドキュメントがこのフィルターに一致します。',
   'The filter is empty, so every document is updated. Type the collection name to confirm.':
     'フィルターが空のため、すべてのドキュメントが更新されます。確認のためコレクション名を入力してください。',
-  '1 existing document fails these rules.': '1 件の既存ドキュメントがこのルールを満たしていません。',
+  '1 existing document fails these rules.':
+    '1 件の既存ドキュメントがこのルールを満たしていません。',
   '{count} existing documents fail these rules.':
     '{count} 件の既存ドキュメントがこのルールを満たしていません。',
   '{locale}, strength {strength}': '{locale}、強度 {strength}',
@@ -1471,9 +1474,12 @@ export const jaSharedUiDictionary: Record<string, string> = {
     '1 つのインデックスに指定できるハッシュフィールドは 1 つだけです。',
   'An index can have only one wildcard field.':
     '1 つのインデックスに指定できるワイルドカードフィールドは 1 つだけです。',
-  'A 2d field must come first in the index.': '2d フィールドはインデックスの先頭に指定する必要があります。',
-  'A TTL index cannot be on the _id field.': 'TTL インデックスは _id フィールドには作成できません。',
-  'Wildcard indexes cannot be sparse.': 'ワイルドカードインデックスはスパースにできません。',
+  'A 2d field must come first in the index.':
+    '2d フィールドはインデックスの先頭に指定する必要があります。',
+  'A TTL index cannot be on the _id field.':
+    'TTL インデックスは _id フィールドには作成できません。',
+  'Wildcard indexes cannot be sparse.':
+    'ワイルドカードインデックスはスパースにできません。',
   'Text and 2d indexes compare strings by binary value and do not support collation.':
     'テキストインデックスと 2d インデックスは文字列をバイナリ値で比較するため、照合順序をサポートしていません。',
   'A unique index checks every document, which adds time on large collections.':
@@ -1482,19 +1488,23 @@ export const jaSharedUiDictionary: Record<string, string> = {
     'MongoDB は読み取りと書き込みを止めずにインデックスをビルドし、コレクションをロックするのはビルドの開始時と終了時のごく短い間だけです。ビルドはすべてのドキュメントをスキャンするため、完了するまで負荷が増えます。',
   '{count} documents exported. The export stopped early because the server cut a result short.':
     '{count} 件のドキュメントをエクスポートしました。サーバーが結果を途中で打ち切ったため、エクスポートは途中で停止しました。',
-  '{count} documents exported': '{count} 件のドキュメントをエクスポートしました',
+  '{count} documents exported':
+    '{count} 件のドキュメントをエクスポートしました',
   'up to {count}': '最大 {count}',
   'Read {count} of {total}': '{total} 件中 {count} 件を読み取り済み',
   'Document {number}': 'ドキュメント {number}',
   '{count} documents imported': '{count} 件のドキュメントをインポートしました',
-  '{count} documents ready to import.': '{count} 件のドキュメントをインポートできます。',
+  '{count} documents ready to import.':
+    '{count} 件のドキュメントをインポートできます。',
   'Sent {count} of {total}': '{total} 件中 {count} 件を送信済み',
-  '{inserted} imported, {failed} failed': '{inserted} 件をインポート、{failed} 件が失敗',
+  '{inserted} imported, {failed} failed':
+    '{inserted} 件をインポート、{failed} 件が失敗',
   'Stage {number}: each stage is an object with one operator, such as { $match: {} }.':
     'ステージ {number}: 各ステージは { $match: {} } のように演算子を 1 つ持つオブジェクトです。',
   '{count} documents (sample)': '{count} 件のドキュメント (サンプル)',
   'Stage {number}': 'ステージ {number}',
-  '{operator} must be the last stage.': '{operator} は最後のステージにする必要があります。',
+  '{operator} must be the last stage.':
+    '{operator} は最後のステージにする必要があります。',
   'Pipeline ran. Results were written to {name}.':
     'パイプラインを実行しました。結果は {name} に書き込まれました。',
   '{operator} writes its input to a collection. It runs only when you run the pipeline.':
@@ -1507,7 +1517,8 @@ export const jaSharedUiDictionary: Record<string, string> = {
   '{percent} of documents': '{percent} のドキュメントに存在',
   'Create an index to speed up queries on this collection.':
     'インデックスを作成すると、このコレクションのクエリを高速化できます。',
-  'Item {index} is not a document.': '項目 {index} はドキュメントではありません。',
+  'Item {index} is not a document.':
+    '項目 {index} はドキュメントではありません。',
   '{count} documents inserted': '{count} 件のドキュメントを挿入しました',
   'This query scans the collection without an index. An index on the filtered fields lets MongoDB read only the matching documents.':
     'このクエリはインデックスを使わずにコレクションをスキャンします。フィルター対象のフィールドにインデックスがあれば、MongoDB は一致するドキュメントだけを読み取れます。',
@@ -1519,24 +1530,23 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'MongoDB cannot replace a single document in a time series collection.':
     'MongoDB は時系列コレクション内のドキュメントを 1 件だけ置き換えることはできません。',
   "{ field: -1 } or 'index_name'": "{ field: -1 } または 'index_name'",
-  'Mixed': '混在',
+  Mixed: '混在',
   'Index build may take a few minutes on this collection':
     'このコレクションではインデックスのビルドに数分かかる場合があります',
   'Index build may take considerable time on this collection':
     'このコレクションではインデックスのビルドに相当の時間がかかる場合があります',
   'Index build may take a long time on this collection':
     'このコレクションではインデックスのビルドに長時間かかる場合があります',
-  '4: also punctuation that levels 1 to 3 ignore': '4: レベル 1〜3 で無視される句読点も区別',
-  '5: identical, ties broken by code point': '5: 完全一致 (同順位はコードポイントで判定)',
+  '4: also punctuation that levels 1 to 3 ignore':
+    '4: レベル 1〜3 で無視される句読点も区別',
+  '5: identical, ties broken by code point':
+    '5: 完全一致 (同順位はコードポイントで判定)',
   // 2027 roadmap feedback (header banner and form)
   "We are planning Appwrite's 2027 roadmap. Tell us how Appwrite worked for you in 2026 and what should come next.":
     '2027年の Appwrite ロードマップを計画しています。2026年に Appwrite を使ってみてどうだったか、次に何が必要かをお聞かせください。',
-  'Share feedback':
-    'フィードバックを共有',
-  '2027 roadmap feedback':
-    '2027年ロードマップへのフィードバック',
-  'Help shape the 2027 roadmap':
-    '2027年のロードマップづくりにご協力ください',
+  'Share feedback': 'フィードバックを共有',
+  '2027 roadmap feedback': '2027年ロードマップへのフィードバック',
+  'Help shape the 2027 roadmap': '2027年のロードマップづくりにご協力ください',
   'Every question is optional, and candid answers help us most.':
     'すべての質問は任意です。率直なご意見がいちばん参考になります。',
   'What in Appwrite was most useful to you in 2026?':
@@ -1549,4 +1559,32 @@ export const jaSharedUiDictionary: Record<string, string> = {
     '回答はアカウントのメールアドレスとともに Appwrite チームに送信されます。',
   'Your answers have been sent to the Appwrite team.':
     '回答を Appwrite チームに送信しました。',
+  // Runtime lifecycle banner and runtime selector
+  'Runtime reaching end of life': 'ランタイムのサポート終了が近づいています',
+  '{runtime} reaches its end of life on {date}.':
+    '{runtime} は {date} にサポートが終了します。',
+  'New builds on it will be refused from {date}.':
+    '{date} 以降、新しいビルドは拒否されます。',
+  'Switch to a supported version before then.':
+    'それまでにサポート対象のバージョンに切り替えてください。',
+  'Runtime deprecated': 'ランタイムは非推奨です',
+  '{runtime} has reached its end of life.':
+    '{runtime} はサポートが終了しました。',
+  'New builds on it will be refused once it is frozen.':
+    '凍結後は新しいビルドが拒否されます。',
+  'Switch to a supported version, such as {replacement}, before then.':
+    'それまでに {replacement} などのサポート対象のバージョンに切り替えてください。',
+  'Builds paused': 'ビルドを停止中',
+  '{runtime} has reached its end of life and is frozen, so new builds on it are refused.':
+    '{runtime} はサポートが終了して凍結されたため、新しいビルドは拒否されます。',
+  'Your active deployment keeps serving. Switch to a supported version to deploy again.':
+    '有効なデプロイは引き続き稼働します。再びデプロイするには、サポート対象のバージョンに切り替えてください。',
+  'On {date}, Appwrite moves this site to {replacement} and rebuilds it.':
+    '{date} に、Appwrite はこのサイトを {replacement} に移行して再ビルドします。',
+  'On {date}, Appwrite moves this function to {replacement} and rebuilds it.':
+    '{date} に、Appwrite はこの関数を {replacement} に移行して再ビルドします。',
+  'Change runtime': 'ランタイムを変更',
+  'Runtime lifecycle': 'ランタイムのライフサイクル',
+  Frozen: '凍結',
+  'Not available': '利用不可',
 }

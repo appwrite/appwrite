@@ -96,6 +96,7 @@ Platform errors are not related to an individual product, but can occur across t
 | 503  | general_phone_disabled | Phone provider is not configured. Please check the `_APP_SMS_PROVIDER` environment variable of your Appwrite server. |
 | 503  | general_pwned_passwords_unavailable | The breached password service could not be reached, so the password could not be verified. Please try again later. |
 | 503  | general_cache_unavailable | The cache could not confirm the request's changes, so they may or may not have been applied. Read the affected resources back before retrying. |
+| 503  | general_service_unavailable | The request could not be completed and was not applied. This is usually transient. Please try again. |
 | 503  | general_embedding_unavailable | The embedding service could not generate embeddings for this request. Please try again later. |
 
 ## Authentication errors {% #authentication-errors %}
@@ -201,6 +202,8 @@ Errors found when using Appwrite Functions.
 | 404  | repository_not_found | Repository with the requested ID could not be found. Check to see if the ID is correct, or create the repository. |
 | 404  | function_not_found | Function with the requested ID could not be found. |
 | 404  | function_runtime_unsupported | The requested runtime is either inactive or unsupported. Please check the value of the `_APP_FUNCTIONS_RUNTIMES` environment variable. |
+| 400  | function_runtime_deprecated | The requested runtime version has reached its end of life and is deprecated. Pick a supported version for new functions and sites. |
+| 400  | function_runtime_frozen | The runtime version has reached its end of life and is frozen, so new builds on it are refused. Switch the function or site to a supported version to build again. |
 | 404  | function_runtime_unsupported | Entrypoint for your Appwrite Function is missing. Please specify it when making deployment or update the entrypoint under your function's "Settings" > "Configuration" > "Entrypoint". |
 | 404  | build_not_found | Build with the requested ID could not be found. |
 | 404  | deployment_not_found | Deployment with the requested ID could not be found. |

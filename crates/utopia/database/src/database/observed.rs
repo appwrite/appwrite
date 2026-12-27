@@ -171,6 +171,10 @@ impl Adapter for Observed {
     fn as_any(&self) -> &dyn Any {
         self.inner.as_any()
     }
+
+    fn pool_name(&self) -> Option<&str> {
+        self.inner.pool_name()
+    }
     fn capabilities(&self) -> Capabilities {
         let mut capabilities = self.inner.capabilities();
         for capability in self.added.lock().unwrap().iter() {

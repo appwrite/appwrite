@@ -1,0 +1,62 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "embedding": {
+            "title": "Embedding",
+            "type": "object",
+            "properties": {
+                "model": {
+                    "description": "Embedding model used to generate embeddings.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["nomic-embed-text"]
+                },
+                "dimension": {
+                    "description": "Number of dimensions for each embedding vector.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [768]
+                },
+                "embedding": {
+                    "description": "Embedding vector values. If an error occurs, this will be an empty array.",
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    },
+                    "default": [],
+                    "examples": [
+                        [0.01, 0.02, 0.03]
+                    ]
+                },
+                "error": {
+                    "description": "Error message if embedding generation fails. Empty string if no error.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Error message"]
+                }
+            },
+            "required": ["model", "dimension", "embedding", "error"]
+        },
+        "embeddingList": {
+            "title": "Embedding list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of embeddings that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "embeddings": {
+                    "description": "List of embeddings.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/embedding"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "embeddings"]
+        }
+    }
+}

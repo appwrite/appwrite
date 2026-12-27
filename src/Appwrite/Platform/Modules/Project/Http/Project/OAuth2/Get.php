@@ -111,7 +111,7 @@ class Get extends Action
                     )
                 ]
             ))
-            ->param('providerId', '', new WhiteList(\array_keys(Config::getParam('oAuthProviders', [])), true), 'OAuth2 provider key. For example: github, google, apple.', aliases: ['provider'], enum: new Enum(name: 'ProjectOAuthProviderId', exclude: ['mock', 'mock-unverified', 'mock-no-email', 'mock-link-only']))
+            ->param('providerId', '', new WhiteList(\array_keys(\array_filter(Config::getParam('oAuthProviders', []), fn ($node) => empty($node['console']))), true), 'OAuth2 provider key. For example: github, google, apple.', aliases: ['provider'], enum: new Enum(name: 'ProjectOAuthProviderId', exclude: ['mock', 'mock-unverified', 'mock-no-email', 'mock-link-only', 'chatgpt']))
             ->inject('response')
             ->inject('project')
             ->callback($this->action(...));

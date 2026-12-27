@@ -348,5 +348,25 @@
         "method": "POST",
         "path": "/v1/functions/:functionId/executions",
         "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/presences/:presenceId",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/presences/:presenceId",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/presences/:presenceId",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/vcs/github/events",
+        "aliases": []
     }
 ]

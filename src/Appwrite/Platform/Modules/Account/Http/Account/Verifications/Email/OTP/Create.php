@@ -184,7 +184,7 @@ class Create extends Action
         $message
             ->setParam('{{hello}}', $locale->getText('emails.otpVerification.hello'))
             ->setParam('{{description}}', $locale->getText('emails.otpVerification.description'))
-            ->setParam('{{clientInfo}}', $locale->getText('emails.otpVerification.clientInfo'))
+            ->setParam('{{clientInfo}}', $locale->getText($detector->isIdentified() ? 'emails.otpVerification.clientInfo' : 'emails.otpVerification.clientInfoUnknown'))
             ->setParam('{{thanks}}', $locale->getText('emails.otpVerification.thanks'))
             ->setParam('{{signature}}', $locale->getText('emails.otpVerification.signature'));
 
@@ -263,9 +263,9 @@ class Create extends Action
             'user' => $user->getAttribute('name'),
             'project' => $projectName,
             'otp' => $secret,
-            'agentDevice' => $agentDevice['deviceBrand'] ?? 'UNKNOWN',
-            'agentClient' => $agentClient['clientName'] ?? 'UNKNOWN',
-            'agentOs' => $agentOs['osName'] ?? 'UNKNOWN',
+            'agentDevice' => $agentDevice['deviceBrand'] ?? '',
+            'agentClient' => $agentClient['clientName'],
+            'agentOs' => $agentOs['osName'],
             'phrase' => !empty($phrase) ? $phrase : '',
             'team' => '',
         ];

@@ -51,6 +51,13 @@ class GitHub extends Git
     protected string $installationId;
 
     /**
+     * Owners by installation ID. Looking one up counts against the rate limit all installations of the app share.
+     *
+     * @var array<string, string>
+     */
+    private array $owners = [];
+
+    /**
      * Global Headers
      *
      * @var array<string, string>
@@ -76,6 +83,7 @@ class GitHub extends Git
     public function initializeVariables(string $installationId, string $privateKey, ?string $appId = null, ?string $accessToken = null, ?string $refreshToken = null): void
     {
         $this->installationId = $installationId;
+        $this->owners = [];
 
         // Cache for 1 minute less than the JWT expiry so we refresh before the token actually expires.
         $response = $this->cache->load($installationId, self::GITHUB_APP_JWT_EXPIRY - 60);
@@ -442,7 +450,7 @@ class GitHub extends Git
      */
     public function getRepositoryName(string $repositoryId): string
     {
-        $url = "/repositories/$repositoryId";
+        $url = '/repositories/' . $this->encodeRepositoryId($repositoryId);
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->accessToken"]);
 
         $responseBody = $response['body'] ?? [];
@@ -466,7 +474,7 @@ class GitHub extends Git
     public function getRepositoryTree(string $owner, string $repositoryName, string $branch, bool $recursive = false): array
     {
         // if recursive is true, add optional query param to url
-        $url = "/repos/$owner/$repositoryName/git/trees/$branch" . ($recursive ? '?recursive=1' : '');
+        $url = "/repos/$owner/$repositoryName/git/trees/" . $this->encodeReference($branch) . ($recursive ? '?recursive=1' : '');
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->accessToken"]);
 
         $responseHeaders = $response['headers'] ?? [];
@@ -513,9 +521,9 @@ class GitHub extends Git
      */
     public function getRepositoryContent(string $owner, string $repositoryName, string $path, string $ref = ''): array
     {
-        $url = "/repos/$owner/$repositoryName/contents/" . $this->normalizeRepositoryPath($path);
+        $url = "/repos/$owner/$repositoryName/contents/" . $this->encodeRepositoryPath($path);
         if ($ref !== '' && $ref !== '0') {
-            $url .= "?ref=$ref";
+            $url .= '?ref=' . rawurlencode($ref);
         }
 
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->accessToken"]);
@@ -555,13 +563,18 @@ class GitHub extends Git
      */
     public function listRepositoryContents(string $owner, string $repositoryName, string $path = '', string $ref = ''): array
     {
-        $path = $this->normalizeRepositoryPath($path);
+        try {
+            $path = $this->encodeRepositoryPath($path);
+        } catch (FileNotFound) {
+            return [];
+        }
+
         $url = "/repos/$owner/$repositoryName/contents";
         if ($path !== '' && $path !== '0') {
             $url .= "/$path";
         }
         if ($ref !== '' && $ref !== '0') {
-            $url .= "?ref=$ref";
+            $url .= '?ref=' . rawurlencode($ref);
         }
 
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->accessToken"]);
@@ -778,24 +791,32 @@ class GitHub extends Git
      */
     public function getOwnerName(string $installationId, ?int $repositoryId = null): string
     {
+        if (isset($this->owners[$installationId])) {
+            return $this->owners[$installationId];
+        }
+
         // GitHub doesn't use $repositoryId - only installationId
         $url = '/app/installations/' . $installationId;
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->jwtToken"]);
 
         // Only a missing installation is permanent; rate limits and server errors stay retryable failures
         $responseHeaders = $response['headers'] ?? [];
-        if (\is_array($responseHeaders) && ($responseHeaders['status-code'] ?? 0) === 404) {
+        $statusCode = \is_array($responseHeaders) ? ($responseHeaders['status-code'] ?? 0) : 0;
+        $statusCode = \is_int($statusCode) ? $statusCode : 0;
+        if ($statusCode === 404) {
             throw new OwnerNotFound("Installation '{$installationId}' was not found.");
         }
 
         $responseBody = $response['body'] ?? [];
-        $responseBodyAccount = $responseBody['account'] ?? [];
+        $account = \is_array($responseBody) ? ($responseBody['account'] ?? []) : [];
+        $owner = \is_array($account) ? ($account['login'] ?? null) : null;
 
-        if (!\array_key_exists('login', $responseBodyAccount)) {
-            throw new Exception('Owner name retrieval response is missing account login.');
+        if (!\is_string($owner)) {
+            $message = \is_array($responseBody) && \is_string($responseBody['message'] ?? null) ? $responseBody['message'] : '';
+            throw new Exception("Owner name retrieval response is missing account login. Status: {$statusCode}. Response: {$message}", $statusCode);
         }
 
-        return $responseBodyAccount['login'] ?? '';
+        return $this->owners[$installationId] = $owner;
     }
 
     /**
@@ -991,7 +1012,7 @@ class GitHub extends Git
      */
     public function getCommit(string $owner, string $repositoryName, string $commitHash): array
     {
-        $url = "/repos/$owner/$repositoryName/commits/$commitHash";
+        $url = "/repos/$owner/$repositoryName/commits/" . $this->encodeReference($commitHash);
 
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->accessToken"]);
 
@@ -1029,7 +1050,7 @@ class GitHub extends Git
      */
     public function getLatestCommit(string $owner, string $repositoryName, string $branch): array
     {
-        $url = "/repos/$owner/$repositoryName/commits/$branch?per_page=1";
+        $url = "/repos/$owner/$repositoryName/commits/" . $this->encodeReference($branch) . '?per_page=1';
 
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->accessToken"]);
 
@@ -1107,7 +1128,7 @@ class GitHub extends Git
      */
     public function updateCommitStatus(string $repositoryName, string $commitHash, string $owner, string $state, string $description = '', string $target_url = '', string $context = ''): void
     {
-        $url = "/repos/$owner/$repositoryName/statuses/$commitHash";
+        $url = "/repos/$owner/$repositoryName/statuses/" . $this->encodeReference($commitHash);
 
         $body = [
             // A commit status knows no queue or cancellation
@@ -1339,7 +1360,7 @@ class GitHub extends Git
             default => ['completed', 'failure'],
         };
 
-        $response = $this->call(self::METHOD_GET, "/repos/$owner/$repositoryName/commits/$SHA/check-runs", ['Authorization' => "Bearer $this->accessToken"], [
+        $response = $this->call(self::METHOD_GET, "/repos/$owner/$repositoryName/commits/" . $this->encodeReference($SHA) . '/check-runs', ['Authorization' => "Bearer $this->accessToken"], [
             'check_name' => $name,
             'filter' => 'latest',
         ]);

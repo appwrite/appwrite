@@ -6,6 +6,9 @@ namespace Tests\Unit\Usage;
 
 use Appwrite\Usage\Connection;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
 use Utopia\Usage\Adapter\ClickHouse;
 use Utopia\Usage\Usage;
 
@@ -78,5 +81,31 @@ final class ConnectionTest extends TestCase
             '__health__:' . Usage::TYPE_GAUGE,
             '__health__:daily',
         ], $usage->probes);
+    }
+
+    public function testDsnSchemeSelectsTheTransport(): void
+    {
+        $client = new class () implements ClientInterface {
+            /** @var list<string> */
+            public array $schemes = [];
+
+            public function sendRequest(RequestInterface $request): ResponseInterface
+            {
+                $this->schemes[] = $request->getUri()->getScheme();
+
+                throw new \RuntimeException('No network in this test');
+            }
+        };
+
+        foreach ([
+            'https://user:pass@clickhouse:8443/appwrite' => 'https',
+            'http://user:pass@clickhouse:8123/appwrite?secure=true' => 'https',
+            'http://user:pass@clickhouse:8123/appwrite' => 'http',
+        ] as $dsn => $scheme) {
+            $client->schemes = [];
+            (new Connection(enabled: true, dsn: $dsn, client: $client))->getUsage()->healthCheck();
+
+            $this->assertSame([$scheme], \array_values(\array_unique($client->schemes)), "Wrong transport for {$dsn}");
+        }
     }
 }

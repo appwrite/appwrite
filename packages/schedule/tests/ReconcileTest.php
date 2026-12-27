@@ -127,6 +127,36 @@ final class ReconcileTest extends TestCase
         $this->assertSame([], $scheduler->tick());
     }
 
+    public function testIncrementalSyncSeesAChangeStampedBeforeTheLastSyncAndSavedAfterIt(): void
+    {
+        $clock = new TestClock(new \DateTimeImmutable('2026-08-18 03:00:03.000000'));
+        $stamp = new \DateTimeImmutable('2026-08-18 03:00:02.999000');
+
+        $full = new RowSet([new Row('job', 'v1')]);
+        $changed = new RowSet();
+        $scheduler = new Scheduler(
+            source: new IncrementalSource(
+                snapshot: $full->list(...),
+                make: fn (Row $row): Entry => new Entry(new At(new \DateTimeImmutable('2026-08-18 03:00:20')), $row->id),
+                since: fn (\DateTimeImmutable $moment): array => $stamp >= $moment ? $changed->list() : [],
+            ),
+            store: new MemoryStore(),
+            clock: $clock,
+        );
+
+        $scheduler->reconcile();
+        $scheduler->tick();
+        $scheduler->commit();
+
+        // Withdrawn just before that sync read the source, and saved just after.
+        $changed->rows = [new Row('job', 'v2', active: false)];
+        $clock->advance(3.0);
+        $scheduler->reconcile();
+        $clock->advance(20.0);
+
+        $this->assertSame([], $scheduler->tick(), 'a withdrawn one-shot must not fire');
+    }
+
     public function testDeliveredOneShotIsTombstonedUntilTheSourceForgetsIt(): void
     {
         $clock = new TestClock(new \DateTimeImmutable('2026-08-18 03:00:00.000000'));

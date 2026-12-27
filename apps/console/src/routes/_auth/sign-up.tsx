@@ -25,6 +25,7 @@ import {
 } from '@/lib/utils/console-oauth'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
+import { useAccountBlockedToast } from '@/hooks/use-account-blocked-toast'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { pageTitle } from '@/lib/utils/page-title'
 import { resolvePostAuthOrganizationId } from '@/lib/ensure-personal-org'
@@ -53,6 +54,8 @@ const searchSchema = z.object({
     .refine((val) => !val || isValidRelativeRedirect(val), {
       message: 'Redirect must be a relative URL',
     }),
+  /** Set by the server when a provider sign-in fails. */
+  error: z.unknown().optional(),
 })
 
 export const Route = createFileRoute('/_auth/sign-up')({
@@ -89,6 +92,7 @@ function SignUpPage() {
   const t = useT()
   const { features } = useConsoleProfile()
   const search = useSearch({ from: '/_auth/sign-up' })
+  useAccountBlockedToast(search.error)
   const navigate = useNavigate()
   const router = useRouter()
   const queryClient = useQueryClient()

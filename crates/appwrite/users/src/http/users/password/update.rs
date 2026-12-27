@@ -2,11 +2,11 @@
 
 use php_std::value as php;
 use serde_json::Value;
-use utopia_auth::proofs::Password;
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Query, Value as DbValue};
 use utopia_http::Response;
 
+use appwrite_core::auth::proofs;
 use appwrite_core::database::documents::User;
 use appwrite_core::platform::params::Uid;
 use appwrite_core::platform::{ActionContext, Route};
@@ -102,27 +102,12 @@ async fn finish_password(
 
     let kind = user.hash.clone().unwrap_or_else(|| "argon2".to_owned());
     let options = user.hash_options.clone().unwrap_or(Value::Null);
-    let options = match php_std::Value::from_json(&options) {
-        php_std::Value::Array(a) => a,
-        _ => php_std::Array::new(),
-    };
-    let current = Password::create_hash(&kind, &options).map_err(|e| Error::internal(e.to_string()))?;
+    let current = proofs::user_hash(&kind, &options)?;
 
     let limit = context.project().auth_int("passwordHistory", 0);
     if limit > 0 {
-        let candidate = password.clone();
-        let entries = user.history_strings();
-        let reused = utopia_async::spawn_blocking(move || {
-            if !(8..=256).contains(&candidate.len()) {
-                return true;
-            }
-            entries
-                .iter()
-                .filter(|h| !h.is_empty())
-                .any(|h| current.verify(candidate.as_bytes(), h.as_bytes()).unwrap_or(false))
-        })
-        .await
-        .map_err(|e| Error::internal(e.to_string()))?;
+        let reused = !(8..=256).contains(&password.len())
+            || proofs::in_history(current, password.clone(), user.history_strings()).await?;
         if reused {
             return Err(Error::new(ErrorType::UserPasswordRecentlyUsed));
         }

@@ -43,6 +43,14 @@ const GROUPS = [
     ],
   },
   {
+    label: 'Firewall',
+    links: [
+      { label: 'Block email sign-ups from an address', path: '/admin/firewall?action=rule&rule=deny&name=<name>&description=<why>&conditions=[{"method":"equal","attribute":"ip","values":["<ip>"]},{"method":"equal","attribute":"method","values":["POST"]},{"method":"equal","attribute":"path","values":["/v1/account"]}]' },
+      { label: 'Limit email sign-ins from an address', path: '/admin/firewall?action=rule&rule=rateLimit&name=<name>&description=<why>&conditions=[{"method":"equal","attribute":"ip","values":["<ip>"]},{"method":"equal","attribute":"path","values":["/v1/account/sessions/email"]}]&config={"limit":10,"interval":60}' },
+      { label: 'Block an address from the whole Console', path: '/admin/firewall?action=rule&rule=deny&name=<name>&description=<why>&conditions=[{"method":"equal","attribute":"ip","values":["<ip>"]}]' },
+    ],
+  },
+  {
     label: 'Queues',
     links: [
       { label: 'Open a threat', path: '/admin/threats?threatId=<threatId>' },
@@ -60,6 +68,8 @@ export function View() {
           Any Admin page opens an action from its URL with the fields filled
           in, so alerts and support tools can link straight to it. Nothing runs
           until an operator confirms. Every action dialog also has Copy link.
+          Firewall links fill in a deny or a rate limit only, and the form says
+          which real customers the rule can stop.
         </p>
       </div>
       <Table withScrollContainer={false}>

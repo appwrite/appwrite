@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { cn } from '@/lib/utils'
 
 export const CHRISTMAS_BULB_COLORS = [
   '#EF4444',
@@ -84,12 +85,15 @@ export function ChristmasBulb({
 }
 
 /** A scalloped string of C9 lights hanging under the header; parent must be `relative`. */
-export function ChristmasLights() {
+export function ChristmasLights({ isStill = false }: { isStill?: boolean }) {
   const glowId = useId().replace(/:/g, '')
 
   return (
     <div
-      className="pointer-events-none absolute inset-x-0 top-full h-0 text-foreground"
+      className={cn(
+        'pointer-events-none absolute inset-x-0 top-full h-0 text-foreground',
+        isStill && '[&_*]:[animation:none!important]',
+      )}
       aria-hidden
     >
       <ChristmasBulbGlows id={glowId} />

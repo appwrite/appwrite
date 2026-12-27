@@ -10,7 +10,7 @@ use utopia_database::value::{Ext, to_text};
 use utopia_database::{Document, Value};
 use utopia_http::Response;
 
-use appwrite_core::platform::Context;
+use appwrite_core::response::Render;
 use appwrite_core::{Error, Result};
 
 use crate::Api;
@@ -113,9 +113,9 @@ fn content(api: Api, mut document: Document, kind: Kind) -> php_std::Array {
 /// The document as `$response->dynamic($document, MODEL_DOCUMENT | MODEL_ROW)` answers with it:
 /// filtered, copied as an array, through the client's format filters, then `{}` when nothing is
 /// left.
-pub(crate) fn document(context: &Context, api: Api, document: Document) -> Result<Response> {
+pub(crate) fn render_document(render: Render, api: Api, document: Document) -> Result<Response> {
     let mut content = content(api, document, Kind::Document);
-    if context.render().before(1, 9, 0) {
+    if render.before(1, 9, 0) {
         cast_sequence(&mut content);
     }
     json(&content)
@@ -124,9 +124,9 @@ pub(crate) fn document(context: &Context, api: Api, document: Document) -> Resul
 /// A stored write returns the same JSON it gives to events, except that
 /// older clients receive integer sequences and an empty response is an
 /// object while its event is an array.
-pub(crate) fn written(context: &Context, api: Api, document: Document) -> Result<(Response, Bytes)> {
+pub(crate) fn render_written(render: Render, api: Api, document: Document) -> Result<(Response, Bytes)> {
     let content = content(api, document, Kind::Document);
-    if context.render().before(1, 9, 0) {
+    if render.before(1, 9, 0) {
         let mut legacy = content.clone();
         cast_sequence(&mut legacy);
         return Ok((json(&legacy)?, event_bytes(content)));
@@ -152,8 +152,8 @@ fn event_bytes(content: php_std::Array) -> Bytes {
 /// The list as `$response->dynamic(new Document(['total' => $total, <group> => $documents]),
 /// MODEL_DOCUMENT_LIST | MODEL_ROW_LIST)` answers with it: `total`, then each document as
 /// [`document`] renders it, through the client's format filters (`V21::handleList()`).
-pub(crate) fn list(context: &Context, api: Api, total: i64, documents: Vec<Document>, kind: Kind) -> Result<Response> {
-    let cast = context.render().before(1, 9, 0);
+pub(crate) fn list(render: Render, api: Api, total: i64, documents: Vec<Document>, kind: Kind) -> Result<Response> {
+    let cast = render.before(1, 9, 0);
     let body = list_body(api, total, documents, kind, cast).map_err(unencodable)?;
     Ok(Response::json_bytes(StatusCode::OK, Bytes::from(body)))
 }

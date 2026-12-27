@@ -1,0 +1,25 @@
+//! GitHub's webhook deliveries (`src/Appwrite/Platform/Modules/VCS/Http/GitHub/Events`).
+//!
+//! Rust answers a delivery that needs nothing done in this region. PHP serves every other one
+//! whole, through the fallback: it holds the builds, the reviews and the provider's client.
+#![forbid(unsafe_code)]
+
+use appwrite_core::platform::{Module, Route};
+
+mod event;
+mod http;
+mod link;
+mod unported;
+
+pub struct Vcs;
+
+impl Module for Vcs {
+    /// `vcs` names the service's PHP declarations.
+    fn name(&self) -> &'static str {
+        "vcsEvents"
+    }
+
+    fn routes(&self) -> Vec<Route> {
+        vec![http::vcs::github::events::create::ROUTE]
+    }
+}

@@ -40,6 +40,28 @@ final class UserTest extends TestCase
         \putenv('_APP_OPENSSL_KEY_V1=unit-test-key');
     }
 
+    public function testOrganizationRoles(): void
+    {
+        $config = require __DIR__ . '/../../../../../app/config/roles.php';
+        $config['oauth2_client'] = ['label' => 'OAuth2 Client', 'scopes' => ['global']];
+
+        $this->assertSame(['owner', 'developer', 'admin'], User::getOrganizationRoles(['owner', 'developer', 'admin', 'owner'], 'app', $config));
+        foreach (['users', 'guests', 'keys', 'oauth2_client', 'system', 'custom', ''] as $name) {
+            $this->assertSame([], User::getOrganizationRoles([$name, 'project-app-' . $name], 'app', $config), $name);
+        }
+
+        $this->assertSame(['developer'], User::getOrganizationRoles(['project-app-developer'], 'app', $config));
+        $this->assertSame([], User::getOrganizationRoles(['project-app2-developer', 'project-developer'], 'app', $config));
+        $this->assertSame([], User::getOrganizationRoles(['project-console-owner'], 'console', $config));
+
+        foreach (['Owner', ' owner', '0'] as $name) {
+            $this->assertSame([], User::getOrganizationRoles([$name], 'app', $config), $name);
+        }
+        $this->assertSame([], User::getOrganizationRoles(['project--owner'], '', $config));
+        $this->assertSame(['owner'], User::getOrganizationRoles(['project-a-b-owner'], 'a-b', $config));
+        $this->assertSame([], User::getOrganizationRoles(['project-a-b-owner'], 'a', $config));
+    }
+
     public function getAuthorization(): Authorization
     {
         if (isset($this->authorization)) {

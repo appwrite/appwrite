@@ -362,9 +362,10 @@ fn a_nested_transaction_caches_its_definition_only_after_the_outermost_commit() 
 fn a_definition_changed_while_it_is_cached_after_commit_is_not_cached_stale() {
     run(|| async {
         let adapter = Observed::memory();
-        let cache = over(&Leasable::new());
-        let database = database(adapter.clone(), Some(cache.clone())).await;
-        let writer = Database::new(adapter.clone(), cache);
+        let cache = Leasable::new();
+        let database = database(adapter.clone(), Some(over(&cache))).await;
+        // Another process: it shares the cache's entries, not this one's reads under way.
+        let writer = Database::new(adapter.clone(), over(&cache));
         writer
             .set_authorization(database.authorization())
             .set_database(&database.database())

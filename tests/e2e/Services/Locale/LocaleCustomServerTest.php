@@ -17,6 +17,34 @@ final class LocaleCustomServerTest extends Scope
     use ProjectCustom;
     use SideServer;
 
+    public function testGetLocalizedGeoRecord(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-locale' => 'es',
+        ], $this->getHeaders());
+
+        // The embedded database has a US record and no record for the documentation range.
+        foreach ([
+            ['8.8.8.8', 'US', 'Estados Unidos', 'NA', 'América del Norte', 'USD'],
+            ['192.0.2.1', '--', 'Desconocido', '--', 'Desconocido', ''],
+        ] as [$ip, $countryCode, $country, $continentCode, $continent, $currency]) {
+            $response = $this->client->call(Client::METHOD_GET, '/locale', array_merge($headers, [
+                'x-forwarded-ip' => $ip,
+            ]));
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame($ip, $response['body']['ip']);
+            $this->assertSame($countryCode, $response['body']['countryCode']);
+            $this->assertSame($country, $response['body']['country']);
+            $this->assertSame($continentCode, $response['body']['continentCode']);
+            $this->assertSame($continent, $response['body']['continent']);
+            $this->assertFalse($response['body']['eu']);
+            $this->assertSame($currency, $response['body']['currency']);
+        }
+    }
+
     public function testListWithQueries(): void
     {
         $list = fn (string $path, array $queries, array $headers = []): array => $this->client->call(Client::METHOD_GET, $path, array_merge([

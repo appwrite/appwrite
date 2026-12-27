@@ -1,0 +1,19 @@
+---
+layout: changelog
+title: "Connect Autohive agents to your Appwrite projects"
+date: 2026-12-24
+cover: /images/blog/announcing-appwrite-autohive-integration/cover.avif
+tags: mcp, integrations
+---
+
+The Appwrite integration is now available in the [Autohive](https://www.autohive.com) Marketplace. It connects the agents your team builds in Autohive to the [Appwrite MCP server](/docs/tooling/ai/mcp-servers). Connect your Appwrite Cloud account from **Integrations** in Autohive, choose the projects it can access, and add Appwrite to any agent.
+
+Agents can look up users, work with databases and files, and search the Appwrite docs. Switch on **Requires approval** for **Run Appwrite write operation**, and every change waits for a person to approve it. Each change carries the agent's reason, which appears in your project's **Activity** tab marked **Via MCP**.
+
+{% arrow_link href="/blog/post/announcing-appwrite-autohive-integration" %}
+Read the announcement
+{% /arrow_link %}
+
+{% arrow_link href="/docs/tooling/ai/vibe-coding/autohive" %}
+Connect Autohive to Appwrite
+{% /arrow_link %}

@@ -12,6 +12,7 @@ import {
   MailCheck,
   MailX,
   Pencil,
+  Shield,
   ShieldBan,
   ShieldCheck,
   ShieldOff,
@@ -33,6 +34,7 @@ import {
   userBlockState,
 } from '@/lib/admin/blocks'
 import { USER_SECTIONS, recordAdminEntity } from '@/lib/admin/entities'
+import { ruleLinkSearch, signUpRulePreset } from '@/lib/admin/firewall-rule'
 import {
   adminOrganizationBlockedProjectsQueryOptions,
   adminUserOrganizationsQueryOptions,
@@ -442,6 +444,7 @@ function Organizations({ userId }: { userId: string }) {
 }
 
 function Sessions({ userId }: { userId: string }) {
+  const { openAction } = useAdminSearch()
   const sessions = useQuery(adminUserSessionsQueryOptions(userId))
   if (sessions.isError) return <AdminError error={sessions.error} />
   if (sessions.data?.sessions.length === 0) {
@@ -468,6 +471,15 @@ function Sessions({ userId }: { userId: string }) {
         {sessions.data?.sessions.map((s) => {
           const menu: AdminMenu = {
             noun: 'session',
+            actions: s.ip
+              ? [
+                  {
+                    label: 'Create firewall rule',
+                    icon: Shield,
+                    onSelect: () => openAction('rule', ruleLinkSearch(signUpRulePreset(s.ip))),
+                  },
+                ]
+              : undefined,
             copy: {
               id: s.$id,
               values: [{ label: 'IP address', value: s.ip }],

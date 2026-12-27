@@ -1,0 +1,2 @@
+<!-- CVE-2026-103687: escapes and comments in an attribute -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><rect width="99" height="99" fill="u\72l(http://evil.test/a#a)" filter="url(/**/http://evil.test/b#b)" mask="ur\l(http://evil.test/c)" clip-path="url(\68ttp://evil.test/d#d)" stroke="url(#a) url(http://evil.test/e#e)"/></svg>

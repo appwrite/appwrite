@@ -78,6 +78,7 @@ import { Route as PublicCompsRouteImport } from './routes/_public/comps'
 import { Route as PublicInitRouteImport } from './routes/_public/init'
 import { Route as PublicOnboardingRouteImport } from './routes/_public/onboarding'
 import { Route as PublicResetRouteImport } from './routes/_public/reset'
+import { Route as PublicRewindRouteImport } from './routes/_public/rewind'
 import { Route as PublicSalesRouteImport } from './routes/_public/sales'
 import { Route as PublicUpgradeRouteImport } from './routes/_public/upgrade'
 import { Route as BlogLlmsDottxtRouteImport } from './routes/blog.llms[.]txt'
@@ -121,6 +122,7 @@ import { Route as MarketingInitTicketIdRouteImport } from './routes/_marketing/i
 import { Route as MarketingIntegrationsIndexRouteImport } from './routes/_marketing/integrations.index'
 import { Route as MarketingIntegrationsSlugRouteImport } from './routes/_marketing/integrations.$slug'
 import { Route as MarketingProductsProductIdRouteImport } from './routes/_marketing/products.$productId'
+import { Route as MarketingRewindCardIdRouteImport } from './routes/_marketing/rewind.$cardId'
 import { Route as MarketingSecretVariantRouteImport } from './routes/_marketing/secret.$variant'
 import { Route as MarketingThreadsIndexRouteImport } from './routes/_marketing/threads.index'
 import { Route as MarketingThreadsThreadIdRouteImport } from './routes/_marketing/threads.$threadId'
@@ -180,6 +182,7 @@ import { Route as ApiInitTicketIdOgDotpngRouteImport } from './routes/_api/init/
 import { Route as ApiInitCalendarEventSlugRouteImport } from './routes/_api/init/calendar/$eventSlug'
 import { Route as ApiInitTicketEventSlugRouteImport } from './routes/_api/init/ticket/$eventSlug'
 import { Route as ApiResendApiKeysApiKeyIdRouteImport } from './routes/_api/resend/api-keys.$apiKeyId'
+import { Route as ApiRewindCardIdOgDotpngRouteImport } from './routes/_api/rewind/$cardId/og[.]png'
 import { Route as AuthAgentMcpCallbackRouteImport } from './routes/_auth/agent.mcp.callback'
 import { Route as AuthAssistantMcpCallbackRouteImport } from './routes/_auth/assistant.mcp.callback'
 import { Route as AuthAuthAlertsUnsubscribeRouteImport } from './routes/_auth/auth.alerts.unsubscribe'
@@ -936,6 +939,11 @@ const PublicResetRoute = PublicResetRouteImport.update({
   path: '/reset',
   getParentRoute: () => PublicRoute,
 } as any)
+const PublicRewindRoute = PublicRewindRouteImport.update({
+  id: '/rewind',
+  path: '/rewind',
+  getParentRoute: () => PublicRoute,
+} as any)
 const PublicSalesRoute = PublicSalesRouteImport.update({
   id: '/sales',
   path: '/sales',
@@ -1157,6 +1165,11 @@ const MarketingProductsProductIdRoute =
     path: '/products/$productId',
     getParentRoute: () => MarketingRoute,
   } as any)
+const MarketingRewindCardIdRoute = MarketingRewindCardIdRouteImport.update({
+  id: '/rewind/$cardId',
+  path: '/rewind/$cardId',
+  getParentRoute: () => MarketingRoute,
+} as any)
 const MarketingSecretVariantRoute = MarketingSecretVariantRouteImport.update({
   id: '/secret/$variant',
   path: '/secret/$variant',
@@ -1477,6 +1490,11 @@ const ApiResendApiKeysApiKeyIdRoute =
     path: '/$apiKeyId',
     getParentRoute: () => ApiResendApiKeysRoute,
   } as any)
+const ApiRewindCardIdOgDotpngRoute = ApiRewindCardIdOgDotpngRouteImport.update({
+  id: '/_api/rewind/$cardId/og.png',
+  path: '/rewind/$cardId/og.png',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthAgentMcpCallbackRoute = AuthAgentMcpCallbackRouteImport.update({
   id: '/agent/mcp/callback',
   path: '/agent/mcp/callback',
@@ -4289,6 +4307,7 @@ export interface FileRoutesByFullPath {
   '/init': typeof PublicInitRoute
   '/onboarding': typeof PublicOnboardingRoute
   '/reset': typeof PublicResetRoute
+  '/rewind': typeof PublicRewindRoute
   '/sales': typeof PublicSalesRoute
   '/upgrade': typeof PublicUpgradeRoute
   '/blog/llms.txt': typeof BlogLlmsDottxtRoute
@@ -4329,6 +4348,7 @@ export interface FileRoutesByFullPath {
   '/init/$ticketId': typeof MarketingInitTicketIdRoute
   '/integrations/$slug': typeof MarketingIntegrationsSlugRoute
   '/products/$productId': typeof MarketingProductsProductIdRoute
+  '/rewind/$cardId': typeof MarketingRewindCardIdRoute
   '/secret/$variant': typeof MarketingSecretVariantRoute
   '/threads/$threadId': typeof MarketingThreadsThreadIdRoute
   '/account/affiliates': typeof PublicAccountAffiliatesRoute
@@ -4391,6 +4411,7 @@ export interface FileRoutesByFullPath {
   '/init/calendar/$eventSlug': typeof ApiInitCalendarEventSlugRoute
   '/init/ticket/$eventSlug': typeof ApiInitTicketEventSlugRoute
   '/resend/api-keys/$apiKeyId': typeof ApiResendApiKeysApiKeyIdRoute
+  '/rewind/$cardId/og.png': typeof ApiRewindCardIdOgDotpngRoute
   '/agent/mcp/callback': typeof AuthAgentMcpCallbackRoute
   '/assistant/mcp/callback': typeof AuthAssistantMcpCallbackRoute
   '/auth/alerts/unsubscribe': typeof AuthAuthAlertsUnsubscribeRoute
@@ -4866,6 +4887,7 @@ export interface FileRoutesByTo {
   '/init': typeof PublicInitRoute
   '/onboarding': typeof PublicOnboardingRoute
   '/reset': typeof PublicResetRoute
+  '/rewind': typeof PublicRewindRoute
   '/sales': typeof PublicSalesRoute
   '/upgrade': typeof PublicUpgradeRoute
   '/blog/llms.txt': typeof BlogLlmsDottxtRoute
@@ -4906,6 +4928,7 @@ export interface FileRoutesByTo {
   '/init/$ticketId': typeof MarketingInitTicketIdRoute
   '/integrations/$slug': typeof MarketingIntegrationsSlugRoute
   '/products/$productId': typeof MarketingProductsProductIdRoute
+  '/rewind/$cardId': typeof MarketingRewindCardIdRoute
   '/secret/$variant': typeof MarketingSecretVariantRoute
   '/threads/$threadId': typeof MarketingThreadsThreadIdRoute
   '/account/affiliates': typeof PublicAccountAffiliatesRoute
@@ -4964,6 +4987,7 @@ export interface FileRoutesByTo {
   '/init/calendar/$eventSlug': typeof ApiInitCalendarEventSlugRoute
   '/init/ticket/$eventSlug': typeof ApiInitTicketEventSlugRoute
   '/resend/api-keys/$apiKeyId': typeof ApiResendApiKeysApiKeyIdRoute
+  '/rewind/$cardId/og.png': typeof ApiRewindCardIdOgDotpngRoute
   '/agent/mcp/callback': typeof AuthAgentMcpCallbackRoute
   '/assistant/mcp/callback': typeof AuthAssistantMcpCallbackRoute
   '/auth/alerts/unsubscribe': typeof AuthAuthAlertsUnsubscribeRoute
@@ -5391,6 +5415,7 @@ export interface FileRoutesById {
   '/_public/init': typeof PublicInitRoute
   '/_public/onboarding': typeof PublicOnboardingRoute
   '/_public/reset': typeof PublicResetRoute
+  '/_public/rewind': typeof PublicRewindRoute
   '/_public/sales': typeof PublicSalesRoute
   '/_public/upgrade': typeof PublicUpgradeRoute
   '/blog/llms.txt': typeof BlogLlmsDottxtRoute
@@ -5432,6 +5457,7 @@ export interface FileRoutesById {
   '/_marketing/init/$ticketId': typeof MarketingInitTicketIdRoute
   '/_marketing/integrations/$slug': typeof MarketingIntegrationsSlugRoute
   '/_marketing/products/$productId': typeof MarketingProductsProductIdRoute
+  '/_marketing/rewind/$cardId': typeof MarketingRewindCardIdRoute
   '/_marketing/secret/$variant': typeof MarketingSecretVariantRoute
   '/_marketing/threads/$threadId': typeof MarketingThreadsThreadIdRoute
   '/_public/account/affiliates': typeof PublicAccountAffiliatesRoute
@@ -5494,6 +5520,7 @@ export interface FileRoutesById {
   '/_api/init/calendar/$eventSlug': typeof ApiInitCalendarEventSlugRoute
   '/_api/init/ticket/$eventSlug': typeof ApiInitTicketEventSlugRoute
   '/_api/resend/api-keys/$apiKeyId': typeof ApiResendApiKeysApiKeyIdRoute
+  '/_api/rewind/$cardId/og.png': typeof ApiRewindCardIdOgDotpngRoute
   '/_auth/agent/mcp/callback': typeof AuthAgentMcpCallbackRoute
   '/_auth/assistant/mcp/callback': typeof AuthAssistantMcpCallbackRoute
   '/_auth/auth/alerts/unsubscribe': typeof AuthAuthAlertsUnsubscribeRoute
@@ -5975,6 +6002,7 @@ export interface FileRouteTypes {
     | '/init'
     | '/onboarding'
     | '/reset'
+    | '/rewind'
     | '/sales'
     | '/upgrade'
     | '/blog/llms.txt'
@@ -6015,6 +6043,7 @@ export interface FileRouteTypes {
     | '/init/$ticketId'
     | '/integrations/$slug'
     | '/products/$productId'
+    | '/rewind/$cardId'
     | '/secret/$variant'
     | '/threads/$threadId'
     | '/account/affiliates'
@@ -6077,6 +6106,7 @@ export interface FileRouteTypes {
     | '/init/calendar/$eventSlug'
     | '/init/ticket/$eventSlug'
     | '/resend/api-keys/$apiKeyId'
+    | '/rewind/$cardId/og.png'
     | '/agent/mcp/callback'
     | '/assistant/mcp/callback'
     | '/auth/alerts/unsubscribe'
@@ -6552,6 +6582,7 @@ export interface FileRouteTypes {
     | '/init'
     | '/onboarding'
     | '/reset'
+    | '/rewind'
     | '/sales'
     | '/upgrade'
     | '/blog/llms.txt'
@@ -6592,6 +6623,7 @@ export interface FileRouteTypes {
     | '/init/$ticketId'
     | '/integrations/$slug'
     | '/products/$productId'
+    | '/rewind/$cardId'
     | '/secret/$variant'
     | '/threads/$threadId'
     | '/account/affiliates'
@@ -6650,6 +6682,7 @@ export interface FileRouteTypes {
     | '/init/calendar/$eventSlug'
     | '/init/ticket/$eventSlug'
     | '/resend/api-keys/$apiKeyId'
+    | '/rewind/$cardId/og.png'
     | '/agent/mcp/callback'
     | '/assistant/mcp/callback'
     | '/auth/alerts/unsubscribe'
@@ -7076,6 +7109,7 @@ export interface FileRouteTypes {
     | '/_public/init'
     | '/_public/onboarding'
     | '/_public/reset'
+    | '/_public/rewind'
     | '/_public/sales'
     | '/_public/upgrade'
     | '/blog/llms.txt'
@@ -7117,6 +7151,7 @@ export interface FileRouteTypes {
     | '/_marketing/init/$ticketId'
     | '/_marketing/integrations/$slug'
     | '/_marketing/products/$productId'
+    | '/_marketing/rewind/$cardId'
     | '/_marketing/secret/$variant'
     | '/_marketing/threads/$threadId'
     | '/_public/account/affiliates'
@@ -7179,6 +7214,7 @@ export interface FileRouteTypes {
     | '/_api/init/calendar/$eventSlug'
     | '/_api/init/ticket/$eventSlug'
     | '/_api/resend/api-keys/$apiKeyId'
+    | '/_api/rewind/$cardId/og.png'
     | '/_auth/agent/mcp/callback'
     | '/_auth/assistant/mcp/callback'
     | '/_auth/auth/alerts/unsubscribe'
@@ -7651,6 +7687,7 @@ export interface RootRouteChildren {
   ApiInitTicketIdOgDotpngRoute: typeof ApiInitTicketIdOgDotpngRoute
   ApiInitCalendarEventSlugRoute: typeof ApiInitCalendarEventSlugRoute
   ApiInitTicketEventSlugRoute: typeof ApiInitTicketEventSlugRoute
+  ApiRewindCardIdOgDotpngRoute: typeof ApiRewindCardIdOgDotpngRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -8138,6 +8175,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicResetRouteImport
       parentRoute: typeof PublicRoute
     }
+    '/_public/rewind': {
+      id: '/_public/rewind'
+      path: '/rewind'
+      fullPath: '/rewind'
+      preLoaderRoute: typeof PublicRewindRouteImport
+      parentRoute: typeof PublicRoute
+    }
     '/_public/sales': {
       id: '/_public/sales'
       path: '/sales'
@@ -8437,6 +8481,13 @@ declare module '@tanstack/react-router' {
       path: '/products/$productId'
       fullPath: '/products/$productId'
       preLoaderRoute: typeof MarketingProductsProductIdRouteImport
+      parentRoute: typeof MarketingRoute
+    }
+    '/_marketing/rewind/$cardId': {
+      id: '/_marketing/rewind/$cardId'
+      path: '/rewind/$cardId'
+      fullPath: '/rewind/$cardId'
+      preLoaderRoute: typeof MarketingRewindCardIdRouteImport
       parentRoute: typeof MarketingRoute
     }
     '/_marketing/secret/$variant': {
@@ -8851,6 +8902,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/resend/api-keys/$apiKeyId'
       preLoaderRoute: typeof ApiResendApiKeysApiKeyIdRouteImport
       parentRoute: typeof ApiResendApiKeysRoute
+    }
+    '/_api/rewind/$cardId/og.png': {
+      id: '/_api/rewind/$cardId/og.png'
+      path: '/rewind/$cardId/og.png'
+      fullPath: '/rewind/$cardId/og.png'
+      preLoaderRoute: typeof ApiRewindCardIdOgDotpngRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_auth/agent/mcp/callback': {
       id: '/_auth/agent/mcp/callback'
@@ -11808,6 +11866,7 @@ interface MarketingRouteChildren {
   MarketingInitTicketIdRoute: typeof MarketingInitTicketIdRoute
   MarketingIntegrationsSlugRoute: typeof MarketingIntegrationsSlugRoute
   MarketingProductsProductIdRoute: typeof MarketingProductsProductIdRoute
+  MarketingRewindCardIdRoute: typeof MarketingRewindCardIdRoute
   MarketingSecretVariantRoute: typeof MarketingSecretVariantRoute
   MarketingThreadsThreadIdRoute: typeof MarketingThreadsThreadIdRoute
   MarketingBlogIndexRoute: typeof MarketingBlogIndexRoute
@@ -11848,6 +11907,7 @@ const MarketingRouteChildren: MarketingRouteChildren = {
   MarketingInitTicketIdRoute: MarketingInitTicketIdRoute,
   MarketingIntegrationsSlugRoute: MarketingIntegrationsSlugRoute,
   MarketingProductsProductIdRoute: MarketingProductsProductIdRoute,
+  MarketingRewindCardIdRoute: MarketingRewindCardIdRoute,
   MarketingSecretVariantRoute: MarketingSecretVariantRoute,
   MarketingThreadsThreadIdRoute: MarketingThreadsThreadIdRoute,
   MarketingBlogIndexRoute: MarketingBlogIndexRoute,
@@ -14049,6 +14109,7 @@ interface PublicRouteChildren {
   PublicInitRoute: typeof PublicInitRoute
   PublicOnboardingRoute: typeof PublicOnboardingRoute
   PublicResetRoute: typeof PublicResetRoute
+  PublicRewindRoute: typeof PublicRewindRoute
   PublicSalesRoute: typeof PublicSalesRoute
   PublicUpgradeRoute: typeof PublicUpgradeRoute
   PublicAuthPreviewRoute: typeof PublicAuthPreviewRoute
@@ -14090,6 +14151,7 @@ const PublicRouteChildren: PublicRouteChildren = {
   PublicInitRoute: PublicInitRoute,
   PublicOnboardingRoute: PublicOnboardingRoute,
   PublicResetRoute: PublicResetRoute,
+  PublicRewindRoute: PublicRewindRoute,
   PublicSalesRoute: PublicSalesRoute,
   PublicUpgradeRoute: PublicUpgradeRoute,
   PublicAuthPreviewRoute: PublicAuthPreviewRoute,
@@ -14229,6 +14291,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiInitTicketIdOgDotpngRoute: ApiInitTicketIdOgDotpngRoute,
   ApiInitCalendarEventSlugRoute: ApiInitCalendarEventSlugRoute,
   ApiInitTicketEventSlugRoute: ApiInitTicketEventSlugRoute,
+  ApiRewindCardIdOgDotpngRoute: ApiRewindCardIdOgDotpngRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

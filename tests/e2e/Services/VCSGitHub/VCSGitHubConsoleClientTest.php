@@ -857,20 +857,23 @@ final class VCSGitHubConsoleClientTest extends Scope
                 'avatar_url' => $commit['commitAuthorAvatar'],
             ],
         ];
-        $headers = [
+        // GitHub webhooks are public and intentionally have no x-appwrite-project header.
+        $event = $this->sendEvent('push', $payload);
+
+        return ['event' => $event, 'commit' => $commit];
+    }
+
+    private function sendEvent(string $event, array $payload): array
+    {
+        return $this->client->call(Client::METHOD_POST, '/vcs/github/events', [
             'content-type' => 'application/json',
-            'x-github-event' => 'push',
+            'x-github-event' => $event,
             'x-hub-signature-256' => 'sha256=' . \hash_hmac(
                 'sha256',
                 \json_encode($payload, JSON_THROW_ON_ERROR),
                 System::getEnv('_APP_VCS_GITHUB_WEBHOOK_SECRET', ''),
             ),
-        ];
-
-        // GitHub webhooks are public and intentionally have no x-appwrite-project header.
-        $event = $this->client->call(Client::METHOD_POST, '/vcs/github/events', $headers, $payload);
-
-        return ['event' => $event, 'commit' => $commit];
+        ], $payload);
     }
 
     public function testCreateEventWithInvalidSignature(): void
@@ -896,6 +899,78 @@ final class VCSGitHubConsoleClientTest extends Scope
 
         $this->assertEquals(403, $event['headers']['status-code']);
         $this->assertEquals('general_access_forbidden', $event['body']['type']);
+    }
+
+    public function testCreateEventWithoutLinkedRepository(): void
+    {
+        $repositoryId = \random_int(1_000_000_000, 9_999_999_999);
+        $source = [
+            'repository' => [
+                'id' => $repositoryId,
+                'name' => 'unlinked',
+                'html_url' => 'https://github.com/appwrite-test/unlinked',
+                'owner' => ['name' => 'appwrite-test', 'login' => 'appwrite-test'],
+            ],
+            'installation' => ['id' => (int) $this->providerInstallationId],
+            'sender' => ['html_url' => 'https://github.com/appwrite-test'],
+        ];
+
+        $event = $this->sendEvent('push', [
+            ...$source,
+            'ref' => 'refs/heads/feature/one',
+            'after' => \str_repeat('a', 40),
+            'commits' => [
+                ['added' => ['main.rb', '404'], 'removed' => [], 'modified' => []],
+                ['added' => [], 'removed' => [], 'modified' => ['main.rb']],
+            ],
+        ]);
+        $this->assertSame(200, $event['headers']['status-code']);
+        $this->assertCount(1, $event['body']['events']);
+        $push = $event['body']['events'][0];
+        $this->assertSame((string) $repositoryId, $push['repositoryId']);
+        $this->assertSame($this->providerInstallationId, $push['installationId']);
+        $this->assertSame('feature/one', $push['branch']);
+        $this->assertSame('https://github.com/appwrite-test/unlinked/tree/feature/one', $push['branchUrl']);
+        $this->assertFalse($push['branchDeleted']);
+        $this->assertSame(['main.rb', 404], $push['affectedFiles']);
+
+        $pullRequest = [
+            ...$source,
+            'number' => 7,
+            'pull_request' => [
+                'head' => ['ref' => 'fix', 'sha' => \str_repeat('b', 40), 'user' => ['login' => 'contributor']],
+                'base' => ['ref' => 'main', 'user' => ['login' => 'appwrite-test']],
+                'user' => ['login' => 'contributor', 'avatar_url' => ''],
+            ],
+        ];
+        foreach (['opened', 'synchronize', 'closed'] as $action) {
+            $event = $this->sendEvent('pull_request', [...$pullRequest, 'action' => $action]);
+            $this->assertSame(200, $event['headers']['status-code']);
+            $this->assertCount(1, $event['body']['events']);
+            $this->assertSame($action, $event['body']['events'][0]['action']);
+            $this->assertSame(7, $event['body']['events'][0]['pullRequestNumber']);
+            $this->assertTrue($event['body']['events'][0]['external']);
+        }
+
+        $comment = [
+            ...$source,
+            'action' => 'created',
+            'issue' => ['number' => 7, 'user' => ['login' => 'contributor']],
+            'comment' => ['id' => 11, 'body' => 'Looks good', 'user' => ['login' => 'contributor', 'type' => 'User']],
+        ];
+        $event = $this->sendEvent('issue_comment', $comment);
+        $this->assertSame(200, $event['headers']['status-code']);
+        $this->assertSame([], $event['body']['events']);
+
+        $comment['issue']['pull_request'] = ['url' => 'https://api.github.com/repos/appwrite-test/unlinked/pulls/7'];
+        $event = $this->sendEvent('issue_comment', $comment);
+        $this->assertSame(200, $event['headers']['status-code']);
+        $this->assertSame(11, $event['body']['events'][0]['commentId']);
+        $this->assertSame('issue', $event['body']['events'][0]['commentKind']);
+
+        $event = $this->sendEvent('ping', ['zen' => 'Keep it logically awesome.']);
+        $this->assertSame(200, $event['headers']['status-code']);
+        $this->assertSame([], $event['body']['events']);
     }
 
     public function testGitHubPushCreatesFunctionDeploymentWithoutProjectHeader(): void

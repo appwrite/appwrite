@@ -46,6 +46,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     }
     let mut updates = Document::default();
     updates.put("name", Value::from(name.as_str()));
+    context.commit();
     let updated = db.update_document("authenticators", &passkey_id, updates).await?;
     db.purge_cached_document("users", &user_id).await?;
     Ok(context.ok(&PasskeyModel { passkey: &Authenticator::from(&updated) }))

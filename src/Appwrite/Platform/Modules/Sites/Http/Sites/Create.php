@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Sites\Http\Sites;
 use Appwrite\Auth\Key;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Platform\Modules\Compute\Validator\Specification;
 use Appwrite\SDK\AuthType;
@@ -173,6 +174,8 @@ class Create extends Base
         if (!empty($allowList) && !empty($buildRuntime) && !\in_array($buildRuntime, $allowList, true)) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Runtime "' . $buildRuntime . '" is not supported');
         }
+
+        RuntimeStages::current()->assertSelectable($buildRuntime, new \DateTimeImmutable(), 'sites');
 
         $siteId = ($siteId == 'unique()') ? Id::unique() : $siteId;
 

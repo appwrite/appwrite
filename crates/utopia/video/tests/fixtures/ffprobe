@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stands in for ffprobe: answers with the JSON kept beside the source, or for a URL
+# with the file here that it names.
+for last in "$@"; do :; done
+case "$last" in
+https://example.com/*) name=${last#https://example.com/}; cat "$(dirname "$0")/${name%%\?*}.json" ;;
+*) cat "$last.json" ;;
+esac

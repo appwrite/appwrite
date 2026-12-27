@@ -25,6 +25,7 @@ const CONSOLE_AREA_PREFIXES = new Set([
   'agent',
   'upgrade',
   'transfer',
+  'rewind',
   'compliance',
   'onboarding',
 ])

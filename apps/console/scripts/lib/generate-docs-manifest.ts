@@ -7,10 +7,12 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import matter from 'gray-matter'
 import { getDocsPageBreadcrumbs } from '../../src/lib/docs/breadcrumbs.ts'
+import { PARTIAL_TAG } from '../../src/lib/docs/partial-tag.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const VIBES_ROOT = join(__dirname, '../..')
 const DOCS_DIR = join(VIBES_ROOT, 'src', 'content', 'docs')
+const PARTIALS_DIR = join(VIBES_ROOT, 'src', 'content', 'docs-partials')
 const OUTPUT_DIR = join(VIBES_ROOT, 'src', 'lib', 'docs', 'generated')
 
 const WORDS_PER_MINUTE = 200
@@ -82,6 +84,27 @@ function toExcerpt(text: string, maxWords = SEARCH_EXCERPT_MAX_WORDS): string {
   return words.slice(0, maxWords).join(' ') + '…'
 }
 
+const partialCache = new Map<string, string>()
+
+async function readPartial(fileName: string): Promise<string> {
+  let content = partialCache.get(fileName)
+  if (content === undefined) {
+    content = await readFile(join(PARTIALS_DIR, fileName), 'utf-8').catch(() => '')
+    partialCache.set(fileName, content)
+  }
+  return content
+}
+
+/** Inlines {% partial %} tags, as the docs renderer does, so reading time counts them. */
+async function resolvePartials(text: string): Promise<string> {
+  let resolved = text
+  for (const [tag, fileName] of text.matchAll(PARTIAL_TAG)) {
+    const content = await readPartial(fileName!)
+    resolved = resolved.replace(tag, () => content)
+  }
+  return resolved
+}
+
 function getReadingTimeMinutes(text: string): number {
   const words = stripMarkdocText(text).split(/\s+/).filter(Boolean).length
   return Math.max(1, Math.ceil(words / WORDS_PER_MINUTE))
@@ -132,7 +155,7 @@ async function main() {
       title,
       description,
       layout: typeof data.layout === 'string' ? data.layout : 'article',
-      readingTimeMinutes: getReadingTimeMinutes(raw),
+      readingTimeMinutes: getReadingTimeMinutes(await resolvePartials(raw)),
       ...(typeof data.step === 'number' ? { step: data.step } : {}),
       ...(typeof data.category === 'string' ? { category: data.category.trim() } : {}),
       ...(typeof data.framework === 'string' ? { framework: data.framework.trim() } : {}),

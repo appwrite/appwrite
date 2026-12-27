@@ -87,7 +87,7 @@ if ($requested === [] || \in_array('all', $requested, true)) {
 }
 
 // Same as a single worker: resolve queue + concurrency from config/env.
-// For one worker, `_APP_WORKER_MAX_COROUTINES` still overrides (except databases and maintenance).
+// For one worker, `_APP_WORKER_MAX_COROUTINES` still overrides (except databases).
 // For many, each queue keeps its own cap.
 $jobs = Jobs::resolve($workers, $workersConfig, System::getEnv(...));
 

@@ -82,7 +82,7 @@ class Update extends CollectionAction
     {
         $database = $authorization->skip(fn () => $dbForProject->getDocument('databases', $databaseId));
         if ($database->isEmpty() || $this->isDatabaseTypeMismatch($database)) {
-            throw new Exception(Exception::DATABASE_NOT_FOUND);
+            throw new Exception(Exception::DATABASE_NOT_FOUND, params: [$databaseId]);
         }
 
         // Map aggregate permissions into the multiple permissions they represent.
@@ -100,7 +100,7 @@ class Update extends CollectionAction
         $updated = $dbForProject->withTransaction(function () use ($dbForProject, $database, $collectionId, $name, $description, $updates): Document {
             $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId, forUpdate: true);
             if ($collection->isEmpty()) {
-                throw new Exception($this->getNotFoundException());
+                throw new Exception($this->getNotFoundException(), params: [$collectionId]);
             }
 
             return $dbForProject->updateDocument(

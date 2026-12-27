@@ -57,9 +57,12 @@ class Update extends Action
 
     public function action(array $prefs, Response $response, Database $dbForPlatform, Document $project, Authorization $authorization): void
     {
+        // Refuses invalid preferences before they are stored.
+        $preferences = new Document($prefs);
+
         $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document(['prefs' => $prefs])));
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
-        $response->dynamic(new Document($prefs), Response::MODEL_PREFERENCES);
+        $response->dynamic($preferences, Response::MODEL_PREFERENCES);
     }
 }

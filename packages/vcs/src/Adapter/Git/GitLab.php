@@ -297,8 +297,12 @@ class GitLab extends Git
     {
         $ownerPath = $this->getOwnerPath($owner);
 
+        if (!$this->isPathSegment($ownerPath)) {
+            return ['items' => [], 'total' => 0];
+        }
+
         // Try group first, fall back to user namespace
-        $url = "/groups/{$ownerPath}/projects?page={$page}&per_page={$per_page}";
+        $url = '/groups/' . rawurlencode($ownerPath) . "/projects?page={$page}&per_page={$per_page}";
         if ($search !== '' && $search !== '0') {
             $url .= '&search=' . urlencode($search);
         }
@@ -360,7 +364,7 @@ class GitLab extends Git
 
     public function getRepositoryName(string $repositoryId): string
     {
-        $url = "/projects/{$repositoryId}";
+        $url = '/projects/' . $this->encodeRepositoryId($repositoryId);
 
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => 'Bearer ' . $this->accessToken]);
 

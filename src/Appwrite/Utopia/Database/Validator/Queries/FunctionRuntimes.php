@@ -14,6 +14,7 @@ class FunctionRuntimes extends StaticQueries
         'image',
         'logo',
         'supports',
+        'stage',
     ];
 
     /**
@@ -29,6 +30,7 @@ class FunctionRuntimes extends StaticQueries
             Attribute::string(key: 'image', size: 256),
             Attribute::string(key: 'logo', size: 128),
             Attribute::string(key: 'supports', size: 128, array: true),
+            Attribute::string(key: 'stage', size: 32),
         ];
     }
 }

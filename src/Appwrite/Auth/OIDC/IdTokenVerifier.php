@@ -60,6 +60,11 @@ class IdTokenVerifier
             throw new Exception(Exception::USER_OAUTH2_TOKEN_INVALID, 'Missing key ID');
         }
 
+        // The library uses `alg` as an array key without checking that it is a string
+        if (!\is_string($header['alg'] ?? '')) {
+            throw new Exception(Exception::USER_OAUTH2_TOKEN_INVALID, 'Malformed token');
+        }
+
         $pem = $this->jwks->getKey($profile->getAttribute('jwksUrl', ''), $kid);
         if ($pem === null) {
             throw new Exception(Exception::USER_OAUTH2_TOKEN_INVALID, 'Unknown signing key');

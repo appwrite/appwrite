@@ -41,6 +41,7 @@ class Update extends Action
             ->desc('Update device session')
             ->groups(['api', 'account'])
             ->label('scope', 'sessions.write')
+            ->label('adminMode', 'allow')
             ->label('event', 'users.[userId].sessions.[sessionId].update')
             ->label('audits.event', 'device.session.update')
             ->label('audits.resource', 'user/{response.userId}')

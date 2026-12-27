@@ -1012,4 +1012,10 @@ export const jaMongoDictionary: Record<string, string> = {
     '名前の変更には renameCollection コマンドが必要ですが、コンソールではこのデータベースで実行できません。コレクション名を変更するには mongosh で接続してください。',
   'Checking needs the validate command, which the Console cannot run on this database. Connect with mongosh and run db.collection.validate().':
     'チェックには validate コマンドが必要ですが、コンソールではこのデータベースで実行できません。mongosh で接続し db.collection.validate() を実行してください。',
+  'Custom field': 'カスタムフィールド',
+  'This filter uses operators the filter list cannot show. Edit it in Advanced.':
+    'このフィルターには、フィルター一覧で表示できない演算子が含まれています。詳細設定で編集してください。',
+  'Hide the query editor': 'クエリエディターを非表示',
+  'Write the query as text, with projection, sort and other options':
+    '射影、ソートなどのオプションを含めて、クエリをテキストで記述します',
 }

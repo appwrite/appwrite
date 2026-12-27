@@ -1895,8 +1895,9 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "See who visits your websites and apps with Appwrite Analytics. Track pageviews and custom events without cookies, and see where visitors come from, what they view, and how much of your traffic comes from bots and AI.",
     "excerpt": "Appwrite **Analytics** shows how people find and use your websites, mobile apps, and AI agents: who visits, where they came from, the pages or screens they viewed, where they are, and the devices they use, next to your own events, such as signups and purchases. A site on Appwrite Sites needs no code, a website needs one script tag, and apps use the Android, Apple, Flutter, React Native, or Web SDK. Anything else can send events over REST. Analytics works…",
     "breadcrumbs": [
-      "products",
-      "Analytics"
+      "Analytics",
+      "Getting started",
+      "Overview"
     ]
   },
   {
@@ -1905,8 +1906,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "How Appwrite Analytics recognizes bots, AI crawlers, and AI assistants from their user agent and network, where they appear on the dashboard, and how they count toward your plan.",
     "excerpt": "Not every visit comes from a person. Search engines index your pages, AI companies crawl them for training and answers, social sites fetch link previews, and monitors check that your site is up. Appwrite recognizes these clients from their user agent and the network they connect from, and labels their events, so the dashboard shows how much of your traffic is automated and who sends it. How bots are recognized Appwrite checks three things for every event, in this order:…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Bots and AI traffic"
     ]
   },
@@ -1916,8 +1917,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Record the actions that matter to your product in Appwrite Analytics, such as signups and purchases, with event names and props from the browser, mobile apps, or your server.",
     "excerpt": "Pageviews show where people go. Custom events show what they do there: a signup, a purchase, an invite sent, a plan upgraded. Each custom event has a name and optional props, and appears in the **Custom events** card on the property's dashboard. Send an event Send a custom event with the class in your website or app, or from your server with an API key. These examples continue from the setup in Track a website, Track a mobile app, and…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Track custom events"
     ]
   },
@@ -1927,8 +1928,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "A tour of the Appwrite Analytics dashboard, from the metrics, chart, and notes to date ranges, live visitors, and the cards that break traffic down by source, page, location, technology, bots, and custom events.",
     "excerpt": "Each property has a dashboard on its **Analytics** tab. It shows the property's traffic for the selected date range: the headline metrics, a chart over time, and cards that break visits down by where they came from, what they viewed, and who sent them. Metrics and chart The top of the dashboard has a tab for each metric: **Unique visitors**, **Visits**, **Pageviews**, **Events**, **Users**, **Views per visit**, **Bounce rate**, **Visit duration**, and **Engagement time**. **Users** appears when the property identifies…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Dashboard"
     ]
   },
@@ -1938,8 +1939,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Events are the records every Appwrite Analytics metric is built from. Learn which events the `Tracking` class sends, how custom events differ, and what Appwrite adds to each event.",
     "excerpt": "An event is one thing that happened in your app: a page was viewed, a link was clicked, a purchase completed. Every figure on an analytics dashboard, from visitors to bounce rate, is calculated from the events a property receives. Each event has a name and the URL it happened on. It can also carry a referrer, the viewport width, scroll depth, engagement time, and custom props. Events the class sends The class in each Appwrite SDK uses these event…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Events"
     ]
   },
@@ -1949,8 +1950,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Download Appwrite Analytics data as a PDF report to share, or as CSV files to analyze in a spreadsheet, using the dashboard's date range, filters, and comparison.",
     "excerpt": "Export a property's analytics to share them with people who don't use Appwrite, or to work with the numbers in a spreadsheet. An export contains what the dashboard shows: the same date range, filters, and comparison period. Export from the dashboard 1. Open the property's dashboard. 2. Set the date range, filters, and comparison you want in the export. See Filter and compare traffic. 3. Click **Export** and select **PDF report** or **CSV data**. The file downloads with a name…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Export a report"
     ]
   },
@@ -1960,8 +1961,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Narrow the Appwrite Analytics dashboard to the traffic you care about with filters, save filters for later, and compare a date range with an earlier period.",
     "excerpt": "Filters narrow the whole dashboard to traffic that matches, such as visitors from search engines or visits to one page. Comparisons show how a date range differs from an earlier one. Use both together, for example to see whether traffic grew compared with last month. Filter from a card Click a row in any card, such as on the **Channels** tab of **Traffic sources**, and every metric, the chart, and the other cards update to that traffic. The filter appears…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Filter and compare traffic"
     ]
   },
@@ -1971,8 +1972,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Turn what Appwrite Analytics shows into Firewall rules for a site. Block a country, serve only one country, or deny a bot or a page, starting from the dashboard.",
     "excerpt": "Analytics shows who visits your site, and Firewall decides who reaches it. When a property tracks a site hosted on Appwrite Sites, its dashboard can start a Firewall rule for that site from a country, region, city, hostname, page, or bot on the dashboard. Before you start - The property must be linked to the site: its domain has to be one of the site's domains. See Properties. - Your role must allow creating Firewall rules in the project. Start…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Block traffic with Firewall"
     ]
   },
@@ -1982,8 +1983,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Appwrite Analytics plan limits for events, properties, and data retention, and the size limits for events, properties, and metric queries.",
     "excerpt": "This page lists how many events Appwrite Analytics accepts on each plan, how long the data stays readable, and the size limits that apply to every event and request. Plan limits | | Free | Start | Pro | Enterprise | | --- | --- | --- | --- | --- | | Events | 50K per month per organization | 50K per month per project | 100K per month per project | Custom | | Additional events | Not…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Limits and retention"
     ]
   },
@@ -1993,8 +1994,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "How Appwrite Analytics calculates visitors, visits, pageviews, bounce rate, visit duration, and engagement time, which breakdowns it offers, and how to read metrics from your own code.",
     "excerpt": "Every figure on an analytics dashboard comes from the events a property receives. This page defines each metric and breakdown, and shows how to read the same numbers from code. Dashboard metrics The row of metrics at the top of the dashboard covers the selected date range. - **Unique visitors**: distinct visitors in the range. Visitor IDs change every day, so someone who returns on three days counts three times. See Visitors and sessions. - **Visits**: visits that started in…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Metrics"
     ]
   },
@@ -2004,8 +2005,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Add Appwrite Analytics to an Android, Apple, Flutter, or React Native app. Track installs, updates, screen views, push notifications, time in the app, and your own events.",
     "excerpt": "The Android, Apple, Flutter, and React Native SDKs each include a class. One call to records installs, updates, and when the app goes to the background and comes back. Connect to your navigation to record screen views, and call it from your push handler to see which notifications people open. Before you start Create a **Mobile** property and copy its property ID, which the Console shows next to the property name. Register the app in the same project. The SDK…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Track a mobile app"
     ]
   },
@@ -2015,8 +2016,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Send Appwrite Analytics events through a domain you own, with a custom API domain or a small proxy on your site, so tracking requests stay first-party.",
     "excerpt": "The class sends events to your project's Appwrite endpoint, such as . Ad blockers and privacy extensions block requests that match their filter lists, which name known tracking hosts and URL patterns. Sending events to a domain you own keeps them clear of entries written for third-party hosts. A site on Appwrite Sites with analytics turned on needs no setup here: Appwrite already sends its events through the site's own domain. See Properties. Choose a method For any other site,…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Serve tracking from your domain"
     ]
   },
@@ -2026,8 +2027,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "What Appwrite Analytics collects and stores for each event, how visitor IDs work without cookies, and the controls you have over tracking and data.",
     "excerpt": "Appwrite Analytics works without cookies and doesn't store IP addresses. This page lists what it collects, what it keeps, and the controls available, to help describe your analytics accurately to your users. No cookies or stored visitor identifiers Appwrite doesn't set cookies for analytics, and the class in the Appwrite SDKs doesn't keep visitor identifiers on the device. In the browser, it doesn't write to , , or any other storage. In an app, it keeps only a marker with…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Privacy"
     ]
   },
@@ -2037,8 +2038,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "A property collects Appwrite Analytics events for one website or app. Create properties, control which origins can send events, link a property to a site, and turn off or delete a property.",
     "excerpt": "A property is one website, mobile app, or AI agent you track. Every event belongs to a property, and each property has its own dashboard, settings, and property ID. A project can hold several properties, for example one for your marketing site and one for your mobile app. Your tracking code and the Analytics API identify a property by its property ID. The Console shows it next to the property name, with a button to copy it. Properties in a…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Properties"
     ]
   },
@@ -2048,9 +2049,9 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Track your first website visit with Appwrite Analytics. Create a property, add one script tag to your site, and see the visit on the dashboard.",
     "excerpt": "Create an analytics property, add tracking to a website with one script tag, and see your first visit on the dashboard. A site hosted on Appwrite Sites needs no code: turn on **Web analytics** in the site's **Settings** and click **Update** instead. See Properties. Add your site to the project Appwrite accepts events from a browser only when the site's hostname belongs to one of the project's apps. If the hostname isn't registered, add it as a Web app. 1.…",
     "breadcrumbs": [
-      "products",
       "Analytics",
-      "Start with Analytics"
+      "Getting started",
+      "Quick start"
     ]
   },
   {
@@ -2059,8 +2060,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Send Appwrite Analytics events with a plain HTTP request from any platform, such as games, desktop apps, and command-line tools.",
     "excerpt": "Any client that can make an HTTP request can send analytics events. Use REST on platforms without an Appwrite class, such as a game engine, a smart TV app, a desktop app, or a command-line tool. Android, Apple, Flutter, and React Native apps have a class instead. See Track a mobile app. Each event is one request to your property. Client-side events need no API key. Send an event Send the event name and the URL it happened on. Appwrite…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Send events over REST"
     ]
   },
@@ -2070,8 +2071,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Send Appwrite Analytics events from your backend with an API key, and attach server-side actions such as purchases to the visitor who made them.",
     "excerpt": "Some events happen on your server: an order that completes, a subscription that renews, a job that finishes. Send them from your backend with a server SDK and an API key. To join the visitor's browser visit, pass their IP address and user agent with a URL on the same hostname. To count the event toward a signed-in user, pass their user ID. That event starts a visit of its own. Create an API key Server-side events use an API…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Track events from your server"
     ]
   },
@@ -2081,8 +2082,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "How Appwrite Analytics works out where visitors come from, with channels, referring sources, and UTM campaign parameters.",
     "excerpt": "On a **Web** property, the **Traffic sources** card on the dashboard shows where visitors came from in three ways: the type of source as a **channel**, the referring site as a **source**, and the UTM tags on the link they followed as a **campaign**. Appwrite works these out from two fields of each event: the referrer, which is the page a visitor came from, and the event URL. In a single-page app, the browser keeps the original referrer while the…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Traffic sources"
     ]
   },
@@ -2092,8 +2093,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "How Appwrite Analytics identifies visitors without cookies, groups their events into visits, and works out bounces, entry and exit pages, visit duration, and live visitors.",
     "excerpt": "Appwrite Analytics counts people and their visits without cookies or anything else stored on their device. It works out who sent each event from the request itself, then groups each visitor's events into visits. Visitors Appwrite gives every event a visitor ID: a one-way hash of these values. - A salt: a random value that changes every day at midnight UTC. - Who sent it: the user ID when Appwrite knows who sent the event, or else the IP address…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Visitors and sessions"
     ]
   },
@@ -2103,8 +2104,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Add Appwrite Analytics to a website or web app with one script tag or the Web SDK. Track pageviews, outbound links, scroll depth, engagement time, and file downloads from the browser.",
     "excerpt": "The Appwrite Web SDK includes a class that records visits from the browser. A call to tracks pageviews, outbound link clicks, scroll depth, and engagement time. File downloads and your own events each take one more line. On a site without a build step, such as a static site or a CMS theme, the tracker script sets up from one script tag. In an app with a build step, install the SDK from npm instead. A site hosted on Appwrite…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Track a website"
     ]
   },
@@ -2148,6 +2149,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "excerpt": "Appwrite Analytics can link the events your sites, apps, and AI agents send to the users in **Auth**. Each user then gets an **Analytics** tab with their activity across every property in the project: how often they come back, which pages or screens they open, and which events they send. Events record the user ID only, never an email address or a name. Anonymous visitors aren't affected. Identify signed-in users 1. In your project, open **Analytics** and select a property.…",
     "breadcrumbs": [
       "Auth",
+      "Concepts",
       "Analytics"
     ]
   },
@@ -4924,7 +4926,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/functions/executions",
     "title": "Execution",
     "description": "Learn how Appwrite handles serverless function executions. More specifically, execution status, details and function logging.",
-    "excerpt": "Each time an Appwrite Function runs, an **execution** is created. Each execution has a unique ID. If you enable execution logs in your function, you can find function executions logged in the **Executions** tab. Execution table In your function's **Executions** tab, you will see a table of your recent executions. Here's the information shown on this table. - Column - Description --- - Execution ID - Unique identifier for each execution --- - Status - The current status of the…",
+    "excerpt": "Each time an Appwrite Function runs, an **execution** is created. Each execution has a unique ID. If you enable execution logs in your function, you can find function executions logged in the **Executions** tab. Your function's **Logs** tab also shows everything a deployment writes to stdout and stderr across all of its executions. See runtime logs. Execution table In your function's **Executions** tab, you will see a table of your recent executions. Here's the information shown on this table. -…",
     "breadcrumbs": [
       "Functions",
       "Concepts",
@@ -4943,6 +4945,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "products/functions/logs",
+    "title": "Logs",
+    "description": "Read what your Appwrite Functions write to stdout and stderr, in the Console or through the API, with level detection, filters, a volume chart, and live tail.",
+    "excerpt": "Appwrite keeps every line your function writes to standard output (stdout) and standard error (stderr) while its runtime is up. These are your function's **runtime logs**. They include: - Output from and . - Output from your language's own print and console functions, such as or . - Output from logging libraries. - Uncaught exceptions. You can read them in your function's **Logs** tab, on your project's **Logs** page, and through the API. Runtime logs and execution logs Appwrite Functions…",
+    "breadcrumbs": [
+      "Functions",
+      "Concepts",
+      "Logs"
+    ]
+  },
+  {
     "slug": "products/functions/quick-start",
     "title": "Start with Functions",
     "description": "Get started quickly with Appwrite Functions. Follow a step-by-step guide to create your first serverless function, define triggers, and execute code.",
@@ -4957,11 +4970,22 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/functions/runtimes",
     "title": "Runtimes",
     "description": "Choose the right runtime environment for your serverless functions in Appwrite. Explore available runtimes, dependencies, and runtime-specific considerations.",
-    "excerpt": "Appwrite Functions supports an extensive list of runtimes to meet your unique tech preferences. Not all runtimes are available on Appwrite Cloud yet. Check the list below to know which ones are available on Appwrite Cloud. Available runtimes Below is a list of available Functions runtimes. The Appwrite team continually adds support for new runtimes. While still in beta, Appwrite Cloud has limited support for Cloud runtimes. As we continue to improve our Cloud offering, we will add support for…",
+    "excerpt": "Appwrite Functions supports an extensive list of runtimes to meet your unique tech preferences. Not every runtime version is enabled on Appwrite Cloud. The **Appwrite Cloud** column of each table shows where a version is available. Available runtimes Each table below lists the versions of one runtime and when Appwrite retires each of them. The runtime lifecycle explains what each stage means. - **End of life** is the month the language project stops supporting the version. From that month the…",
     "breadcrumbs": [
       "Functions",
       "Concepts",
       "Runtimes"
+    ]
+  },
+  {
+    "slug": "products/functions/runtimes/lifecycle",
+    "title": "Runtime lifecycle",
+    "description": "How Appwrite retires runtime versions for Functions and Sites once they reach end of life, and how to upgrade before it does.",
+    "excerpt": "Each runtime version, such as or , packages one version of a language with an operating system and its libraries. Language projects support each version for a fixed period. After its end of life (EOL), a version stops getting security fixes, and Appwrite retires the runtime in stages. Every stage is announced ahead of time, so you can upgrade when it suits you. This applies to Functions runtimes and to Sites build runtimes, which also serve server-side rendered (SSR) sites.…",
+    "breadcrumbs": [
+      "Functions",
+      "Concepts",
+      "Runtime lifecycle"
     ]
   },
   {
@@ -5648,8 +5672,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
   {
     "slug": "products/sites/logs",
     "title": "Logs",
-    "description": "Learn how Appwrite Sites handles logs",
-    "excerpt": "Each time a URL path on an Appwrite Site is requested, a log is created. Each log has a unique ID. You can find site logs logged in the **Logs** tab. Logs table In your site's **Logs** tab, you will see a table of your recent logs. The following information is shown in this table: | Column | Description | | --- | --- | | Log ID | Unique identifier for each log | | Status code | The…",
+    "description": "Read what your Appwrite Site writes to stdout and stderr, and inspect each request it serves, with status codes, paths, headers, and durations.",
+    "excerpt": "Appwrite Sites keep two kinds of logs: - **Runtime logs** are every line your site's server-side code writes to standard output (stdout) and standard error (stderr). That includes and output, your framework's server output, and uncaught errors. They are in your site's **Logs** tab. - **Request logs** record each request your site serves, with its status code, method, path, duration, and headers. They are in your site's **Requests** tab. Runtime logs Runtime logs come from your site's server-side code, so…",
     "breadcrumbs": [
       "Sites",
       "Concepts",
@@ -5863,6 +5887,28 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
       "Sites",
       "Rendering",
       "Static"
+    ]
+  },
+  {
+    "slug": "products/sites/runtime-lifecycle",
+    "title": "Runtime lifecycle",
+    "description": "How Appwrite retires the build runtimes of Sites once their language version reaches end of life, and how to upgrade your site before it does.",
+    "excerpt": "Each site builds on a runtime version, such as or , which packages one version of a language with an operating system and its libraries. Server-side rendered (SSR) sites also run on it. After the language version's end of life (EOL), it stops getting security fixes, and Appwrite retires the runtime in stages. Every stage is announced ahead of time, so you can upgrade when it suits you. Sites that only serve static files use the runtime, which has no…",
+    "breadcrumbs": [
+      "Sites",
+      "Concepts",
+      "Runtime lifecycle"
+    ]
+  },
+  {
+    "slug": "products/sites/runtimes",
+    "title": "Runtimes",
+    "description": "The build runtimes and versions Sites can use on Appwrite Cloud, and when each version reaches end of life and is retired.",
+    "excerpt": "Each site builds on a runtime version, such as or , which packages one version of a language with an operating system and its libraries. Server-side rendered (SSR) sites also run on it. Each framework has a default build runtime, which you can change in the site's **Settings**. The tables below list the versions available for Sites on Appwrite Cloud, and when Appwrite retires each of them. The runtime lifecycle explains what each stage means. - **End of life** is…",
+    "breadcrumbs": [
+      "Sites",
+      "Concepts",
+      "Runtimes"
     ]
   },
   {
@@ -6990,6 +7036,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "tooling/ai/vibe-coding/autohive",
+    "title": "Autohive",
+    "description": "Connect Autohive agents to the Appwrite MCP server so your team's agents can look up data, change resources with approval, and search the Appwrite docs.",
+    "excerpt": "Autohive is an agentic AI platform where teams build, share, and manage AI agents across their business. The Appwrite integration in the Autohive Marketplace connects those agents to the Appwrite MCP server, so an agent can look up users, inspect databases and storage, change resources with your approval, and search the Appwrite documentation. The Autohive integration connects to Appwrite Cloud through the hosted MCP server. For self-hosted Appwrite, use the local MCP server with an AI tool that runs it…",
+    "breadcrumbs": [
+      "Tooling",
+      "Vibe coding",
+      "Autohive"
+    ]
+  },
+  {
     "slug": "tooling/ai/vibe-coding/bolt",
     "title": "Bolt",
     "description": "Learn how to connect the Appwrite MCP server to Bolt for AI-assisted development with access to the Appwrite API and documentation.",
@@ -7072,6 +7129,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "excerpt": "Appwrite Beep is the Appwrite Cloud app for your phone. It sends a push when one of your monitors fires, shows what is firing across your organizations, and keeps project usage and the Appwrite changelog one tap away. Beep is built for reading and triage. Acknowledging an alert, snoozing pushes, and adjusting a threshold happen in the app, and anything else opens the Appwrite Console. - Download on the App Store for iPhone and iPad - Get it on Google…",
     "breadcrumbs": [
       "Tooling",
+      "Tools",
       "Appwrite Beep"
     ]
   },
@@ -7225,6 +7283,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "excerpt": "Running creates an Appwrite Zero project without an account and links it to the current directory. Additional subcommands report remaining time, open the Console, extend the build window, list Zero projects created on this machine, and delete a project. requires Appwrite CLI 28.15.0 or later. Update the CLI to the latest release first. Start a Zero project Run inside an existing app directory, or pass a directory name to create a new one: The CLI writes , signs in to…",
     "breadcrumbs": [
       "Tooling",
+      "Guides",
       "Zero"
     ]
   },

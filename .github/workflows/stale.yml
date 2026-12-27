@@ -6,7 +6,7 @@ on:
 
 jobs:
   stale:
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-stale/runner=standard
     permissions:
       actions: write
       issues: write

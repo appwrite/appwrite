@@ -7,15 +7,18 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { useT } from '@/lib/i18n/translate'
+import { cn } from '@/lib/utils'
 
 type DatabaseRowsFullscreenToggleProps = {
   active: boolean
   onToggle: () => void
+  className?: string
 }
 
 export function DatabaseRowsFullscreenToggle({
   active,
   onToggle,
+  className,
 }: DatabaseRowsFullscreenToggleProps) {
   const t = useT()
 
@@ -28,7 +31,10 @@ export function DatabaseRowsFullscreenToggle({
             variant="outline"
             size="sm"
             onClick={onToggle}
-            className="h-9 w-9 shrink-0 p-0 border-border bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground"
+            className={cn(
+              'h-9 w-9 shrink-0 p-0 border-border bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
+              className,
+            )}
             aria-label={active ? t('Exit full screen') : t('Full screen')}
           >
             {active ? (

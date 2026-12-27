@@ -86,16 +86,4 @@ final class TemplateTest extends TestCase
         $this->assertSame('https://appwrite.io/?key2=value2#/recovery?key2=value2', Template::mergeURL('https://appwrite.io/#/recovery', ['key2' => 'value2']));
         $this->assertSame('https://appwrite.io/?key1=value1&key2=value2#/recovery?key3=value3&key2=value2', Template::mergeURL('https://appwrite.io/?key1=value1#/recovery?key3=value3', ['key2' => 'value2']));
     }
-
-    public function testFromCamelCaseToSnake(): void
-    {
-        $this->assertSame('app_write', Template::fromCamelCaseToSnake('appWrite'));
-        $this->assertSame('app_write', Template::fromCamelCaseToSnake('App Write'));
-    }
-
-    public function testFromCamelCaseToDash(): void
-    {
-        $this->assertSame('app-write', Template::fromCamelCaseToDash('appWrite'));
-        $this->assertSame('app-write', Template::fromCamelCaseToDash('App Write'));
-    }
 }

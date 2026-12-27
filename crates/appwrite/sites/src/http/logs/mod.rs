@@ -1,5 +1,6 @@
 //! `Modules/Sites/Http/Logs`: a site's logs are its executions.
 
+pub mod delete;
 pub mod get;
 pub mod list;
 

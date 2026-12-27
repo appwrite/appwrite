@@ -4,13 +4,18 @@
 //! the request's [`utopia_pools::Timings`] (with the `pool` feature), so a
 //! request that held its thread names the step that did.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
+use std::time::Instant;
 
 /// Writing a statement's values into its SQL.
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub(crate) const SQL_BIND: &str = "sql_bind";
 /// Sending a statement and reading its rows.
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub(crate) const SQL_QUERY: &str = "sql_query";
 /// Turning a read's rows into documents.
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub(crate) const SQL_DECODE: &str = "sql_decode";
 /// Turning filters on related attributes into filters on ids, their reads included.
 pub(crate) const RELATIONSHIP_FILTERS: &str = "relationship_filters";
@@ -32,6 +37,7 @@ pub(crate) fn record(phase: &'static str, took: Duration) {
 }
 
 /// Runs `f`, counting its time as `phase`.
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub(crate) fn timed<R>(phase: &'static str, f: impl FnOnce() -> R) -> R {
     let started = Instant::now();
     let result = f();

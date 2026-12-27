@@ -1,6 +1,8 @@
 //! Platform database queries (`MySQL`/`MariaDB`, `PostgreSQL`, and `MongoDB`), PHP-compatible
-//! AES-128-GCM decryption for `webhooks.httpPass`, atomic pause-claiming updates, and Utopia cache purges.
+//! decryption of `webhooks.httpPass` (legacy AES-128-GCM and project keys), atomic pause-claiming updates, and Utopia cache purges.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,6 +25,7 @@ use utopia_dsn::Dsn;
 
 use crate::alert::{OwnerUser, ProjectRecord, WebhookRecord, has_owner_role};
 use crate::config::OpenSslKeys;
+use crate::project_key;
 
 /// `APP_LIMIT_SUBQUERY` in `app/init/constants.php`.
 const LIMIT_SUBQUERY: i64 = 1000;
@@ -103,7 +106,7 @@ impl PlatformDb {
     /// Loads up to `APP_LIMIT_SUBQUERY` webhooks for `project_internal_id` from `{ns}_webhooks`.
     pub async fn list_webhooks(&self, project_internal_id: &str) -> Result<Vec<WebhookRecord>, String> {
         let table = self.table("webhooks");
-        let rows = match &self.backend {
+        let mut rows: Vec<WebhookRecord> = match &self.backend {
             DbBackend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("mysql conn: {e}"))?;
                 let sql = format!(
@@ -113,7 +116,7 @@ impl PlatformDb {
                 );
                 let rows: Vec<MysqlRow> =
                     conn.exec(sql, (project_internal_id,)).await.map_err(|e| format!("mysql list_webhooks: {e}"))?;
-                rows.into_iter().map(|r| webhook_from_mysql(r, &self.keys)).collect()
+                rows.into_iter().map(webhook_from_mysql).collect()
             }
             DbBackend::Postgres { .. } => {
                 let sql = format!(
@@ -122,7 +125,7 @@ impl PlatformDb {
                        FROM "{table}" WHERE "projectInternalId" = $1 LIMIT {LIMIT_SUBQUERY}"#
                 );
                 let rows = self.backend.pg_query(&sql, &[&project_internal_id]).await?;
-                rows.into_iter().map(|r| webhook_from_pg(r, &self.keys)).collect()
+                rows.into_iter().map(webhook_from_pg).collect()
             }
             DbBackend::Mongo(db) => {
                 let mut cursor = db
@@ -134,12 +137,95 @@ impl PlatformDb {
                     .map_err(|e| format!("mongo list_webhooks: {e}"))?;
                 let mut out = Vec::new();
                 while let Some(doc) = cursor.try_next().await.map_err(|e| format!("mongo list_webhooks next: {e}"))? {
-                    out.push(webhook_from_mongo(doc, &self.keys));
+                    out.push(webhook_from_mongo(doc));
                 }
                 out
             }
         };
+        let mut keys = HashMap::new();
+        for webhook in &mut rows {
+            match self.open(&webhook.http_pass, project_internal_id, "webhooks", "httpPass", &mut keys).await {
+                Ok(plain) => webhook.http_pass = plain,
+                Err(err) => {
+                    webhook.http_pass.clear();
+                    webhook.http_pass_error = Some(err);
+                }
+            }
+        }
         Ok(rows)
+    }
+
+    /// The plaintext of `stored`, the `attribute` of a `collection` row of project `project` (an
+    /// internal id). A project-key value decrypts with its key or fails; any other
+    /// shape is a legacy envelope or plaintext. `keys` keeps the key rows read for one project.
+    async fn open(
+        &self,
+        stored: &str,
+        project: &str,
+        collection: &str,
+        attribute: &str,
+        keys: &mut HashMap<u64, Option<project_key::Row>>,
+    ) -> Result<String, String> {
+        let Some(fields) = project_key::fields(stored) else {
+            return decrypt_openssl_value(stored, &self.keys);
+        };
+        let sealed = project_key::Sealed::parse(&fields, project, &format!("{collection}.{attribute}"))?;
+        let row = match keys.entry(sealed.version) {
+            Entry::Occupied(row) => row.into_mut(),
+            Entry::Vacant(slot) => slot.insert(self.project_key(project, sealed.version).await?),
+        };
+        let row = row.as_ref();
+        let plain =
+            sealed.open(row, project, collection, attribute, |version| self.keys.get(version).map(str::to_owned))?;
+        String::from_utf8(plain).map_err(|_| format!("Encrypted value of {collection}.{attribute} is not UTF-8."))
+    }
+
+    /// The `projectKeys` row of `version` of the key of project `project`; `None` when missing.
+    async fn project_key(&self, project: &str, version: u64) -> Result<Option<project_key::Row>, String> {
+        let table = self.table("projectKeys");
+        let id = project_key::row_id(project, version);
+        match &self.backend {
+            DbBackend::Mysql(pool) => {
+                let mut conn = pool.get_conn().await.map_err(|e| format!("mysql conn: {e}"))?;
+                let sql = format!(
+                    "SELECT `wrappedKey`, `wrapper`, `wrapperVersion`, `algorithm` FROM `{table}` WHERE `_uid` = ? LIMIT 1"
+                );
+                let row: Option<MysqlRow> =
+                    conn.exec_first(sql, (&id,)).await.map_err(|e| format!("mysql project key {id}: {e}"))?;
+                Ok(row.map(|row| project_key::Row {
+                    wrapped_key: mysql_str(&row, "wrappedKey"),
+                    wrapper: mysql_str(&row, "wrapper"),
+                    wrapper_version: mysql_str(&row, "wrapperVersion"),
+                    algorithm: mysql_str(&row, "algorithm"),
+                }))
+            }
+            DbBackend::Postgres { .. } => {
+                let sql = format!(
+                    r#"SELECT "wrappedKey", "wrapper", "wrapperVersion", "algorithm" FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#
+                );
+                let row = self.backend.pg_query_opt(&sql, &[&id]).await?;
+                Ok(row.map(|row| project_key::Row {
+                    wrapped_key: pg_str(&row, "wrappedKey"),
+                    wrapper: pg_str(&row, "wrapper"),
+                    wrapper_version: pg_str(&row, "wrapperVersion"),
+                    algorithm: pg_str(&row, "algorithm"),
+                }))
+            }
+            DbBackend::Mongo(db) => {
+                let row = db
+                    .collection::<BsonDocument>(&table)
+                    .find_one(doc! { "_uid": &id })
+                    .collation(mongo_uid_collation())
+                    .await
+                    .map_err(|e| format!("mongo project key {id}: {e}"))?;
+                Ok(row.map(|row| project_key::Row {
+                    wrapped_key: bson_str(&row, "wrappedKey"),
+                    wrapper: bson_str(&row, "wrapper"),
+                    wrapper_version: bson_str(&row, "wrapperVersion"),
+                    algorithm: bson_str(&row, "algorithm"),
+                }))
+            }
+        }
     }
 
     /// Atomically increments `attempts`, writes `logs`, and disables the webhook (`enabled = false`)
@@ -623,20 +709,16 @@ fn project_from_pg(row: PgRow) -> ProjectRecord {
     }
 }
 
-fn webhook_from_mysql(row: MysqlRow, keys: &OpenSslKeys) -> WebhookRecord {
-    let raw_pass = mysql_str(&row, "httpPass");
-    let (http_pass, http_pass_error) = match decrypt_openssl_value(&raw_pass, keys) {
-        Ok(plain) => (plain, None),
-        Err(err) => (String::new(), Some(err)),
-    };
+fn webhook_from_mysql(row: MysqlRow) -> WebhookRecord {
     WebhookRecord {
         id: mysql_str(&row, "_uid"),
         sequence: mysql_i64(&row, "_id").to_string(),
         name: mysql_str(&row, "name"),
         url: mysql_str(&row, "url"),
         http_user: mysql_str(&row, "httpUser"),
-        http_pass,
-        http_pass_error,
+        // Stored as is: `PlatformDb::open()` decrypts it.
+        http_pass: mysql_str(&row, "httpPass"),
+        http_pass_error: None,
         security: mysql_bool(&row, "security"),
         events: parse_events_array(&mysql_str(&row, "events")),
         signature_key: mysql_str(&row, "signatureKey"),
@@ -645,20 +727,16 @@ fn webhook_from_mysql(row: MysqlRow, keys: &OpenSslKeys) -> WebhookRecord {
     }
 }
 
-fn webhook_from_pg(row: PgRow, keys: &OpenSslKeys) -> WebhookRecord {
-    let raw_pass = pg_str(&row, "httpPass");
-    let (http_pass, http_pass_error) = match decrypt_openssl_value(&raw_pass, keys) {
-        Ok(plain) => (plain, None),
-        Err(err) => (String::new(), Some(err)),
-    };
+fn webhook_from_pg(row: PgRow) -> WebhookRecord {
     WebhookRecord {
         id: pg_str(&row, "_uid"),
         sequence: pg_i64(&row, "_id").to_string(),
         name: pg_str(&row, "name"),
         url: pg_str(&row, "url"),
         http_user: pg_str(&row, "httpUser"),
-        http_pass,
-        http_pass_error,
+        // Stored as is: `PlatformDb::open()` decrypts it.
+        http_pass: pg_str(&row, "httpPass"),
+        http_pass_error: None,
         security: pg_bool(&row, "security"),
         events: parse_events_array(&pg_str(&row, "events")),
         signature_key: pg_str(&row, "signatureKey"),
@@ -797,20 +875,16 @@ fn project_from_mongo(row: BsonDocument) -> ProjectRecord {
     }
 }
 
-fn webhook_from_mongo(row: BsonDocument, keys: &OpenSslKeys) -> WebhookRecord {
-    let raw_pass = bson_str(&row, "httpPass");
-    let (http_pass, http_pass_error) = match decrypt_openssl_value(&raw_pass, keys) {
-        Ok(plain) => (plain, None),
-        Err(err) => (String::new(), Some(err)),
-    };
+fn webhook_from_mongo(row: BsonDocument) -> WebhookRecord {
     WebhookRecord {
         id: bson_str(&row, "_uid"),
         sequence: bson_id_str(&row, "_id"),
         name: bson_str(&row, "name"),
         url: bson_str(&row, "url"),
         http_user: bson_str(&row, "httpUser"),
-        http_pass,
-        http_pass_error,
+        // Stored as is: `PlatformDb::open()` decrypts it.
+        http_pass: bson_str(&row, "httpPass"),
+        http_pass_error: None,
         security: bson_bool(&row, "security"),
         events: bson_events(&row, "events"),
         signature_key: bson_str(&row, "signatureKey"),
@@ -904,22 +978,19 @@ mod tests {
         assert_eq!(proj.sequence, "65a1b2c3d4e5f60708090a0b");
         assert_eq!(proj.team_internal_id, "65a1b2c3d4e5f60708090a0c");
 
-        let wh = webhook_from_mongo(
-            doc! {
-                "_id": oid,
-                "_uid": "wh1",
-                "name": "Hook",
-                "url": "https://example.test/hook",
-                "httpUser": "alice",
-                "httpPass": "plain",
-                "security": true,
-                "events": ["users.*.create", "databases.*.documents.*.create"],
-                "signatureKey": "sig",
-                "enabled": true,
-                "attempts": 3_i32,
-            },
-            &OpenSslKeys::default(),
-        );
+        let wh = webhook_from_mongo(doc! {
+            "_id": oid,
+            "_uid": "wh1",
+            "name": "Hook",
+            "url": "https://example.test/hook",
+            "httpUser": "alice",
+            "httpPass": "plain",
+            "security": true,
+            "events": ["users.*.create", "databases.*.documents.*.create"],
+            "signatureKey": "sig",
+            "enabled": true,
+            "attempts": 3_i32,
+        });
         assert_eq!(wh.id, "wh1");
         assert_eq!(wh.sequence, "65a1b2c3d4e5f60708090a0b");
         assert_eq!(wh.http_pass, "plain");

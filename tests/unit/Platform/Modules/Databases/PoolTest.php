@@ -20,6 +20,8 @@ final class PoolTest extends TestCase
         '_APP_DATABASE_VECTORSDB_KEYS',
         '_APP_DATABASE_VECTORSDB_OVERRIDE',
         '_APP_DATABASE_VECTORSDB_SHARED_TABLES',
+        '_APP_DB_ADAPTER_DOCUMENTSDB',
+        '_APP_DB_ADAPTER_VECTORSDB',
         '_APP_DB_HOST_DOCUMENTSDB',
         '_APP_DB_HOST_VECTORSDB',
     ];
@@ -76,6 +78,23 @@ final class PoolTest extends TestCase
         Config::setParam('pools-vectorsdb', ['vectors']);
 
         $this->assertSame('postgresql://vectors', Pool::dsn('vectorsdb', 'default', null));
+    }
+
+    public function testSchemeIsTheAdapterNotTheHost(): void
+    {
+        Config::setParam('pools-documentsdb', ['documents']);
+        Config::setParam('pools-vectorsdb', ['vectors']);
+        \putenv('_APP_DB_HOST_DOCUMENTSDB=documents.internal');
+        \putenv('_APP_DB_HOST_VECTORSDB=vectors.internal');
+
+        $this->assertSame('mongodb://documents', Pool::dsn('documentsdb', 'default', null));
+        $this->assertSame('postgresql://vectors', Pool::dsn('vectorsdb', 'default', null));
+
+        \putenv('_APP_DB_ADAPTER_DOCUMENTSDB=postgresql');
+        \putenv('_APP_DB_ADAPTER_VECTORSDB=mariadb');
+
+        $this->assertSame('postgresql://documents', Pool::dsn('documentsdb', 'default', null));
+        $this->assertSame('mariadb://vectors', Pool::dsn('vectorsdb', 'default', null));
     }
 
     public function testSelectsSharedPoolForSharedProject(): void

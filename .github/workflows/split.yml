@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   split:
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-split/runner=standard
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

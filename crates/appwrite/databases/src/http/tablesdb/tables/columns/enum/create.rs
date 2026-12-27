@@ -1,20 +1,22 @@
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Group, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::{Description, EnumDefault, EnumElements, Required, StrictFlag};
+use crate::http::schema::AttributeKey;
+use crate::http::schema::formats::{New, create_enum};
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("tableId", ProjectUid, "Table ID."),
-    param!("key", Field::ProjectKey, "Column Key."),
-    param!("elements", Field::EnumElements { create: true }, "Array of enum values."),
-    param!("required", Field::RequiredFlag, "Is column required?"),
-    param!("default", Field::EnumDefault { optional: true }, "Default value for column when not provided. Cannot be set when column is required."),
-    param!("array", Field::OptionalStrictFlag, "Is column an array?"),
-    param!("description", Field::Description, "Optional description for the column."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    table_id: param!("tableId", ProjectUid, "Table ID."),
+    key: param!("key", AttributeKey, "Column Key."),
+    elements: param!("elements", EnumElements(true), "Array of enum values."),
+    required: param!("required", Required, "Is column required?"),
+    default: param!("default", EnumDefault(true), "Default value for column when not provided. Cannot be set when column is required."),
+    array: param!("array", StrictFlag, "Is column an array?"),
+    description: param!("description", Description, "Optional description for the column."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -34,5 +36,11 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "application/json",
     params: Params,
     responses: &[(202, "columnEnum")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, table_id, key, elements, required, default, array, description } = params;
+    let new = New { key, required, default, array, description };
+    create_enum(context, Api::Tables, &database_id, &table_id, elements, new).await
+}

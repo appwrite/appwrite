@@ -89,6 +89,9 @@ final class EncryptionKey
                 if ($error->getCode() !== JWT::ERROR_SIGNATURE_FAILED) {
                     throw $error;
                 }
+            } catch (\TypeError $error) {
+                // The library uses `alg` and `kid` as array keys without checking that they are strings
+                throw new JWTException('Invalid token: Malformed', JWT::ERROR_TOKEN_INVALID, $error);
             }
         }
 

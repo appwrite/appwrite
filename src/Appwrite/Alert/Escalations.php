@@ -2,6 +2,7 @@
 
 namespace Appwrite\Alert;
 
+use Appwrite\Encryption\Sealed;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
@@ -169,19 +170,16 @@ readonly class Escalations
      */
     public function forget(string $alertId): void
     {
-        $schedule = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->findOne('schedules', [
+        // The project is gone, so the schedule's data can be neither decrypted nor encrypted
+        $this->dbForPlatform->getAuthorization()->skip(fn () => Sealed::database($this->dbForPlatform)->updateDocuments('schedules', new Document([
+            'active' => false,
+            'resourceUpdatedAt' => DateTime::now(),
+        ]), [
             Query::equal('region', [System::getEnv('_APP_REGION', 'default')]),
             Query::equal('resourceType', [SCHEDULE_RESOURCE_TYPE_ESCALATION]),
             Query::equal('resourceId', [$alertId]),
+            Query::equal('active', [true]),
         ]));
-        if ($schedule->isEmpty() || !$schedule->getAttribute('active', false)) {
-            return;
-        }
-
-        $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('schedules', $schedule->getId(), new Document([
-            'active' => false,
-            'resourceUpdatedAt' => DateTime::now(),
-        ])));
     }
 
     /**

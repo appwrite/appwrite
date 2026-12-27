@@ -66,6 +66,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     };
     // Spent, so the enrolment code can't also complete an MFA challenge within its step.
     let id = authenticator.id.clone();
+    context.commit();
     let spent = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let user = user.clone();

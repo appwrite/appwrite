@@ -197,10 +197,12 @@ export function TemplateConfigView({
       const defaultRuntimeName =
         firstRuntime?.name ?? (template.runtimes?.[0] as { key?: string })?.key
       if (defaultRuntimeName) {
+        // The newest version of the requested runtime, or of the template's first one.
+        const wanted = runtimeFromSearch || defaultRuntimeName
         const resolved =
-          runtimeFromSearch &&
+          wanted &&
           (() => {
-            const base = runtimeFromSearch.toLowerCase().split('-')[0]
+            const base = wanted.toLowerCase().split('-')[0]
             const matching = (template.runtimes ?? []).filter((t) => {
               const n =
                 (t as { name?: string }).name ??

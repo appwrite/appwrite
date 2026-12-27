@@ -7,6 +7,8 @@ use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\Runtimes;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Platform\Modules\Compute\Validator\Specification;
 use Appwrite\SDK\AuthType;
@@ -189,12 +191,6 @@ class Update extends Base
             }
         }
 
-        $allowList = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_SITES_RUNTIMES', ''))));
-
-        if (!empty($allowList) && !empty($buildRuntime) && !\in_array($buildRuntime, $allowList, true)) {
-            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Runtime "' . $buildRuntime . '" is not supported');
-        }
-
         // TODO: If only branch changes, re-deploy
         $site = $dbForProject->getDocument('sites', $siteId);
 
@@ -223,6 +219,17 @@ class Update extends Base
 
         if (empty($buildRuntime)) {
             $buildRuntime = $site->getAttribute('buildRuntime');
+        }
+
+        // Clients resend the build runtime on every save, so only a switch is checked:
+        // a site stays editable on a runtime that is no longer enabled or is deprecated.
+        if ($buildRuntime !== $site->getAttribute('buildRuntime')) {
+            $allowList = Runtimes::allowList(System::getEnv('_APP_SITES_RUNTIMES', ''));
+            if (!empty($allowList) && !\in_array($buildRuntime, $allowList, true)) {
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Runtime "' . $buildRuntime . '" is not supported');
+            }
+
+            RuntimeStages::current()->assertSelectable($buildRuntime, new \DateTimeImmutable(), 'sites');
         }
 
         $description ??= $site->getAttribute('description', '');
@@ -271,7 +278,7 @@ class Update extends Base
         }
 
         // Git disconnect logic. Disconnecting only when providerRepositoryId is empty, allowing for continue updates without disconnecting git
-        if ($isConnected && ($providerRepositoryId !== null && empty($providerRepositoryId))) {
+        if ($isConnected && empty($providerRepositoryId)) {
             $repositories = $dbForPlatform->find('repositories', [
                 Query::equal('projectInternalId', [$project->getSequence()]),
                 Query::equal('resourceInternalId', [$site->getSequence()]),

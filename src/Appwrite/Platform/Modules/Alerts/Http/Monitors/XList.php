@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Alerts\Http\Monitors;
 
 use Appwrite\Alert\Monitors as MonitorIds;
+use Appwrite\Database\Searches;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Alerts\Base;
 use Appwrite\SDK\AuthType;
@@ -59,6 +60,7 @@ class XList extends Base
             ->inject('project')
             ->inject('dbForPlatform')
             ->inject('authorization')
+            ->inject('searches')
             ->callback($this->action(...));
     }
 
@@ -72,6 +74,7 @@ class XList extends Base
         Document $project,
         Database $dbForPlatform,
         Authorization $authorization,
+        Searches $searches,
     ): void {
         try {
             $queries = Query::parseQueries($queries);
@@ -106,8 +109,12 @@ class XList extends Base
         $filterQueries = Query::groupByType($queries)->filters;
 
         try {
-            $monitors = $authorization->skip(fn () => $dbForPlatform->find('monitors', $queries));
-            $total = $includeTotal ? $authorization->skip(fn () => $dbForPlatform->count('monitors', $filterQueries, APP_LIMIT_COUNT)) : 0;
+            [$monitors, $total] = $searches->run(
+                $dbForPlatform,
+                $queries,
+                fn (): array => $authorization->skip(fn () => $dbForPlatform->find('monitors', $queries)),
+                $includeTotal ? fn (): int => $authorization->skip(fn () => $dbForPlatform->count('monitors', $filterQueries, APP_LIMIT_COUNT)) : null,
+            );
         } catch (OrderException $e) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$e->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
         }

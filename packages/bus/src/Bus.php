@@ -36,11 +36,10 @@ class Bus
         $listeners = $this->listeners[$event::class] ?? [];
 
         foreach ($listeners as $listener) {
-            $deps = array_map($resolver, $listener->getInjections());
-
             Span::current()?->add('listener.' . $listener::getName() . '.event', $event::class);
 
             try {
+                $deps = array_map($resolver, $listener->getInjections());
                 ($listener->getCallback())($event, ...$deps);
                 Span::current()?->add('listener.' . $listener::getName() . '.success', true);
             } catch (\Throwable $e) {

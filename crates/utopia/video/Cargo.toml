@@ -1,0 +1,26 @@
+[package]
+name = "utopia-video"
+description = "Probes, encodes and packages video with ffmpeg: media details, HLS, DASH and CMAF ladders, stills, sprite sheets and WebVTT subtitles."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+quick-xml.workspace = true
+rustix = { workspace = true, features = ["process"] }
+serde_json.workspace = true
+thiserror.workspace = true
+utopia-async.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[package.metadata.utopia]
+category = "processing"
+php-sync = "0737edc376ae3809a16c5758ab777982296f2e17"
+
+[lints]
+workspace = true

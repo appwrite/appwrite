@@ -5,6 +5,7 @@ namespace Appwrite\Functions;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
+use Utopia\Span\Span;
 
 class EventProcessor
 {
@@ -44,7 +45,13 @@ class EventProcessor
         );
 
         $ttl = 3600; // 1 hour cache TTL
-        $cachedFunctionEvents = $dbForProject->getCache()->load($cacheKey, $ttl);
+        try {
+            $cachedFunctionEvents = $dbForProject->getCache()->load($cacheKey, $ttl);
+        } catch (\Throwable $th) {
+            // Read as a miss: the functions themselves can still be scanned.
+            Span::add('functions.events.cache.error', $th::class);
+            $cachedFunctionEvents = false;
+        }
 
         if ($cachedFunctionEvents !== false) {
             $decoded = \json_decode($cachedFunctionEvents, true);
@@ -52,32 +59,38 @@ class EventProcessor
             return \is_array($decoded) ? $this->getEventMap(\array_keys($decoded)) : [];
         }
 
-        $events = [];
-        $limit = 100;
-        $sum = 100;
-        $offset = 0;
+        // The request already took effect, so a failed lookup must not stop realtime, webhooks or usage.
+        // Nothing is cached, so the next event scans again.
+        try {
+            // A deletion on a previous page must not move an unchanged subscriber past the next page.
+            $events = $dbForProject->getAuthorization()->skip(function () use ($dbForProject): array {
+                $events = [];
+                $functions = $dbForProject->cursor('functions', [
+                    Query::select(['$id', 'events']),
+                    Query::orderAsc('$sequence'),
+                ], 100);
 
-        while ($sum >= $limit) {
-            $functions = $dbForProject->getAuthorization()->skip(fn () => $dbForProject->find('functions', [
-                Query::select(['$id', 'events']),
-                Query::limit($limit),
-                Query::offset($offset),
-                Query::orderAsc('$sequence'),
-            ]));
-
-            $sum = \count($functions);
-            $offset = $offset + $limit;
-
-            foreach ($functions as $function) {
-                $functionEvents = $function->getAttribute('events', []);
-                if (!empty($functionEvents)) {
-                    \array_push($events, ...$functionEvents);
+                foreach ($functions as $function) {
+                    $functionEvents = $function->getAttribute('events', []);
+                    if (!empty($functionEvents)) {
+                        \array_push($events, ...$functionEvents);
+                    }
                 }
-            }
+
+                return $events;
+            });
+        } catch (\Throwable $th) {
+            Span::add('functions.events.lookup.error', $th::class);
+
+            return [];
         }
 
         $uniqueEvents = $this->getEventMap($events);
-        $dbForProject->getCache()->save($cacheKey, \json_encode($uniqueEvents));
+        try {
+            $dbForProject->getCache()->save($cacheKey, \json_encode($uniqueEvents));
+        } catch (\Throwable $th) {
+            Span::add('functions.events.cache.error', $th::class);
+        }
 
         return $uniqueEvents;
     }

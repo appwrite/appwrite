@@ -2,6 +2,7 @@
 
 namespace Utopia\Migration;
 
+use Utopia\Migration\Resources\Analytics\Breakdown;
 use Utopia\Migration\Resources\Database\Column;
 use Utopia\Migration\Resources\Database\Index;
 use Utopia\Migration\Resources\Database\Row;
@@ -113,6 +114,10 @@ class Cache
         if ($resource->getName() == Resource::TYPE_FILE || $resource->getName() == Resource::TYPE_DEPLOYMENT || $resource->getName() == Resource::TYPE_SITE_DEPLOYMENT) {
             /** @var File|Deployment|SiteDeployment $resource */
             $resource->setData(''); // Prevent Memory Leak
+        }
+
+        if ($resource instanceof Breakdown) {
+            $resource->setRows([]); // Up to 5,000 rows a day, so only the status is kept
         }
 
         $this->cache[$resource->getName()][$key] = $resource;

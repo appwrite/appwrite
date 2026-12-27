@@ -213,6 +213,11 @@ impl NameCom {
             .ok_or_else(|| op.unclear(code, "Missing refusal message"))?;
         Err(refusal(op, path, code, &format!("{}({})", message, v["details"].as_str().unwrap_or_default())))
     }
+    async fn remove_signer(&self, op: Operation, domain: &str, signer: &DelegationSigner) -> Result<()> {
+        let path = format!("domains/{domain}/dnssec/{}", rawurlencode(signer.digest.as_bytes()));
+        self.request(op, "DELETE", &path, Bytes::new()).await?;
+        Ok(())
+    }
     async fn order(&self, op: Operation, path: &str, mut data: Value, price: Option<f64>) -> Result<(String, Value)> {
         if let Some(price) = price {
             if !price.is_finite() {
@@ -351,6 +356,38 @@ impl Registrar for NameCom {
             return Err(Operation::Nameservers.unclear(0, "Unconfirmed nameservers"));
         }
         Ok(super::Nameservers { successful: true, nameservers, ..Default::default() })
+    }
+    async fn get_delegation_signers(&self, domain: &str) -> Result<Vec<DelegationSigner>> {
+        let v = self.send(Read, &format!("domains/{domain}/dnssec"), None).await?;
+        let signer = |record: &Value| {
+            Some(DelegationSigner::new(
+                record["keyTag"].as_u64()?.try_into().ok()?,
+                record["algorithm"].as_u64()?.try_into().ok()?,
+                record["digestType"].as_u64()?.try_into().ok()?,
+                record["digest"].as_str()?,
+            ))
+        };
+        v["dnssec"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|record| signer(record).ok_or_else(|| Kind::Domain.error(0, "Invalid DS record")))
+            .collect()
+    }
+    async fn add_delegation_signer(&self, domain: &str, signer: &DelegationSigner) -> Result<()> {
+        let data = json!({"keyTag":signer.key_tag,"algorithm":signer.algorithm,"digestType":signer.digest_type,
+            "digest":signer.digest});
+        self.send(Operation::AddSigner, &format!("domains/{domain}/dnssec"), Some(data)).await?;
+        Ok(())
+    }
+    async fn remove_delegation_signer(&self, domain: &str, signer: &DelegationSigner) -> Result<()> {
+        self.remove_signer(Operation::RemoveSigner, domain, signer).await
+    }
+    async fn remove_dnssec(&self, domain: &str) -> Result<()> {
+        for signer in self.get_delegation_signers(domain).await? {
+            self.remove_signer(Operation::Dnssec, domain, &signer).await?;
+        }
+        Ok(())
     }
     async fn update_domain(&self, domain: &str, d: UpdateDetails) -> Result<bool> {
         d.validate()?;

@@ -34,7 +34,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let mut queries = params.queries;
     queries.search(&params.search);
     db.authorization().skip(queries.resolve_cursor::<Message>(&db, "messages", "Message", |_| true)).await?;
-    let (messages, total) = queries.find_page::<Message>(&db, "messages", params.total).await?;
+    let (messages, total) = context.search_page::<Message>(&db, "messages", queries, params.total).await?;
     let messages = messages.into_iter().map(|message| message.for_reader(context)).collect::<Result<_>>()?;
     Ok(context.ok(&MessageList { total, messages }))
 }

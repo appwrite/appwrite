@@ -7,11 +7,26 @@ use utopia_http::Response;
 
 use appwrite_core::database::documents::sequence_text;
 use appwrite_core::event::delete_message;
+use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
-use crate::{BUCKETS_WRITE, model};
+use crate::{BUCKETS_WRITE, model, schema};
+
+appwrite_core::params! { spec Params {
+    appwrite_core::param!("bucketId", params::Uid, "Bucket unique ID."),
+} }
+
+const SDK: params::Contract = params::Contract {
+    content_type: Some(""),
+    ..crate::contract::buckets(
+        "Delete bucket",
+        "Delete a storage bucket by its unique ID.",
+        Params::FIELDS,
+        &[(204, "none")],
+    )
+};
 
 pub const ROUTE: Route = route!(
     DELETE "/v1/storage/buckets/:bucketId",
@@ -20,6 +35,7 @@ pub const ROUTE: Route = route!(
     event: Some("buckets.[bucketId].delete"),
     audit: ("bucket.delete", "bucket/{request.bucketId}"),
     usage: "bucket/{request.bucketId}",
+    contract: SDK,
     action: action
 );
 
@@ -29,14 +45,14 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let bucket_id = context.required_str("bucketId", &uid())?;
     let db = context.db()?;
 
-    let mut bucket = db.get_document("buckets", &bucket_id, Vec::new(), false).await?;
+    let mut bucket = db.get_document(schema::BUCKETS, &bucket_id, Vec::new(), false).await?;
     if bucket.is_empty() {
         return Err(Error::new(ErrorType::StorageBucketNotFound));
     }
 
     context.commit();
 
-    if !db.delete_document("buckets", &bucket_id).await? {
+    if !db.delete_document(schema::BUCKETS, &bucket_id).await? {
         return Err(Error::with_message(ErrorType::GeneralServerError, "Failed to remove bucket from DB"));
     }
 

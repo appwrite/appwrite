@@ -26,6 +26,14 @@ final class LocaleCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ];
+        // Traefik rewrites X-Forwarded-For. Send the fixture directly to the API under test.
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust !== '') {
+            $this->client->setEndpoint($rust);
+            $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
+            $headers['x-appwrite-fallback'] = '1';
+        }
+
         $trusted = \array_map(
             fn (string $header) => \strtolower(\trim($header)),
             \explode(',', System::getEnv('_APP_TRUSTED_HEADERS', 'x-forwarded-for'))

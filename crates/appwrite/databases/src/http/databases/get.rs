@@ -1,23 +1,44 @@
 //! `GET /v1/databases/:databaseId`.
 
-use appwrite_core::Result;
-use appwrite_core::platform::{Context, Route};
-use utopia_http::Response;
+use appwrite_core::platform::params::{ProjectUid, SdkOptions};
+use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::{Result, ok, params};
+use utopia_http::{Method, Response};
 
-use crate::Api;
-use crate::http::schema::Resource;
+use crate::http::schema;
+use crate::{Api, GROUPS, LABELS};
 
-pub const ROUTE: Route = route!(
-    GET "/v1/databases/:databaseId",
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+} }
+
+pub const ROUTE: Route = appwrite_core::route!(
+    Method::GET, "/v1/databases/:databaseId",
     namespace: "databases",
     name: "getDatabase",
     sdk: "get",
     scopes: &["databases.read"],
-    usage: "database/{request.databaseId}",
-    before_auth: crate::http::schema::database_route,
-    action: action
+    groups: GROUPS,
+    labels: Labels { usage_resource: "database/{request.databaseId}", ..LABELS },
+    summary: "Get database",
+    description: "/docs/references/databases/get.md",
+    group: "databases",
+    auth: &["Admin", "Key"],
+    content_type: "application/json",
+    params: Params,
+    responses: &[ok!("database")],
+    sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.get" },
+    sdk_aliases: &[],
+    serve: Rust(action),
 );
 
-async fn action(context: &mut Context) -> Result<Response> {
-    Resource::Database.get(context, Api::Collections).await
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    get(context, Api::Collections, params).await
+}
+
+/// `Databases\Get::action()`.
+pub(crate) async fn get(context: &mut ActionContext<'_>, api: Api, params: Params) -> Result<Response> {
+    let Params { database_id } = params;
+
+    schema::get_database(context, api, &database_id).await
 }

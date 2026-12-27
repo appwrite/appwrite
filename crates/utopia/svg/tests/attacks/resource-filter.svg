@@ -1,0 +1,2 @@
+<!-- Another file in a filter -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><filter id="f"><feImage href="http://evil.test/a.png"/><feImage xlink:href="//evil.test/b.svg#x"/></filter><rect width="99" height="99" filter="url(#f)"/></svg>

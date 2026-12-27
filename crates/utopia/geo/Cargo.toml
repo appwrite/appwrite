@@ -11,17 +11,19 @@ publish.workspace = true
 
 [features]
 # `Client`: lookups against a geo service over HTTP, for a database too large to embed.
-client = ["dep:futures-util", "dep:lru", "dep:serde_json", "dep:thiserror", "dep:utopia-client"]
+client = ["dep:futures-util", "dep:lru", "dep:serde_json", "dep:thiserror", "dep:tracing", "dep:utopia-client"]
 
 [dependencies]
 futures-util = { workspace = true, optional = true }
 lru = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
 utopia-client = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }
+tracing-subscriber.workspace = true
 
 [[example]]
 name = "export"

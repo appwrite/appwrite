@@ -188,7 +188,8 @@ export function VideosEmptyState({
             <ProductEmptyStateDocsButton path="/docs/products/videos" />
           </div>
         </div>
-        <div className="order-first w-full max-w-md @3xl:order-none @3xl:max-w-none">
+        {/* The end padding holds the illustration's dot grid, which bleeds past it. */}
+        <div className="order-first w-full max-w-md @3xl:order-none @3xl:max-w-none @3xl:pe-16">
           <PlayerVisual />
         </div>
       </div>

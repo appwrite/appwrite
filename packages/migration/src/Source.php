@@ -75,6 +75,11 @@ abstract class Source extends Target
         return static::$defaultBatchSize;
     }
 
+    public function getAnalyticsBatchSize(): int
+    {
+        return static::$defaultBatchSize;
+    }
+
     /**
      * @param array<Resource> $resources
      * @return void
@@ -202,6 +207,7 @@ abstract class Source extends Target
                 Transfer::GROUP_BACKUPS => Transfer::GROUP_BACKUPS_RESOURCES,
                 Transfer::GROUP_PROJECTS => Transfer::GROUP_PROJECTS_RESOURCES,
                 Transfer::GROUP_DOMAINS => Transfer::GROUP_DOMAINS_RESOURCES,
+                Transfer::GROUP_ANALYTICS => Transfer::GROUP_ANALYTICS_RESOURCES,
             ];
 
             foreach ($mapping as $group => $resources) {
@@ -247,6 +253,9 @@ abstract class Source extends Target
                     break;
                 case Transfer::GROUP_DOMAINS:
                     $this->exportGroupDomains($this->getDomainsBatchSize(), $resources);
+                    break;
+                case Transfer::GROUP_ANALYTICS:
+                    $this->exportGroupAnalytics($this->getAnalyticsBatchSize(), $resources);
                     break;
             }
         }
@@ -331,4 +340,16 @@ abstract class Source extends Target
      * @param array<string> $resources Resources to export
      */
     abstract protected function exportGroupDomains(int $batchSize, array $resources): void;
+
+    /**
+     * Export Analytics Group
+     *
+     * Not abstract: only analytics sources implement it.
+     *
+     * @param int $batchSize
+     * @param array<string> $resources Resources to export
+     */
+    protected function exportGroupAnalytics(int $batchSize, array $resources): void
+    {
+    }
 }
