@@ -15,9 +15,13 @@ import {
   PRICING_DATABASE_ANCHOR_ID,
 } from '@/lib/pricing/dedicated-databases'
 import { DATABASE_COMPUTE_CREDITS_NOTE } from '@/lib/database-create-pricing'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import { useT } from '@/lib/i18n/translate'
-import { formatPricedText, isPricedText } from '@/lib/pricing/priced-text'
-import { cn } from '@/lib/utils'
+import {
+  formatPricedText,
+  getPriceFadeClassName,
+  isPricedText,
+} from '@/lib/pricing/priced-text'
 import { scrollToComparisonSection } from '@/lib/pricing/comparison-scroll'
 import { getComparisonTableAnchorId } from '@/lib/pricing/comparison-sections'
 import { PricingSectionHeading } from './_components/PricingSectionHeading'
@@ -51,19 +55,10 @@ function CompareLink({
   )
 }
 
-export function DatabasePricingSection({
-  currency,
-  ready,
-}: {
-  currency: string
-  /** Until the visitor's currency is known, prices keep their room but do not show. */
-  ready: boolean
-}) {
+export function DatabasePricingSection() {
   const t = useT()
-  const priceClassName = cn(
-    'transition-opacity duration-200',
-    !ready && 'opacity-0',
-  )
+  const { ready, currency } = useVisitorPricing()
+  const priceClassName = getPriceFadeClassName(ready)
   return (
     <section
       id={PRICING_DATABASE_ANCHOR_ID}

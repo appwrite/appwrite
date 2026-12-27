@@ -149,13 +149,11 @@ export function View() {
     )
   }, [selectablePlans, currentPlan, currentPlanId])
 
-  // The visitor's country refetches whenever a new screen reads it, and a
-  // failed lookup refetches on every mount. Only the first lookup holds the
-  // page: going back to the skeleton would unmount the checkout, whose own
-  // mount refetches the country again, in a loop.
+  // Only the first load holds the page: going back to the skeleton later would
+  // unmount the checkout and what was typed into it.
   const [plansReady, setPlansReady] = useState(false)
-  // An organization whose currency may change waits for Cloud's answer too, so
-  // the prices do not switch under the reader.
+  // Whether the organization may change currency, which the route loader asks
+  // with the rest, so the prices do not switch under the reader.
   const { isLoading: currencyLoading } = useBillingCurrency(organization)
   if (
     !plansLoading &&

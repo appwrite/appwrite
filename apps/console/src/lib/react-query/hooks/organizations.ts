@@ -62,9 +62,13 @@ const EMPTY_ESTIMATION_INVITES: string[] = []
 // One identity while the list is pending or failed: callers pass it to effects.
 const EMPTY_PROJECTS: Models.Project[] = []
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
-import { DEFAULT_BILLING_CURRENCY } from '@/lib/billing/currency'
+import {
+  DEFAULT_BILLING_CURRENCY,
+  getCountryCurrency,
+} from '@/lib/billing/currency'
 import { normalizeEstimationPayload } from '@/lib/billing/plan-estimation'
-import { useVisitorCurrency } from '@/hooks/use-visitor-currency'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
+import { VISITOR_COUNTRY_QUERY_KEY, prefetchVisitorCountry } from './locale'
 import { getOrganizationCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
 import { resolveOrganizationCanonicalPlan } from '@/lib/utils/plan-filter'
 import {
@@ -1057,28 +1061,67 @@ export async function fetchCurrencyAccepted(
   }
 }
 
-function useAcceptedCurrency(
-  organization: Models.Organization | null | undefined,
-  requested: string,
-): { currency: string; isLoading: boolean } {
-  const current = organization ? getOrganizationCurrency(organization) : null
-  const differs = current !== null && current !== requested
-  const { data: accepted = false, isFetching } = useQuery({
-    queryKey: [
-      'organization',
-      'currency-accepted',
-      organization?.$id,
-      requested,
-    ],
-    queryFn: () => fetchCurrencyAccepted(organization!.$id, requested),
-    enabled: differs,
+function currencyAcceptedQueryOptions(
+  organizationId: string | undefined,
+  currency: string,
+) {
+  return queryOptions({
+    queryKey: ['organization', 'currency-accepted', organizationId, currency],
+    queryFn: () => fetchCurrencyAccepted(organizationId!, currency),
     staleTime: DEFAULT_STALE_TIME,
+    // Outlives the route loader that asks, until the page reads it.
+    gcTime: ESTIMATION_STALE_TIME,
     refetchOnWindowFocus: false,
     retry: false,
   })
+}
+
+/**
+ * Asks Cloud about the visitor's currency while a route's other data loads, so
+ * its prices do not wait for the answer afterwards.
+ */
+export async function prefetchBillingCurrency(
+  queryClient: QueryClient,
+  organizationId: string,
+) {
+  await prefetchVisitorCountry(queryClient)
+  const currency = getCountryCurrency(
+    queryClient.getQueryData<string | null>(VISITOR_COUNTRY_QUERY_KEY),
+  )
+  const options = organizationQueryOptions(organizationId)
+  const isIn = (organization: Models.Organization | null | undefined) =>
+    !!organization && getOrganizationCurrency(organization) === currency
+  const ask = () =>
+    queryClient.prefetchQuery(
+      currencyAcceptedQueryOptions(organizationId, currency),
+    )
+  // Most organizations are in dollars: from a country that is not, ask without
+  // waiting to learn the organization's currency.
+  if (
+    currency !== DEFAULT_BILLING_CURRENCY &&
+    !isIn(queryClient.getQueryData(options.queryKey))
+  ) {
+    void ask()
+  }
+  if (isIn(await queryClient.ensureQueryData(options))) return
+  await ask()
+}
+
+/** `requested` is null while the visitor's currency is unknown. */
+function useAcceptedCurrency(
+  organization: Models.Organization | null | undefined,
+  requested: string | null,
+): { currency: string; isLoading: boolean } {
+  const current = organization ? getOrganizationCurrency(organization) : null
+  const wanted = requested ?? current ?? DEFAULT_BILLING_CURRENCY
+  const differs = current !== null && current !== wanted
+  const { data: accepted = false, isPending } = useQuery({
+    ...currencyAcceptedQueryOptions(organization?.$id, wanted),
+    enabled: differs,
+  })
   return {
-    currency: differs && !accepted ? current : requested,
-    isLoading: differs && isFetching,
+    currency: differs && !accepted ? current : wanted,
+    isLoading: requested === null || (differs && isPending),
   }
 }
 
@@ -1094,7 +1137,8 @@ export function useBillingCurrency(
   organization: Models.Organization | null | undefined,
   { coupon = false }: { coupon?: boolean } = {},
 ): { currency: string; isLoading: boolean; couponInUsd: boolean } {
-  const visitor = useVisitorCurrency()
+  const { ready, currency } = useVisitorPricing()
+  const visitor = ready ? currency : null
   const own = useAcceptedCurrency(organization, visitor)
   const discounted = useAcceptedCurrency(
     organization,

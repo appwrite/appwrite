@@ -10,7 +10,7 @@ import {
 import { BillingNote } from '@/components/global/shared/BillingIntervalToggle'
 import { useT } from '@/lib/i18n/translate'
 import { SALES_FORM_ROUTE } from '@/lib/sales/contact-sales'
-import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import type { BillingInterval } from '@/lib/billing/annual-plans'
 import {
   getPricingPlanAnnualTotal,
@@ -43,15 +43,14 @@ export const pricingHeroThreePlansContainerClassName =
   'mx-auto w-full max-w-7xl px-6 sm:px-10 lg:px-14'
 
 /**
- * Keep the cards row on the wider gutter until country is known so 4-plan
- * never expands the container after first paint.
+ * Goes on the cards themselves, which mount once the country is known: on
+ * anything around them it would change width while the page is being read.
  */
 export function getPricingPlanCardsContainerClassName(
-  ready: boolean,
   showStartPlan: boolean,
   threePlanClassName: string = pricingThreePlansContainerClassName,
 ) {
-  return !ready || showStartPlan
+  return showStartPlan
     ? pricingStartPlansContainerClassName
     : threePlanClassName
 }
@@ -92,9 +91,14 @@ export function PricingPlanCardWrapper({
 export const pricingHeroCardsReserveClassName =
   'min-h-[42rem] sm:min-h-[54rem] lg:min-h-[70rem]'
 
-/** Home / promo compact plan cards (one row, no feature lists). */
-export const pricingCompactCardsReserveClassName =
-  'min-h-[17.5rem] sm:min-h-[18.75rem]'
+/**
+ * The height of three compact plan cards (no feature lists) at each width, so
+ * nothing below them moves when they show: stacked, then in rows.
+ */
+export const pricingHomeCardsReserveClassName =
+  'min-h-[52.5rem] sm:min-h-[20.75rem] lg:min-h-[18.75rem]'
+export const pricingPromoCardsReserveClassName =
+  'min-h-[51rem] sm:min-h-[38.25rem] lg:min-h-[22.25rem]'
 
 export const pricingPlanCardsFadeClassName =
   'animate-gpu-fade-in-up motion-reduce:animate-none'
@@ -103,17 +107,21 @@ export function PricingPlanCardsShell({
   ready,
   reserveClassName,
   className,
+  cardsClassName,
   children,
 }: {
   ready: boolean
   reserveClassName: string
   className?: string
+  cardsClassName?: string
   children: ReactNode
 }) {
   return (
     <div className={cn(reserveClassName, className)} aria-busy={!ready || undefined}>
       {ready ? (
-        <div className={pricingPlanCardsFadeClassName}>{children}</div>
+        <div className={cn(pricingPlanCardsFadeClassName, cardsClassName)}>
+          {children}
+        </div>
       ) : null}
     </div>
   )
@@ -318,14 +326,8 @@ export function PricingPlanCard({
   )
 }
 
-export function PricingCardsGrid({
-  interval,
-  currency,
-}: {
-  interval: BillingInterval
-  currency: string
-}) {
-  const { ready, showStartPlan } = useStartPlanVisibility()
+export function PricingCardsGrid({ interval }: { interval: BillingInterval }) {
+  const { ready, showStartPlan, currency } = useVisitorPricing()
   const plans = getVisiblePricingPlans(showStartPlan)
   const proBadgeLabel = getProPlanBadgeLabel(showStartPlan)
 
@@ -333,6 +335,10 @@ export function PricingCardsGrid({
     <PricingPlanCardsShell
       ready={ready}
       reserveClassName={pricingHeroCardsReserveClassName}
+      cardsClassName={getPricingPlanCardsContainerClassName(
+        showStartPlan,
+        pricingHeroThreePlansContainerClassName,
+      )}
     >
       <div
         className={cn(

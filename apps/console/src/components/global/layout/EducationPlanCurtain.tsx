@@ -155,7 +155,9 @@ function EducationPlanCurtainBody({
   const snoozed = isEducationPlanReminderSnoozed(endsAt, dismissedUntil, now)
   const visible = ended || (reminderDue && storageReady && !snoozed)
   // Asks Cloud about the organization only while the curtain shows.
-  const { currency } = useBillingCurrency(visible ? organization : null)
+  const { currency, isLoading: currencyLoading } = useBillingCurrency(
+    visible ? organization : null,
+  )
 
   if (!visible) return null
 
@@ -175,6 +177,7 @@ function EducationPlanCurtainBody({
       daysLeft={daysUntilEducationPlanEnds(endsAt, now)}
       organizationName={organization.name}
       currency={currency}
+      currencyLoading={currencyLoading}
       otherOrganizations={organizations
         .filter((org) => org.$id !== orgId)
         .map((org) => ({ id: org.$id, name: org.name }))}
@@ -192,6 +195,8 @@ type EducationPlanCurtainViewProps = {
   organizationName: string
   /** The currency to price plans in; a plan without a price in it shows USD. */
   currency?: string
+  /** Plans wait for it, so their prices do not switch under the reader. */
+  currencyLoading?: boolean
   otherOrganizations: Array<{ id: string; name: string }>
   /** Omit to hide "Remind me later". */
   onDismiss?: () => void
@@ -204,6 +209,7 @@ export function EducationPlanCurtainView({
   daysLeft,
   organizationName,
   currency: offeredCurrency = DEFAULT_BILLING_CURRENCY,
+  currencyLoading = false,
   otherOrganizations,
   onDismiss,
   onContinue,
@@ -231,7 +237,7 @@ export function EducationPlanCurtainView({
     () => pickPlansForInterval(allPlans, interval),
     [allPlans, interval],
   )
-  const plansReady = !plansLoading
+  const plansReady = !plansLoading && !currencyLoading
   const proBadgeLabel = getProPlanBadgeLabelForPlans(
     transitionPlans.map(({ id, plan }) => [id, plan] as const),
   )

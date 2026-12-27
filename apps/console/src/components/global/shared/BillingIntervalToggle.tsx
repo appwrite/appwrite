@@ -33,6 +33,7 @@ export function BillingIntervalToggle({
   value,
   onValueChange,
   savings,
+  savingsReady = true,
   surface,
   disabled,
   className,
@@ -41,6 +42,8 @@ export function BillingIntervalToggle({
   onValueChange: (interval: BillingInterval) => void
   /** Percent saved by paying for the year. 0 says nothing. */
   savings: number
+  /** False while the visitor's currency is unknown: `savings` keeps its room but does not show. */
+  savingsReady?: boolean
   /** Where the toggle is, for analytics. */
   surface: keyof typeof ACTIONS
   disabled?: boolean
@@ -69,7 +72,12 @@ export function BillingIntervalToggle({
       >
         {t('Annual')}
         {savings > 0 ? (
-          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-emerald-600 dark:text-emerald-400">
+          <span
+            className={cn(
+              'rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-emerald-600 tabular-nums transition-opacity duration-200 dark:text-emerald-400',
+              !savingsReady && 'opacity-0',
+            )}
+          >
             {t('Save {percent}%').replace('{percent}', String(savings))}
           </span>
         ) : null}

@@ -34,7 +34,7 @@ import {
   withStartComparisonValues,
 } from '@/lib/pricing/start-plan'
 import type { ComparisonTable, PlanId } from '@/lib/pricing/types'
-import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { withFlaggedComparison } from '@/lib/pricing/flags'
 import { BELOW_APP_HEADER_STICKY_TOP_CLASS } from '@/lib/layout/app-header-height'
@@ -168,10 +168,10 @@ function CompareCategoryTable({
             )}
           >
             <ComparisonRowLabel
-                  title={row.title}
-                  info={row.info}
-                  currency={currency}
-                />
+              title={row.title}
+              info={row.info}
+              currency={currency}
+            />
             <div className="shrink-0 text-end">
               <ComparisonCellValue
                 value={row[mobilePlan] ?? '-'}
@@ -185,9 +185,9 @@ function CompareCategoryTable({
   )
 }
 
-export function ComparePlansSection({ currency }: { currency: string }) {
+export function ComparePlansSection() {
   const t = useT()
-  const { ready, showStartPlan } = useStartPlanVisibility()
+  const { ready, showStartPlan, currency } = useVisitorPricing()
   const [mobilePlan, setMobilePlan] = useState<PlanId>('pro')
   const { features } = useConsoleProfile()
   const columns = getPricingPlanColumns(showStartPlan)

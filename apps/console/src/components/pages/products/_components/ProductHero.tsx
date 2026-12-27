@@ -1,8 +1,12 @@
 import type { ComponentType, ReactNode } from 'react'
 import { ProductToneBackdrop } from '@/components/pages/products/_components/ProductTone'
-import { usePricingCurrency } from '@/hooks/use-visitor-currency'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import { useT } from '@/lib/i18n/translate'
-import { formatPricedText, isPricedText } from '@/lib/pricing/priced-text'
+import {
+  formatPricedText,
+  getPriceFadeClassName,
+  isPricedText,
+} from '@/lib/pricing/priced-text'
 import type { ProductHeroLayout } from '@/lib/products/theme'
 import type { ProductStatItem } from '@/lib/products/types'
 import { cn } from '@/lib/utils'
@@ -109,7 +113,7 @@ export function ProductHero({
 
 function ProductHeroStats({ items }: { items: ProductStatItem[] }) {
   const t = useT()
-  const { ready, currency } = usePricingCurrency({
+  const { ready, currency } = useVisitorPricing({
     enabled: items.some((item) => isPricedText(item.value)),
   })
   const odd = items.length % 2 === 1
@@ -140,10 +144,11 @@ function ProductHeroStats({ items }: { items: ProductStatItem[] }) {
           </dt>
           <dd className="font-aeonik-pro text-[22px] font-normal tracking-tight text-foreground tabular-nums sm:text-[26px]">
             <bdi
-              className={cn(
-                'transition-opacity duration-200',
-                isPricedText(item.value) && !ready && 'opacity-0',
-              )}
+              className={
+                isPricedText(item.value)
+                  ? getPriceFadeClassName(ready)
+                  : undefined
+              }
             >
               {formatPricedText(item.value, currency, t)}
             </bdi>

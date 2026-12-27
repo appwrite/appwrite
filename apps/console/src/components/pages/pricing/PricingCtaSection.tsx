@@ -11,14 +11,15 @@ import type { BillingInterval } from '@/lib/billing/annual-plans'
 import { getPricingPlanPrice } from '@/lib/pricing/plans'
 import { getVisiblePricingPlans } from '@/lib/pricing/start-plan'
 import type { PlanId, PricingPlan } from '@/lib/pricing/types'
-import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import {
   outlineTierButtonClassName,
   pricingGlassSurfaceClassName,
   getProPlanBadgeLabel,
   getPricingPlanCardsContainerClassName,
   getPricingPlanCardsGridClassName,
-  pricingCompactCardsReserveClassName,
+  pricingPromoCardsReserveClassName,
+  pricingThreePlansContainerClassName,
   PricingPlanBillingNote,
   PricingPlanCardWrapper,
   PricingPlanCardsShell,
@@ -151,37 +152,29 @@ function PricingPromoPlanCard({
   )
 }
 
-export function PricingCtaSection({
-  interval,
-  currency,
-}: {
-  interval: BillingInterval
-  currency: string
-}) {
+export function PricingCtaSection({ interval }: { interval: BillingInterval }) {
   const t = useT()
-  const { ready, showStartPlan } = useStartPlanVisibility()
+  const { ready, showStartPlan, currency } = useVisitorPricing()
   const plans = getVisiblePricingPlans(showStartPlan)
 
   return (
     <section className="relative overflow-hidden border-t border-border bg-background py-16 sm:py-20">
       <HomeSoftLights variant="testimonials" className="opacity-50" />
-      <div
-        className={cn(
-          'relative',
-          getPricingPlanCardsContainerClassName(ready, showStartPlan),
-        )}
-      >
-        <PricingSectionHeading
-          align="center"
-          title={t('Ready to get started?')}
-          description={t('Pick the plan that fits your stage. Upgrade anytime as your app grows.')}
-          className="max-w-2xl"
-        />
+      <div className="relative">
+        <div className={pricingThreePlansContainerClassName}>
+          <PricingSectionHeading
+            align="center"
+            title={t('Ready to get started?')}
+            description={t('Pick the plan that fits your stage. Upgrade anytime as your app grows.')}
+            className="max-w-2xl"
+          />
+        </div>
 
         <PricingPlanCardsShell
           ready={ready}
-          reserveClassName={pricingCompactCardsReserveClassName}
+          reserveClassName={pricingPromoCardsReserveClassName}
           className="mt-10"
+          cardsClassName={getPricingPlanCardsContainerClassName(showStartPlan)}
         >
           <div
             className={cn(

@@ -18,12 +18,11 @@ import { startPricingPlan } from '@/lib/pricing/start-plan'
 import type { PricingPlan } from '@/lib/pricing/types'
 import { useIntersectionVisible } from '@/hooks/use-intersection-visible'
 import { useMarketingIdleReady } from '@/hooks/use-marketing-idle-ready'
-import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
-import { usePricingCurrency } from '@/hooks/use-visitor-currency'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import {
   getProPlanBadgeLabel,
-  getPricingPlanCardsContainerClassName,
-  pricingCompactCardsReserveClassName,
+  pricingHomeCardsReserveClassName,
+  pricingThreePlansContainerClassName,
   PricingPlanBillingNote,
   PricingPlanCardsShell,
 } from '@/components/pages/pricing/_components/PricingShared'
@@ -210,10 +209,9 @@ export function PricingSection() {
     once: true,
   })
   const idleReady = useMarketingIdleReady(isVisible)
-  const { ready, showStartPlan } = useStartPlanVisibility({
+  const { ready, showStartPlan, currency } = useVisitorPricing({
     enabled: idleReady,
   })
-  const { currency } = usePricingCurrency({ enabled: idleReady })
   const startHomeTier: PricingTier = {
     id: startPricingPlan.id,
     name: startPricingPlan.name,
@@ -230,12 +228,7 @@ export function PricingSection() {
 
   return (
     <section ref={sectionRef} className="border-t border-border bg-background py-16 sm:py-20">
-      <div
-        className={getPricingPlanCardsContainerClassName(
-          ready,
-          showStartPlan,
-        )}
-      >
+      <div className={pricingThreePlansContainerClassName}>
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between lg:gap-10">
           <h2 className="font-aeonik-pro max-w-xl text-balance text-[36px] font-normal leading-none tracking-tight text-foreground sm:text-[44px]">
             {t('Start building like a team of hundreds today')}
@@ -265,7 +258,7 @@ export function PricingSection() {
 
         <PricingPlanCardsShell
           ready={ready}
-          reserveClassName={pricingCompactCardsReserveClassName}
+          reserveClassName={pricingHomeCardsReserveClassName}
           className="mt-10"
         >
           <div

@@ -5,13 +5,8 @@ import { BillingIntervalToggle } from '@/components/global/shared/BillingInterva
 import type { BillingInterval } from '@/lib/billing/annual-plans'
 import { useT } from '@/lib/i18n/translate'
 import { getProAnnualSavings } from '@/lib/pricing/plans'
-import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
-import { cn } from '@/lib/utils'
-import {
-  PricingCardsGrid,
-  getPricingPlanCardsContainerClassName,
-  pricingHeroThreePlansContainerClassName,
-} from './_components/PricingShared'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
+import { PricingCardsGrid } from './_components/PricingShared'
 import { PricingAiActions } from './_components/PricingAiActions'
 import { PricingSectionHeading } from './_components/PricingSectionHeading'
 import { PricingServicesAvatars } from './_components/PricingServicesAvatars'
@@ -19,14 +14,12 @@ import { PricingServicesAvatars } from './_components/PricingServicesAvatars'
 export function PricingHeroSection({
   interval,
   onIntervalChange,
-  currency,
 }: {
   interval: BillingInterval
   onIntervalChange: (interval: BillingInterval) => void
-  currency: string
 }) {
   const t = useT()
-  const { ready, showStartPlan } = useStartPlanVisibility()
+  const { ready, currency } = useVisitorPricing()
   return (
     <section className="relative isolate overflow-hidden border-b border-border bg-background pb-14 pt-10 sm:pb-16 sm:pt-14 lg:pb-20">
       <HomeSoftLights variant="pricing" />
@@ -50,22 +43,14 @@ export function PricingHeroSection({
           value={interval}
           onValueChange={onIntervalChange}
           savings={getProAnnualSavings(currency)}
+          savingsReady={ready}
           surface="pricing"
           className="mx-auto mt-8 sm:mt-10"
         />
       </div>
 
-      <div
-        className={cn(
-          'relative z-[1] mt-8 sm:mt-10',
-          getPricingPlanCardsContainerClassName(
-            ready,
-            showStartPlan,
-            pricingHeroThreePlansContainerClassName,
-          ),
-        )}
-      >
-        <PricingCardsGrid interval={interval} currency={currency} />
+      <div className="relative z-[1] mt-8 sm:mt-10">
+        <PricingCardsGrid interval={interval} />
       </div>
 
       <div className="relative z-[1] mx-auto w-full max-w-7xl px-4 sm:px-6">

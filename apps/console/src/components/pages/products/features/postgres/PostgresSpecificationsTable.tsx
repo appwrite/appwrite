@@ -9,8 +9,11 @@ import {
 import { DATABASE_COMPUTE_CREDITS_NOTE } from '@/lib/database-create-pricing'
 import { useT } from '@/lib/i18n/translate'
 import { DEDICATED_DATABASE_PRICING_TIERS } from '@/lib/pricing/dedicated-databases'
-import { formatPricedText } from '@/lib/pricing/priced-text'
-import { usePricingCurrency } from '@/hooks/use-visitor-currency'
+import {
+  formatPricedText,
+  getPriceFadeClassName,
+} from '@/lib/pricing/priced-text'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import { cn } from '@/lib/utils'
 
 const headClassName =
@@ -18,12 +21,8 @@ const headClassName =
 
 export function PostgresSpecificationsTable() {
   const t = useT()
-  const { ready, currency } = usePricingCurrency()
-  // Until the visitor's currency is known, prices keep their room but do not show.
-  const priceClassName = cn(
-    'transition-opacity duration-200',
-    !ready && 'opacity-0',
-  )
+  const { ready, currency } = useVisitorPricing()
+  const priceClassName = getPriceFadeClassName(ready)
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card/45 text-start">

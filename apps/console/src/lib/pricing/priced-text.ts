@@ -4,6 +4,7 @@ import {
   getPlanPriceIn,
 } from '@/lib/billing/currency'
 import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
+import { cn } from '@/lib/utils'
 
 /** Copy that quotes list prices: `{name}` in `text` is the amount in `prices.name`. */
 export type PricedText = {
@@ -45,4 +46,12 @@ export function formatPricedText(
       text.replaceAll(`{${name}}`, formatListPrice(prices, currency)),
     translate(value.text),
   )
+}
+
+/**
+ * For a price that is on the page before the visitor's currency is known: it
+ * keeps its room but does not show until `ready`.
+ */
+export function getPriceFadeClassName(ready: boolean): string {
+  return cn('transition-opacity duration-200', !ready && 'opacity-0')
 }

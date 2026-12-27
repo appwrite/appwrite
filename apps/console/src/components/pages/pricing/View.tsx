@@ -3,7 +3,6 @@ import {
   DEFAULT_BILLING_INTERVAL,
   type BillingInterval,
 } from '@/lib/billing/annual-plans'
-import { usePricingCurrency } from '@/hooks/use-visitor-currency'
 import { ComparePlansSection } from './ComparePlansSection'
 import { DatabasePricingSection } from './DatabasePricingSection'
 import { FaqSection } from './FaqSection'
@@ -16,18 +15,13 @@ export function View() {
   const [interval, setInterval] = useState<BillingInterval>(
     DEFAULT_BILLING_INTERVAL,
   )
-  const { ready, currency } = usePricingCurrency()
   return (
     <div className="min-w-0">
-      <PricingHeroSection
-        interval={interval}
-        onIntervalChange={setInterval}
-        currency={currency}
-      />
-      <DatabasePricingSection currency={currency} ready={ready} />
-      <ComparePlansSection currency={currency} />
-      <FaqSection currency={currency} />
-      <PricingCtaSection interval={interval} currency={currency} />
+      <PricingHeroSection interval={interval} onIntervalChange={setInterval} />
+      <DatabasePricingSection />
+      <ComparePlansSection />
+      <FaqSection />
+      <PricingCtaSection interval={interval} />
       <PricingHashScroll />
     </div>
   )

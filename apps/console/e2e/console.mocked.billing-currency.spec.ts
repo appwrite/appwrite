@@ -65,10 +65,13 @@ async function mockAppwriteApi(
     countryCode,
     organizationCurrency = 'USD',
     locked = false,
+    hold = {},
   }: {
     countryCode: string
     organizationCurrency?: Currency
     locked?: boolean
+    /** Answers a path only once its promise settles. */
+    hold?: Record<string, Promise<unknown>>
   },
 ) {
   let billingPlan = 'tier-0'
@@ -88,6 +91,10 @@ async function mockAppwriteApi(
         body: JSON.stringify(body),
       })
     const path = appwriteApiPath(request.url())
+    if (path === `/organizations/${ORG_ID}/plan/estimations`) {
+      estimates.push(JSON.parse(request.postData() ?? '{}') as PlanRequest)
+    }
+    await hold[path]
     const organization = () => ({
       $id: ORG_ID,
       name: 'Currency Org',
@@ -118,7 +125,6 @@ async function mockAppwriteApi(
 
     if (path === `/organizations/${ORG_ID}/plan/estimations`) {
       const asked = body()
-      estimates.push(asked)
       const refused = refusal(asked)
       if (refused) return refused
       const currency = asked.currency ?? 'USD'
@@ -229,6 +235,15 @@ async function mockAppwriteApi(
   return { changes, estimates }
 }
 
+/** A promise to hold a response on, and what lets it go. */
+function gate() {
+  let open = () => {}
+  const opened = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  return { opened, open }
+}
+
 const proCta = (page: Page) =>
   page.locator('[data-analytics="upgrade-select-pro"]')
 const interval = (page: Page, name: 'Annual' | 'Monthly') =>
@@ -315,6 +330,37 @@ test.describe('prices by country', () => {
     })
   }
 
+  test('the pricing page shows plans, currency and savings together', async ({
+    page,
+  }) => {
+    const locale = gate()
+    await mockAppwriteApi(page, {
+      countryCode: 'DE',
+      hold: { '/locale': locale.opened },
+    })
+    await page.goto('/pricing')
+
+    // Test for FAILURE: nothing that depends on the country shows before it.
+    const savings = interval(page, 'Annual').getByText('Save', { exact: false })
+    const tier = page
+      .getByText('per database')
+      .filter({ hasText: '/mo' })
+      .first()
+    await expect(savings).toHaveCSS('opacity', '0')
+    await expect(tier).toHaveCSS('opacity', '0')
+    await expect(page.getByText('billed annually')).toHaveCount(0)
+    const room = await interval(page, 'Annual').boundingBox()
+
+    // Test for SUCCESS: it all shows on the one answer, and nothing moves.
+    locale.open()
+    await expect(page.getByText('€228 billed annually')).toHaveCount(2)
+    await expect(savings).toHaveText('Save 17%')
+    await expect(savings).toHaveCSS('opacity', '1')
+    await expect(tier).toHaveText('From €9/mo per database')
+    await expect(tier).toHaveCSS('opacity', '1')
+    expect(await interval(page, 'Annual').boundingBox()).toEqual(room)
+  })
+
   test('product pages quote their prices in pounds in the UK', async ({
     page,
   }) => {
@@ -347,6 +393,36 @@ test.describe('prices by country', () => {
         currency: 'GBP',
       }),
     ])
+  })
+
+  test('the upgrade page asks about pounds while the organization loads', async ({
+    page,
+  }) => {
+    const organization = gate()
+    const { estimates } = await mockAppwriteApi(page, {
+      countryCode: 'GB',
+      hold: { [`/organizations/${ORG_ID}`]: organization.opened },
+    })
+    await page.goto(`/upgrade?orgId=${ORG_ID}`)
+
+    await expect
+      .poll(() => estimates.map((asked) => asked.currency))
+      .toEqual(['GBP'])
+    organization.open()
+    await expect(page.getByText('£16', { exact: true })).toBeVisible()
+    expect(estimates).toHaveLength(1)
+  })
+
+  test('an organization in pounds does not wait to hear about pounds', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, {
+      countryCode: 'GB',
+      organizationCurrency: 'GBP',
+      hold: { [`/organizations/${ORG_ID}/plan/estimations`]: gate().opened },
+    })
+    await page.goto(`/upgrade?orgId=${ORG_ID}`)
+    await expect(page.getByText('£16', { exact: true })).toBeVisible()
   })
 
   test('a new euro organization is created in euros', async ({ page }) => {
