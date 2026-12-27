@@ -14,10 +14,10 @@ pub const ROUTE: Route = route!(
 async fn action(ctx: &mut ActionContext<'_>, params: ById) -> Result<Reply> {
     let db = ctx.db()?;
     let token = load(ctx, &db, &params.token_id).await?;
+    let payload = Token::render(ctx, &token)?;
     ctx.commit();
     db.delete_document(COLLECTION, &params.token_id).await?;
     ctx.event_param("tokenId", token.id());
-    let payload = Token::render(ctx, &token)?;
     ctx.event_payload(&payload);
     Ok(ctx.no_content())
 }
