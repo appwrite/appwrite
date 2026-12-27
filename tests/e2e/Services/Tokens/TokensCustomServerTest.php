@@ -11,6 +11,7 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
+use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
 
@@ -183,18 +184,22 @@ final class TokensCustomServerTest extends Scope
     public function testListTokens(): void
     {
         $data = $this->setupToken();
-        $res = $this->client->call(
-            Client::METHOD_GET,
-            '/tokens/buckets/' . $data['bucketId'] . '/files/' . $data['fileId'],
-            [
-                'content-type' => 'application/json',
-                'x-appwrite-project' => $this->getProject()['$id'],
-                'x-appwrite-key' => $this->getProject()['apiKey'],
-            ]
-        );
+        $path = '/tokens/buckets/' . $data['bucketId'] . '/files/' . $data['fileId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $res = $this->client->call(Client::METHOD_GET, $path, $headers);
 
         $this->assertIsArray($res['body']);
         $this->assertEquals(200, $res['headers']['status-code']);
+
+        $filtered = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            'queries' => [Query::isNull('expire')->toString()],
+        ]);
+        $this->assertSame(200, $filtered['headers']['status-code']);
+        $this->assertContains($data['tokenId'], \array_column($filtered['body']['tokens'], '$id'));
     }
 
     public function testDeleteToken(): void
