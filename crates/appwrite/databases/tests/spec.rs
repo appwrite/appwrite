@@ -155,9 +155,10 @@ fn every_route_is_its_php_action() {
             assert_eq!(by, ["ip", "method", "url", "userId"], "{at}");
         }
 
-        // PHP-served reads declare their parameters independently of the typed Rust handlers.
-        if !route.is_rust() && route.method().as_str() == "GET" {
-            let spec = route.spec().expect("PHP reads declare their SDK contract");
+        // Product reads use their own validators, without the legacy database's project injections.
+        let product = matches!(action.namespace, "documentsDB" | "vectorsDB");
+        if route.method().as_str() == "GET" && (product || !route.is_rust()) {
+            let spec = route.spec().expect("reads declare their SDK contract");
             let fields = spec["params"].as_array().unwrap();
             let names: Vec<_> = fields.iter().map(|field| field["name"].as_str().unwrap()).collect();
             assert_eq!(action.params, names, "{at}");
@@ -543,7 +544,13 @@ fn every_route_is_its_php_action() {
                 let fields = spec["params"].as_array().unwrap();
                 assert_eq!(fields[2]["max"], if sdk == "createQuery" { 0 } else { 4096 }, "{at}");
                 assert_eq!(fields[2]["arrayMax"], 100, "{at}");
-                assert_eq!(fields[3]["nullable"], true, "{at}");
+                if product {
+                    assert_eq!(fields[3]["validator"], "UID", "{at}");
+                    assert_eq!(fields[3]["optional"], true, "{at}");
+                    assert!(fields[3].get("injections").is_none(), "{at}");
+                } else {
+                    assert_eq!(fields[3]["nullable"], true, "{at}");
+                }
                 assert_eq!(fields[4]["default"], true, "{at}");
                 assert_eq!(fields[5]["max"], 86_400, "{at}");
                 assert_eq!(
