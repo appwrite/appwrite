@@ -15,9 +15,9 @@ use utopia_span::Span;
 use crate::access::expired;
 use crate::drain::Membership;
 use crate::index::{Index, Permission};
-use crate::message;
 use crate::open::{Opened, Refusal};
 use crate::outbox::{Frame, Outbox};
+use crate::{limit, message};
 
 /// The largest message a client may send (PHP: `setPackageMaxLength(64000)`).
 const LARGEST_MESSAGE: usize = 64_000;
@@ -66,6 +66,7 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
         listening.refresh(state).await;
     }
     let permission = listening.permission.clone();
+    let messages = limit::messages(state, &opened.project, membership.id());
     let mut writing = Writing::default();
     let mut silent = Instant::now() + SILENCE;
     loop {
@@ -130,6 +131,35 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
                 Step::Received(Some(Ok(received))) => {
                     silent = Instant::now() + SILENCE;
                     if received.is_text() || received.is_binary() {
+                        if let Some(limit) = &messages {
+                            // Count each complete application message once, before parsing it.
+                            // A pending Redis call must not hold up shutdown or revocation.
+                            let mut access = permission.clone();
+                            let limited = tokio::select! {
+                                biased;
+                                () = membership.closing() => {
+                                    close(&mut socket, CloseCode::GOING_AWAY).await;
+                                    return;
+                                }
+                                () = async { drop(access.wait_for(|p| matches!(p, Permission::Closed(_))).await); } => continue,
+                                decision = async {
+                                    let limited = limit::exceeded(limit).await;
+                                    listening.current(state, || {
+                                        !limited && message::replacing(&received)
+                                    }).await.then_some(limited)
+                                } => match decision {
+                                    Some(limited) => limited,
+                                    None => continue,
+                                },
+                            };
+                            if limited {
+                                drop(listening);
+                                drop(opened);
+                                let refusal = Refusal { code: TRY_AGAIN_LATER, message: "Too many messages.".to_owned() };
+                                reject(&mut socket, refusal).await;
+                                return;
+                            }
+                        }
                         let response = match message::answer(received.as_payload(), state, &mut opened, &listening).await {
                             Ok(message::Answer::Send(text)) => text,
                             Ok(message::Answer::Queued) => continue,
