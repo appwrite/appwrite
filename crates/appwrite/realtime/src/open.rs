@@ -40,7 +40,8 @@ const CHANNELS_PARAMETER: &str = "channels";
 
 /// A connection that was let in.
 pub(crate) struct Opened {
-    _place: Option<Place>,
+    pub(crate) place: Option<Place>,
+    pub(crate) owners: Arc<Owners>,
     pub(crate) binding: Option<Arc<Binding>>,
     pub(crate) project: String,
     pub(crate) greeting: String,
@@ -156,6 +157,12 @@ pub(crate) async fn open(state: &State, request: &Request, owners: &Arc<Owners>)
         })?;
         identified.push((id, subscription));
     }
+    let extension = match caller.acting() {
+        Some(user) => {
+            state.hooks.realtime_account(state, &project, user).await.map_err(|error| refused(state, &error))?
+        }
+        None => Vec::new(),
+    };
     let greeting = json!({
         "type": "connected",
         "data": {
@@ -166,7 +173,7 @@ pub(crate) async fn open(state: &State, request: &Request, owners: &Arc<Owners>)
                 render: Render::default(),
                 // PHP renders the greeting's account without naming an impersonator.
                 impersonator_user_id: None,
-                extension: &[],
+                extension: &extension,
             }),
         }
     });
@@ -177,7 +184,8 @@ pub(crate) async fn open(state: &State, request: &Request, owners: &Arc<Owners>)
     };
     Ok(Opened {
         binding: Binding::new(&project, &caller).map(Arc::new),
-        _place: place,
+        place,
+        owners: owners.clone(),
         project: project.id.clone(),
         greeting: greeting.to_string(),
         subscriber: user.to_owned(),
@@ -221,7 +229,7 @@ pub(crate) fn guests_refused(project: &Project) -> bool {
 
 /// The refusal an error of the lookups becomes: its status and message, as PHP's handler
 /// writes them. A server's fault is not told outside development.
-fn refused(state: &State, error: &appwrite_core::Error) -> Refusal {
+pub(crate) fn refused(state: &State, error: &appwrite_core::Error) -> Refusal {
     let status = error.status();
     if (status == 0 || status >= SERVER_ERROR) && !state.config.development {
         tracing::error!(%error, "realtime open failed");

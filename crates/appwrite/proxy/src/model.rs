@@ -189,7 +189,7 @@ impl Rule {
         Self::read(row, &certificate, attributes)
     }
 
-    fn read(row: &Document, certificate: &Document, attributes: &[ModelAttribute]) -> Result<Self> {
+    pub(crate) fn read(row: &Document, certificate: &Document, attributes: &[ModelAttribute]) -> Result<Self> {
         let status = match row.string("status") {
             Some(value) if value != "created" => value,
             _ => "unverified".to_owned(),

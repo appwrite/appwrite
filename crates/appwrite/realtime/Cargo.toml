@@ -35,6 +35,7 @@ utopia-database.workspace = true
 utopia-http.workspace = true
 utopia-query.workspace = true
 utopia-span.workspace = true
+utopia-validators.workspace = true
 
 [lints]
 workspace = true

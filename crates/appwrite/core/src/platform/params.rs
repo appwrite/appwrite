@@ -142,6 +142,31 @@ impl<'a> ActionContext<'a> {
         self.0.platform_db()
     }
 
+    /// A later schedule write can fail after the function is durable. Invalidate
+    /// subscribers before that write, since an error skips normal shutdown.
+    pub async fn purge_function_events(&self, db: &Database) -> Result<()> {
+        let project = self.project();
+        if project.is_console() || project.id.is_empty() || self.is_shadow() || crate::shadow::dry_run().is_some() {
+            return Ok(());
+        }
+        let key = super::hooks::resources::database_listeners::function_events_key(db, &project.id).await;
+        // Redis returns the number of removed data fields. Zero still clears
+        // the lease, whereas a refused or failed command confirms nothing.
+        self.0
+            .state
+            .cache
+            .purge(&key, "")
+            .await
+            .map_err(|_| crate::Error::new(crate::ErrorType::GeneralCacheUnavailable))?;
+        self.0.listened.lock().unwrap_or_else(|e| e.into_inner()).functions = false;
+        Ok(())
+    }
+
+    /// Open a named project's database under the current request's scope and authorization.
+    pub fn project_db(&self, project: &Project) -> Result<Database> {
+        self.0.project_db(project)
+    }
+
     /// Ping the configured cache without exposing adapter errors.
     pub async fn cache_health(&self) -> Result<()> {
         check_cache_health(&self.0.state.cache).await
@@ -168,6 +193,11 @@ impl<'a> ActionContext<'a> {
     /// replay it, even if the operation later fails. See [`Context::commit`].
     pub fn commit(&mut self) {
         self.0.commit();
+    }
+
+    /// Run only after deciding this request can finish without handing it back to PHP.
+    pub async fn check_action_limit(&mut self, key: String, limit: i64, seconds: i64) -> Result<()> {
+        super::hooks::init::abuse::action_limit(self.0, key, limit, seconds).await
     }
 
     /// Check this and [`crate::shadow::dry_run`] before external delivery.
@@ -1202,17 +1232,18 @@ macro_rules! params {
             const FIELDS: &'static [$crate::platform::params::Field] = &[$(|| $param.metadata(),)*];
         }
     };
-    ($params:ident { $($field:ident: param!($name:literal, $kind:ident $(($($arg:expr),*))?, $doc:literal $(, example: $example:literal)?)),* $(,)? }) => {
+    // A unit variant selects a validator while the enum supplies its Input::Output.
+    ($params:ident { $($field:ident: param!($name:literal, $kind:ident $(:: $variant:ident)? $(($($arg:expr),*))?, $doc:literal $(, example: $example:literal)?)),* $(,)? }) => {
         pub struct $params {
             $(pub $field: <$kind as $crate::platform::params::Input>::Output,)*
         }
         impl $params {
             pub fn read(context: &mut $crate::platform::Context) -> $crate::Result<Self> {
                 let _ = context;
-                Ok(Self { $($field: $crate::param!($name, $kind $(($($arg),*))?, $doc $(, example: $example)?).read(context)?,)* })
+                Ok(Self { $($field: $crate::param!($name, $kind $(:: $variant)? $(($($arg),*))?, $doc $(, example: $example)?).read(context)?,)* })
             }
             pub const FIELDS: &'static [$crate::platform::params::Field] = &[
-                $(|| $crate::param!($name, $kind $(($($arg),*))?, $doc $(, example: $example)?).metadata(),)*
+                $(|| $crate::param!($name, $kind $(:: $variant)? $(($($arg),*))?, $doc $(, example: $example)?).metadata(),)*
             ];
         }
     };

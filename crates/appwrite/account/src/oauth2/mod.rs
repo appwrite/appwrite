@@ -12,20 +12,27 @@
 pub(crate) mod config;
 
 mod apple;
+mod basic;
 mod bird_resend;
 mod bitbucket;
 mod chatgpt;
 mod discord;
 mod form;
+mod form_pkce;
 mod github;
 mod gitlab;
 mod google;
+mod marketplace;
 mod microsoft;
 mod mock;
 mod oidc;
+mod paypal;
 mod pkce;
 #[cfg(test)]
 mod requests;
+mod salesforce_yahoo_yandex;
+mod social;
+mod tokens;
 mod x;
 
 use std::sync::{Arc, OnceLock};
@@ -420,10 +427,94 @@ pub(crate) fn adapter(
             state,
             scopes,
         )),
+        "box" => Box::new(form::Adapter::new(form::Service::Box, app_id, app_secret, callback, state, scopes)),
+        "dailymotion" => {
+            Box::new(form::Adapter::new(form::Service::Dailymotion, app_id, app_secret, callback, state, scopes))
+        }
+        "strava" => Box::new(form::Adapter::new(form::Service::Strava, app_id, app_secret, callback, state, scopes)),
         "dropbox" => Box::new(form::Adapter::new(form::Service::Dropbox, app_id, app_secret, callback, state, scopes)),
         "netlify" => Box::new(form::Adapter::new(form::Service::Netlify, app_id, app_secret, callback, state, scopes)),
         "wordpress" => {
             Box::new(form::Adapter::new(form::Service::WordPress, app_id, app_secret, callback, state, scopes))
+        }
+        "figma" => Box::new(basic::Adapter::new(basic::Service::Figma, app_id, app_secret, callback, state, scopes)),
+        "spotify" => {
+            Box::new(basic::Adapter::new(basic::Service::Spotify, app_id, app_secret, callback, state, scopes))
+        }
+        "zoom" => Box::new(basic::Adapter::new(basic::Service::Zoom, app_id, app_secret, callback, state, scopes)),
+        "paypal" => {
+            Box::new(paypal::Adapter::new(paypal::Service::PayPal, app_id, app_secret, callback, state, scopes))
+        }
+        "paypalSandbox" => {
+            Box::new(paypal::Adapter::new(paypal::Service::PayPalSandbox, app_id, app_secret, callback, state, scopes))
+        }
+        "facebook" => {
+            Box::new(social::Adapter::new(social::Service::Facebook, app_id, app_secret, callback, state, scopes))
+        }
+        "instagram" => {
+            Box::new(social::Adapter::new(social::Service::Instagram, app_id, app_secret, callback, state, scopes))
+        }
+        "salesforce" => Box::new(salesforce_yahoo_yandex::Adapter::new(
+            salesforce_yahoo_yandex::Service::Salesforce,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "yahoo" => Box::new(salesforce_yahoo_yandex::Adapter::new(
+            salesforce_yahoo_yandex::Service::Yahoo,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "yandex" => Box::new(salesforce_yahoo_yandex::Adapter::new(
+            salesforce_yahoo_yandex::Service::Yandex,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "line" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Line, app_id, app_secret, callback, state, scopes))
+        }
+        "linear" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Linear, app_id, app_secret, callback, state, scopes))
+        }
+        "railway" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Railway, app_id, app_secret, callback, state, scopes))
+        }
+        "roblox" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Roblox, app_id, app_secret, callback, state, scopes))
+        }
+        "appwrite" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Appwrite, app_id, app_secret, callback, state, scopes))
+        }
+        "kick" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Kick, app_id, app_secret, callback, state, scopes))
+        }
+        "supabase" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Supabase, app_id, app_secret, callback, state, scopes))
+        }
+        "vercel" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Vercel, app_id, app_secret, callback, state, scopes))
+        }
+        "cloudflare" => Box::new(marketplace::Adapter::new(
+            marketplace::Service::Cloudflare,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "etsy" => {
+            Box::new(marketplace::Adapter::new(marketplace::Service::Etsy, app_id, app_secret, callback, state, scopes))
+        }
+        "vk" => {
+            Box::new(marketplace::Adapter::new(marketplace::Service::Vk, app_id, app_secret, callback, state, scopes))
         }
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
@@ -432,25 +523,49 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 18] = [
+pub(crate) const PORTED: [&str; 42] = [
     "apple",
+    "appwrite",
     "bird",
     "bitbucket",
+    "box",
     "chatgpt",
+    "cloudflare",
+    "dailymotion",
     "discord",
     "dropbox",
+    "etsy",
+    "facebook",
+    "figma",
     "github",
     "gitlab",
     "google",
+    "instagram",
+    "kick",
+    "line",
+    "linear",
     "microsoft",
     "mock",
     "mock-link-only",
     "mock-no-email",
     "mock-unverified",
     "netlify",
+    "paypal",
+    "paypalSandbox",
+    "railway",
     "resend",
+    "roblox",
+    "salesforce",
+    "spotify",
+    "strava",
+    "supabase",
+    "vercel",
+    "vk",
     "wordpress",
     "x",
+    "yahoo",
+    "yandex",
+    "zoom",
 ];
 
 /// `json_decode($json, true)` when it decodes to an array: an object's entries, or a list's under

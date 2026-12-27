@@ -33,10 +33,15 @@ pub const ROUTE: Route = route!(
 
 /// `GET /v1/teams/:teamId/memberships/:membershipId`.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    let team = team_or_404(context, &params.team_id).await?;
+    get_membership(context, &params.team_id, &params.membership_id).await
+}
+
+/// Read one membership after resolving the team for the caller.
+pub async fn get_membership(context: &mut ActionContext<'_>, team_id: &str, membership_id: &str) -> Result<Response> {
+    let team = team_or_404(context, team_id).await?;
 
     let db = context.db()?;
-    let membership = documents::get::<Membership>(&db, "memberships", &params.membership_id)
+    let membership = documents::get::<Membership>(&db, "memberships", membership_id)
         .await?
         .filter(Membership::names_user)
         .ok_or_else(|| Error::new(ErrorType::MembershipNotFound))?;

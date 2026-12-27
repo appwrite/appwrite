@@ -54,6 +54,52 @@ pub const USERS: Schema = Schema {
 /// project's `teams`).
 pub const TEAMS: Schema = Schema { attributes: &[("name", STRING, false), ("total", INTEGER, false)] };
 
+pub const PROJECTS: Schema = Schema {
+    attributes: &[
+        ("teamId", STRING, false),
+        ("name", STRING, false),
+        ("accessedAt", DATETIME, false),
+        ("search", STRING, false),
+        ("labels", STRING, true),
+    ],
+};
+
+pub const PROJECTS_SELECTABLE: &[&str] = &[
+    "teamInternalId",
+    "teamId",
+    "name",
+    "region",
+    "description",
+    "database",
+    "logo",
+    "url",
+    "version",
+    "legalName",
+    "legalCountry",
+    "legalState",
+    "legalCity",
+    "legalAddress",
+    "legalTaxId",
+    "accessedAt",
+    "services",
+    "apis",
+    "smtp",
+    "templates",
+    "auths",
+    "oAuthProviders",
+    "platforms",
+    "webhooks",
+    "keys",
+    "search",
+    "pingCount",
+    "pingedAt",
+    "labels",
+    "prefs",
+    "onboarding",
+    "status",
+    "encryptionKeyVersion",
+];
+
 /// `Queries\Presences`.
 pub const PRESENCES: Schema = Schema {
     attributes: &[
