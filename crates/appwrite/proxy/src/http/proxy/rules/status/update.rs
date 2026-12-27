@@ -58,8 +58,10 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     }
     let mut certificate = Rule::certificate(&platform, &rule).await?;
     // Only the early return in PHP's Status/Update. Leave all writes and queue decisions to PHP.
-    if !is_text(&rule, "status", "verifying") && (!is_text(&rule, "status", "verified") || needs_renewal(&certificate))
-    {
+    // Cloud verifies an SMTP rule on a path of its own, whatever its status.
+    let settled =
+        is_text(&rule, "status", "verifying") || is_text(&rule, "status", "verified") && !needs_renewal(&certificate);
+    if is_text(&rule, "protocol", "smtp") || !settled {
         return Err(ctx.refuse(Verification));
     }
 
