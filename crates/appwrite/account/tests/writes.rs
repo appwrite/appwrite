@@ -202,6 +202,13 @@ async fn a_passkey_is_renamed_and_deleted() {
     let unnamed = stack.send("PATCH", "/v1/account/passkeys/k1", &[ADA], json!({})).await;
     assert_eq!(unnamed.body["message"], "Param \"name\" is not optional.");
 
+    // A token that names no session has no recent sign-in to show.
+    let token = support::bearer("u1", "");
+    let sessionless =
+        send(&stack.platform, "DELETE", "/v1/account/passkeys/k1", &[("x-appwrite-jwt", token.as_str())]).await;
+    assert_eq!(refused(&sessionless), (401, "user_reauthentication_required"));
+    assert!(!stack.document("authenticators", "k1").await.is_empty());
+
     // An unverified passkey is deleted too.
     let deleted = send(&stack.platform, "DELETE", "/v1/account/passkeys/k2", &[ADA]).await;
     assert_eq!((deleted.status, &deleted.body), (204, &Json::Null));
