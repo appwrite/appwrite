@@ -140,10 +140,11 @@ class Create extends Action
                 throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid `userId` param: ' . $newUserId->getDescription());
             }
 
-            // A signed-in anonymous account keeps its ID and data when it adds an email
+            // A signed-in account with no phone and no verified email (an anonymous account, or one whose
+            // address was never proven) keeps its ID and data when it adds an email
             $anonymous = !$user->isEmpty()
-                && empty($user->getAttribute('email'))
-                && empty($user->getAttribute('phone'));
+                && empty($user->getAttribute('phone'))
+                && (empty($user->getAttribute('email')) || !$user->getAttribute('emailVerification', false));
 
             $limit = $project->getAttribute('auths', [])['limit'] ?? 0;
 
@@ -202,19 +203,56 @@ class Create extends Action
             }
 
             if ($anonymous) {
+                // A retry with a corrected address replaces an unverified email: that address must not
+                // already be a target of another account
+                $target = $authorization->skip(fn () => $dbForProject->findOne('targets', [
+                    Query::equal('identifier', [$email]),
+                    Query::notEqual('userInternalId', [$user->getSequence()]),
+                ]));
+
+                if (!$target->isEmpty()) {
+                    throw new Exception(Exception::USER_TARGET_ALREADY_EXISTS);
+                }
+
                 try {
-                    $recipient = $authorization->skip(fn () => $dbForProject->updateDocument('users', $user->getId(), new Document([
-                        'email' => $email,
-                        'emailVerification' => false,
-                        ...$emailMetadata,
-                        'search' => implode(' ', \array_filter(
-                            [$user->getId(), $email, $user->getAttribute('name')],
-                            static fn ($value) => $value !== null && $value !== ''
-                        )),
-                    ])));
+                    $recipient = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $email, $emailMetadata) {
+                        $current = $authorization->skip(fn () => $dbForProject->getDocument('users', $user->getId(), forUpdate: true));
+                        $lockedEmail = $current->getAttribute('email');
+
+                        $recipient = $authorization->skip(fn () => $dbForProject->updateDocument('users', $user->getId(), new Document([
+                            'email' => $email,
+                            'emailVerification' => false,
+                            ...$emailMetadata,
+                            'search' => implode(' ', \array_filter(
+                                [$user->getId(), $email, $user->getAttribute('name')],
+                                static fn ($value) => $value !== null && $value !== ''
+                            )),
+                        ])));
+
+                        $oldTarget = \array_find($current->getAttribute('targets', []), static fn (Document $target): bool => $target->getAttribute('identifier') === $lockedEmail);
+
+                        if ($oldTarget instanceof Document && !$oldTarget->isEmpty()) {
+                            $authorization->skip(fn () => $dbForProject->updateDocument('targets', $oldTarget->getId(), new Document(['identifier' => $email])));
+                        } else {
+                            $authorization->skip(fn () => User::reserveEmailTarget($dbForProject, $current, $email));
+                        }
+
+                        $sequence = $current->getSequence();
+                        if ($lockedEmail !== $email && $sequence !== '' && $sequence !== null) {
+                            // A magic link sent to the replaced address must not sign in to the account any more
+                            $authorization->skip(fn () => $dbForProject->deleteDocuments('tokens', [
+                                Query::equal('userInternalId', [$sequence]),
+                                Query::equal('type', [TOKEN_TYPE_MAGIC_URL]),
+                            ]));
+                        }
+
+                        return $recipient;
+                    });
                 } catch (Duplicate) {
                     throw new Exception(Exception::USER_ALREADY_EXISTS);
                 }
+
+                $dbForProject->purgeCachedDocument('users', $recipient->getId());
             } else {
                 $recipient = new Document([
                     '$id' => $userId,
