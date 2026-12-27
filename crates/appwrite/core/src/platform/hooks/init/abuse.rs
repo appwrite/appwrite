@@ -93,7 +93,7 @@ pub(in crate::platform) async fn action_limit(
     }
     let result = verdict(store, key, limit, seconds, count, Timestamp::now().unix())
         .await
-        .map_err(|_| Error::new(ErrorType::GeneralServerError))?;
+        .map_err(|_| Error::new(ErrorType::GeneralUnknown))?;
     rate_headers(context, &result);
     if count && result.limited {
         return Err(Error::new(ErrorType::GeneralRateLimitExceeded));

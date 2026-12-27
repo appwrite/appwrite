@@ -19,6 +19,7 @@ use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::event::BucketContext;
 use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
+use appwrite_core::resend::Resend;
 use appwrite_core::unported::refuse;
 use appwrite_core::upload::File;
 use appwrite_core::validators::{CustomId, uid};
@@ -200,7 +201,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     };
 
     let lock_key = format!("storage:file:{}:{}:{}", context.project.id, bucket.id(), session.file_id);
-    let lock = Distributed::new(context.state.lock.redis().clone(), lock_key, LOCK_TTL_SECONDS);
+    let lock = Distributed::new(context.state.lock.leases(), lock_key, LOCK_TTL_SECONDS);
     let acquired = lock
         .acquire(Wait::For(Duration::from_secs(LOCK_WAIT_SECONDS)))
         .await
@@ -219,7 +220,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 }
 
 impl UploadSession<'_> {
-    async fn run(&mut self, context: &mut Context, lock: &Distributed) -> Result<Response> {
+    async fn run(&mut self, context: &mut Context, lock: &Distributed<Resend>) -> Result<Response> {
         if let Some(response) = self.prepare(context).await? {
             return Ok(*response);
         }
