@@ -18,9 +18,11 @@ mod bitbucket;
 mod chatgpt;
 mod discord;
 mod form;
+mod form_pkce;
 mod github;
 mod gitlab;
 mod google;
+mod marketplace;
 mod microsoft;
 mod mock;
 mod oidc;
@@ -30,6 +32,7 @@ mod pkce;
 mod requests;
 mod salesforce_yahoo_yandex;
 mod social;
+mod tokens;
 mod x;
 
 use std::sync::{Arc, OnceLock};
@@ -475,6 +478,44 @@ pub(crate) fn adapter(
             state,
             scopes,
         )),
+        "line" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Line, app_id, app_secret, callback, state, scopes))
+        }
+        "linear" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Linear, app_id, app_secret, callback, state, scopes))
+        }
+        "railway" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Railway, app_id, app_secret, callback, state, scopes))
+        }
+        "roblox" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Roblox, app_id, app_secret, callback, state, scopes))
+        }
+        "appwrite" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Appwrite, app_id, app_secret, callback, state, scopes))
+        }
+        "kick" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Kick, app_id, app_secret, callback, state, scopes))
+        }
+        "supabase" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Supabase, app_id, app_secret, callback, state, scopes))
+        }
+        "vercel" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Vercel, app_id, app_secret, callback, state, scopes))
+        }
+        "cloudflare" => Box::new(marketplace::Adapter::new(
+            marketplace::Service::Cloudflare,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "etsy" => {
+            Box::new(marketplace::Adapter::new(marketplace::Service::Etsy, app_id, app_secret, callback, state, scopes))
+        }
+        "vk" => {
+            Box::new(marketplace::Adapter::new(marketplace::Service::Vk, app_id, app_secret, callback, state, scopes))
+        }
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -482,21 +523,27 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 31] = [
+pub(crate) const PORTED: [&str; 42] = [
     "apple",
+    "appwrite",
     "bird",
     "bitbucket",
     "box",
     "chatgpt",
+    "cloudflare",
     "dailymotion",
     "discord",
     "dropbox",
+    "etsy",
     "facebook",
     "figma",
     "github",
     "gitlab",
     "google",
     "instagram",
+    "kick",
+    "line",
+    "linear",
     "microsoft",
     "mock",
     "mock-link-only",
@@ -505,10 +552,15 @@ pub(crate) const PORTED: [&str; 31] = [
     "netlify",
     "paypal",
     "paypalSandbox",
+    "railway",
     "resend",
+    "roblox",
     "salesforce",
     "spotify",
     "strava",
+    "supabase",
+    "vercel",
+    "vk",
     "wordpress",
     "x",
     "yahoo",
