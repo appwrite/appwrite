@@ -53,7 +53,16 @@ impl Validator for Cron {
         "String must be a valid cron expression".into()
     }
     fn is_valid(&self, value: &Value) -> bool {
-        value.as_str().is_some_and(|s| matches!(s, "" | "0") || utopia_schedule::Cron::new(s).is_ok())
+        let Some(expression) = value.as_str() else { return false };
+        if matches!(expression, "" | "0") {
+            return true;
+        }
+        // PHP checks CronExpression before the scheduler. Only one day field may be unspecified.
+        let mut fields = expression.split_ascii_whitespace();
+        if fields.nth(2) == Some("?") && fields.nth(1) == Some("?") {
+            return false;
+        }
+        utopia_schedule::Cron::new(expression).is_ok()
     }
 }
 
