@@ -7,6 +7,8 @@ import {
   type AnalyticsActionId,
 } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
+import type { BillingInterval } from '@/lib/billing/annual-plans'
+import { getPricingPlanPrice } from '@/lib/pricing/plans'
 import { getVisiblePricingPlans } from '@/lib/pricing/start-plan'
 import type { PlanId, PricingPlan } from '@/lib/pricing/types'
 import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
@@ -17,6 +19,7 @@ import {
   getPricingPlanCardsContainerClassName,
   getPricingPlanCardsGridClassName,
   pricingCompactCardsReserveClassName,
+  PricingPlanBillingNote,
   PricingPlanCardWrapper,
   PricingPlanCardsShell,
 } from './_components/PricingShared'
@@ -45,9 +48,11 @@ function getPlanPromoCtaLabel(planId: PlanId): string {
 
 function PricingPromoPlanCard({
   plan,
+  interval,
   fourPlanGrid,
 }: {
   plan: PricingPlan
+  interval: BillingInterval
   fourPlanGrid: boolean
 }) {
   const t = useT()
@@ -88,12 +93,13 @@ function PricingPromoPlanCard({
             isPro ? 'text-[36px] lg:text-[40px]' : 'text-[32px]',
           )}
         >
-          {t(plan.price)}
+          {t(getPricingPlanPrice(plan, interval))}
         </span>
         {plan.priceSuffix ? (
           <span className="text-[14px] text-muted-foreground">{t(plan.priceSuffix)}</span>
         ) : null}
       </p>
+      <PricingPlanBillingNote plan={plan} interval={interval} className="mt-2" />
 
       <p className="mt-3 flex-1 text-[13px] leading-6 text-muted-foreground">
         {t(plan.description)}
@@ -138,7 +144,7 @@ function PricingPromoPlanCard({
   )
 }
 
-export function PricingCtaSection() {
+export function PricingCtaSection({ interval }: { interval: BillingInterval }) {
   const t = useT()
   const { ready, showStartPlan } = useStartPlanVisibility()
   const plans = getVisiblePricingPlans(showStartPlan)
@@ -174,7 +180,11 @@ export function PricingCtaSection() {
               const featured = plan.id === 'pro'
               return (
                 <PricingPlanCardWrapper key={plan.id} featured={featured}>
-                  <PricingPromoPlanCard plan={plan} fourPlanGrid={showStartPlan} />
+                  <PricingPromoPlanCard
+                    plan={plan}
+                    interval={interval}
+                    fourPlanGrid={showStartPlan}
+                  />
                 </PricingPlanCardWrapper>
               )
             })}

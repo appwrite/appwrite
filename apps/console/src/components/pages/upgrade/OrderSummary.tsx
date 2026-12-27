@@ -5,12 +5,17 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { BillingIntervalToggle } from '@/components/global/shared/BillingIntervalToggle'
 import { WarningAlert } from '@/components/global/shared/WarningAlert'
 import { CouponExpirationNotice } from '@/components/pages/organizations/$orgId/billing/CouponExpirationNotice'
 import { getCouponErrorMessage } from '@/components/pages/organizations/$orgId/billing/change-plan/ValidateCredit'
-import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
+import {
+  formatCurrency,
+  formatDate,
+} from '@/components/pages/organizations/$orgId/billing/utils'
 import { BusinessPurchase } from '@/components/pages/upgrade/BusinessPurchase'
 import { fetchCouponAccount } from '@/lib/react-query/hooks'
+import type { BillingInterval } from '@/lib/billing/annual-plans'
 import {
   getEstimationDiscountLines,
   getEstimationErrorMessage,
@@ -28,8 +33,8 @@ const DEFAULT_BUDGET_CAP_USD = 200
 export type CheckoutTotals = {
   /** Charged when the plan starts; null until an estimate says. */
   dueToday: number | null
-  /** Charged every month after. */
-  monthly: number
+  /** Charged every month after, or every year on an annual plan. */
+  recurring: number
   currency: string
 }
 
@@ -37,24 +42,33 @@ export type CheckoutTotals = {
 export function getCheckoutTotals(
   estimation: unknown,
   planPrice: number,
+  interval: BillingInterval,
 ): CheckoutTotals {
   if (!estimation) {
-    return { dueToday: null, monthly: planPrice, currency: 'USD' }
+    return { dueToday: null, recurring: planPrice, currency: 'USD' }
   }
   const data = normalizeEstimationPayload(estimation)
-  // Every item recurs: the plan, extra seats and projects, add-ons.
+  // Every item recurs: the plan, extra seats and projects, add-ons. On an
+  // annual plan only the plan itself does so by the year.
   const itemsTotal = (data.items ?? []).reduce(
     (sum, item) => sum + getEstimationLineAmount(item),
     0,
   )
   return {
     dueToday: typeof data.grossAmount === 'number' ? data.grossAmount : null,
-    monthly:
+    recurring:
       typeof data.recurringCharge === 'number' && data.recurringCharge > 0
         ? data.recurringCharge
-        : Math.max(itemsTotal, planPrice),
+        : interval === 'annual'
+          ? planPrice
+          : Math.max(itemsTotal, planPrice),
     currency: data.currency ?? 'USD',
   }
+}
+
+/** When the annual term an estimate starts renews; null on monthly plans. */
+export function getAnnualRenewal(estimation: unknown): string | null {
+  return normalizeEstimationPayload(estimation).termEndDate ?? null
 }
 
 /**
@@ -69,7 +83,11 @@ export function OrderSummary({
   nameValue,
   onNameChange,
   planName,
+  cataloguePlanName,
   planPrice,
+  interval,
+  onIntervalChange,
+  annualSavings,
   estimation,
   estimationLoading,
   estimationError,
@@ -94,7 +112,15 @@ export function OrderSummary({
   nameValue: string
   onNameChange: (name: string) => void
   planName: string
+  /** The plan as the API names it on an estimate: "Pro (annual)". */
+  cataloguePlanName: string
   planPrice: number
+  /** What `planPrice` pays for. */
+  interval: BillingInterval
+  /** Omitted when the plan can only be bought one way. */
+  onIntervalChange?: (interval: BillingInterval) => void
+  /** Percent saved by paying for the year. */
+  annualSavings: number
   estimation: unknown
   estimationLoading: boolean
   estimationError: unknown
@@ -117,9 +143,12 @@ export function OrderSummary({
   const t = useT()
   const data = estimation ? normalizeEstimationPayload(estimation) : null
   const currency = data?.currency ?? 'USD'
-  const totals = getCheckoutTotals(estimation, planPrice)
+  const totals = getCheckoutTotals(estimation, planPrice, interval)
+  const annual = interval === 'annual'
+  const period = annual ? t('year') : t('month')
+  const renewal = annual ? getAnnualRenewal(estimation) : null
   // The API lists the plan itself first ("Pro plan"); its row is above.
-  const planLine = `${planName} plan`.toLowerCase()
+  const planLine = `${cataloguePlanName} plan`.toLowerCase()
   const items = (data?.items ?? [])
     .map((item) => ({
       label: getEstimationLineLabel(item),
@@ -167,27 +196,39 @@ export function OrderSummary({
       )}
 
       <div className="rounded-lg border border-border bg-background/40">
-        <div className="flex items-start justify-between gap-4 px-4 py-3.5">
-          <div className="min-w-0">
-            <p className="text-[14px] font-medium text-foreground">
-              {t('{plan} plan').replace('{plan}', planName)}
+        <div className="px-4 py-3.5">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-[14px] font-medium text-foreground">
+                {t('{plan} plan').replace('{plan}', planName)}
+              </p>
+              <button
+                type="button"
+                onClick={onChangePlan}
+                disabled={disabled}
+                className="mt-0.5 cursor-pointer text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:cursor-not-allowed"
+              >
+                {t('Change plan')}
+              </button>
+            </div>
+            <p className="shrink-0 text-[14px] text-foreground">
+              {formatCurrency(planPrice, currency)}
+              <span className="text-[12px] text-muted-foreground">
+                {' '}
+                / {period}
+              </span>
             </p>
-            <button
-              type="button"
-              onClick={onChangePlan}
-              disabled={disabled}
-              className="mt-0.5 cursor-pointer text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:cursor-not-allowed"
-            >
-              {t('Change plan')}
-            </button>
           </div>
-          <p className="shrink-0 text-[14px] text-foreground">
-            {formatCurrency(planPrice, currency)}
-            <span className="text-[12px] text-muted-foreground">
-              {' '}
-              / {t('month')}
-            </span>
-          </p>
+          {onIntervalChange ? (
+            <BillingIntervalToggle
+              value={interval}
+              onValueChange={onIntervalChange}
+              savings={annualSavings}
+              surface="upgrade"
+              disabled={disabled}
+              className="mt-3.5 h-9 w-full"
+            />
+          ) : null}
         </div>
 
         {isPaid ? (
@@ -240,9 +281,13 @@ export function OrderSummary({
             </p>
             {isPaid ? (
               <p className="mt-0.5 text-[12px] text-muted-foreground">
-                {t('Then {amount} / month, plus usage beyond your plan').replace(
+                {t(
+                  annual
+                    ? 'Then {amount} / year, plus usage beyond your plan'
+                    : 'Then {amount} / month, plus usage beyond your plan',
+                ).replace(
                   '{amount}',
-                  formatCurrency(totals.monthly, totals.currency),
+                  formatCurrency(totals.recurring, totals.currency),
                 )}
               </p>
             ) : null}
@@ -283,15 +328,27 @@ export function OrderSummary({
           <li className="flex gap-2.5">
             <CalendarSync className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
-              {t('Renews monthly. Change or cancel your plan any time.')}
+              {annual
+                ? renewal
+                  ? t(
+                      'Renews for another year on {date}. You can switch back to monthly any time.',
+                    ).replace('{date}', formatDate(renewal))
+                  : t(
+                      'Renews every year. You can switch back to monthly any time.',
+                    )
+                : t('Renews monthly. Change or cancel your plan any time.')}
             </span>
           </li>
           <li className="flex gap-2.5">
             <Gauge className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>
-              {t(
-                'Usage beyond the included amounts is billed at the end of each cycle.',
-              )}
+              {annual
+                ? t(
+                    'Usage beyond the included amounts and add-ons are still billed every month.',
+                  )
+                : t(
+                    'Usage beyond the included amounts is billed at the end of each cycle.',
+                  )}
             </span>
           </li>
         </ul>

@@ -38,6 +38,15 @@ import {
   refreshOrganizationBilling,
   seedCreatedOrganization,
 } from '@/lib/billing/organization-plan-cache'
+import {
+  DEFAULT_BILLING_INTERVAL,
+  getAnnualSavings,
+  getIntervalCounterpart,
+  getPlanInterval,
+  isAnnualPlanId,
+  isIntervalSwitch,
+  type BillingInterval,
+} from '@/lib/billing/annual-plans'
 import { GSTIN_PATTERN } from '@/lib/billing/gstin'
 import { isPaymentAuthentication } from '@/lib/billing/addons'
 import { prefetchOrganizationOverviewData } from '@/lib/organization-overview-prefetch'
@@ -51,6 +60,7 @@ import {
   compareBillingPlanRefs,
   getPlanCanonicalFromRecord,
   isFreePlanRef,
+  isMovingToFreePlan,
   resolveBillingPlanRecord,
   resolveOrganizationPlanDisplayLabel,
 } from '@/lib/utils/plan-filter'
@@ -64,7 +74,11 @@ import { AlertTriangle } from '@/lib/icons'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
 import { PlanCards, type PlanCardOption } from './PlanCards'
-import { OrderSummary, getCheckoutTotals } from './OrderSummary'
+import {
+  OrderSummary,
+  getAnnualRenewal,
+  getCheckoutTotals,
+} from './OrderSummary'
 import { PaymentDetails, type PaymentSource } from './PaymentDetails'
 import { Completion, type UpgradeCompletion } from './Completion'
 
@@ -91,7 +105,7 @@ function usesFreeOrganizationSlot(org: {
   plan?: string
   billingPlanDowngrade?: unknown
 }) {
-  return org.plan === 'free' || !!org.billingPlanDowngrade
+  return org.plan === 'free' || isMovingToFreePlan(org)
 }
 
 function pricingCardFor(canonical: string) {
@@ -115,13 +129,21 @@ export function View() {
     useSelectableBillingPlans(isCreateMode ? null : organization?.billingPlan)
 
   const currentPlanId = isCreateMode ? null : (organization?.billingPlan ?? null)
-  const catalog = useMemo<Record<string, PlanRecord>>(
-    () =>
+  const catalog = useMemo<Record<string, PlanRecord>>(() => {
+    const plans: Record<string, PlanRecord> =
       currentPlan?.$id && currentPlan.$id === currentPlanId
         ? { ...selectablePlans, [currentPlan.$id]: currentPlan }
-        : selectablePlans,
-    [selectablePlans, currentPlan, currentPlanId],
-  )
+        : selectablePlans
+    // Cloud starts an annual term only from an equal or a lower plan: anything
+    // above it moves to the monthly plan first, so it is offered just that.
+    return Object.fromEntries(
+      Object.entries(plans).filter(
+        ([id]) =>
+          !isAnnualPlanId(id) ||
+          getPlanAction(id, currentPlanId, plans) !== 'downgrade',
+      ),
+    )
+  }, [selectablePlans, currentPlan, currentPlanId])
 
   // The visitor's country refetches whenever a new screen reads it, and a
   // failed lookup refetches on every mount. Only the first lookup holds the
@@ -134,7 +156,9 @@ export function View() {
   if (loading) return <LoadingLayout isCreateMode={isCreateMode} />
 
   const planParam =
-    search.plan && search.plan in selectablePlans ? search.plan : null
+    search.plan && search.plan in selectablePlans && search.plan in catalog
+      ? search.plan
+      : null
   const action = planParam
     ? getPlanAction(planParam, currentPlanId, catalog)
     : null
@@ -226,6 +250,13 @@ function Checkout({
   if (!submitting && !completion) checkoutPlanIdRef.current = requestedPlanId
   const checkoutPlanId = checkoutPlanIdRef.current
 
+  // A plan already named in the URL says how it is paid.
+  const [interval, setInterval] = useState<BillingInterval>(() =>
+    requestedPlanId
+      ? getPlanInterval(requestedPlanId)
+      : DEFAULT_BILLING_INTERVAL,
+  )
+
   const hasFreeOrgs = organizations.some(
     (org) => usesFreeOrganizationSlot(org) && org.$id !== orgId,
   )
@@ -252,6 +283,7 @@ function Checkout({
         card: pricingCardFor(canonical),
         description: plan.desc ?? plan.description,
         action,
+        intervalSwitch: isIntervalSwitch(currentPlanId, id),
         disabledReason: freeTaken
           ? t('Only one free organization per account.')
           : action !== 'current' && !(id in selectablePlans)
@@ -261,9 +293,6 @@ function Checkout({
     })
   }, [catalog, currentPlanId, isCreateMode, hasFreeOrgs, selectablePlans, t])
 
-  const recommended = planOptions.find(
-    (plan) => getPlanCanonicalFromRecord(plan.id, catalog) === 'pro',
-  )
   const recommendedLabel = getProPlanBadgeLabelForPlans(
     Object.entries(catalog),
   )
@@ -273,12 +302,26 @@ function Checkout({
     : undefined
   const planPrice = selectedPlan?.price ?? 0
   const isPaidPlan = planPrice > 0
+  const planInterval = getPlanInterval(checkoutPlanId)
+  // The same plan paid the other way, when this checkout can sell that too.
+  const counterpart = checkoutPlanId
+    ? planOptions.find(
+        (plan) => plan.id === getIntervalCounterpart(checkoutPlanId),
+      )
+    : undefined
+  const counterpartId =
+    counterpart &&
+    !counterpart.disabledReason &&
+    (counterpart.action === 'upgrade' || counterpart.action === 'create')
+      ? counterpart.id
+      : null
 
   const getAttempt = (planId: string): UpgradeAttempt => {
     const toPlan = getPlanCanonicalFromRecord(planId, catalog)
     const action = getPlanAction(planId, currentPlanId, catalog)
     return {
       toPlan,
+      interval: toPlan === 'free' ? undefined : getPlanInterval(planId),
       direction: action === 'current' ? 'same' : action,
     }
   }
@@ -364,7 +407,11 @@ function Checkout({
   )
   const estimation = isCreateMode ? createEstimation : updateEstimation
   const awaitingCard = isCreateMode && !createEstimationMethodId
-  const totals = getCheckoutTotals(estimation.estimation, planPrice)
+  const totals = getCheckoutTotals(
+    estimation.estimation,
+    planPrice,
+    planInterval,
+  )
 
   // ---------- why the button is off ----------
 
@@ -439,6 +486,17 @@ function Checkout({
           ? undefined
           : 'checkout',
       },
+    })
+  }
+
+  /** The other price of the plan being paid for, in place. */
+  const changeCheckoutInterval = (next: BillingInterval) => {
+    if (!counterpartId || next === planInterval) return
+    setInterval(next)
+    navigate({
+      to: '/upgrade',
+      search: { ...search, plan: counterpartId, step: 'checkout' },
+      replace: true,
     })
   }
 
@@ -603,6 +661,8 @@ function Checkout({
         card: method
           ? `${formatPaymentCardBrand(method.brand)} •••• ${method.last4}`
           : undefined,
+        annual: planInterval === 'annual',
+        renewsAt: getAnnualRenewal(estimation.estimation),
         created: isCreateMode,
       })
       setPhase(null)
@@ -665,7 +725,9 @@ function Checkout({
           ) : (
             <PlanCards
               plans={planOptions}
-              recommendedId={recommended?.id ?? null}
+              interval={interval}
+              onIntervalChange={setInterval}
+              recommendedCard="pro"
               recommendedLabel={recommendedLabel}
               orgId={orgId}
               onSelect={choosePlan}
@@ -680,20 +742,27 @@ function Checkout({
   const dueLabel = formatCurrency(due, totals.currency)
   // Credits can cover the first charge; "Pay $0.00" reads like a mistake.
   const charges = isPaidPlan && due > 0
+  const changeLabel = selectedPlan.intervalSwitch
+    ? t('Switch to annual')
+    : t('Upgrade to {plan}').replace('{plan}', selectedPlan.name)
   const submitLabel = isCreateMode
     ? charges
       ? t('Create organization · Pay {amount}').replace('{amount}', dueLabel)
       : t('Create organization')
-    : charges
-      ? t('Upgrade to {plan} · Pay {amount}')
-          .replace('{plan}', selectedPlan.name)
-          .replace('{amount}', dueLabel)
-      : t('Upgrade to {plan}').replace('{plan}', selectedPlan.name)
+    : !charges
+      ? changeLabel
+      : selectedPlan.intervalSwitch
+        ? t('Switch to annual · Pay {amount}').replace('{amount}', dueLabel)
+        : t('Upgrade to {plan} · Pay {amount}')
+            .replace('{plan}', selectedPlan.name)
+            .replace('{amount}', dueLabel)
   const phaseLabel: Record<Phase, string> = {
     'saving-card': t('Saving card...'),
     submitting: isCreateMode
       ? t('Creating organization...')
-      : t('Upgrading...'),
+      : selectedPlan.intervalSwitch
+        ? t('Switching to annual...')
+        : t('Upgrading...'),
     'confirming-payment': t('Confirming payment...'),
     activating: t('Activating {plan}...').replace('{plan}', selectedPlan.name),
     refreshing: t('Finishing up...'),
@@ -732,7 +801,11 @@ function Checkout({
       nameValue={organizationName}
       onNameChange={setOrganizationName}
       planName={selectedPlan.name}
+      cataloguePlanName={catalog[checkoutPlanId]?.name ?? selectedPlan.name}
       planPrice={planPrice}
+      interval={planInterval}
+      onIntervalChange={counterpartId ? changeCheckoutInterval : undefined}
+      annualSavings={getAnnualSavings(planOptions)}
       estimation={estimation.estimation}
       estimationLoading={estimation.isLoading || estimation.isFetching}
       estimationError={estimation.error}
@@ -761,7 +834,7 @@ function Checkout({
       title={
         isCreateMode
           ? t('Create organization')
-          : t('Upgrade to {plan}').replace('{plan}', selectedPlan.name)
+          : changeLabel
       }
       fullscreen
       useSidebar={false}

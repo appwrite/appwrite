@@ -34,6 +34,7 @@ import {
   resolveStripeProviderMethodId,
   SELF_HOSTED_PLAN_ID,
 } from '@/lib/billing/addons'
+import { PRO_ANNUAL_PLAN_ID } from '@/lib/billing/annual-plans'
 import { expiringCreditsQueries } from '@/lib/billing/expiring-credits'
 import { fetchConsoleAccount } from '@/lib/console-account-get'
 import { getConsoleAccountQueryRevision } from '@/lib/console-impersonation'
@@ -789,7 +790,12 @@ export async function fetchBillingAddress(billingAddressId: string) {
 export async function fetchBillingPlans() {
   try {
     const consoleService = sdk.forConsole.console
-    const response = await consoleService.getPlans()
+    // Cloud sells annual Pro but keeps it off the plan list, so it is read by
+    // id. A server that does not sell it refuses, and only monthly shows.
+    const [response, annualPlan] = await Promise.all([
+      consoleService.getPlans(),
+      consoleService.getPlan({ planId: PRO_ANNUAL_PLAN_ID }).catch(() => null),
+    ])
     const plansObject: Record<string, Models.BillingPlan> = {}
     for (const plan of response.plans) {
       if (plan.$id) plansObject[plan.$id] = plan
@@ -808,6 +814,15 @@ export async function fetchBillingPlans() {
         plansObject[startPlan.$id] = startPlan
         total += 1
       }
+    }
+
+    if (
+      annualPlan?.$id === PRO_ANNUAL_PLAN_ID &&
+      plansObject[BillingPlanTier.Tier1] &&
+      !plansObject[PRO_ANNUAL_PLAN_ID]
+    ) {
+      plansObject[PRO_ANNUAL_PLAN_ID] = annualPlan
+      total += 1
     }
 
     return {

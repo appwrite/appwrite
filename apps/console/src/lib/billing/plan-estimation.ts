@@ -55,6 +55,11 @@ export type EstimationPayload = {
   credits?: number
   organizationCredits?: number
   recurringCharge?: number
+  /** ISO 8601 period `recurringCharge` covers: `P1Y` on an annual plan. */
+  recurringInterval?: string
+  /** The annual term the change starts; null on monthly plans. */
+  termStartDate?: string | null
+  termEndDate?: string | null
   currency?: string
   budgetEnabled?: boolean
   estimation?: EstimationPayload

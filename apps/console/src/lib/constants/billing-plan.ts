@@ -7,6 +7,8 @@ export const BillingPlanTier = {
   /** Regional Start plan (see START_PLAN_ELIGIBLE_COUNTRIES). Must be matched before `tier-1`. */
   Start: 'tier-1-1',
   Tier1: 'tier-1',
+  /** Pro paid by the year (see src/lib/billing/annual-plans.ts). */
+  Tier1Annual: 'tier-1-annual',
   Tier2: 'tier-2',
 } as const
 

@@ -1,5 +1,11 @@
 import { SALES_FORM_ROUTE } from '@/lib/sales/contact-sales'
 import { DATABASE_COMPUTE_CREDITS_NOTE } from '@/lib/database-create-pricing'
+import {
+  getAnnualSavings,
+  PRO_ANNUAL_PLAN_ID,
+  type BillingInterval,
+} from '@/lib/billing/annual-plans'
+import { BillingPlanTier } from '@/lib/constants/billing-plan'
 import type { PricingPlan } from './types'
 
 /**
@@ -44,6 +50,7 @@ export const pricingPlans: readonly PricingPlan[] = [
     price: '$25',
     pricePrefix: 'From',
     priceSuffix: '/month',
+    annual: { price: '$20', total: '$240' },
     description:
       'For production applications that scale with included resources and pay as you go.',
     callout: DATABASE_COMPUTE_CREDITS_NOTE,
@@ -99,3 +106,19 @@ export const pricingPlans: readonly PricingPlan[] = [
     internal: true,
   },
 ]
+
+const pro = pricingPlans.find((plan) => plan.id === 'pro')
+
+/** Percent an annual Pro saves over 12 monthly payments. */
+export const PRO_ANNUAL_SAVINGS = getAnnualSavings([
+  { id: BillingPlanTier.Tier1, price: Number(pro?.price.slice(1)) },
+  { id: PRO_ANNUAL_PLAN_ID, price: Number(pro?.annual?.total.slice(1)) },
+])
+
+/** The price a card shows at `interval`; plans without an annual price keep theirs. */
+export function getPricingPlanPrice(
+  plan: Pick<PricingPlan, 'price' | 'annual'>,
+  interval: BillingInterval,
+): string {
+  return interval === 'annual' && plan.annual ? plan.annual.price : plan.price
+}

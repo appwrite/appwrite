@@ -19,6 +19,20 @@ or create a new organization from the Appwrite Console and select **Pro plan**.
 You can access your organization's overview through the profile menu at the top right of your Appwrite Console.
 Under the **Billing** tab, you can click **Change plan** to update your organization's plan.
 
+# Annual billing {% #annual-billing %}
+
+You can pay for the Pro plan by the month or by the year. A year costs $240 instead of $300, which saves 20%.
+You choose **Annual** or **Monthly** when you pick a plan, and both include the same resources and features.
+
+With annual billing:
+
+- The plan is paid once, up front, and renews every year.
+- Billing periods still last 30 days. Resource limits reset, and add-ons and additional usage are billed, every billing period.
+
+To switch a Pro organization from monthly to annual, go to the **Billing** tab and click **Change plan**. The unused days of your current month are taken off the annual price.
+
+You can switch back to monthly at any time. Monthly billing starts right away, and the unused part of your annual payment becomes organization credit that is valid for one year.
+
 # Resource limits {% #resource-limits %}
 
 Each plan in Appwrite Cloud has a set of resource limits per project. You can find the details of these resource limits on the [pricing page](https://appwrite.io/pricing).

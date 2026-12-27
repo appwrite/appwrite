@@ -1,7 +1,10 @@
 'use client'
 
 import { HomeSoftLights } from '@/components/pages/home/HomeSoftLights'
+import { BillingIntervalToggle } from '@/components/global/shared/BillingIntervalToggle'
+import type { BillingInterval } from '@/lib/billing/annual-plans'
 import { useT } from '@/lib/i18n/translate'
+import { PRO_ANNUAL_SAVINGS } from '@/lib/pricing/plans'
 import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
 import { cn } from '@/lib/utils'
 import {
@@ -13,7 +16,13 @@ import { PricingAiActions } from './_components/PricingAiActions'
 import { PricingSectionHeading } from './_components/PricingSectionHeading'
 import { PricingServicesAvatars } from './_components/PricingServicesAvatars'
 
-export function PricingHeroSection() {
+export function PricingHeroSection({
+  interval,
+  onIntervalChange,
+}: {
+  interval: BillingInterval
+  onIntervalChange: (interval: BillingInterval) => void
+}) {
   const t = useT()
   const { ready, showStartPlan } = useStartPlanVisibility()
   return (
@@ -35,11 +44,18 @@ export function PricingHeroSection() {
           )}
         />
         <PricingAiActions />
+        <BillingIntervalToggle
+          value={interval}
+          onValueChange={onIntervalChange}
+          savings={PRO_ANNUAL_SAVINGS}
+          surface="pricing"
+          className="mx-auto mt-8 sm:mt-10"
+        />
       </div>
 
       <div
         className={cn(
-          'relative z-[1] mt-8 sm:mt-10 lg:mt-12',
+          'relative z-[1] mt-8 sm:mt-10',
           getPricingPlanCardsContainerClassName(
             ready,
             showStartPlan,
@@ -47,7 +63,7 @@ export function PricingHeroSection() {
           ),
         )}
       >
-        <PricingCardsGrid />
+        <PricingCardsGrid interval={interval} />
       </div>
 
       <div className="relative z-[1] mx-auto w-full max-w-7xl px-4 sm:px-6">

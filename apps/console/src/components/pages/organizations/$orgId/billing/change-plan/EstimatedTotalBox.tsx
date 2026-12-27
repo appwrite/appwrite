@@ -301,7 +301,10 @@ export function EstimatedTotalBox({
               </span>
               <span className="text-[13px] font-medium text-foreground">
                 {formatCurrency(recurringCharge, currency)}
-                /{t('month')}
+                /
+                {estimationData.recurringInterval === 'P1Y'
+                  ? t('year')
+                  : t('month')}
               </span>
             </div>
           </div>

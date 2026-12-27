@@ -12,6 +12,8 @@ import {
 import { useT } from '@/lib/i18n/translate'
 import { SALES_FORM_ROUTE } from '@/lib/sales/contact-sales'
 import { cn } from '@/lib/utils'
+import { DEFAULT_BILLING_INTERVAL } from '@/lib/billing/annual-plans'
+import { getPricingPlanPrice, pricingPlans } from '@/lib/pricing/plans'
 import { startPricingPlan } from '@/lib/pricing/start-plan'
 import { useIntersectionVisible } from '@/hooks/use-intersection-visible'
 import { useMarketingIdleReady } from '@/hooks/use-marketing-idle-ready'
@@ -20,6 +22,7 @@ import {
   getProPlanBadgeLabel,
   getPricingPlanCardsContainerClassName,
   pricingCompactCardsReserveClassName,
+  PricingPlanBillingNote,
   PricingPlanCardsShell,
 } from '@/components/pages/pricing/_components/PricingShared'
 
@@ -28,6 +31,7 @@ type PricingTier = {
   name: string
   price: string
   priceSuffix?: string
+  annual?: { price: string; total: string }
   description: string
   cta: string
   ctaVariant: 'brandCta' | 'outline'
@@ -59,6 +63,7 @@ const pricingTiers: PricingTier[] = [
     name: 'Pro',
     price: '$25',
     priceSuffix: '/month',
+    annual: pricingPlans.find((plan) => plan.id === 'pro')?.annual,
     description:
       'For production applications that scale with included resources and pay as you go.',
     cta: 'Start project',
@@ -160,14 +165,21 @@ function PricingTierCard({
           ) : null}
         </div>
 
-        <p className="flex flex-wrap items-baseline gap-x-1.5">
-          <span className="font-aeonik-pro text-[40px] font-normal leading-none tabular-nums tracking-tight text-foreground sm:text-[44px]">
-            {t(tier.price)}
-          </span>
-          {tier.priceSuffix ? (
-            <span className="text-[14px] text-muted-foreground">{t(tier.priceSuffix)}</span>
-          ) : null}
-        </p>
+        <div>
+          <p className="flex flex-wrap items-baseline gap-x-1.5">
+            <span className="font-aeonik-pro text-[40px] font-normal leading-none tabular-nums tracking-tight text-foreground sm:text-[44px]">
+              {t(getPricingPlanPrice(tier, DEFAULT_BILLING_INTERVAL))}
+            </span>
+            {tier.priceSuffix ? (
+              <span className="text-[14px] text-muted-foreground">{t(tier.priceSuffix)}</span>
+            ) : null}
+          </p>
+          <PricingPlanBillingNote
+            plan={tier}
+            interval={DEFAULT_BILLING_INTERVAL}
+            className="mt-2"
+          />
+        </div>
 
         <p className="text-[13px] leading-5 text-muted-foreground">{t(tier.description)}</p>
       </div>

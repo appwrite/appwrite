@@ -43,6 +43,11 @@ export const pricingFaqItems: readonly FaqItem[] = [
     ),
   },
   {
+    question: 'How does annual billing work?',
+    answer:
+      'You pay for a year of Pro at once: $240 instead of $300, which saves 20%. Add-ons and usage beyond your plan are still billed monthly. You can switch back to monthly at any time, and the unused part of the year becomes credit for your organization.',
+  },
+  {
     question: 'What happens if I reach a resource limit in my Pro plan?',
     answer: (
       <>

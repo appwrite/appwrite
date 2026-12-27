@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { WarningAlert } from '@/components/global/shared/WarningAlert'
-import { AlertTriangle } from '@/lib/icons'
+import { AlertTriangle, Info } from '@/lib/icons'
 import { toast } from 'sonner'
 import { WizardLayout } from '@/components/global/shared/WizardLayout'
 import {
@@ -58,6 +58,11 @@ import { DowngradeAddonWarning } from './change-plan/DowngradeAddonWarning'
 import { DowngradeUsageWarning } from './change-plan/DowngradeUsageWarning'
 import { DowngradePlanLossWarning } from './change-plan/DowngradePlanLossWarning'
 import { resolveOrgToDelete } from '@/lib/billing/free-plan-conflict'
+import {
+  getPlanInterval,
+  isAnnualPlanId,
+  isIntervalSwitch,
+} from '@/lib/billing/annual-plans'
 import { linkSourcesBeforeUpgrade } from '@/lib/marketing/utm'
 import {
   fetchDeletedOrganizationImpact,
@@ -120,6 +125,7 @@ import {
   getBillingPlanDisplayLabel,
   getPlanCanonicalFromRecord,
   isFreePlanRef,
+  isMovingToFreePlan,
   resolveBillingPlanRecord,
 } from '@/lib/utils/plan-filter'
 import type { Models } from '@appwrite.io/console'
@@ -147,7 +153,7 @@ function usesFreeOrganizationSlot(org: {
   plan?: string
   billingPlanDowngrade?: unknown
 }) {
-  return org.plan === 'free' || !!org.billingPlanDowngrade
+  return org.plan === 'free' || isMovingToFreePlan(org)
 }
 
 function getInitialDowngradeProgressPhase({
@@ -578,6 +584,11 @@ export function ChangePlanWizardFullscreen() {
     currentPlanIsFree,
   ])
 
+  // The same plan paid the other way: nothing is lost, so none of the
+  // downgrade checks and warnings apply.
+  const intervalSwitch =
+    !isCreateMode && isIntervalSwitch(currentPlanEnum, selectedPlan)
+
   const showFreePlanConflict =
     selectedPlanIsFree && hasFreeOrgs && !!otherFreeOrg && isDowngrade
 
@@ -870,14 +881,18 @@ export function ChangePlanWizardFullscreen() {
       ? targetPlanInfo.addons.seats.price
       : undefined
   const needsDowngradeValidation =
-    isDowngrade && !!selectedPlan && orgToDelete?.$id !== orgId
+    isDowngrade &&
+    !intervalSwitch &&
+    !!selectedPlan &&
+    orgToDelete?.$id !== orgId
   const shouldCollectDowngradeFeedback = isDowngrade && selectedPlanIsFree
 
   // Server-side compliance for the target plan. `canChangePlan` being false is
   // expected while the user still has resources to delete - the selection UI
   // below resolves that before submit. Only the issues the console cannot
   // resolve are hard blockers.
-  const planChangeLimits = isCreateMode ? null : updateEstimation.limits
+  const planChangeLimits =
+    isCreateMode || intervalSwitch ? null : updateEstimation.limits
   const unsupportedAddons = useMemo(
     () => planChangeLimits?.unsupportedAddons ?? [],
     [planChangeLimits],
@@ -1086,7 +1101,8 @@ export function ChangePlanWizardFullscreen() {
   // The plan change a selection or submission is about, for analytics.
   const getAttempt = (planId: string): UpgradeAttempt => {
     const toPlan = getPlanCanonicalFromRecord(planId, selectablePlans)
-    if (isCreateMode) return { toPlan, direction: 'create' }
+    const interval = toPlan === 'free' ? undefined : getPlanInterval(planId)
+    if (isCreateMode) return { toPlan, interval, direction: 'create' }
     if (toPlan === 'free' && !currentPlanIsFree) {
       return { toPlan, direction: 'downgrade' }
     }
@@ -1097,6 +1113,7 @@ export function ChangePlanWizardFullscreen() {
     )
     return {
       toPlan,
+      interval,
       direction:
         comparison === 'upgrade' || comparison === 'downgrade'
           ? comparison
@@ -1129,6 +1146,7 @@ export function ChangePlanWizardFullscreen() {
           toPlan: planParam
             ? getPlanCanonicalFromRecord(planParam, selectablePlans)
             : 'unknown',
+          interval: planParam ? getPlanInterval(planParam) : undefined,
           direction: 'upgrade',
         }
         try {
@@ -1374,6 +1392,7 @@ export function ChangePlanWizardFullscreen() {
 
     setSetupProgress({
       mode: 'downgrade',
+      intervalSwitch,
       phase: getInitialDowngradeProgressPhase({
         hasStagedDeletions,
         showOrganizationDeletionStep,
@@ -1780,13 +1799,19 @@ export function ChangePlanWizardFullscreen() {
 
   const wizardTitle = isCreateMode
     ? t('Create organization')
-    : planLocked && selfService && isDowngrade && selectedPlan
-      ? t('Downgrade to {plan}').replace(
-          '{plan}',
-          getBillingPlanDisplayLabel(selectedPlan),
-        )
+    : planLocked && selfService && intervalSwitch
+      ? t('Switch to monthly billing')
+      : planLocked && selfService && isDowngrade && selectedPlan
+        ? t('Downgrade to {plan}').replace(
+            '{plan}',
+            getBillingPlanDisplayLabel(selectedPlan),
+          )
+        : t('Change plan')
+  const submitLabel = isCreateMode
+    ? t('Create organization')
+    : intervalSwitch && isDowngrade
+      ? t('Switch to monthly')
       : t('Change plan')
-  const submitLabel = isCreateMode ? t('Create organization') : t('Change plan')
 
   // Back to the plan cards, to pick another plan.
   const showPlans = () =>
@@ -2065,6 +2090,20 @@ export function ChangePlanWizardFullscreen() {
       {/* Downgrade-specific sections */}
       {isDowngrade && selectedPlan && (
         <>
+          {isAnnualPlanId(currentPlanEnum) && !selectedPlanIsFree ? (
+            <Alert>
+              <Info className="h-4 w-4" />
+              <AlertTitle>
+                {t('What happens to your annual payment')}
+              </AlertTitle>
+              <AlertDescription className="mt-2">
+                {t(
+                  'Monthly billing starts right away. The unused part of your annual payment becomes organization credit, which pays your next invoices and is valid for one year.',
+                )}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           {needsDowngradeValidation && orgId ? (
             <DowngradeValidation
               key={`${orgId}-${freePlanDeleteChoiceId ?? 'default'}`}
@@ -2095,21 +2134,21 @@ export function ChangePlanWizardFullscreen() {
             />
           ) : null}
 
-          {orgId && orgToDelete?.$id !== orgId ? (
+          {orgId && !intervalSwitch && orgToDelete?.$id !== orgId ? (
             <DowngradeAddonWarning
               organizationId={orgId}
               targetPlan={targetPlanInfo}
             />
           ) : null}
 
-          {orgId && orgToDelete?.$id !== orgId ? (
+          {orgId && !intervalSwitch && orgToDelete?.$id !== orgId ? (
             <DowngradeUsageWarning
               organizationId={orgId}
               targetPlan={targetBillingPlan}
             />
           ) : null}
 
-          {orgId && orgToDelete?.$id !== orgId ? (
+          {orgId && !intervalSwitch && orgToDelete?.$id !== orgId ? (
             <DowngradePlanLossWarning
               organizationId={orgId}
               projects={keptProjects ?? allProjects}
@@ -2118,7 +2157,7 @@ export function ChangePlanWizardFullscreen() {
           ) : null}
 
           {/* Downgrade Alerts */}
-          {selectedPlanIsPro && (
+          {selectedPlanIsPro && !intervalSwitch && (
             <Alert>
               <AlertTriangle className="h-4 w-4" />
               <AlertTitle>

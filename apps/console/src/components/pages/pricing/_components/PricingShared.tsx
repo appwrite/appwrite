@@ -7,9 +7,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { BillingNote } from '@/components/global/shared/BillingIntervalToggle'
 import { useT } from '@/lib/i18n/translate'
 import { SALES_FORM_ROUTE } from '@/lib/sales/contact-sales'
 import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
+import type { BillingInterval } from '@/lib/billing/annual-plans'
+import { getPricingPlanPrice } from '@/lib/pricing/plans'
 import { getVisiblePricingPlans } from '@/lib/pricing/start-plan'
 import type { ComparisonCell, ComparisonLinkCell, PlanId, PricingPlan } from '@/lib/pricing/types'
 import { cn } from '@/lib/utils'
@@ -80,11 +83,10 @@ export function PricingPlanCardWrapper({
 
 /**
  * Floor for the featured pricing cards row (not stacked mobile height).
- * Covers the taller of 3-col and 4-col at lg: stretched card ~52.7rem and
- * lg:py-6 on the grid (~3rem).
+ * The row is ~69.8rem at 1440px, with the billing line under the price.
  */
 export const pricingHeroCardsReserveClassName =
-  'min-h-[42rem] sm:min-h-[54rem] lg:min-h-[68rem]'
+  'min-h-[42rem] sm:min-h-[54rem] lg:min-h-[70rem]'
 
 /** Home / promo compact plan cards (one row, no feature lists). */
 export const pricingCompactCardsReserveClassName =
@@ -121,6 +123,25 @@ function isProPlan(plan: PricingPlan) {
 
 export function getProPlanBadgeLabel(fourPlanGrid: boolean) {
   return fourPlanGrid ? 'Best value' : 'Popular'
+}
+
+/** The billing line under a pricing card's price. */
+export function PricingPlanBillingNote({
+  plan,
+  interval,
+  className,
+}: {
+  plan: Pick<PricingPlan, 'priceSuffix' | 'annual'>
+  interval: BillingInterval
+  className?: string
+}) {
+  return (
+    <BillingNote
+      annualTotal={interval === 'annual' ? plan.annual?.total : undefined}
+      paid={!!plan.priceSuffix}
+      className={className}
+    />
+  )
 }
 
 export function PricingPlanCta({
@@ -167,10 +188,12 @@ export function PricingPlanCta({
 
 export function PricingPlanCard({
   plan,
+  interval,
   featured = false,
   badgeLabel,
 }: {
   plan: PricingPlan
+  interval: BillingInterval
   featured?: boolean
   badgeLabel?: string
 }) {
@@ -212,13 +235,13 @@ export function PricingPlanCard({
           <p className="flex flex-wrap items-baseline gap-x-1.5">
             <span
               className={cn(
-                'font-aeonik-pro font-normal leading-none tracking-tight text-foreground',
+                'font-aeonik-pro font-normal leading-none tabular-nums tracking-tight text-foreground',
                 isFeatured
                   ? 'text-[48px] sm:text-[52px] lg:text-[56px]'
                   : 'text-[36px] sm:text-[40px]',
               )}
             >
-              {t(plan.price)}
+              {t(getPricingPlanPrice(plan, interval))}
             </span>
             {plan.priceSuffix ? (
               <span
@@ -231,6 +254,11 @@ export function PricingPlanCard({
               </span>
             ) : null}
           </p>
+          <PricingPlanBillingNote
+            plan={plan}
+            interval={interval}
+            className="mt-1"
+          />
         </div>
 
         <p
@@ -277,7 +305,7 @@ export function PricingPlanCard({
   )
 }
 
-export function PricingCardsGrid() {
+export function PricingCardsGrid({ interval }: { interval: BillingInterval }) {
   const { ready, showStartPlan } = useStartPlanVisibility()
   const plans = getVisiblePricingPlans(showStartPlan)
   const proBadgeLabel = getProPlanBadgeLabel(showStartPlan)
@@ -299,6 +327,7 @@ export function PricingCardsGrid() {
             <PricingPlanCardWrapper key={plan.id} featured={featured}>
               <PricingPlanCard
                 plan={plan}
+                interval={interval}
                 featured={featured}
                 badgeLabel={featured ? proBadgeLabel : undefined}
               />

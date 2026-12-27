@@ -289,4 +289,12 @@ export const jaPricingDictionary: Record<string, string> = {
   'Function schedules': '関数のスケジュール',
   'Every 60 minutes or more': '60分以上の間隔',
   'Any cron schedule': '任意の cron スケジュール',
+  'Billing interval': '請求サイクル',
+  'Annual': '毎年',
+  'Save {percent}%': '{percent}% お得',
+  '{price} billed annually': '年額 {price} を一括請求',
+  'Billed monthly': '毎月請求',
+  'How does annual billing work?': '年払いの仕組みを教えてください',
+  'You pay for a year of Pro at once: $240 instead of $300, which saves 20%. Add-ons and usage beyond your plan are still billed monthly. You can switch back to monthly at any time, and the unused part of the year becomes credit for your organization.':
+    'Pro の 1 年分を一括でお支払いいただきます。料金は $300 のところ $240 で、20% お得です。アドオンとプランを超えた使用量は、これまでどおり毎月請求されます。いつでも月払いに戻すことができ、残りの期間分は組織のクレジットになります。',
 }

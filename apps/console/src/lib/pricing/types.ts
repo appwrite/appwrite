@@ -27,6 +27,8 @@ export type PricingPlan = {
   price: string
   pricePrefix?: string
   priceSuffix?: string
+  /** The plan paid by the year: `price` by the month, `total` for the year. */
+  annual?: { price: string; total: string }
   description: string
   features: readonly string[]
   footnote?: string

@@ -18,6 +18,13 @@ import {
   resolveBillingPlanRecord,
   resolveOrganizationPlanDisplayLabel,
 } from '@/lib/utils/plan-filter'
+import {
+  getMonthlyPrice,
+  getPlanInterval,
+  isAnnualPlanId,
+  pickPlansForInterval,
+  PRO_ANNUAL_PLAN_ID,
+} from '@/lib/billing/annual-plans'
 import { cn } from '@/lib/utils'
 import { getProPlanBadgeLabelForPlans } from '@/lib/pricing/start-plan'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
@@ -92,11 +99,18 @@ export function PlanSelection({
 }: PlanSelectionProps) {
   const t = useT()
   const [enterpriseOpen, setEnterpriseOpen] = useState(false)
+  // A plan sold by the month and by the year is one row, paid the way the
+  // plan in question is.
   const availablePlans =
     plans && typeof plans === 'object'
-      ? (Object.entries(plans) as [string, PlanRecord | undefined][]).sort(
-          (a, b) => (a[1]?.order ?? 999) - (b[1]?.order ?? 999),
+      ? pickPlansForInterval(
+          (Object.entries(plans) as [string, PlanRecord | undefined][]).map(
+            ([id, plan]) => ({ id, plan }),
+          ),
+          getPlanInterval(selectedPlan ?? currentPlan),
         )
+          .map(({ id, plan }): [string, PlanRecord | undefined] => [id, plan])
+          .sort((a, b) => (a[1]?.order ?? 999) - (b[1]?.order ?? 999))
       : []
 
   const planCatalog = plans as Record<string, PlanRecord>
@@ -273,7 +287,8 @@ export function PlanSelection({
 
   // Pro keeps the badge wherever Start is sold: Start is the regional price of Pro, not a
   // better plan, so recommending it over Pro reads as a downgrade being pushed.
-  const recommendedPlanId = BillingPlanTier.Tier1
+  const isRecommendedPlanId = (id: string) =>
+    id === BillingPlanTier.Tier1 || id === PRO_ANNUAL_PLAN_ID
   const recommendedPlanBadgeLabel = getProPlanBadgeLabelForPlans(availablePlans)
 
   const radioGroupContent = (
@@ -310,8 +325,8 @@ export function PlanSelection({
               : description
             const isSelected = selectedPlan === planTier
             const isRecommendedPlan =
-              (planData?.$id ?? planTier) === recommendedPlanId ||
-              planTier === recommendedPlanId
+              isRecommendedPlanId(planData?.$id ?? planTier) ||
+              isRecommendedPlanId(planTier)
 
             const handleSelect = () => {
               if (disabled) return
@@ -395,7 +410,19 @@ export function PlanSelection({
 
                     <div className="text-[13px] font-medium text-foreground">
                       {price > 0 ? (
-                        <span>${price.toFixed(2)} {t('per month')}</span>
+                        <span>
+                          ${getMonthlyPrice(planTier, price).toFixed(2)}{' '}
+                          {t('per month')}
+                          {isAnnualPlanId(planTier) ? (
+                            <span className="font-normal text-muted-foreground">
+                              {' · '}
+                              {t('{price} billed annually').replace(
+                                '{price}',
+                                `$${price}`,
+                              )}
+                            </span>
+                          ) : null}
+                        </span>
                       ) : (
                         <span>$0.00</span>
                       )}

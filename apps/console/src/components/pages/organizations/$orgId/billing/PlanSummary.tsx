@@ -35,6 +35,12 @@ import {
   type BillingProjectResourceCategoryGroup,
   type DedicatedDbBillingSpecGroup,
 } from '@/lib/billing/project-breakdown-resources'
+import {
+  getAnnualSavings,
+  isAnnualPlanId,
+  PRO_ANNUAL_PLAN_ID,
+} from '@/lib/billing/annual-plans'
+import { BillingPlanTier } from '@/lib/constants/billing-plan'
 import { getProjectBreakdownTotals } from '@/lib/billing/project-breakdown-totals'
 import {
   databaseSpecificationsQueryOptions,
@@ -54,6 +60,7 @@ import { Button } from '@/components/ui/button'
 import { formatCurrency, formatDate } from './utils'
 import { cn } from '@/lib/utils'
 import {
+  useBillingPlans,
   useOrganizationById,
   useOrganizationPlan,
   organizationInvoiceQueryOptions,
@@ -91,6 +98,7 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
   const displayedPage = Math.max(1, Number(search?.page) || 1)
   const { organization } = useOrganizationById(orgId)
   const { plan, isLoading: planLoading } = useOrganizationPlan(orgId)
+  const { plans: billingPlans } = useBillingPlans()
   const { access } = useOrganizationScopes(orgId, undefined, {
     projectId: null,
   })
@@ -307,7 +315,23 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
         }
       : null
   const nextPaymentDate = invoice?.dueAt ?? billingCycle?.end
-  const billingCycleLabel = t('Monthly')
+  const annual = isAnnualPlanId(organization?.billingPlan)
+  const billingCycleLabel = annual ? t('Annual') : t('Monthly')
+  // Not in the Console SDK's Organization model until its next release.
+  const termEndDate = annual
+    ? (organization as { billingTermEndDate?: string | null } | null)
+        ?.billingTermEndDate
+    : null
+  const annualSavings = getAnnualSavings(
+    [BillingPlanTier.Tier1, PRO_ANNUAL_PLAN_ID].map((id) => ({
+      id,
+      price: billingPlans[id]?.price,
+    })),
+  )
+  const canSwitchToAnnual =
+    organization?.billingPlan === BillingPlanTier.Tier1 &&
+    !organization.billingPlanDowngrade &&
+    annualSavings > 0
 
   if (error) throw error
   if (!canReadInvoice) return null
@@ -329,6 +353,21 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
                 {billingCycleLabel}
               </span>
             </div>
+            {termEndDate ? (
+              <p className="text-[12px] text-muted-foreground mt-1">
+                {organization?.billingPlanDowngrade
+                  ? t('Paid for the year, until')
+                  : t('Paid for the year, renews on')}{' '}
+                <span className="font-medium text-foreground">
+                  {formatDate(termEndDate, {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  })}
+                </span>
+                .
+              </p>
+            ) : null}
             {hasRecordedCharges &&
               ['pending', 'trial'].includes(invoice?.status ?? '') &&
               totalAmount > 0 &&
@@ -652,6 +691,19 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
                 {t('Change plan')}
               </Button>
             )}
+            {canSwitchToAnnual ? (
+              <Link
+                to="/upgrade"
+                search={{ orgId, plan: PRO_ANNUAL_PLAN_ID }}
+                className="text-[12px] font-medium text-foreground underline hover:no-underline"
+                {...analyticsAttrs('billing-switch-annual')}
+              >
+                {t('Pay annually and save {percent}%').replace(
+                  '{percent}',
+                  String(annualSavings),
+                )}
+              </Link>
+            ) : null}
             {showEnterpriseNote && (
               <p className="ms-auto text-[12px] text-muted-foreground">
                 <EnterpriseBadge />

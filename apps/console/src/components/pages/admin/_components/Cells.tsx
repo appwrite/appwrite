@@ -52,6 +52,7 @@ import {
   adminProjectNamesQueryOptions,
   adminUserNamesQueryOptions,
 } from '@/lib/react-query/hooks/admin'
+import { isAnnualPlanId } from '@/lib/billing/annual-plans'
 import { getPlanBadgeColor, getPlanDisplayName } from '@/lib/utils/plan-badge'
 import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
 import { cn } from '@/lib/utils'
@@ -315,6 +316,7 @@ export function PlanBadge({ plan }: { plan: string | undefined | null }) {
       title={plan ?? undefined}
     >
       {canonical === 'custom' && plan ? plan : getPlanDisplayName(canonical)}
+      {isAnnualPlanId(plan) ? ' (annual)' : null}
     </span>
   )
 }

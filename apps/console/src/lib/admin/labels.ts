@@ -60,6 +60,7 @@ export const KNOWN_PLANS = [
   { value: 'tier-0', label: 'Free' },
   { value: 'tier-1-1', label: 'Start' },
   { value: 'tier-1', label: 'Pro' },
+  { value: 'tier-1-annual', label: 'Pro (annual)' },
   { value: 'tier-2', label: 'Scale' },
   { value: 'auto-1', label: 'Education' },
 ] as const

@@ -12,6 +12,21 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import {
+  BillingIntervalToggle,
+  BillingNote,
+} from '@/components/global/shared/BillingIntervalToggle'
+import {
+  DEFAULT_BILLING_INTERVAL,
+  getAnnualSavings,
+  getIntervalCounterpart,
+  getMonthlyPrice,
+  getPlanInterval,
+  hasIntervalChoice,
+  isAnnualPlanId,
+  pickPlansForInterval,
+  type BillingInterval,
+} from '@/lib/billing/annual-plans'
 import { pricingPlans } from '@/lib/pricing/plans'
 import {
   getProPlanBadgeLabelForPlans,
@@ -23,7 +38,6 @@ import {
   analyticsAttrs,
   getUpgradePlanSelectAnalyticsAction,
 } from '@/lib/analytics-actions'
-import { BillingPlanTier } from '@/lib/constants/billing-plan'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
   canSnoozeEducationPlanReminder,
@@ -180,20 +194,45 @@ export function EducationPlanCurtainView({
 }: EducationPlanCurtainViewProps) {
   const t = useT()
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null)
+  const [interval, setInterval] = useState<BillingInterval>(
+    DEFAULT_BILLING_INTERVAL,
+  )
   const {
     billingPlans,
     selectablePlans,
     isLoading: plansLoading,
   } = useSelectableBillingPlans()
 
-  const transitionPlans = useMemo(
-    () => listEducationTransitionPlans(selectablePlans),
+  const allPlans = useMemo(
+    () =>
+      listEducationTransitionPlans(selectablePlans).map(([id, plan]) => ({
+        id,
+        plan,
+      })),
     [selectablePlans],
   )
+  const transitionPlans = useMemo(
+    () => pickPlansForInterval(allPlans, interval),
+    [allPlans, interval],
+  )
   const plansReady = !plansLoading
-  const proBadgeLabel = getProPlanBadgeLabelForPlans(transitionPlans)
+  const proBadgeLabel = getProPlanBadgeLabelForPlans(
+    transitionPlans.map(({ id, plan }) => [id, plan] as const),
+  )
   const threeUp = plansReady && transitionPlans.length >= 3
   const featureLimit = threeUp ? 3 : PLAN_FEATURE_LIMIT
+
+  function changeInterval(next: BillingInterval) {
+    setInterval(next)
+    // Keep the picked plan picked, at its other price.
+    setSelectedPlan((picked) => {
+      if (!picked || getPlanInterval(picked) === next) return picked
+      const counterpart = getIntervalCounterpart(picked)
+      return allPlans.some(({ id }) => id === counterpart)
+        ? counterpart
+        : picked
+    })
+  }
 
   function continueWithPlan() {
     if (!selectedPlan) return
@@ -289,6 +328,17 @@ export function EducationPlanCurtainView({
                 </a>
               </Button>
             </div>
+            {plansReady && hasIntervalChoice(allPlans) ? (
+              <BillingIntervalToggle
+                value={interval}
+                onValueChange={changeInterval}
+                savings={getAnnualSavings(
+                  allPlans.map(({ id, plan }) => ({ id, price: plan.price })),
+                )}
+                surface="education"
+                className="mt-4"
+              />
+            ) : null}
             {plansReady && transitionPlans.length === 0 ? (
               <p className="mt-3 text-[13px] text-muted-foreground">
                 {t('Plans could not be loaded. Refresh and try again.')}
@@ -303,7 +353,7 @@ export function EducationPlanCurtainView({
                   threeUp ? 'md:grid-cols-3' : 'sm:grid-cols-2',
                 )}
               >
-                {transitionPlans.map(([planId, plan]) => {
+                {transitionPlans.map(({ id: planId, plan }) => {
                   const planName = resolveOrganizationPlanDisplayLabel({
                     billingPlan: planId,
                     planName: plan.name ?? null,
@@ -314,7 +364,7 @@ export function EducationPlanCurtainView({
                     billingPlans,
                   )
                   const marketing = marketingPlanForCanonical(canonical)
-                  const price = plan.price ?? 0
+                  const price = getMonthlyPrice(planId, plan.price ?? 0)
                   const highlights =
                     canonical === 'pro'
                       ? [
@@ -325,9 +375,7 @@ export function EducationPlanCurtainView({
                         ]
                       : marketing?.features.slice(0, featureLimit)
                   const isSelected = selectedPlan === planId
-                  const isRecommended =
-                    (plan.$id ?? planId) === BillingPlanTier.Tier1 ||
-                    planId === BillingPlanTier.Tier1
+                  const isRecommended = canonical === 'pro'
                   const planSelectAnalytics =
                     getUpgradePlanSelectAnalyticsAction(planId) ??
                     getUpgradePlanSelectAnalyticsAction(planName)
@@ -374,7 +422,7 @@ export function EducationPlanCurtainView({
                               </span>
                             ) : null}
                             <span className="text-[32px] font-normal leading-none tracking-tight text-foreground">
-                              {marketing
+                              {marketing && !isAnnualPlanId(planId)
                                 ? marketing.price
                                 : price > 0
                                   ? `$${Number.isInteger(price) ? price : price.toFixed(2)}`
@@ -390,6 +438,15 @@ export function EducationPlanCurtainView({
                               </span>
                             ) : null}
                           </p>
+                          <BillingNote
+                            annualTotal={
+                              isAnnualPlanId(planId)
+                                ? `$${plan.price ?? 0}`
+                                : undefined
+                            }
+                            paid={price > 0}
+                            className="mt-1"
+                          />
                           <p
                             className={cn(
                               'mt-3 text-[13px] leading-5 text-muted-foreground',

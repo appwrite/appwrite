@@ -6,6 +6,7 @@ import {
 } from './dedicated-databases'
 import { comparisonTables } from './comparison-data'
 import { withFlaggedComparison } from './flags'
+import { PRO_ANNUAL_SAVINGS } from './plans'
 import {
   getPricingPlanColumns,
   getVisiblePricingPlans,
@@ -32,6 +33,12 @@ function plan(entry: PricingPlan): string[] {
     .join(' ')
     .replace(' /', '/')
   const lines = [`### ${entry.name}: ${price}`, '', entry.description, '']
+  if (entry.annual) {
+    lines.push(
+      `Billed annually: ${entry.annual.total}/year, which is ${entry.annual.price}/month and saves ${PRO_ANNUAL_SAVINGS}%.`,
+      '',
+    )
+  }
   if (entry.callout) lines.push(entry.callout, '')
   lines.push(...entry.features.map((feature) => `- ${feature}`), '')
   if (entry.footnote) lines.push(entry.footnote, '')

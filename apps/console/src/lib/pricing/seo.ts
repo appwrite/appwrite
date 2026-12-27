@@ -19,9 +19,9 @@ export function getPricingSchema() {
     publisher: getOrganizationSchema(),
     offers: pricingPlans
       .filter((plan) => plan.price.startsWith('$'))
-      .map((plan) => {
+      .flatMap((plan) => {
         const price = plan.price.slice(1)
-        return {
+        const offer = {
           '@type': 'Offer',
           name: plan.name,
           description: plan.description,
@@ -41,6 +41,23 @@ export function getPricingSchema() {
               }
             : {}),
         }
+        if (!plan.annual) return [offer]
+        const total = plan.annual.total.slice(1)
+        return [
+          offer,
+          {
+            ...offer,
+            name: `${plan.name} (annual)`,
+            price: total,
+            priceSpecification: {
+              '@type': 'UnitPriceSpecification',
+              price: total,
+              priceCurrency: 'USD',
+              unitCode: 'ANN',
+              ...(plan.pricePrefix === 'From' ? { minPrice: total } : {}),
+            },
+          },
+        ]
       }),
   }
 }

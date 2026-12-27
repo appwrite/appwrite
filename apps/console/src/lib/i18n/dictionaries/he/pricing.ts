@@ -318,4 +318,12 @@ export const hePricingDictionary: Record<string, string> = {
   'Function schedules': 'תזמוני פונקציות',
   'Every 60 minutes or more': 'כל 60 דקות או יותר',
   'Any cron schedule': 'כל תזמון cron',
+  'Billing interval': 'תדירות החיוב',
+  'Annual': 'שנתי',
+  'Save {percent}%': 'חיסכון של {percent}%',
+  '{price} billed annually': 'חיוב שנתי של {price}',
+  'Billed monthly': 'חיוב חודשי',
+  'How does annual billing work?': 'איך עובד חיוב שנתי?',
+  'You pay for a year of Pro at once: $240 instead of $300, which saves 20%. Add-ons and usage beyond your plan are still billed monthly. You can switch back to monthly at any time, and the unused part of the year becomes credit for your organization.':
+    'משלמים מראש על שנה של Pro: $240 במקום $300, חיסכון של 20%. תוספות ושימוש מעבר לתוכנית עדיין מחויבים מדי חודש. אפשר לחזור לחיוב חודשי בכל עת, והחלק של השנה שלא נוצל הופך לקרדיט של הארגון.',
 }

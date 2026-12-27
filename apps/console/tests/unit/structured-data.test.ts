@@ -20,7 +20,9 @@ describe('pricing schema', () => {
     const listed = pricingPlans.filter((plan) => plan.price.startsWith('$'))
 
     expect(offers.map((offer) => offer.name)).toEqual(
-      listed.map((plan) => plan.name),
+      listed.flatMap((plan) =>
+        plan.annual ? [plan.name, `${plan.name} (annual)`] : [plan.name],
+      ),
     )
     expect(offers.map((offer) => offer.name)).not.toContain('Enterprise')
   })
@@ -29,7 +31,8 @@ describe('pricing schema', () => {
     const offers = getPricingSchema().offers
 
     for (const offer of offers) {
-      const plan = pricingPlans.find((item) => item.name === offer.name)!
+      const plan = pricingPlans.find((item) => item.name === offer.name)
+      if (!plan) continue
       const monthly = plan.priceSuffix === '/month'
 
       expect(`$${offer.price}`).toBe(plan.price)
@@ -41,6 +44,16 @@ describe('pricing schema', () => {
         plan.pricePrefix === 'From' ? offer.price : undefined,
       )
     }
+  })
+
+  test('offers the annual price by the year', () => {
+    const pro = pricingPlans.find((plan) => plan.id === 'pro')!
+    const offer = getPricingSchema().offers.find(
+      (item) => item.name === 'Pro (annual)',
+    )
+
+    expect(`$${offer?.price}`).toBe(pro.annual!.total)
+    expect(offer?.priceSpecification?.unitCode).toBe('ANN')
   })
 })
 

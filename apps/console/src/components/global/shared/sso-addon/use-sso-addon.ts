@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { isAnnualPlanId } from '@/lib/billing/annual-plans'
 import {
   ADDON_KEY_SSO,
   ADDON_KEY_SSO_ORG,
@@ -52,7 +53,9 @@ export function usePlansSellingAddon(addon: SupportedAddonKey): string | null {
   const { plans } = useBillingPlans()
   return useMemo(() => {
     const names = Object.values(plans)
-      .filter((plan) => planSupportsAddon(plan, addon))
+      .filter(
+        (plan) => !isAnnualPlanId(plan.$id) && planSupportsAddon(plan, addon),
+      )
       .sort((a, b) => a.order - b.order)
       .map((plan) => plan.name)
       .filter((name, index, all) => !!name && all.indexOf(name) === index)
