@@ -111,7 +111,11 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
     }
 
     if ($rule->getAttribute('status') !== RULE_STATUS_VERIFIED && $rule->getAttribute('owner') !== RULE_OWNER_APPWRITE && ProxyAction::isContested($rule)) {
-        $rule = new Document();
+        // A certificate is issued only once the rule's DNS passed, so an issued one keeps serving: a refused claim must not take it offline
+        $certificate = $authorization->skip(fn () => $dbForPlatform->getDocument('certificates', $rule->getAttribute('certificateId') ?? ''));
+        if (empty($certificate->getAttribute('issueDate'))) {
+            $rule = new Document();
+        }
     }
 
     $errorView = __DIR__ . '/../views/general/error.phtml';

@@ -46,6 +46,9 @@ fn in_project(context: &Context, project: Arc<Project>) -> Option<BoxFuture<'sta
         return None;
     }
     let state = context.state.clone();
+    if !state.hooks.project_read_ahead(&project, &state.config.region) {
+        return None;
+    }
     let authorization = context.authorization.clone();
     let db = state.databases.project(&project, authorization.clone()).ok()?;
     let scope = context.scope();

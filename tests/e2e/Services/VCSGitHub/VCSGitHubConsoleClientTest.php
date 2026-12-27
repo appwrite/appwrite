@@ -8,6 +8,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Cache\Adapter\None;
 use Utopia\Cache\Cache;
 use Utopia\Database\Id;
@@ -21,6 +22,7 @@ final class VCSGitHubConsoleClientTest extends Scope
     use VCSGitHubBase;
     use ProjectCustom;
     use SideConsole;
+    use WithoutHandover;
 
     public string $providerInstallationId = '42954928'; // appwrite-test
     public string $providerRepositoryId = '705764267'; // ruby-starter (public)
@@ -199,7 +201,7 @@ final class VCSGitHubConsoleClientTest extends Scope
         /**
          * Test for SUCCESS
          */
-        $shared = $this->client->call(Client::METHOD_GET, '/vcs/installations', array_merge([
+        $shared = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/vcs/installations', array_merge([
             'x-appwrite-project' => $project['$id'],
         ], $this->getHeaders()), [
             'shared' => 'true',
@@ -208,7 +210,7 @@ final class VCSGitHubConsoleClientTest extends Scope
         $this->assertSame(200, $shared['headers']['status-code']);
         $this->assertContains($sourceId, \array_column($shared['body']['installations'], '$id'));
 
-        $reused = $this->client->call(Client::METHOD_POST, '/vcs/installations', array_merge([
+        $reused = $this->clientWithoutHandover()->call(Client::METHOD_POST, '/vcs/installations', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $project['$id'],
         ], $this->getHeaders()), [
@@ -223,7 +225,7 @@ final class VCSGitHubConsoleClientTest extends Scope
          */
         $outsider = $this->getProject(true);
 
-        $foreign = $this->client->call(Client::METHOD_POST, '/vcs/installations', array_merge([
+        $foreign = $this->clientWithoutHandover()->call(Client::METHOD_POST, '/vcs/installations', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $outsider['$id'],
         ], $this->getHeaders()), [
@@ -266,7 +268,7 @@ final class VCSGitHubConsoleClientTest extends Scope
 
     private function countGitHubInstallationsHelper(string $projectId): int
     {
-        $installations = $this->client->call(Client::METHOD_GET, '/vcs/installations', array_merge([
+        $installations = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/vcs/installations', array_merge([
             'x-appwrite-project' => $projectId,
         ], $this->getHeaders()), [
             'queries' => [
@@ -287,7 +289,7 @@ final class VCSGitHubConsoleClientTest extends Scope
          * Test for SUCCESS
          */
 
-        $installation = $this->client->call(Client::METHOD_GET, '/vcs/installations/' . $installationId, array_merge([
+        $installation = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/vcs/installations/' . $installationId, array_merge([
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));
 
@@ -1301,14 +1303,14 @@ final class VCSGitHubConsoleClientTest extends Scope
             $this->assertEquals(404, $updatedSite['headers']['status-code']);
 
             // deleteInstallation from another project must not succeed
-            $deleted = $this->client->call(Client::METHOD_DELETE, '/vcs/installations/' . $installationId, array_merge([
+            $deleted = $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/vcs/installations/' . $installationId, array_merge([
                 'x-appwrite-project' => $project2Id,
             ], $this->getHeaders()));
             $this->assertEquals(404, $deleted['headers']['status-code']);
             $this->assertEquals('installation_not_found', $deleted['body']['type']);
 
             // Owning project can still read the installation
-            $stillThere = $this->client->call(Client::METHOD_GET, '/vcs/installations/' . $installationId, array_merge([
+            $stillThere = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/vcs/installations/' . $installationId, array_merge([
                 'x-appwrite-project' => $this->getProject()['$id'],
             ], $this->getHeaders()));
             $this->assertEquals(200, $stillThere['headers']['status-code']);

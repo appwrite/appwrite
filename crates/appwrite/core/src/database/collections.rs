@@ -156,6 +156,11 @@ pub const RULES: Schema = Schema {
     ],
 };
 
+pub const FILE_TOKENS: Schema = Schema { attributes: &[("expire", DATETIME, false)] };
+
+pub const INSTALLATIONS: Schema =
+    Schema { attributes: &[("provider", STRING, false), ("organization", STRING, false)] };
+
 /// `Queries\Webhooks` on the platform database, under the stored names.
 pub const WEBHOOKS: Schema = Schema {
     attributes: &[

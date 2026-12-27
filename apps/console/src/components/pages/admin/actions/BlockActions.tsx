@@ -482,7 +482,7 @@ export function OrganizationStatusAction({
 }
 
 /** IDs from a comma-separated URL field, such as `?projects=<id>,<id>`. */
-function idList(...values: (string | undefined)[]) {
+export function idList(...values: (string | undefined)[]) {
   return [
     ...new Set(
       values

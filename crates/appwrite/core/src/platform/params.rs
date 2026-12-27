@@ -167,6 +167,10 @@ impl<'a> ActionContext<'a> {
         self.0.project_db(project)
     }
 
+    pub fn provider_cache(&self) -> Arc<utopia_cache::Cache> {
+        Arc::clone(&self.0.state.cache)
+    }
+
     /// Ping the configured cache without exposing adapter errors.
     pub async fn cache_health(&self) -> Result<()> {
         check_cache_health(&self.0.state.cache).await
@@ -333,6 +337,15 @@ impl<'a> ActionContext<'a> {
         self.0.auth_device().await
     }
 
+    /// Effective request scopes for jobs that continue under the caller's grant.
+    pub fn request_scopes(&self) -> &[String] {
+        &self.0.scopes
+    }
+
+    pub fn has_key_header(&self) -> bool {
+        !self.0.request.header_or_empty("x-appwrite-key").is_empty()
+    }
+
     pub fn has_scope(&self, scope: &str) -> bool {
         self.0.scopes.iter().any(|granted| granted == scope)
     }
@@ -443,6 +456,23 @@ impl<'a> ActionContext<'a> {
     pub async fn enqueue_delete(&self, kind: &str, document: Value) {
         let message = crate::event::delete_message(&self.project().message_payload(), kind, document);
         self.0.enqueue(&self.0.state.config.queue_deletes, &message).await;
+    }
+
+    /// Publish once after a committed write. An error may follow broker acceptance,
+    /// so never retry or expose the broker's diagnostic in the response.
+    pub async fn enqueue_required<T: Serialize>(&self, queue: &str, message: &T) -> Result<()> {
+        self.0
+            .state
+            .publisher
+            .publish(queue, message)
+            .await
+            .map_err(|_| crate::Error::new(crate::ErrorType::GeneralServerError))
+    }
+
+    /// Synchronous cleanup for actions where a publisher exception fails the request.
+    pub async fn enqueue_delete_required(&self, kind: &str, document: Value) -> Result<()> {
+        let message = crate::event::delete_message(&self.project().message_payload(), kind, document);
+        self.enqueue_required(&self.0.state.config.queue_deletes, &message).await
     }
 
     pub fn event_param(&mut self, key: &str, value: impl Into<String>) {

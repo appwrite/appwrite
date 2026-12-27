@@ -17,5 +17,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: ById) -> Result<Reply> {
 
     let webhook = Webhook::load(ctx, &webhook_id).await?;
 
-    Ok(ctx.ok(&WebhookModel { webhook, render: ctx.render() }))
+    Ok(ctx.ok(&WebhookModel { secret: None, webhook, render: ctx.render() }))
 }

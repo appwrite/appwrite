@@ -49,6 +49,8 @@ pub use appwrite_sites as sites;
 pub use appwrite_storage as storage;
 #[cfg(feature = "teams")]
 pub use appwrite_teams as teams;
+#[cfg(feature = "tokens")]
+pub use appwrite_tokens as tokens;
 #[cfg(feature = "users")]
 pub use appwrite_users as users;
 #[cfg(feature = "vcs")]

@@ -2343,10 +2343,6 @@ trait WebhooksBase
 
     public function testWebhookOldPaths(): void
     {
-        $webhook = $this->createWebhook(Id::unique(), 'Old path', ['users.*.create'], null, 'https://appwrite.io', true, null, null);
-        $this->assertSame(201, $webhook['headers']['status-code']);
-        $webhookId = $webhook['body']['$id'];
-
         $projectId = $this->getProject()['$id'];
         // The path names the project, the console names itself.
         $headers = \array_merge([
@@ -2356,6 +2352,25 @@ trait WebhooksBase
         $path = '/projects/' . $projectId . '/webhooks';
 
         $client = $this->clientWithoutHandover();
+
+        $data = [
+            'name' => 'Old path',
+            'events' => ['users.*.create'],
+            'url' => 'http://request-catcher-webhook',
+            'enabled' => false,
+        ];
+        $webhook = $client->call(Client::METHOD_POST, $path, $headers, ['webhookId' => Id::unique()] + $data);
+        $this->assertSame(201, $webhook['headers']['status-code']);
+        $webhookId = $webhook['body']['$id'];
+
+        $data['name'] = 'Updated webhook';
+        $updated = $client->call(Client::METHOD_PUT, $path . '/' . $webhookId, $headers, $data);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame($data['name'], $updated['body']['name']);
+
+        $rotated = $client->call(Client::METHOD_PATCH, $path . '/' . $webhookId . '/signature', $headers);
+        $this->assertSame(200, $rotated['headers']['status-code']);
+        $this->assertTrue(!empty($rotated['body']['secret']));
 
         $list = $client->call(Client::METHOD_GET, $path, $headers);
         $this->assertSame(200, $list['headers']['status-code']);
@@ -2515,7 +2530,7 @@ trait WebhooksBase
         ], $this->getHeaders());
 
         // Send old param names with 1.9.0 header
-        $webhook = $this->client->call(Client::METHOD_POST, '/webhooks', $headers, [
+        $webhook = $this->clientWithoutHandover()->call(Client::METHOD_POST, '/webhooks', $headers, [
             'webhookId' => Id::unique(),
             'name' => 'V22 Compat Create',
             'events' => ['users.*.create'],
@@ -2838,7 +2853,7 @@ trait WebhooksBase
             $params['description'] = $description;
         }
 
-        $webhook = $this->client->call(Client::METHOD_POST, '/webhooks', array_merge([
+        $webhook = $this->clientWithoutHandover()->call(Client::METHOD_POST, '/webhooks', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), $params);
@@ -2870,7 +2885,7 @@ trait WebhooksBase
             $params['description'] = $description;
         }
 
-        $webhook = $this->client->call(Client::METHOD_PUT, '/webhooks/' . $webhookId, array_merge([
+        $webhook = $this->clientWithoutHandover()->call(Client::METHOD_PUT, '/webhooks/' . $webhookId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), $params);
@@ -2885,7 +2900,7 @@ trait WebhooksBase
             $params['secret'] = $secret;
         }
 
-        $webhook = $this->client->call(Client::METHOD_PATCH, '/webhooks/' . $webhookId . '/secret', array_merge([
+        $webhook = $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/webhooks/' . $webhookId . '/secret', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), $params);

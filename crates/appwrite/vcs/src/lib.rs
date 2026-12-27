@@ -1,4 +1,4 @@
-//! GitHub's webhook deliveries (`src/Appwrite/Platform/Modules/VCS/Http/GitHub/Events`).
+//! Version control installations and GitHub webhook deliveries (`src/Appwrite/Platform/Modules/VCS/Http/GitHub/Events`).
 //!
 //! Rust answers a delivery that needs nothing done in this region. PHP serves every other one
 //! whole, through the fallback: it holds the builds, the reviews and the provider's client.
@@ -9,7 +9,20 @@ use appwrite_core::platform::{Module, Route};
 mod event;
 mod http;
 mod link;
+mod provider;
 mod unported;
+
+pub struct Installations;
+
+impl Module for Installations {
+    fn name(&self) -> &'static str {
+        "vcs"
+    }
+
+    fn routes(&self) -> Vec<Route> {
+        http::vcs::ROUTES.to_vec()
+    }
+}
 
 pub struct Vcs;
 

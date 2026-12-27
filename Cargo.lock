@@ -168,6 +168,7 @@ dependencies = [
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
+ "appwrite-tokens",
  "appwrite-users",
  "appwrite-vcs",
  "appwrite-webhooks",
@@ -532,6 +533,8 @@ dependencies = [
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
+ "utopia-system",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -610,6 +613,7 @@ dependencies = [
  "serde_json",
  "utopia-database",
  "utopia-http",
+ "utopia-php-std",
  "utopia-validators",
 ]
 
@@ -731,6 +735,7 @@ dependencies = [
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
+ "appwrite-tokens",
  "appwrite-users",
  "appwrite-vcs",
  "appwrite-webhooks",
@@ -818,6 +823,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-tokens"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-users"
 version = "0.1.0"
 dependencies = [
@@ -850,6 +867,7 @@ name = "appwrite-vcs"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "base64 0.22.1",
  "hex",
  "hmac 0.12.1",
  "serde",
@@ -858,9 +876,14 @@ dependencies = [
  "utopia-async",
  "utopia-cache",
  "utopia-database",
+ "utopia-detector",
  "utopia-dsn",
  "utopia-http",
  "utopia-php-std",
+ "utopia-query",
+ "utopia-system",
+ "utopia-validators",
+ "utopia-vcs",
 ]
 
 [[package]]
@@ -870,8 +893,11 @@ dependencies = [
  "appwrite-core",
  "serde",
  "serde_json",
+ "tracing",
  "utopia-database",
+ "utopia-domains",
  "utopia-http",
+ "utopia-validators",
 ]
 
 [[package]]
