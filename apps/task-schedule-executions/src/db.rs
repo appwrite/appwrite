@@ -6,7 +6,7 @@
 //! this store connects only to the platform console database via `utopia-database`. Supports
 //! MySQL/MariaDB, PostgreSQL, and MongoDB (gated by Cargo features, all enabled by default).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -26,8 +26,6 @@ use crate::source::RESOURCE_TYPE_EXECUTION;
 const DEFAULT_DATABASE: &str = "appwrite";
 /// Page size matching `Appwrite\Schedule\Source\Database::rows()`.
 const PAGE_SIZE: i64 = 10_000;
-/// Maximum IDs per batched `Query::equal("$id", ...)` query.
-const BATCH_SIZE: usize = 500;
 
 /// One row read from `<platform_namespace>_schedules` (`resourceType = 'execution'`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,29 +107,12 @@ pub trait ExecutionScheduleStore: Send + Sync {
         since: OffsetDateTime,
     ) -> impl Future<Output = Result<Vec<ScheduleRow>, String>> + Send;
 
-    /// Loads a project from the platform database by `$id` (`_uid`).
-    fn get_project(&self, project_id: &str) -> impl Future<Output = Result<Option<ProjectRecord>, String>> + Send;
-
-    /// Batch-loads projects from the platform database by `$id` (`_uid`).
-    ///
-    /// Defaults to sequential [`Self::get_project`] calls for test doubles or simple stores.
+    /// Loads projects from the platform database, keyed by the `$id` asked for. One that does not
+    /// exist has no entry.
     fn get_projects(
         &self,
-        project_ids: &[String],
-    ) -> impl Future<Output = Result<HashMap<String, ProjectRecord>, String>> + Send {
-        async move {
-            let mut out = HashMap::new();
-            for id in project_ids {
-                if !id.is_empty()
-                    && !out.contains_key(id)
-                    && let Some(project) = self.get_project(id).await?
-                {
-                    out.insert(project.id.clone(), project);
-                }
-            }
-            Ok(out)
-        }
-    }
+        project_ids: &[&str],
+    ) -> impl Future<Output = Result<HashMap<String, ProjectRecord>, String>> + Send;
 
     /// Deletes a schedule document (and its permission rows) by `$id` (`_uid`).
     fn delete_schedule(&self, schedule_id: &str) -> impl Future<Output = Result<(), String>> + Send;
@@ -206,50 +187,13 @@ impl ExecutionScheduleStore for PlatformExecutionStore {
         .await
     }
 
-    async fn get_project(&self, project_id: &str) -> Result<Option<ProjectRecord>, String> {
-        if project_id.is_empty() {
-            return Ok(None);
-        }
-        let doc = self
+    async fn get_projects(&self, project_ids: &[&str]) -> Result<HashMap<String, ProjectRecord>, String> {
+        let docs = self
             .db
-            .get_document("projects", project_id, Vec::new(), false)
+            .get_documents("projects", project_ids)
             .await
-            .map_err(|error| format!("project lookup failed: {error}"))?;
-        Ok((!doc.is_empty()).then(|| doc_to_project(&doc)))
-    }
-
-    async fn get_projects(&self, project_ids: &[String]) -> Result<HashMap<String, ProjectRecord>, String> {
-        let mut seen = HashSet::with_capacity(project_ids.len());
-        let unique: Vec<&str> =
-            project_ids.iter().map(String::as_str).filter(|id| !id.is_empty() && seen.insert(*id)).collect();
-        if unique.is_empty() {
-            return Ok(HashMap::new());
-        }
-        if unique.len() == 1 {
-            let mut out = HashMap::new();
-            if let Some(project) = self.get_project(unique[0]).await? {
-                out.insert(project.id.clone(), project);
-            }
-            return Ok(out);
-        }
-
-        let mut out = HashMap::with_capacity(unique.len());
-        for chunk in unique.chunks(BATCH_SIZE) {
-            let docs = self
-                .db
-                .find(
-                    "projects",
-                    vec![Query::equal("$id", chunk.to_vec()), Query::limit(chunk.len() as i64)],
-                    PermissionType::Read,
-                )
-                .await
-                .map_err(|error| format!("projects batch lookup failed: {error}"))?;
-            for doc in &docs {
-                let record = doc_to_project(doc);
-                out.insert(record.id.clone(), record);
-            }
-        }
-        Ok(out)
+            .map_err(|error| format!("projects lookup failed: {error}"))?;
+        Ok(docs.into_iter().map(|(id, doc)| (id, doc_to_project(&doc))).collect())
     }
 
     async fn delete_schedule(&self, schedule_id: &str) -> Result<(), String> {
@@ -456,11 +400,11 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].resource_id, "exec-1");
 
-        let project = store.get_project("p1").await.unwrap().expect("project found");
+        let project = store.get_projects(&["p1"]).await.unwrap().remove("p1").expect("project found");
         assert_eq!(project.team_id, "t1");
         assert_eq!(project.read_permissions, vec!["team:t1"]);
 
-        let batch = store.get_projects(&["p1".into(), "missing".into()]).await.unwrap();
+        let batch = store.get_projects(&["p1", "missing"]).await.unwrap();
         assert_eq!(batch.len(), 1);
 
         store.delete_schedule("s1").await.unwrap();

@@ -170,7 +170,7 @@ impl<S, P> FunctionsSource<S, P> {
     }
 }
 
-/// The functions read for one project by ID, or why its database could not be read.
+/// The functions found of one project, or why its database could not be read.
 type Functions = Result<HashMap<String, FunctionRecord>, String>;
 
 /// What a schedule needs to run.
@@ -181,11 +181,6 @@ pub struct Hydrated {
     window: u64,
 }
 
-/// The value under `id`, or under an ID the database's case-insensitive collation matched to it.
-fn find<'a, T>(found: &'a HashMap<String, T>, id: &str) -> Option<&'a T> {
-    found.get(id).or_else(|| found.iter().find(|(key, _)| key.eq_ignore_ascii_case(id)).map(|(_, value)| value))
-}
-
 impl<S, P> FunctionsSource<S, P>
 where
     S: FunctionScheduleStore + 'static,
@@ -193,16 +188,17 @@ where
 {
     /// Reads each project's functions from its database, keyed by project ID. A database that
     /// cannot be reached fails only its own projects.
-    async fn functions(&self, wanted: Vec<(ProjectRecord, Vec<String>)>) -> HashMap<String, Functions> {
+    async fn functions(&self, wanted: Vec<(String, ProjectRecord, HashSet<String>)>) -> HashMap<String, Functions> {
         let semaphore = Arc::new(Semaphore::new(FUNCTION_QUERY_CONCURRENCY));
         let mut reads = JoinSet::new();
-        for (project, ids) in wanted {
+        for (project_id, project, ids) in wanted {
             let store = Arc::clone(&self.store);
             let semaphore = Arc::clone(&semaphore);
             reads.spawn(async move {
                 let _permit = semaphore.acquire_owned().await;
+                let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
                 let functions = store.get_functions(&project, &ids).await;
-                (project.id, functions)
+                (project_id, functions)
             });
         }
         let mut functions = HashMap::new();
@@ -223,58 +219,53 @@ where
         functions: &mut HashMap<String, Functions>,
         wanted: &HashMap<String, HashSet<String>>,
     ) {
-        let missing: Vec<String> = wanted
+        let missing: Vec<&str> = wanted
             .iter()
             .filter(|(project_id, ids)| {
-                matches!(functions.get(*project_id), Some(Ok(found)) if ids.iter().any(|id| find(found, id).is_none()))
+                matches!(functions.get(*project_id), Some(Ok(found)) if ids.iter().any(|id| !found.contains_key(id)))
             })
-            .map(|(project_id, _)| project_id.clone())
+            .map(|(project_id, _)| project_id.as_str())
             .collect();
         if missing.is_empty() {
             return;
         }
 
-        let fresh = match self.store.get_projects(&missing).await {
+        let mut fresh = match self.store.get_projects(&missing).await {
             Ok(fresh) => fresh,
             Err(error) => {
                 for project_id in missing {
-                    functions.insert(project_id, Err(error.clone()));
+                    functions.insert(project_id.to_owned(), Err(error.clone()));
                 }
                 return;
             }
         };
         let mut moved = Vec::new();
         for project_id in missing {
-            match (find(&fresh, &project_id), projects.get(&project_id)) {
-                (Some(new), Some(old)) => {
-                    if new.database != old.database || new.sequence != old.sequence {
-                        moved.push((new.clone(), wanted[&project_id].iter().cloned().collect()));
-                        functions.remove(&project_id);
-                    }
-                    projects.insert(project_id, new.clone());
-                }
-                _ => {
-                    projects.remove(&project_id);
-                }
+            let Some(new) = fresh.remove(project_id) else {
+                projects.remove(project_id);
+                continue;
+            };
+            let old = projects.insert(project_id.to_owned(), new.clone());
+            if old.is_none_or(|old| new.database != old.database || new.sequence != old.sequence) {
+                functions.remove(project_id);
+                moved.push((project_id.to_owned(), new, wanted[project_id].clone()));
             }
         }
         functions.extend(self.functions(moved).await);
     }
 
     async fn hydrate(&self, rows: &[&Row<ScheduleRow>]) -> Result<Loaded, BoxError> {
-        let ids: HashSet<&str> =
-            rows.iter().map(|row| row.data.project_id.as_str()).filter(|id| !id.is_empty()).collect();
-        let ids: Vec<String> = ids.into_iter().map(str::to_owned).collect();
+        let ids: Vec<&str> = rows.iter().map(|row| row.data.project_id.as_str()).collect();
         let mut projects = self.store.get_projects(&ids).await?;
 
         let mut loaded = HashMap::with_capacity(rows.len());
         let mut wanted: HashMap<String, HashSet<String>> = HashMap::new();
         for row in rows {
-            let Some(project) = find(&projects, &row.data.project_id) else { continue };
+            let Some(project) = projects.get(&row.data.project_id) else { continue };
             let resource_id = &row.data.resource_id;
             match self.policy.is_resource_blocked(project, COLLECTION_FUNCTIONS, resource_id).await {
                 Ok(false) => {
-                    wanted.entry(project.id.clone()).or_default().insert(resource_id.clone());
+                    wanted.entry(row.data.project_id.clone()).or_default().insert(resource_id.clone());
                 }
                 Ok(true) => {
                     loaded.insert(row.id.clone(), Err(format!("Resource blocked: {resource_id}")));
@@ -286,7 +277,7 @@ where
         }
 
         let hydrating: Vec<ProjectRecord> = projects.values().cloned().collect();
-        let reads = wanted.iter().map(|(id, ids)| (projects[id].clone(), ids.iter().cloned().collect())).collect();
+        let reads = wanted.iter().map(|(id, ids)| (id.clone(), projects[id].clone(), ids.clone())).collect();
         // The policy reads the console database (e.g. team plans) while the functions come from their shards.
         let (prewarmed, mut functions) = tokio::join!(self.policy.prewarm_reconcile(&hydrating), self.functions(reads));
         prewarmed?;
@@ -296,12 +287,12 @@ where
             if loaded.contains_key(&row.id) {
                 continue;
             }
-            let hydrated = match find(&projects, &row.data.project_id) {
+            let hydrated = match projects.get(&row.data.project_id) {
                 None => Ok(None),
-                Some(project) => match functions.get(&project.id) {
+                Some(project) => match functions.get(&row.data.project_id) {
                     None => Err(format!("Functions could not be read: {}", project.id)),
                     Some(Err(error)) => Err(error.clone()),
-                    Some(Ok(found)) => match find(found, &row.data.resource_id) {
+                    Some(Ok(found)) => match found.get(&row.data.resource_id) {
                         None => Ok(None),
                         Some(function) => self.schedule(&row.data, project, function).await.map(Some),
                     },
@@ -437,7 +428,7 @@ mod tests {
         functions: Mutex<HashMap<(String, String), FunctionRecord>>,
         deleted: Mutex<Vec<String>>,
         read_error: Mutex<Option<String>>,
-        /// Optional database name that fails `get_function` / `get_functions`.
+        /// Optional database name that fails `get_functions`.
         function_error_db: Mutex<Option<String>>,
         /// Optional `(project_id, new_db)` applied right after the first `get_projects` call to simulate
         /// a project moving shards mid-snapshot.
@@ -445,9 +436,7 @@ mod tests {
         /// Fails every `get_projects` call after the first.
         fail_after_first_project_batch: Mutex<bool>,
         delete_error: Mutex<Option<String>>,
-        get_project_calls: Mutex<usize>,
         get_projects_calls: Mutex<usize>,
-        get_function_calls: Mutex<usize>,
         get_functions_calls: Mutex<usize>,
     }
 
@@ -474,15 +463,7 @@ mod tests {
             Ok(self.schedules.lock().unwrap().clone())
         }
 
-        async fn get_project(&self, project_id: &str) -> Result<Option<ProjectRecord>, String> {
-            *self.get_project_calls.lock().unwrap() += 1;
-            if let Some(err) = self.read_error.lock().unwrap().clone() {
-                return Err(err);
-            }
-            Ok(self.projects.lock().unwrap().get(project_id).cloned())
-        }
-
-        async fn get_projects(&self, project_ids: &[String]) -> Result<HashMap<String, ProjectRecord>, String> {
+        async fn get_projects(&self, project_ids: &[&str]) -> Result<HashMap<String, ProjectRecord>, String> {
             let call = {
                 let mut count = self.get_projects_calls.lock().unwrap();
                 *count += 1;
@@ -497,7 +478,7 @@ mod tests {
             let mut projects = self.projects.lock().unwrap();
             let mut out = HashMap::new();
             for id in project_ids {
-                if let Some(project) = projects.get(id) {
+                if let Some(project) = projects.get(*id) {
                     out.insert(project.id.clone(), project.clone());
                 }
             }
@@ -510,22 +491,10 @@ mod tests {
             Ok(out)
         }
 
-        async fn get_function(
-            &self,
-            project: &ProjectRecord,
-            function_id: &str,
-        ) -> Result<Option<FunctionRecord>, String> {
-            *self.get_function_calls.lock().unwrap() += 1;
-            if self.function_error_db.lock().unwrap().as_deref() == Some(project.database.as_str()) {
-                return Err(format!("shard {} down", project.database));
-            }
-            Ok(self.functions.lock().unwrap().get(&(project.database.clone(), function_id.to_owned())).cloned())
-        }
-
         async fn get_functions(
             &self,
             project: &ProjectRecord,
-            function_ids: &[String],
+            function_ids: &[&str],
         ) -> Result<HashMap<String, FunctionRecord>, String> {
             *self.get_functions_calls.lock().unwrap() += 1;
             if self.function_error_db.lock().unwrap().as_deref() == Some(project.database.as_str()) {
@@ -534,7 +503,7 @@ mod tests {
             let functions = self.functions.lock().unwrap();
             let mut out = HashMap::new();
             for id in function_ids {
-                if let Some(func) = functions.get(&(project.database.clone(), id.clone())) {
+                if let Some(func) = functions.get(&(project.database.clone(), (*id).to_owned())) {
                     out.insert(func.id.clone(), func.clone());
                 }
             }
@@ -913,9 +882,7 @@ mod tests {
         scheduler.reconcile(true).await.unwrap();
         assert_eq!(scheduler.count(), 4);
         assert_eq!(*store.get_projects_calls.lock().unwrap(), 1);
-        assert_eq!(*store.get_project_calls.lock().unwrap(), 0);
         assert_eq!(*store.get_functions_calls.lock().unwrap(), 2);
-        assert_eq!(*store.get_function_calls.lock().unwrap(), 0);
         assert_eq!(policy.prewarmed_project_counts.lock().unwrap().as_slice(), &[2]);
 
         // What the policy prewarmed is cleared with the batch it was read for.
@@ -991,9 +958,7 @@ mod tests {
         assert!(errors.lock().unwrap().is_empty());
         // 1 initial project batch + 1 post-miss batch re-verification for proj-live; zero per-row fallbacks.
         assert_eq!(*store.get_projects_calls.lock().unwrap(), 2);
-        assert_eq!(*store.get_project_calls.lock().unwrap(), 0);
         assert_eq!(*store.get_functions_calls.lock().unwrap(), 1);
-        assert_eq!(*store.get_function_calls.lock().unwrap(), 0);
         assert_eq!(store.deleted.lock().unwrap().len(), 4);
     }
 
@@ -1025,8 +990,6 @@ mod tests {
         assert!(errors.lock().unwrap().is_empty());
         assert!(store.deleted.lock().unwrap().is_empty());
         assert_eq!(*store.get_projects_calls.lock().unwrap(), 2);
-        assert_eq!(*store.get_project_calls.lock().unwrap(), 0);
         assert_eq!(*store.get_functions_calls.lock().unwrap(), 2);
-        assert_eq!(*store.get_function_calls.lock().unwrap(), 0);
     }
 }
