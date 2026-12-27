@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use appwrite_account::Account;
 use appwrite_account::mock::Mock;
-use appwrite_core::platform::{Module, Route};
+use appwrite_core::platform::{Group, Module, Route};
 
 /// A PHP action, as its source declares it.
 #[derive(Debug)]
@@ -113,6 +113,10 @@ fn check(routes: &[Route], directory: &str, params: impl Fn(&str) -> &'static [&
 
 #[test]
 fn the_oauth2_routes_and_the_session_extension_are_their_php_actions() {
+    // The `auth` group's hook refuses a route that names no method.
+    for route in Account.routes() {
+        assert!(!route.has_group(Group::Auth) || route.labels().authentication.is_some(), "{}", route.name());
+    }
     let names = [
         "updateSession",
         "createOAuth2Session",

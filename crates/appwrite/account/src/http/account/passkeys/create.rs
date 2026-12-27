@@ -1,5 +1,5 @@
 use appwrite_core::platform::params::Text;
-use appwrite_core::platform::{Labels, Limit, Part, Route};
+use appwrite_core::platform::{Authentication, Labels, Limit, Part, Route};
 use appwrite_core::{param, params};
 
 use crate::http::fields::Field::PasskeyId;
@@ -18,7 +18,7 @@ pub const ROUTE: Route = route!(
     sdk: "createPasskey",
     scopes: ACCOUNT,
     groups: GROUPS_AUTH_RECENT_SESSION,
-    labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::Passkey), ..Labels::NONE },
     summary: "Create passkey",
     description: "Start registering a passkey for the currently logged in user. The session must have signed in or completed an MFA challenge within the last 10 minutes. Pass the returned `publicKey` options to `navigator.credentials.create()`, then complete the registration with [Update passkey verification](/docs/references/cloud/client-web/account#updatePasskeyVerification). The passkey stays pending until verified, and the challenge expires after 5 minutes.",
     group: "passkeys",
