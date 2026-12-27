@@ -217,6 +217,19 @@ async fn cloud_databases_are_rendered_by_the_edition_or_declined() {
         let path = format!("{root}/{id}");
         let named = support::send_json(&edition, "PUT", &path, &headers, Some(&json!({"name": "Named"}))).await;
         assert_eq!((named.status, &named.body), (200, &expected), "{}", named.raw);
+        // What the edition can not render is left to PHP with nothing written.
+        let other = json!({"databaseId": format!("other-{product}"), "name": "Other"});
+        let other_name = json!({"name": "Other"});
+        for (method, path, body) in
+            [("POST", root, Some(&other)), ("PUT", path.as_str(), Some(&other_name)), ("DELETE", path.as_str(), None)]
+        {
+            let answer = support::send_json(&declined, method, path, &headers, body).await;
+            assert_eq!(handover(&answer).as_deref(), Some("databaseReplicas"), "{method} {}", answer.raw);
+        }
+        let row = seeded.db.get_document("databases", &format!("other-{product}"), vec![], false).await.unwrap();
+        assert!(row.is_empty());
+        let row = seeded.db.get_document("databases", &id, vec![], false).await.unwrap();
+        assert_eq!(row.string_or_empty("name"), "Named");
         // PHP serves both writes of a database with a compute of its own.
         let dedicated = format!("dedicated-{product}");
         support::database(&seeded.db, &dedicated, product, true, "mysql://user:secret@compute/db").await;

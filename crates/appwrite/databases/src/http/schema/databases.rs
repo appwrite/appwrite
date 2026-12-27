@@ -65,6 +65,8 @@ pub(in crate::http) async fn create(
     document.put("database", Value::from(dsn.as_str()));
     document.put("status", Value::from("ready"));
 
+    // What the edition can not render is left to PHP before anything is written.
+    databases(context, &db, api, std::slice::from_ref(&document)).await?;
     context.commit();
     db.create_document("databases", document).await.map_err(|error| match error.kind() {
         Kind::Duplicate => Error::with_params(ErrorType::DatabaseAlreadyExists, &[&id]),
@@ -135,6 +137,11 @@ pub(in crate::http) async fn update(
     // PHP's `if ($name)`.
     let name = name.filter(|name| !name.is_empty() && name != "0");
     let cloud = context.config().edition == "cloud";
+    let stored = database(&db, api, id, false).await?;
+    if cloud && dedicated(&stored) {
+        return Err(context.refuse(Unported::DedicatedDatabase));
+    }
+    databases(context, &db, api, std::slice::from_ref(&stored)).await?;
     let writing = AtomicBool::new(false);
     // A missing database is no error inside the transaction, which would run it again.
     let updated = Box::pin(db.with_transaction(|| {
@@ -196,6 +203,7 @@ pub(in crate::http) async fn delete(context: &mut ActionContext<'_>, api: Api, i
     if cloud && dedicated(&document) {
         return Err(context.refuse(Unported::DedicatedDatabase));
     }
+    let models = databases(context, &db, api, std::slice::from_ref(&document)).await?;
     let queue = Queue::of(context)?;
     // The compute can be linked after the read above, so the row is read again under its lock.
     let writing = AtomicBool::new(false);
@@ -224,7 +232,6 @@ pub(in crate::http) async fn delete(context: &mut ActionContext<'_>, api: Api, i
     if !cloud {
         context.event_database(&document);
     }
-    let models = databases(context, &db, api, std::slice::from_ref(&document)).await?;
     context.event_payload(&rules::Payload(&models[0]));
     Job {
         operation: Operation::DeleteDatabase,
