@@ -459,14 +459,9 @@ impl<'a> ActionContext<'a> {
     }
 
     /// Publish once after a committed write. An error may follow broker acceptance,
-    /// so never retry or expose the broker's diagnostic in the response.
+    /// so never retry, and answer only a full queue in the broker's words.
     pub async fn enqueue_required<T: Serialize>(&self, queue: &str, message: &T) -> Result<()> {
-        self.0
-            .state
-            .publisher
-            .publish(queue, message)
-            .await
-            .map_err(|_| crate::Error::new(crate::ErrorType::GeneralServerError))
+        Ok(self.0.state.publisher.publish(queue, message).await?)
     }
 
     /// Synchronous cleanup for actions where a publisher exception fails the request.
