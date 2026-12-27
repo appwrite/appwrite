@@ -11,8 +11,9 @@
 //! the envelope's `pid`, so a republish inside the stream's duplicate window is stored once. The
 //! publish waits for the stream's acknowledgement, and is repeated on `Broker\Nats`'s schedule
 //! while the failure says the server could not take it yet (no stream leader, a lost connection,
-//! an acknowledgement that never came) rather than that it refused it. While the stream has no leader
-//! the last delay is repeated, with no new attempt after 10 seconds. The read of the stream's
+//! an acknowledgement that never came) rather than that it refused it. An attempt waits 2 seconds for
+//! its answers, and no new one starts after 10 seconds. While the stream has no leader the last delay is
+//! repeated until then. The read of the stream's
 //! owner before a queue's first publish is repeated on the same schedule when no stream answers. When
 //! it gets no answer at all the message is handed to the client all the same, which can still send it
 //! after reconnecting. A message handed over without a connection is not handed over again before the
@@ -33,6 +34,9 @@ use async_nats::jetstream::context::{
 };
 use async_nats::jetstream::stream::RawMessageErrorKind;
 use async_nats::jetstream::{Context, ErrorCode};
+use futures_util::future::BoxFuture;
+use futures_util::stream::FuturesUnordered;
+use futures_util::{FutureExt, StreamExt};
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use serde_json::Value;
 use utopia_dsn::Dsn;
@@ -61,8 +65,11 @@ const HELD_MESSAGES: usize = 8192;
 /// How often a publish whose message the client holds looks whether it has reconnected.
 const RECONNECT_POLL: Duration = Duration::from_millis(100);
 /// `ConnectionOptions::$requestTimeout`: how long one JetStream API request or acknowledgement may
-/// take. The client's own default for an API request is the whole [`RETRY_BUDGET`].
+/// take, but for the reads of a publish ([`ANSWER_TIMEOUT`]). The client's own default for an API request is the whole [`RETRY_BUDGET`].
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long one step of a publish waits before the publish is repeated. The message keeps its id, so
+/// a step that was only slow is not stored twice, and its answer still counts for [`REQUEST_TIMEOUT`].
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
 /// The default `_APP_REDIS_TIMEOUT` of the PHP publishers: how long a connect or a push may take. A push
 /// that times out may still be stored, so the client's own 500 ms would store a message twice.
 const REDIS_TIMEOUT: Duration = Duration::from_secs(3);
@@ -99,6 +106,8 @@ enum Broker {
 
 struct Nats {
     js: Context,
+    /// `js` for the reads of a publish, which wait [`ANSWER_TIMEOUT`].
+    publishing: Context,
     /// The DSN's stream configuration, for a queue whose stream does not exist yet.
     provision: Provision,
     /// The queue identity each stream was read once and found to belong to
@@ -141,11 +150,20 @@ impl Publisher {
     }
 
     /// A publisher on an existing JetStream context. A missing stream is created as `provision`
-    /// describes it. The publisher's own requests wait 5 seconds, whatever `js` waits, and what is held
-    /// for a lost connection is up to the client's own capacity.
+    /// describes it. Whatever `js` waits, the reads of a publish wait 2 seconds, and its
+    /// acknowledgements and every other request 5. What is held for a lost connection is up to the client's
+    /// own capacity.
     pub fn nats(mut js: Context, provision: Provision) -> Self {
         js.set_timeout(REQUEST_TIMEOUT);
-        Self::new(Broker::Nats(Nats { js, provision, owned: Mutex::default(), duplicates: AtomicU64::new(0) }))
+        let mut publishing = js.clone();
+        publishing.set_timeout(ANSWER_TIMEOUT);
+        Self::new(Broker::Nats(Nats {
+            js,
+            publishing,
+            provision,
+            owned: Mutex::default(),
+            duplicates: AtomicU64::new(0),
+        }))
     }
 
     fn new(broker: Broker) -> Self {
@@ -250,6 +268,10 @@ impl Publisher {
     }
 }
 
+/// The acknowledgements of one publish's attempts, each with how many of its messages were already
+/// stored.
+type Answers = FuturesUnordered<BoxFuture<'static, std::result::Result<u64, PublishError>>>;
+
 /// Why a publish failed, and whether another attempt can succeed.
 enum Attempt {
     /// No stream answered: one is missing, or electing a leader.
@@ -274,28 +296,53 @@ impl Nats {
         let deadline = Instant::now() + RETRY_BUDGET;
         let mut provisioned = false;
         let mut republishes = 0;
+        let mut answers = Answers::new();
         loop {
-            let (error, last) = match self.provisioning_if_absent(queue, &subject, &messages, &mut provisioned).await {
-                Ok(()) => return Ok(()),
-                // The server says so at once, and an election can outlast the schedule.
-                Err(Attempt::NoResponders(error)) => (error, RETRY_DELAYS.last()),
-                Err(Attempt::Lost(error)) => (error, None),
-                Err(Attempt::Held(error, connects)) => {
-                    // Another copy would take the place of another message.
-                    while self.disconnected() == Some(connects) && Instant::now() < deadline {
-                        tokio::time::sleep(RECONNECT_POLL).await;
+            let attempted = Instant::now();
+            let (error, last) =
+                match self.provisioning_if_absent(queue, &subject, &messages, &mut provisioned, &mut answers).await {
+                    Ok(()) => return Ok(()),
+                    // The server says so at once, and an election can outlast the schedule.
+                    Err(Attempt::NoResponders(error)) => (error, RETRY_DELAYS.last()),
+                    Err(Attempt::Lost(error)) => (error, None),
+                    Err(Attempt::Held(error, connects)) => {
+                        // Another copy would take the place of another message.
+                        while self.disconnected() == Some(connects) && Instant::now() < deadline {
+                            tokio::time::sleep(RECONNECT_POLL).await;
+                        }
+                        (error, None)
                     }
-                    (error, None)
-                }
-                Err(Attempt::Refused(error)) => return Err(error),
-            };
-            let Some(delay) = RETRY_DELAYS.get(republishes).or(last).copied() else { return Err(error) };
-            if Instant::now() + delay >= deadline {
+                    Err(Attempt::Refused(_)) if self.stored(&mut answers) => return Ok(()),
+                    Err(Attempt::Refused(error)) => return Err(error),
+                };
+            // An attempt that waited for an answer has waited out its delay.
+            let delay = RETRY_DELAYS
+                .get(republishes)
+                .or(last)
+                .map(|delay| delay.saturating_sub(attempted.elapsed()))
+                .filter(|delay| Instant::now() + *delay < deadline);
+            if let Some(delay) = delay {
+                tokio::time::sleep(delay).await;
+            }
+            if self.stored(&mut answers) {
+                return Ok(());
+            }
+            if delay.is_none() {
                 return Err(error);
             }
             republishes += 1;
-            tokio::time::sleep(delay).await;
         }
+    }
+
+    /// Whether an answer that is already here says an attempt's messages are stored.
+    fn stored(&self, answers: &mut Answers) -> bool {
+        while let Some(Some(answer)) = answers.next().now_or_never() {
+            if let Ok(duplicates) = answer {
+                self.duplicates.fetch_add(duplicates, Ordering::Relaxed);
+                return true;
+            }
+        }
+        false
     }
 
     /// `provisioningIfAbsent()`: checks the stream's owner, then publishes. Only a stream known to
@@ -306,6 +353,7 @@ impl Nats {
         subject: &str,
         messages: &[(String, bytes::Bytes)],
         provisioned: &mut bool,
+        answers: &mut Answers,
     ) -> std::result::Result<(), Attempt> {
         // A client that has lost its connection can still send what it is handed once it is back, so an
         // owner nobody answered for does not hold the message back. The next publish asks again.
@@ -314,13 +362,13 @@ impl Nats {
             Err(Attempt::Lost(_)) => true,
             Err(refused) => return Err(refused),
         };
-        match self.attempt(subject, messages).await {
+        match self.attempt(subject, messages, answers).await {
             Err(Attempt::Lost(Error::Nats(error))) if unread => Err(Attempt::Lost(unowned(&error))),
             Err(Attempt::Held(Error::Nats(error), connects)) if unread => Err(Attempt::Held(unowned(&error), connects)),
             Err(Attempt::NoResponders(_)) if !*provisioned && self.absent(queue).await => {
                 *provisioned = true;
                 Worker::provision(&self.js, queue, &self.provision).await.map_err(Attempt::Refused)?;
-                self.attempt(subject, messages).await
+                self.attempt(subject, messages, answers).await
             }
             outcome => outcome,
         }
@@ -332,7 +380,13 @@ impl Nats {
         (client.connection_state() != State::Connected).then(|| client.statistics().connects.load(Ordering::Relaxed))
     }
 
-    async fn attempt(&self, subject: &str, messages: &[(String, bytes::Bytes)]) -> std::result::Result<(), Attempt> {
+    /// Sends every message, then waits for this attempt's answer or an earlier one's.
+    async fn attempt(
+        &self,
+        subject: &str,
+        messages: &[(String, bytes::Bytes)],
+        answers: &mut Answers,
+    ) -> std::result::Result<(), Attempt> {
         let disconnected = self.disconnected();
         let mut acks = Vec::with_capacity(messages.len());
         for (pid, data) in messages {
@@ -341,23 +395,46 @@ impl Nats {
             headers.insert(CONTENT_TYPE, JSON);
             headers.insert(MESSAGE_ID, pid.as_str());
             let sending = self.js.publish_with_headers(subject.to_owned(), headers, data.clone());
-            acks.push(match tokio::time::timeout(REQUEST_TIMEOUT, sending).await {
+            acks.push(match tokio::time::timeout(ANSWER_TIMEOUT, sending).await {
                 Ok(Ok(ack)) => ack,
                 Ok(Err(error)) if error.kind() != PublishErrorKind::TimedOut => return Err(attempt(error)),
                 // The client is full of messages it could not send yet, and did not take this one.
                 _ => return Err(Attempt::Lost(nats("the client did not take the message in time"))),
             });
         }
-        for ack in acks {
-            let ack = ack.await.map_err(|error| match (attempt(error), disconnected) {
-                (Attempt::Lost(error), Some(connects)) => Attempt::Held(error, connects),
-                (failed, _) => failed,
-            })?;
-            if ack.duplicate {
-                self.duplicates.fetch_add(1, Ordering::Relaxed);
+        answers.push(Box::pin(async move {
+            let mut duplicates = 0;
+            for ack in acks {
+                duplicates += u64::from(ack.await?.duplicate);
             }
-        }
-        Ok(())
+            Ok(duplicates)
+        }));
+        let unanswered = tokio::time::sleep(ANSWER_TIMEOUT);
+        tokio::pin!(unanswered);
+        let error = loop {
+            let answer = tokio::select! {
+                biased;
+                answer = answers.next() => answer,
+                () = &mut unanswered => None,
+            };
+            match answer {
+                Some(Ok(duplicates)) => {
+                    self.duplicates.fetch_add(duplicates, Ordering::Relaxed);
+                    return Ok(());
+                }
+                Some(Err(error)) => match attempt(error) {
+                    // An earlier attempt that ran out says nothing about the others.
+                    Attempt::Lost(_) if !answers.is_empty() => {}
+                    Attempt::Lost(error) => break error,
+                    failed => return Err(failed),
+                },
+                None => break nats("timed out: didn't receive ack in time"),
+            }
+        };
+        Err(match disconnected {
+            Some(connects) => Attempt::Held(error, connects),
+            None => Attempt::Lost(error),
+        })
     }
 
     /// `getQueueSize()` and `getFailedCount()`, with `count()`'s 0 for what JetStream answers 404.
@@ -386,7 +463,7 @@ impl Nats {
     /// `streamIsAbsent()`: only JetStream's "stream not found" says absent. A stream electing a
     /// leader, or a read that timed out, is not.
     async fn absent(&self, queue: &str) -> bool {
-        match self.js.get_stream(work_stream(queue)).await {
+        match self.publishing.get_stream(work_stream(queue)).await {
             Ok(_) => false,
             Err(error) => matches!(
                 error.kind(),
@@ -439,7 +516,7 @@ impl Nats {
         if self.owned.lock().unwrap_or_else(|e| e.into_inner()).get(&stream) == Some(&identity) {
             return Ok(());
         }
-        let Ok(read) = tokio::time::timeout(REQUEST_TIMEOUT, self.js.get_stream(&stream)).await else {
+        let Ok(read) = tokio::time::timeout(ANSWER_TIMEOUT, self.publishing.get_stream(&stream)).await else {
             return Err(Attempt::Lost(nats("the stream's owner could not be read in time")));
         };
         let owner = match read {
