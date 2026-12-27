@@ -25,14 +25,12 @@ async fn action(ctx: &mut ActionContext<'_>, params: Create) -> Result<Reply> {
         ("resourceType", Value::from("files")),
         ("expire", params.expire.as_deref().map_or(Value::Null, Value::from)),
     ])?;
+    let read = source.bucket.roles(PermissionType::Read)?;
     ctx.commit();
     let token = db.create_document(COLLECTION, row).await?;
     ctx.event_param("bucketId", source.bucket.id());
     ctx.event_param("fileId", source.file.id());
     ctx.event_param("tokenId", token.id());
-    ctx.events().bucket = Some(Box::new(appwrite_core::event::BucketContext {
-        read: source.bucket.roles(PermissionType::Read)?,
-        file_security: source.security,
-    }));
+    ctx.events().bucket = Some(Box::new(appwrite_core::event::BucketContext { read, file_security: source.security }));
     Ok(ctx.created(&Token::render(ctx, &token)?))
 }
