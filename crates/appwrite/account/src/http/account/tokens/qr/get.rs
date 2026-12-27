@@ -1,7 +1,6 @@
 //! The signed-in scanner reads the device requesting approval.
 
 use serde_json::json;
-use utopia_database::datetime::Timestamp;
 use utopia_http::Response;
 
 use appwrite_core::database::documents::Attributes;
@@ -36,21 +35,15 @@ pub const ROUTE: Route = route!(
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    // A pending challenge has no owner yet. PHP reads it in the selected project after the
-    // account scope and QR authentication checks and accepts only a QR challenge.
-    let db = context.db()?;
-    let token = db.authorization().skip(db.get_document("challenges", &params.token_id, Vec::new(), false)).await?;
-    if token.is_empty() || token.string("type").as_deref() != Some("qr") {
+    let token = super::challenge(context, &params.token_id).await?;
+    if token.is_empty() {
         return Err(Error::new(ErrorType::UserInvalidToken));
     }
 
     let qr = token.json("qr").unwrap_or_default();
     let field = |key: &str| qr.get(key).and_then(|value| value.as_str()).unwrap_or_default();
     let expire = token.datetime("expire");
-    let status = match qr.get("status").and_then(|value| value.as_str()).unwrap_or("pending") {
-        "pending" if expire.is_some_and(|at| at < Timestamp::now()) => "expired",
-        status => status,
-    };
+    let status = super::status(&qr, expire);
     let device = detect(field("userAgent"));
     let country = field("countryCode");
 
