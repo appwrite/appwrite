@@ -17,7 +17,8 @@ async fn action(
     params: Appwrite,
 ) -> appwrite_core::Result<appwrite_core::platform::Reply> {
     let Appwrite { resources, endpoint, project_id, api_key, on_duplicate } = params;
-    let host = source::host(&endpoint);
+    // PHP's `?: ''`: the host `0` is falsy too.
+    let host = Some(source::host(&endpoint)).filter(|host| host != "0").unwrap_or_default();
     if !source::deployment(&host) {
         source::public(&host).await?;
     }
