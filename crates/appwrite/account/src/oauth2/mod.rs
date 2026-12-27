@@ -27,6 +27,7 @@ mod oidc;
 mod pkce;
 #[cfg(test)]
 mod requests;
+mod social;
 mod x;
 
 use std::sync::{Arc, OnceLock};
@@ -436,6 +437,12 @@ pub(crate) fn adapter(
             Box::new(basic::Adapter::new(basic::Service::Spotify, app_id, app_secret, callback, state, scopes))
         }
         "zoom" => Box::new(basic::Adapter::new(basic::Service::Zoom, app_id, app_secret, callback, state, scopes)),
+        "facebook" => {
+            Box::new(social::Adapter::new(social::Service::Facebook, app_id, app_secret, callback, state, scopes))
+        }
+        "instagram" => {
+            Box::new(social::Adapter::new(social::Service::Instagram, app_id, app_secret, callback, state, scopes))
+        }
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -443,7 +450,7 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 24] = [
+pub(crate) const PORTED: [&str; 26] = [
     "apple",
     "bird",
     "bitbucket",
@@ -452,10 +459,12 @@ pub(crate) const PORTED: [&str; 24] = [
     "dailymotion",
     "discord",
     "dropbox",
+    "facebook",
     "figma",
     "github",
     "gitlab",
     "google",
+    "instagram",
     "microsoft",
     "mock",
     "mock-link-only",
