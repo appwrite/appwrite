@@ -756,10 +756,7 @@ services:
         || PathPrefix(`/v1/monitors`)
         || PathPrefix(`/v1/organization/escalations`)
         || (Method(`GET`) && (
-        Path(`/v1/projects`)
-        || Path(`/v1/organization/projects`)
-        || PathRegexp(`^/v1/organization/projects/[^/]+$`)
-        || PathPrefix(`/v1/reports`)
+        PathPrefix(`/v1/reports`)
         || PathPrefix(`/v1/alerts`)
         || Path(`/v1/migrations`)
         || PathRegexp(`^/v1/migrations/[^/]+$`)
