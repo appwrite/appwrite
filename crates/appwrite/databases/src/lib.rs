@@ -1216,12 +1216,18 @@ mod tests {
             let embeddings = route.namespace() == "embeddings";
             let resource_type = if embeddings { "embeddingsText" } else { "databases" };
             assert_eq!(route.labels().resource_type, Some(resource_type), "{}", route.path());
-            assert_eq!(route.labels().dry_run, write && route.is_rust(), "{}", route.path());
+            let schema_update = matches!(
+                (route.method().as_str(), route.path()),
+                ("PUT", "/v1/databases/:databaseId/collections/:collectionId")
+                    | ("PUT", "/v1/tablesdb/:databaseId/tables/:tableId")
+            );
+            assert_eq!(route.labels().dry_run, write && route.is_rust() && !schema_update, "{}", route.path());
             // PHP audits no write of a transaction.
             assert_eq!(route.audit().is_some(), write && !transaction, "{}", route.path());
             assert_eq!(
                 !route.labels().abuse.is_empty(),
                 (write || post_query)
+                    && !schema_update
                     && (route.is_rust()
                         || transaction
                         || post_query
