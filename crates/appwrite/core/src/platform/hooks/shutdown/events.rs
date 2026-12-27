@@ -31,19 +31,32 @@ impl Job {
         payload: &RawValue,
     ) {
         let Some(first) = events.first() else { return };
+        // Rules, migrations, monitors, deployments, a database's columns, attributes and indexes,
+        // and the project's own events are project data for the Console (`fromPayload()`'s
+        // `projectId` of `console`). They are decided here, before any target of the project,
+        // and published to the Console only (`Realtime::trigger()` skips every other project):
+        // their roles are the project's read roles, which inside the project could match one of
+        // its own teams with the same ID. Whatever the outcome, nothing below runs for them.
+        // The users, teams and presences events that `trigger()` lets through for the console
+        // project are none of these, so no event takes both paths.
+        if event::is_console_only(pattern) {
+            let read = self.project.read_roles();
+            let user_id = params.iter().find(|(key, _)| key == "userId").map(|(_, value)| value.as_str());
+            let message = event::console_realtime_target(pattern, params, &self.project.id, &read)
+                .and_then(|target| target.message(user_id, events, payload));
+            if let Some(message) = message
+                && let Err(e) = self.state.publish("realtime", &message).await
+            {
+                self.publish_failure("realtime", &e.to_string());
+            }
+            return;
+        }
         // The member comes from the payload as rendered, before the fields
         // realtime leaves out (`fromPayload()` reads the whole payload).
         let member = serde_json::from_slice::<Value>(&self.payload)
             .ok()
             .and_then(|p| p.get("userId").and_then(Value::as_str).map(str::to_owned));
-        // A proxy rule change reaches the Console connections of project readers.
-        let rule_update = pattern == "rules.[ruleId].update";
         let target = match (&self.database, &self.bucket) {
-            (None, None) if rule_update => Some(event::RealtimeTarget {
-                channels: vec!["console".to_owned(), format!("projects.{}", self.project.id)],
-                roles: self.project.read_roles(),
-                permissions_changed: false,
-            }),
             (Some(database), _) => {
                 // `fromPayload()` reads the payload as rendered, before the sensitive keys go.
                 let payload = serde_json::from_slice::<Value>(&self.payload).unwrap_or(Value::Null);
@@ -67,12 +80,14 @@ impl Job {
                 let payload = serde_json::from_slice(&self.payload).unwrap_or(Value::Null);
                 event::presence_realtime_target(pattern, params, &payload)
             }
+            (None, None) if pattern.starts_with("reports.") => {
+                event::report_realtime_target(pattern, params, self.project.team_id.as_deref())
+            }
             (None, None) => event::realtime_target(pattern, params, member.as_deref()),
         };
         let Some(target) = target else { return };
         let user_id = params.iter().find(|(key, _)| key == "userId").map(|(_, value)| value.as_str());
-        let project_id = if rule_update { "console" } else { &self.project.id };
-        let Some(message) = event::realtime_message(project_id, &target, user_id, events, payload) else {
+        let Some(message) = event::realtime_message(&self.project.id, &target, user_id, events, payload) else {
             return;
         };
         if let Err(e) = self.state.publish("realtime", &message).await {
