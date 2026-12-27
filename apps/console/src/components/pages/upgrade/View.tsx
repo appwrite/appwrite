@@ -746,7 +746,7 @@ function Checkout({
         fallbackPath={fallbackPath}
         closeAnalytics="upgrade-cancel"
       >
-        <div className="py-6 sm:py-8">
+        <div className="pb-6 sm:pb-8">
           {!selfService ? (
             <ManagedPlanNotice orgId={orgId} />
           ) : (
