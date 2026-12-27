@@ -1328,6 +1328,10 @@ jobs:
     if: needs.changes.outputs.database == 'true'
     runs-on: gcrunner=${{ github.run_id }}-database-crate/runner=e2e
     timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: target/cold-${{ github.run_id }}
+      RUSTC_WRAPPER: ''
+      RUSTC_WORKSPACE_WRAPPER: ''
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1352,17 +1356,6 @@ jobs:
           fi
           rustup toolchain install
 
-      - name: Expose the runner registry to workflow expressions
-        if: runner.environment == 'self-hosted'
-        run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
-
-      - name: Set up kache
-        id: kache
-        uses: $/.github/actions/kache
-        with:
-          bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
-          repository: kache-database
-
       - name: Start the database servers
         timeout-minutes: 10
         run: |
@@ -1377,9 +1370,6 @@ jobs:
       # for both steps.
       - name: Check the filter signatures against the image's utopia-php/database
         env:
-          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
-          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
-          KACHE_DEFERRED_DURABILITY: '0'
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: line-tables-only
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
@@ -1390,39 +1380,39 @@ jobs:
             "${RUNNER_TEMP}/Database.php"
           docker rm database-source >/dev/null
           UTOPIA_DATABASE_PHP="${RUNNER_TEMP}/Database.php" \
-            cargo test --locked -p utopia-database --all-features --lib default_signatures_match_the_php_source
+            cargo test --timings --locked -p utopia-database --all-features --lib default_signatures_match_the_php_source
 
       # The crate's SQL and Redis tests skip a server they cannot reach, so the workspace run in
       # the extension job passes them without running them; here the servers are up.
       - name: Test the database crate against the servers
         env:
-          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
-          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
-          KACHE_DEFERRED_DURABILITY: '0'
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: line-tables-only
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
-        run: cargo test --locked -p utopia-database --all-features
+        run: cargo test --timings --locked -p utopia-database --all-features
 
       - name: Test the databases routes over HTTP against MariaDB and MySQL
         env:
-          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
-          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
-          KACHE_DEFERRED_DURABILITY: '0'
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: line-tables-only
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
-        run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers --test lock_conflicts
+        run: cargo test --timings --locked -p appwrite-databases --test counter_commits --test slow_answers --test lock_conflicts
 
       - name: Test the account routes over HTTP against MariaDB
         env:
-          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
-          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
-          KACHE_DEFERRED_DURABILITY: '0'
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: line-tables-only
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
-        run: cargo test --locked -p appwrite-account --test oauth2 a_deadlock
+        run: cargo test --timings --locked -p appwrite-account --test oauth2 a_deadlock
+
+      - name: Save Cargo build timings
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: database-crate-timings
+          path: target/cold-${{ github.run_id }}/cargo-timings/
+          retention-days: 1
+          if-no-files-found: error
 
   build-rust:
     name: Build / Rust
