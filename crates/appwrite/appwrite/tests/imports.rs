@@ -108,6 +108,8 @@ fn public_imports_resolve() {
     use appwrite::utopia::user_agent as _;
     #[cfg(feature = "utopia-validators")]
     use appwrite::utopia::validators as _;
+    #[cfg(feature = "videos")]
+    use appwrite::videos as _;
     #[cfg(feature = "worker")]
     use appwrite::worker as _;
 }

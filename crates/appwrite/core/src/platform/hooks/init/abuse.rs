@@ -101,6 +101,13 @@ pub(in crate::platform) async fn action_limit(
     Ok(())
 }
 
+impl Context {
+    /// [`action_limit`], for a route served with the whole context.
+    pub async fn check_action_limit(&mut self, key: String, limit: i64, seconds: i64) -> Result<()> {
+        action_limit(self, key, limit, seconds).await
+    }
+}
+
 /// The verdict of a limit of `limit` hits per `seconds` on `key` at `now`:
 /// counted (`check`) or only read, on `abuse` or on nothing.
 async fn verdict(

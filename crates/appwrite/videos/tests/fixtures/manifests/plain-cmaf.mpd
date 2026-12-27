@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?><MPD xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xsi:schemaLocation="urn:mpeg:DASH:schema:MPD:2011 http://standards.iso.org/ittf/PubliclyAvailableStandards/MPEG-DASH_schema_files/DASH-MPD.xsd"
+     profiles="urn:mpeg:dash:profile:isoff-live:2011" type="static" mediaPresentationDuration="PT12.5S" maxSegmentDuration="PT6.0S" minBufferTime="PT12.0S">
+    <ProgramInformation></ProgramInformation>
+    <ServiceDescription id="0"></ServiceDescription>
+    <Period id="0" start="PT0.0S">
+        <AdaptationSet  id="0" contentType="video" startWithSAP="1" segmentAlignment="true" frameRate="30/1" maxWidth="2" par="16:9" lang="und">
+                        <Representation  id="0-p3" mimeType="video/mp4" codecs="avc1.64001e" bandwidth="1" width="2" height="2" sar="1:1">
+            <BaseURL>/v1/videos/plain/outputs/cmaf/renditions/p3/segments/</BaseURL>
+                        <SegmentList timescale="48000" duration="288288" startNumber="1">
+            <Initialization sourceURL="p3s0init?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                                            <SegmentURL media="p3s0n0?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="p3s0n1?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                        </SegmentList>
+        </Representation>
+            </AdaptationSet>
+             </Period>
+</MPD>

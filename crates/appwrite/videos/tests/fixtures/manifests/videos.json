@@ -1,0 +1,1281 @@
+{
+ "videos": [
+  {
+   "$id": "rich",
+   "renditions": [
+    {
+     "$id": "h720",
+     "profileId": "p-h720",
+     "profileInternalId": "1",
+     "name": "1280X720@2000",
+     "output": "hls",
+     "codec": "h264",
+     "status": "ready",
+     "height": 720,
+     "width": 1280,
+     "videoBitRate": 2000,
+     "audioBitRate": 64,
+     "targetDuration": "6.000000",
+     "metadata": {
+      "hls": [
+       {
+        "id": 1,
+        "type": "audio",
+        "language": "eng",
+        "name": "Main \"mix\""
+       },
+       {
+        "id": 2,
+        "type": "audio",
+        "language": "eng"
+       },
+       {
+        "id": 3,
+        "type": "audio",
+        "language": "",
+        "name": ""
+       },
+       {
+        "id": 4,
+        "type": "audio",
+        "language": "eng"
+       },
+       {
+        "id": 0,
+        "type": "video",
+        "bandwidth": "2600000",
+        "resolution": "1280x720",
+        "codecs": "avc1.64001e"
+       }
+      ]
+     },
+     "segments": [
+      {
+       "$id": "h720s0n0",
+       "fileName": "h720s0n0.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "6.000000"
+      },
+      {
+       "$id": "h720s0n1",
+       "fileName": "h720s0n1.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "2.500000"
+      },
+      {
+       "$id": "h720s1n0",
+       "fileName": "h720s1n0.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 0,
+       "duration": "6.000000"
+      },
+      {
+       "$id": "h720s1n1",
+       "fileName": "h720s1n1.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 0,
+       "duration": "2.500000"
+      }
+     ]
+    },
+    {
+     "$id": "h360",
+     "profileId": "p-h360",
+     "profileInternalId": "1",
+     "name": "640X360@890",
+     "output": "hls",
+     "codec": "h264",
+     "status": "ready",
+     "height": 360,
+     "width": 640,
+     "videoBitRate": 890,
+     "audioBitRate": 64,
+     "targetDuration": "6.000000",
+     "metadata": {
+      "hls": [
+       {
+        "id": 1,
+        "type": "audio",
+        "language": "eng",
+        "name": "Main \"mix\""
+       },
+       {
+        "id": 2,
+        "type": "audio",
+        "language": "eng"
+       },
+       {
+        "id": 3,
+        "type": "audio",
+        "language": "",
+        "name": ""
+       },
+       {
+        "id": 4,
+        "type": "audio",
+        "language": "eng"
+       },
+       {
+        "id": 0,
+        "type": "video",
+        "bandwidth": "1200000",
+        "resolution": "640x360",
+        "codecs": "avc1.64001e"
+       }
+      ]
+     },
+     "segments": [
+      {
+       "$id": "h360s0n0",
+       "fileName": "h360s0n0.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "6.000000"
+      },
+      {
+       "$id": "h360s0n1",
+       "fileName": "h360s0n1.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "2.500000"
+      },
+      {
+       "$id": "h360s1n0",
+       "fileName": "h360s1n0.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 0,
+       "duration": "6.000000"
+      },
+      {
+       "$id": "h360s1n1",
+       "fileName": "h360s1n1.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 0,
+       "duration": "2.500000"
+      }
+     ]
+    },
+    {
+     "$id": "v360",
+     "profileId": "p-v360",
+     "profileInternalId": "1",
+     "name": "640X360@500",
+     "output": "hls",
+     "codec": "hevc",
+     "status": "ready",
+     "height": 360,
+     "width": 640,
+     "videoBitRate": 500,
+     "audioBitRate": 64,
+     "targetDuration": "6.000000",
+     "metadata": {
+      "hls": [
+       {
+        "id": 0,
+        "type": "video",
+        "bandwidth": "1200000",
+        "resolution": "640x360",
+        "codecs": "avc1.64001e"
+       }
+      ]
+     },
+     "segments": [
+      {
+       "$id": "v360s0n0",
+       "fileName": "v360s0n0.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "6.000000"
+      },
+      {
+       "$id": "v360s0n1",
+       "fileName": "v360s0n1.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "2.500000"
+      }
+     ]
+    },
+    {
+     "$id": "d720",
+     "profileId": "p-d720",
+     "profileInternalId": "1",
+     "name": "1280X720@2000",
+     "output": "dash",
+     "codec": "h264",
+     "status": "ready",
+     "height": 720,
+     "width": 1280,
+     "videoBitRate": 2000,
+     "audioBitRate": 64,
+     "targetDuration": "6.000000",
+     "metadata": {
+      "mpd": {
+       "attributes": {
+        "profiles": "urn:mpeg:dash:profile:isoff-live:2011",
+        "type": "static",
+        "mediaPresentationDuration": "PT12.5S",
+        "maxSegmentDuration": "PT6.0S",
+        "minBufferTime": "PT12.0S"
+       },
+       "adaptations": [
+        {
+         "id": "0",
+         "attributes": {
+          "id": "0",
+          "contentType": "video",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true",
+          "frameRate": "30/1",
+          "maxWidth": "1280",
+          "par": "16:9",
+          "lang": "und"
+         },
+         "representation": {
+          "attributes": {
+           "id": "0",
+           "mimeType": "video/mp4",
+           "codecs": "avc1.64001e",
+           "bandwidth": "2000000",
+           "width": "1280",
+           "height": "720",
+           "sar": "1:1"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1",
+            "timescale": "90000"
+           }
+          }
+         }
+        },
+        {
+         "id": "1",
+         "attributes": {
+          "id": "1",
+          "contentType": "audio",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true",
+          "lang": "eng"
+         },
+         "representation": {
+          "attributes": {
+           "id": "1",
+           "mimeType": "audio/mp4",
+           "codecs": "mp4a.40.2",
+           "bandwidth": "64000",
+           "audioSamplingRate": "48000"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1",
+            "timescale": "90000"
+           }
+          }
+         }
+        },
+        {
+         "id": "2",
+         "attributes": {
+          "id": "2",
+          "contentType": "audio",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true",
+          "lang": "eng"
+         },
+         "representation": {
+          "attributes": {
+           "id": "2",
+           "mimeType": "audio/mp4",
+           "codecs": "mp4a.40.2",
+           "bandwidth": "64000",
+           "audioSamplingRate": "48000"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1",
+            "timescale": "90000"
+           }
+          }
+         }
+        },
+        {
+         "id": "3",
+         "attributes": {
+          "id": "3",
+          "contentType": "audio",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true"
+         },
+         "representation": {
+          "attributes": {
+           "id": "3",
+           "mimeType": "audio/mp4",
+           "codecs": "mp4a.40.2",
+           "bandwidth": "64000",
+           "audioSamplingRate": "48000"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1",
+            "timescale": "90000"
+           }
+          }
+         }
+        },
+        {
+         "id": "4",
+         "attributes": {
+          "id": "4",
+          "contentType": "audio",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true",
+          "lang": "fr&\"é\""
+         },
+         "representation": {
+          "attributes": {
+           "id": "4",
+           "mimeType": "audio/mp4",
+           "codecs": "mp4a.40.2",
+           "bandwidth": "64000",
+           "audioSamplingRate": "48000"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1",
+            "timescale": "90000"
+           }
+          }
+         }
+        }
+       ]
+      }
+     },
+     "segments": [
+      {
+       "$id": "d720s0init",
+       "fileName": "d720s0init.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 1
+      },
+      {
+       "$id": "d720s0n0",
+       "fileName": "d720s0n0.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d720s0n1",
+       "fileName": "d720s0n1.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d720s0n2",
+       "fileName": "d720s0n2.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "0.488"
+      },
+      {
+       "$id": "d720s1init",
+       "fileName": "d720s1init.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 1
+      },
+      {
+       "$id": "d720s1n0",
+       "fileName": "d720s1n0.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d720s1n1",
+       "fileName": "d720s1n1.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d720s1n2",
+       "fileName": "d720s1n2.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 0,
+       "duration": "0.488"
+      },
+      {
+       "$id": "d720s2init",
+       "fileName": "d720s2init.ts",
+       "path": "/p/",
+       "streamId": 2,
+       "isInit": 1
+      },
+      {
+       "$id": "d720s2n0",
+       "fileName": "d720s2n0.ts",
+       "path": "/p/",
+       "streamId": 2,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d720s2n1",
+       "fileName": "d720s2n1.ts",
+       "path": "/p/",
+       "streamId": 2,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d720s2n2",
+       "fileName": "d720s2n2.ts",
+       "path": "/p/",
+       "streamId": 2,
+       "isInit": 0,
+       "duration": "0.488"
+      },
+      {
+       "$id": "d720s3init",
+       "fileName": "d720s3init.ts",
+       "path": "/p/",
+       "streamId": 3,
+       "isInit": 1
+      },
+      {
+       "$id": "d720s3n0",
+       "fileName": "d720s3n0.ts",
+       "path": "/p/",
+       "streamId": 3,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d720s3n1",
+       "fileName": "d720s3n1.ts",
+       "path": "/p/",
+       "streamId": 3,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d720s3n2",
+       "fileName": "d720s3n2.ts",
+       "path": "/p/",
+       "streamId": 3,
+       "isInit": 0,
+       "duration": "0.488"
+      },
+      {
+       "$id": "d720s4init",
+       "fileName": "d720s4init.ts",
+       "path": "/p/",
+       "streamId": 4,
+       "isInit": 1
+      },
+      {
+       "$id": "d720s4n0",
+       "fileName": "d720s4n0.ts",
+       "path": "/p/",
+       "streamId": 4,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d720s4n1",
+       "fileName": "d720s4n1.ts",
+       "path": "/p/",
+       "streamId": 4,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d720s4n2",
+       "fileName": "d720s4n2.ts",
+       "path": "/p/",
+       "streamId": 4,
+       "isInit": 0,
+       "duration": "0.488"
+      }
+     ]
+    },
+    {
+     "$id": "d360",
+     "profileId": "p-d360",
+     "profileInternalId": "1",
+     "name": "640X360@890",
+     "output": "dash",
+     "codec": "h264",
+     "status": "ready",
+     "height": 360,
+     "width": 640,
+     "videoBitRate": 890,
+     "audioBitRate": 64,
+     "targetDuration": "6.000000",
+     "metadata": {
+      "mpd": {
+       "attributes": {
+        "profiles": "urn:mpeg:dash:profile:isoff-live:2011",
+        "type": "static",
+        "mediaPresentationDuration": "PT12.5S",
+        "maxSegmentDuration": "PT6.0S",
+        "minBufferTime": "PT12.0S"
+       },
+       "adaptations": [
+        {
+         "id": "0",
+         "attributes": {
+          "id": "0",
+          "contentType": "video",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true",
+          "frameRate": "30/1",
+          "maxWidth": "640",
+          "par": "16:9",
+          "lang": "und"
+         },
+         "representation": {
+          "attributes": {
+           "id": "0",
+           "mimeType": "video/mp4",
+           "codecs": "avc1.64001e",
+           "bandwidth": "890000",
+           "width": "640",
+           "height": "360",
+           "sar": "1:1"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1",
+            "timescale": "90000"
+           }
+          }
+         }
+        },
+        {
+         "id": "1",
+         "attributes": {
+          "id": "1",
+          "contentType": "audio",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true",
+          "lang": "eng"
+         },
+         "representation": {
+          "attributes": {
+           "id": "1",
+           "mimeType": "audio/mp4",
+           "codecs": "mp4a.40.2",
+           "bandwidth": "64000",
+           "audioSamplingRate": "48000"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1",
+            "timescale": "90000"
+           }
+          }
+         }
+        },
+        {
+         "id": "2",
+         "attributes": {
+          "id": "2",
+          "contentType": "audio",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true",
+          "lang": "eng"
+         },
+         "representation": {
+          "attributes": {
+           "id": "2",
+           "mimeType": "audio/mp4",
+           "codecs": "mp4a.40.2",
+           "bandwidth": "64000",
+           "audioSamplingRate": "48000"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1",
+            "timescale": "90000"
+           }
+          }
+         }
+        },
+        {
+         "id": "3",
+         "attributes": {
+          "id": "3",
+          "contentType": "audio",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true"
+         },
+         "representation": {
+          "attributes": {
+           "id": "3",
+           "mimeType": "audio/mp4",
+           "codecs": "mp4a.40.2",
+           "bandwidth": "64000",
+           "audioSamplingRate": "48000"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1",
+            "timescale": "90000"
+           }
+          }
+         }
+        },
+        {
+         "id": "4",
+         "attributes": {
+          "id": "4",
+          "contentType": "audio",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true",
+          "lang": "fr&\"é\""
+         },
+         "representation": {
+          "attributes": {
+           "id": "4",
+           "mimeType": "audio/mp4",
+           "codecs": "mp4a.40.2",
+           "bandwidth": "64000",
+           "audioSamplingRate": "48000"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1",
+            "timescale": "90000"
+           }
+          }
+         }
+        }
+       ]
+      }
+     },
+     "segments": [
+      {
+       "$id": "d360s0init",
+       "fileName": "d360s0init.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 1
+      },
+      {
+       "$id": "d360s0n0",
+       "fileName": "d360s0n0.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d360s0n1",
+       "fileName": "d360s0n1.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d360s0n2",
+       "fileName": "d360s0n2.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "0.488"
+      },
+      {
+       "$id": "d360s1init",
+       "fileName": "d360s1init.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 1
+      },
+      {
+       "$id": "d360s1n0",
+       "fileName": "d360s1n0.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d360s1n1",
+       "fileName": "d360s1n1.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d360s1n2",
+       "fileName": "d360s1n2.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 0,
+       "duration": "0.488"
+      },
+      {
+       "$id": "d360s2init",
+       "fileName": "d360s2init.ts",
+       "path": "/p/",
+       "streamId": 2,
+       "isInit": 1
+      },
+      {
+       "$id": "d360s2n0",
+       "fileName": "d360s2n0.ts",
+       "path": "/p/",
+       "streamId": 2,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d360s2n1",
+       "fileName": "d360s2n1.ts",
+       "path": "/p/",
+       "streamId": 2,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d360s2n2",
+       "fileName": "d360s2n2.ts",
+       "path": "/p/",
+       "streamId": 2,
+       "isInit": 0,
+       "duration": "0.488"
+      },
+      {
+       "$id": "d360s3init",
+       "fileName": "d360s3init.ts",
+       "path": "/p/",
+       "streamId": 3,
+       "isInit": 1
+      },
+      {
+       "$id": "d360s3n0",
+       "fileName": "d360s3n0.ts",
+       "path": "/p/",
+       "streamId": 3,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d360s3n1",
+       "fileName": "d360s3n1.ts",
+       "path": "/p/",
+       "streamId": 3,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d360s3n2",
+       "fileName": "d360s3n2.ts",
+       "path": "/p/",
+       "streamId": 3,
+       "isInit": 0,
+       "duration": "0.488"
+      },
+      {
+       "$id": "d360s4init",
+       "fileName": "d360s4init.ts",
+       "path": "/p/",
+       "streamId": 4,
+       "isInit": 1
+      },
+      {
+       "$id": "d360s4n0",
+       "fileName": "d360s4n0.ts",
+       "path": "/p/",
+       "streamId": 4,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d360s4n1",
+       "fileName": "d360s4n1.ts",
+       "path": "/p/",
+       "streamId": 4,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "d360s4n2",
+       "fileName": "d360s4n2.ts",
+       "path": "/p/",
+       "streamId": 4,
+       "isInit": 0,
+       "duration": "0.488"
+      }
+     ]
+    },
+    {
+     "$id": "c360",
+     "profileId": "p-c360",
+     "profileInternalId": "1",
+     "name": "640X360@890",
+     "output": "cmaf",
+     "codec": null,
+     "status": "ready",
+     "height": 360,
+     "width": 640,
+     "videoBitRate": 890,
+     "audioBitRate": 64,
+     "targetDuration": "6.000000",
+     "metadata": {
+      "hls": [
+       {
+        "id": 1,
+        "type": "audio",
+        "language": "eng"
+       },
+       {
+        "id": 0,
+        "type": "video",
+        "bandwidth": "1200000",
+        "resolution": "640x360",
+        "codecs": "avc1.64001e"
+       }
+      ],
+      "mpd": {
+       "attributes": {
+        "profiles": "urn:mpeg:dash:profile:isoff-live:2011",
+        "type": "static",
+        "mediaPresentationDuration": "PT12.5S",
+        "maxSegmentDuration": "PT6.0S",
+        "minBufferTime": "PT12.0S"
+       },
+       "adaptations": [
+        {
+         "id": "0",
+         "attributes": {
+          "id": "0",
+          "contentType": "video",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true",
+          "frameRate": "30/1",
+          "maxWidth": "640",
+          "par": "16:9",
+          "lang": "und"
+         },
+         "representation": {
+          "attributes": {
+           "id": "0",
+           "mimeType": "video/mp4",
+           "codecs": "avc1.64001e",
+           "bandwidth": "890000",
+           "width": "640",
+           "height": "360",
+           "sar": "1:1"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1",
+            "timescale": "90000"
+           }
+          }
+         }
+        },
+        {
+         "id": "1",
+         "attributes": {
+          "id": "1",
+          "contentType": "audio",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true",
+          "lang": "eng"
+         },
+         "representation": {
+          "attributes": {
+           "id": "1",
+           "mimeType": "audio/mp4",
+           "codecs": "mp4a.40.2",
+           "bandwidth": "64000",
+           "audioSamplingRate": "48000"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1",
+            "timescale": "90000"
+           }
+          }
+         }
+        }
+       ]
+      }
+     },
+     "segments": [
+      {
+       "$id": "c360s0init",
+       "fileName": "c360s0init.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 1
+      },
+      {
+       "$id": "c360s0n0",
+       "fileName": "c360s0n0.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "c360s0n1",
+       "fileName": "c360s0n1.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "c360s0n2",
+       "fileName": "c360s0n2.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "0.488"
+      },
+      {
+       "$id": "c360s1init",
+       "fileName": "c360s1init.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 1
+      },
+      {
+       "$id": "c360s1n0",
+       "fileName": "c360s1n0.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "c360s1n1",
+       "fileName": "c360s1n1.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 0,
+       "duration": "6.006"
+      },
+      {
+       "$id": "c360s1n2",
+       "fileName": "c360s1n2.ts",
+       "path": "/p/",
+       "streamId": 1,
+       "isInit": 0,
+       "duration": "0.488"
+      }
+     ]
+    }
+   ],
+   "captions": [
+    {
+     "$id": "capeng",
+     "name": "English (it's)",
+     "code": "eng",
+     "default": true,
+     "status": "ready",
+     "fileId": "f",
+     "targetDuration": "12.4",
+     "segments": [
+      {
+       "$id": "capseg",
+       "fileName": "capseg.ts",
+       "path": "/p/",
+       "duration": "12.4"
+      }
+     ]
+    },
+    {
+     "$id": "capfra",
+     "name": "Français",
+     "code": "fra",
+     "default": false,
+     "status": "ready",
+     "targetDuration": "3",
+     "segments": [
+      {
+       "$id": "capseg2",
+       "fileName": "capseg2.ts",
+       "path": "/p/",
+       "duration": "3"
+      }
+     ]
+    },
+    {
+     "$id": "capwait",
+     "name": "Waiting",
+     "code": "deu",
+     "default": false,
+     "status": "pending",
+     "segments": []
+    }
+   ]
+  },
+  {
+   "$id": "plain",
+   "renditions": [
+    {
+     "$id": "p1",
+     "profileId": "p-p1",
+     "profileInternalId": "1",
+     "name": "640X360@890",
+     "output": "hls",
+     "codec": "h264",
+     "status": "ready",
+     "height": 360,
+     "width": 640,
+     "videoBitRate": 890,
+     "audioBitRate": 64,
+     "targetDuration": "6.000000",
+     "metadata": {
+      "hls": [
+       {
+        "id": 0,
+        "type": "video",
+        "bandwidth": "1200000",
+        "resolution": "640x360",
+        "codecs": "avc1.64001e"
+       }
+      ]
+     },
+     "segments": [
+      {
+       "$id": "p1s0n0",
+       "fileName": "p1s0n0.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "6.000000"
+      },
+      {
+       "$id": "p1s0n1",
+       "fileName": "p1s0n1.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "2.500000"
+      }
+     ]
+    },
+    {
+     "$id": "p2",
+     "profileId": "p-p2",
+     "profileInternalId": "1",
+     "name": "640X360@890",
+     "output": "dash",
+     "codec": "h264",
+     "status": "ready",
+     "height": 360,
+     "width": 640,
+     "videoBitRate": 890,
+     "audioBitRate": 64,
+     "targetDuration": null,
+     "metadata": {
+      "mpd": {
+       "attributes": {
+        "profiles": "urn:mpeg:dash:profile:isoff-live:2011",
+        "type": "static",
+        "mediaPresentationDuration": "PT12.5S",
+        "maxSegmentDuration": "PT6.0S",
+        "minBufferTime": "PT12.0S"
+       },
+       "adaptations": [
+        {
+         "id": "0",
+         "attributes": {
+          "id": "0",
+          "contentType": "video",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true",
+          "frameRate": "30/1",
+          "maxWidth": "640",
+          "par": "16:9",
+          "lang": "und"
+         },
+         "representation": {
+          "attributes": {
+           "id": "0",
+           "mimeType": "video/mp4",
+           "codecs": "avc1.64001e",
+           "bandwidth": "890000",
+           "width": "640",
+           "height": "360",
+           "sar": "1:1"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1"
+           }
+          }
+         }
+        }
+       ]
+      }
+     },
+     "segments": [
+      {
+       "$id": "p2s0init",
+       "fileName": "p2s0init.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 1
+      },
+      {
+       "$id": "p2s0n0",
+       "fileName": "p2s0n0.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0
+      },
+      {
+       "$id": "p2s0n1",
+       "fileName": "p2s0n1.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0
+      },
+      {
+       "$id": "p2s0n2",
+       "fileName": "p2s0n2.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0
+      }
+     ]
+    },
+    {
+     "$id": "p3",
+     "profileId": "p-p3",
+     "profileInternalId": "1",
+     "name": "0X0@0",
+     "output": "cmaf",
+     "codec": "h264",
+     "status": "ready",
+     "height": 0,
+     "width": 0,
+     "videoBitRate": 0,
+     "audioBitRate": 64,
+     "targetDuration": "6.006",
+     "metadata": {
+      "hls": [
+       {
+        "id": 0,
+        "type": "video",
+        "resolution": "",
+        "bandwidth": 64000
+       }
+      ],
+      "mpd": {
+       "attributes": {
+        "profiles": "urn:mpeg:dash:profile:isoff-live:2011",
+        "type": "static",
+        "mediaPresentationDuration": "PT12.5S",
+        "maxSegmentDuration": "PT6.0S",
+        "minBufferTime": "PT12.0S"
+       },
+       "adaptations": [
+        {
+         "id": "0",
+         "attributes": {
+          "id": "0",
+          "contentType": "video",
+          "startWithSAP": "1",
+          "segmentAlignment": "true",
+          "bitstreamSwitching": "true",
+          "frameRate": "30/1",
+          "maxWidth": "2",
+          "par": "16:9",
+          "lang": "und"
+         },
+         "representation": {
+          "attributes": {
+           "id": "0",
+           "mimeType": "video/mp4",
+           "codecs": "avc1.64001e",
+           "bandwidth": "1",
+           "width": "2",
+           "height": "2",
+           "sar": "1:1"
+          },
+          "segmentList": {
+           "attributes": {
+            "startNumber": "1",
+            "timescale": "48000"
+           }
+          }
+         }
+        }
+       ]
+      }
+     },
+     "segments": [
+      {
+       "$id": "p3s0init",
+       "fileName": "p3s0init.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 1
+      },
+      {
+       "$id": "p3s0n0",
+       "fileName": "p3s0n0.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0,
+       "duration": "6"
+      },
+      {
+       "$id": "p3s0n1",
+       "fileName": "p3s0n1.ts",
+       "path": "/p/",
+       "streamId": 0,
+       "isInit": 0
+      }
+     ]
+    }
+   ],
+   "captions": []
+  }
+ ]
+}

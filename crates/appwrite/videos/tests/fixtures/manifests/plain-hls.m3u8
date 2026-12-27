@@ -1,0 +1,6 @@
+#EXTM3U
+#EXT-X-VERSION:4
+
+
+#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=640x360,NAME="640X360@890",CODECS="avc1.64001e"
+/v1/videos/plain/outputs/hls/renditions/p1/streams/0/playlist.m3u8?project=console-project&environment=env+1&updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00

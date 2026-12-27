@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?><MPD xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xsi:schemaLocation="urn:mpeg:DASH:schema:MPD:2011 http://standards.iso.org/ittf/PubliclyAvailableStandards/MPEG-DASH_schema_files/DASH-MPD.xsd"
+     profiles="urn:mpeg:dash:profile:isoff-live:2011" type="static" mediaPresentationDuration="PT12.5S" maxSegmentDuration="PT6.0S" minBufferTime="PT12.0S">
+    <ProgramInformation></ProgramInformation>
+    <ServiceDescription id="0"></ServiceDescription>
+    <Period id="0" start="PT0.0S">
+        <AdaptationSet  id="0" contentType="video" startWithSAP="1" segmentAlignment="true" frameRate="30/1" maxWidth="640" par="16:9" lang="und">
+                        <Representation  id="0-c360" mimeType="video/mp4" codecs="avc1.64001e" bandwidth="890000" width="640" height="360" sar="1:1">
+            <BaseURL>/v1/videos/rich/outputs/cmaf/renditions/c360/segments/</BaseURL>
+                        <SegmentList timescale="90000" startNumber="1">
+            <Initialization sourceURL="c360s0init?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                        <SegmentTimeline>
+                                <S t="0" d="540540" r="1"/>
+                                <S d="43920"/>
+                            </SegmentTimeline>
+                                                            <SegmentURL media="c360s0n0?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="c360s0n1?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="c360s0n2?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                        </SegmentList>
+        </Representation>
+            </AdaptationSet>
+        <AdaptationSet  id="1" contentType="audio" startWithSAP="1" segmentAlignment="true" lang="eng">
+                        <Representation  id="1-c360" mimeType="audio/mp4" codecs="mp4a.40.2" bandwidth="64000" audioSamplingRate="48000">
+            <BaseURL>/v1/videos/rich/outputs/cmaf/renditions/c360/segments/</BaseURL>
+                           <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2" />
+                         <SegmentList timescale="90000" startNumber="1">
+            <Initialization sourceURL="c360s1init?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                        <SegmentTimeline>
+                                <S t="0" d="540540" r="1"/>
+                                <S d="43920"/>
+                            </SegmentTimeline>
+                                                            <SegmentURL media="c360s1n0?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="c360s1n1?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="c360s1n2?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                        </SegmentList>
+        </Representation>
+            </AdaptationSet>
+                  <AdaptationSet id="2" lang="eng" mimeType="text/vtt">
+             <Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle" />
+             <Representation id="capeng" bandwidth="256">
+                <BaseURL>/v1/videos/rich/outputs/cmaf/captions/capeng/manifest?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00</BaseURL>
+            </Representation>
+        </AdaptationSet>
+                 <AdaptationSet id="3" lang="fra" mimeType="text/vtt">
+             <Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle" />
+             <Representation id="capfra" bandwidth="256">
+                <BaseURL>/v1/videos/rich/outputs/cmaf/captions/capfra/manifest?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00</BaseURL>
+            </Representation>
+        </AdaptationSet>
+            </Period>
+</MPD>
