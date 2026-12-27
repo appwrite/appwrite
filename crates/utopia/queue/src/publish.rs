@@ -71,6 +71,20 @@ pub struct Publisher {
     failures: Failures,
 }
 
+/// One publish in progress. It is counted when it is dropped.
+struct Publishing<'a> {
+    failures: &'a Failures,
+    queue: &'a str,
+    messages: usize,
+    failed: bool,
+}
+
+impl Drop for Publishing<'_> {
+    fn drop(&mut self) {
+        self.failures.published(self.queue, self.messages, self.failed);
+    }
+}
+
 #[expect(clippy::large_enum_variant, reason = "one per connection")]
 enum Broker {
     Nats(Nats),
@@ -177,7 +191,9 @@ impl Publisher {
     }
 
     async fn enqueue(&self, queue: &str, messages: Vec<(String, Vec<u8>)>) -> Result<()> {
-        let count = messages.len();
+        // Counted as failed unless the publish ends with the messages stored, also when the caller
+        // stops waiting for it.
+        let mut publish = Publishing { failures: &self.failures, queue, messages: messages.len(), failed: true };
         let enqueued = match &self.broker {
             Broker::Nats(broker) => broker.publish(queue, messages).await,
             Broker::Redis(redis) => {
@@ -190,7 +206,7 @@ impl Publisher {
                 push.exec_async(&mut redis).await.map_err(Error::from)
             }
         };
-        self.failures.published(queue, count, enqueued.is_err());
+        publish.failed = enqueued.is_err();
         enqueued
     }
 
