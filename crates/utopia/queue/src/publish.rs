@@ -11,7 +11,8 @@
 //! the envelope's `pid`, so a republish inside the stream's duplicate window is stored once. The
 //! publish waits for the stream's acknowledgement, and is repeated on `Broker\Nats`'s schedule
 //! while the failure says the server could not take it yet (no stream leader, a lost connection,
-//! an acknowledgement that never came) rather than that it refused it. The read of the stream's
+//! an acknowledgement that never came) rather than that it refused it. While the stream has no leader
+//! the last delay is repeated, with no new attempt after 10 seconds. The read of the stream's
 //! owner before a queue's first publish is repeated on the same schedule when no stream answers. When
 //! it gets no answer at all the message is handed to the client all the same, which can still send it
 //! after reconnecting.
@@ -243,12 +244,14 @@ impl Nats {
         let mut provisioned = false;
         let mut republishes = 0;
         loop {
-            let error = match self.provisioning_if_absent(queue, &subject, &messages, &mut provisioned).await {
+            let (error, last) = match self.provisioning_if_absent(queue, &subject, &messages, &mut provisioned).await {
                 Ok(()) => return Ok(()),
-                Err(Attempt::NoResponders(error) | Attempt::Lost(error)) => error,
+                // The server says so at once, and an election can outlast the schedule.
+                Err(Attempt::NoResponders(error)) => (error, RETRY_DELAYS.last()),
+                Err(Attempt::Lost(error)) => (error, None),
                 Err(Attempt::Refused(error)) => return Err(error),
             };
-            let Some(delay) = RETRY_DELAYS.get(republishes).copied() else { return Err(error) };
+            let Some(delay) = RETRY_DELAYS.get(republishes).or(last).copied() else { return Err(error) };
             if Instant::now() + delay >= deadline {
                 return Err(error);
             }
