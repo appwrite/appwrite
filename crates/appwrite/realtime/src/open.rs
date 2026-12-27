@@ -11,7 +11,6 @@ use appwrite_core::network::{client_ip, validate_origin};
 use appwrite_core::platform::{RealtimeLimits, State, origin};
 use serde_json::{Map, Value, json};
 use tokio_websockets::CloseCode;
-use utopia_abuse::time_limit::Redis;
 use utopia_database::Authorization;
 use utopia_database::datetime::Timestamp;
 use utopia_http::Request;
@@ -198,10 +197,10 @@ pub(crate) async fn open(state: &State, request: &Request, owners: &Arc<Owners>)
 /// Whether the client's address opened too often. When the count cannot be kept, the connection
 /// is let in, as the API lets a request in.
 async fn busy(state: &State, ip: &str) -> bool {
-    let Some(store) = state.abuse.clone().filter(|_| state.config.abuse) else {
+    let Some(store) = state.timelimit().filter(|_| state.config.abuse) else {
         return false;
     };
-    limited(Redis::new(store), ip, Timestamp::now().unix()).await.unwrap_or_else(|error| {
+    limited(store, ip, Timestamp::now().unix()).await.unwrap_or_else(|error| {
         tracing::warn!(%error, "abuse check failed");
         false
     })

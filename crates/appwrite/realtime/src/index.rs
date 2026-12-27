@@ -173,6 +173,34 @@ impl Listening {
         }
     }
 
+    /// Recheck access after waiting for a message count. A renewable session may
+    /// have been extended, while a token keeps its original deadline.
+    pub(crate) async fn current(&self, state: &State, replacing: impl Fn() -> bool) -> bool {
+        let mut permission = self.permission.clone();
+        loop {
+            let checking = match &*permission.borrow_and_update() {
+                Permission::Closed(_) => return false,
+                Permission::Checking(_) => true,
+                Permission::Active(grant) if expired(grant.deadline) => {
+                    // A replacement uses only the newly supplied session. Authentication
+                    // checks its own deadline and installs the new grant under the index lock.
+                    if replacing() {
+                        return true;
+                    }
+                    false
+                }
+                Permission::Active(_) => return true,
+            };
+            if checking {
+                if permission.changed().await.is_err() {
+                    return false;
+                }
+            } else {
+                self.refresh(state).await;
+            }
+        }
+    }
+
     pub(crate) async fn refresh(&self, state: &State) {
         self.index.refresh(state, Change::One(self.connection)).await;
     }
