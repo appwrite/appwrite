@@ -442,6 +442,18 @@ final class DeletesTest extends TestCase
         $this->assertSame(['kept'], $this->projectIds());
     }
 
+    public function testDeletingAnOrganizationDeletesMoreThanOnePageOfProjects(): void
+    {
+        // More than the 25 rows find() returns when no limit is given.
+        for ($i = 1; $i <= 30; $i++) {
+            $this->addSchedule("project{$i}", "function{$i}");
+        }
+
+        $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
+
+        $this->assertSame([], $this->projectIds());
+    }
+
     private function organization(): DeleteMessage
     {
         return new DeleteMessage(type: DELETE_TYPE_TEAM_PROJECTS, document: new Document(['$id' => 'team', '$sequence' => '1']));
