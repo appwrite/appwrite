@@ -59,7 +59,7 @@ impl crate::platform::ActionContext<'_> {
             let update = db.skip_filters(Some(skipped.as_slice()), db.update_document("projects", &id, changes));
             match db.with_request_timestamp(Some(since), update).await {
                 Ok(updated) => {
-                    self.forget_project_by_id(&db, &id).await?;
+                    self.forget_local_project(&id);
                     return Ok(updated);
                 }
                 Err(error) if error.is_a(Kind::Conflict) => {
