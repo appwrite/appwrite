@@ -2,14 +2,14 @@ import { createMiddleware } from '@tanstack/react-start'
 import { classifyAgentUserAgent } from '@/lib/agent-user-agent'
 import { respondWithPrebuiltOrRuntime } from '@/lib/seo/export-response'
 import { DEFAULT_LLMS_ORIGIN } from '@/lib/seo/llms'
-import { generateLlmsTxt } from '@/lib/seo/llms-content'
+import { generateDocsMarkdownIndex, generateLlmsTxt } from '@/lib/seo/llms-content'
 import { MARKDOWN_TWIN_PAGES, markdownTwinPage } from '@/lib/seo/markdown-twins'
-import { generateDocsMarkdownIndex } from '@/lib/seo/llms-content'
 import { MARKETING_SITE_ORIGIN } from '@/lib/marketing/urls'
 import {
   HOME_LINK_HEADER,
   HOME_MARKDOWN_FRONTMATTER,
   notFoundMarkdown,
+  PREFERS_MARKDOWN_HEADER,
   prefersMarkdown,
 } from '@/lib/seo/markdown-negotiation'
 import { trackServerPageview } from '@/lib/server-analytics'
@@ -81,7 +81,10 @@ export const markdownNegotiationMiddleware = createMiddleware({
       throw new Response(index.body, { status: index.status, headers })
     }
 
+    // Never trust a client-sent value.
+    request.headers.delete(PREFERS_MARKDOWN_HEADER)
     if (markdown) {
+      request.headers.set(PREFERS_MARKDOWN_HEADER, '1')
       // TanStack answers 406 unless HTML is acceptable; let the router run so a
       // missing page still reports 404 (RFC 9110 lets us ignore Accept).
       request.headers.append('Accept', 'text/html;q=0.1')

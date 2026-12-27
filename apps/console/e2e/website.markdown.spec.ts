@@ -522,4 +522,12 @@ test.describe('docs Accept: text/markdown negotiation', () => {
     expect(response.status()).toBe(200)
     expect(response.headers()['content-type']).toContain('text/html')
   })
+
+  test('honors a low Markdown quality', async ({ request }) => {
+    const response = await request.get('/docs/apis/graphql', {
+      headers: { Accept: 'text/markdown;q=0.05' },
+    })
+
+    expect(response.headers()['content-type']).toContain('text/markdown')
+  })
 })

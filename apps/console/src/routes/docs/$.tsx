@@ -8,7 +8,7 @@ import { respondWithPrebuiltOrRuntime } from '@/lib/seo/export-response'
 import { generateDocsLlmsTxt } from '@/lib/seo/llms-content'
 import { trackServerPageview } from '@/lib/server-analytics'
 import { getDocsRouteHead } from '@/lib/docs/route-meta'
-import { prefersMarkdown } from '@/lib/seo/markdown-negotiation'
+import { PREFERS_MARKDOWN_HEADER } from '@/lib/seo/markdown-negotiation'
 import { MARKETING_SITE_ORIGIN } from '@/lib/marketing/urls'
 import {
   getDocsArticleSchema,
@@ -38,7 +38,10 @@ export const Route = createFileRoute('/docs/$')({
 
         // A page URL that prefers Markdown gets the same export as its `.md` URL.
         const isMarkdownUrl = splat.endsWith('.md')
-        if (!isMarkdownUrl && !prefersMarkdown(request.headers.get('accept'))) {
+        if (
+          !isMarkdownUrl &&
+          request.headers.get(PREFERS_MARKDOWN_HEADER) !== '1'
+        ) {
           return next()
         }
 
