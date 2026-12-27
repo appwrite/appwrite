@@ -952,12 +952,7 @@ fn database_context(parents: &Parents) -> DatabaseContext {
 /// `withPermissionPurge()`'s first purge (`ListCache::purged()`): its failure refuses the write
 /// (`Unavailable`, answered as `general_cache_unavailable`).
 pub(crate) async fn purge_before(lists: &ListCache) -> Result<()> {
-    lists.purge().await.map(|_| ()).map_err(|_| {
-        Error::with_message(
-            ErrorType::GeneralCacheUnavailable,
-            format!("Failed to purge the cached list responses of {}", lists.key()),
-        )
-    })
+    lists.purge().await.map(|_| ()).map_err(|_| Error::new(ErrorType::GeneralCacheUnavailable))
 }
 
 /// `withPermissionPurge()`'s purge after the write: its failure is logged.
