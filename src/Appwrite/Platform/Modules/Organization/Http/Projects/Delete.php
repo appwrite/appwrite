@@ -12,6 +12,7 @@ use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Scope\HTTP;
@@ -69,9 +70,10 @@ class Delete extends Action
         Document $team,
     ) {
         // Read unopened, as it is removed below: the job of a delete that stopped before removing
-        // the row may have taken the project's keys, and the caller's retry has to finish it
+        // the row may have taken the project's keys, and the caller's retry has to finish it.
+        // Found, not fetched by ID: that would cache the unopened row for every other reader
         $project = $dbForPlatform->skipFilters(
-            fn () => $dbForPlatform->getDocument('projects', $projectId),
+            fn () => $dbForPlatform->findOne('projects', [Query::equal('$id', [$projectId])]),
             [...APP_PROJECTS_SUBQUERIES, 'encrypt']
         );
 

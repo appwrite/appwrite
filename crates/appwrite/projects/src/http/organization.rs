@@ -4,6 +4,7 @@ use appwrite_core::database::filters;
 use appwrite_core::platform::params::Queries;
 use appwrite_core::platform::{ActionContext, Group, Reply};
 use appwrite_core::{Error, ErrorType, Result};
+use utopia_database::Query;
 
 pub mod delete;
 pub mod get;
@@ -61,10 +62,16 @@ pub async fn rename(
 
 async fn delete(ctx: &mut ActionContext<'_>, project: &str) -> Result<Reply> {
     let db = ctx.platform_db()?;
-    // The job of an earlier attempt may already have removed the keys that open the row.
+    // The job of an earlier attempt may already have removed the keys that open the row. Found, not
+    // fetched by ID: that would cache the unopened row for every other reader.
     let mut skipped = filters::names(filters::PROJECTS_SUBQUERIES);
     skipped.push("encrypt".to_owned());
-    let row = db.skip_filters(Some(skipped.as_slice()), selected(ctx, project)).await?;
+    let (_, sequence) = ctx.team().await?.ok_or_else(|| Error::new(ErrorType::TeamNotFound))?;
+    let read = db.find_one("projects", vec![Query::equal("$id", [project])]);
+    let row = db.skip_filters(Some(skipped.as_slice()), read).await?;
+    if row.is_empty() || row.string_or_empty("teamInternalId") != sequence {
+        return Err(Error::new(ErrorType::ProjectNotFound));
+    }
     let payload = php_std::Value::Array(row.plain_copy())
         .try_to_json()
         .ok_or_else(|| Error::new(ErrorType::GeneralServerError))?;
