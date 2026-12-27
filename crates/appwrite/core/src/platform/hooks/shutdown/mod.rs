@@ -570,13 +570,13 @@ impl Job {
 
     async fn publish<T: serde::Serialize>(&self, queue: &str, payload: &T) {
         if let Err(e) = self.state.publisher.publish(queue, payload).await {
-            self.publish_failure(queue, &e);
+            self.publish_failure(queue, &e.to_string());
         }
     }
 
     async fn publish_value(&self, queue: &str, payload: Value) {
         if let Err(e) = self.state.publisher.publish_value(queue, payload).await {
-            self.publish_failure(queue, &e);
+            self.publish_failure(queue, &e.to_string());
         }
     }
 }

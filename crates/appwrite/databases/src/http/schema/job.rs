@@ -1,9 +1,9 @@
 //! The jobs of the databases worker (`Appwrite\Event\Message\Database`), which carries out what
 //! a schema write only records.
 
+use appwrite_core::Result;
 use appwrite_core::database::documents::sequence_text;
 use appwrite_core::platform::ActionContext;
-use appwrite_core::{Error, Result};
 use serde_json::{Value as Json, json};
 use utopia_database::{Document, Value};
 
@@ -95,7 +95,7 @@ impl Job<'_> {
             "database": copy(self.database),
             "events": context.event_names()?,
         });
-        context.publisher().publish(&queue.0, &message).await.map_err(Error::internal)
+        Ok(context.publisher().publish(&queue.0, &message).await?)
     }
 }
 
