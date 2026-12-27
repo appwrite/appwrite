@@ -4,8 +4,10 @@ use appwrite_core::platform::params::Queries;
 use appwrite_core::platform::{ActionContext, Group, Reply};
 use appwrite_core::{Error, ErrorType, Result};
 
+pub mod delete;
 pub mod get;
 pub mod list;
+pub mod update;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Organization];
 const AUTH: &[&str] = &["Admin", "Key", "Organization"];
@@ -33,11 +35,19 @@ async fn selected(ctx: &ActionContext<'_>, project: &str) -> Result<utopia_datab
     Ok(row)
 }
 
-pub async fn update(ctx: &mut ActionContext<'_>, project: &str, name: &str) -> Result<Reply> {
+pub async fn rename(
+    ctx: &mut ActionContext<'_>,
+    project: &str,
+    name: &str,
+    visible: fn(&utopia_database::Document) -> bool,
+) -> Result<Reply> {
     if ctx.render().before(1, 9, 5) {
         return Err(ctx.refuse(Unported::ProjectFormat));
     }
     let row = selected(ctx, project).await?;
+    if !visible(&row) {
+        return Err(Error::new(ErrorType::ProjectNotFound));
+    }
     let db = ctx.platform_db()?;
     let mut changes = utopia_database::Document::default();
     changes.put("name", name.into());
@@ -48,7 +58,7 @@ pub async fn update(ctx: &mut ActionContext<'_>, project: &str, name: &str) -> R
     Ok(ctx.ok(&ctx.project_answer(&updated)?))
 }
 
-pub async fn delete(ctx: &mut ActionContext<'_>, project: &str) -> Result<Reply> {
+async fn delete(ctx: &mut ActionContext<'_>, project: &str) -> Result<Reply> {
     let row = selected(ctx, project).await?;
     let db = ctx.platform_db()?;
     let payload = php_std::Value::Array(row.plain_copy())

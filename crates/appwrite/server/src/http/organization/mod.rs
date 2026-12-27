@@ -52,15 +52,6 @@ params! { spec CreateProject {
     param!("region", Field::Region, "Project Region."),
 } }
 
-params! { spec Project {
-    param!("projectId", Uid, "Project unique ID."),
-} }
-
-params! { spec UpdateProject {
-    param!("projectId", Uid, "Project unique ID."),
-    param!("name", Field::Name, "Project name. Max length: 128 chars."),
-} }
-
 params! { spec CreateKey {
     param!("projectId", Uid, "Project unique ID."),
     param!("keyId", Field::CustomKeyId, "Key ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
@@ -135,8 +126,8 @@ pub(crate) const ROUTES: &[Route] = &[
     projects::create::ROUTE,
     appwrite_projects::organization::list::ROUTE,
     appwrite_projects::organization::get::ROUTE,
-    projects::update::ROUTE,
-    projects::delete::ROUTE,
+    appwrite_projects::organization::update::ROUTE,
+    appwrite_projects::organization::delete::ROUTE,
     projects::keys::create::ROUTE,
     projects::keys::ephemeral::create::ROUTE,
     projects::keys::list::ROUTE,
