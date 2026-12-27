@@ -502,10 +502,16 @@ fn on_delete(default: Value, nullable: bool) -> Value {
 fn delete_action(
     context: &Context,
     name: &str,
+    nullable: bool,
 ) -> Result<Option<utopia_database::relationship::RelationshipDeleteAction>> {
     use utopia_database::relationship::RelationshipDeleteAction;
     use utopia_validators::object::{Nullable, WhiteList};
-    let action = context.optional(name, Value::Null, &Nullable(WhiteList::strict(&delete_actions())))?;
+    let actions = WhiteList::strict(&delete_actions());
+    let action = if nullable {
+        context.optional(name, Value::Null, &Nullable(actions))?
+    } else {
+        context.optional(name, Value::Null, &actions)?
+    };
     Ok(action.as_str().and_then(RelationshipDeleteAction::try_from_value))
 }
 
@@ -519,7 +525,7 @@ impl Input for OnDelete {
     type Output = Option<utopia_database::relationship::RelationshipDeleteAction>;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
-        delete_action(context, name)
+        delete_action(context, name, self.0)
     }
 }
 
