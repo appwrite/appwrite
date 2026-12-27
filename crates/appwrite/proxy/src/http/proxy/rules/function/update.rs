@@ -23,7 +23,7 @@ pub const ROUTE: Route = route!(
     summary: "Update function rule",
     description: "Update the function and VCS branch a function proxy rule executes. The rule domain cannot be changed.",
     group: "rules", auth: AUTH, params: Params, responses: &[ok!("proxyRule")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

@@ -31,7 +31,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "",
     params: Params,
     responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
@@ -86,7 +86,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
     context.event_param("functionId", function.id());
     context.event_param("deploymentId", deployment.id());
     deployment.put("$sequence", Value::from(deployment.sequence_text().as_str()));
-    context.enqueue_delete("document", php_std::Value::Array(deployment.plain_copy()).to_json()).await;
+    context.enqueue_delete_required("document", php_std::Value::Array(deployment.plain_copy()).to_json()).await?;
     Ok(context.no_content())
 }
 

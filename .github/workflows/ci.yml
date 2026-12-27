@@ -1793,6 +1793,7 @@ jobs:
             /v1/vcs/gitea/authorize /v1/vcs/bitbucket/authorize \
             /v1/vcs/origin/authorize /v1/vcs/entire/authorize \
             /v1/vcs/installations /v1/vcs/installations/unknown /v1/vcs/installations/unknown/namespaces \
+            /v1/videos /v1/videos/codecs /v1/videos/unknown /v1/videos/unknown/renditions /v1/videos/unknown/captions \
             /v1/webhooks /v1/webhooks/unknown /v1/projects/unknown/webhooks /v1/projects/unknown/webhooks/unknown \
             /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets \
             /v1/reports /v1/reports/unknown /v1/reports/unknown/insights /v1/reports/unknown/insights/unknown \
@@ -2170,7 +2171,7 @@ jobs:
             /usr/src/code/tests/e2e/Services/Functions/FunctionsConsoleClientTest.php \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomClientTest.php \
             /usr/src/code/tests/e2e/Services/FunctionsSchedule/FunctionsScheduleCustomServerTest.php \
-            --filter '/::test(CreateExecutionWithJWT|BinaryResponseIsRefusedWithoutAJSONAcceptHeader|DeleteFunction|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership|DeleteScheduledExecution|DeleteScheduledExecutionRequiresOwnership|CreateFunctionVariable|UpdateVariable|DeleteVariable)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+            --filter '/::test(CreateExecutionWithJWT|BinaryResponseIsRefusedWithoutAJSONAcceptHeader|DeleteFunction|DeleteDeployment|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership|DeleteScheduledExecution|DeleteScheduledExecutionRequiresOwnership|CreateFunctionVariable|UpdateVariable|DeleteVariable)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
