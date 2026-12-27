@@ -7,6 +7,7 @@ namespace Utopia\Video\Tests;
 use PHPUnit\Framework\TestCase;
 use Utopia\Video\Encoder;
 use Utopia\Video\Format\X264;
+use Utopia\Video\Output;
 use Utopia\Video\Output\Hls;
 use Utopia\Video\Packager;
 use Utopia\Video\Progress;
@@ -85,6 +86,15 @@ abstract class Adapters extends TestCase
     protected function format(): X264
     {
         return new X264()->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']);
+    }
+
+    /**
+     * What the packaging tests ask for. HLS unless the adapter cannot write it:
+     * Shaka packages fragmented MP4 only, so its suite asks for DASH.
+     */
+    protected function packaging(): Output
+    {
+        return new Hls()->segment(2);
     }
 
     public function testNamesEveryAdapter(): void
@@ -169,7 +179,7 @@ abstract class Adapters extends TestCase
             ->open($this->source())
             ->format($this->format())
             ->add(new Representation(320, 240, 400, 64))
-            ->output(new Hls()->segment(2))
+            ->output($this->packaging())
             ->pack($this->dir);
 
         $this->assertNotEmpty($package->segments());
@@ -192,7 +202,7 @@ abstract class Adapters extends TestCase
             ->open($this->source())
             ->format($this->format())
             ->add(new Representation(320, 240, 400, 64))
-            ->output(new Hls()->segment(2))
+            ->output($this->packaging())
             ->on(Packager::SEGMENT, function (mixed $written) use (&$shipped): void {
                 $this->assertInstanceOf(Written::class, $written);
                 $this->assertArrayNotHasKey($written->file, $shipped, $written->file.' was reported twice');
@@ -234,7 +244,7 @@ abstract class Adapters extends TestCase
 
         $this->packager()
             ->open($this->source())
-            ->output(new Hls())
+            ->output($this->packaging())
             ->pack($this->dir);
     }
 
@@ -246,7 +256,7 @@ abstract class Adapters extends TestCase
             ->open($this->source())
             ->format($this->format())
             ->add(new Representation(320, 240, 400, 64))
-            ->output(new Hls()->segment(2))
+            ->output($this->packaging())
             ->on(Packager::PROGRESS, function (mixed $progress) use (&$seen): void {
                 $this->assertInstanceOf(Progress::class, $progress);
                 $seen[] = $progress->percent;
@@ -288,7 +298,7 @@ abstract class Adapters extends TestCase
                 ->open($this->source())
                 ->format($this->format())
                 ->add(new Representation(320, 240, 400, 64))
-                ->output(new Hls()->segment(2))
+                ->output($this->packaging())
                 ->pack($this->dir.'/round'.$round);
         }
 
@@ -314,7 +324,7 @@ abstract class Adapters extends TestCase
             ->open($this->source())
             ->format($this->format())
             ->add(new Representation(320, 240, 400, 64))
-            ->output(new Hls()->segment(2))
+            ->output($this->packaging())
             ->pack($this->dir);
 
         $this->assertGreaterThan(0, $seen);
@@ -354,7 +364,7 @@ abstract class Adapters extends TestCase
             ->open($this->source())
             ->format($this->format())
             ->add(new Representation(320, 240, 400, 64))
-            ->output(new Hls()->segment(2))
+            ->output($this->packaging())
             ->pack($this->dir);
 
         $this->assertSame(0, $seen);
@@ -383,7 +393,7 @@ abstract class Adapters extends TestCase
     {
         $packager = $this->packager()
             ->open($this->source())
-            ->output(new Hls())
+            ->output($this->packaging())
             ->add(new Representation(320, 240, 400));
 
         $packager->open($this->source());

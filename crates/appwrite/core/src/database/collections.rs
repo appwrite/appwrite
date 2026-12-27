@@ -753,6 +753,8 @@ pub const PROJECT_COLLECTIONS: &[&str] = &[
     "videosProfiles",
     "videosCaptions",
     "videosCaptionsSegments",
+    "videosDrmProviders",
+    "videosDrmKeys",
     "reviews",
     "reviewFindings",
     "reviewLearnings",

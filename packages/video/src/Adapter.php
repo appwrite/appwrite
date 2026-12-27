@@ -10,6 +10,7 @@ use Utopia\Video\Adapter\FFprobe;
 use Utopia\Video\Adapter\Mock;
 use Utopia\Video\Adapter\Packager;
 use Utopia\Video\Adapter\Probe;
+use Utopia\Video\Adapter\Shaka;
 use Utopia\Video\Exception\Input;
 use Utopia\Video\Exception\Runtime;
 use Utopia\Video\Exception\Unsupported;
@@ -363,6 +364,7 @@ abstract class Adapter
     ): Packager {
         return match ($name) {
             FFmpeg::NAME => new FFmpeg($binary, $timeout, $threads, $level),
+            Shaka::NAME => new Shaka($binary, $timeout, level: $level),
             Mock::NAME => new Mock(level: $level),
             default => throw new Unsupported('No packager named "'.$name.'"'),
         };
@@ -555,6 +557,7 @@ abstract class Adapter
      * @param  list<string>  $command
      * @param  callable(string):void|null  $stdout
      * @param  callable(string):void|null  $stderr
+     * @param  callable():void|null  $tick  See Process::run().
      * @return string The tail of stderr.
      *
      * @throws Runtime
@@ -564,9 +567,10 @@ abstract class Adapter
         ?callable $stdout = null,
         ?callable $stderr = null,
         ?int $timeout = null,
+        ?callable $tick = null,
     ): string {
         try {
-            return Process::run($command, $stdout, $stderr, $timeout ?? $this->timeout);
+            return Process::run($command, $stdout, $stderr, $timeout ?? $this->timeout, $tick);
         } catch (Runtime $e) {
             $this->reportError($e->getMessage());
 

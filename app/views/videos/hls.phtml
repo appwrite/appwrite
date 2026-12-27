@@ -2,6 +2,9 @@
 #EXT-X-VERSION:<?php echo $this->getParam('map') ? 7 : 4; ?><?php echo PHP_EOL?>
 #EXT-X-TARGETDURATION:<?php echo $this->getParam('targetDuration', 0)?><?php echo PHP_EOL?>
 #EXT-X-MEDIA-SEQUENCE:0
+<?php foreach ($this->getParam('keys', []) as $key): ?>
+#EXT-X-KEY:<?php echo $key; ?><?php echo PHP_EOL?>
+<?php endforeach; ?>
 <?php if ($this->getParam('map')): ?>
 #EXT-X-MAP:URI="<?php echo $this->getParam('map'); ?>"<?php echo PHP_EOL?>
 <?php endif; ?>

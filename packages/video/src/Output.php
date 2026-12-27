@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Utopia\Video;
 
+use Utopia\Video\Exception\Unsupported;
+
 /**
  * How a package should be laid out on disk.
  *
@@ -32,10 +34,41 @@ abstract class Output
     /** @var list<string> */
     protected array $params = [];
 
+    protected ?Protection $protection = null;
+
     /**
      * Which of the constants above this output represents.
      */
     abstract public function type(): string;
+
+    /**
+     * Encrypt the package.
+     *
+     * Only a packager that can encrypt accepts a protected output, and the
+     * package it returns is checked to be encrypted with this key before it is
+     * handed back: a protected output is never written in the clear.
+     *
+     * Only fragmented MP4 can be protected here. HLS segments are MPEG-TS; for
+     * encrypted HLS, package CMAF, which HLS players read as well.
+     *
+     * @throws Unsupported
+     */
+    public function protect(Protection $protection): static
+    {
+        if ($this->type() === self::HLS) {
+            throw new Unsupported('MPEG-TS segments cannot be protected; package CMAF for encrypted HLS');
+        }
+
+        $copy = clone $this;
+        $copy->protection = $protection;
+
+        return $copy;
+    }
+
+    public function protection(): ?Protection
+    {
+        return $this->protection;
+    }
 
     /**
      * Target segment length in seconds.

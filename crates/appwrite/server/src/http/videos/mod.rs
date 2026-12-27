@@ -1,6 +1,6 @@
 //! Video SDK declarations in PHP service order.
 use appwrite_core::platform::params::{Bool, CustomId, OptionalUid, Parameter, Text, Uid};
-use appwrite_core::platform::{Group, Labels, Route};
+use appwrite_core::platform::{Group, Labels, Limit, Part, Route};
 use appwrite_core::validators::LIMIT_ARRAY_PARAMS_SIZE;
 use appwrite_core::{param, params, route};
 use serde_json::{Value, json};
@@ -10,6 +10,11 @@ use crate::http::{LOCATION_AUTH, StaticQueries};
 
 const GROUPS: &[Group] = &[Group::Api, Group::Videos];
 const AUTH: &[&str] = &["Admin", "Session", "Key", "JWT"];
+/// A licence request counts against the video it unlocks.
+const LICENSE: Labels = Labels {
+    abuse: &[Limit::attempts(&[Part::ProjectId, Part::Ip, Part::Url, Part::Param("videoId")], 60, 60)],
+    ..Labels::NONE
+};
 
 enum Field {
     CaptionName(bool),
@@ -21,6 +26,8 @@ enum Field {
     Dimension,
     ThumbnailFormat,
     Output,
+    Protection,
+    UpdateProtection,
 }
 
 impl Parameter for Field {
@@ -44,6 +51,12 @@ impl Parameter for Field {
             }
             Self::Output => {
                 json!({"default":"","validator":"WhiteList","values":["hls","dash","cmaf"],"strict":true,"enum":{"name":"VideoOutput"}})
+            }
+            Self::Protection => {
+                json!({"default":"none","validator":"WhiteList","values":["none","drm"],"strict":true,"optional":true,"enum":{"name":"VideoProtection"}})
+            }
+            Self::UpdateProtection => {
+                json!({"default":null,"validator":"WhiteList","values":["none","drm"],"strict":true,"nullable":true,"optional":true,"enum":{"name":"VideoProtection"}})
             }
         }
     }
@@ -86,5 +99,10 @@ pub(crate) const ROUTES: &[Route] = &[
     outputs::renditions::segments::get::ROUTE,
     outputs::captions::manifest::get::ROUTE,
     outputs::captions::segments::get::ROUTE,
+    outputs::licenses::widevine::create::ROUTE,
+    outputs::licenses::playready::create::ROUTE,
+    outputs::licenses::fairplay::create::ROUTE,
+    outputs::licenses::fairplay::certificate::get::ROUTE,
+    outputs::licenses::clearkey::create::ROUTE,
     codecs::list::ROUTE,
 ];
