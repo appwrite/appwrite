@@ -12059,4 +12059,450 @@ trait ProjectBase
 
         return new CURLFile($tarPath, 'application/x-gzip', \basename($tarPath));
     }
+
+    // Video DRM providers: a project connects one per type, so each test starts from none
+
+    /** Google's published test account. */
+    private const VIDEO_WIDEVINE_SECRET = '1ae8ccd0e7985cc0b6203a55855a1034afc252980e970ca90e5202689f947ab9';
+
+    private const VIDEO_WIDEVINE_IV = 'd58ce954203b7c9a9a9d467f59839249';
+
+    /** A key server's address: never called by these tests, only validated. */
+    private const VIDEO_FAIRPLAY_ENDPOINT = 'https://example.com/fairplay';
+
+    private const VIDEO_FAIRPLAY_SECRET = 'a-secret-shared-with-the-fairplay-key-server';
+
+    private function clearVideoProviders(): void
+    {
+        $list = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $this->buildHeaders());
+        $this->assertSame(200, $list['headers']['status-code']);
+
+        foreach ($list['body']['providers'] as $provider) {
+            $this->client->call(Client::METHOD_DELETE, '/project/videos/providers/' . $provider['$id'], $this->buildHeaders());
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    private function createVideoProvider(string $type, array $params = []): array
+    {
+        $defaults = match ($type) {
+            'widevine' => ['signer' => 'widevine_test', 'secret' => self::VIDEO_WIDEVINE_SECRET, 'iv' => self::VIDEO_WIDEVINE_IV, 'endpoint' => 'https://license.uat.widevine.com'],
+            'playready' => ['endpoint' => 'https://test.playready.microsoft.com/service/rightsmanager.asmx?cfg=(kid:{kid},contentkey:{key:base64},ckt:{type})'],
+            'fairplay' => ['certificate' => \base64_encode(self::fairPlayCertificate()), 'endpoint' => self::VIDEO_FAIRPLAY_ENDPOINT, 'secret' => self::VIDEO_FAIRPLAY_SECRET],
+            default => [],
+        };
+
+        return $this->client->call(Client::METHOD_POST, '/project/videos/providers/' . $type, $this->buildHeaders(), \array_merge([
+            'providerId' => Id::unique(),
+            'name' => \ucfirst($type),
+        ], $defaults, $params));
+    }
+
+    /** A FairPlay application certificate, DER: self-signed for tests, its private key never kept. */
+    private static function fairPlayCertificate(): string
+    {
+        return (string) \file_get_contents(__DIR__ . '/../../../resources/fairplay.cer');
+    }
+
+    /**
+     * No answer may carry a credential, whatever it is asked.
+     *
+     * @param array<string, mixed> $response
+     */
+    private function assertNoVideoProviderSecrets(array $response): void
+    {
+        $body = (string) \json_encode($response['body']);
+
+        foreach ([self::VIDEO_WIDEVINE_SECRET, self::VIDEO_WIDEVINE_IV, self::VIDEO_FAIRPLAY_SECRET] as $secret) {
+            $this->assertStringNotContainsString($secret, $body);
+        }
+
+        $this->assertArrayNotHasKey('credentials', \is_array($response['body']) ? $response['body'] : []);
+    }
+
+    public function testCreateVideoProviderWidevine(): void
+    {
+        $this->clearVideoProviders();
+
+        $created = $this->createVideoProvider('widevine', ['duration' => 3600]);
+
+        $this->assertSame(201, $created['headers']['status-code']);
+        $this->assertSame('widevine', $created['body']['provider']);
+        $this->assertSame('Widevine', $created['body']['name']);
+        $this->assertTrue($created['body']['enabled']);
+        $this->assertSame([
+            'signer' => 'widevine_test',
+            'endpoint' => 'https://license.uat.widevine.com',
+            'duration' => 3600,
+        ], $created['body']['options']);
+        $this->assertNoVideoProviderSecrets($created);
+
+        $got = $this->client->call(Client::METHOD_GET, '/project/videos/providers/' . $created['body']['$id'], $this->buildHeaders());
+        $this->assertSame(200, $got['headers']['status-code']);
+        $this->assertSame($created['body']['$id'], $got['body']['$id']);
+        $this->assertNoVideoProviderSecrets($got);
+
+        $list = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $this->buildHeaders());
+        $this->assertSame(1, $list['body']['total']);
+        $this->assertNoVideoProviderSecrets($list);
+    }
+
+    public function testCreateVideoProviderPlayReady(): void
+    {
+        $this->clearVideoProviders();
+
+        $created = $this->createVideoProvider('playready');
+
+        $this->assertSame(201, $created['headers']['status-code']);
+        $this->assertSame('playready', $created['body']['provider']);
+        $this->assertStringContainsString('contentkey:{key:base64}', $created['body']['options']['endpoint']);
+        $this->assertNoVideoProviderSecrets($created);
+    }
+
+    public function testCreateVideoProviderFairPlay(): void
+    {
+        $this->clearVideoProviders();
+
+        $created = $this->createVideoProvider('fairplay', ['duration' => 86400]);
+
+        $this->assertSame(201, $created['headers']['status-code']);
+        $this->assertSame('fairplay', $created['body']['provider']);
+        $this->assertSame(['endpoint' => self::VIDEO_FAIRPLAY_ENDPOINT, 'duration' => 86400], $created['body']['options']);
+        $this->assertNoVideoProviderSecrets($created);
+
+        // The key server and Apple's credentials are the account holder's:
+        // Appwrite takes the address and a secret to sign with, nothing else.
+        $short = $this->createVideoProvider('fairplay', ['secret' => 'short']);
+        $this->assertSame(400, $short['headers']['status-code']);
+
+        $noServer = $this->createVideoProvider('fairplay', ['endpoint' => '']);
+        $this->assertSame(400, $noServer['headers']['status-code']);
+    }
+
+    /**
+     * The certificate and the secret belong to the key server they were given
+     * for, so pointing the provider at another one needs both again.
+     */
+    public function testUpdateVideoProviderFairPlayEndpointNeedsCredentials(): void
+    {
+        $this->clearVideoProviders();
+        $id = $this->createVideoProvider('fairplay')['body']['$id'];
+        $path = '/project/videos/providers/fairplay/' . $id;
+
+        $moved = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
+            'endpoint' => 'https://example.org/fairplay',
+            'secret' => self::VIDEO_FAIRPLAY_SECRET,
+        ]);
+        $this->assertSame(400, $moved['headers']['status-code']);
+        $this->assertStringContainsString('"certificate" is required when changing the endpoint', $moved['body']['message']);
+
+        $given = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
+            'endpoint' => 'https://example.org/fairplay',
+            'certificate' => \base64_encode(self::fairPlayCertificate()),
+            'secret' => self::VIDEO_FAIRPLAY_SECRET,
+        ]);
+        $this->assertSame(200, $given['headers']['status-code']);
+        $this->assertSame('https://example.org/fairplay', $given['body']['options']['endpoint']);
+        $this->assertNoVideoProviderSecrets($given);
+
+        // Left out, the secret is kept; cleared, the provider cannot stay enabled.
+        $renamed = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), ['name' => 'Key server']);
+        $this->assertSame(200, $renamed['headers']['status-code']);
+
+        $cleared = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), ['secret' => '']);
+        $this->assertSame(400, $cleared['headers']['status-code']);
+        $this->assertSame('video_provider_missing_credentials', $cleared['body']['type']);
+    }
+
+    /**
+     * A cleared endpoint points the stored certificate and secret at no server,
+     * so clearing it needs neither again. Pointing it at a server afterwards does.
+     */
+    public function testUpdateVideoProviderFairPlayClearedEndpoint(): void
+    {
+        $this->clearVideoProviders();
+        $id = $this->createVideoProvider('fairplay')['body']['$id'];
+        $path = '/project/videos/providers/fairplay/' . $id;
+
+        // Test for SUCCESS
+
+        $cleared = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
+            'endpoint' => '',
+            'enabled' => false,
+        ]);
+        $this->assertSame(200, $cleared['headers']['status-code'], \json_encode($cleared['body']) ?: '');
+        $this->assertFalse($cleared['body']['enabled']);
+        $this->assertArrayNotHasKey('endpoint', $cleared['body']['options']);
+        $this->assertNoVideoProviderSecrets($cleared);
+
+        // Test for FAILURE
+
+        // Without a key server, the provider cannot be enabled.
+        $enabled = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), ['enabled' => true]);
+        $this->assertSame(400, $enabled['headers']['status-code']);
+        $this->assertSame('video_provider_missing_credentials', $enabled['body']['type']);
+
+        // Pointed at a server again, the credentials have to come with it.
+        $pointed = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), ['endpoint' => self::VIDEO_FAIRPLAY_ENDPOINT]);
+        $this->assertSame(400, $pointed['headers']['status-code']);
+        $this->assertStringContainsString('"certificate" is required when changing the endpoint', $pointed['body']['message']);
+    }
+
+    /**
+     * The e2e stack runs in development mode, the only one that offers it.
+     */
+    public function testCreateVideoProviderClearKey(): void
+    {
+        $this->clearVideoProviders();
+
+        $created = $this->createVideoProvider('clearkey');
+
+        $this->assertSame(201, $created['headers']['status-code']);
+        $this->assertSame('clearkey', $created['body']['provider']);
+    }
+
+    public function testCreateVideoProviderOncePerType(): void
+    {
+        $this->clearVideoProviders();
+
+        $this->assertSame(201, $this->createVideoProvider('widevine')['headers']['status-code']);
+
+        $second = $this->createVideoProvider('widevine');
+        $this->assertSame(409, $second['headers']['status-code']);
+        $this->assertSame('video_provider_already_exists', $second['body']['type']);
+
+        $id = Id::unique();
+        $this->assertSame(201, $this->createVideoProvider('fairplay', ['providerId' => $id])['headers']['status-code']);
+
+        $duplicate = $this->createVideoProvider('clearkey', ['providerId' => $id]);
+        $this->assertSame(409, $duplicate['headers']['status-code']);
+    }
+
+    public function testUpdateVideoProvider(): void
+    {
+        $this->clearVideoProviders();
+        $id = $this->createVideoProvider('widevine')['body']['$id'];
+        $path = '/project/videos/providers/widevine/' . $id;
+
+        // Left out, a secret is kept.
+        $renamed = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
+            'name' => 'Widevine production',
+            'duration' => 600,
+        ]);
+        $this->assertSame(200, $renamed['headers']['status-code']);
+        $this->assertSame('Widevine production', $renamed['body']['name']);
+        $this->assertSame(600, $renamed['body']['options']['duration']);
+        $this->assertTrue($renamed['body']['enabled']);
+        $this->assertNoVideoProviderSecrets($renamed);
+
+        // Cleared, it cannot stay enabled.
+        $cleared = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
+            'secret' => '',
+        ]);
+        $this->assertSame(400, $cleared['headers']['status-code']);
+        $this->assertSame('video_provider_missing_credentials', $cleared['body']['type']);
+
+        $disabled = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
+            'secret' => '',
+            'enabled' => false,
+        ]);
+        $this->assertSame(200, $disabled['headers']['status-code']);
+        $this->assertFalse($disabled['body']['enabled']);
+
+        $enabled = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
+            'enabled' => true,
+        ]);
+        $this->assertSame(400, $enabled['headers']['status-code']);
+        $this->assertSame('video_provider_missing_credentials', $enabled['body']['type']);
+        $this->assertStringContainsString('secret', $enabled['body']['message']);
+
+        $restored = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
+            'secret' => self::VIDEO_WIDEVINE_SECRET,
+            'enabled' => true,
+        ]);
+        $this->assertSame(200, $restored['headers']['status-code']);
+        $this->assertTrue($restored['body']['enabled']);
+        $this->assertNoVideoProviderSecrets($restored);
+    }
+
+    /**
+     * A stored secret is only reused for the server it was given for.
+     */
+    public function testUpdateVideoProviderWidevineEndpointNeedsSecrets(): void
+    {
+        $this->clearVideoProviders();
+        $id = $this->createVideoProvider('widevine')['body']['$id'];
+        $path = '/project/videos/providers/widevine/' . $id;
+
+        $moved = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
+            'endpoint' => 'https://license.widevine.com',
+        ]);
+        $this->assertSame(400, $moved['headers']['status-code']);
+        $this->assertStringContainsString('required when changing the endpoint', $moved['body']['message']);
+
+        $given = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
+            'endpoint' => 'https://license.widevine.com',
+            'secret' => self::VIDEO_WIDEVINE_SECRET,
+            'iv' => self::VIDEO_WIDEVINE_IV,
+        ]);
+        $this->assertSame(200, $given['headers']['status-code']);
+        $this->assertSame('https://license.widevine.com', $given['body']['options']['endpoint']);
+    }
+
+    public function testUpdateVideoProviderIncorrectType(): void
+    {
+        $this->clearVideoProviders();
+        $id = $this->createVideoProvider('widevine')['body']['$id'];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/videos/providers/playready/' . $id, $this->buildHeaders(), [
+            'name' => 'PlayReady',
+        ]);
+
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('video_provider_incorrect_type', $response['body']['type']);
+    }
+
+    public function testCreateVideoProviderInvalidCredentials(): void
+    {
+        $this->clearVideoProviders();
+
+        $notHex = $this->createVideoProvider('widevine', ['secret' => \str_repeat('z', 64)]);
+        $this->assertSame(400, $notHex['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $notHex['body']['type']);
+
+        $notBase64 = $this->createVideoProvider('fairplay', ['certificate' => '***']);
+        $this->assertSame(400, $notBase64['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $notBase64['body']['type']);
+
+        $notACertificate = $this->createVideoProvider('fairplay', ['certificate' => \base64_encode('certificate')]);
+        $this->assertSame(400, $notACertificate['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $notACertificate['body']['type']);
+
+        // Devices fetch the certificate: a private key given in its place
+        // would be published to every one of them.
+        $key = \openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
+        $this->assertNotFalse($key);
+        $this->assertTrue(\openssl_pkey_export($key, $pem));
+        $lines = \array_filter(\explode("\n", (string) $pem), fn (string $line): bool => $line !== '' && !\str_starts_with($line, '-----'));
+        $privateKey = $this->createVideoProvider('fairplay', ['certificate' => \implode('', $lines)]);
+        $this->assertSame(400, $privateKey['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $privateKey['body']['type']);
+        $this->assertStringContainsString('Never the private key', $privateKey['body']['message']);
+
+        $unknownPlaceholder = $this->createVideoProvider('playready', ['endpoint' => 'https://test.playready.microsoft.com/?k={secret}&ck={key:base64}']);
+        $this->assertSame(400, $unknownPlaceholder['headers']['status-code']);
+
+        $list = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $this->buildHeaders());
+        $this->assertSame(0, $list['body']['total']);
+    }
+
+    /**
+     * Appwrite makes every key, so a PlayReady licence server can only learn
+     * it from the endpoint: one without the key is refused, created or updated.
+     */
+    public function testVideoProviderPlayReadyEndpointWithoutKey(): void
+    {
+        $this->clearVideoProviders();
+        $withoutKey = 'https://test.playready.microsoft.com/service/rightsmanager.asmx?cfg=(kid:{kid},ckt:{type})';
+
+        // Test for FAILURE
+
+        $created = $this->createVideoProvider('playready', ['endpoint' => $withoutKey]);
+        $this->assertSame(400, $created['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $created['body']['type']);
+        $this->assertStringContainsString('{key:base64} or {key:hex}', $created['body']['message']);
+
+        $id = $this->createVideoProvider('playready')['body']['$id'];
+        $path = '/project/videos/providers/playready/' . $id;
+
+        $updated = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), ['endpoint' => $withoutKey]);
+        $this->assertSame(400, $updated['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $updated['body']['type']);
+
+        // Test for SUCCESS
+
+        // The key in hex serves as well as in base64.
+        $hex = $this->client->call(Client::METHOD_PATCH, $path, $this->buildHeaders(), [
+            'endpoint' => 'https://test.playready.microsoft.com/service/rightsmanager.asmx?cfg=(kid:{kid},contentkey:{key:hex},ckt:{type})',
+        ]);
+        $this->assertSame(200, $hex['headers']['status-code'], \json_encode($hex['body']) ?: '');
+        $this->assertStringContainsString('contentkey:{key:hex}', $hex['body']['options']['endpoint']);
+    }
+
+    public function testCreateVideoProviderPrivateEndpoint(): void
+    {
+        $this->clearVideoProviders();
+
+        // Each carries the key, so only its address can be what is refused.
+        foreach (['http://10.0.0.1/licence?ck={key:base64}', 'https://192.168.1.10/licence?ck={key:base64}', 'http://localhost.example/licence?ck={key:base64}'] as $endpoint) {
+            $response = $this->createVideoProvider('playready', ['endpoint' => $endpoint]);
+            $this->assertSame(400, $response['headers']['status-code'], $endpoint);
+        }
+
+        $widevine = $this->createVideoProvider('widevine', ['endpoint' => 'http://10.0.0.1']);
+        $this->assertSame(400, $widevine['headers']['status-code']);
+
+        $fairplay = $this->createVideoProvider('fairplay', ['endpoint' => 'https://192.168.1.10/ksm']);
+        $this->assertSame(400, $fairplay['headers']['status-code']);
+    }
+
+    public function testListVideoProviders(): void
+    {
+        $this->clearVideoProviders();
+        $this->createVideoProvider('widevine');
+        $this->createVideoProvider('fairplay', ['enabled' => false]);
+
+        $all = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $this->buildHeaders());
+        $this->assertSame(200, $all['headers']['status-code']);
+        $this->assertSame(2, $all['body']['total']);
+
+        $enabled = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $this->buildHeaders(), [
+            'queries' => [Query::equal('enabled', [true])->toString()],
+        ]);
+        $this->assertSame(['widevine'], \array_column($enabled['body']['providers'], 'provider'));
+
+        $byType = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $this->buildHeaders(), [
+            'queries' => [Query::equal('provider', ['fairplay'])->toString()],
+        ]);
+        $this->assertSame(['fairplay'], \array_column($byType['body']['providers'], 'provider'));
+
+        $searched = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $this->buildHeaders(), [
+            'queries' => [Query::search('search', 'Fairplay')->toString()],
+        ]);
+        $this->assertSame(['fairplay'], \array_column($searched['body']['providers'], 'provider'));
+
+        $invalid = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $this->buildHeaders(), [
+            'queries' => [Query::equal('credentials', ['x'])->toString()],
+        ]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+    }
+
+    public function testGetVideoProviderNotFound(): void
+    {
+        $response = $this->client->call(Client::METHOD_GET, '/project/videos/providers/unknown', $this->buildHeaders());
+
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame('video_provider_not_found', $response['body']['type']);
+
+        $update = $this->client->call(Client::METHOD_PATCH, '/project/videos/providers/widevine/unknown', $this->buildHeaders(), ['name' => 'x']);
+        $this->assertSame(404, $update['headers']['status-code']);
+    }
+
+    public function testDeleteVideoProvider(): void
+    {
+        $this->clearVideoProviders();
+        $id = $this->createVideoProvider('clearkey')['body']['$id'];
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, '/project/videos/providers/' . $id, $this->buildHeaders());
+        $this->assertSame(204, $deleted['headers']['status-code']);
+
+        $again = $this->client->call(Client::METHOD_DELETE, '/project/videos/providers/' . $id, $this->buildHeaders());
+        $this->assertSame(404, $again['headers']['status-code']);
+
+        // The type is free again.
+        $this->assertSame(201, $this->createVideoProvider('clearkey')['headers']['status-code']);
+    }
 }

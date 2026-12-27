@@ -2,17 +2,18 @@
 
 declare(strict_types=1);
 
-namespace Tests\E2E\Services\Videos;
+namespace Tests\E2E\Services\Project;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
 
 /**
- * DRM accounts are the project's: no session and no guest reaches them.
+ * Project settings are for keys and the Console: no session and no guest reaches them.
  */
-final class ProvidersCustomClientTest extends Scope
+final class ProjectCustomClientTest extends Scope
 {
     use ProjectCustom;
     use SideClient;
@@ -20,7 +21,7 @@ final class ProvidersCustomClientTest extends Scope
     /**
      * @return \Iterator<string, array{string, string}>
      */
-    public static function routes(): \Iterator
+    public static function videoProviderRoutes(): \Iterator
     {
         yield 'list' => [Client::METHOD_GET, '/project/videos/providers'];
         yield 'get' => [Client::METHOD_GET, '/project/videos/providers/any'];
@@ -35,8 +36,8 @@ final class ProvidersCustomClientTest extends Scope
         yield 'update clearkey' => [Client::METHOD_PATCH, '/project/videos/providers/clearkey/any'];
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('routes')]
-    public function testASessionIsRefused(string $method, string $path): void
+    #[DataProvider('videoProviderRoutes')]
+    public function testVideoProvidersSessionRefused(string $method, string $path): void
     {
         $response = $this->client->call($method, $path, \array_merge([
             'content-type' => 'application/json',
@@ -46,8 +47,8 @@ final class ProvidersCustomClientTest extends Scope
         $this->assertSame(401, $response['headers']['status-code']);
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('routes')]
-    public function testAGuestIsRefused(string $method, string $path): void
+    #[DataProvider('videoProviderRoutes')]
+    public function testVideoProvidersGuestRefused(string $method, string $path): void
     {
         $response = $this->client->call($method, $path, [
             'content-type' => 'application/json',
