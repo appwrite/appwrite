@@ -1006,39 +1006,39 @@ impl Hooks for LoopbackHostnames {
     }
 }
 
-/// The console project and admin mode carry the console session, so a console on a public
-/// domain refuses loopback origins its platform hostnames list (`Platform::getConsoleHostnames`);
-/// projects keep them, and so does a console served from loopback.
+/// Loopback origins the platform hostnames list are allowed in every project, in admin mode and in
+/// the console project, also when the console is served from a public domain. Lookalikes are not.
 #[utopia_async::test]
-async fn a_public_console_refuses_loopback_origins() {
+async fn a_public_console_accepts_loopback_origins() {
     let pools = pools("loopback").await;
     let public = platform_with(&pools, Arc::new(LoopbackHostnames), |config| {
         config.console_domain = "console.example".to_owned();
         config.console_url = "https://console.example".to_owned();
     })
     .await;
-    let local = platform_with(&pools, Arc::new(LoopbackHostnames), |config| {
-        config.console_domain = "localhost".to_owned();
-        config.console_url = "http://localhost".to_owned();
-    })
-    .await;
-    let loopback = ["http://localhost", "http://localhost:3000", "http://127.0.0.1:8080"];
     let unknown = |status: u16, kind: &str| (status, kind) == (403, "general_unknown_origin");
 
-    for origin in loopback {
+    for origin in [
+        "http://localhost",
+        "http://localhost:3000",
+        "http://127.0.0.1:8080",
+        "https://app.example",
+        "https://console.example",
+    ] {
+        let (status, kind, _, _) = call_in(&public, "console", &[("origin", origin)]).await;
+        assert!(!unknown(status, &kind), "console, {origin}: {status} {kind}");
+        let (status, kind, _, _) = call(&public, &[("origin", origin), ("x-appwrite-mode", "admin")]).await;
+        assert!(!unknown(status, &kind), "admin, {origin}: {status} {kind}");
+        let (status, kind, _, _) = call(&public, &[("origin", origin)]).await;
+        assert!(!unknown(status, &kind), "project, {origin}: {status} {kind}");
+    }
+    for origin in
+        ["http://xlocalhost", "http://localhost.evil.example", "http://127.0.0.1.evil.example", "http://127.0.0.2"]
+    {
         let (status, kind, _, _) = call_in(&public, "console", &[("origin", origin)]).await;
         assert!(unknown(status, &kind), "console, {origin}: {status} {kind}");
         let (status, kind, _, _) = call(&public, &[("origin", origin), ("x-appwrite-mode", "admin")]).await;
         assert!(unknown(status, &kind), "admin, {origin}: {status} {kind}");
-
-        let (status, kind, _, _) = call(&public, &[("origin", origin)]).await;
-        assert!(!unknown(status, &kind), "project, {origin}: {status} {kind}");
-        let (status, kind, _, _) = call_in(&local, "console", &[("origin", origin)]).await;
-        assert!(!unknown(status, &kind), "local console, {origin}: {status} {kind}");
-    }
-    for origin in ["https://app.example", "https://console.example"] {
-        let (status, kind, _, _) = call_in(&public, "console", &[("origin", origin)]).await;
-        assert!(!unknown(status, &kind), "console, {origin}: {status} {kind}");
     }
 
     remove_files("loopback");

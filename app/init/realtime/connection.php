@@ -129,11 +129,6 @@ return function (Container $container): void {
 
         $consoleHostname = \parse_url($platform['consoleUrl'] ?? '', PHP_URL_HOST);
 
-        /* The console session reaches loopback pages only when the console itself runs there */
-        if ($project->getId() === 'console' || $mode === APP_MODE_ADMIN) {
-            $allowedHostnames = Platform::getConsoleHostnames($allowedHostnames, [$platform['consoleHostname'] ?? '', (string) $consoleHostname]);
-        }
-
         /* Add the console host, the console web app can live apart from the API host */
         if (!empty($consoleHostname)) {
             $allowedHostnames[] = $consoleHostname;

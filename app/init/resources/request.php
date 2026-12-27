@@ -275,11 +275,6 @@ return function (Container $context): void {
 
         $consoleHostname = \parse_url($platform['consoleUrl'] ?? '', PHP_URL_HOST);
 
-        /* The console session reaches loopback pages only when the console itself runs there */
-        if ($project->getId() === 'console' || $mode === APP_MODE_ADMIN) {
-            $allowed = Platform::getConsoleHostnames($allowed, [$platform['consoleHostname'] ?? '', (string) $consoleHostname]);
-        }
-
         /* Add the console host, the default OAuth2 redirects land on it even when _APP_CONSOLE_URL points elsewhere */
         if (! empty($consoleHostname)) {
             $allowed[] = $consoleHostname;

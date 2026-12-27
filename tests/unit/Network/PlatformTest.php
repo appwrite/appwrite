@@ -52,27 +52,4 @@ final class PlatformTest extends TestCase
             $this->assertFalse(Platform::isLoopback($hostname), $hostname);
         }
     }
-
-    public function testConsoleOnPublicDomainDropsLoopback(): void
-    {
-        $hostnames = Platform::getConsoleHostnames(
-            ['appwrite.io', 'localhost', 'cloud.appwrite.io', '127.0.0.1', 'dev.localhost'],
-            ['cloud.appwrite.io', 'cloud.appwrite.io'],
-        );
-
-        $this->assertSame(['appwrite.io', 'cloud.appwrite.io'], $hostnames);
-    }
-
-    public function testConsoleOnLoopbackKeepsLoopback(): void
-    {
-        $hostnames = ['appwrite.test', 'localhost'];
-
-        $this->assertSame($hostnames, Platform::getConsoleHostnames($hostnames, ['localhost', 'appwrite.test']));
-        $this->assertSame($hostnames, Platform::getConsoleHostnames($hostnames, ['', 'localhost']));
-    }
-
-    public function testConsoleWithoutKnownHostDropsLoopback(): void
-    {
-        $this->assertSame(['example.com'], Platform::getConsoleHostnames(['localhost', 'example.com'], ['', '']));
-    }
 }
