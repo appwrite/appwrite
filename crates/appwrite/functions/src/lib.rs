@@ -181,7 +181,7 @@ mod tests {
                 continue;
             }
             if matches!(route.name(), "createFunction" | "updateFunction") {
-                assert!(!route.is_rust());
+                assert!(route.is_rust(), "{}", route.path());
                 let spec = route.spec().expect("configuration SDK contract");
                 let create = route.method() == Method::POST;
                 assert_eq!(spec["responses"][0]["code"], if create { 201 } else { 200 });
