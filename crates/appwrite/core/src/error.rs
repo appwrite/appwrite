@@ -246,9 +246,11 @@ error_types! {
     StorageInvalidAppwriteId => ("storage_invalid_appwrite_id", 400, "The value for x-appwrite-id header is invalid. Please check the value of the x-appwrite-id header is a valid id and not unique()."),
     StorageFileNotPublic => ("storage_file_not_public", 403, "The requested file is not publicly readable."),
     StorageBucketTransformationsDisabled => ("storage_bucket_transformations_disabled", 403, "Image transformations are disabled for the requested bucket."),
+    FunctionRuntimeDeprecated => ("function_runtime_deprecated", 400, "The requested runtime version has reached its end of life and is deprecated. Pick a supported version for new functions and sites."),
     FunctionRuntimeUnsupported => ("function_runtime_unsupported", 404, "The requested runtime is either inactive or unsupported. Please check the value of the _APP_FUNCTIONS_RUNTIMES environment variable."),
     FunctionSynchronousTimeout => ("function_synchronous_timeout", 408, "Synchronous function execution timed out. Use asynchronous execution instead, or ensure the execution duration doesn't exceed 30 seconds."),
     BuildNotReady => ("build_not_ready", 400, "Build with the requested ID is building and not ready for execution."),
+    FunctionAlreadyExists => ("function_already_exists", 409, "Function with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
     FunctionNotFound => ("function_not_found", 404, "Function with the requested ID could not be found."),
     FunctionTemplateNotFound => ("function_template_not_found", 404, "Function Template with the requested ID could not be found."),
     SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),
@@ -290,6 +292,7 @@ error_types! {
     VideoProfileNotFound => ("video_profile_not_found", 404, "Video profile with the requested ID could not be found."),
     VideoProfileAlreadyExists => ("video_profile_already_exists", 409, "A video profile with the same ID, or the same width, height, bitrates, and codec, already exists."),
     VideoCodecDisabled => ("video_codec_disabled", 400, "The requested video codec is not enabled on this instance."),
+    RuleResourceNotFound => ("rule_resource_not_found", 404, "Resource could not be found. Please check if the resourceId and resourceType are correct, or if the resource actually exists."),
     RuleNotFound => ("rule_not_found", 404, "Rule with the requested ID could not be found. Please check if the ID provided is correct or if the rule actually exists."),
     ExecutionInProgress => ("execution_in_progress", 400, "Can't delete ongoing execution. Please wait for execution to finish before deleting it."),
     ExecutionNotFound => ("execution_not_found", 404, "Execution with the requested ID could not be found."),
@@ -386,7 +389,7 @@ pub static CONTENTION: CustomType = CustomType {
 };
 
 /// Status codes that pass through to clients; everything else becomes 500.
-const PUBLIC_CODES: [u16; 16] = [400, 401, 402, 403, 404, 405, 408, 409, 410, 412, 416, 422, 429, 451, 501, 503];
+const PUBLIC_CODES: [u16; 17] = [400, 401, 402, 403, 404, 405, 408, 409, 410, 412, 416, 422, 424, 429, 451, 501, 503];
 
 /// An API error.
 #[derive(Debug, Clone)]

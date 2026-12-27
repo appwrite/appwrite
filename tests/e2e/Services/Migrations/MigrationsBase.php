@@ -5,6 +5,7 @@ namespace Tests\E2E\Services\Migrations;
 use Appwrite\Tests\Retry;
 use CURLFile;
 use PHPUnit\Framework\Attributes\Depends;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Services\Functions\FunctionsBase;
@@ -1035,13 +1036,36 @@ trait MigrationsBase
         /**
          * Test for SUCCESS
          */
-        $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getNewKey(['migrations.write', 'users.write']),
-        ]);
+        $realtime = $this->getWebsocket(['console'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ], 'console');
 
-        $this->assertSame(204, $retry['headers']['status-code']);
+        try {
+            $connected = json_decode($realtime->receive(), true);
+            $this->assertSame('connected', $connected['type'] ?? null);
+            $this->assertContains('console', $connected['data']['channels'] ?? []);
+
+            $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getNewKey(['migrations.write', 'users.write']),
+            ]);
+
+            $this->assertSame(204, $retry['headers']['status-code']);
+
+            $this->assertEventually(function () use ($realtime, $migrationId) {
+                $message = json_decode($realtime->receive(), true);
+                $this->assertTrue(
+                    ($message['type'] ?? null) === 'event'
+                    && in_array("migrations.{$migrationId}.retry", $message['data']['events'] ?? [], true)
+                    && in_array('projects.' . $this->getProject()['$id'], $message['data']['channels'] ?? [], true),
+                    'Expected the retry event for this migration and project.'
+                );
+            }, 15_000, 50);
+        } finally {
+            $realtime->close();
+        }
 
         $this->assertEventually(function () use ($migrationId, $headers) {
             $response = $this->callMigrations(Client::METHOD_GET, '/migrations/' . $migrationId, $headers);
@@ -4488,6 +4512,7 @@ trait MigrationsBase
      *
      * @return array{databaseId: string, tableId: string, migrationId: string}
      */
+    #[Group('projectReads')]
     public function testCreateCSVImport(): array
     {
         // Make a database
@@ -4645,6 +4670,7 @@ trait MigrationsBase
             ], $this->getHeaders()));
 
             $this->assertEquals(200, $migration['headers']['status-code']);
+            $this->assertRustRead($migration);
             $this->assertEquals('finished', $migration['body']['stage']);
             $this->assertEquals('failed', $migration['body']['status']);
             $this->assertEquals('CSV', $migration['body']['source']);
@@ -4802,6 +4828,7 @@ trait MigrationsBase
      * @param array{databaseId: string, tableId: string, migrationId: string} $data
      */
     #[Depends('testCreateCSVImport')]
+    #[Group('projectReads')]
     public function testListMigrationsByDatabaseResource(array $data): void
     {
         $databaseId = $data['databaseId'];
@@ -4831,6 +4858,7 @@ trait MigrationsBase
         ]);
 
         $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertRustRead($response);
         $this->assertContains($data['migrationId'], array_column($response['body']['migrations'], '$id'));
 
         $migration = null;

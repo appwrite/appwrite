@@ -8,6 +8,8 @@ env:
   COMPOSE_FILE: docker-compose.yml:docker-compose.override.yml
   IMAGE: appwrite-dev
   K6_VERSION: '0.53.0'
+  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_TIME: '75'
   DOCKERHUB_AUTH_AVAILABLE: ${{ secrets.DOCKERHUB_TOKEN != '' }}
   # Older API response format for e2e: 2.3.0, 2.0.0, 1.9.0, 1.8.0, 1.7.0, 1.6.0, 1.5.0, 1.4.0; empty for latest
   API_RESPONSE_FORMAT: ${{ inputs.response_format }}
@@ -45,6 +47,13 @@ jobs:
         ${{ github.event_name != 'pull_request'
         || steps.filter.outputs.rust == 'true' || steps.filter.outputs.extension == 'true' }}
       database: ${{ github.event_name != 'pull_request' || steps.filter.outputs.database == 'true' }}
+      worker-executions: ${{ steps.filter.outputs.worker-executions }}
+      worker-functions: ${{ steps.filter.outputs.worker-functions }}
+      worker-mails: ${{ steps.filter.outputs.worker-mails }}
+      worker-maintenance: ${{ steps.filter.outputs.worker-maintenance }}
+      worker-screenshots: ${{ steps.filter.outputs.worker-screenshots }}
+      worker-videos: ${{ steps.filter.outputs.worker-videos }}
+      worker-webhooks: ${{ steps.filter.outputs.worker-webhooks }}
       services: ${{ steps.matrix.outputs.services }}
       shared: ${{ steps.matrix.outputs.shared }}
       groups: ${{ steps.matrix.outputs.groups }}
@@ -59,6 +68,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: &shallow-checkout
+          GIT_HTTP_LOW_SPEED_LIMIT: '524288'
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -103,6 +114,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -202,6 +214,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -301,6 +314,7 @@ jobs:
     steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -319,6 +333,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -356,6 +371,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -528,6 +544,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -591,6 +608,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -676,6 +694,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -830,6 +849,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -854,7 +874,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [Appwrite, Tasks, Workers]
+        group: [Appwrite, Tasks, Workers, Media and maintenance]
     runs-on: gcrunner=${{ github.run_id }}-build-${{ strategy.job-index }}/runner=build
     timeout-minutes: 60
     env:
@@ -864,6 +884,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1012,7 +1033,7 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-executions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-executions == 'true' && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-functions
             if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
@@ -1028,7 +1049,7 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-functions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-functions == 'true' && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-mails
             if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
@@ -1044,10 +1065,10 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-mails,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-mails == 'true' && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-maintenance
-            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Media and maintenance'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -1060,10 +1081,10 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-maintenance == 'true' && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-screenshots
-            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Media and maintenance'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -1076,10 +1097,10 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-screenshots,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-screenshots == 'true' && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-videos
-            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Media and maintenance'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -1092,7 +1113,7 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-videos,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-videos == 'true' && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-webhooks
             if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
@@ -1108,7 +1129,7 @@ jobs:
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-webhooks,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ steps.rust.outputs.arguments }}
+                ${{ needs.changes.outputs.worker-webhooks == 'true' && steps.rust.outputs.arguments || '' }}
 
   spec-parity:
     name: Tests / Rust SDK specs
@@ -1120,6 +1141,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1144,6 +1166,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1204,6 +1227,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1268,6 +1292,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1305,14 +1330,19 @@ jobs:
   # The database crate on its own, beside Build: its filter signatures against the image's
   # utopia-php/database, and its SQL and Redis tests against the compat servers.
   database-crate:
-    name: Tests / Database / Crate
+    name: Tests / Database / Crate (${{ matrix.suite }})
     needs: changes
     if: needs.changes.outputs.database == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-database-crate/runner=e2e
-    timeout-minutes: 30
+    runs-on: gcrunner=${{ github.run_id }}-database-crate-${{ matrix.suite }}/runner=e2e
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [library, http]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1357,7 +1387,8 @@ jobs:
       # alone gives the same file without waiting for Build. --all-features builds the tests once
       # for both steps.
       - name: Check the filter signatures against the image's utopia-php/database
-        env:
+        if: matrix.suite == 'library'
+        env: &database-crate-env
           RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
           KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
           KACHE_DEFERRED_DURABILITY: '0'
@@ -1376,33 +1407,25 @@ jobs:
       # The crate's SQL and Redis tests skip a server they cannot reach, so the workspace run in
       # the extension job passes them without running them; here the servers are up.
       - name: Test the database crate against the servers
-        env:
-          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
-          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
-          KACHE_DEFERRED_DURABILITY: '0'
-          CARGO_INCREMENTAL: '0'
-          CARGO_PROFILE_DEV_DEBUG: line-tables-only
-          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        if: matrix.suite == 'library'
+        env: *database-crate-env
         run: cargo test --locked -p utopia-database --all-features
 
+      - name: Compile the database and account HTTP tests together
+        if: matrix.suite == 'http'
+        env: *database-crate-env
+        run: >-
+          cargo test --locked --no-run -p appwrite-databases -p appwrite-account
+          --test counter_commits --test slow_answers --test lock_conflicts --test oauth2
+
       - name: Test the databases routes over HTTP against MariaDB and MySQL
-        env:
-          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
-          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
-          KACHE_DEFERRED_DURABILITY: '0'
-          CARGO_INCREMENTAL: '0'
-          CARGO_PROFILE_DEV_DEBUG: line-tables-only
-          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        if: matrix.suite == 'http'
+        env: *database-crate-env
         run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers --test lock_conflicts
 
       - name: Test the account routes over HTTP against MariaDB
-        env:
-          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
-          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
-          KACHE_DEFERRED_DURABILITY: '0'
-          CARGO_INCREMENTAL: '0'
-          CARGO_PROFILE_DEV_DEBUG: line-tables-only
-          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        if: matrix.suite == 'http'
+        env: *database-crate-env
         run: cargo test --locked -p appwrite-account --test oauth2 a_deadlock
 
   build-rust:
@@ -1418,6 +1441,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -1662,6 +1686,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2071,8 +2096,10 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            -e _APP_RUST_MODULES \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Projects \
-            --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation|testUpdateMockNumbers' --fail-on-skipped --fail-on-empty-test-suite
+            /usr/src/code/tests/e2e/Services/Organization/OrganizationConsoleServerTest.php \
+            --filter 'OrganizationConsoleServerTest::test(GetProject|ListProjects|ListProjectsQuerySelect)$|testListProject$|testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation|testUpdateMockNumbers' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Project suite through Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2365,6 +2392,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2452,6 +2480,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2515,19 +2544,13 @@ jobs:
       - name: Run the Realtime suite
         timeout-minutes: 20
         run: |
-          events='RealtimeConsoleClientTest::test(?:AttributesCollectionsAPI|AttributesTablesAPI|CreateDeployment|DeleteAttributeCollectionsAPI|DeleteAttributeTablesAPI|DeleteIndexCollectionsAPI|DeleteIndexTablesAPI|ExecutionDoesNotLeakToCollidingConsoleUser|IndexesCollectionAPI|IndexesTablesAPI|Ping)'
-          events+='|RealtimeConsoleServerTest::test(?:MigrationEventsReachOnlyProjectReaders)'
-          events+='|RealtimeCustomClientTest::test(?:ChannelAccount|ChannelDatabase|ChannelDatabaseAtomicOperations|ChannelDatabaseBulkOperationMultipleClient|ChannelDatabaseCollectionPermissions|ChannelDatabaseRelationshipDelete|ChannelDatabaseRelationshipDeletePermissions|ChannelDatabaseTransaction|ChannelDatabaseTransactionMultipleOperations|ChannelDocumentsdb|ChannelExecutions|ChannelFiles|ChannelMemberships|ChannelMembershipsDelete|ChannelMembershipsPrivacy|ChannelMirrorEventsAcrossDatabasesAndTablesdb|ChannelTablesDB|ChannelTablesDBRelationshipDelete|ChannelTablesDBRowUpdate|ChannelTeams|ChannelVectorsDB|ChannelsTablesDB|ConcurrentRealtimeTrafficCoroutines|ConnectionRequiresAllFactors|CreateRelationshipPayloadAlignsWithUpdate|MessageRefusedAfterJwtExpiry|RelationshipPayloadHidesRelatedDoc|TransactionCommitRelationshipPayloadAlignsWithUpdate)'
-          messages='RealtimeConsoleClientTest::test(?:ManualAuthentication)'
-          messages+='|RealtimeCustomClientTest::test(?:AccountChannelWithQuery|BlockedUserConnectsAsGuest|ChannelActionFilterByDocumentId|ChannelActionFilterDeliversDeleteEvents|ChannelActionFilterDeliversOnlyMatchingActions|ChannelActionFilterMultiChannelSubscription|ChannelActionFilterReflectedInConnectedResponse|ChannelActionFilterUnknownSuffixTreatedAsLiteral|CollectionScopedDocumentsChannelReceivesEvents|CollectionScopedDocumentsChannelWithQuery|ConnectionJWTWithMessage|DatabaseChannelWithQuery|DenyRealtimeGuestsPolicy|FilesChannelWithQuery|InvalidQueryShouldNotSubscribeWithMessage|ManualAuthentication|MultipleQueriesWithAndLogic|MultipleSubscriptionsDifferentQueryKeys|ProjectChannelWithHeaderOnlyWithMessage|ProjectChannelWithQuery|QueryKeys|QueryMessageFiltersEvents|SubscribeLimits|SubscribeMessageUpsertCreateAndEdgeCases|SubscribeTotals|TestsChannelWithQueries|UnsubscribeRemovesOnlyMatchingSubscription|UpdateSubscriptionAndEdgeCases)'
-          access='RealtimeConsoleClientTest::test(?:AdminModeEndsWithConsoleAccess|AdminModeEndsWithOrganizationDeletion|AdminModeEndsWithRoleChange)'
-          access+='|RealtimeCustomClientTest::test(?:ConnectionEndsWithAccountClaim|ConnectionEndsWithImpersonatorSession|ConnectionEndsWithJwt|ConnectionEndsWithSession|ImpersonatedConnectionFollowsSessionExtension|SubscriptionPreservedAfterPermissionChange)'
+          events='RealtimeConsoleClientTest::test(?:CreateDeployment|ExecutionDoesNotLeakToCollidingConsoleUser)'
+          events+='|RealtimeCustomClientTest::test(?:ChannelDatabase|ChannelDocumentsdb|ChannelExecutions|ChannelMirrorEventsAcrossDatabasesAndTablesdb|ChannelVectorsDB)'
           tail='RealtimeConsoleServerTest::test(?:TailEndsWhenConnectionAuthenticatesAsAnotherUser|TailEndsWhenMembershipIsRemoved|TailEndsWhenProjectIsClaimed|TailEndsWhenProjectIsTransferred|TailRequiresProjectAccess)'
-          tail+='|RealtimeCustomClientTest::test(?:ConsoleTailEndsWithJwt|ConsoleTailReceivesCompactMetadata|ConsoleTailSeesEventsNotReadableByTheConsoleUser|ConsoleTailServerSideFilter|ConsoleTailUnauthorizedProjectIsRejected|ProjectConnectionCannotTail)'
-          limits='RealtimeCustomClientTest::test(?:ConnectionLimitPerGuest|ConnectionLimitPerUser)'
+          tail+='|RealtimeCustomClientTest::test(?:ConsoleTailEndsWithJwt|ConsoleTailReceivesCompactMetadata|ConsoleTailSeesEventsNotReadableByTheConsoleUser|ConsoleTailServerSideFilter|ConsoleTailUnauthorizedProjectIsRejected)'
           docker compose exec -T -e CI \
             appwrite vendor/bin/paratest --processes "$(nproc)" /usr/src/code/tests/e2e/Services/Realtime \
-            --exclude-filter "/(?:$events|$messages|$access|$tail|$limits)(?: with data set .*)?$/" \
+            --exclude-filter "/(?:$events|$tail)(?: with data set .*)?$/" \
             --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus \
             --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
             --exclude-group responseCacheOutage --fail-on-empty-test-suite
@@ -2565,6 +2588,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2714,6 +2738,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2790,6 +2815,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -2873,6 +2899,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -3079,6 +3106,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -3274,6 +3302,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env: *shallow-checkout
         timeout-minutes: 5
         with:
           persist-credentials: false

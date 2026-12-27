@@ -11,7 +11,7 @@ use utopia_cache::Cache;
 
 use crate::adapter::{Adapter, Git, VcsType, WebhookId, WebhookScope};
 use crate::error::{Error, Result};
-use crate::git::{confined_path, match_glob, normalize_repository_path};
+use crate::git::{confined_path, encode_segment, match_glob, normalize_repository_path};
 use crate::php::{self, at, at_index, each, empty, object, s};
 use crate::smart_http::{self, FileEntry, SmartHttpRemote};
 use crate::transport::{Call, Method, Response, Transport};
@@ -258,9 +258,9 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `rawurlencode()`.
-fn raw(text: &str) -> String {
-    php_std::encoding::rawurlencode(text.as_bytes())
+/// A value as a single segment of a request path.
+fn raw(value: &str) -> Result<String> {
+    encode_segment(value, "Repository")
 }
 
 /// `rtrim($text, '/')`.
@@ -502,7 +502,7 @@ impl Entire {
     pub fn new(cache: Arc<Cache>) -> Self {
         Entire {
             cache,
-            transport: Transport::new("https://us.auth.entire.io/api/v1"),
+            transport: Transport::new("entire", "https://us.auth.entire.io/api/v1"),
             core_endpoint: "https://us.auth.entire.io".into(),
             issuer: String::new(),
             web_endpoint: "https://entire.com".into(),
@@ -597,7 +597,8 @@ impl Entire {
     /// it. Entire refuses a set the installation does not hold exactly, so
     /// the mint falls back through the sets the plugin declared before.
     async fn mint_access_token(&self) -> Result<()> {
-        let path = format!("/plugins/{}/installations/{}/access-tokens", raw(&self.plugin), raw(&self.installation_id));
+        let path =
+            format!("/plugins/{}/installations/{}/access-tokens", raw(&self.plugin)?, raw(&self.installation_id)?);
         let bearer = format!("Bearer {}", self.jwt_token);
         let mint = |permissions: &[(&str, &str)]| {
             Call::post(&path).auth(&bearer).params(object([("permissions", permission_set(permissions))]))
@@ -663,7 +664,7 @@ impl Entire {
         if php::filled(state) {
             params.insert("state".into(), state.into());
         }
-        let url = format!("{}/plugins/{}/install", self.web_endpoint, raw(plugin));
+        let url = format!("{}/plugins/{}/install", self.web_endpoint, php::rawurlencode(plugin));
         if params.is_empty() {
             return url;
         }
@@ -925,7 +926,8 @@ impl Entire {
         }
         let mut repositories = Vec::new();
         let mut cursor = String::new();
-        let path = format!("/plugins/{}/installations/{}/repositories", raw(&self.plugin), raw(&self.installation_id));
+        let path =
+            format!("/plugins/{}/installations/{}/repositories", raw(&self.plugin)?, raw(&self.installation_id)?);
         loop {
             let mut call = Call::get(&path).auth(format!("Bearer {}", self.jwt_token));
             if !cursor.is_empty() {
@@ -1049,7 +1051,7 @@ impl Entire {
         if let Some(record) = lock(&self.regional_repositories).get(repository_id) {
             return Ok(record.clone());
         }
-        let response = self.data_call(repository_id, Call::get(format!("/repos/{}", raw(repository_id)))).await?;
+        let response = self.data_call(repository_id, Call::get(format!("/repos/{}", raw(repository_id)?))).await?;
         if response.status == 404 {
             return Err(Error::RepositoryNotFound("Repository not found.".into()));
         }
@@ -1072,7 +1074,7 @@ impl Entire {
 
     /// `/git/repos/<the cell's id><rest>`.
     async fn git_path(&self, repository_id: &str, rest: &str) -> Result<String> {
-        Ok(format!("/git/repos/{}{rest}", raw(&self.git_repository_id(repository_id).await?)))
+        Ok(format!("/git/repos/{}{rest}", raw(&self.git_repository_id(repository_id).await?)?))
     }
 
     /// Every page of a token-paginated data-plane collection.
@@ -1166,7 +1168,11 @@ impl Entire {
         let response = self
             .data_call(
                 repository_id,
-                Call::get(format!("/repos/{}/trails/{number}/discussions/{}", raw(repository_id), raw(&discussion_id))),
+                Call::get(format!(
+                    "/repos/{}/trails/{number}/discussions/{}",
+                    raw(repository_id)?,
+                    raw(&discussion_id)?
+                )),
             )
             .await?;
         if response.status >= 400 {
@@ -1274,7 +1280,8 @@ impl Entire {
     async fn create_on_core(&self, core: &str, repository_name: &str) -> Result<Response> {
         let jwt = self.plugin_jwt(&self.private_key, &self.plugin, core)?;
         let base = format!("{core}/api/v1");
-        let path = format!("/plugins/{}/installations/{}/access-tokens", raw(&self.plugin), raw(&self.installation_id));
+        let path =
+            format!("/plugins/{}/installations/{}/access-tokens", raw(&self.plugin)?, raw(&self.installation_id)?);
         let minted = self
             .call_at(
                 Some(&base),
@@ -1545,7 +1552,7 @@ impl Adapter for Entire {
                 php::set(&mut params, "cursor", s(&cursor));
             }
             let response = self
-                .data_call(&repository_id, Call::get(format!("/repos/{}/trails", raw(&repository_id))).params(params))
+                .data_call(&repository_id, Call::get(format!("/repos/{}/trails", raw(&repository_id)?)).params(params))
                 .await?;
             if response.status >= 400 {
                 return Err(request_failed("Failed to list trails", &response));
@@ -1571,7 +1578,7 @@ impl Adapter for Entire {
     async fn pull_request(&self, owner: &str, repository_name: &str, number: i64) -> Result<Value> {
         let repository_id = self.repository_id(owner, repository_name).await?;
         let response = self
-            .data_call(&repository_id, Call::get(format!("/repos/{}/trails/{number}", raw(&repository_id))))
+            .data_call(&repository_id, Call::get(format!("/repos/{}/trails/{number}", raw(&repository_id)?)))
             .await?;
         if response.status >= 400 {
             return Err(request_failed("Failed to get trail", &response));
@@ -1603,7 +1610,7 @@ impl Adapter for Entire {
         let response = self
             .data_call(
                 &repository_id,
-                Call::post(format!("/repos/{}/trails/{number}/discussions", raw(&repository_id)))
+                Call::post(format!("/repos/{}/trails/{number}/discussions", raw(&repository_id)?))
                     .params(object([("title", s(comment_title(comment))), ("body", s(comment))])),
             )
             .await?;
@@ -1649,9 +1656,9 @@ impl Adapter for Entire {
                     Method::Patch,
                     format!(
                         "/repos/{}/trails/{number}/discussions/{}/messages/{}",
-                        raw(&repository_id),
-                        raw(&discussion_id),
-                        raw(&text(&message, "id"))
+                        raw(&repository_id)?,
+                        raw(&discussion_id)?,
+                        raw(&text(&message, "id"))?
                     ),
                 )
                 .params(object([("body", s(comment))])),
@@ -1747,7 +1754,7 @@ impl Adapter for Entire {
 
     /// A branch's commits, which is how Entire shows a branch.
     fn branch_url(&self, owner: &str, repository_name: &str, branch: &str) -> String {
-        format!("{}/commits/{}", self.repository_url(owner, repository_name), raw(branch))
+        format!("{}/commits/{}", self.repository_url(owner, repository_name), php::rawurlencode(branch))
     }
 
     fn commit_url(&self, owner: &str, repository_name: &str, commit_hash: &str) -> String {
@@ -1758,7 +1765,7 @@ impl Adapter for Entire {
     /// take it; Entire names the ref in the query.
     fn file_url(&self, owner: &str, repository_name: &str, reference: &str) -> String {
         let (reference, path) = reference.split_once('/').unwrap_or((reference, ""));
-        format!("{}/files/{path}?ref={}", self.repository_url(owner, repository_name), raw(reference))
+        format!("{}/files/{path}?ref={}", self.repository_url(owner, repository_name), php::rawurlencode(reference))
     }
 
     async fn repository_name(&self, repository_id: &str) -> Result<String> {
@@ -1818,7 +1825,7 @@ impl Adapter for Entire {
         suite_key: &str,
     ) -> Result<()> {
         let repository_id = self.repository_id(owner, repository_name).await?;
-        let path = format!("/repos/{}/commits/{}/check-runs", raw(&repository_id), raw(sha));
+        let path = format!("/repos/{}/commits/{}/check-runs", raw(&repository_id)?, raw(sha)?);
         let branch = self.branch_containing(&repository_id, sha).await?;
         let write = self.check_runs(&branch, state, name, title, summary, details_url, suite, key, suite_key);
         self.write_check_runs(&repository_id, &path, write.clone()).await?;
@@ -1913,7 +1920,7 @@ impl Adapter for Entire {
         let response = self
             .versioned_data_call(
                 &repository_id,
-                Call::post(format!("/repos/{}/commits/{}/deployments", raw(&repository_id), raw(sha)))
+                Call::post(format!("/repos/{}/commits/{}/deployments", raw(&repository_id)?, raw(sha)?))
                     .params(object([("branch", s(branch)), ("deployments", php::list(vec![deployment]))])),
                 "v0",
             )
@@ -2121,7 +2128,7 @@ impl Git for Entire {
         let response = self
             .data_call(
                 &repository_id,
-                Call::post(format!("/repos/{}/trails", raw(&repository_id))).params(object([
+                Call::post(format!("/repos/{}/trails", raw(&repository_id)?)).params(object([
                     ("title", s(title)),
                     ("body", s(body_text)),
                     ("base", s(base)),
@@ -2211,7 +2218,7 @@ impl Git for Entire {
         let response = self
             .data_call(
                 &repository_id,
-                Call::get(format!("/repos/{}/commits/{}/check-runs", raw(&repository_id), raw(commit_hash))),
+                Call::get(format!("/repos/{}/commits/{}/check-runs", raw(&repository_id)?, raw(commit_hash)?)),
             )
             .await?;
         if response.status >= 400 {

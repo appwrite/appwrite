@@ -16,7 +16,7 @@ WORKDIR /usr/src/appwrite
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install
 
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml ./
 COPY crates ./crates
 COPY apps/worker-videos ./apps/worker-videos
 # Compiled in: the languages a caption track may name.

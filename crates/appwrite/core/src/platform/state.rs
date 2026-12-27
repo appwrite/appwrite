@@ -168,6 +168,11 @@ pub struct Backends {
 }
 
 impl State {
+    /// Subscription patterns available to function writes on this server.
+    pub fn function_event_catalog(&self) -> Option<&serde_json::Map<String, serde_json::Value>> {
+        self.compute.as_ref()?.events.as_ref()
+    }
+
     /// Counts an execution's job that could not be published, by the `step` it belongs to.
     pub(crate) fn execution_publish_failed(&self, step: &'static str) {
         tracing::error!(step, "execution publish failed");
@@ -501,6 +506,16 @@ impl State {
         utopia_cache::redis::cmd("PUBLISH").arg(channel).arg(message).query_async::<i64>(&mut pubsub).await.map(drop)
     }
 
+    /// A connection of its own to the pub/sub server, for a process that subscribes. None with
+    /// a `none://` server, which publishes nothing.
+    pub async fn subscriber(&self) -> Option<utopia_cache::redis::RedisResult<utopia_cache::redis::aio::PubSub>> {
+        let server = unless_none(&self.config.redis.pubsub)?;
+        Some(match redis_client(&server.url()) {
+            Ok(client) => client.get_async_pubsub().await,
+            Err(error) => Err(error),
+        })
+    }
+
     /// The platform's hostnames: the edition's ([`crate::platform::Hooks::platform_hostnames`]), else CE's.
     pub fn platform_hostnames(&self) -> Vec<String> {
         self.hooks.platform_hostnames().unwrap_or_else(|| self.config.platform_hostnames())
@@ -562,10 +577,12 @@ fn redis_cache<C>(connection: C, writer: utopia_cache::AnyCodec, grace_ms: i64) 
 where
     C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
 {
-    Arc::new(
-        utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer))
-            .with_lease_grace_window(grace_ms),
-    )
+    let adapter = utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer))
+        .with_lease_grace_window(grace_ms);
+    // Shared and dedicated adapters can use the same connections but have
+    // independent failure windows. Only dedicated adapters have a grace period.
+    let key = if grace_ms > 0 { "dedicated-cache" } else { "cache" };
+    Arc::new(adapter.with_circuit_breaker(key))
 }
 
 /// Dedicated databases can serve point reads from replicas. Reuse the cache

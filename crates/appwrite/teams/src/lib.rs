@@ -81,6 +81,8 @@ macro_rules! route {
 mod http;
 mod read_ahead;
 
+pub use http::memberships::{get::get_membership, list::list_memberships};
+
 impl Module for Teams {
     fn name(&self) -> &'static str {
         "teams"

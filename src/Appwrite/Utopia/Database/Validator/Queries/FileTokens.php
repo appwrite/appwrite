@@ -14,6 +14,6 @@ class FileTokens extends Base
      */
     public function __construct()
     {
-        parent::__construct('files', self::ALLOWED_ATTRIBUTES);
+        parent::__construct('resourceTokens', self::ALLOWED_ATTRIBUTES);
     }
 }

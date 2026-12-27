@@ -4,11 +4,11 @@ use appwrite_core::crypto;
 use serde_json::{Map, Value as Json, json};
 use sha2::{Digest, Sha256};
 
-fn encode(bytes: &[u8]) -> String {
+pub(super) fn encode(bytes: &[u8]) -> String {
     php_std::encoding::base64_encode(bytes).replace('+', "-").replace('/', "_").replace('=', "")
 }
 
-fn decode(value: &str) -> Option<Vec<u8>> {
+pub(super) fn decode(value: &str) -> Option<Vec<u8>> {
     let standard = value.replace('-', "+").replace('_', "/");
     php_std::encoding::base64_decode(standard.as_bytes(), true)
 }
@@ -20,16 +20,17 @@ pub(super) fn fresh_verifier() -> String {
 /// Return the S256 challenge. Only the encrypted verifier travels in the state.
 pub(super) fn challenge(state: &mut Map<String, Json>, key: &str) -> String {
     let verifier = fresh_verifier();
-    let (data, iv, tag) = crypto::seal(key, verifier.as_bytes());
-    state.insert(
-        "_pkce".into(),
-        json!({
-            "data": encode(&data),
-            "iv": hex::encode(iv),
-            "tag": hex::encode(tag),
-        }),
-    );
+    state.insert("_pkce".into(), seal(&verifier, key));
     encode(&Sha256::digest(verifier.as_bytes()))
+}
+
+pub(super) fn seal(value: &str, key: &str) -> Json {
+    let (data, iv, tag) = crypto::seal(key, value.as_bytes());
+    json!({
+        "data": encode(&data),
+        "iv": hex::encode(iv),
+        "tag": hex::encode(tag),
+    })
 }
 
 /// Remove the provider field before the application sees the state.
@@ -39,6 +40,10 @@ pub(super) fn restore(state: &mut Map<String, Json>, keys: &[String]) -> Option<
     if let Some(verifier) = envelope.as_str() {
         return (!verifier.is_empty()).then(|| verifier.to_owned());
     }
+    open(&envelope, keys)
+}
+
+pub(super) fn open(envelope: &Json, keys: &[String]) -> Option<String> {
     let data = decode(envelope.get("data")?.as_str()?)?;
     let iv = hex::decode(envelope.get("iv")?.as_str()?).ok()?;
     let tag = hex::decode(envelope.get("tag")?.as_str()?).ok()?;
