@@ -9,7 +9,7 @@ pub const ROUTE: Route = route!(
     summary: "Export documents to CSV",
     description: "/docs/references/migrations/migration-csv-export.md",
     auth: &["Key", "Admin"], params: CsvExport, responses: &[(202, "migration")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(

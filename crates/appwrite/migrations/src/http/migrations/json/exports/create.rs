@@ -9,7 +9,7 @@ pub const ROUTE: Route = route!(
     summary: "Export documents to JSON",
     description: "/docs/references/migrations/migration-json-export.md",
     auth: &["Key", "Admin"], params: JsonExport, responses: &[(202, "migration")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(

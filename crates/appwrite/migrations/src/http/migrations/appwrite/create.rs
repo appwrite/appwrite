@@ -9,7 +9,7 @@ pub const ROUTE: Route = route!(
     summary: "Create Appwrite migration",
     description: "/docs/references/migrations/migration-appwrite.md",
     auth: &["Key", "Admin"], params: Appwrite, responses: &[(202, "migration")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(
