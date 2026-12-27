@@ -63,6 +63,7 @@ pub mod process;
 pub mod profiling;
 pub mod queue;
 pub mod request;
+pub mod resend;
 pub mod response;
 pub mod response_cache;
 pub mod runtimes;

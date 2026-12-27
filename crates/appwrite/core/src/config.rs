@@ -88,6 +88,15 @@ pub struct RedisDsn {
     pub port: u16,
     pub user: Option<String>,
     pub password: Option<String>,
+    /// How long connecting may take, `None` for no limit.
+    pub connect_timeout: Option<Duration>,
+    /// How long a reply may take, `None` for no limit.
+    pub read_timeout: Option<Duration>,
+}
+
+/// PHP's seconds as a Redis timeout: zero or less is no limit.
+fn redis_timeout(seconds: f64) -> Option<Duration> {
+    Duration::try_from_secs_f64(seconds).ok().filter(|timeout| !timeout.is_zero())
 }
 
 impl RedisDsn {
@@ -105,10 +114,15 @@ impl RedisDsn {
 
     /// The `entry` of a `name=dsn` connection list such as
     /// `_APP_CONNECTIONS_CACHE`, the one Cloud's `app/init/registers.php`
-    /// connects to. An empty user or password is none.
+    /// connects to. An empty user or password is none. The timeouts are the DSN's `connectTimeout`
+    /// and `readTimeout`, 2 seconds without them (`createRedisResource()` there).
     fn from_connections(source: &str, list: &str, entry: Entry) -> Self {
         let dsn = entry.dsn(list);
         let text = |b: Option<&[u8]>| b.filter(|b| !b.is_empty()).map(|b| String::from_utf8_lossy(b).into_owned());
+        let timeout = |parsed: &utopia_dsn::Dsn, name: &str| {
+            let seconds = parsed.param(name).ok().flatten().map(php_std::format::str_to_float);
+            redis_timeout(seconds.unwrap_or(2.0))
+        };
         match utopia_dsn::Dsn::parse(dsn) {
             Ok(parsed) => RedisDsn {
                 source: source.to_owned(),
@@ -117,6 +131,8 @@ impl RedisDsn {
                 port: parsed.port().unwrap_or(6379),
                 user: text(parsed.user()),
                 password: text(parsed.password()),
+                connect_timeout: timeout(&parsed, "connectTimeout"),
+                read_timeout: timeout(&parsed, "readTimeout"),
             },
             Err(_) => RedisDsn {
                 source: source.to_owned(),
@@ -125,6 +141,8 @@ impl RedisDsn {
                 port: 6379,
                 user: None,
                 password: None,
+                connect_timeout: None,
+                read_timeout: None,
             },
         }
     }
@@ -642,6 +660,7 @@ impl Config {
             password: env_or("_APP_DB_PASS", "").into_owned(),
             database: env_or("_APP_DB_SCHEMA", "appwrite").into_owned(),
         };
+        let redis_seconds = redis_timeout(php_std::format::str_to_float(env_or("_APP_REDIS_TIMEOUT", "3").as_bytes()));
         // Cloud names its databases in `_APP_CONNECTIONS_DB_CONSOLE` and `_APP_CONNECTIONS_DB_PROJECT`.
         let main = console_database(main, env("_APP_CONNECTIONS_DB_CONSOLE").as_deref());
         let projects = env("_APP_CONNECTIONS_DB_PROJECT").or_else(|| env("_APP_CONNECTIONS_DATABASE"));
@@ -689,6 +708,8 @@ impl Config {
                     port: env_int("_APP_REDIS_PORT", 6379) as u16,
                     user: env("_APP_REDIS_USER"),
                     password: env("_APP_REDIS_PASS"),
+                    connect_timeout: redis_seconds,
+                    read_timeout: redis_seconds,
                 },
                 env,
             ),
@@ -1083,6 +1104,8 @@ mod tests {
             port: 6379,
             user: user.map(str::to_owned),
             password: password.map(str::to_owned),
+            connect_timeout: None,
+            read_timeout: None,
         };
         assert_eq!(dsn(None, None).url(), "redis://redis:6379/");
         assert_eq!(dsn(None, Some("p/a?s#s@")).url(), "redis://:p%2Fa%3Fs%23s%40@redis:6379/");
@@ -1183,6 +1206,8 @@ mod tests {
             port: 6379,
             user: None,
             password: Some("secret".to_owned()),
+            connect_timeout: Some(Duration::from_secs(3)),
+            read_timeout: Some(Duration::from_secs(3)),
         }
     }
 
@@ -1231,6 +1256,11 @@ mod tests {
             (servers.abuse.source.as_str(), servers.abuse.host.as_str()),
             ("_APP_CONNECTIONS_TIMELIMIT", "cache")
         );
+        let half = Some(Duration::from_millis(500));
+        for dsn in [&servers.abuse, &servers.locks] {
+            assert_eq!((dsn.connect_timeout, dsn.read_timeout), (half, half));
+        }
+        assert_eq!(servers.pubsub.read_timeout, None, "-1 is no limit");
         assert_eq!(servers.locks.url(), "redis://:p%2Fa%2Bss@locks:6379/");
         assert_eq!(servers.pubsub.url(), "redis://:p%2Fa%2Bss@pubsub-dragonfly:6379/");
         assert_eq!(servers.queue.scheme, "nats");
@@ -1243,6 +1273,8 @@ mod tests {
         assert_eq!(servers.cache.url(), "redis://cache-1:6380/", "the first entry");
         assert_eq!(servers.abuse.url(), "redis://cache-1:6380/");
         assert_eq!(servers.abuse.source, "_APP_CONNECTIONS_CACHE");
+        assert_eq!(servers.abuse.read_timeout, Some(Duration::from_secs(2)), "the default of a DSN without one");
+        assert_eq!(servers.locks.read_timeout, Some(Duration::from_secs(3)));
         assert_eq!(servers.locks.url(), "redis://:secret@redis:6379/");
     }
 
