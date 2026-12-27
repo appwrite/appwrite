@@ -13,8 +13,8 @@ use time::OffsetDateTime;
 use utopia_schedule::{At, BoxError, Entry, Made, Row, Source};
 use utopia_span::Failure;
 
-use crate::datetime::parse_datetime;
 use crate::db::{ExecutionScheduleStore, ProjectRecord, ScheduleRow};
+use utopia_database::datetime::Timestamp;
 
 /// Matches `SCHEDULE_RESOURCE_TYPE_EXECUTION` in `app/init/constants.php`.
 pub const RESOURCE_TYPE_EXECUTION: &str = "execution";
@@ -105,7 +105,7 @@ impl<S, P> ExecutionsSource<S, P> {
         raw.into_iter()
             .map(|schedule| {
                 let active = schedule.active;
-                let active_from = parse_datetime(&schedule.resource_updated_at);
+                let active_from = Timestamp::parse(&schedule.resource_updated_at).map(Into::into);
                 Row {
                     id: schedule.sequence.clone(),
                     version: schedule.resource_updated_at.clone(),
@@ -176,7 +176,7 @@ where
             None => return Err(format!("Schedule was not loaded: {}", schedule.id).into()),
         };
 
-        let due = parse_datetime(&schedule.schedule)
+        let due = Timestamp::parse(&schedule.schedule)
             .ok_or_else(|| BoxError::from(format!("Invalid execution schedule timestamp: {}", schedule.schedule)))?;
 
         let payload = ScheduledExecution {
@@ -187,7 +187,7 @@ where
             schedule: schedule.schedule.clone(),
             project,
         };
-        Ok(Entry::new(At::new(due), payload).into())
+        Ok(Entry::new(At::new(due.into()), payload).into())
     }
 
     /// Deletes the schedules, whose project is gone. One failed delete does not stop the others.

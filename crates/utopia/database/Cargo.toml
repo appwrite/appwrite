@@ -73,6 +73,7 @@ xxhash-rust = { workspace = true, optional = true }
 
 [dev-dependencies]
 indexmap.workspace = true
+time = { workspace = true, features = ["macros"] }
 tracing-subscriber.workspace = true
 
 [package.metadata.utopia]

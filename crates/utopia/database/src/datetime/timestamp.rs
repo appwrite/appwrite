@@ -1,6 +1,6 @@
 //! [`Timestamp`]: a date as a typed value.
 
-use time::{Duration, OffsetDateTime, PrimitiveDateTime, UtcOffset};
+use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 
 use crate::value::{self, Value};
 
@@ -19,6 +19,16 @@ use crate::value::{self, Value};
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Timestamp(PrimitiveDateTime);
+
+/// The first and last moments a SQL `DATETIME` can hold.
+const FIRST: PrimitiveDateTime = match Date::from_calendar_date(1, Month::January, 1) {
+    Ok(date) => PrimitiveDateTime::new(date, Time::MIDNIGHT),
+    Err(_) => panic!("year 1 is a date"),
+};
+const LAST: PrimitiveDateTime = match Date::from_calendar_date(9999, Month::December, 31) {
+    Ok(date) => PrimitiveDateTime::new(date, Time::MAX),
+    Err(_) => panic!("year 9999 is a date"),
+};
 
 impl Timestamp {
     /// The current time to the millisecond (`DateTime::now()`).
@@ -96,6 +106,32 @@ impl Timestamp {
     }
 }
 
+/// The same moment in UTC, to the nanosecond. One outside years 1 to 9999, which
+/// no SQL `DATETIME` holds, becomes the nearest moment inside them.
+///
+/// ```
+/// use time::macros::datetime;
+/// use utopia_database::datetime::Timestamp;
+///
+/// let at = Timestamp::from(datetime!(2024-01-02 05:04:05.123 +2));
+/// assert_eq!(at.format(), "2024-01-02 03:04:05.123");
+/// ```
+impl From<OffsetDateTime> for Timestamp {
+    fn from(at: OffsetDateTime) -> Self {
+        let year = at.year();
+        // `None` is past what `time` represents, which only an offset at either end reaches.
+        let at = at.checked_to_offset(UtcOffset::UTC).map(|at| PrimitiveDateTime::new(at.date(), at.time()));
+        Timestamp(at.unwrap_or(if year > 0 { LAST } else { FIRST }).clamp(FIRST, LAST))
+    }
+}
+
+/// The same moment, at UTC.
+impl From<Timestamp> for OffsetDateTime {
+    fn from(at: Timestamp) -> Self {
+        at.0.assume_utc()
+    }
+}
+
 /// The date as a document attribute is written ([`Timestamp::format`]).
 impl From<Timestamp> for Value {
     fn from(at: Timestamp) -> Value {
@@ -111,6 +147,8 @@ fn utc(at: OffsetDateTime) -> PrimitiveDateTime {
 
 #[cfg(test)]
 mod tests {
+    use time::macros::datetime;
+
     use super::*;
 
     fn stored(input: &str) -> Option<String> {
@@ -144,12 +182,23 @@ mod tests {
             ("2024-02-30", "2024-03-01 00:00:00.000"),
             ("2024-01-02 3:04", "2024-01-02 03:04:00.000"),
             ("2024-01-02 03:04+02:00", "2024-01-02 01:04:00.000"),
+            ("2024-01-02T03:04Z", "2024-01-02 03:04:00.000"),
+            ("2024-01-02T03:04-05:30", "2024-01-02 08:34:00.000"),
             ("2024-01-02T03:04:05+24:00", "2024-01-01 03:04:05.000"),
         ];
         for (input, expected) in cases {
             assert_eq!(stored(input).as_deref(), Some(expected), "{input}");
         }
-        for refused in ["", "   ", "nope", "2024-13-01", "9999-12-31T23:00:00-02:00"] {
+        for refused in [
+            "",
+            "   ",
+            "nope",
+            "2024-13-01",
+            "0000-00-00 00:00:00",
+            "2024-01-02T03:04+-1:00",
+            "2024-+1-+2",
+            "9999-12-31T23:00:00-02:00",
+        ] {
             assert!(Timestamp::parse(refused).is_none(), "{refused}");
         }
     }
@@ -160,6 +209,28 @@ mod tests {
         let epoch = Timestamp::parse("1970-01-01").unwrap();
         assert_eq!(epoch.unix(), 0);
         assert_eq!(epoch.add_seconds(90).format(), "1970-01-01 00:01:30.000");
+    }
+
+    #[test]
+    fn converts_to_and_from_an_instant() {
+        let instant = datetime!(2026-12-17 17:04:05.678912345 +2);
+        let at = Timestamp::from(instant);
+        assert_eq!(at.format(), "2026-12-17 15:04:05.678");
+        assert_eq!(OffsetDateTime::from(at), instant);
+        assert_eq!(OffsetDateTime::from(at).offset(), UtcOffset::UTC);
+        let parsed = Timestamp::parse("2026-12-17 17:04:05.678912+02:00").unwrap();
+        assert_eq!(Timestamp::from(OffsetDateTime::from(parsed)), parsed);
+    }
+
+    #[test]
+    fn an_instant_no_datetime_holds_becomes_the_nearest_one() {
+        for late in [datetime!(9999-12-31 23:00 -2), datetime!(9999-12-31 23:59:59.999999999 UTC)] {
+            assert_eq!(Timestamp::from(late).format(), "9999-12-31 23:59:59.999");
+        }
+        for early in [datetime!(0001-01-01 00:00 +2), datetime!(0000-06-01 00:00 UTC), datetime!(-9999-01-01 00:00 +2)]
+        {
+            assert_eq!(Timestamp::from(early).format(), "0001-01-01 00:00:00.000");
+        }
     }
 
     #[test]

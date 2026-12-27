@@ -8,9 +8,9 @@ use time::OffsetDateTime;
 use utopia_schedule::Occurrence;
 use utopia_span::Failure;
 
-use crate::datetime::format_rfc3339_seconds;
 use crate::queue::ExecutionQueue;
 use crate::source::{ExecutionPolicy, ScheduledExecution};
+use utopia_database::datetime::Timestamp;
 
 /// Dispatches a batch of due one-shot scheduled executions.
 #[allow(clippy::too_many_arguments)]
@@ -36,7 +36,7 @@ pub async fn dispatch<Q: ExecutionQueue, P: ExecutionPolicy>(
         // Matches PHP `$schedule['resource']->getAttribute('resourceId', '')`, which is always
         // empty because `Source\Executions::resource()` builds `new Document(['$id' => $resourceId])`.
         span.set("function.id", "");
-        span.set("occurrence.due", format_rfc3339_seconds(occurrence.due));
+        span.set("occurrence.due", Timestamp::from(occurrence.due).format_tz());
         span.set("occurrence.late", late);
         span.set("occurrence.batch", batch);
         span.set("occurrence.index", index as i64);

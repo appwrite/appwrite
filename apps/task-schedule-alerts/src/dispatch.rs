@@ -7,10 +7,10 @@ use time::OffsetDateTime;
 use utopia_schedule::Occurrence;
 use utopia_span::Failure;
 
-use crate::datetime::format_rfc3339_seconds;
 use crate::db::ScheduleStore;
 use crate::queue::AlertQueue;
 use crate::source::AlertPayload;
+use utopia_database::datetime::Timestamp;
 
 /// Dispatches a batch of due monitor evaluations and escalation timers.
 pub async fn dispatch<Q: AlertQueue, S: ScheduleStore>(
@@ -27,7 +27,7 @@ pub async fn dispatch<Q: AlertQueue, S: ScheduleStore>(
         span.set("monitor.id", occurrence.payload.monitor_id.as_str());
         span.set("alert.id", occurrence.payload.alert_id.as_str());
         span.set("project.id", occurrence.payload.project_id.as_str());
-        span.set("occurrence.due", format_rfc3339_seconds(occurrence.due));
+        span.set("occurrence.due", Timestamp::from(occurrence.due).format_tz());
 
         let failure = match queue.enqueue(&occurrence.payload).await {
             Ok(()) => None,
