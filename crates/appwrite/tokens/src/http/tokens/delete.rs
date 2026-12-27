@@ -8,7 +8,7 @@ pub const ROUTE: Route = route!(
     groups: GROUPS, labels: WRITE,
     summary: "Delete token", description: "Delete a token by its unique ID.",
     group: "tokens", auth: AUTH, content_type: "", params: ById, responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: ById) -> Result<Reply> {

@@ -9,7 +9,7 @@ pub const ROUTE: Route = route!(
     summary: "Create file token",
     description: "Create a new token. A token is linked to a file. Token can be passed as a request URL search parameter.",
     group: "files", auth: AUTH, params: Create, responses: &[(201, "resourceToken")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Create) -> Result<Reply> {
