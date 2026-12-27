@@ -181,14 +181,9 @@ impl Listening {
             let checking = match &*permission.borrow_and_update() {
                 Permission::Closed(_) => return false,
                 Permission::Checking(_) => true,
-                Permission::Active(grant) if expired(grant.deadline) => {
-                    // A replacement uses only the newly supplied session. Authentication
-                    // checks its own deadline and installs the new grant under the index lock.
-                    if replacing() {
-                        return true;
-                    }
-                    false
-                }
+                // A replacement uses only the newly supplied session. Authentication
+                // checks its own deadline and installs the new grant under the index lock.
+                Permission::Active(grant) if expired(grant.deadline) && !replacing() => false,
                 Permission::Active(_) => return true,
             };
             if checking {
