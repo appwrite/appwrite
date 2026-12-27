@@ -99,16 +99,17 @@ class Update extends Action
             'enabled' => $enabled,
         ], static fn (mixed $value): bool => $value !== null);
 
-        $collection = $dbForProject->withTransaction(function () use ($dbForProject, $database, $collectionId, $name, $description, $updates): Document {
+        [$collection, $dbForDatabases] = $dbForProject->withTransaction(function () use ($dbForProject, $getDatabasesDB, $database, $collectionId, $name, $description, $updates): array {
             $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId, forUpdate: true);
             if ($collection->isEmpty()) {
                 throw new Exception($this->getNotFoundException(), params: [$collectionId]);
             }
 
+            $dbForDatabases = $getDatabasesDB($database, $collection);
             $searchName = $name ?: $collection->getAttribute('name');
             $searchDescription = $description ?? $collection->getAttribute('description', '');
 
-            return $dbForProject->updateDocument(
+            $updated = $dbForProject->updateDocument(
                 'database_' . $database->getSequence(),
                 $collectionId,
                 new Document([
@@ -116,9 +117,10 @@ class Update extends Action
                     'search' => \implode(' ', [$collectionId, $searchName, $searchDescription]),
                 ])
             );
+
+            return [$updated, $dbForDatabases];
         });
 
-        $dbForDatabases = $getDatabasesDB($database, $collection);
         $dbForDatabases->updateCollection('database_' . $database->getSequence() . '_collection_' . $collection->getSequence(), new CollectionUpdate(permissions: $permissions, documentSecurity: $documentSecurity));
 
         $queueForEvents
