@@ -56,7 +56,7 @@ pub async fn rename(
     changes.put("search", format!("{project} {name}").as_str().into());
     ctx.commit();
     let updated = db.update_document("projects", row.id(), changes).await?;
-    ctx.forget_project_by_id(&db, row.id()).await?;
+    ctx.forget_local_project(row.id());
     Ok(ctx.ok(&ctx.project_answer(&updated)?))
 }
 

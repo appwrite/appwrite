@@ -966,6 +966,50 @@ impl Metric {
     }
 }
 
+/// The most names [`query_keys`] keeps.
+const QUERY_NAMES_MAX: usize = 20;
+
+/// The longest name [`query_keys`] keeps, in bytes.
+const QUERY_NAME_MAX_BYTES: usize = 64;
+
+/// `Context::setQuery()`: the parameter names of a raw query string, never their values,
+/// comma-separated in the order they were sent, without repeats.
+///
+/// The worker stores a row for each distinct set of tags, so the list is bounded. A name that is
+/// too long, is not UTF-8 or has a comma is left out, not cut: a cut one is a name nobody sent.
+pub fn query_keys(query: &str) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for pair in query.split('&') {
+        let name = pair.split_once('=').map_or(pair, |(name, _)| name);
+        let mut decoded = php_std::encoding::urldecode(name.as_bytes());
+        decoded.make_ascii_lowercase();
+        let Ok(decoded) = String::from_utf8(decoded) else { continue };
+        let name = merge_numbered_brackets(&decoded);
+        if name.is_empty() || name.len() > QUERY_NAME_MAX_BYTES || name.contains(',') || names.contains(&name) {
+            continue;
+        }
+        names.push(name);
+        if names.len() == QUERY_NAMES_MAX {
+            break;
+        }
+    }
+    names.join(",")
+}
+
+/// `name` with each `[<digits>]` written as `[]`: `queries[0]` and `queries[1]` are one name.
+fn merge_numbered_brackets(name: &str) -> String {
+    let mut merged = String::with_capacity(name.len());
+    let mut rest = name;
+    while let Some(bracket) = rest.find('[') {
+        let (before, after) = rest.split_at(bracket + 1);
+        merged.push_str(before);
+        let index = after.trim_start_matches(|c: char| c.is_ascii_digit());
+        rest = if index.starts_with(']') { index } else { after };
+    }
+    merged.push_str(rest);
+    merged
+}
+
 /// Usage queue message.
 pub fn usage_message(project: Value, metrics: &[Metric]) -> Value {
     let mut message = Map::with_capacity(4);

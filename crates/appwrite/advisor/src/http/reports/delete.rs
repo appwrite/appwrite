@@ -34,10 +34,7 @@ async fn action(ctx: &mut ActionContext<'_>, Params { id }: Params) -> Result<Re
         php_std::Value::Array(row.plain_copy()).to_json(),
     );
     // The row is already gone. Never retry a publish with an unknown outcome here.
-    ctx.publisher()
-        .publish_value(&ctx.config().queue_deletes, message)
-        .await
-        .map_err(|_| Error::new(ErrorType::GeneralServerError))?;
+    ctx.publisher().publish_value(&ctx.config().queue_deletes, message).await?;
     ctx.event_param("reportId", row.id());
     ctx.event_payload(&report);
     Ok(ctx.no_content())
