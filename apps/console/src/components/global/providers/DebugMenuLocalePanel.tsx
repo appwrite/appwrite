@@ -14,7 +14,6 @@ import {
   localeQueryOptions,
   VISITOR_COUNTRY_QUERY_KEY,
 } from '@/lib/react-query/hooks/locale'
-import { billingPlansQueryOptions } from '@/lib/react-query/hooks/organizations'
 import { getCountryCurrency } from '@/lib/billing/currency'
 import {
   isStartPlanEligibleCountry,
@@ -106,7 +105,6 @@ export function DebugMenuLocalePanel() {
     for (const queryKey of [
       localeQueryOptions().queryKey,
       VISITOR_COUNTRY_QUERY_KEY,
-      billingPlansQueryOptions().queryKey,
     ]) {
       void queryClient.refetchQueries({ queryKey })
     }

@@ -30,11 +30,7 @@ import type { Organization } from '@/lib/utils/mock-data'
 import { listConsoleProjects } from '@/lib/appwrite/console-projects'
 import { sdk } from '@/lib/appwrite/sdk'
 import type { BudgetUpdate } from '@/lib/appwrite/organization-budget'
-import { readMockLocaleCountryCookie } from '@/lib/locale/visitor-country'
-import {
-  isStartPlanEligibleCountry,
-  START_PLAN_ID,
-} from '@/lib/pricing/start-plan'
+import { START_PLAN_ID } from '@/lib/pricing/start-plan'
 import { confirmPayment, confirmSetup } from '@/lib/utils/stripe'
 import {
   resolveStripeProviderMethodId,
@@ -811,14 +807,14 @@ export async function fetchBillingPlans() {
     const consoleService = sdk.forConsole.console
     const readPlan = (planId: string) =>
       consoleService.getPlan({ planId }).catch(() => null)
-    // The API gates Start by request IP, so the debug country mock adds it back.
-    const mocksStart = isStartPlanEligibleCountry(readMockLocaleCountryCookie())
-    // Cloud sells annual plans but keeps them off the plan list, so they are
-    // read by id. A server that does not sell one refuses, and only its
-    // monthly plan shows. All at once, so no plan waits for another.
+    // Cloud keeps some plans it sells off the list, so they are read by id:
+    // annual plans, and Start outside its countries, where an organization
+    // already on it can still change how it pays. `useSelectableBillingPlans`
+    // hides Start from everyone else. A server that does not sell one refuses,
+    // and it does not show. All at once, so no plan waits for another.
     const [response, startPlan, ...annualPlans] = await Promise.all([
       consoleService.getPlans(),
-      mocksStart ? readPlan(START_PLAN_ID) : null,
+      readPlan(START_PLAN_ID),
       readPlan(START_ANNUAL_PLAN_ID),
       readPlan(PRO_ANNUAL_PLAN_ID),
     ])

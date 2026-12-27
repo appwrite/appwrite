@@ -171,7 +171,14 @@ async function mockAppwriteApi(
         PLANS.find((item) => item.$id === plan),
       )
     }
-    // As in production: the list leaves annual out, and it is read by id.
+    if (path === `/organizations/${ORG_ID}/roles`) {
+      return json(200, {
+        roles: ['owner'],
+        scopes: ['billing.read', 'billing.write', 'organizations.write'],
+      })
+    }
+    // As in production: the list leaves out annual plans, and Start outside its
+    // countries. Any plan is read by id.
     if (path === '/console/plans') {
       const plans = PLANS.filter((item) =>
         [
@@ -182,11 +189,10 @@ async function mockAppwriteApi(
       )
       return json(200, { total: plans.length, plans })
     }
-    const annual = PLANS.find(
-      (item) =>
-        item.$id.endsWith('-annual') && path === `/console/plans/${item.$id}`,
-    )
-    if (annual && sellsAnnual) return json(200, annual)
+    const byId = PLANS.find((item) => path === `/console/plans/${item.$id}`)
+    if (byId && (sellsAnnual || !byId.$id.endsWith('-annual'))) {
+      return json(200, byId)
+    }
     if (path === '/organization/projects') {
       return json(200, { total: 0, projects: [] })
     }
@@ -398,6 +404,44 @@ test.describe('annual plans', () => {
       .click()
     await expect(page.getByText('Annual Org is on Pro')).toBeVisible()
     expect(changes).toEqual([PRO_ANNUAL.$id])
+  })
+
+  test('a Start organization can change how it pays from any country', async ({
+    page,
+  }) => {
+    // Test for SUCCESS: monthly to annual, offered on the billing page.
+    let changes = await mockAppwriteApi(page, {
+      currentPlan: START.$id,
+      countryCode: 'US',
+    })
+    await page.goto(`/organizations/${ORG_ID}/settings/billing`)
+    await page.getByRole('link', { name: 'Pay annually and save 20%' }).click()
+    await page.waitForURL(/plan=tier-1-1-annual/)
+    await page
+      .getByRole('button', { name: 'Switch to annual · Pay $91.00' })
+      .click()
+    await expect(page.getByText('Annual Org is on Start')).toBeVisible()
+    expect(changes).toEqual([START_ANNUAL.$id])
+
+    // And back to monthly.
+    await page.unrouteAll()
+    changes = await mockAppwriteApi(page, {
+      currentPlan: START_ANNUAL.$id,
+      countryCode: 'US',
+    })
+    await page.goto(`/upgrade?orgId=${ORG_ID}`)
+    await interval(page, 'Monthly').click()
+    await expect(startCta(page)).toHaveText('Switch to monthly')
+    await startCta(page).click()
+    await page.getByRole('button', { name: 'Switch to monthly' }).click()
+    await expect.poll(() => changes).toEqual([START.$id])
+
+    // Test for FAILURE: nobody else is offered Start there.
+    await page.unrouteAll()
+    await mockAppwriteApi(page, { countryCode: 'US' })
+    await page.goto(`/upgrade?orgId=${ORG_ID}`)
+    await expect(proCta(page)).toBeVisible()
+    await expect(startCta(page)).toHaveCount(0)
   })
 
   test('from Pro, Start is only offered by the month', async ({ page }) => {
