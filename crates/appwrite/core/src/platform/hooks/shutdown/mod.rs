@@ -307,32 +307,39 @@ fn resource_params(context: &Context, template: &str) -> serde_json::Map<String,
 /// Keep the original response for usage references even when events use a
 /// different payload. Parse it in the usage hook, after scheduling shutdown.
 #[derive(Clone)]
-struct UsageResource {
-    template: &'static str,
-    request: serde_json::Map<String, Value>,
-    response: Option<Bytes>,
+enum UsageResource {
+    Path(String),
+    Template { template: &'static str, request: serde_json::Map<String, Value>, response: Option<Bytes> },
 }
 
 impl UsageResource {
     fn capture(context: &Context, body: &Bytes) -> Option<Self> {
-        if !context.route.has_group(Group::Api) {
+        if !context.route.has_group(Group::Api) || !context.state.hooks.usage_resource_path() {
             return None;
         }
+        if let Some(path) = &context.usage_path {
+            return Some(Self::Path(path.clone()));
+        }
         let template = context.route.labels().usage_resource;
-        if template.is_empty() || !context.state.hooks.usage_resource_path() {
+        if template.is_empty() {
             return None;
         }
         let request = resource_params(context, template);
         let reads_response = template.split('{').skip(1).any(|reference| !reference.starts_with("request."));
-        Some(Self { template, request, response: reads_response.then(|| body.clone()) })
+        Some(Self::Template { template, request, response: reads_response.then(|| body.clone()) })
     }
 
     fn render(&self) -> String {
-        let response = match self.response.as_ref().map(|body| serde_json::from_slice::<Value>(body)) {
-            Some(Ok(Value::Object(payload))) => payload,
-            _ => serde_json::Map::new(),
-        };
-        cache_write::render(self.template, &self.request, &response)
+        match self {
+            Self::Path(path) => path.clone(),
+            Self::Template { template, request, response } => {
+                let payload = match response.as_ref().map(|body| serde_json::from_slice::<Value>(body)) {
+                    Some(Ok(Value::Object(payload))) => payload,
+                    _ => serde_json::Map::new(),
+                };
+                cache_write::render(template, request, &payload)
+            }
+        }
     }
 }
 

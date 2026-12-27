@@ -1,9 +1,22 @@
-# Build context for apps/worker-functions/Dockerfile: only the root Cargo
-# manifest (inherited by crates/utopia/*), the utopia crates, and this app.
 *
 !Cargo.toml
-!Cargo.lock
 !rust-toolchain.toml
-!crates
+!crates/appwrite/runtimes
+!crates/utopia/async
+!crates/utopia/auth
+!crates/utopia/cache
+!crates/utopia/circuit-breaker
+!crates/utopia/client
+!crates/utopia/config
+!crates/utopia/database
+!crates/utopia/dsn
+!crates/utopia/lock
+!crates/utopia/php-std
+!crates/utopia/pools
+!crates/utopia/queue
+!crates/utopia/span
+!crates/utopia/system
+!crates/utopia/telemetry
+!crates/utopia/validators
 !apps/worker-functions
 **/target

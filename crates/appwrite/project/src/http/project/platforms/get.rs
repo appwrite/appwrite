@@ -17,7 +17,7 @@ pub const ROUTE: Route = route!(
     description: "Get a platform by its unique ID. This endpoint returns the platform's details, including its name, type, and key configurations.",
     group: "platforms", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("platformWeb"), ok!("platformApple"), ok!("platformAndroid"), ok!("platformWindows"), ok!("platformLinux")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

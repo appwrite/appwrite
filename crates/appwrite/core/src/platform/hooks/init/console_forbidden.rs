@@ -8,7 +8,8 @@ use crate::Result;
 use crate::database::Project;
 use crate::error::{Error, ErrorType};
 use crate::platform::Group;
-use crate::platform::context::Context;
+use crate::platform::context::{Context, Mode};
+use crate::platform::hooks::resources::team::load_team;
 
 /// The groups of the project services the console has none of.
 pub(in crate::platform) const CONSOLE_FORBIDDEN: [Group; 4] =
@@ -40,6 +41,17 @@ const CONSOLE_ONLY: &[Group] = &[Group::Projects, Group::Escalations];
 
 /// Groups whose routes act on one project, which the console is not.
 const PROJECT_ONLY: &[Group] = &[Group::Project, Group::Webhooks, Group::Alerts];
+
+/// Organization/Http/Init.php runs after the API hooks and before parameter validation.
+pub(in crate::platform) async fn organization(context: &Context) -> Result<()> {
+    if !context.project.is_console() && context.key.is_none() && context.mode != Mode::Admin {
+        return Err(Error::new(ErrorType::UserUnauthorized));
+    }
+    if load_team(&context.platform_db()?, context).await?.is_none() {
+        return Err(Error::new(ErrorType::TeamNotFound));
+    }
+    Ok(())
+}
 
 /// The modules' own init hooks: a route answers in the console's context alone, or in any
 /// project's but the console's. `auth` has already refused a project that does not exist.

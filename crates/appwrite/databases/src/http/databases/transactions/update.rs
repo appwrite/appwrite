@@ -13,7 +13,7 @@ use utopia_http::{Method, Response};
 
 use appwrite_core::database::documents::sequence_text;
 use appwrite_core::platform::params::{ProjectUid, SdkOptions};
-use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::platform::{ActionContext, BoxFuture, Labels, Route};
 use appwrite_core::telemetry::{CommitState, TransactionCommits};
 use appwrite_core::{Error, ErrorType, Result, params};
 use utopia_database::Database;
@@ -92,7 +92,17 @@ enum Claim {
 }
 
 /// `Transactions\Update::action()`.
-pub(crate) async fn update(
+pub(crate) fn update<'a>(
+    context: &'a mut ActionContext<'_>,
+    api: Api,
+    id: &'a str,
+    commit: bool,
+    rollback: bool,
+) -> BoxFuture<'a, Result<Response>> {
+    Box::pin(update_transaction(context, api, id, commit, rollback))
+}
+
+async fn update_transaction(
     context: &mut ActionContext<'_>,
     api: Api,
     id: &str,

@@ -32,6 +32,7 @@ s3 = ["dep:appwrite-s3"]
 sites = ["dep:appwrite-sites"]
 storage = ["dep:appwrite-storage"]
 teams = ["dep:appwrite-teams"]
+tokens = ["dep:appwrite-tokens"]
 users = ["dep:appwrite-users"]
 vcs = ["dep:appwrite-vcs"]
 webhooks = ["dep:appwrite-webhooks"]
@@ -124,6 +125,7 @@ appwrite-s3 = { workspace = true, optional = true }
 appwrite-sites = { workspace = true, optional = true }
 appwrite-storage = { workspace = true, optional = true }
 appwrite-teams = { workspace = true, optional = true }
+appwrite-tokens = { workspace = true, optional = true }
 appwrite-users = { workspace = true, optional = true }
 appwrite-vcs = { workspace = true, optional = true }
 appwrite-webhooks = { workspace = true, optional = true }

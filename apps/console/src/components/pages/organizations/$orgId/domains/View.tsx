@@ -75,7 +75,10 @@ import {
 } from '@/lib/react-query/hooks/constants'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { canBuyOrTransferOrgDomain } from '@/lib/console-access-checks'
-import { useOrganizationScopes } from '@/lib/react-query/hooks/organizations'
+import {
+  useOrganizationById,
+  useOrganizationScopes,
+} from '@/lib/react-query/hooks/organizations'
 
 type DomainsListSearch = {
   search?: string
@@ -94,6 +97,7 @@ export function View() {
   const queryClient = useQueryClient()
   const { features } = useConsoleProfile()
   const { access } = useOrganizationScopes(orgId)
+  const { organization } = useOrganizationById(orgId)
   const showBuyAndTransfer = canBuyOrTransferOrgDomain(access, features)
   const [isCreateDomainSubmitting, setIsCreateDomainSubmitting] =
     useState(false)
@@ -827,7 +831,7 @@ export function View() {
         onOpenChange={setCreateDialogOpen}
         onCreate={handleCreateDomain}
         isLoading={isCreateDomainSubmitting}
-        organizationId={orgId!}
+        claimValue={organization?.domainClaim}
       />
     </div>
   )

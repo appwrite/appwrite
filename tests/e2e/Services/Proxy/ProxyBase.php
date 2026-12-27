@@ -3,15 +3,22 @@
 namespace Tests\E2E\Services\Proxy;
 
 use Appwrite\Platform\Modules\Proxy\Action;
+use Swoole\Coroutine;
 use Tests\E2E\Client;
 use Tests\E2E\Support\Proxy\ProxyHelpers;
+use Tests\E2E\Traits\WithoutHandover;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
+use Utopia\Database\Validator\Authorization;
 use Utopia\System\System;
+
+use function Swoole\Coroutine\run;
 
 trait ProxyBase
 {
     use ProxyHelpers;
+    use WithoutHandover;
 
     private const string CONTESTED_ZONE = 'contested.webapp.com';
     private const string HOLDER_PROOF_ZONE = 'holder-proof-%s.webapp.com';
@@ -297,7 +304,12 @@ trait ProxyBase
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals(APP_VERSION_STABLE, $response['body']['server']);
 
-        $rule = $this->deleteRule($ruleId);
+        $client = $this->clientWithoutHandover();
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $rule = $client->call(Client::METHOD_DELETE, '/proxy/rules/' . $ruleId, $headers);
         $this->assertEquals(204, $rule['headers']['status-code']);
 
         $this->assertEventually(function () use ($proxyClient) {
@@ -312,7 +324,7 @@ trait ProxyBase
         $this->assertEquals(404, $rule['headers']['status-code']);
         $this->assertEquals('rule_not_found', $rule['body']['type']);
 
-        $rule = $this->deleteRule($ruleId);
+        $rule = $client->call(Client::METHOD_DELETE, '/proxy/rules/' . $ruleId, $headers);
         $this->assertEquals(404, $rule['headers']['status-code']);
         $this->assertEquals('rule_not_found', $rule['body']['type']);
 
@@ -567,6 +579,21 @@ trait ProxyBase
         $this->assertSame($unknown['headers']['status-code'], $response['headers']['status-code']);
         $body = \is_string($response['body']) ? $response['body'] : \json_encode($response['body']);
         $this->assertStringNotContainsString('Contact page', $body);
+
+        // A failed issuance leaves a certificate that was never issued, which proves nothing
+        $this->storeCertificate($ruleId, $domain, null);
+        $response = $proxyClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame($unknown['headers']['status-code'], $response['headers']['status-code']);
+
+        // A domain that was issued one keeps serving when another project's claim is refused
+        $this->storeCertificate($ruleId, $domain, DateTime::now());
+        $response = $proxyClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('Contact page', $response['body']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertOwnershipRequired($rule['body'], $domain, $holder['$id']);
 
         $sitesDomain = \uniqid() . '.' . \explode(',', System::getEnv('_APP_DOMAIN_SITES', ''))[0];
         $sitesRuleId = $this->setupSiteRule($sitesDomain, $siteId);
@@ -1458,6 +1485,32 @@ trait ProxyBase
             $this->cleanupRuleFor($claimantId, $claimId);
         } finally {
             $this->cleanupFixedProject($claimantId);
+        }
+    }
+
+    /**
+     * Attach a certificate to a rule, as no certificate is issued for a test domain
+     */
+    private function storeCertificate(string $ruleId, string $domain, ?string $issueDate): void
+    {
+        $store = function () use ($ruleId, $domain, $issueDate): void {
+            global $register;
+            $authorization = new Authorization();
+            $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization)->platform();
+
+            $authorization->skip(function () use ($dbForPlatform, $ruleId, $domain, $issueDate): void {
+                $certificate = $dbForPlatform->createDocument('certificates', new Document([
+                    'domain' => $domain,
+                    'issueDate' => $issueDate,
+                ]));
+                $dbForPlatform->updateDocument('rules', $ruleId, new Document(['certificateId' => $certificate->getId()]));
+            });
+        };
+
+        if (Coroutine::getCid() >= 0) {
+            $store();
+        } else {
+            run($store);
         }
     }
 

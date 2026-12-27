@@ -1,6 +1,7 @@
 //! The project's policies, each with its own fields.
 use crate::passkeys;
 use appwrite_core::database::Project;
+use appwrite_core::platform::ProjectPolicy;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -21,6 +22,7 @@ pub(crate) struct Policy {
 #[derive(Serialize)]
 #[serde(untagged, rename_all_fields = "camelCase")]
 enum Settings {
+    Edition(serde_json::Map<String, Value>),
     Switch {
         enabled: bool,
     },
@@ -75,7 +77,7 @@ const YEAR: i64 = 31_536_000;
 
 impl Policy {
     /// The policy with this ID, with the defaults a project starts with.
-    pub fn new(id: &str, project: &Project) -> Option<Self> {
+    pub fn new(id: &str, project: &Project, extra: &[ProjectPolicy]) -> Option<Self> {
         let switch = |key: &str, default: bool| Settings::Switch { enabled: project.auth_bool(key, default) };
         let limit = |key: &str| Settings::Limit { total: project.auth_int(key, 0) };
         let deny_list = |key: &str, list: &str| Settings::DenyList {
@@ -148,7 +150,12 @@ impl Policy {
                 ("passkey", Settings::Passkey { rp_id, origins: passkeys::origins(project) })
             }
             "account-devices" => ("account-devices", switch("accountDevices", true)),
-            _ => return None,
+            _ => {
+                let policy = extra.iter().find(|policy| policy.id == id)?;
+                let mut settings = (policy.settings)(project);
+                settings.shift_remove("$id");
+                (policy.id, Settings::Edition(settings))
+            }
         };
 
         Some(Self { id, settings })

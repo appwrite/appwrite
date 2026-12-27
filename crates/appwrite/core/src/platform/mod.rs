@@ -18,6 +18,7 @@ mod layers;
 mod lifecycle;
 mod read_ahead;
 mod state;
+mod timelimit;
 
 /// Which origins a project accepts. The realtime server checks the origin of an opening
 /// connection with these, by the rules of a request, and has no request context to ask.
@@ -43,9 +44,11 @@ use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Rout
 
 pub use context::{Context, Emission, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
+pub const RESOURCE_TOKEN_MAX_AGE: i64 = hooks::resources::resource_token::RESOURCE_TOKEN_MAX_AGE;
 pub use params::ActionContext;
 pub use read_ahead::remember;
 pub use state::{Backends, BootError, State};
+pub use timelimit::Timelimit;
 
 use crate::Result;
 use crate::config::Config;
@@ -542,6 +545,12 @@ impl Route {
         matches!(self.action, Serve::Ready(_))
     }
 
+    /// Reuse a route in an edition that still serves it through PHP outside development.
+    pub fn into_ready(mut self) -> Self {
+        self.action = self.action.ready();
+        self
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
@@ -709,6 +718,14 @@ impl ProjectPhase<'_> {
     }
 }
 
+/// The most subscriptions, channels and queries one Realtime connection may hold.
+#[derive(Clone, Copy)]
+pub struct RealtimeLimits {
+    pub subscriptions: usize,
+    pub channels: usize,
+    pub queries: usize,
+}
+
 /// The names a project's clients address it by (PHP: the `Project` document's `getSessionKey()`,
 /// `getDeviceKey()` and `getCallbackScheme()`), as [`Hooks::project_names`] gives them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -734,16 +751,51 @@ impl ProjectNames {
     }
 }
 
+/// Extends a rendered response using its stored row. Prepared once per request.
+pub type ModelExtension = Box<dyn Fn(&utopia_database::Document, &mut Map<String, Value>) + Send + Sync>;
+
+/// An additional project policy. The platform supplies the ID separately from its settings.
+pub struct ProjectPolicy {
+    pub id: &'static str,
+    pub settings: fn(&Project) -> Map<String, Value>,
+}
+
 /// Extension points for editions built on top of CE (e.g. Appwrite Cloud).
 ///
 /// All methods have CE defaults. Hooks are called a handful of times per
 /// request at most, so dynamic dispatch is negligible.
 pub trait Hooks: Send + Sync + 'static {
+    /// Built once for the ordinary rate limits when Redis is configured.
+    /// CE uses Redis directly.
+    fn timelimit_breaker(&self) -> Option<utopia_circuit_breaker::CircuitBreaker> {
+        None
+    }
+
     /// Plan flags for the request's project (`$plan`); `None` means no plan restrictions. A
     /// hook that resolves the plan keeps it in [`Context::extensions`] from [`Hooks::project`]:
     /// CE's own hooks read it before [`Hooks::init`] runs.
     fn plan(&self, _context: &Context) -> Option<Map<String, Value>> {
         None
+    }
+
+    /// Apply the project's plan when a WebSocket opens outside the HTTP request lifecycle.
+    fn realtime_limits<'a>(
+        &'a self,
+        _project: &'a Project,
+        defaults: RealtimeLimits,
+    ) -> BoxFuture<'a, Result<RealtimeLimits>> {
+        Box::pin(async move { Ok(defaults) })
+    }
+
+    /// Fields the edition adds to a Realtime greeting or authentication reply.
+    /// These connections have no HTTP request context.
+    fn realtime_account<'a>(
+        &'a self,
+        _state: &'a State,
+        _project: &'a Project,
+        _user: &'a User,
+    ) -> BoxFuture<'a, Result<crate::response::Extension>> {
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// `passwordValidator` hook, called before storing a plaintext password.
@@ -783,6 +835,27 @@ pub trait Hooks: Send + Sync + 'static {
     /// and billing fields, and names an environment by the project it belongs to.
     fn project_model(&self, _context: &Context, _row: &utopia_database::Document, _answer: &mut Map<String, Value>) {}
 
+    /// Prepared for monitor list, get and usage create/update before any write. The returned
+    /// function runs after response format conversion, on answers only, not event payloads.
+    fn monitor_model(&self, _context: &Context) -> Result<Option<ModelExtension>> {
+        Ok(None)
+    }
+
+    /// Extends alert list and get answers after response format conversion.
+    fn alert_model(&self, _context: &Context) -> Result<Option<ModelExtension>> {
+        Ok(None)
+    }
+
+    /// Additional schedule resource type, backing collection and missing resource error.
+    fn schedule_resource(&self) -> Option<(&'static str, &'static str, crate::ErrorType)> {
+        None
+    }
+
+    /// Extra policies for validation, list and get. Built-in IDs take precedence.
+    fn policies(&self) -> &'static [ProjectPolicy] {
+        &[]
+    }
+
     /// Adds what a project of the edition can switch on and off besides CE's.
     fn switches(&self, _switches: &mut crate::switches::Switches) {}
 
@@ -805,6 +878,17 @@ pub trait Hooks: Send + Sync + 'static {
     /// key's project check still compare the request against the project it named.
     fn project<'a>(&'a self, _phase: ProjectPhase<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
+    }
+
+    /// Whether this route uses the platform database for its acting project.
+    /// Explicit lookups of another project's database are independent of this choice.
+    fn use_platform_database(&self, _route: &Route, _project: &Project, _region: &str) -> bool {
+        false
+    }
+
+    /// Whether to start speculative loads from the project's own database before project resolution.
+    fn project_read_ahead(&self, _project: &Project, _region: &str) -> bool {
+        true
     }
 
     /// Starts the cache loads [`Hooks::project`] and [`Hooks::init`] will make from the platform

@@ -11,8 +11,11 @@ publish = false
 appwrite-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tracing.workspace = true
 utopia-database.workspace = true
+utopia-domains = { workspace = true, features = ["validators"] }
 utopia-http.workspace = true
+utopia-validators = { workspace = true, features = ["object"] }
 
 [lints]
 workspace = true

@@ -15,7 +15,7 @@ pub const ROUTE: Route = route!(
     description: "Get a list of your organization's escalations. Use `Query.search('search', term)` to search escalation IDs and names.",
     group: "escalations", auth: &["Admin", "Key", "Organization"],
     params: Params, responses: &[(200, "escalationList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

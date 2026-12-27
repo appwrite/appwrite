@@ -75,7 +75,7 @@ impl Provider for Mock {
         &mut self.base
     }
 
-    fn login_url(&self) -> String {
+    fn login_url(&self, _signing_key: &str) -> String {
         let state = self.base.state_json();
         let scope = self.base.scope();
         format!(
@@ -164,7 +164,7 @@ mod tests {
         state.insert("token".into(), Json::Bool(false));
         let mock = Mock::new(Variant::Mock, "1", "123456", "http://localhost/cb", state, &[]);
         assert_eq!(
-            mock.login_url(),
+            mock.login_url("test"),
             "http://localhost/v1/mock/tests/general/oauth2?client_id=1&redirect_uri=http%3A%2F%2Flocalhost%2Fcb\
              &scope=email&state=%7B%22success%22%3A%22http%3A%5C%2F%5C%2Flocalhost%5C%2Fok%22%2C%22token%22%3Afalse%7D"
         );

@@ -2,6 +2,7 @@
 
 namespace Tests\E2E\Services\Advisor;
 
+use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
@@ -128,16 +129,19 @@ trait AdvisorBase
         return $this->sortKeys($rows);
     }
 
+    #[Group('projectReads')]
     public function testListReports(): void
     {
         $list = $this->listReports();
 
         $this->assertSame(200, $list['headers']['status-code']);
+        $this->assertRustRead($list);
         $this->assertArrayHasKey('reports', $list['body']);
         $this->assertArrayHasKey('total', $list['body']);
         $this->assertIsArray($list['body']['reports']);
     }
 
+    #[Group('projectReads')]
     public function testReadStoredReports(): void
     {
         $projectId = $this->getProject()['$id'];
@@ -382,6 +386,7 @@ trait AdvisorBase
              */
             $report = $this->getReport($performanceId);
             $this->assertSame(200, $report['headers']['status-code'], \json_encode($report['body']));
+            $this->assertRustRead($report);
             $this->assertCount(3, $report['body']['insights']);
             $assertReport($performance, $insights, $report['body']);
 
@@ -419,6 +424,7 @@ trait AdvisorBase
 
             $list = $this->listInsights($performanceId);
             $this->assertSame(200, $list['headers']['status-code'], \json_encode($list['body']));
+            $this->assertRustRead($list);
             $this->assertSame(3, $list['body']['total']);
             $this->assertSame($insights, $this->byId($list['body']['insights']));
 
@@ -445,6 +451,7 @@ trait AdvisorBase
             foreach ([$slow, $missingIndex, $title] as $expected) {
                 $insight = $this->getInsight($performanceId, $expected['$id']);
                 $this->assertSame(200, $insight['headers']['status-code'], \json_encode($insight['body']));
+                $this->assertRustRead($insight);
                 $this->assertSame($this->sortKeys($expected), $this->sortKeys($insight['body']));
             }
 

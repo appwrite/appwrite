@@ -168,6 +168,7 @@ dependencies = [
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
+ "appwrite-tokens",
  "appwrite-users",
  "appwrite-vcs",
  "appwrite-webhooks",
@@ -220,12 +221,14 @@ dependencies = [
  "hmac 0.12.1",
  "http-body-util",
  "p256",
+ "rsa",
  "serde_json",
  "sha2 0.10.9",
  "tower",
  "tracing",
  "tracing-subscriber",
  "utopia-async",
+ "utopia-auth",
  "utopia-cache",
  "utopia-client",
  "utopia-database",
@@ -247,6 +250,7 @@ dependencies = [
  "serde_json",
  "utopia-database",
  "utopia-http",
+ "utopia-php-std",
 ]
 
 [[package]]
@@ -254,6 +258,7 @@ name = "appwrite-alerts"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "appwrite-notifications",
  "serde",
  "serde_json",
  "utopia-database",
@@ -359,6 +364,7 @@ dependencies = [
  "utopia-async",
  "utopia-auth",
  "utopia-cache",
+ "utopia-circuit-breaker",
  "utopia-clickhouse",
  "utopia-client",
  "utopia-config",
@@ -446,8 +452,10 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
+ "utopia-schedule",
  "utopia-telemetry",
  "utopia-validators",
+ "utopia-vcs",
 ]
 
 [[package]]
@@ -457,6 +465,7 @@ dependencies = [
  "appwrite-core",
  "rustix",
  "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "tokio",
@@ -467,7 +476,6 @@ dependencies = [
  "utopia-php-std",
  "utopia-system",
  "utopia-validators",
- "webpki-roots",
  "x509-parser",
 ]
 
@@ -525,6 +533,8 @@ dependencies = [
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
+ "utopia-system",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -589,6 +599,9 @@ dependencies = [
  "serde_json",
  "utopia-database",
  "utopia-http",
+ "utopia-php-std",
+ "utopia-schedule",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -600,6 +613,8 @@ dependencies = [
  "serde_json",
  "utopia-database",
  "utopia-http",
+ "utopia-php-std",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -615,6 +630,7 @@ dependencies = [
  "hyper-util",
  "mimalloc",
  "rand 0.10.5",
+ "serde",
  "serde_json",
  "sha1 0.10.7",
  "tokio",
@@ -622,11 +638,13 @@ dependencies = [
  "tracing",
  "utopia-abuse",
  "utopia-async",
+ "utopia-cache",
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
  "utopia-query",
  "utopia-span",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -717,6 +735,7 @@ dependencies = [
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
+ "appwrite-tokens",
  "appwrite-users",
  "appwrite-vcs",
  "appwrite-webhooks",
@@ -804,6 +823,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-tokens"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-users"
 version = "0.1.0"
 dependencies = [
@@ -836,6 +867,7 @@ name = "appwrite-vcs"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "base64 0.22.1",
  "hex",
  "hmac 0.12.1",
  "serde",
@@ -844,9 +876,14 @@ dependencies = [
  "utopia-async",
  "utopia-cache",
  "utopia-database",
+ "utopia-detector",
  "utopia-dsn",
  "utopia-http",
  "utopia-php-std",
+ "utopia-query",
+ "utopia-system",
+ "utopia-validators",
+ "utopia-vcs",
 ]
 
 [[package]]
@@ -856,8 +893,11 @@ dependencies = [
  "appwrite-core",
  "serde",
  "serde_json",
+ "tracing",
  "utopia-database",
+ "utopia-domains",
  "utopia-http",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -6557,6 +6597,7 @@ dependencies = [
 name = "utopia-circuit-breaker"
 version = "0.1.0"
 dependencies = [
+ "event-listener",
  "hex",
  "redis",
  "sha1 0.10.7",
@@ -7135,6 +7176,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hex",
  "hmac 0.12.1",
+ "http",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -7144,6 +7186,7 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.24",
  "tokio",
+ "tracing",
  "utopia-async",
  "utopia-cache",
  "utopia-client",

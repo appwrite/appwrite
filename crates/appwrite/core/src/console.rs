@@ -36,6 +36,10 @@ impl From<&Document> for Scope {
 }
 
 impl Scope {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
     fn document(&self) -> utopia_database::Result<Document> {
         Document::from_pairs([
             ("$id", self.id.as_str().into()),

@@ -4,8 +4,8 @@
 //!
 //! [`lookup`] reads the rule of the request's host as PHP does (`rules` by the MD5 of the domain
 //! with `_APP_RULES_FORMAT=md5`, a cached `getDocument` both processes share; else by `domain`)
-//! and drops a contested one. A rule of any type but `api` (a function or site's `deployment`, a
-//! `redirect`, or one PHP fails on) is PHP's to serve, as is a request that overrides its host
+//! and drops a contested one that was never issued a certificate. A rule of any type but `api` (a
+//! function or site's `deployment`, a `redirect`, or one PHP fails on) is PHP's to serve, as is a request that overrides its host
 //! (`appwrite-hostname`, `X-Appwrite-Hostname`): [`declined`] names it, and the request is sent
 //! to PHP whole ([`crate::fallback`]) before any hook could refuse it differently.
 //!
@@ -45,7 +45,7 @@ const RULE_NOT_FOUND: &str = "This domain is not connected to any Appwrite resou
 pub(in crate::platform) enum Host {
     /// One of the platform's hostnames: no router.
     Platform,
-    /// Any other host, with its rule: empty when there is none or it is contested.
+    /// Any other host, with its rule: empty when there is none or a contest drops it.
     Custom { host: String, rule: Document },
 }
 
@@ -112,18 +112,31 @@ pub(in crate::platform) fn is_platform(state: &State, hostname: &str) -> bool {
     state.platform_hostnames().iter().any(|platform| platform == hostname)
 }
 
-/// The rule of the request's `host` (`router()`'s lookup), dropped when contested.
+/// The rule of the request's `host` (`router()`'s lookup), dropped when contested and never
+/// issued a certificate.
 pub(in crate::platform) async fn lookup(state: &State, platform_db: &Database, host: String) -> Result<Host> {
     if is_platform(state, &host) {
         return Ok(Host::Platform);
     }
     let rule = hostnames::rule_document(state, platform_db, Some(&host)).await?;
-    let rule = if contested(&rule) { Document::default() } else { rule };
+    let rule = if contested(&rule) && !issued(platform_db, &rule).await? { Document::default() } else { rule };
     Ok(Host::Custom { host, rule })
 }
 
+/// Whether the rule was ever issued a certificate, which takes its DNS passing first. A contested
+/// rule that was keeps serving: a refused claim must not take its domain offline.
+async fn issued(platform_db: &Database, rule: &Document) -> Result<bool> {
+    let id = rule.string_or_empty("certificateId");
+    if id.is_empty() {
+        return Ok(false);
+    }
+    let certificate =
+        platform_db.authorization().skip(platform_db.get_document("certificates", &id, Vec::new(), false)).await?;
+    Ok(certificate.datetime("issueDate").is_some())
+}
+
 /// A rule not verified, not Appwrite's, that another project contested (`ProxyAction::isContested`:
-/// one of its DNS records is a required `TXT` ownership proof). The router serves it as no rule.
+/// one of its DNS records is a required `TXT` ownership proof).
 fn contested(rule: &Document) -> bool {
     if rule.string_or_empty("status") == VERIFIED || rule.string_or_empty("owner") == OWNER_APPWRITE {
         return false;

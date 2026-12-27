@@ -15,7 +15,7 @@ pub const ROUTE: Route = route!(
     Method::GET, "/v1/reviews/repositories/:repositoryId/learnings",
     namespace: "", name: "listRepositoryLearnings", sdk: "",
     scopes: &["public"], groups: &[Group::Api], labels: service::LABELS,
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 /// The learnings' texts, oldest first.

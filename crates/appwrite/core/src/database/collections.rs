@@ -54,6 +54,52 @@ pub const USERS: Schema = Schema {
 /// project's `teams`).
 pub const TEAMS: Schema = Schema { attributes: &[("name", STRING, false), ("total", INTEGER, false)] };
 
+pub const PROJECTS: Schema = Schema {
+    attributes: &[
+        ("teamId", STRING, false),
+        ("name", STRING, false),
+        ("accessedAt", DATETIME, false),
+        ("search", STRING, false),
+        ("labels", STRING, true),
+    ],
+};
+
+pub const PROJECTS_SELECTABLE: &[&str] = &[
+    "teamInternalId",
+    "teamId",
+    "name",
+    "region",
+    "description",
+    "database",
+    "logo",
+    "url",
+    "version",
+    "legalName",
+    "legalCountry",
+    "legalState",
+    "legalCity",
+    "legalAddress",
+    "legalTaxId",
+    "accessedAt",
+    "services",
+    "apis",
+    "smtp",
+    "templates",
+    "auths",
+    "oAuthProviders",
+    "platforms",
+    "webhooks",
+    "keys",
+    "search",
+    "pingCount",
+    "pingedAt",
+    "labels",
+    "prefs",
+    "onboarding",
+    "status",
+    "encryptionKeyVersion",
+];
+
 /// `Queries\Presences`.
 pub const PRESENCES: Schema = Schema {
     attributes: &[
@@ -109,6 +155,11 @@ pub const RULES: Schema = Schema {
         ("deploymentVcsProviderBranch", STRING, false),
     ],
 };
+
+pub const FILE_TOKENS: Schema = Schema { attributes: &[("expire", DATETIME, false)] };
+
+pub const INSTALLATIONS: Schema =
+    Schema { attributes: &[("provider", STRING, false), ("organization", STRING, false)] };
 
 /// `Queries\Webhooks` on the platform database, under the stored names.
 pub const WEBHOOKS: Schema = Schema {
@@ -295,6 +346,16 @@ pub const IDENTITIES: Schema = Schema {
         ("providerUid", STRING, false),
         ("providerEmail", STRING, false),
         ("providerAccessTokenExpiry", DATETIME, false),
+    ],
+};
+
+/// `Queries\Keys`.
+pub const KEYS: Schema = Schema {
+    attributes: &[
+        ("expire", DATETIME, false),
+        ("accessedAt", DATETIME, false),
+        ("name", STRING, false),
+        ("scopes", STRING, true),
     ],
 };
 

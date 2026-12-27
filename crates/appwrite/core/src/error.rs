@@ -246,14 +246,19 @@ error_types! {
     StorageInvalidAppwriteId => ("storage_invalid_appwrite_id", 400, "The value for x-appwrite-id header is invalid. Please check the value of the x-appwrite-id header is a valid id and not unique()."),
     StorageFileNotPublic => ("storage_file_not_public", 403, "The requested file is not publicly readable."),
     StorageBucketTransformationsDisabled => ("storage_bucket_transformations_disabled", 403, "Image transformations are disabled for the requested bucket."),
+    FunctionRuntimeNotDetected => ("function_runtime_not_detected", 400, "Function runtime could not be detected."),
+    FunctionRuntimeDeprecated => ("function_runtime_deprecated", 400, "The requested runtime version has reached its end of life and is deprecated. Pick a supported version for new functions and sites."),
     FunctionRuntimeUnsupported => ("function_runtime_unsupported", 404, "The requested runtime is either inactive or unsupported. Please check the value of the _APP_FUNCTIONS_RUNTIMES environment variable."),
     FunctionSynchronousTimeout => ("function_synchronous_timeout", 408, "Synchronous function execution timed out. Use asynchronous execution instead, or ensure the execution duration doesn't exceed 30 seconds."),
     BuildNotReady => ("build_not_ready", 400, "Build with the requested ID is building and not ready for execution."),
+    FunctionAlreadyExists => ("function_already_exists", 409, "Function with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
     FunctionNotFound => ("function_not_found", 404, "Function with the requested ID could not be found."),
     FunctionTemplateNotFound => ("function_template_not_found", 404, "Function Template with the requested ID could not be found."),
     SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),
     LogNotFound => ("log_not_found", 404, "Log with the requested ID could not be found."),
     DeploymentNotFound => ("deployment_not_found", 404, "Deployment with the requested ID could not be found."),
+    MigrationProviderError => ("migration_provider_error", 400, "An error occurred on the provider's side. Please try again later."),
+    MigrationInProgress => ("migration_in_progress", 409, "Migration is already in progress. You can check the status of the migration in your Appwrite Console's \"Settings\" > \"Migrations\"."),
     MigrationNotFound => ("migration_not_found", 404, "Migration with the requested ID could not be found. Please verify that the provided ID is correct and try again."),
     PresenceNotFound => ("presence_not_found", 404, "Presence with the requested ID could not be found."),
     PresenceAlreadyExists => ("presence_already_exists", 409, "Presence with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
@@ -261,6 +266,8 @@ error_types! {
     ReviewLearningNotFound => ("review_learning_not_found", 404, "Learning with the requested ID could not be found."),
     ReviewChatNotFound => ("review_chat_not_found", 404, "No answer was queued for the requested comment on this repository and pull request."),
     ReviewStatusInvalid => ("review_status_invalid", 409, "The review has already ended and its status can no longer change."),
+    ProviderRepositoryNotFound => ("provider_repository_not_found", 404, "VCS (Version Control System) repository with the requested ID could not be found. Check to see if the ID is correct, and if the installation you provided still has access to it."),
+    GeneralProviderFailure => ("general_provider_failure", 400, "VCS (Version Control System) provider failed to process the request. We believe this is an error with the VCS provider. Try again, or contact support for more information."),
     InstallationNotFound => ("installation_not_found", 404, "Installation with the requested ID could not be found. Check to see if the ID is correct, or create the installation."),
     RepositoryNotFound => ("repository_not_found", 404, "Repository with the requested ID could not be found. Check to see if the ID is correct, or create the repository."),
     InsightNotFound => ("insight_not_found", 404, "Insight with the requested ID could not be found."),
@@ -277,13 +284,21 @@ error_types! {
     EscalationInUse => ("escalation_in_use", 409, "The escalation is used by a monitor. Move its monitors to another escalation or to `notify` roles first."),
     EscalationMemberNotFound => ("escalation_member_not_found", 400, "A step names a user who is not a member of the organization."),
     ResourceAlreadyExists => ("resource_already_exists", 409, "Resource with the requested ID already exists. Please choose a different ID and try again."),
+    WebhookAlreadyExists => ("webhook_already_exists", 409, "Webhook with the same ID already exists. Try again with a different ID."),
     WebhookNotFound => ("webhook_not_found", 404, "Webhook with the requested ID could not be found."),
     PlatformNotFound => ("platform_not_found", 404, "Platform with the requested ID could not be found."),
     PlatformAlreadyExists => ("platform_already_exists", 409, "This platform ID is already in use. Platform IDs must be unique across projects on the same Appwrite instance. Try a different ID."),
+    KeyNotFound => ("key_not_found", 404, "Key with the requested ID could not be found."),
+    KeyAlreadyExists => ("key_already_exists", 409, "Key with the same ID already exists. Try again with a different ID."),
+    KeyCreationDenied => ("key_creation_denied", 403, "This request cannot create or change the key. A JWT cannot create or change keys, an API key cannot create another stored API key, and a key never gives out scopes it does not hold or an expiry later than its own. Authenticate with a session instead, or use the ephemeral key endpoint for a short-lived key within your key's grant."),
+    MockNumberAlreadyExists => ("mock_number_already_exists", 409, "Mock number with the requested number already exists. Try again with a different number. or update OTP of existing mock number."),
+    MockNumberNotFound => ("mock_number_not_found", 404, "Mock number with the requested number could not be found."),
+    MockNumberLimitExceeded => ("mock_number_limit_exceeded", 400, "The maximum number of mock phones for this project has been reached."),
     PlatformMethodUnsupported => ("platform_method_unsupported", 400, "The requested platform has invalid type. Please use corresponding update method for the platform type."),
     VideoProfileNotFound => ("video_profile_not_found", 404, "Video profile with the requested ID could not be found."),
     VideoProfileAlreadyExists => ("video_profile_already_exists", 409, "A video profile with the same ID, or the same width, height, bitrates, and codec, already exists."),
     VideoCodecDisabled => ("video_codec_disabled", 400, "The requested video codec is not enabled on this instance."),
+    RuleResourceNotFound => ("rule_resource_not_found", 404, "Resource could not be found. Please check if the resourceId and resourceType are correct, or if the resource actually exists."),
     RuleNotFound => ("rule_not_found", 404, "Rule with the requested ID could not be found. Please check if the ID provided is correct or if the rule actually exists."),
     ExecutionInProgress => ("execution_in_progress", 400, "Can't delete ongoing execution. Please wait for execution to finish before deleting it."),
     ExecutionNotFound => ("execution_not_found", 404, "Execution with the requested ID could not be found."),
@@ -309,6 +324,7 @@ error_types! {
     HealthQueueSizeExceeded => ("health_queue_size_exceeded", 503, "Queue size threshold hit."),
     HealthCertificateExpired => ("health_certificate_expired", 404, "The SSL certificate for the specified domain has expired and is no longer valid."),
     HealthInvalidHost => ("health_invalid_host", 404, "Failed to establish a connection to the specified domain. Please verify the domain name and ensure that the server is running and accessible."),
+    TokenNotFound => ("token_not_found", 404, "The requested file token could not be found."),
     TokenResourceTypeInvalid => ("token_resource_type_invalid", 400, "The resource type for the token is invalid."),
 }
 
@@ -380,7 +396,7 @@ pub static CONTENTION: CustomType = CustomType {
 };
 
 /// Status codes that pass through to clients; everything else becomes 500.
-const PUBLIC_CODES: [u16; 16] = [400, 401, 402, 403, 404, 405, 408, 409, 410, 412, 416, 422, 429, 451, 501, 503];
+const PUBLIC_CODES: [u16; 17] = [400, 401, 402, 403, 404, 405, 408, 409, 410, 412, 416, 422, 424, 429, 451, 501, 503];
 
 /// An API error.
 #[derive(Debug, Clone)]

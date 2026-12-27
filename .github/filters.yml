@@ -407,6 +407,58 @@ console:
   - '.github/gcrunner.yml'
   - '.github/filters.yml'
 
+worker-executions:
+  - 'Cargo.toml'
+  - 'rust-toolchain.toml'
+  - 'apps/worker-executions/**'
+  - 'crates/appwrite/{logging,worker}/**'
+  - 'crates/utopia/{async,clickhouse,client,config,database,dsn,php-std,query,queue,span,telemetry,validators}/**'
+
+worker-functions:
+  - 'Cargo.toml'
+  - 'rust-toolchain.toml'
+  - 'apps/worker-functions/**'
+  - 'crates/appwrite/runtimes/**'
+  - 'crates/utopia/{async,auth,cache,circuit-breaker,client,config,database,dsn,lock,php-std,pools,queue,span,system,telemetry,validators}/**'
+
+worker-mails:
+  - 'Cargo.toml'
+  - 'rust-toolchain.toml'
+  - 'apps/worker-mails/**'
+  - 'crates/appwrite/{logging,worker}/**'
+  - 'crates/utopia/{async,balancer,cdn,circuit-breaker,client,config,dns,domains,dsn,emails,php-std,queue,smtp,span,telemetry,validators}/**'
+  - 'app/config/locale/templates/**'
+
+worker-maintenance:
+  - 'Cargo.toml'
+  - 'rust-toolchain.toml'
+  - 'apps/worker-maintenance/**'
+  - 'crates/appwrite/{logging,worker}/**'
+  - 'crates/utopia/{async,cache,circuit-breaker,client,config,database,dsn,mongo,php-std,pools,query,queue,schedule,span,telemetry,validators}/**'
+
+worker-screenshots:
+  - 'Cargo.toml'
+  - 'rust-toolchain.toml'
+  - 'apps/worker-screenshots/**'
+  - 'crates/appwrite/{logging,worker}/**'
+  - 'crates/utopia/{async,auth,cache,circuit-breaker,client,config,database,dsn,mongo,php-std,pools,query,queue,span,storage,telemetry,validators}/**'
+
+worker-videos:
+  - 'Cargo.toml'
+  - 'rust-toolchain.toml'
+  - 'apps/worker-videos/**'
+  - 'crates/appwrite/{logging,runtimes,worker}/**'
+  - 'crates/utopia/{async,auth,cache,circuit-breaker,client,compression,config,database,dsn,mongo,php-std,pools,query,queue,span,storage,system,telemetry,validators,video}/**'
+  - 'app/config/locale/languages.json'
+
+worker-webhooks:
+  - 'Cargo.toml'
+  - 'rust-toolchain.toml'
+  - 'apps/worker-webhooks/**'
+  - 'crates/appwrite/{logging,worker}/**'
+  - 'crates/utopia/{async,cache,circuit-breaker,client,config,database,dsn,php-std,pools,queue,span,telemetry,validators}/**'
+  - 'app/config/locale/templates/email-webhook-failed.tpl'
+
 server:
   - 'app/**'
   - 'src/**'
