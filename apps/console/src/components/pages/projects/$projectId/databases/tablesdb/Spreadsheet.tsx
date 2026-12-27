@@ -4496,7 +4496,15 @@ export function RowsSpreadsheet({
         if (!Object.prototype.hasOwnProperty.call(data, key)) continue
         data[key] = toRelationshipPayloadValue(data[key], findColumnInfo(key))
       }
-      return createProjectTableRow(projectId, databaseId, DB_KIND, tableId, data)
+      return createProjectTableRow(
+        projectId,
+        databaseId,
+        DB_KIND,
+        tableId,
+        data,
+        undefined,
+        row.$permissions,
+      )
     },
     onSuccess: async () => {
       await queryClient.refetchQueries({
