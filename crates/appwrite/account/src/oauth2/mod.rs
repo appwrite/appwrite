@@ -30,6 +30,8 @@ mod paypal;
 mod pkce;
 #[cfg(test)]
 mod requests;
+mod salesforce_yahoo_yandex;
+mod social;
 mod tokens;
 mod x;
 
@@ -446,6 +448,36 @@ pub(crate) fn adapter(
         "paypalSandbox" => {
             Box::new(paypal::Adapter::new(paypal::Service::PayPalSandbox, app_id, app_secret, callback, state, scopes))
         }
+        "facebook" => {
+            Box::new(social::Adapter::new(social::Service::Facebook, app_id, app_secret, callback, state, scopes))
+        }
+        "instagram" => {
+            Box::new(social::Adapter::new(social::Service::Instagram, app_id, app_secret, callback, state, scopes))
+        }
+        "salesforce" => Box::new(salesforce_yahoo_yandex::Adapter::new(
+            salesforce_yahoo_yandex::Service::Salesforce,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "yahoo" => Box::new(salesforce_yahoo_yandex::Adapter::new(
+            salesforce_yahoo_yandex::Service::Yahoo,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
+        "yandex" => Box::new(salesforce_yahoo_yandex::Adapter::new(
+            salesforce_yahoo_yandex::Service::Yandex,
+            app_id,
+            app_secret,
+            callback,
+            state,
+            scopes,
+        )),
         "line" => {
             Box::new(form_pkce::Adapter::new(form_pkce::Service::Line, app_id, app_secret, callback, state, scopes))
         }
@@ -491,7 +523,7 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 37] = [
+pub(crate) const PORTED: [&str; 42] = [
     "apple",
     "appwrite",
     "bird",
@@ -503,10 +535,12 @@ pub(crate) const PORTED: [&str; 37] = [
     "discord",
     "dropbox",
     "etsy",
+    "facebook",
     "figma",
     "github",
     "gitlab",
     "google",
+    "instagram",
     "kick",
     "line",
     "linear",
@@ -521,6 +555,7 @@ pub(crate) const PORTED: [&str; 37] = [
     "railway",
     "resend",
     "roblox",
+    "salesforce",
     "spotify",
     "strava",
     "supabase",
@@ -528,6 +563,8 @@ pub(crate) const PORTED: [&str; 37] = [
     "vk",
     "wordpress",
     "x",
+    "yahoo",
+    "yandex",
     "zoom",
 ];
 

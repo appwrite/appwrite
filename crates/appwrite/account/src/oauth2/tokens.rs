@@ -1,4 +1,4 @@
-//! GitHub, Hugging Face and Cloudflare accept either JSON or a form-encoded token response.
+//! GitHub and Cloudflare accept either JSON or a form-encoded token response.
 use super::{Exception, Outcome, empty};
 use serde_json::{Map, Value as Json};
 
