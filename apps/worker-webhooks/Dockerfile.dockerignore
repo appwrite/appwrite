@@ -14,6 +14,7 @@
 !crates/utopia/pools
 !crates/utopia/queue
 !crates/utopia/span
+!crates/utopia/system
 !crates/utopia/telemetry
 !crates/utopia/validators
 !apps/worker-webhooks
