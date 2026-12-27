@@ -145,6 +145,8 @@ pub(in crate::http) async fn delete(
     let parent = database(&db, api, database_id, true).await?;
     let doc = collection(&db, api, &parent, group).await?;
     let owner = Owner { database: &parent, collection: &doc };
+    // PHP reads only the project's database here. A dedicated database goes to PHP whole.
+    context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
     let mut index = db.get_document("indexes", &owner.id(key), Vec::new(), false).await?;
     if index.id().is_empty() {
         return Err(Error::with_params(api.index_not_found(), &[key]));
