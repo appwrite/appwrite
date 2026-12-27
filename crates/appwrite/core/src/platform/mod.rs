@@ -780,6 +780,17 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async move { Ok(defaults) })
     }
 
+    /// Fields the edition adds to a Realtime greeting or authentication reply.
+    /// These connections have no HTTP request context.
+    fn realtime_account<'a>(
+        &'a self,
+        _state: &'a State,
+        _project: &'a Project,
+        _user: &'a User,
+    ) -> BoxFuture<'a, Result<crate::response::Extension>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// `passwordValidator` hook, called before storing a plaintext password.
     fn password_validator<'a>(
         &'a self,

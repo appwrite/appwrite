@@ -131,11 +131,21 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
                     silent = Instant::now() + SILENCE;
                     if received.is_text() || received.is_binary() {
                         let response = match message::answer(received.as_payload(), state, &mut opened, &listening).await {
-                            Ok(Some(text)) => text,
-                            Ok(None) => continue,
+                            Ok(message::Answer::Send(text)) => text,
+                            Ok(message::Answer::Queued) => continue,
+                            Ok(message::Answer::Authenticated) => {
+                                // This frame had already left the previous owner's outbox.
+                                writing.next = None;
+                                writing.tried_replacement = false;
+                                continue;
+                            }
                             Err(refusal) if matches!(refusal.code, 1008 | TRY_AGAIN_LATER) => {
+                                // No more events can reach this socket. Release the owner's
+                                // place before waiting for the peer to finish closing.
+                                drop(listening);
+                                drop(opened);
                                 reject(&mut socket, refusal).await;
-                                break;
+                                return;
                             }
                             Err(refusal) => message::error(refusal.code, &refusal.message),
                         };
@@ -179,6 +189,10 @@ enum Step {
 struct Writing {
     /// Kept as it was queued until the socket takes it: its text is this connection's own copy.
     next: Option<Frame>,
+    /// A message read at expiry that needs the existing session to be renewed.
+    deferred: Option<Message>,
+    /// Give an already readable replacement one chance before refreshing the old grant.
+    tried_replacement: bool,
     /// Whether the socket holds bytes it has not written out.
     unflushed: bool,
     /// Whether a frame was handed to the socket yet.
@@ -202,6 +216,14 @@ impl Writing {
         permission: &tokio::sync::watch::Receiver<Permission>,
     ) -> Step {
         std::future::poll_fn(|context| {
+            if self.deferred.is_some() {
+                let access = permission.borrow();
+                let Permission::Active(grant) = &*access else { return Poll::Pending };
+                if expired(grant.deadline) {
+                    return Poll::Ready(Step::Expired);
+                }
+                return Poll::Ready(Step::Received(self.deferred.take().map(Ok)));
+            }
             if self.next.is_some() {
                 match socket.poll_ready_unpin(context) {
                     Poll::Ready(Ok(())) => {
@@ -211,8 +233,23 @@ impl Writing {
                         let Permission::Active(grant) = &*access else { return Poll::Pending };
                         if self.begun {
                             if expired(grant.deadline) {
+                                drop(access);
+                                if !self.tried_replacement {
+                                    match socket.poll_next_unpin(context) {
+                                        Poll::Ready(Some(Ok(received))) => {
+                                            if message::replacing(&received) {
+                                                self.tried_replacement = true;
+                                                return Poll::Ready(Step::Received(Some(Ok(received))));
+                                            }
+                                            self.deferred = Some(received);
+                                        }
+                                        Poll::Ready(other) => return Poll::Ready(Step::Received(other)),
+                                        Poll::Pending => {}
+                                    }
+                                }
                                 return Poll::Ready(Step::Expired);
                             }
+                            self.tried_replacement = false;
                             if self.next.as_ref().is_some_and(|frame| !frame.readable(&grant.roles)) {
                                 self.next = None;
                                 return Poll::Ready(Step::Written);

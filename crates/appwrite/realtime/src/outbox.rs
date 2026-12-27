@@ -81,6 +81,14 @@ pub(crate) struct Outbox {
 }
 
 impl Outbox {
+    /// Pending events and account responses belong to the previous identity.
+    /// Keep an overflow terminal even when the owner changes.
+    pub(crate) fn discard_pending(&self) {
+        let mut waiting = self.lock();
+        waiting.frames.clear();
+        waiting.bytes = 0;
+    }
+
     /// Adds a frame. One that does not fit beside the waiting ones, by their bytes or their
     /// number, marks the outbox as overflowed, for good; any frame fits into an empty outbox.
     /// False when the frame was not added.
