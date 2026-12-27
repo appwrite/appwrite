@@ -2377,6 +2377,7 @@ jobs:
           # Scheduled executions are created by PHP. The scheduled cancel tests create one each.
           EXPECTED: |-
             /v1/ping first-ping
+            /v1/proxy/rules/function ruleVerification
             /v1/functions/:functionId/executions executionForm
             /v1/databases/:databaseId/collections/:collectionId/documents bulk
             /v1/tablesdb/:databaseId/tables/:tableId/rows bulk
