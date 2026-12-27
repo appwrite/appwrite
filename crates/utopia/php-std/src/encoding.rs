@@ -722,6 +722,7 @@ pub fn html_entity_decode(input: &str) -> String {
             output.push('&');
         }
     }
+    output.push_str(rest);
     output
 }
 
