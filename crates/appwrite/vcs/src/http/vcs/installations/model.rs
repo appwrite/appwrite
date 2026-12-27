@@ -52,14 +52,14 @@ fn date(row: &Document, key: &str) -> String {
     value
 }
 
-// VcsFactory::isConfigured checks every required setting before adding a browser URL.
+// PHP adds the URL when the provider has its secrets too. This process may run without them, so the
+// settings that are not secret decide here.
 fn organization_url(provider: &str, owner: &str) -> Option<String> {
     let required: &[&str] = match provider {
-        "github" => &["APP_NAME", "PRIVATE_KEY", "APP_ID", "CLIENT_ID", "CLIENT_SECRET", "WEBHOOK_SECRET"],
-        "gitea" => &["ENDPOINT", "CLIENT_ID", "CLIENT_SECRET", "WEBHOOK_SECRET"],
-        "gitlab" | "bitbucket" => &["CLIENT_ID", "CLIENT_SECRET", "WEBHOOK_SECRET"],
-        "origin" => &["CLIENT_ID", "PRIVATE_KEY"],
-        "entire" => &["PLUGIN", "PRIVATE_KEY", "ISSUER"],
+        "github" => &["APP_NAME", "APP_ID", "CLIENT_ID"],
+        "gitea" => &["ENDPOINT", "CLIENT_ID"],
+        "gitlab" | "bitbucket" | "origin" => &["CLIENT_ID"],
+        "entire" => &["PLUGIN", "ISSUER"],
         _ => return None,
     };
     let prefix = provider.to_ascii_uppercase();
