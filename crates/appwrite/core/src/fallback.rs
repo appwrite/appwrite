@@ -35,7 +35,8 @@
 //! `http.route`} counts the declined requests sent on, or that could not be or were not, with
 //! why this process declined them (the [`HEADER`] a [`crate::unported::Reason`] names: `projectLists`,
 //! `poolWait`, `join`, ...). One that took a second try has `retried` too: what kept the first
-//! connection from coming up (`lookup`, `refused`, `reset`, `timeout` or `other`).
+//! connection from coming up (`lookup`, `refused`, `reset`, `timeout` or `other`). One PHP answered
+//! has `http.response.status_code`, so an error PHP gave is told from one of this process.
 //!
 //! A shadow process never falls back: it must not write.
 
@@ -215,18 +216,18 @@ impl Fallback {
             && !HostDeclined::names(&reason)
             && self.retires(request.method(), path)
         {
-            self.count(Outcome::Retired, &reason, route, None);
+            self.count(Outcome::Retired, &reason, route, None, None);
             return declined;
         }
         if request.has_header(MARKER) {
             tracing::error!(reason, route, "fallback endpoint routes back to Rust");
-            self.count(Outcome::Looped, &reason, route, None);
+            self.count(Outcome::Looped, &reason, route, None, None);
             return declined;
         }
         let cache_update = reason == crate::unported::Reason::name(crate::cache_health::Unavailable);
         let update = if cache_update {
             let Some(slot) = crate::cache_health::Update::admit().await else {
-                self.count(Outcome::Failed, &reason, route, None);
+                self.count(Outcome::Failed, &reason, route, None, None);
                 declined.remove_header(HEADER);
                 if let Some(response) =
                     self.answer.as_ref().and_then(|answer| answer(Lost::NotSent, request.method(), route))
@@ -245,7 +246,7 @@ impl Fallback {
                 if let Some(slot) = update {
                     slot.complete();
                 }
-                self.count(Outcome::Forwarded, &reason, route, retried);
+                self.count(Outcome::Forwarded, &reason, route, retried, Some(response.status_code()));
                 let forwarded = Forwarded(reason.to_owned());
                 // The route and project the metrics name stay this process's.
                 *response.extensions_mut() = std::mem::take(declined.extensions_mut());
@@ -263,7 +264,7 @@ impl Fallback {
                     Failure::Unconfirmed => "unconfirmed",
                 };
                 tracing::error!(kind, reason, route, "fallback to PHP failed");
-                self.count(Outcome::Failed, &reason, route, retried);
+                self.count(Outcome::Failed, &reason, route, retried, None);
                 declined.extensions_mut().insert(Undelivered { reason: reason.to_owned(), kind });
                 let lost = match failure {
                     Failure::Unconfirmed => Some(Lost::Unconfirmed),
@@ -289,13 +290,15 @@ impl Fallback {
     }
 
     /// Counts a declined request; `reason` is a [`crate::unported::Reason`]'s name, which only this process sets.
-    fn count(&self, outcome: Outcome, reason: &str, route: &str, retried: Option<&'static str>) {
+    /// `status` is PHP's, where it answered.
+    fn count(&self, outcome: Outcome, reason: &str, route: &str, retried: Option<&'static str>, status: Option<u16>) {
         let mut attributes = vec![
             ("outcome", Value::from(outcome.name())),
             ("reason", Value::from(reason)),
             ("http.route", Value::from(route)),
         ];
         attributes.extend(retried.map(|kind| ("retried", Value::from(kind))));
+        attributes.extend(status.map(|status| ("http.response.status_code", Value::Int(i64::from(status)))));
         self.requests.add(1, &attributes);
     }
 
