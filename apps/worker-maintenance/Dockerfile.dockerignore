@@ -17,6 +17,7 @@
 !crates/utopia/queue
 !crates/utopia/schedule
 !crates/utopia/span
+!crates/utopia/system
 !crates/utopia/telemetry
 !crates/utopia/validators
 !apps/worker-maintenance

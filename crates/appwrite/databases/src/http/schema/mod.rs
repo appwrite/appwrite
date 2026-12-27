@@ -285,7 +285,7 @@ impl Input for CatalogQueries {
         if self.0 == Resource::Collection && self.1 == Api::Tables {
             queries.iter_mut().for_each(|query| map_table_columns(query));
         }
-        Ok(CatalogPage { resource: self.0, api: self.1, queries })
+        Ok(CatalogPage { resource: self.0, api: self.1, queries, search: String::new() })
     }
 }
 
@@ -411,14 +411,12 @@ pub(super) struct CatalogPage {
     resource: Resource,
     api: Api,
     queries: Vec<Query>,
+    search: String,
 }
 
 impl CatalogPage {
     pub(super) fn search(&mut self, term: &str) {
-        // PHP treats the string "0" as empty.
-        if !term.is_empty() && term != "0" {
-            self.queries.push(Query::search("search", term));
-        }
+        term.clone_into(&mut self.search);
     }
 
     pub(super) async fn list(
@@ -428,7 +426,12 @@ impl CatalogPage {
         group: Option<&str>,
         total: bool,
     ) -> Result<Response> {
-        let Self { resource, api, mut queries } = self;
+        let Self { resource, api, mut queries, search } = self;
+        // PHP treats the string "0" as empty, except in Cloud's database lists.
+        let zero = resource == Resource::Database && context.config().edition == "cloud";
+        if !search.is_empty() && (search != "0" || zero) {
+            queries.push(Query::search("search", search));
+        }
         let db = context.db()?;
         let catalog = if let Some(id) = id {
             let parent = database(&db, api, id, true).await?;

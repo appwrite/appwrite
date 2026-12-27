@@ -145,6 +145,15 @@ pub(super) enum StringList {
     Patterns,
 }
 
+/// Reads a list. An update's default is null, which its validator then names as allowed, as in PHP.
+fn list(context: &Context, name: &str, default: Value, validator: impl Validator) -> Result<Value> {
+    if default.is_null() {
+        context.optional(name, default, &Nullable(validator))
+    } else {
+        context.optional(name, default, &validator)
+    }
+}
+
 impl StringList {
     fn field(self) -> Field {
         match self {
@@ -159,24 +168,22 @@ impl StringList {
         let value = match self {
             Self::Execute => {
                 let allowed = ROLES.iter().map(|role| (*role).to_owned()).collect();
-                context.optional(name, default, &Roles::new(LIMIT_ARRAY_PARAMS_SIZE as i64, allowed))?
+                list(context, name, default, Roles::new(LIMIT_ARRAY_PARAMS_SIZE as i64, allowed))?
             }
             Self::Events => {
                 let Some(events) = context.state.function_event_catalog() else {
                     return Err(appwrite_core::unported::refuse(context, appwrite_core::compute::Unavailable));
                 };
-                context.optional(name, default, &ArrayList::new(FunctionEvent(events), LIMIT_ARRAY_PARAMS_SIZE))?
+                list(context, name, default, ArrayList::new(FunctionEvent(events), LIMIT_ARRAY_PARAMS_SIZE))?
             }
             Self::Scopes => {
                 let Some(catalog) = context.state.project_scopes.as_deref() else {
                     return Err(appwrite_core::unported::refuse(context, MissingScopes));
                 };
                 let names: Vec<_> = catalog.iter().map(|scope| scope.id()).collect();
-                context.optional(name, default, &ArrayList::new(WhiteList::strict(&names), 200))?
+                list(context, name, default, ArrayList::new(WhiteList::strict(&names), 200))?
             }
-            Self::Patterns => {
-                context.optional(name, default, &ArrayList::new(Text::new(128), LIMIT_ARRAY_PARAMS_SIZE))?
-            }
+            Self::Patterns => list(context, name, default, ArrayList::new(Text::new(128), LIMIT_ARRAY_PARAMS_SIZE))?,
         };
         // PHP arrays may have string keys. Keep the entries in request order.
         let items = match value {

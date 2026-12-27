@@ -332,6 +332,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testCreateFunction(): void
     {
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */
@@ -621,6 +623,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testUpdateFunction(): void
     {
+        $this->useRust();
+
         // Create fresh function for this test since it modifies the function
         $function = $this->createFunction([
             'functionId' => Id::unique(),
@@ -718,6 +722,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testUpdateFunctionPreservesOmittedSettings(): void
     {
+        $this->useRust();
+
         $function = $this->createFunction([
             'functionId' => Id::unique(),
             'name' => 'Function Settings Test',
@@ -2969,6 +2975,8 @@ final class FunctionsCustomServerTest extends Scope
             $this->assertEquals('ready', $deployment['body']['status']);
         }, 50000, 500);
 
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */
@@ -3990,6 +3998,8 @@ final class FunctionsCustomServerTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['functions.read', 'functions.write', 'users.read']),
         ];
+        $this->useRust();
+
         $params = [
             'name' => 'Scopes within key',
             'runtime' => 'node-22',

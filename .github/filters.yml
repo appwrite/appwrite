@@ -409,7 +409,7 @@ worker-executions:
   - 'rust-toolchain.toml'
   - 'apps/worker-executions/**'
   - 'crates/appwrite/{logging,worker}/**'
-  - 'crates/utopia/{async,clickhouse,client,config,database,dsn,php-std,query,queue,span,telemetry,validators}/**'
+  - 'crates/utopia/{async,clickhouse,client,config,database,dsn,php-std,query,queue,span,system,telemetry,validators}/**'
 
 worker-functions:
   - 'Cargo.toml'
@@ -423,7 +423,7 @@ worker-mails:
   - 'rust-toolchain.toml'
   - 'apps/worker-mails/**'
   - 'crates/appwrite/{logging,worker}/**'
-  - 'crates/utopia/{async,balancer,cdn,circuit-breaker,client,config,dns,domains,dsn,emails,php-std,queue,smtp,span,telemetry,validators}/**'
+  - 'crates/utopia/{async,balancer,cdn,circuit-breaker,client,config,dns,domains,dsn,emails,php-std,queue,smtp,span,system,telemetry,validators}/**'
   - 'app/config/locale/templates/**'
 
 worker-maintenance:
@@ -431,14 +431,14 @@ worker-maintenance:
   - 'rust-toolchain.toml'
   - 'apps/worker-maintenance/**'
   - 'crates/appwrite/{logging,worker}/**'
-  - 'crates/utopia/{async,cache,circuit-breaker,client,config,database,dsn,mongo,php-std,pools,query,queue,schedule,span,telemetry,validators}/**'
+  - 'crates/utopia/{async,cache,circuit-breaker,client,config,database,dsn,mongo,php-std,pools,query,queue,schedule,span,system,telemetry,validators}/**'
 
 worker-screenshots:
   - 'Cargo.toml'
   - 'rust-toolchain.toml'
   - 'apps/worker-screenshots/**'
   - 'crates/appwrite/{logging,worker}/**'
-  - 'crates/utopia/{async,auth,cache,circuit-breaker,client,config,database,dsn,mongo,php-std,pools,query,queue,span,storage,telemetry,validators}/**'
+  - 'crates/utopia/{async,auth,cache,circuit-breaker,client,config,database,dsn,mongo,php-std,pools,query,queue,span,storage,system,telemetry,validators}/**'
 
 worker-videos:
   - 'Cargo.toml'
@@ -453,7 +453,7 @@ worker-webhooks:
   - 'rust-toolchain.toml'
   - 'apps/worker-webhooks/**'
   - 'crates/appwrite/{logging,worker}/**'
-  - 'crates/utopia/{async,cache,circuit-breaker,client,config,database,dsn,php-std,pools,queue,span,telemetry,validators}/**'
+  - 'crates/utopia/{async,cache,circuit-breaker,client,config,database,dsn,php-std,pools,queue,span,system,telemetry,validators}/**'
   - 'app/config/locale/templates/email-webhook-failed.tpl'
 
 server:

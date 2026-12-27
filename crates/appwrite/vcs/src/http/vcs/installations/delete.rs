@@ -11,7 +11,7 @@ pub const ROUTE: Route = route!(
     description: "/docs/references/vcs/delete-installation.md",
     group: "installations", auth: &["Admin"], content_type: "",
     params: Installation, responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Installation) -> Result<Reply> {
