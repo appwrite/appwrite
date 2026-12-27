@@ -55,7 +55,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
     }
 
     context.event_param("functionId", function.id());
-    removal::clean_up(context, "functions", "function", function).await;
+    removal::clean_up(context, "functions", "function", function).await?;
 
     Ok(context.no_content())
 }
