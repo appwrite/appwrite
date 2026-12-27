@@ -71,6 +71,6 @@ async fn delete(ctx: &mut ActionContext<'_>, project: &str) -> Result<Reply> {
         return Err(Error::with_message(ErrorType::GeneralServerError, "Failed to remove project from DB"));
     }
     ctx.forget_local_project(row.id());
-    ctx.enqueue(&ctx.config().queue_deletes, &message).await;
+    ctx.enqueue_required(&ctx.config().queue_deletes, &message).await?;
     Ok(ctx.no_content())
 }
