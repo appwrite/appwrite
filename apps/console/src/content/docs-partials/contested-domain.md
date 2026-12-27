@@ -6,3 +6,5 @@ A domain belongs to one project at a time. If another project tries to add a dom
 Appwrite checks a domain automatically for 3 days after it is added. If the domain was added more than 3 days ago, add the `TXT` record, then click **Verify** (or **Retry**) on the domain to check it again.
 
 A verified domain is never asked for the `TXT` record, and its certificate renews without it.
+
+A domain that was already issued a certificate keeps serving your project while the `TXT` record is missing. A domain that never was stops serving until the record is found.

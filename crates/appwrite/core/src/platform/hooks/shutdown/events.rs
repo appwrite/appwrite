@@ -156,7 +156,7 @@ impl Job {
         if self.project.is_console() {
             return None;
         }
-        let db = self.state.databases.project(&self.project, Databases::unchecked()).ok()?;
+        let db = self.state.request_database(&self.route, &self.project, Databases::unchecked()).ok()?;
         Databases::scope(&db, &self.scope);
         Some(function_events_key(&db, &self.project.id).await)
     }
@@ -204,7 +204,7 @@ impl Job {
     /// hash PHP uses (`...:project:<id>:functions:events`), so PHP's purges
     /// drop it, under a field only Rust reads: a native entry.
     async fn load_function_events(&self) -> crate::Result<Vec<String>> {
-        let db = self.state.databases.project(&self.project, Databases::unchecked())?;
+        let db = self.state.request_database(&self.route, &self.project, Databases::unchecked())?;
         Databases::scope(&db, &self.scope);
         let key = function_events_key(&db, &self.project.id).await;
         // `v2` held a PHP array; `v3` is a native `Vec<String>`.

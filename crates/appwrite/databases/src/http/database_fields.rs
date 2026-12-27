@@ -739,8 +739,10 @@ impl Input for CollectionPermissions {
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
         let validator = utopia_validators::object::Nullable(PermissionsParam::all());
         let permissions = context.optional(name, Value::Null, &validator)?;
-        let Some(permissions) = permissions.as_array() else { return Ok(None) };
-        let permissions: Vec<&str> = permissions.iter().filter_map(Value::as_str).collect();
+        if permissions.is_null() {
+            return Ok(None);
+        }
+        let permissions: Vec<&str> = php_std::value::array_values(&permissions).filter_map(Value::as_str).collect();
         Ok(Some(utopia_database::Permission::aggregate(&permissions, &PermissionType::ALL)?))
     }
 }

@@ -190,6 +190,30 @@ fn every_route_is_its_php_action() {
                 assert_eq!(spec["responses"][0]["model"], model, "{at}");
                 spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
             }
+            "PUT" if matches!(sdk, "updateCollection" | "updateTable") => {
+                let spec = spec.as_ref().expect("collection and table updates declare SDK contracts");
+                let project = matches!(action.namespace, "databases" | "tablesDB");
+                let params = spec["params"].as_array().unwrap();
+                let field = |name: &str| params.iter().find(|p| p["name"] == name).unwrap();
+                assert_eq!(field("name")["optional"], project, "{at}");
+                assert_eq!(field("permissions")["nullable"], project, "{at}");
+                let security = field(if sdk == "updateTable" { "rowSecurity" } else { "documentSecurity" });
+                assert_eq!(security["loose"], true, "{at}");
+                assert_eq!(field("enabled")["loose"], false, "{at}");
+                if action.namespace == "vectorsDB" {
+                    assert_eq!(field("dimension")["max"], 16000, "{at}");
+                } else {
+                    assert_eq!(field("purge")["default"], false, "{at}");
+                }
+                let model = match action.namespace {
+                    "tablesDB" => "table",
+                    "vectorsDB" => "vectorsdbCollection",
+                    _ => "collection",
+                };
+                assert_eq!(spec["responses"][0]["code"], 200, "{at}");
+                assert_eq!(spec["responses"][0]["model"], model, "{at}");
+                params.iter().map(|param| param["name"].as_str().unwrap()).collect()
+            }
             "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
                 if matches!(
@@ -339,20 +363,6 @@ fn every_route_is_its_php_action() {
                             assert_eq!(param["validator"], "JSONObject", "{at}");
                             assert_eq!(param["arrayMax"], 100, "{at}");
                         }
-                    }
-                } else if matches!(sdk, "updateCollection" | "updateTable") {
-                    let project = matches!(action.namespace, "databases" | "tablesDB");
-                    let params = spec["params"].as_array().unwrap();
-                    let field = |name: &str| params.iter().find(|p| p["name"] == name).unwrap();
-                    assert_eq!(field("name")["optional"], project, "{at}");
-                    assert_eq!(field("permissions")["nullable"], project, "{at}");
-                    let security = field(if sdk == "updateTable" { "rowSecurity" } else { "documentSecurity" });
-                    assert_eq!(security["loose"], true, "{at}");
-                    assert_eq!(field("enabled")["loose"], false, "{at}");
-                    if action.namespace == "vectorsDB" {
-                        assert_eq!(field("dimension")["max"], 16000, "{at}");
-                    } else {
-                        assert_eq!(field("purge")["default"], false, "{at}");
                     }
                 } else if sdk == "createDocument" {
                     let methods = spec["sdkMethods"].as_array().unwrap();

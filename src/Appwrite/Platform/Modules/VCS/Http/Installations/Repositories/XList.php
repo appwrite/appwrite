@@ -121,6 +121,7 @@ class XList extends Action
         $repos = \array_map(function ($repo) use ($installation) {
             $repo['id'] = \strval($repo['id'] ?? '');
             $repo['pushedAt'] = $repo['pushed_at'] ?? null;
+            $repo['defaultBranch'] = $repo['default_branch'] ?? $repo['defaultBranch'] ?? '';
             $repo['provider'] = $installation->getAttribute('provider', '') ?? '';
             // Entire names each repository's owner, as a mirrors project holds several GitHub owners
             $repo['organization'] = \is_string($repo['organization'] ?? null) && $repo['organization'] !== ''

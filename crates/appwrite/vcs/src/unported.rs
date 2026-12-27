@@ -14,6 +14,7 @@ pub enum Unported {
     Region,
     /// A read failed, so whether there is work is unknown.
     Lookup,
+    Provider,
 }
 
 impl Reason for Unported {
@@ -24,6 +25,7 @@ impl Reason for Unported {
             Self::Payload => "vcsPayload",
             Self::Region => "vcsRegion",
             Self::Lookup => "vcsLookup",
+            Self::Provider => "vcsProvider",
         }
     }
 
@@ -33,6 +35,7 @@ impl Reason for Unported {
             Self::Signature => "The webhook signature could not be verified here.",
             Self::Payload => "The webhook payload could not be read here.",
             Self::Region => "The region's configuration is incomplete here.",
+            Self::Provider => "PHP handles this provider request.",
             Self::Lookup => "The linked repositories could not be read here.",
         }
     }

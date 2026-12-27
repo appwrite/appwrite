@@ -171,7 +171,7 @@ impl Job {
     /// authorization skipped.
     pub(super) async fn cache_write(&self) {
         let Some(entry) = &self.cache else { return };
-        let Ok(db) = self.state.databases.project(&self.project, Databases::unchecked()) else { return };
+        let Ok(db) = self.state.request_database(&self.route, &self.project, Databases::unchecked()) else { return };
         Databases::scope(&db, &self.scope);
         entry.write(&db, &self.state.config.storage_cache, &self.project.id).await;
     }

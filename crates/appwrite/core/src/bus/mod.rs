@@ -138,10 +138,6 @@ mod tests {
     /// PHP's events with no Rust type yet.
     const UNTYPED: [&str; 1] = ["RequestCompleted"];
 
-    /// The type exists, no route dispatches it yet: one that deletes a rule must, with a test,
-    /// before Rust serves it.
-    const UNDISPATCHED: [EventType; 1] = [event::<events::RuleDeleted>()];
-
     fn php(path: &str) -> String {
         let path = format!("{}/../../../{path}", env!("CARGO_MANIFEST_DIR"));
         std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
@@ -198,10 +194,11 @@ mod tests {
             event::<events::ExecutionCompleted>(),
             event::<events::ExecutionScheduled>(),
             event::<events::RuleCreated>(),
+            event::<events::RuleDeleted>(),
             event::<events::RuleUpdated>(),
             event::<events::SessionCreated>(),
         ];
-        let typed = dispatched.into_iter().chain(UNDISPATCHED).map(EventType::name);
+        let typed = dispatched.into_iter().map(EventType::name);
         let known: BTreeSet<String> = typed.chain(UNTYPED).map(str::to_owned).collect();
         assert_eq!(php, known);
     }

@@ -40,6 +40,13 @@ pub struct Catalogs {
 }
 
 impl Catalogs {
+    /// The latest enabled runtime, falling back to the latest version in the catalog.
+    pub fn detected_runtime(&self, name: &str, enabled: &[String]) -> Option<String> {
+        let versions = self.versions.group(&name.to_uppercase());
+        let enabled = allow_list(enabled);
+        versions.iter().rev().find(|id| enabled.contains(id)).or_else(|| versions.last()).cloned()
+    }
+
     /// `None` when a file is missing or invalid: PHP then serves the lists.
     pub(crate) async fn load(config: &Config, hooks: &dyn Hooks) -> Option<Self> {
         let versions = Versions::load(config).await?;
@@ -78,7 +85,7 @@ impl Catalogs {
 
 /// `Permission::getPermissions()`: the owners and developers of the project's team, of all its
 /// projects or of this one.
-pub(crate) fn permissions(team: &str, project: &str) -> Vec<String> {
+pub fn permissions(team: &str, project: &str) -> Vec<String> {
     let mut permissions = Vec::new();
     for prefix in [String::new(), format!("project-{project}-")] {
         for action in ["read", "update", "delete"] {

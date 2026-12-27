@@ -7,5 +7,15 @@ pub const ROUTE: Route = route!(
     summary: "Get Supabase migration report",
     description: "/docs/references/migrations/migration-supabase-report.md",
     auth: &["Key", "Admin"], params: SupabaseReport, responses: &[ok!("migrationReport")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(
+    ctx: &mut ActionContext<'_>,
+    params: SupabaseReport,
+) -> appwrite_core::Result<appwrite_core::platform::Reply> {
+    let SupabaseReport { resources, endpoint, api_key: _api_key, database_host, username, password, port } = params;
+    let database = "postgres";
+    let db = report::Database { host: &database_host, name: database, username: &username, password: &password, port };
+    report::read(ctx, report::Source::Supabase, Some(&endpoint), db, &resources).await
+}

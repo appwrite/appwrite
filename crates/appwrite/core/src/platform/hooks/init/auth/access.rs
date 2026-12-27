@@ -41,7 +41,7 @@ pub(super) async fn track_access(context: &mut Context) {
         Vec::new()
     };
     let (db, lock_key) = if in_project {
-        match state.databases.project(&context.project, Databases::unchecked()) {
+        match state.request_database(&context.route, &context.project, Databases::unchecked()) {
             Ok(db) => (db, format!("lock:project:{}:users:{}:accessedAt", context.project.sequence, user_seq)),
             Err(_) => return,
         }
