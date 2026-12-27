@@ -134,9 +134,12 @@ pub(in crate::http) async fn update(
     description: Option<String>,
 ) -> Result<Response> {
     let db = context.db()?;
-    // PHP's `if ($name)`.
-    let name = name.filter(|name| !name.is_empty() && name != "0");
     let cloud = context.config().edition == "cloud";
+    // PHP's `if ($name)`.
+    let truthy = |name: &String| !name.is_empty() && name != "0";
+    // Cloud's own TablesDB update searches for `$name ?? …`, also for a name it does not store.
+    let searched = name.clone().filter(|name| cloud && api == Api::Tables || truthy(name));
+    let name = name.filter(truthy);
     let stored = database(&db, api, id, false).await?;
     if cloud && dedicated(&stored) {
         return Err(context.refuse(Unported::DedicatedDatabase));
@@ -145,7 +148,8 @@ pub(in crate::http) async fn update(
     let writing = AtomicBool::new(false);
     // A missing database is no error inside the transaction, which would run it again.
     let updated = Box::pin(db.with_transaction(|| {
-        let (db, name, description, writing) = (db.clone(), name.clone(), description.clone(), &writing);
+        let (db, name, searched) = (db.clone(), name.clone(), searched.clone());
+        let (description, writing) = (description.clone(), &writing);
         async move {
             writing.store(false, Ordering::SeqCst);
             let current = db.get_document("databases", id, Vec::new(), true).await?;
@@ -166,7 +170,7 @@ pub(in crate::http) async fn update(
             if let Some(enabled) = enabled {
                 updates.put("enabled", Value::Bool(enabled));
             }
-            let name = name.unwrap_or_else(|| current.string_or_empty("name"));
+            let name = searched.unwrap_or_else(|| current.string_or_empty("name"));
             let description = description.unwrap_or_else(|| current.string_or_empty("description"));
             updates.put("search", Value::from(format!("{id} {name} {description}").as_str()));
             db.update_document("databases", id, updates).await.map(Updated::Row)
