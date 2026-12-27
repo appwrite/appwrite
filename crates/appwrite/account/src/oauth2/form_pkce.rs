@@ -1,4 +1,4 @@
-//! LINE, Linear, Railway and Roblox carry PKCE in JSON callback state.
+//! Providers that carry PKCE in JSON callback state and exchange form-encoded grants.
 
 use appwrite_core::Error;
 use async_trait::async_trait;
@@ -10,6 +10,10 @@ use super::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Service {
+    Appwrite,
+    Kick,
+    Supabase,
+    Vercel,
     Line,
     Linear,
     Railway,
@@ -46,9 +50,11 @@ impl Adapter {
         scopes: &[String],
     ) -> Self {
         let defaults: &[&str] = match service {
-            Service::Line => &["openid", "profile", "email"],
+            Service::Kick => &["user:read"],
+            Service::Supabase => &[],
+            Service::Appwrite | Service::Line => &["openid", "profile", "email"],
             Service::Linear => &["read"],
-            Service::Railway => &["openid", "email", "profile", "offline_access"],
+            Service::Vercel | Service::Railway => &["openid", "email", "profile", "offline_access"],
             Service::Roblox => &["openid", "profile"],
         };
         let base = OAuth2::new(defaults, app_id, secret, callback, state, scopes);
@@ -56,16 +62,10 @@ impl Adapter {
     }
 
     async fn exchange(&self, grant: &str, fields: &[(&str, Option<&str>)]) -> Outcome<Map<String, Json>> {
-        let url = match self.service {
-            Service::Line => "https://api.line.me/oauth2/v2.1/token",
-            Service::Linear => "https://api.linear.app/oauth/token",
-            Service::Railway => "https://backboard.railway.com/oauth/token",
-            Service::Roblox => "https://apis.roblox.com/oauth/v1/token",
-        };
         let mut params = vec![("grant_type", Some(grant))];
         let mut headers = Vec::new();
         let authorization;
-        if self.service == Service::Railway {
+        if matches!(self.service, Service::Railway | Service::Supabase) {
             let pair = format!("{}:{}", self.base.app_id, self.base.app_secret);
             authorization = format!("Basic {}", php_std::encoding::base64_encode(pair.as_bytes()));
             headers.push(("Authorization", authorization.as_str()));
@@ -74,7 +74,21 @@ impl Adapter {
             params.push(("client_secret", Some(&self.base.app_secret)));
         }
         params.extend_from_slice(fields);
-        let response = self.base.request(POST, url, &headers, &query(&params)).await?;
+        self.submit(&headers, &query(&params)).await
+    }
+
+    async fn submit(&self, headers: &[(&str, &str)], body: &str) -> Outcome<Map<String, Json>> {
+        let url = match self.service {
+            Service::Appwrite => "https://cloud.appwrite.io/v1/oauth2/console/token",
+            Service::Kick => "https://id.kick.com/oauth/token",
+            Service::Supabase => "https://api.supabase.com/v1/oauth/token",
+            Service::Vercel => "https://api.vercel.com/login/oauth/token",
+            Service::Line => "https://api.line.me/oauth2/v2.1/token",
+            Service::Linear => "https://api.linear.app/oauth/token",
+            Service::Railway => "https://backboard.railway.com/oauth/token",
+            Service::Roblox => "https://apis.roblox.com/oauth/v1/token",
+        };
+        let response = self.base.request(POST, url, headers, body).await?;
         let tokens = assoc(&response);
         if matches!(self.service, Service::Line | Service::Roblox)
             && empty(tokens.as_ref().and_then(|t| t.get("access_token")))
@@ -112,8 +126,21 @@ impl Adapter {
                     )
                     .await?
             }
-            Service::Railway | Service::Roblox => {
-                let url = if self.service == Service::Railway {
+            Service::Kick | Service::Supabase => {
+                let url = if self.service == Service::Kick {
+                    "https://api.kick.com/public/v1/users"
+                } else {
+                    "https://api.supabase.com/v1/profile"
+                };
+                let bearer = format!("Bearer {token}");
+                self.base.request(GET, url, &[("Authorization", &bearer)], "").await?
+            }
+            Service::Appwrite | Service::Vercel | Service::Railway | Service::Roblox => {
+                let url = if self.service == Service::Appwrite {
+                    "https://cloud.appwrite.io/v1/oauth2/console/userinfo"
+                } else if self.service == Service::Vercel {
+                    "https://api.vercel.com/login/oauth/userinfo"
+                } else if self.service == Service::Railway {
                     "https://backboard.railway.com/oauth/me"
                 } else {
                     "https://apis.roblox.com/oauth/v1/userinfo"
@@ -122,9 +149,20 @@ impl Adapter {
                 self.base.request(GET, url, &[("Authorization", &bearer)], "").await?
             }
         };
+        if self.service == Service::Appwrite {
+            self.user = assoc(&response).ok_or_else(invalid_profile)?;
+            return Ok(&self.user);
+        }
         let mut decoded = serde_json::from_str::<Json>(&response).unwrap_or_default();
         if self.service == Service::Linear {
             decoded = decoded.pointer_mut("/data/viewer").map(Json::take).unwrap_or_default();
+        }
+        if self.service == Service::Kick {
+            decoded = match decoded.get_mut("data") {
+                Some(Json::String(value)) if !value.is_empty() => return Err(invalid_profile()),
+                Some(data) => data.pointer_mut("/0").map(Json::take).unwrap_or_default(),
+                None => Json::Null,
+            };
         }
         self.user = match decoded {
             Json::Null => Map::new(),
@@ -144,6 +182,10 @@ impl Provider for Adapter {
 
     fn login_url(&self, signing_key: &str) -> String {
         let url = match self.service {
+            Service::Appwrite => "https://cloud.appwrite.io/v1/oauth2/console/authorize",
+            Service::Kick => "https://id.kick.com/oauth/authorize",
+            Service::Supabase => "https://api.supabase.com/v1/oauth/authorize",
+            Service::Vercel => "https://vercel.com/oauth/authorize",
             Service::Line => "https://access.line.me/oauth2/v2.1/authorize",
             Service::Linear => "https://linear.app/oauth/authorize",
             Service::Railway => "https://backboard.railway.com/oauth/auth",
@@ -154,11 +196,23 @@ impl Provider for Adapter {
         let state = php_std::json::to_string(&Json::Object(state), php_std::json::Flags::NONE)
             .expect("OAuth state contains JSON values");
         let scopes = if self.service == Service::Linear { self.base.scopes.join(",") } else { self.base.scope() };
+        if self.service == Service::Appwrite {
+            let params = query(&[
+                ("client_id", Some(&self.base.app_id)),
+                ("redirect_uri", Some(&self.base.callback)),
+                ("state", Some(&state)),
+                ("scope", Some(&scopes)),
+                ("response_type", Some("code")),
+                ("code_challenge", Some(&challenge)),
+                ("code_challenge_method", Some("S256")),
+            ]);
+            return format!("{url}?{params}");
+        }
         let params = query(&[
             ("response_type", Some("code")),
             ("client_id", Some(&self.base.app_id)),
             ("redirect_uri", Some(&self.base.callback)),
-            ("scope", Some(&scopes)),
+            ("scope", (self.service != Service::Supabase).then_some(scopes.as_str())),
             ("state", Some(&state)),
             ("code_challenge", Some(&challenge)),
             ("code_challenge_method", Some("S256")),
@@ -176,6 +230,19 @@ impl Provider for Adapter {
     async fn tokens(&mut self, code: &str) -> Outcome<Map<String, Json>> {
         if self.tokens.is_empty() {
             let verifier = self.verifier.get_or_insert_with(pkce::fresh_verifier).clone();
+            if self.service == Service::Appwrite {
+                let body = query(&[
+                    ("code", Some(code)),
+                    ("client_id", Some(&self.base.app_id)),
+                    ("client_secret", Some(&self.base.app_secret)),
+                    ("redirect_uri", Some(&self.base.callback)),
+                    ("scope", Some(&self.base.scope())),
+                    ("grant_type", Some("authorization_code")),
+                    ("code_verifier", Some(&verifier)),
+                ]);
+                self.tokens = self.submit(&[], &body).await?;
+                return Ok(self.tokens.clone());
+            }
             let redirect = (self.service != Service::Roblox).then_some(self.base.callback.as_str());
             self.tokens = self
                 .exchange(
@@ -188,7 +255,17 @@ impl Provider for Adapter {
     }
 
     async fn refresh_tokens(&mut self, refresh: &str) -> Outcome<Map<String, Json>> {
-        self.tokens = self.exchange("refresh_token", &[("refresh_token", Some(refresh))]).await?;
+        self.tokens = if self.service == Service::Appwrite {
+            let body = query(&[
+                ("refresh_token", Some(refresh)),
+                ("client_id", Some(&self.base.app_id)),
+                ("client_secret", Some(&self.base.app_secret)),
+                ("grant_type", Some("refresh_token")),
+            ]);
+            self.submit(&[], &body).await?
+        } else {
+            self.exchange("refresh_token", &[("refresh_token", Some(refresh))]).await?
+        };
         if empty(self.tokens.get("refresh_token")) {
             self.tokens.insert("refresh_token".into(), Json::String(refresh.to_owned()));
         }
@@ -196,7 +273,12 @@ impl Provider for Adapter {
     }
 
     async fn user_id(&mut self, token: &str) -> Outcome<String> {
-        let key = if self.service == Service::Linear { "id" } else { "sub" };
+        let key = match self.service {
+            Service::Kick => return Ok(super::field(self.profile(token).await?, "user_id")),
+            Service::Supabase => "gotrue_id",
+            Service::Linear => "id",
+            _ => "sub",
+        };
         attribute(self.profile(token).await?.get(key))
     }
 
@@ -204,14 +286,19 @@ impl Provider for Adapter {
         if self.service == Service::Roblox {
             return Ok(String::new());
         }
-        attribute(self.profile(token).await?.get("email"))
+        let key = if self.service == Service::Supabase { "primary_email" } else { "email" };
+        attribute(self.profile(token).await?.get(key))
     }
 
     async fn is_email_verified(&mut self, token: &str) -> Outcome<bool> {
-        Ok(self.service == Service::Railway && is_true(self.profile(token).await?.get("email_verified")))
+        Ok(matches!(self.service, Service::Appwrite | Service::Railway | Service::Vercel)
+            && is_true(self.profile(token).await?.get("email_verified")))
     }
 
     async fn user_name(&mut self, token: &str) -> Outcome<String> {
+        if self.service == Service::Supabase {
+            return attribute(self.profile(token).await?.get("username"));
+        }
         let roblox = self.service == Service::Roblox;
         let user = self.profile(token).await?;
         if roblox && let Some(nickname) = user.get("nickname").filter(|v| !v.is_null()) {
@@ -221,7 +308,12 @@ impl Provider for Adapter {
     }
 
     async fn user_photo(&mut self, token: &str) -> Outcome<String> {
-        let key = if self.service == Service::Linear { "avatarUrl" } else { "picture" };
+        let key = match self.service {
+            Service::Appwrite | Service::Supabase => return Ok(String::new()),
+            Service::Kick => "profile_picture",
+            Service::Linear => "avatarUrl",
+            _ => "picture",
+        };
         attribute(self.profile(token).await?.get(key))
     }
 }

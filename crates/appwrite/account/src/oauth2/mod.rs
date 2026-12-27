@@ -456,6 +456,18 @@ pub(crate) fn adapter(
         "roblox" => {
             Box::new(form_pkce::Adapter::new(form_pkce::Service::Roblox, app_id, app_secret, callback, state, scopes))
         }
+        "appwrite" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Appwrite, app_id, app_secret, callback, state, scopes))
+        }
+        "kick" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Kick, app_id, app_secret, callback, state, scopes))
+        }
+        "supabase" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Supabase, app_id, app_secret, callback, state, scopes))
+        }
+        "vercel" => {
+            Box::new(form_pkce::Adapter::new(form_pkce::Service::Vercel, app_id, app_secret, callback, state, scopes))
+        }
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
     };
@@ -463,8 +475,9 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 30] = [
+pub(crate) const PORTED: [&str; 34] = [
     "apple",
+    "appwrite",
     "bird",
     "bitbucket",
     "box",
@@ -476,6 +489,7 @@ pub(crate) const PORTED: [&str; 30] = [
     "github",
     "gitlab",
     "google",
+    "kick",
     "line",
     "linear",
     "microsoft",
@@ -491,6 +505,8 @@ pub(crate) const PORTED: [&str; 30] = [
     "roblox",
     "spotify",
     "strava",
+    "supabase",
+    "vercel",
     "wordpress",
     "x",
     "zoom",
