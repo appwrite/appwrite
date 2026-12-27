@@ -42,7 +42,7 @@ use serde_json::Value;
 use utopia_dsn::Dsn;
 
 use crate::metrics::Failures;
-use crate::nats::{CONSUMER, CONTENT_TYPE, nats, token};
+use crate::nats::{CONSUMER, CONTENT_TYPE, distinct, nats, token};
 use crate::provision::{IDENTITY, NAMESPACE};
 use crate::{Error, Provision, Result, Worker};
 
@@ -356,11 +356,12 @@ impl Nats {
         answers: &mut Answers,
     ) -> std::result::Result<(), Attempt> {
         // A client that has lost its connection can still send what it is handed once it is back, so an
-        // owner nobody answered for does not hold the message back. The next publish asks again.
+        // owner nobody answered for does not hold the message back. The next publish asks again. A name the
+        // stream does not keep could be meant for another queue's stream, so it waits for the answer.
         let unread = match self.guard(queue).await {
             Ok(()) => false,
-            Err(Attempt::Lost(_)) => true,
-            Err(refused) => return Err(refused),
+            Err(Attempt::Lost(_)) if distinct(queue) => true,
+            Err(failed) => return Err(failed),
         };
         match self.attempt(subject, messages, answers).await {
             Err(Attempt::Lost(Error::Nats(error))) if unread => Err(Attempt::Lost(unowned(&error))),
