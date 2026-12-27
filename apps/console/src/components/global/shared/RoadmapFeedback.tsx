@@ -26,7 +26,7 @@ import { useT } from '@/lib/i18n/translate'
 type RoadmapFeedbackProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** The Pro organization the answers are filed under. */
+  /** The organization the answers are filed under. */
   organizationId?: string
   onSubmitted: () => void
 }
@@ -51,7 +51,7 @@ const QUESTIONS: { id: keyof RoadmapFeedbackAnswers; label: string }[] = [
   },
 ]
 
-/** Asks a long-standing Pro customer what the 2027 roadmap should hold. */
+/** Asks a long-standing customer what the 2027 roadmap should hold. */
 export function RoadmapFeedback({
   open,
   onOpenChange,

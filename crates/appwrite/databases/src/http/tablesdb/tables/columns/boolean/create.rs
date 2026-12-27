@@ -1,19 +1,21 @@
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Group, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::{BooleanDefault, Description, Required, StrictFlag};
+use crate::http::schema::columns::Column;
+use crate::http::schema::{self, AttributeKey};
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("tableId", ProjectUid, "Table ID. You can create a new table using the Database service [server integration](https://appwrite.io/docs/references/cloud/server-dart/tablesDB#createTable)."),
-    param!("key", Field::ProjectKey, "Column Key."),
-    param!("required", Field::RequiredFlag, "Is column required?"),
-    param!("default", Field::BooleanDefault { optional: true }, "Default value for column when not provided. Cannot be set when column is required."),
-    param!("array", Field::OptionalStrictFlag, "Is column an array?"),
-    param!("description", Field::Description, "Optional description for the column."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    table_id: param!("tableId", ProjectUid, "Table ID. You can create a new table using the Database service [server integration](https://appwrite.io/docs/references/cloud/server-dart/tablesDB#createTable)."),
+    key: param!("key", AttributeKey, "Column Key."),
+    required: param!("required", Required, "Is column required?"),
+    default: param!("default", BooleanDefault(true), "Default value for column when not provided. Cannot be set when column is required."),
+    array: param!("array", StrictFlag, "Is column an array?"),
+    description: param!("description", Description, "Optional description for the column."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -33,5 +35,21 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "application/json",
     params: Params,
     responses: &[(202, "columnBoolean")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, table_id, key, required, default, array, description } = params;
+    let column = Column {
+        kind: "boolean",
+        size: 0,
+        format: None,
+        filters: Vec::new(),
+        key,
+        required,
+        default,
+        array,
+        description,
+    };
+    schema::columns::add(context, Api::Tables, &database_id, &table_id, column).await
+}

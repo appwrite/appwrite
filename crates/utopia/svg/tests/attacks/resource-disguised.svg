@@ -1,0 +1,2 @@
+<!-- A page that says it is an image -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><image width="9" height="9" href="data:image/png;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg=="/><image width="9" height="9" href="data:image/png,&lt;script&gt;alert(1)&lt;/script&gt;"/><image width="9" height="9" href="data:image/png;base64,iVBORw0KGgo&quot;&gt;"/></svg>

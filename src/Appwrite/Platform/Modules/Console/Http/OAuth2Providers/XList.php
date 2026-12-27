@@ -59,6 +59,28 @@ class XList extends Action
 
     public function action(bool $includeTotal, array $queries, Response $response): void
     {
+        $providers = self::providers();
+        $list = new StaticList('providers', ConsoleOAuth2Providers::attributes(), \array_map(
+            fn (string $providerId) => new Document(['$id' => $providerId]),
+            \array_keys($providers),
+        ));
+        ['documents' => $matches, 'total' => $total] = $list->find($queries, $includeTotal);
+
+        // Parameters are described only for the matches, since each one builds an update action
+        $documents = \array_map(fn (Document $match) => new Document([
+            '$id' => $match->getId(),
+            'parameters' => self::describe(new ($providers[$match->getId()])()),
+        ]), $matches);
+
+        $response->dynamic(new Document([
+            'total' => $total,
+            'oAuth2Providers' => $documents,
+        ]), Response::MODEL_CONSOLE_OAUTH2_PROVIDER_LIST);
+    }
+
+    /** @return array<string, class-string<OAuth2Base>> */
+    private static function providers(): array
+    {
         $providersConfig = Config::getParam('oAuthProviders', []);
         $actions = OAuth2Base::getProviderActions();
 
@@ -78,22 +100,25 @@ class XList extends Action
             $providers[$providerId] = $updateClass;
         }
 
-        $list = new StaticList('providers', ConsoleOAuth2Providers::attributes(), \array_map(
-            fn (string $providerId) => new Document(['$id' => $providerId]),
-            \array_keys($providers),
-        ));
-        ['documents' => $matches, 'total' => $total] = $list->find($queries, $includeTotal);
+        return $providers;
+    }
 
-        // Parameters are described only for the matches, since each one builds an update action
-        $documents = \array_map(fn (Document $match) => new Document([
-            '$id' => $match->getId(),
-            'parameters' => $this->describe(new ($providers[$match->getId()])()),
-        ]), $matches);
+    /**
+     * Public parameter metadata for the Rust Console reader.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function catalog(): array
+    {
+        $catalog = [];
+        foreach (self::providers() as $id => $update) {
+            $catalog[] = [
+                '$id' => $id,
+                'parameters' => self::describe(new $update()),
+            ];
+        }
 
-        $response->dynamic(new Document([
-            'total' => $total,
-            'oAuth2Providers' => $documents,
-        ]), Response::MODEL_CONSOLE_OAUTH2_PROVIDER_LIST);
+        return $catalog;
     }
 
     /**
@@ -102,7 +127,7 @@ class XList extends Action
      *
      * @return array<int, array<string, mixed>>
      */
-    private function describe(OAuth2Base $update): array
+    private static function describe(OAuth2Base $update): array
     {
         $params = $update->getParams();
         $parameters = [];

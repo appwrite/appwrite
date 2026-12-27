@@ -229,6 +229,15 @@ impl Serialize for Fields<'_> {
     }
 }
 
+/// A rendered model as the payload of an event, written as [`json`] writes it.
+pub struct Payload<'a>(pub &'a Content);
+
+impl Serialize for Payload<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        Fields { content: self.0, object: self.0.is_empty(), depth: 1 }.serialize(serializer)
+    }
+}
+
 struct FieldValue<'a>(&'a Plain, i64);
 
 impl Serialize for FieldValue<'_> {

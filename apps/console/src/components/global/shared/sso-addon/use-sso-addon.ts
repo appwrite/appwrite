@@ -38,7 +38,9 @@ export function ssoAddonKey(target: SSOAddonTarget): SupportedAddonKey {
   return target.scope === 'project' ? ADDON_KEY_SSO : ADDON_KEY_SSO_ORG
 }
 
-export function toAddonTarget(target: SSOAddonTarget): AddonTarget {
+export function toAddonTarget(
+  target: SSOAddonTarget,
+): Exclude<AddonTarget, { scope: 'domain' }> {
   return target.scope === 'project'
     ? { scope: 'project', projectId: target.projectId }
     : { scope: 'organization', organizationId: target.organizationId }

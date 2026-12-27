@@ -51,6 +51,24 @@ trait FunctionsBase
         return $response;
     }
 
+    /**
+     * Sends the test's further requests straight to Rust when the Rust endpoint is set.
+     */
+    protected function useRust(): void
+    {
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust === '') {
+            return;
+        }
+
+        // The project and its user are created on the usual endpoint.
+        $this->getHeaders();
+        $this->client->addHeader('host', (string) \parse_url($this->endpoint, PHP_URL_HOST));
+        // A declined request must fail here instead of being served by the PHP fallback.
+        $this->client->addHeader('x-appwrite-fallback', '1');
+        $this->client->setEndpoint($rust);
+    }
+
     protected function setupFunction(mixed $params): string
     {
         $function = $this->callWithAuthRetry(Client::METHOD_POST, '/functions', [

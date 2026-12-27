@@ -57,9 +57,12 @@
 mod filter;
 #[cfg(all(test, feature = "memory"))]
 mod tests;
+#[cfg(all(test, feature = "sqlite", feature = "memory"))]
+mod upsert_tests;
 
 pub use filter::Filter;
 
+use std::collections::HashSet;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 
@@ -67,7 +70,7 @@ use async_trait::async_trait;
 
 use crate::attribute::{self, Attribute, Patch};
 use crate::collection::{self, Collection};
-use crate::database::{Callback, Database, LENGTH_KEY, METADATA};
+use crate::database::{Callback, Database, Given, LENGTH_KEY, METADATA, Working};
 use crate::document::{self, Document};
 use crate::error::{Error, Result};
 use crate::event::{Domain, Event};
@@ -75,7 +78,7 @@ use crate::index::Index;
 use crate::permission::PermissionType;
 use crate::query::Query;
 use crate::relationship::{self, Relationship};
-use crate::value::Value;
+use crate::value::{ArrayKey, KeyRef, Value};
 
 /// A change the destination of a [`Mirror`] failed to apply: the
 /// [`Database`] method that made it (PHP's name, `createDocument`), the
@@ -304,6 +307,27 @@ fn filtered_update(update: &attribute::Update, source: &Attribute, filtered: &At
     }
 }
 
+/// The keys a document was given with (`givenKeys()`).
+fn given_keys(document: &Document) -> HashSet<ArrayKey> {
+    document.keys().map(KeyRef::to_owned).collect()
+}
+
+/// An upserted document cut down to the `keys` it was given, and its id and
+/// dates (`supplied()`). The destination merges it onto its own stored
+/// document, as the source did, so it is never handed the source's values of
+/// the attributes the caller left out, which a concurrent write may have
+/// changed on the destination since.
+fn supplied(upserted: &Document, keys: &HashSet<ArrayKey>) -> Document {
+    let mut supplied = upserted.clone();
+    supplied.as_array_mut().retain(|key, _| {
+        [document::ID, document::CREATED_AT, document::UPDATED_AT]
+            .iter()
+            .any(|kept| key == KeyRef::Str(kept.as_bytes()))
+            || keys.contains(&key.to_owned())
+    });
+    supplied
+}
+
 /// `$a?->options !== $b?->options`, negated.
 fn options_identical(a: Option<&attribute::Format>, b: Option<&attribute::Format>) -> bool {
     match (a, b) {
@@ -440,8 +464,6 @@ impl Parts {
         self.report(method, result)
     }
 
-    // ---- Databases ----------------------------------------------------
-
     /// `create()`: a destination failure reaches the caller.
     pub(crate) async fn create(&self, name: Option<&str>) -> Result<bool> {
         let result = self.source.create(name).await?;
@@ -450,8 +472,6 @@ impl Parts {
         }
         Ok(result)
     }
-
-    // ---- Collections --------------------------------------------------
 
     /// `listCollections()`: the source's, without the source-only ones.
     pub(crate) async fn list_collections(&self, mirror: &Database, limit: i64, offset: i64) -> Result<Vec<Collection>> {
@@ -549,8 +569,6 @@ impl Parts {
         .await;
         self.report("deleteCollection", attempt)
     }
-
-    // ---- Attributes ---------------------------------------------------
 
     /// The attribute the write filters let through to the destination, or
     /// `None` when one drops it (`filterCreatedAttribute()`).
@@ -663,8 +681,6 @@ impl Parts {
         self.report("deleteAttribute", attempt)
     }
 
-    // ---- Indexes ------------------------------------------------------
-
     /// The index the write filters let through, or `None`.
     async fn filter_created_index(
         &self,
@@ -742,8 +758,6 @@ impl Parts {
         self.report("deleteIndex", attempt)
     }
 
-    // ---- Relationships and renames: on both, in order ---------------
-
     /// `createRelationship()`.
     pub(crate) async fn create_relationship(
         &self,
@@ -772,8 +786,6 @@ impl Parts {
         }
         Ok(result)
     }
-
-    // ---- Documents ----------------------------------------------------
 
     /// `createDocument()`.
     pub(crate) async fn create_document(
@@ -820,7 +832,8 @@ impl Parts {
                 return self.create_documents_with(mirror, collection, documents, batch_size, other).await;
             }
         };
-        let on_next = decorating.as_mut().map(|d| d as &mut dyn Callback<(Document, Option<Document>)>);
+        let on_next =
+            decorating.as_mut().map(|decorating| decorating as &mut dyn Callback<(Document, Option<Document>)>);
         self.create_documents_with(mirror, collection, documents, batch_size, on_next).await
     }
 
@@ -967,17 +980,27 @@ impl Parts {
         Ok(modified)
     }
 
-    /// `upsertDocument()`.
+    /// `upsertDocument()`: the destination is given what the document was
+    /// given, under the id and dates the source wrote it with.
     pub(crate) async fn upsert_document(
         &self,
         mirror: &Database,
         collection: &str,
         document: Document,
     ) -> Result<Document> {
-        let mut clone = document.clone();
-        let upserted = self.source.upsert_document_tracked(collection, document, Some(&mut clone)).await?;
+        let keys = given_keys(&document);
+        let given = Given::default();
+        let upserted = self.source.upsert_document_tracked(collection, document, Some(&given)).await?;
 
         if let Some(destination) = self.replicating(mirror, collection).await {
+            let mut clone = supplied(&given.documents().into_iter().next().unwrap_or_default(), &keys);
+            let id = given.unchanged().unwrap_or_else(|| upserted.id().to_owned());
+            clone.put(document::ID, Value::from(id.as_str()));
+            for key in [document::CREATED_AT, document::UPDATED_AT] {
+                if let Some(date) = upserted.get(key) {
+                    clone.put(key, date.clone());
+                }
+            }
             let write = async {
                 let mut clone = clone;
                 for filter in &self.filters {
@@ -1009,31 +1032,88 @@ impl Parts {
         on_next: Option<&mut dyn Callback<(Document, Option<Document>)>>,
         increase: Option<&str>,
     ) -> Result<i64> {
-        let mut clones = documents.clone();
-        let modified = match on_next {
+        let mut decorating = match on_next {
             Some(callback) if mirror.has_decorators() => {
-                let mut decorating = Decorating { mirror, event: Event::DocumentsUpsert, collection, callback };
-                self.source
-                    .upsert_documents_tracked(
-                        collection,
-                        documents,
-                        batch_size,
-                        Some(&mut decorating),
-                        increase,
-                        Some(&mut clones),
-                    )
-                    .await?
+                Some(Decorating { mirror, event: Event::DocumentsUpsert, collection, callback })
             }
             other => {
-                self.source
-                    .upsert_documents_tracked(collection, documents, batch_size, other, increase, Some(&mut clones))
-                    .await?
+                return self.upsert_documents_with(mirror, collection, documents, batch_size, other, increase).await;
             }
         };
+        let on_next =
+            decorating.as_mut().map(|decorating| decorating as &mut dyn Callback<(Document, Option<Document>)>);
+        self.upsert_documents_with(mirror, collection, documents, batch_size, on_next, increase).await
+    }
 
-        let Some(destination) = self.replicating(mirror, collection).await else {
-            return Ok(modified);
+    /// Upserts on the source, then replays on the destination what each
+    /// document was given, as the source wrote it. When a batch fails, the
+    /// batches the source committed before it are replayed before the error
+    /// is returned. In an open transaction nothing is: it can still be rolled
+    /// back, and replaying at its commit would overwrite what the caller
+    /// writes to the same documents until then.
+    async fn upsert_documents_with(
+        &self,
+        mirror: &Database,
+        collection: &str,
+        documents: Vec<Document>,
+        batch_size: i64,
+        on_next: Option<&mut dyn Callback<(Document, Option<Document>)>>,
+        increase: Option<&str>,
+    ) -> Result<i64> {
+        if self.destination.is_none() || SOURCE_ONLY_COLLECTIONS.contains(&collection) {
+            return self.source.upsert_documents(collection, documents, batch_size, on_next, increase).await;
+        }
+
+        let keys: Vec<HashSet<ArrayKey>> = documents.iter().map(given_keys).collect();
+        let mut written = documents.clone();
+        let mut batches: Vec<Working> = Vec::new();
+        let mut committed = 0;
+        let mut track = |count: usize, batch: &Working| {
+            committed = count;
+            batches.push(batch.clone());
         };
+        let result =
+            self.source.upsert_in_batches(collection, documents, batch_size, on_next, increase, Some(&mut track)).await;
+        for batch in &batches {
+            for (position, document) in batch.documents() {
+                if let Some(slot) = written.get_mut(position) {
+                    *slot = document;
+                }
+            }
+        }
+
+        match result {
+            Ok(modified) => {
+                self.replicate_upserts(mirror, collection, &keys, &written, batch_size, increase).await?;
+                Ok(modified)
+            }
+            Err(error) => {
+                if committed > 0 && !self.source.adapter().in_transaction() {
+                    let (keys, written) = (&keys[..committed], &written[..committed]);
+                    self.replicate_upserts(mirror, collection, keys, written, batch_size, increase).await?;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// Replays upserted documents on the destination as the caller gave
+    /// them (`replicateUpserts()`): each cut down to the `keys` it was
+    /// given, as the source wrote it.
+    async fn replicate_upserts(
+        &self,
+        mirror: &Database,
+        collection: &str,
+        keys: &[HashSet<ArrayKey>],
+        upserted: &[Document],
+        batch_size: i64,
+        increase: Option<&str>,
+    ) -> Result<()> {
+        let Some(destination) = self.replicating(mirror, collection).await else {
+            return Ok(());
+        };
+        let clones: Vec<Document> =
+            upserted.iter().zip(keys).map(|(document, keys)| supplied(document, keys)).collect();
 
         let write = async {
             let mut filtered = Vec::with_capacity(clones.len());
@@ -1060,8 +1140,7 @@ impl Parts {
             }
             Ok(())
         };
-        self.replicate("upsertDocuments", destination, write).await?;
-        Ok(modified)
+        self.replicate("upsertDocuments", destination, write).await
     }
 
     /// `deleteDocument()`.

@@ -121,7 +121,7 @@ import { DeleteOrganization } from './_components/DeleteOrganization'
 import { ProjectContextMenu } from './_components/ProjectContextMenu'
 import { ProjectsEmptyState } from './_components/ProjectsEmptyState'
 import { UsageLimits } from './_components/UsageLimits'
-import { UPGRADE_ENTRY_TEST, useAbTestVariant } from '@/lib/ab-tests'
+import { UPGRADE_COLUMN_TEST, useAbTestVariant } from '@/lib/ab-tests'
 import { getUpgradeEntryPoints } from '@/lib/billing/upgrade-analytics'
 import {
   NewProjectCard,
@@ -2017,9 +2017,9 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
     displayedProjectsByTeam.length === 0
   // Free organizations get a condensed view of their plan limits beside the
   // list. Paid plans bill per project and have no org-wide caps to show.
-  // The upgrade experiment shows it to two of its three variants.
+  // The upgrade experiment shows it to its column variant.
   const upgradeVariant = useAbTestVariant(
-    UPGRADE_ENTRY_TEST,
+    UPGRADE_COLUMN_TEST,
     (account as { $id?: string } | null | undefined)?.$id,
   )
   const showUsageLimits =

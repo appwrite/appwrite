@@ -4,11 +4,20 @@
 //! `{"data":<base64>,"method":"aes-128-gcm","iv":<hex>,"tag":<hex>,"version":"1"}`
 //! keyed by `_APP_OPENSSL_KEY_V<version>`. PHP's OpenSSL uses the key bytes
 //! truncated (or zero-padded) to 16 bytes and no additional data.
+//!
+//! A value with a `key`, `"<projectInternalId>:<projectKeyVersion>"`, is
+//! encrypted with that project key instead (AES-256-GCM, [`open_with_project_key`]),
+//! which is stored wrapped under `_APP_OPENSSL_KEY_V<n>` ([`unwrap_project_key`]).
+//! Such a value is `{"data":<base64>,"iv":<hex>,"tag":<hex>,"key":<id>}`, with no
+//! `method` or `version`.
 
 use aes_gcm::aead::{AeadInPlace, KeyInit};
-use aes_gcm::{Aes128Gcm, Nonce, Tag};
+use aes_gcm::{Aes128Gcm, Aes256Gcm, Nonce, Tag};
 use base64::Engine;
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
+use zeroize::Zeroizing;
 
 fn key_bytes(raw: &str) -> [u8; 16] {
     let mut key = [0u8; 16];
@@ -24,7 +33,22 @@ struct Envelope {
     method: String,
     iv: String,
     tag: String,
+    #[serde(deserialize_with = "version")]
     version: String,
+}
+
+/// `(string) $value['version']`, as PHP turns a scalar into text: `2`, `2.0` and `"2"` name the
+/// same key, and so do `true` and `"1"`.
+fn version<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    match Value::deserialize(deserializer)? {
+        Value::String(version) => Ok(version),
+        Value::Bool(true) => Ok("1".to_owned()),
+        Value::Number(version) => match version.as_f64() {
+            Some(whole) if version.is_f64() && whole.fract() == 0.0 => Ok(format!("{whole:.0}")),
+            _ => Ok(version.to_string()),
+        },
+        _ => Err(D::Error::custom("the version names no key")),
+    }
 }
 
 /// Encrypts `plain` into the stored JSON document, recording the key's
@@ -49,10 +73,32 @@ pub fn encrypt(key: &str, version: &str, plain: &[u8]) -> String {
     serde_json::to_string(&envelope).expect("the envelope serializes")
 }
 
+/// The fields of a stored JSON document; `None` when it has not the form of an encrypted value:
+/// it is not a JSON object, names no `method`, or has a list or an object for one of its fields.
+/// PHP throws on such a value, where one of this form that does not decrypt is `false`.
+pub fn fields(stored: &str) -> Option<Map<String, Value>> {
+    let fields: Map<String, Value> = serde_json::from_str(stored).ok()?;
+    // A value naming a project key has a form of its own.
+    let scalar = |name: &str| !matches!(fields.get(name), Some(Value::Array(_) | Value::Object(_)));
+    let formed = !matches!(fields.get("method"), None | Some(Value::Null | Value::Bool(false)))
+        && fields.get("method").and_then(Value::as_str) != Some("")
+        && ["data", "method", "iv", "tag"].into_iter().all(scalar);
+    (fields.contains_key("key") || formed).then_some(fields)
+}
+
 /// Decrypts a stored JSON document into the exact bytes it was made from, which need not be
-/// UTF-8. `keys` resolves `version` to key material.
+/// UTF-8. `keys` resolves `version` to key material. A value naming a project key is not
+/// decrypted here.
 pub fn decrypt(stored: &str, keys: impl Fn(&str) -> Option<String>) -> Option<Vec<u8>> {
-    let envelope: Envelope = serde_json::from_str(stored).ok()?;
+    decrypt_fields(fields(stored)?, keys)
+}
+
+/// [`decrypt`] of the [`fields`] of a stored document.
+pub fn decrypt_fields(fields: Map<String, Value>, keys: impl Fn(&str) -> Option<String>) -> Option<Vec<u8>> {
+    if fields.contains_key("key") {
+        return None;
+    }
+    let envelope: Envelope = serde_json::from_value(Value::Object(fields)).ok()?;
     if envelope.method != "aes-128-gcm" {
         return None;
     }
@@ -66,6 +112,42 @@ pub fn decrypt(stored: &str, keys: impl Fn(&str) -> Option<String>) -> Option<Ve
     let mut buffer = decode(envelope.data.as_bytes())?;
     cipher.decrypt_in_place_detached(Nonce::from_slice(&iv), b"", &mut buffer, Tag::from_slice(&tag)).ok()?;
     Some(buffer)
+}
+
+/// `openssl_decrypt($data, 'aes-256-gcm', $key, 0, $iv, $tag)`: the value encrypted with a
+/// project `key` and no additional authenticated data, `data` being the base64 ciphertext
+/// ([`decode`]d as PHP reads it): the exact bytes, which need not be UTF-8. `None` when it does
+/// not open.
+pub fn open_with_project_key(key: &[u8; 32], data: &str, iv: &[u8; 12], tag: &[u8; 16]) -> Option<Vec<u8>> {
+    let mut buffer = decode(data.as_bytes())?;
+    Aes256Gcm::new(key.into())
+        .decrypt_in_place_detached(Nonce::from_slice(iv), b"", &mut buffer, Tag::from_slice(tag))
+        .ok()?;
+    Some(buffer)
+}
+
+/// `Wrapper\Env::unwrap()`: the project key sealed in `wrapped` (base64 of IV, ciphertext and
+/// tag) with AES-256-GCM under `_APP_OPENSSL_KEY_V<version>`, set to 32 random bytes in
+/// base64, and authenticated with `context`. Fails with `Wrapper\Env`'s messages.
+pub fn unwrap_project_key(wrapped: &str, version: &str, context: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+    let master = env_key(version)
+        .and_then(|master| base64::engine::general_purpose::STANDARD.decode(master.as_bytes()).ok())
+        .map(Zeroizing::new)
+        .filter(|master| master.len() == 32)
+        .ok_or_else(|| format!("_APP_OPENSSL_KEY_V{version} must be 32 random bytes in base64."))?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(wrapped.as_bytes())
+        .ok()
+        .filter(|bytes| bytes.len() > 12 + 16)
+        .ok_or_else(|| "Wrapped key is malformed.".to_owned())?;
+    let (iv, rest) = bytes.split_at(12);
+    let (sealed, tag) = rest.split_at(rest.len() - 16);
+    let mut key = Zeroizing::new(sealed.to_vec());
+    Aes256Gcm::new_from_slice(&master)
+        .map_err(|_| "Master key is not 32 bytes.".to_owned())?
+        .decrypt_in_place_detached(Nonce::from_slice(iv), context.as_bytes(), &mut key, Tag::from_slice(tag))
+        .map_err(|_| format!("Wrapped key does not open with master key version {version}."))?;
+    Ok(key)
 }
 
 /// `openssl_encrypt($plain, 'aes-128-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag)`
@@ -179,6 +261,95 @@ mod tests {
         assert!(rotated.contains("\"version\":\"2\""));
         let keys = |v: &str| (v == "2").then(|| "next-key".to_owned());
         assert_eq!(decrypt(&rotated, keys).as_deref(), Some(&b"hello"[..]));
+    }
+
+    #[test]
+    fn a_key_version_may_be_a_number() {
+        let stored = encrypt("next-key", "2", b"hello");
+        let keys = |version: &str| (version == "2").then(|| "next-key".to_owned());
+        let hello = Some(&b"hello"[..]);
+        for (version, plain) in [
+            ("2", hello),
+            ("2.0", hello),
+            ("2.5", None),
+            ("-2", None),
+            ("3", None),
+            ("true", None),
+            ("false", None),
+            ("null", None),
+            ("[2]", None),
+            (r#""2.0""#, None),
+        ] {
+            let stored = stored.replace(r#""version":"2""#, &format!(r#""version":{version}"#));
+            assert_eq!(decrypt(&stored, keys).as_deref(), plain, "{version}");
+        }
+        assert!(decrypt(&stored.replace(r#","version":"2""#, ""), keys).is_none());
+        // `(string) true` is `1`.
+        let first = encrypt("your-secret-key", "1", b"hello").replace(r#""version":"1""#, r#""version":true"#);
+        let keys = |version: &str| (version == "1").then(|| "your-secret-key".to_owned());
+        assert_eq!(decrypt(&first, keys).as_deref(), hello);
+    }
+
+    #[test]
+    fn a_value_that_does_not_decrypt_is_told_from_one_that_is_not_encrypted() {
+        // What PHP's `encrypt` filter throws on.
+        for stored in [
+            "private",
+            "",
+            "null",
+            "5",
+            "true",
+            r#""abc""#,
+            "[]",
+            "[1]",
+            "{}",
+            r#"{"data":"AAAA""#,
+            r#"{"data":"AAAA","iv":"","tag":"","version":"1"}"#,
+            r#"{"data":"AAAA","method":null,"iv":"","tag":"","version":"1"}"#,
+            r#"{"data":"AAAA","method":"","iv":"","tag":"","version":"1"}"#,
+            r#"{"data":[],"method":"aes-128-gcm","iv":"","tag":"","version":"1"}"#,
+            r#"{"data":"AAAA","method":"aes-128-gcm","iv":[],"tag":"","version":"1"}"#,
+        ] {
+            assert!(fields(stored).is_none(), "{stored}");
+        }
+        // What it reads as `false`, and a project key's value.
+        for stored in [
+            r#"{"data":"AAAA","method":"aes-128-gcm","iv":"zz","tag":"00","version":"1"}"#,
+            r#"{"method":"aes-128-gcm"}"#,
+            r#"{"data":1,"method":1,"iv":null,"tag":true,"version":[]}"#,
+            r#"{"data":"AAAA","iv":"","tag":"","key":"1:1"}"#,
+        ] {
+            assert!(fields(stored).is_some(), "{stored}");
+        }
+    }
+
+    #[test]
+    fn round_trips_bytes_that_are_not_utf8() {
+        let plain = b"\xff\xfe\x00 not utf-8 \xc3\x28";
+        let stored = encrypt("your-secret-key", "1", plain);
+        assert_eq!(decrypt(&stored, |_| Some("your-secret-key".to_owned())).as_deref(), Some(&plain[..]));
+    }
+
+    #[test]
+    fn opens_project_key_values_byte_exact_and_lenient_base64() {
+        let key = [7u8; 32];
+        let (iv, plain) = ([1u8; 12], b"\xff\x00\xc3\x28");
+        let seal = |aad: &[u8]| {
+            let mut sealed = plain.to_vec();
+            let tag = Aes256Gcm::new(&key.into())
+                .encrypt_in_place_detached(Nonce::from_slice(&iv), aad, &mut sealed)
+                .unwrap();
+            (base64::engine::general_purpose::STANDARD.encode(&sealed), <[u8; 16]>::from(tag))
+        };
+        let (data, tag) = seal(b"");
+        assert_eq!(open_with_project_key(&key, &data, &iv, &tag).as_deref(), Some(&plain[..]));
+        // `openssl_decrypt()` under options `0` reads base64 without its padding.
+        let unpadded = data.trim_end_matches('=');
+        assert_ne!(unpadded, data);
+        assert_eq!(open_with_project_key(&key, unpadded, &iv, &tag).as_deref(), Some(&plain[..]));
+        // A value sealed with additional authenticated data is not this format.
+        let (bound, tag) = seal(b"appwrite/1|42|users|secret");
+        assert!(open_with_project_key(&key, &bound, &iv, &tag).is_none());
     }
 
     #[test]

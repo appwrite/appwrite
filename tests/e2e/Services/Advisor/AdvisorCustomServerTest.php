@@ -26,7 +26,7 @@ final class AdvisorCustomServerTest extends Scope
             'reports.read',
         ]);
 
-        $listed = $this->client->call(
+        $listed = $this->callAdvisor(
             Client::METHOD_GET,
             '/reports',
             [

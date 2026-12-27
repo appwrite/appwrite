@@ -107,7 +107,7 @@ class Upsert extends PlatformAction
             ->inject('response')
             ->inject('request')
             ->inject('dbForProject')
-            ->inject('user')
+            ->inject('targetUser')
             ->inject('authorization')
             ->inject('queueForEvents')
             ->inject('usage')

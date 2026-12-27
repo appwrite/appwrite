@@ -701,6 +701,18 @@ final class TransactionStateTest extends TestCase
         $this->assertSame('new', $this->state->getDocument(new Document(), self::ORDERS, 'new', $transaction->getId())->getId());
     }
 
+    #[DataProvider('upsertActions')]
+    public function testUpsertOfANewDocumentReadsWithoutPermissionsAsAnEmptyList(string $action): void
+    {
+        $transaction = $this->shop();
+        $data = ['customerId' => 'cy'];
+        $this->stage($transaction, $action, 'new', $action === 'bulkUpsert' ? [['$id' => 'new', ...$data]] : $data, self::ORDERS_INTERNAL_ID);
+
+        $document = $this->state->getDocument(new Document(), self::ORDERS, 'new', $transaction->getId());
+
+        $this->assertSame([], $document->getArrayCopy()['$permissions'] ?? null);
+    }
+
     private function order(int $total): string
     {
         return $this->store->findOne(self::ORDERS, [Query::equal('total', [$total])])->getId();

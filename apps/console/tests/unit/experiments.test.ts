@@ -50,6 +50,17 @@ describe('experiments catalog', () => {
     ).toBe(false)
   })
 
+  test('DNSSEC is generally available: no feature flag and not in the previews menu', () => {
+    for (const profile of Object.values(CONSOLE_PROFILES)) {
+      expect(profile.features).not.toHaveProperty('dnssec')
+    }
+    expect(
+      EXPERIMENTS.some(
+        (experiment) => (experiment.flag as string) === 'dnssec',
+      ),
+    ).toBe(false)
+  })
+
   test('Project environments are generally available: no feature flag and not in the previews menu', () => {
     for (const profile of Object.values(CONSOLE_PROFILES)) {
       expect(profile.features).not.toHaveProperty('projectEnvironments')

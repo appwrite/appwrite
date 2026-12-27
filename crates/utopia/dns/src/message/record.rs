@@ -122,6 +122,20 @@ impl Record {
     pub const TYPE_AAAA: u16 = 28;
     /// `SRV`: a service location.
     pub const TYPE_SRV: u16 = 33;
+    /// `OPT`: EDNS options ([`Edns`](super::Edns)).
+    pub const TYPE_OPT: u16 = 41;
+    /// `DS`: the digest of a delegated zone's key.
+    pub const TYPE_DS: u16 = 43;
+    /// `RRSIG`: a signature.
+    pub const TYPE_RRSIG: u16 = 46;
+    /// `NSEC`: the types a name has, and the next name.
+    pub const TYPE_NSEC: u16 = 47;
+    /// `DNSKEY`: a zone's key.
+    pub const TYPE_DNSKEY: u16 = 48;
+    /// `NXNAME`: marks a missing name in an `NSEC` record.
+    pub const TYPE_NXNAME: u16 = 128;
+    /// `ANY`: asks for any type.
+    pub const TYPE_ANY: u16 = 255;
     /// `CAA`: certification authority authorization.
     pub const TYPE_CAA: u16 = 257;
 
@@ -383,6 +397,15 @@ impl Record {
         let length = out.len() - length_at - 2;
         out[length_at..length_at + 2].copy_from_slice(&(length as u16).to_be_bytes());
         Ok(())
+    }
+
+    /// The data in wire format.
+    ///
+    /// PHP: `encodeRdata()`.
+    pub fn encode_rdata(&self) -> Result<Vec<u8>, Error> {
+        let mut out = Vec::with_capacity(self.rdata.len());
+        self.rdata_into(&mut out)?;
+        Ok(out)
     }
 
     /// Checks the data the way encoding it would.

@@ -42,12 +42,7 @@ fn is_auth_refusal(failure: &DeliveryFailure) -> bool {
 
 fn breaker_key(project: &str, host: &str) -> String {
     let normalized = host.trim().to_ascii_lowercase();
-    let digest = Md5::digest(normalized.as_bytes());
-    let mut hex = String::with_capacity(32);
-    for b in digest {
-        use std::fmt::Write;
-        let _ = write!(&mut hex, "{b:02x}");
-    }
+    let hex = php_std::encoding::bin2hex(&Md5::digest(normalized.as_bytes()));
     format!("{project}:{hex}")
 }
 

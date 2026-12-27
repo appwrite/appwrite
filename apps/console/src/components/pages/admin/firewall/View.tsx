@@ -58,12 +58,10 @@ const STATUSES = [
  * every region. A change is enforced everywhere on the next request.
  */
 export function View() {
-  const { search, setSearch } = useAdminSearch()
+  const { search, setSearch, openAction } = useAdminSearch()
   const refresh = useAdminRefresh()
   const fetching = useIsFetching({ queryKey: ['admin', 'waf-rules'] }) > 0
-  const [editing, setEditing] = useState<{ rule: FirewallRule | null } | null>(
-    null,
-  )
+  const [editing, setEditing] = useState<FirewallRule | null>(null)
 
   const filters: AdminWafRuleFilters = {
     action: search.type,
@@ -78,7 +76,7 @@ export function View() {
         <Button
           size="sm"
           className={PANE_BUTTON_CLASSNAME}
-          onClick={() => setEditing({ rule: null })}
+          onClick={() => openAction('rule')}
         >
           Create rule
         </Button>
@@ -106,11 +104,11 @@ export function View() {
         </PaneToolbar>
       }
     >
-      <RulesTable filters={filters} onEdit={(rule) => setEditing({ rule })} />
+      <RulesTable filters={filters} onEdit={setEditing} />
       <RuleDrawer
         open={!!editing}
         onOpenChange={(open) => !open && setEditing(null)}
-        rule={editing?.rule ?? null}
+        rule={editing}
       />
     </SectionPane>
   )

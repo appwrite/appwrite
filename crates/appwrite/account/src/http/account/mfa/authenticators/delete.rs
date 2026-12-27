@@ -56,6 +56,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     }
     let authenticator_id = authenticator.id.clone();
     let db = context.db()?;
+    context.commit();
     db.delete_document("authenticators", &authenticator_id).await?;
     db.purge_cached_document("users", &user_id).await?;
     context.event_param("userId", user_id);

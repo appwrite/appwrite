@@ -203,9 +203,11 @@ async fn an_email_verification_link_proves_the_address() {
         (400, "general_argument_invalid")
     );
 
+    stack.dispatched.take();
     let redeem = json!({"userId": "neo", "secret": secret});
     let answer = stack.send("PUT", "/v1/account/verifications/email", &[], redeem.clone()).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(stack.dispatched.verified(), ["neo"]);
     assert_eq!(answer.body["$id"], json!(token_id));
     assert_eq!(stack.document("users", "neo").await.boolean("emailVerification"), Some(true));
     assert!(stack.document("tokens", token_id).await.is_empty(), "the token outlives its use");
@@ -236,6 +238,7 @@ async fn an_email_verification_code_proves_the_address() {
     let redeem = json!({"userId": "neo", "secret": code});
     let answer = stack.send("PUT", "/v1/account/verifications/email/otp", &[], redeem).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(stack.dispatched.verified(), ["neo"]);
     assert_eq!(stack.document("users", "neo").await.boolean("emailVerification"), Some(true));
     remove_databases("verify_code");
 }
@@ -317,6 +320,7 @@ async fn a_recovery_link_resets_the_password() {
     let answer = stack.send("PUT", "/v1/account/recovery", &[], reset.clone()).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
     assert_eq!(answer.body["$id"], json!(token_id));
+    assert_eq!(stack.dispatched.verified(), ["neo"]);
     assert_eq!(refused(&stack.send("PUT", "/v1/account/recovery", &[], reset).await), (401, "user_invalid_token"));
     let new = json!({"email": "neo@example.com", "password": "battery staple horse"});
     assert_eq!(stack.send("POST", "/v1/account/sessions/email", &[], new).await.status, 201);

@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Alerts\Http\Escalations;
 
 use Appwrite\Alert\Escalations as EscalationIds;
+use Appwrite\Database\Searches;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -58,6 +59,7 @@ class XList extends Base
             ->inject('team')
             ->inject('dbForPlatform')
             ->inject('authorization')
+            ->inject('searches')
             ->callback($this->action(...));
     }
 
@@ -71,6 +73,7 @@ class XList extends Base
         Document $team,
         Database $dbForPlatform,
         Authorization $authorization,
+        Searches $searches,
     ): void {
         try {
             $queries = Query::parseQueries($queries);
@@ -105,8 +108,12 @@ class XList extends Base
         $filterQueries = Query::groupByType($queries)->filters;
 
         try {
-            $escalations = $authorization->skip(fn () => $dbForPlatform->find('escalations', $queries));
-            $total = $includeTotal ? $authorization->skip(fn () => $dbForPlatform->count('escalations', $filterQueries, APP_LIMIT_COUNT)) : 0;
+            [$escalations, $total] = $searches->run(
+                $dbForPlatform,
+                $queries,
+                fn (): array => $authorization->skip(fn () => $dbForPlatform->find('escalations', $queries)),
+                $includeTotal ? fn (): int => $authorization->skip(fn () => $dbForPlatform->count('escalations', $filterQueries, APP_LIMIT_COUNT)) : null,
+            );
         } catch (OrderException $e) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$e->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
         }

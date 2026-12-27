@@ -1,0 +1,1025 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "review": {
+            "title": "Review",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Review ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Date the review was queued, in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Review update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "repositoryId": {
+                    "description": "ID of the repository the review belongs to.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "providerRepositoryId": {
+                    "description": "VCS (Version Control System) repository ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["583127841"]
+                },
+                "providerRepositoryOwner": {
+                    "description": "VCS (Version Control System) repository owner.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite"]
+                },
+                "providerRepositoryName": {
+                    "description": "VCS (Version Control System) repository name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite"]
+                },
+                "providerPullRequestId": {
+                    "description": "Pull request number.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["42"]
+                },
+                "providerPullRequestAuthor": {
+                    "description": "VCS login of who opened the pull request. Empty for reviews queued before it was recorded.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["octocat"]
+                },
+                "providerCommitHash": {
+                    "description": "Head commit of the pull request: the one the review was queued for, then the one it reviews.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["7c3f25d"]
+                },
+                "providerBaseCommitHash": {
+                    "description": "Base commit the head is compared with, once the review has started.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["b1e7d2a"]
+                },
+                "trigger": {
+                    "description": "What queued the review. Possible values: opened, synchronize, retry, mention.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["opened"]
+                },
+                "status": {
+                    "description": "Review status. Possible values: queued, processing, completed, skipped, failed, superseded.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["completed"]
+                },
+                "strength": {
+                    "description": "Strength the review runs and is billed at: the repository's when it was queued. Possible values: basic, normal, expert.",
+                    "type": "string",
+                    "enum": ["basic", "normal", "expert"],
+                    "title": "ReviewStrength",
+                    "default": "normal",
+                    "examples": ["normal"]
+                },
+                "verdict": {
+                    "description": "Review verdict once completed. Possible values: approve, request_changes, comment.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["comment"]
+                },
+                "tier": {
+                    "description": "Merge confidence once completed, from S (best) to F.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["A"]
+                },
+                "tierReason": {
+                    "description": "Why the review has its tier.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["One minor finding is still open."]
+                },
+                "summary": {
+                    "description": "Review summary in Markdown.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Looks good overall; one missing null check."]
+                },
+                "walkthrough": {
+                    "description": "What each changed file does, as a list of path and change.",
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    },
+                    "default": [],
+                    "examples": [
+                        [
+                            {
+                                "path": "src/index.ts",
+                                "change": "Adds a null check."
+                            }
+                        ]
+                    ]
+                },
+                "reason": {
+                    "description": "Why the review was skipped or failed.",
+                    "type": "string",
+                    "default": ""
+                },
+                "providerReviewId": {
+                    "description": "VCS (Version Control System) review ID, once posted.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1834620151"]
+                },
+                "startedAt": {
+                    "description": "Date the review started, in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "completedAt": {
+                    "description": "Date the review ended, in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "findingsTotal": {
+                    "description": "Findings the review posted. Findings dropped before posting are not counted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "severity": {
+                    "description": "Severity of the worst finding the review posted: critical, major, minor or info. Empty when it posted none.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["major"]
+                },
+                "findings": {
+                    "description": "Findings of the review, posted or not.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewFinding"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "repositoryId",
+                "providerRepositoryId",
+                "providerRepositoryOwner",
+                "providerRepositoryName",
+                "providerPullRequestId",
+                "providerPullRequestAuthor",
+                "providerCommitHash",
+                "providerBaseCommitHash",
+                "trigger",
+                "status",
+                "strength",
+                "verdict",
+                "tier",
+                "tierReason",
+                "summary",
+                "walkthrough",
+                "reason",
+                "providerReviewId",
+                "startedAt",
+                "completedAt",
+                "findingsTotal",
+                "severity",
+                "findings"
+            ]
+        },
+        "reviewList": {
+            "title": "Reviews List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of reviews that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "reviews": {
+                    "description": "List of reviews.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/review"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "reviews"]
+        },
+        "reviewAuthor": {
+            "title": "Review Author",
+            "type": "object",
+            "properties": {
+                "author": {
+                    "description": "VCS login of the pull requests' author. Empty for pull requests reviewed before authors were recorded.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["octocat"]
+                },
+                "pulls": {
+                    "description": "Pull requests reviewed.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [12]
+                },
+                "reviews": {
+                    "description": "Completed reviews of the pull requests.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [20]
+                },
+                "approved": {
+                    "description": "Pull requests whose latest review approved.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [9]
+                },
+                "approvedFirst": {
+                    "description": "Pull requests approved by their first review.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "findings": {
+                    "description": "Findings posted on the pull requests.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [31]
+                },
+                "critical": {
+                    "description": "Critical findings posted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "major": {
+                    "description": "Major findings posted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [6]
+                },
+                "resolved": {
+                    "description": "Findings fixed by a later commit.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [22]
+                },
+                "dismissed": {
+                    "description": "Findings settled in their thread or dismissed by a maintainer.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [4]
+                },
+                "tier": {
+                    "description": "Average merge confidence tier of the pull requests' latest reviews: S, A, B, C, D or F. Empty when none has one.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["A"]
+                },
+                "lastReviewAt": {
+                    "description": "Date of the latest review in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": [
+                "author",
+                "pulls",
+                "reviews",
+                "approved",
+                "approvedFirst",
+                "findings",
+                "critical",
+                "major",
+                "resolved",
+                "dismissed",
+                "tier",
+                "lastReviewAt"
+            ]
+        },
+        "reviewAuthorList": {
+            "title": "Review Authors List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of authors that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "authors": {
+                    "description": "List of authors.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewAuthor"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "authors"]
+        },
+        "reviewCategory": {
+            "title": "Review Category",
+            "type": "object",
+            "properties": {
+                "category": {
+                    "description": "Finding category, such as bug, security or performance.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["bug"]
+                },
+                "findings": {
+                    "description": "Findings of the category posted on pull requests.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [31]
+                },
+                "resolved": {
+                    "description": "Findings fixed by a later commit.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [18]
+                },
+                "dismissed": {
+                    "description": "Findings settled without a change: declined in their thread, or whose thread a maintainer resolved.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [3]
+                }
+            },
+            "required": ["category", "findings", "resolved", "dismissed"]
+        },
+        "reviewCategoryList": {
+            "title": "Review Categories List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of categories that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "categories": {
+                    "description": "List of categories.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewCategory"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "categories"]
+        },
+        "reviewDay": {
+            "title": "Review Day",
+            "type": "object",
+            "properties": {
+                "date": {
+                    "description": "Start of the day, in UTC, in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "reviews": {
+                    "description": "Reviews completed that day.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [6]
+                },
+                "approved": {
+                    "description": "Reviews that approved.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [4]
+                },
+                "changesRequested": {
+                    "description": "Reviews that requested changes.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "commented": {
+                    "description": "Reviews that only commented.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "findings": {
+                    "description": "Findings the reviews posted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [9]
+                },
+                "critical": {
+                    "description": "Critical findings posted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "major": {
+                    "description": "Major findings posted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [2]
+                },
+                "minor": {
+                    "description": "Minor findings posted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "info": {
+                    "description": "Informational findings posted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [2]
+                },
+                "resolved": {
+                    "description": "Findings since fixed by a later commit.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [6]
+                },
+                "dismissed": {
+                    "description": "Findings since settled in their thread or dismissed by a maintainer.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                }
+            },
+            "required": [
+                "date",
+                "reviews",
+                "approved",
+                "changesRequested",
+                "commented",
+                "findings",
+                "critical",
+                "major",
+                "minor",
+                "info",
+                "resolved",
+                "dismissed"
+            ]
+        },
+        "reviewPeriod": {
+            "title": "Review Period",
+            "type": "object",
+            "properties": {
+                "start": {
+                    "description": "Start of the period in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "end": {
+                    "description": "End of the period in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "pulls": {
+                    "description": "Pull requests reviewed.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [42]
+                },
+                "reviews": {
+                    "description": "Completed reviews of the pull requests.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [61]
+                },
+                "approved": {
+                    "description": "Pull requests whose latest review of the period approved.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [35]
+                },
+                "approvedFirst": {
+                    "description": "Pull requests approved by their first review of the period.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [24]
+                },
+                "findings": {
+                    "description": "Findings posted on the pull requests.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [58]
+                },
+                "critical": {
+                    "description": "Critical findings posted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "major": {
+                    "description": "Major findings posted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [7]
+                },
+                "minor": {
+                    "description": "Minor findings posted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [32]
+                },
+                "info": {
+                    "description": "Informational findings posted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [18]
+                },
+                "resolved": {
+                    "description": "Findings fixed by a later commit.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [41]
+                },
+                "dismissed": {
+                    "description": "Findings settled in their thread or dismissed by a maintainer.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [6]
+                },
+                "duration": {
+                    "description": "Median time from a review being queued to it completing, in milliseconds. 0 when no review completed.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [134000]
+                }
+            },
+            "required": [
+                "start",
+                "end",
+                "pulls",
+                "reviews",
+                "approved",
+                "approvedFirst",
+                "findings",
+                "critical",
+                "major",
+                "minor",
+                "info",
+                "resolved",
+                "dismissed",
+                "duration"
+            ]
+        },
+        "reviewRepositorySummary": {
+            "title": "Review Repository Summary",
+            "type": "object",
+            "properties": {
+                "repositoryId": {
+                    "description": "ID of the repository the reviews belong to.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "providerRepositoryOwner": {
+                    "description": "VCS repository owner, as of the latest review.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite"]
+                },
+                "providerRepositoryName": {
+                    "description": "VCS repository name, as of the latest review.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite"]
+                },
+                "pulls": {
+                    "description": "Pull requests reviewed.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [42]
+                },
+                "reviews": {
+                    "description": "Completed reviews of the pull requests.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [61]
+                },
+                "approved": {
+                    "description": "Pull requests whose latest review approved.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [35]
+                },
+                "approvedFirst": {
+                    "description": "Pull requests approved by their first review.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [24]
+                },
+                "findings": {
+                    "description": "Findings posted on the pull requests.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [58]
+                },
+                "critical": {
+                    "description": "Critical findings posted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "major": {
+                    "description": "Major findings posted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [7]
+                },
+                "resolved": {
+                    "description": "Findings fixed by a later commit.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [41]
+                },
+                "dismissed": {
+                    "description": "Findings settled in their thread or dismissed by a maintainer.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [6]
+                },
+                "lastReviewAt": {
+                    "description": "Date of the latest review in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": [
+                "repositoryId",
+                "providerRepositoryOwner",
+                "providerRepositoryName",
+                "pulls",
+                "reviews",
+                "approved",
+                "approvedFirst",
+                "findings",
+                "critical",
+                "major",
+                "resolved",
+                "dismissed",
+                "lastReviewAt"
+            ]
+        },
+        "reviewSummary": {
+            "title": "Review Summary",
+            "type": "object",
+            "properties": {
+                "periods": {
+                    "description": "The range, then the same length of time before it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewPeriod"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "days": {
+                    "description": "Each day of the range, oldest first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewDay"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "repositories": {
+                    "description": "Each repository with a review in the range, the most reviewed pull requests first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewRepositorySummary"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                }
+            },
+            "required": ["periods", "days", "repositories"]
+        },
+        "reviewEvent": {
+            "title": "Review Event",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Event ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Event creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "type": {
+                    "description": "Step of the review agent, such as tool_call or sandbox.failed.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["tool_call"]
+                },
+                "time": {
+                    "description": "When the step happened, in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "data": {
+                    "description": "Details of the step.",
+                    "type": "object",
+                    "default": {},
+                    "examples": ["{\"tool\": \"read_file\"}"]
+                }
+            },
+            "required": ["$id", "$createdAt", "type", "time", "data"]
+        },
+        "reviewEventList": {
+            "title": "Review Events List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of events that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "events": {
+                    "description": "List of events.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewEvent"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "events"]
+        },
+        "reviewFinding": {
+            "title": "Review Finding",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Finding ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Finding creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "path": {
+                    "description": "Path of the file the finding is about.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["src/index.ts"]
+                },
+                "startLine": {
+                    "description": "First line of the finding.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [12]
+                },
+                "endLine": {
+                    "description": "Last line of the finding.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [14]
+                },
+                "severity": {
+                    "description": "Finding severity. Possible values: info, minor, major, critical.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["major"]
+                },
+                "category": {
+                    "description": "Finding category, such as bug, security or performance.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["bug"]
+                },
+                "title": {
+                    "description": "Finding title.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Missing null check"]
+                },
+                "body": {
+                    "description": "Finding explanation in Markdown.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["`user` can be null here."]
+                },
+                "suggestion": {
+                    "description": "Replacement for the lines, offered as a suggestion.",
+                    "type": "string",
+                    "default": ""
+                },
+                "status": {
+                    "description": "Finding status. Possible values: posted (open on the pull request), dropped (not posted), resolved (fixed by a later commit), dismissed (settled in its thread).",
+                    "type": "string",
+                    "default": "posted",
+                    "examples": ["posted"]
+                },
+                "dropReason": {
+                    "description": "Why the finding was dropped, resolved or dismissed.",
+                    "type": "string",
+                    "default": ""
+                },
+                "providerCommentId": {
+                    "description": "VCS (Version Control System) comment the finding was posted as.",
+                    "type": "string",
+                    "default": ""
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "path",
+                "startLine",
+                "endLine",
+                "severity",
+                "category",
+                "title",
+                "body",
+                "suggestion",
+                "status",
+                "dropReason",
+                "providerCommentId"
+            ]
+        },
+        "reviewLearning": {
+            "title": "Review Learning",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Learning ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Learning creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "repositoryId": {
+                    "description": "ID of the repository whose reviews follow the learning.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "body": {
+                    "description": "What the reviewer was asked to remember.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Don't flag missing error handling in scripts/."]
+                },
+                "author": {
+                    "description": "GitHub login of who asked for it.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["octocat"]
+                },
+                "sourceUrl": {
+                    "description": "The comment it was asked in, if known.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://github.com/octocat/hello-world/pull/1#issuecomment-1"]
+                }
+            },
+            "required": ["$id", "$createdAt", "repositoryId", "body", "author", "sourceUrl"]
+        },
+        "reviewLearningList": {
+            "title": "Review Learnings List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of learnings that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "learnings": {
+                    "description": "List of learnings.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewLearning"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "learnings"]
+        },
+        "reviewRepository": {
+            "title": "Review Repository",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Repository ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Date code review was turned on for the repository, in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Repository update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "installationId": {
+                    "description": "VCS (Version Control System) installation ID the repository is connected through.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "providerRepositoryId": {
+                    "description": "VCS (Version Control System) repository ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["583127841"]
+                },
+                "strength": {
+                    "description": "How hard pull requests are reviewed. Possible values: basic, normal, expert.",
+                    "type": "string",
+                    "enum": ["basic", "normal", "expert"],
+                    "title": "ReviewStrength",
+                    "default": "normal",
+                    "examples": ["normal"]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "installationId", "providerRepositoryId", "strength"]
+        },
+        "reviewRepositoryList": {
+            "title": "Review Repositories List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of repositories that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "repositories": {
+                    "description": "List of repositories.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewRepository"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "repositories"]
+        }
+    }
+}

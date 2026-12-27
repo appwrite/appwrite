@@ -26,5 +26,5 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "application/json",
     params: Params,
     responses: &[(200, "columnUrl")],
-    serve: Php,
+    serve: Ready(action),
 );

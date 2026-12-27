@@ -1,0 +1,273 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "alert": {
+            "title": "Alert",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Alert ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Date the alert started firing, in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Alert update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "monitorId": {
+                    "description": "ID of the monitor that raised the alert.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "projectId": {
+                    "description": "ID of the project the alert is about. Empty for an alert of the whole organization.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "name": {
+                    "description": "Name of the monitor when the alert fired.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Bandwidth spike"]
+                },
+                "status": {
+                    "description": "Whether the alert is still firing or has resolved.",
+                    "type": "string",
+                    "enum": ["firing", "resolved"],
+                    "title": "AlertStatus",
+                    "default": "firing",
+                    "examples": ["firing"]
+                },
+                "resolvedAt": {
+                    "description": "Date the alert resolved, in ISO 8601 format. Empty while it fires.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "acknowledgedAt": {
+                    "description": "Date a member acknowledged the alert, in ISO 8601 format. Empty while nobody has.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "acknowledgedBy": {
+                    "description": "ID of the user who acknowledged the alert. Empty while nobody has, or when it was acknowledged with an API key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "acknowledgedByName": {
+                    "description": "Name of the user who acknowledged the alert, when they did.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Jane Doe"]
+                },
+                "escalationId": {
+                    "description": "ID of the escalation notifying the team of this alert. Empty when the monitor notified its `notify` roles instead.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "escalationStep": {
+                    "description": "Index of the escalation's next step to notify, counting from 0. Equal to the number of steps once the last round has gone out.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "escalationRound": {
+                    "description": "How many times the escalation's steps have been repeated for this alert.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "escalatesAt": {
+                    "description": "When the next step is notified, in ISO 8601 format. Null when nothing is due: the alert was acknowledged or resolved, or every step has gone out.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "rules": {
+                    "description": "The monitor's rules when the alert fired, as query strings.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["{\"method\":\"greaterThan\",\"attribute\":\"network.outbound\",\"values\":[5000000]}"]
+                    ]
+                },
+                "severity": {
+                    "description": "The monitor's severity when the alert fired: `info`, `warning`, `error` or `critical`.",
+                    "type": "string",
+                    "enum": ["info", "warning", "error", "critical"],
+                    "title": "MonitorSeverity",
+                    "default": "warning",
+                    "examples": ["warning"]
+                },
+                "metric": {
+                    "description": "Metric the alert fired on.",
+                    "type": "string",
+                    "enum": [
+                        "network.requests",
+                        "network.inbound",
+                        "network.outbound",
+                        "network.bandwidth",
+                        "executions",
+                        "executions.mbSeconds",
+                        "functions.executions",
+                        "sites.executions",
+                        "compute.mbSeconds",
+                        "functions.mbSeconds",
+                        "sites.mbSeconds",
+                        "realtime.connections",
+                        "realtime.messages.sent",
+                        "realtime.bandwidth",
+                        "webhooks.events.sent",
+                        "webhooks.events.failed",
+                        "webhooks",
+                        "users.mau",
+                        "auth.method.phone",
+                        "users",
+                        "databases.operations.reads",
+                        "databases.operations.writes",
+                        "collections",
+                        "documents",
+                        "databases.storage",
+                        "storage",
+                        "files.storage",
+                        "messages.sent",
+                        "messages.sms.sent",
+                        "messages.failed",
+                        "topics",
+                        "avatars.screenshotsGenerated",
+                        "renditions.success",
+                        "renditions.failed",
+                        "videos.mbSeconds",
+                        "videos",
+                        "videos.storage"
+                    ],
+                    "title": "AlertMetric",
+                    "default": "network.requests",
+                    "examples": ["network.outbound"]
+                },
+                "comparator": {
+                    "description": "How the metric was compared with the threshold.",
+                    "type": "string",
+                    "enum": ["greaterThan", "greaterThanEqual", "lessThan", "lessThanEqual"],
+                    "title": "AlertComparator",
+                    "default": "greaterThan",
+                    "examples": ["greaterThan"]
+                },
+                "threshold": {
+                    "description": "Threshold the metric crossed, in the metric's unit.",
+                    "type": "number",
+                    "default": 0,
+                    "examples": [5000000]
+                },
+                "value": {
+                    "description": "Latest reading while the alert fired.",
+                    "type": "number",
+                    "default": 0,
+                    "examples": [7250000]
+                },
+                "peak": {
+                    "description": "Reading furthest past the threshold while the alert fired.",
+                    "type": "number",
+                    "default": 0,
+                    "examples": [9100000]
+                },
+                "type": {
+                    "description": "Type of the monitor that raised the alert.",
+                    "type": "string",
+                    "enum": ["usage"],
+                    "title": "MonitorType",
+                    "default": "usage",
+                    "examples": ["usage"]
+                },
+                "resourceType": {
+                    "description": "Type of the resource the alert fired on: the project, or one database, bucket, function or site.",
+                    "type": "string",
+                    "enum": ["project", "database", "bucket", "function", "site"],
+                    "title": "MonitorResourceType",
+                    "default": "project",
+                    "examples": ["database"]
+                },
+                "resourceId": {
+                    "description": "ID of the resource the alert fired on. The project ID for a project-wide monitor.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "notifications": {
+                    "description": "How many times the alert was announced as firing: once when it fired, and again after each cooldown while it kept firing.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "monitorId",
+                "projectId",
+                "name",
+                "status",
+                "acknowledgedBy",
+                "acknowledgedByName",
+                "escalationId",
+                "escalationStep",
+                "escalationRound",
+                "rules",
+                "severity",
+                "metric",
+                "comparator",
+                "threshold",
+                "value",
+                "peak",
+                "type",
+                "resourceType",
+                "resourceId",
+                "notifications"
+            ]
+        },
+        "alertList": {
+            "title": "Alerts List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of alerts that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "alerts": {
+                    "description": "List of alerts.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/alert"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "alerts"]
+        }
+    }
+}

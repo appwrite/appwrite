@@ -178,6 +178,30 @@ async function mockAppwriteApi(page: Page, calls: Call[]) {
   )
 }
 
+const equal = (attribute: string, ...values: string[]) => ({
+  method: 'equal',
+  attribute,
+  values,
+})
+
+/** Email sign-ups from one address. */
+const SIGN_UPS_FROM_IP = [
+  equal('ip', '203.0.113.7'),
+  equal('method', 'POST'),
+  equal('path', '/v1/account'),
+]
+
+/** A link as an abuse report writes it: a plain query string. */
+function ruleLink(fields: Record<string, unknown>): string {
+  const query = Object.entries({ action: 'rule', ...fields })
+    .map(([key, value]) => {
+      const text = typeof value === 'string' ? value : JSON.stringify(value)
+      return `${key}=${encodeURIComponent(text)}`
+    })
+    .join('&')
+  return `/admin/firewall?${query}`
+}
+
 const ruleCalls = (calls: Call[], method: string) =>
   calls.filter(
     (c) => c.method === method && c.path.startsWith('/admin/waf/rules'),
@@ -292,5 +316,151 @@ test.describe('admin firewall (mocked API)', () => {
     await expect(
       page.getByRole('cell', { name: /^Limit sign-ins/ }),
     ).toBeHidden()
+  })
+
+  test('a link fills in the rule and creates nothing until confirmed', async ({
+    page,
+  }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+    await page.goto(
+      ruleLink({
+        rule: 'deny',
+        name: 'Block scripted sign-ups',
+        description: '40 accounts in an hour. Remove after 2027-01-24.',
+        priority: '20',
+        conditions: SIGN_UPS_FROM_IP,
+      }),
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const drawer = page.getByRole('dialog', { name: 'Create Console rule' })
+    await expect(drawer.getByLabel('Name')).toHaveValue(
+      'Block scripted sign-ups',
+    )
+    await expect(drawer.getByText('Who this rule stops')).toBeVisible()
+    expect(ruleCalls(calls, 'POST')).toHaveLength(0)
+
+    await drawer.getByRole('button', { name: 'Create rule' }).click()
+    await expect(drawer).toBeHidden()
+    await expect(page).toHaveURL(/\/admin\/firewall$/)
+    const create = ruleCalls(calls, 'POST').at(-1)
+    expect(create?.path).toBe('/admin/waf/rules/deny')
+    expect(create?.body).toMatchObject({
+      name: 'Block scripted sign-ups',
+      description: '40 accounts in an hour. Remove after 2027-01-24.',
+      priority: 20,
+      conditions: SIGN_UPS_FROM_IP.map((c) => JSON.stringify(c)),
+    })
+  })
+
+  test('a rule that matches real customers takes a tick, once per change', async ({
+    page,
+  }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+    await page.goto(
+      ruleLink({
+        rule: 'deny',
+        name: 'Block sign-ups',
+        conditions: [equal('path', '/v1/account')],
+      }),
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const drawer = page.getByRole('dialog', { name: 'Create Console rule' })
+    const create = drawer.getByRole('button', { name: 'Create rule' })
+    const tick = drawer.getByRole('checkbox', {
+      name: 'I checked that no real customers match',
+    })
+    await expect(
+      drawer.getByText('This rule can stop real customers'),
+    ).toBeVisible()
+    await expect(create).toBeDisabled()
+    await tick.click()
+    await expect(create).toBeEnabled()
+
+    // The tick was for the rule as it stood.
+    await drawer.getByPlaceholder('e.g. /v1/account').fill('/v1/teams')
+    await expect(tick).not.toBeChecked()
+    await expect(create).toBeDisabled()
+    expect(ruleCalls(calls, 'POST')).toHaveLength(0)
+  })
+
+  test('a link cannot fill in a bypass', async ({ page }) => {
+    await mockAppwriteApi(page, [])
+    await page.goto(
+      ruleLink({
+        rule: 'bypass',
+        name: 'Let us in',
+        conditions: [equal('ip', '203.0.113.7')],
+      }),
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const drawer = page.getByRole('dialog', { name: 'Create Console rule' })
+    await expect(drawer.getByLabel('Name')).toHaveValue('Let us in')
+    await expect(
+      drawer.getByRole('combobox').filter({ hasText: 'Deny' }),
+    ).toBeVisible()
+  })
+
+  test('several addresses in one condition are sent as the link has them', async ({
+    page,
+  }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+    const conditions = [
+      equal('ip', '203.0.113.7', '198.51.100.4'),
+      ...SIGN_UPS_FROM_IP.slice(1),
+    ]
+    await page.goto(
+      ruleLink({ rule: 'deny', name: 'Block two addresses', conditions }),
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const drawer = page.getByRole('dialog', { name: 'Create Console rule' })
+    await expect(drawer).toContainText('203.0.113.7, 198.51.100.4')
+    await drawer.getByRole('button', { name: 'Create rule' }).click()
+
+    await expect(drawer).toBeHidden()
+    expect(ruleCalls(calls, 'POST').at(-1)?.body.conditions).toEqual(
+      conditions.map((c) => JSON.stringify(c)),
+    )
+  })
+
+  test('Copy link opens the same rule for another operator', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await mockAppwriteApi(page, [])
+    await page.goto(
+      ruleLink({
+        rule: 'rateLimit',
+        name: 'Slow sign-ins',
+        conditions: [
+          equal('ip', '203.0.113.7'),
+          equal('path', '/v1/account/sessions/email'),
+        ],
+        config: { limit: 7, interval: 90 },
+      }),
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const drawer = page.getByRole('dialog', { name: 'Create Console rule' })
+    await expect(drawer.getByLabel('Request limit')).toHaveValue('7')
+    await drawer.getByLabel('Name').fill('Slow password guessing')
+    await drawer.getByRole('button', { name: 'Copy link' }).click()
+    const link = await page.evaluate(() => navigator.clipboard.readText())
+
+    await page.goto(link, { waitUntil: 'domcontentloaded' })
+    await expect(drawer.getByLabel('Name')).toHaveValue(
+      'Slow password guessing',
+    )
+    await expect(drawer.getByLabel('Request limit')).toHaveValue('7')
+    await expect(drawer.getByPlaceholder('e.g. /v1/account')).toHaveValue(
+      '/v1/account/sessions/email',
+    )
   })
 })

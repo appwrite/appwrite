@@ -1,16 +1,16 @@
 use appwrite_core::platform::params::Uid;
-use appwrite_core::platform::{Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
 use crate::http::databases::transactions::GROUPS;
+use crate::http::databases::transactions::operations::{ProductOperations, check_databases, stage};
 use crate::write::WRITE_LIMITS;
+use crate::{Api, PRODUCT_LABELS};
 
-params! { spec Params {
-    param!("transactionId", Uid, "Transaction ID."),
-    param!("operations", Field::DocumentOperations { example: Some(r#"[{"action":"create","databaseId":"<DATABASE_ID>","collectionId":"<COLLECTION_ID>","documentId":"<DOCUMENT_ID>","data":{"embeddings":[0.12,-0.55,0.88,1.02],"metadata":{"name":"First document"}}}]"#) }, "Array of staged operations."),
+params! { Params {
+    transaction_id: param!("transactionId", Uid, "Transaction ID."),
+    operations: param!("operations", ProductOperations(Api::Vectors, Some(r#"[{"action":"create","databaseId":"<DATABASE_ID>","collectionId":"<COLLECTION_ID>","documentId":"<DOCUMENT_ID>","data":{"embeddings":[0.12,-0.55,0.88,1.02],"metadata":{"name":"First document"}}}]"#)), "Array of staged operations."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -20,7 +20,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "createOperations",
     scopes: &["vectorsdb.documents.write"],
     groups: GROUPS,
-    labels: Labels { abuse: WRITE_LIMITS, ..LABELS },
+    labels: Labels { abuse: WRITE_LIMITS, before_abuse: Some(|context| Box::pin(check_databases(context, Api::Vectors))), ..PRODUCT_LABELS },
     summary: "Create operations",
     description: "/docs/references/vectorsdb/create-operations.md",
     group: "transactions",
@@ -39,5 +39,11 @@ pub const ROUTE: Route = appwrite_core::route!(
             }]},
         },
     }),
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { transaction_id, operations } = params;
+
+    stage(context, Api::Vectors, transaction_id, operations).await
+}

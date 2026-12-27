@@ -14,15 +14,16 @@ export type RoadmapFeedbackAudience =
 
 /**
  * Who is asked about the 2027 roadmap: accounts that signed up at least 90
- * days ago and belong to a Pro organization. An operator impersonating a
- * customer is never asked, so nothing is filed in the customer's name.
+ * days ago and belong to an organization, on any plan. An operator
+ * impersonating a customer is never asked, so nothing is filed in the
+ * customer's name.
  *
  * Organizations are only fetched for accounts that pass the age check, and the
  * list is the one the console header already keeps in cache.
  */
 export function useRoadmapFeedbackAudience(options: {
   enabled: boolean
-  /** Organization open in the console, preferred when it is on Pro. */
+  /** Organization open in the console, preferred over the others. */
   viewedOrganizationId?: string
 }): RoadmapFeedbackAudience {
   const { account, isAuthenticated, isFetched } = useAuth()

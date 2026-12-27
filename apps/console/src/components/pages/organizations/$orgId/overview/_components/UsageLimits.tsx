@@ -194,7 +194,12 @@ export function UsageLimits({
         >
           {t('View usage')}
         </Link>
-        <Button asChild size="sm" className="h-8 text-[12px]">
+        <Button
+          asChild
+          size="sm"
+          variant="brandCta"
+          className="h-8 text-[12px] font-semibold"
+        >
           <Link
             to="/upgrade"
             search={{ orgId }}

@@ -12,8 +12,6 @@ use Utopia\Validator\Validator;
  */
 class AppDomain extends Validator
 {
-    private const string PATTERN_IPV6_WITH_PORT = '/^\[(.+)](?::(\d+))?$/';
-
     public function getDescription(): string
     {
         return 'Value must be a valid hostname, IP address, or bracket-notation IPv6 address with optional port';
@@ -44,11 +42,18 @@ class AppDomain extends Validator
         $port = null;
 
         if (str_starts_with($value, '[')) {
-            if (!preg_match(self::PATTERN_IPV6_WITH_PORT, $value, $matches)) {
+            $close = strrpos($value, ']');
+            if ($close === false || $close === 1) {
                 return false;
             }
-            $host = $matches[1];
-            $port = $matches[2] ?? null;
+            $host = substr($value, 1, $close - 1);
+            $rest = substr($value, $close + 1);
+            if ($rest !== '') {
+                if ($rest[0] !== ':' || !ctype_digit(substr($rest, 1))) {
+                    return false;
+                }
+                $port = substr($rest, 1);
+            }
         } else {
             $parts = explode(':', $value);
             if (count($parts) > 2) {

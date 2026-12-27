@@ -462,13 +462,16 @@ impl Relationships {
     ) -> BoxFuture<'a, Result<Document>> {
         Box::pin(async move {
             let entry = (collection.id().to_owned(), document.id().to_owned());
+            // Boxed here and in `relate_attributes()`: every nested document runs through both, and
+            // inline, unoptimized builds copy the future into every layer around it
+            let related = Box::pin(self.relate_attributes(collection, document, prepared));
             let relating = self.relating.get();
             if relating.contains(&entry) {
-                return self.relate_attributes(collection, document, prepared).await;
+                return related.await;
             }
             let mut relating = relating.as_ref().clone();
             relating.push(entry);
-            self.relating.with(Arc::new(relating), self.relate_attributes(collection, document, prepared)).await
+            self.relating.with(Arc::new(relating), related).await
         })
     }
 
@@ -504,7 +507,14 @@ impl Relationships {
 
             self.in_write(
                 collection.id(),
-                self.relate_value(&db, collection, &related_collection, &relation, &mut document, prepared.as_ref()),
+                Box::pin(self.relate_value(
+                    &db,
+                    collection,
+                    &related_collection,
+                    &relation,
+                    &mut document,
+                    prepared.as_ref(),
+                )),
             )
             .await?;
         }

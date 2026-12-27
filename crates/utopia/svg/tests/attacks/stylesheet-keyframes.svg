@@ -1,0 +1,2 @@
+<!-- An animation that loads files -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><style>@keyframes a{from{background-image:url(http://evil.test/a)}to{mask-image:url(http://evil.test/b);filter:url(http://evil.test/c#c)}} rect{animation:a 1s infinite}</style><rect class="a" id="a" width="99" height="99"/><text y="50">x</text></svg>

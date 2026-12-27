@@ -60,6 +60,8 @@ pub type Body = http_body_util::combinators::BoxBody<Bytes, Aborted>;
 pub struct Response {
     status: u16,
     content_type: String,
+    /// Whether the client is sent `text/html` when no content type is set.
+    default_content_type: bool,
     disable_payload: bool,
     sent: bool,
     headers_sent: bool,
@@ -69,6 +71,7 @@ pub struct Response {
     start: Instant,
     size: usize,
     accept_encoding: String,
+    compression_disabled: bool,
     compression_min_size: usize,
     compression_supported: Vec<String>,
     wire: Wire,
@@ -92,6 +95,7 @@ impl Clone for Response {
         Self {
             status: self.status,
             content_type: self.content_type.clone(),
+            default_content_type: self.default_content_type,
             disable_payload: self.disable_payload,
             sent: self.sent,
             headers_sent: self.headers_sent,
@@ -101,6 +105,7 @@ impl Clone for Response {
             start: self.start,
             size: self.size,
             accept_encoding: self.accept_encoding.clone(),
+            compression_disabled: self.compression_disabled,
             compression_min_size: self.compression_min_size,
             compression_supported: self.compression_supported.clone(),
             wire: self.wire.clone(),
@@ -136,6 +141,7 @@ impl Response {
         Self {
             status: 200,
             content_type: String::new(),
+            default_content_type: false,
             disable_payload: false,
             sent: false,
             headers_sent: false,
@@ -145,6 +151,7 @@ impl Response {
             start,
             size: 0,
             accept_encoding: String::new(),
+            compression_disabled: false,
             compression_min_size: crate::COMPRESSION_MIN_SIZE_DEFAULT,
             compression_supported: Vec::new(),
             wire: Wire::default(),
@@ -180,6 +187,14 @@ impl Response {
     /// An empty `204 No Content` response.
     pub fn no_content_response() -> Self {
         Self::with_body(StatusCode::NO_CONTENT, "", Bytes::new())
+    }
+
+    /// Sends `Content-Type: text/html` when no content type is set, without counting it in
+    /// [`Response::size`]: PHP's server adds it to the answer it sends, after `getSize()`.
+    #[must_use]
+    pub fn with_default_content_type(mut self) -> Self {
+        self.default_content_type = true;
+        self
     }
 
     /// Moves the start `X-Debug-Speed` measures from.
@@ -270,11 +285,21 @@ impl Response {
         self
     }
 
+    /// Prevents [`CompressionLayer`](crate::CompressionLayer) from compressing this response,
+    /// even when the client sends `Accept-Encoding`.
+    ///
+    /// PHP: calling `$response->setAcceptEncoding('')` inside an action.
+    pub fn disable_compression(&mut self) -> &mut Self {
+        self.compression_disabled = true;
+        self.accept_encoding.clear();
+        self
+    }
+
     /// Applies an application's compression settings with the client's
     /// `Accept-Encoding` header; does nothing when they are disabled.
     /// [`Http::run`](crate::Http::run) calls it.
     pub fn set_compression(&mut self, accept: &str, settings: &Compression) -> &mut Self {
-        if settings.enabled {
+        if settings.enabled && !self.compression_disabled {
             self.accept_encoding = accept.to_owned();
             self.compression_min_size = settings.min_size;
             self.compression_supported = settings.supported.clone();
@@ -585,6 +610,9 @@ impl Response {
         for (name, values) in self.headers.iter() {
             self.wire.header(name, values);
         }
+        if self.default_content_type && !self.headers.has("content-type") {
+            self.wire.header("content-type", &[content_type::HTML.to_owned()]);
+        }
     }
 
     /// Sends the status, headers, cookies and body, compressing the body when
@@ -662,7 +690,8 @@ impl Response {
     /// accepts it, the content type is compressible, the body is larger than the minimum size
     /// and not already encoded.
     fn compression_for(&self, length: usize) -> Option<compression::Algorithm> {
-        if self.has_header("Content-Encoding")
+        if self.compression_disabled
+            || self.has_header("Content-Encoding")
             || self.accept_encoding.is_empty()
             || self.accept_encoding == "0"
             || !compression::compressible(&self.content_type)
@@ -1083,5 +1112,29 @@ mod tests {
         let lines = ["a: 1".len(), "a: 22".len(), "x-debug-speed: ".len() + speed, "content-type: text/plain".len()];
         let expected = lines.iter().sum::<usize>() + 2 /* second a */ + 2 * 2 /* three names */ + 5;
         assert_eq!(r.size(), expected);
+    }
+
+    /// The content type PHP's server adds to an empty answer reaches the client and is not
+    /// counted; one the application set is sent instead, and counted.
+    #[test]
+    fn size_of_an_empty_answer_leaves_the_default_content_type_out() {
+        for status in [StatusCode::NO_CONTENT, StatusCode::MOVED_PERMANENTLY] {
+            let mut r = Response::with_body(status, "", Bytes::new()).with_default_content_type();
+            r.set("server", "Appwrite");
+            r.flush();
+            let speed = r.header("x-debug-speed")[0].len();
+            assert_eq!(r.size(), "server: Appwrite".len() + 2 + "x-debug-speed: ".len() + speed);
+            let sent = r.into_http();
+            assert_eq!(sent.status(), status);
+            assert_eq!(sent.headers()["content-type"], "text/html");
+
+            let mut r = Response::with_body(status, "text/plain", Bytes::new()).with_default_content_type();
+            r.flush();
+            let speed = r.header("x-debug-speed")[0].len();
+            assert_eq!(r.size(), "content-type: text/plain".len() + 2 + "x-debug-speed: ".len() + speed);
+            let sent = r.into_http();
+            let types: Vec<_> = sent.headers().get_all("content-type").iter().collect();
+            assert_eq!(types, ["text/plain"]);
+        }
     }
 }

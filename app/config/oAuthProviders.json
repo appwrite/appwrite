@@ -127,6 +127,18 @@
         "mock": false,
         "class": "Appwrite\\Auth\\OAuth2\\Box"
     },
+    "chatgpt": {
+        "name": "ChatGPT",
+        "developers": "https://developers.openai.com/siwc/website",
+        "icon": "icon-chatgpt",
+        "enabled": true,
+        "sandbox": false,
+        "form": false,
+        "beta": true,
+        "mock": false,
+        "console": true,
+        "class": "Appwrite\\Auth\\OAuth2\\ChatGPT"
+    },
     "clerk": {
         "name": "Clerk",
         "developers": "https://clerk.com/docs/advanced-usage/clerk-idp",

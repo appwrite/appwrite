@@ -1,0 +1,176 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "schedule": {
+            "title": "Schedule",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Schedule ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Schedule creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Schedule update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "resourceType": {
+                    "description": "The resource type associated with this schedule.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["function"]
+                },
+                "resourceId": {
+                    "description": "The resource ID associated with this schedule.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "resourceUpdatedAt": {
+                    "description": "Change-tracking timestamp used by the scheduler to detect resource changes in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "projectId": {
+                    "description": "The project ID associated with this schedule.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "schedule": {
+                    "description": "The CRON schedule expression.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5 4 * * *"]
+                },
+                "interval": {
+                    "description": "Minutes between runs. 0 when the schedule has no interval.",
+                    "type": ["integer", "null"],
+                    "default": 0,
+                    "examples": [60]
+                },
+                "data": {
+                    "description": "Schedule data used to store resource-specific context needed for execution.",
+                    "type": "object",
+                    "default": {},
+                    "examples": [{}]
+                },
+                "active": {
+                    "description": "Whether the schedule is active.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "region": {
+                    "description": "The region where the schedule is deployed.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["fra"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "resourceType",
+                "resourceId",
+                "resourceUpdatedAt",
+                "projectId",
+                "schedule",
+                "data",
+                "active",
+                "region"
+            ]
+        },
+        "scheduleList": {
+            "title": "Schedules List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of schedules that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "schedules": {
+                    "description": "List of schedules.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/schedule"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "schedules"]
+        },
+        "stage": {
+            "title": "Stage",
+            "type": "object",
+            "properties": {
+                "id": {
+                    "description": "Stage ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["tablesDB.create"]
+                },
+                "sdk": {
+                    "description": "SDK method key (namespace.name) for this stage.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["tablesDB.create"]
+                },
+                "status": {
+                    "description": "Stage status.",
+                    "type": "string",
+                    "default": "pending",
+                    "examples": ["completed"]
+                },
+                "at": {
+                    "description": "When the stage was completed or skipped, in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "actorType": {
+                    "description": "Actor type when the stage was recorded.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["user"]
+                }
+            },
+            "required": ["id", "sdk", "status", "at", "actorType"]
+        },
+        "stageList": {
+            "title": "Stages List",
+            "type": "object",
+            "x-appwrite": {
+                "public": false
+            },
+            "properties": {
+                "stages": {
+                    "description": "List of stages.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/stage"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["stages"]
+        }
+    }
+}

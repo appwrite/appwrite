@@ -134,6 +134,8 @@ pub struct User {
     pub email_is_canonical: Option<bool>,
     pub password_pwned: Option<bool>,
     pub impersonator: Option<bool>,
+    /// The photo the user uploaded, or the placeholder a deletion stored.
+    pub photo_id: Option<String>,
     pub targets: Nested<Target>,
     pub sessions: Sessions,
     pub memberships: Vec<Membership>,
@@ -175,6 +177,7 @@ impl From<&Document> for User {
             email_is_canonical: d.boolean("emailIsCanonical"),
             password_pwned: d.boolean("passwordPwned"),
             impersonator: d.boolean("impersonator"),
+            photo_id: d.string("photoId"),
             targets: Nested::of(d, "targets"),
             sessions: Nested::of(d, "sessions"),
             memberships: d.nested("memberships").into_iter().map(Membership::from).collect(),
@@ -731,6 +734,19 @@ pub struct Membership {
 }
 
 impl Membership {
+    pub fn is_confirmed_owner(&self) -> bool {
+        self.confirm == Some(true) && self.roles.iter().any(|role| role == "owner")
+    }
+
+    /// The caller holds the team lock while checking the remaining owners.
+    pub fn confirmed_owners(team: &Team) -> Vec<utopia_database::Query> {
+        vec![
+            Self::for_team(team),
+            utopia_database::Query::equal("confirm", [true]),
+            utopia_database::Query::contains_any("roles", ["owner"]),
+        ]
+    }
+
     pub fn for_user(user: &User) -> utopia_database::Query {
         utopia_database::Query::equal("userInternalId", [user.sequence.to_string()])
     }
@@ -1039,7 +1055,15 @@ impl User {
     /// owner of an address claiming an account that was registered with it and
     /// never verified, so nobody else keeps access. `proven` is the channel of
     /// the proven address: `email` (`MESSAGE_TYPE_EMAIL`) or `sms`.
-    pub async fn revoke_credentials(&mut self, db: &Database, console: bool, proven: &str) -> Result<()> {
+    ///
+    /// Fails with the database's own error, by which an enclosing transaction tells a deadlock
+    /// and runs again.
+    pub async fn revoke_credentials(
+        &mut self,
+        db: &Database,
+        console: bool,
+        proven: &str,
+    ) -> utopia_database::Result<()> {
         let user = self;
         if user.sequence.is_empty() || user.status == Some(false) {
             return Ok(());
@@ -1111,8 +1135,7 @@ impl User {
                         utopia_database::Query::not_equal("providerType", proven.as_str()),
                     ],
                 ))
-                .await
-                .map_err(|e| utopia_database::Error::new(utopia_database::Kind::Exception, e.message.into_owned()))?;
+                .await?;
                 db.update_document("users", &id, attributes).await?;
                 Ok(())
             }

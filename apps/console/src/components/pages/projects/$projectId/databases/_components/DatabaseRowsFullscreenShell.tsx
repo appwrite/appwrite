@@ -7,6 +7,8 @@ type DatabaseRowsFullscreenShellProps = {
   onExit: () => void
   children: ReactNode
   className?: string
+  /** The children show their own exit control. */
+  hideExit?: boolean
 }
 
 /** Expands children to the viewport with only an exit control when active. */
@@ -15,6 +17,7 @@ export function DatabaseRowsFullscreenShell({
   onExit,
   children,
   className,
+  hideExit = false,
 }: DatabaseRowsFullscreenShellProps) {
   return (
     <div
@@ -25,7 +28,7 @@ export function DatabaseRowsFullscreenShell({
         className,
       )}
     >
-      {active ? (
+      {active && !hideExit ? (
         <div className="absolute end-3 top-3 z-[160]">
           <DatabaseRowsFullscreenToggle active onToggle={onExit} />
         </div>

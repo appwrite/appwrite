@@ -8,14 +8,40 @@ use utopia_http::Response;
 use utopia_validators::object::{ArrayList, Boolean, Nullable, Range, Text, WhiteList};
 
 use appwrite_core::database::documents::{Attributes, sequence_text};
+use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
 use super::{
-    AGGREGATED_PERMISSIONS, BucketPermissionsParam, COMPRESSIONS, LIMIT_ARRAY_PARAMS_SIZE, max_file_size_limit,
+    AGGREGATED_PERMISSIONS, COMPRESSIONS, LIMIT_ARRAY_PARAMS_SIZE, PermissionsParam, max_file_size_limit,
+    optional_permissions,
 };
+use crate::schema::{self, bucket as bucket_attr};
 use crate::{BUCKETS_WRITE, model};
+
+appwrite_core::params! { spec Params {
+    appwrite_core::param!("bucketId", params::Uid, "Bucket unique ID."),
+    appwrite_core::param!("name", crate::contract::Field::Name { update: true }, "Bucket name"),
+    appwrite_core::param!("permissions", crate::contract::Field::BucketPermissions, "An array of permission strings. By default, the current permissions are inherited. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
+    appwrite_core::param!("fileSecurity", crate::contract::Field::LooseBoolean, "Enables configuring permissions for individual file. A user needs one of file or bucket level permissions to access a file. By default, the current setting is kept. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
+    appwrite_core::param!("enabled", crate::contract::Field::LooseBoolean, "Is bucket enabled? When set to 'disabled', users cannot access the files in this bucket but Server SDKs with and API key can still access the bucket. No files are lost when this is toggled. By default, the current setting is kept."),
+    appwrite_core::param!("maximumFileSize", crate::contract::Field::FileSize { update: true }, "Maximum file size allowed in bytes. Maximum allowed value is {storageLimit}. Set to 0 to use the server or plan limit. By default, the current limit is kept."),
+    appwrite_core::param!("allowedFileExtensions", crate::contract::Field::Extensions { update: true }, "Allowed file extensions. Maximum of 100 extensions are allowed, each 64 characters long. By default, the current list is kept."),
+    appwrite_core::param!("compression", crate::contract::Field::Compression { update: true }, "Compression algorithm chosen for compression. Can be one of none, [gzip](https://en.wikipedia.org/wiki/Gzip), or [zstd](https://en.wikipedia.org/wiki/Zstd), For file size above 20MB compression is skipped even if it's enabled. By default, the current setting is kept."),
+    appwrite_core::param!("encryption", crate::contract::Field::LooseBoolean, "Is encryption enabled? Files of any size are encrypted. By default, the current setting is kept."),
+    appwrite_core::param!("antivirus", crate::contract::Field::LooseBoolean, "Is virus scanning enabled? For file size above 20MB AntiVirus scanning is skipped even if it's enabled. By default, the current setting is kept."),
+    appwrite_core::param!("transformations", crate::contract::Field::LooseBoolean, "Are image transformations enabled? By default, the current setting is kept."),
+    appwrite_core::param!("description", crate::contract::Field::Description { update: true }, "Optional description for the bucket."),
+    appwrite_core::param!("stripMetadata", crate::contract::Field::LooseBoolean, "Remove metadata such as location, device and capture time from uploaded images. The color profile and orientation are kept. For file size above 20MB metadata is not removed even if it's enabled. By default, the current setting is kept."),
+} }
+
+const SDK: params::Contract = crate::contract::buckets(
+    "Update bucket",
+    "Update a storage bucket by its unique ID.",
+    Params::FIELDS,
+    &[(200, "bucket")],
+);
 
 pub const ROUTE: Route = route!(
     PUT "/v1/storage/buckets/:bucketId",
@@ -24,6 +50,7 @@ pub const ROUTE: Route = route!(
     event: Some("buckets.[bucketId].update"),
     audit: ("bucket.update", "bucket/{response.$id}"),
     usage: "bucket/{response.$id}",
+    contract: SDK,
     action: action
 );
 
@@ -32,12 +59,7 @@ pub const ROUTE: Route = route!(
 pub async fn action(context: &mut Context) -> Result<Response> {
     let bucket_id = context.required_str("bucketId", &uid())?;
     let name = context.required_str("name", &Text::new(128))?;
-    let permissions = match context.optional("permissions", Json::Null, &Nullable(BucketPermissionsParam::new()))? {
-        Json::Array(items) => {
-            Some(items.into_iter().filter_map(|v| v.as_str().map(str::to_owned)).collect::<Vec<String>>())
-        }
-        _ => None,
-    };
+    let permissions = optional_permissions(context, PermissionsParam::all())?;
     let file_security = optional_nullable_bool(context, "fileSecurity")?;
     let enabled = optional_nullable_bool(context, "enabled")?;
     let max_limit = max_file_size_limit(context);
@@ -79,34 +101,34 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         base_updates.put("$permissions", list(perms.iter().map(|p| Value::from(p.as_str()))));
     }
     if let Some(v) = file_security {
-        base_updates.put("fileSecurity", Value::Bool(v));
+        base_updates.put(bucket_attr::FILE_SECURITY, Value::Bool(v));
     }
     if let Some(v) = enabled {
-        base_updates.put("enabled", Value::Bool(v));
+        base_updates.put(bucket_attr::ENABLED, Value::Bool(v));
     }
     if let Some(v) = maximum_file_size {
-        base_updates.put("maximumFileSize", Value::Int(v));
+        base_updates.put(bucket_attr::MAXIMUM_FILE_SIZE, Value::Int(v));
     }
     if let Some(exts) = &allowed_file_extensions {
-        base_updates.put("allowedFileExtensions", list(exts.iter().map(|e| Value::from(e.as_str()))));
+        base_updates.put(bucket_attr::ALLOWED_FILE_EXTENSIONS, list(exts.iter().map(|e| Value::from(e.as_str()))));
     }
     if let Some(v) = &compression {
-        base_updates.put("compression", Value::from(v.as_str()));
+        base_updates.put(bucket_attr::COMPRESSION, Value::from(v.as_str()));
     }
     if let Some(v) = encryption {
-        base_updates.put("encryption", Value::Bool(v));
+        base_updates.put(bucket_attr::ENCRYPTION, Value::Bool(v));
     }
     if let Some(v) = antivirus {
-        base_updates.put("antivirus", Value::Bool(v));
+        base_updates.put(bucket_attr::ANTIVIRUS, Value::Bool(v));
     }
     if let Some(v) = transformations {
-        base_updates.put("transformations", Value::Bool(v));
+        base_updates.put(bucket_attr::TRANSFORMATIONS, Value::Bool(v));
     }
     if let Some(v) = &description {
-        base_updates.put("description", Value::from(v.as_str()));
+        base_updates.put(bucket_attr::DESCRIPTION, Value::from(v.as_str()));
     }
     if let Some(v) = strip_metadata {
-        base_updates.put("stripMetadata", Value::Bool(v));
+        base_updates.put(bucket_attr::STRIP_METADATA, Value::Bool(v));
     }
 
     let db = context.db()?;
@@ -120,15 +142,15 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         let description = description.clone();
         let mut updates = base_updates.clone();
         async move {
-            let bucket = db.get_document("buckets", &bucket_id, Vec::new(), true).await?;
+            let bucket = db.get_document(schema::BUCKETS, &bucket_id, Vec::new(), true).await?;
             if bucket.is_empty() {
                 return Ok(None);
             }
-            let effective_desc = description.unwrap_or_else(|| bucket.string_or_empty("description"));
+            let effective_desc = description.unwrap_or_else(|| bucket.string_or_empty(bucket_attr::DESCRIPTION));
             let search = format!("{} {} {}", bucket.id(), name, effective_desc);
-            updates.put("name", Value::from(name.as_str()));
-            updates.put("search", Value::from(search.as_str()));
-            let updated = db.update_document("buckets", bucket.id(), updates).await?;
+            updates.put(bucket_attr::NAME, Value::from(name.as_str()));
+            updates.put(bucket_attr::SEARCH, Value::from(search.as_str()));
+            let updated = db.update_document(schema::BUCKETS, bucket.id(), updates).await?;
             Ok(Some(updated))
         }
     }))
@@ -138,7 +160,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         return Err(Error::new(ErrorType::StorageBucketNotFound));
     };
 
-    let collection_id = format!("bucket_{}", sequence_text(&bucket));
+    let collection_id = schema::bucket_collection(&sequence_text(&bucket));
     db.update_collection(&collection_id, CollectionUpdate { permissions, document_security: file_security }).await?;
 
     context.events.params.push(("bucketId".to_owned(), bucket.id().to_owned()));

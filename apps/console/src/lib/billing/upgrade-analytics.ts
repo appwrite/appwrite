@@ -25,7 +25,7 @@
  */
 
 import { isAppwriteException } from '@/lib/appwrite/exception'
-import { type AbTest, UPGRADE_ENTRY_TEST } from '@/lib/ab-tests'
+import { type AbTest, UPGRADE_COLUMN_TEST } from '@/lib/ab-tests'
 import {
   type AnalyticsProps,
   UNTAGGED_ACTION,
@@ -170,15 +170,17 @@ export function getUpgradeFailureReason(error: unknown) {
  * `variant` (see `src/lib/ab-tests.ts`), so the daily upgrade page report
  * splits its funnel by them.
  */
-export const UPGRADE_EXPERIMENT: AbTest = UPGRADE_ENTRY_TEST
+export const UPGRADE_EXPERIMENT: AbTest = UPGRADE_COLUMN_TEST
 
 /**
  * The ways into the upgrade page a Free organization gets in an
- * `UPGRADE_ENTRY_TEST` variant. Any other value keeps the header button alone.
+ * `UPGRADE_COLUMN_TEST` variant: the header button or the usage column. Any
+ * other value keeps the header button. The account menu's Upgrade button is
+ * not one of them: every Free organization has it.
  */
 export function getUpgradeEntryPoints(variant: string) {
   return {
     header: variant !== 'column',
-    column: variant === 'column' || variant === 'both',
+    column: variant === 'column',
   }
 }

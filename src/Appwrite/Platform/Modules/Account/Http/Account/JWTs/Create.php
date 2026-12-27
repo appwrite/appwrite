@@ -40,6 +40,7 @@ class Create extends Action
             ->label('scope', 'account')
             ->label('auth.type', 'jwt')
             ->label('impersonation', 'allow')
+            ->label('adminMode', 'allow')
             ->label('sdk', new Method(
                 namespace: 'account',
                 group: 'tokens',
@@ -90,6 +91,10 @@ class Create extends Action
 
         if (!$sessionId) {
             throw new Exception(Exception::USER_SESSION_NOT_FOUND);
+        }
+
+        if ($duration <= 0) {
+            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid `duration` param: Value must be a valid range between 1 and 3,600');
         }
 
         $jwt = new JWT(SigningKey::current(), 'HS256', $duration, 0);

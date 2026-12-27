@@ -10,8 +10,10 @@ use Appwrite\Bus\Events\ExecutionScheduled;
 use Appwrite\Bus\Listeners\ExecutionCancelledCleanup;
 use Appwrite\Bus\Listeners\Log;
 use Appwrite\Event\Publisher\Execution as ExecutionPublisher;
+use Appwrite\Functions\Logs;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Event\MockPublisher;
+use Utopia\Database\Document;
 use Utopia\Queue\Queue;
 
 require_once __DIR__ . '/../../../../app/init.php';
@@ -43,6 +45,23 @@ final class LogTest extends TestCase
         $events = $publisher->getEvents('executions');
         $this->assertCount(1, $events);
         $this->assertSame('output', $events[0]['execution']['logs']);
+    }
+
+    public function testEveryTextOfAnEntryIsValid(): void
+    {
+        $entry = Logs::entry(new Document([
+            '$id' => 'execution',
+            'text' => "a\xffb",
+            'list' => [['name' => 'plain €', 'value' => "c\xe2\x82d"]],
+            'duration' => 0.5,
+        ]));
+
+        $this->assertSame([
+            '$id' => 'execution',
+            'text' => "a\u{FFFD}b",
+            'list' => [['name' => 'plain €', 'value' => "c\u{FFFD}d"]],
+            'duration' => 0.5,
+        ], $entry);
     }
 
     public function testCancellationIsPublishedAsDeleteOperation(): void

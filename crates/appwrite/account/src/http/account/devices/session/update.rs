@@ -16,7 +16,7 @@ pub const ROUTE: Route = route!(
     name: "updateDeviceSession",
     sdk: "updateDeviceSession",
     scopes: SESSIONS_WRITE,
-    labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, admin_mode: true, ..Labels::NONE },
     summary: "Update device session",
     description: "Switch the active account on an account switching device to one of the sessions it holds. The chosen session becomes active and its secret is written to the browser's session cookie, so subsequent requests authenticate as that account. Use the string 'current' to reference the current browser's device.\n\nSwitching rotates the chosen session's secret. Any other holder of that session, such as a copy kept elsewhere, stops working, so a session should not be shared across devices.",
     group: "devices",

@@ -132,6 +132,7 @@ async fn test_the_keyspace_is_the_one_php_writes() {
     a.increase_document_attribute(&notes, "Doc1", "count", Value::Int(2), "2026-01-02 00:00:00.000", None, None)
         .await
         .unwrap();
+    let stored = a.get_document(&notes, "doc2", vec![], false).await.unwrap();
     a.upserts()
         .unwrap()
         .upsert_documents(
@@ -142,7 +143,7 @@ async fn test_the_keyspace_is_the_one_php_writes() {
                     doc(json!({"$id": "doc3", "$permissions": ["read(\"any\")"], "title": "three", "count": 1})),
                 ),
                 Change::new(
-                    Document::empty(),
+                    stored,
                     doc(json!({"$id": "doc2", "$permissions": ["read(\"any\")"], "title": "two!!", "count": 1})),
                 ),
             ],

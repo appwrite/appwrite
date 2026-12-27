@@ -1,6 +1,10 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import type { AddonKey } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
+import {
+  getDomainProtectionPrice,
+  listDomainAddons,
+} from '@/lib/domains/protection'
 import type { Models } from '@appwrite.io/console'
 import { DEFAULT_STALE_TIME } from './constants'
 
@@ -33,7 +37,9 @@ export async function fetchOrganizationAddonPrice(
   })
 }
 
-export function projectAddonsQueryOptions(projectId: string | null | undefined) {
+export function projectAddonsQueryOptions(
+  projectId: string | null | undefined,
+) {
   return queryOptions({
     queryKey: ['addons', 'project', projectId],
     queryFn: () => fetchProjectAddons(projectId!),
@@ -61,6 +67,29 @@ export function projectAddonPriceQueryOptions(
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     gcTime: projectId && addon ? 5 * 60 * 1000 : 0,
+  })
+}
+
+export function domainAddonsQueryOptions(domainId: string | null | undefined) {
+  return queryOptions({
+    queryKey: ['addons', 'domain', domainId],
+    queryFn: () => listDomainAddons(domainId!),
+    enabled: !!domainId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+  })
+}
+
+/** What Domain Protection costs a year, and today: today's amount changes. */
+export function domainProtectionPriceQueryOptions(
+  domainId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['addons', 'domain', 'price', domainId],
+    queryFn: () => getDomainProtectionPrice(domainId!),
+    enabled: !!domainId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
   })
 }
 
@@ -121,7 +150,9 @@ export function useProjectAddonPrice(
   }
 }
 
-export function useOrganizationAddons(organizationId: string | null | undefined) {
+export function useOrganizationAddons(
+  organizationId: string | null | undefined,
+) {
   const query = useQuery(organizationAddonsQueryOptions(organizationId))
   return {
     addons: query.data?.addons ?? [],

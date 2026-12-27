@@ -5,8 +5,6 @@ require_once __DIR__ . '/init.php';
 use Appwrite\Database\Factory as DatabaseFactory;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Runtimes\Runtimes;
-use Appwrite\SDK\Method;
-use Appwrite\SDK\Specification\SpecPlatform;
 use Appwrite\Usage\Context as UsageContext;
 use Swoole\Runtime;
 use Swoole\Timer;
@@ -16,7 +14,6 @@ use Utopia\Cache\Cache;
 use Utopia\CLI\Adapters\Generic;
 use Utopia\CLI\CLI;
 use Utopia\Config\Config;
-use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -36,18 +33,6 @@ if (($_SERVER['argv'][1] ?? '') === 'specs') {
         Console::error('Run the specs task in the Appwrite container with appwrite-rust installed.');
         Console::exit(1);
     }
-    $command = (new Command($exporter))->argument('spec-routes');
-    $routes = '';
-    $stderr = '';
-    if (Console::execute($command, '', $routes, $stderr) !== 0) {
-        throw new RuntimeException('Rust route export failed.');
-    }
-    $specPlatform = new SpecPlatform(json_decode($routes, true, flags: JSON_THROW_ON_ERROR));
-    // Match general.php's validation order. HTTP modules can register SDK overloads.
-    if (!empty(Method::getErrors())) {
-        throw new RuntimeException('Errors found during SDK initialization:' . PHP_EOL . implode(PHP_EOL, Method::getErrors()));
-    }
-    $specPlatform->init(Service::TYPE_HTTP);
 } else {
     require_once __DIR__ . '/controllers/general.php';
 }

@@ -146,44 +146,6 @@ class Update extends Action
             throw new Exception(Exception::MESSAGE_ALREADY_SCHEDULED);
         }
 
-        // Drafts created with a scheduledAt have no schedule document yet, so create one on demand.
-        if (
-            (\is_null($currentScheduledAt) || \is_null($message->getAttribute('scheduleId')))
-            && !\is_null($scheduledAt ?? $currentScheduledAt)
-        ) {
-            $schedule = $dbForPlatform->createDocument('schedules', new Document([
-                'region' => $project->getAttribute('region'),
-                'resourceType' => SCHEDULE_RESOURCE_TYPE_MESSAGE,
-                'resourceId' => $message->getId(),
-                'resourceInternalId' => $message->getSequence(),
-                'resourceUpdatedAt' => DateTime::now(),
-                'projectId' => $project->getId(),
-                'projectInternalId' => $project->getSequence(),
-                'schedule' => $scheduledAt ?? $currentScheduledAt,
-                'active' => $status === MessageStatus::SCHEDULED,
-            ]));
-
-            $message->setAttribute('scheduleId', $schedule->getId());
-        } elseif (!\is_null($currentScheduledAt)) {
-            $schedule = $dbForPlatform->getDocument('schedules', $message->getAttribute('scheduleId'));
-            $scheduledStatus = ($status ?? $message->getAttribute('status')) === MessageStatus::SCHEDULED;
-
-            if ($schedule->isEmpty()) {
-                throw new Exception(Exception::SCHEDULE_NOT_FOUND);
-            }
-
-            $schedule
-                ->setAttribute('projectInternalId', $project->getSequence())
-                ->setAttribute('resourceUpdatedAt', DateTime::now())
-                ->setAttribute('active', $scheduledStatus);
-
-            if (!\is_null($scheduledAt)) {
-                $schedule->setAttribute('schedule', $scheduledAt);
-            }
-
-            $dbForPlatform->updateDocument('schedules', $schedule->getId(), $schedule);
-        }
-
         if (!\is_null($scheduledAt)) {
             $message->setAttribute('scheduledAt', $scheduledAt);
         }
@@ -262,6 +224,44 @@ class Update extends Action
 
         if (!\is_null($status)) {
             $message->setAttribute('status', $status);
+        }
+
+        // Drafts created with a scheduledAt have no schedule document yet, so create one on demand.
+        if (
+            (\is_null($currentScheduledAt) || \is_null($message->getAttribute('scheduleId')))
+            && !\is_null($scheduledAt ?? $currentScheduledAt)
+        ) {
+            $schedule = $dbForPlatform->createDocument('schedules', new Document([
+                'region' => $project->getAttribute('region'),
+                'resourceType' => SCHEDULE_RESOURCE_TYPE_MESSAGE,
+                'resourceId' => $message->getId(),
+                'resourceInternalId' => $message->getSequence(),
+                'resourceUpdatedAt' => DateTime::now(),
+                'projectId' => $project->getId(),
+                'projectInternalId' => $project->getSequence(),
+                'schedule' => $scheduledAt ?? $currentScheduledAt,
+                'active' => $status === MessageStatus::SCHEDULED,
+            ]));
+
+            $message->setAttribute('scheduleId', $schedule->getId());
+        } elseif (!\is_null($currentScheduledAt)) {
+            $schedule = $dbForPlatform->getDocument('schedules', $message->getAttribute('scheduleId'));
+            $scheduledStatus = ($status ?? $message->getAttribute('status')) === MessageStatus::SCHEDULED;
+
+            if ($schedule->isEmpty()) {
+                throw new Exception(Exception::SCHEDULE_NOT_FOUND);
+            }
+
+            $schedule
+                ->setAttribute('projectInternalId', $project->getSequence())
+                ->setAttribute('resourceUpdatedAt', DateTime::now())
+                ->setAttribute('active', $scheduledStatus);
+
+            if (!\is_null($scheduledAt)) {
+                $schedule->setAttribute('schedule', $scheduledAt);
+            }
+
+            $dbForPlatform->updateDocument('schedules', $schedule->getId(), $schedule);
         }
 
         $message = $this->saveUnclaimed($dbForProject, $message);

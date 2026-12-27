@@ -5,6 +5,13 @@ namespace Tests\E2E\Services\Avatars;
 use Appwrite\Extend\Exception;
 use Tests\E2E\Client;
 use Utopia\Database\Id;
+use Utopia\Image\Blank;
+use Utopia\Image\Canvas;
+use Utopia\Image\Font;
+use Utopia\Image\Format;
+use Utopia\Image\Text;
+use Utopia\Image\Transform;
+use Utopia\System\System;
 
 trait AvatarsBase
 {
@@ -16,6 +23,113 @@ trait AvatarsBase
     private const PHOTO_SURFACE_COLOR = ['r' => 79, 'g' => 79, 'b' => 79];
 
     private const string SCREENSHOT_URL = 'http://screenshot.webapp.com';
+
+    private function avatarReadHeaders(): array
+    {
+        $headers = ['x-appwrite-project' => $this->getProject()['$id']];
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust !== '') {
+            $this->client->setEndpoint($rust);
+            $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
+            $headers['x-appwrite-fallback'] = '1';
+        }
+
+        return $headers;
+    }
+
+    public function testGetInitialsRendering(): void
+    {
+        $user = $this->getUser();
+        $headers = $this->avatarReadHeaders();
+        $path = '/avatars/initials';
+        $session = $headers + [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $headers['x-appwrite-project'] . '=' . $user['session'],
+        ];
+        $profile = $this->client->call(Client::METHOD_GET, $path, $session);
+        $this->assertSame(200, $profile['headers']['status-code']);
+        $expected = $this->drawInitials('UN', 500, 500);
+        $this->assertTrue($expected === $profile['body'], 'Missing name should use the current profile');
+
+        foreach ([
+            ['AB', ['name' => '@alpha_beta']],
+            ['AG', ['name' => 'alpha_beta gamma', 'width' => 130, 'height' => 72, 'background' => 'abc123']],
+            ['ABGD', ['name' => 'alpha beta gamma delta epsilon', 'width' => 0, 'height' => 72]],
+            ['SA', ['name' => 'ßeta alpha', 'height' => 0, 'width' => 80]],
+            ['I3', ['name' => 'ignored !word 3']],
+            ['', ['name' => '!!!']],
+        ] as [$initials, $params]) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame('image/png', $response['headers']['content-type']);
+            $this->assertSame('private, max-age=3888000', $response['headers']['cache-control']);
+            // A side of 0 is the default one.
+            $expected = $this->drawInitials($initials, ($params['width'] ?? 0) ?: 500, ($params['height'] ?? 0) ?: 500, $params['background'] ?? '4F4F4F');
+            $this->assertTrue($expected === $response['body'], "Expected '{$initials}' for '{$params['name']}'");
+        }
+
+        foreach ([['width' => 2001], ['height' => -1], ['background' => 'invalid'], ['name' => \str_repeat('a', 129)]] as $params) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
+            $this->assertSame(400, $response['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $response['body']['type']);
+        }
+    }
+
+    public function testGetInitialsTransliterated(): void
+    {
+        $headers = $this->avatarReadHeaders();
+        $path = '/avatars/initials';
+        // The bundled Latin font lacks this initial, so its Latin form is drawn.
+        $params = ['name' => '東京', 'width' => 80, 'height' => 72];
+        $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('image/png', $response['headers']['content-type']);
+        $this->assertTrue($this->drawInitials('D', 80, 72) === $response['body'], "Expected 'D' for '{$params['name']}'");
+    }
+
+    /**
+     * The avatar of `$initials`: white on a flat square, smaller the more letters there are.
+     */
+    private function drawInitials(string $initials, int $width, int $height, string $background = '4F4F4F'): string
+    {
+        $font = new Font(\dirname(__DIR__, 4) . '/app/assets/fonts/inter-v8-latin-regular.ttf');
+        $size = \min($width, $height) * 1.6 / (2 + \strlen($initials));
+
+        return (new Canvas(new Blank($width, $height, '#' . $background)))
+            ->draw(new Text($initials, $font, $size, '#FFFFFF', $width / 1.97, $height / 2 + $size / 3))
+            ->encode(Format::Png);
+    }
+
+    public function testGetStaticAvatar(): void
+    {
+        $headers = $this->avatarReadHeaders();
+        $root = \dirname(__DIR__, 4) . '/app/config/';
+        foreach (['flags' => 'us', 'browsers' => 'ch', 'credit-cards' => 'visa'] as $set => $code) {
+            $catalog = \json_decode((string) \file_get_contents($root . "avatars/$set.json"), true, flags: JSON_THROW_ON_ERROR);
+            $source = (string) \file_get_contents($root . $catalog[$code]['path']);
+            $path = "/avatars/$set/" . \strtoupper($code);
+            foreach ([[], ['width' => 113, 'height' => 0, 'quality' => 70], ['width' => 64, 'height' => 42, 'quality' => 0]] as $params) {
+                $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
+                $this->assertSame(200, $response['headers']['status-code']);
+                $this->assertSame('image/png', $response['headers']['content-type']);
+                $hit = ($response['headers']['x-appwrite-cache'] ?? '') === 'hit';
+                $this->assertSame($hit ? 'private, max-age=15552000' : 'private, max-age=2592000', $response['headers']['cache-control']);
+                $expected = (new Canvas($source))
+                    ->apply(new Transform(width: $params['width'] ?? 100, height: $params['height'] ?? 100))
+                    ->encode(Format::Png, $params['quality'] ?? null);
+                $this->assertTrue($expected === $response['body'], "Unexpected $set PNG");
+            }
+
+            foreach ([['width' => 2001], ['height' => -1], ['quality' => 101]] as $params) {
+                $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
+                $this->assertSame(400, $response['headers']['status-code']);
+                $this->assertSame('general_argument_invalid', $response['body']['type']);
+            }
+            $unknown = $this->client->call(Client::METHOD_GET, "/avatars/$set/unknown", $headers);
+            $this->assertSame(400, $unknown['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $unknown['body']['type']);
+        }
+    }
 
     public function testGetCreditCard(): array
     {
@@ -309,7 +423,7 @@ trait AvatarsBase
         $response = $this->client->call(Client::METHOD_GET, '/avatars/favicon', [
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'url' => 'https://github.com/',
+            'url' => self::SCREENSHOT_URL,
         ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);
@@ -319,7 +433,7 @@ trait AvatarsBase
         $response = $this->client->call(Client::METHOD_GET, '/avatars/favicon', [
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'url' => 'https://appwrite.io/',
+            'url' => self::SCREENSHOT_URL . '/index.html',
         ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);
@@ -394,20 +508,61 @@ trait AvatarsBase
         }
     }
 
+    public function testGetQRMatrices(): void
+    {
+        $headers = $this->avatarReadHeaders();
+        // Modules a side, quiet zone included, and the SHA-256 of the rows of modules, `1` for a dark one,
+        // as chillerlan/php-qrcode 4.3.4 encodes each text.
+        $cases = [
+            ['0', 0, 21, '0a1eb8a43163010b8f09042ef00dce15a43b38c582060f337d1db4540b1e8d34'],
+            ['0', 4, 29, '5bffb0e57fb0a3d4cf352f5af346d61d1b91972d7a5d5cce63cbd6c42de04f94'],
+            ['123456789', 0, 21, 'ff86fae470d811034164fdcb93ed53a55a06892703d6ad8fc6409ebdbd03b764'],
+            ['HELLO WORLD', 0, 21, '63ea35098de78403a1c0376a58e215ea2d019542261450ff315bf8860f1c5542'],
+            ['München', 0, 21, 'd1c16c77150f5babdb067a973abf3fbd1dc8a153dbcfde28ea88e3f93193dbe8'],
+            [\str_repeat('a', 512), 0, 77, '541ee327a2f8f63ca679fda3d6ae2c5f393f8b18cb297a52a807d2228471363c'],
+        ];
+        foreach ($cases as [$text, $margin, $modules, $expected]) {
+            // Five pixels per module lets us sample the centre after resizing.
+            $side = $modules * 5;
+            $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
+                'text' => $text,
+                'size' => $side,
+                'margin' => $margin,
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $image = \imagecreatefromstring($response['body']);
+            $this->assertNotFalse($image);
+            $this->assertSame($side, \imagesx($image));
+            $this->assertSame($side, \imagesy($image));
+            \imagepalettetotruecolor($image);
+
+            $rows = [];
+            for ($y = 0; $y < $modules; $y++) {
+                $row = '';
+                for ($x = 0; $x < $modules; $x++) {
+                    $row .= (\imagecolorat($image, 5 * $x + 2, 5 * $y + 2) & 0xff) < 128 ? '1' : '0';
+                }
+                $rows[] = $row;
+            }
+            $this->assertSame($expected, \hash('sha256', \implode("\n", $rows)), "Unexpected QR modules for '$text'");
+        }
+    }
+
     public function testGetQR(): array
     {
+        $headers = $this->avatarReadHeaders();
         /**
          * Test for SUCCESS
          */
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
         ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals('image/png', $response['headers']['content-type']);
         $this->assertNotEmpty($response['body']);
+        $this->assertSame('private, max-age=3888000', $response['headers']['cache-control']);
+        $this->assertArrayNotHasKey('content-disposition', $response['headers']);
 
         $image = \getimagesizefromstring($response['body']);
         $this->assertSame(400, $image[0]);
@@ -415,9 +570,7 @@ trait AvatarsBase
         $this->assertSame('image/png', $image['mime']);
         $this->assertSamePixels(__DIR__ . '/../../../resources/qr/qr-default.png', $response['body']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
             'size' => 200,
         ]);
@@ -432,9 +585,7 @@ trait AvatarsBase
         $this->assertSame('image/png', $image['mime']);
         $this->assertSamePixels(__DIR__ . '/../../../resources/qr/qr-size-200.png', $response['body']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
             'size' => 200,
             'margin' => 10,
@@ -450,9 +601,7 @@ trait AvatarsBase
         $this->assertSame('image/png', $image['mime']);
         $this->assertSamePixels(__DIR__ . '/../../../resources/qr/qr-size-200-margin-10.png', $response['body']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
             'size' => 200,
             'margin' => 10,
@@ -473,9 +622,7 @@ trait AvatarsBase
         /**
          * Test for FAILURE
          */
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
             'size' => 1001,
             'margin' => 10,
@@ -484,9 +631,7 @@ trait AvatarsBase
 
         $this->assertEquals(400, $response['headers']['status-code']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
             'size' => 400,
             'margin' => 11,
@@ -495,9 +640,7 @@ trait AvatarsBase
 
         $this->assertEquals(400, $response['headers']['status-code']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
             'size' => 400,
             'margin' => 10,

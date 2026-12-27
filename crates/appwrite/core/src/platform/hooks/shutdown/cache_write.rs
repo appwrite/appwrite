@@ -1,7 +1,6 @@
 //! The response cache of the routes labelled `cache` (storage previews,
-//! avatars): the entry's key (`Appwrite\Utopia\Request::cacheIdentifier()`)
-//! and the `api` group's shutdown that writes a successful payload to the
-//! project's file cache and records it in the `cache` collection
+//! avatars): the `api` group's shutdown that writes a successful payload to the
+//! project's response cache ([`Store`]) and records it in the `cache` collection
 //! (PHP: `app/controllers/shared/api.php`, the `api` group's shutdown hook
 //! reading the `cache` label; hooks.json `cache-write`). The `context` init
 //! hook reads entries by the same key.
@@ -11,52 +10,14 @@ use std::path::Path;
 use bytes::Bytes;
 use md5::{Digest, Md5};
 use php_std::json::Flags;
-use php_std::sort::{SortFlags, ksort};
-use php_std::{Array, ArrayKey, Str};
 use serde_json::{Map, Value};
-use utopia_cache::{Cache, Filesystem};
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, Kind};
 
 use super::Job;
 use crate::database::Databases;
 use crate::platform::Labels;
-
-/// `APP_CACHE_BUSTER`.
-const BUSTER: i64 = 4327;
-/// `APP_CACHE_UPDATE`: an entry's access time is refreshed once a day.
-const UPDATE: i64 = 24 * 60 * 60;
-
-/// `$request->cacheIdentifier()`: the MD5 of the URI, the PHP serialization
-/// of the request's params (only `cache.params` when the route lists them,
-/// the `X-Appwrite-Project` header as `project` unless a param sets it,
-/// sorted by key) and the cache buster, joined by `*`.
-pub(in crate::platform) fn identifier(
-    uri: &str,
-    params: &Map<String, Value>,
-    allowed: Option<&[&str]>,
-    project_header: &str,
-) -> String {
-    let mut array: Array = Array::new();
-    for (key, value) in params {
-        if allowed.is_some_and(|allowed| !allowed.contains(&key.as_str())) {
-            continue;
-        }
-        array.set(ArrayKey::normalize(Str::from(key.as_str())), php_std::Value::from_json(value));
-    }
-    // `isset()`: a `null` param counts as missing.
-    let project = ArrayKey::normalize(Str::from("project"));
-    if array.get(&project).is_none_or(|v| matches!(v, php_std::Value::Null)) {
-        array.set(project, php_std::Value::Str(Str::from(project_header)));
-    }
-    ksort(&mut array, SortFlags::Regular);
-    let mut input = uri.as_bytes().to_vec();
-    input.push(b'*');
-    input.extend(php_std::serialize::serialize(&php_std::Value::Array(array)));
-    input.push(b'*');
-    input.extend(BUSTER.to_string().as_bytes());
-    hex::encode(Md5::digest(&input))
-}
+use crate::response_cache::{Store, UPDATE};
 
 /// `$request->getNegotiatedParams()`: each param of the route's
 /// `cache.negotiate` label set to `auto`, resolved to the first value whose
@@ -107,21 +68,6 @@ fn accepted_type<'a>(accept: &str, types: &[&'a str]) -> Option<&'a str> {
 /// The characters PHP's `trim()` strips.
 const TRIM: &[char] = &[' ', '\t', '\n', '\r', '\0', '\x0B'];
 
-/// The params `cacheIdentifier()` keys on: a negotiated param by the value
-/// it resolved to (so it shares entries with explicit requests), or left
-/// out when it resolved to nothing.
-pub(in crate::platform) fn keyed(params: &Map<String, Value>, negotiated: &[(String, String)]) -> Map<String, Value> {
-    let mut params = params.clone();
-    for (param, value) in negotiated {
-        if value.is_empty() {
-            params.remove(param);
-        } else {
-            params.insert(param.clone(), Value::String(value.clone()));
-        }
-    }
-    params
-}
-
 /// What the cache shutdown writes for a request.
 #[derive(Clone)]
 pub(in crate::platform) struct Entry {
@@ -171,7 +117,13 @@ impl Entry {
     /// `APP_CACHE_UPDATE` and save the payload again when it is stale or
     /// changed. `db` skips authorization (`$authorization->skip()`).
     pub(super) async fn write(&self, db: &Database, root: &Path, project: &str) {
-        let cache = Cache::new(Filesystem::new(root.join(format!("app-{project}"))));
+        let store = match Store::of(root, project, &self.key) {
+            Ok(store) => store,
+            Err(e) => {
+                tracing::warn!(error = %e.message, "cache device unavailable");
+                return;
+            }
+        };
         let signature = hex::encode(Md5::digest(&self.payload));
         let now = Timestamp::now();
         let mut log = db.get_document("cache", &self.key, Vec::new(), false).await.unwrap_or_default();
@@ -185,7 +137,7 @@ impl Entry {
             document.put("signature", utopia_database::Value::from(signature.as_str()));
             match db.create_document("cache", document).await {
                 Ok(_) => {
-                    self.save(&cache).await;
+                    store.save(&self.key, &self.payload).await;
                     return;
                 }
                 // Another request created it first.
@@ -209,14 +161,7 @@ impl Entry {
         }
         let stored = log.get("signature").map(utopia_database::value::to_text);
         if stale || self.missed || stored.as_deref() != Some(signature.as_str()) {
-            self.save(&cache).await;
-        }
-    }
-
-    async fn save(&self, cache: &Cache<Filesystem>) {
-        let data = php_std::Value::Str(Str::from(self.payload.to_vec()));
-        if let Err(e) = cache.save(&self.key, &data, "", 0).await {
-            tracing::warn!(error = %e, "cache file write failed");
+            store.save(&self.key, &self.payload).await;
         }
     }
 }
@@ -279,67 +224,12 @@ mod tests {
         value.as_object().cloned().unwrap_or_default()
     }
 
-    /// The storage preview's `cache.params`.
-    const PREVIEW: &[&str] = &[
-        "width",
-        "height",
-        "gravity",
-        "quality",
-        "borderWidth",
-        "borderColor",
-        "borderRadius",
-        "opacity",
-        "rotation",
-        "background",
-        "output",
-        "project",
-    ];
-
-    /// Keys PHP computes on the oracle (`docker exec appwrite php`) for the
-    /// same URI, params and header: `Request::cacheIdentifier()`.
-    #[test]
-    fn keys_match_php() {
-        let uri = "/v1/storage/buckets/b1/files/f1/preview";
-        // A preview's query: strings, filtered to `cache.params`, sorted;
-        // the project from the header.
-        let query = params(json!({"width": "100", "output": "webp", "token": "x", "height": "50"}));
-        assert_eq!(identifier(uri, &query, Some(PREVIEW), "p1"), "a53008527c1737a1f3ddb41e785ca852");
-        // The `project` param wins over the header.
-        let query = params(json!({"project": "p2", "width": "100"}));
-        assert_eq!(identifier(uri, &query, Some(PREVIEW), "p1"), "0b3281b8340f99794c63a2e5ff575928");
-        // Every param when the route lists none; typed JSON values, nested
-        // arrays and numeric keys.
-        let body = params(json!({"b": 1, "a": [1, "x", true, null, 1.5], "10": {"k": "v"}, "2": false}));
-        assert_eq!(identifier("/v1/avatars/image", &body, None, ""), "a64c1d1b29a02e54c5046cbcfd75eb23");
-        // Every query param when the route lists none.
-        let query = params(json!({"width": "100", "output": "webp", "token": "x", "height": "50"}));
-        assert_eq!(identifier(uri, &query, None, "p1"), "70d009a32f65524ae922f20cd636908f");
-        // The entry PHP's API wrote for `GET /v1/avatars/flags/us?width=10&height=10`
-        // on the console (`/storage/cache/app-console/<key>`).
-        let query = params(json!({"width": "10", "height": "10"}));
-        assert_eq!(identifier("/v1/avatars/flags/us", &query, None, "console"), "ff6e5e9378c6d6a3d5ff9ccde7e29382");
-    }
-
-    /// `Request::cacheIdentifier()`, by PHP:
-    /// `md5($uri . '*' . serialize($params) . '*' . APP_CACHE_BUSTER)`.
-    #[test]
-    fn cache_identifier_matches_php() {
-        let flags = params(json!({"width": "100", "height": "50"}));
-        assert_eq!(identifier("/v1/avatars/flags/us", &flags, None, "p1"), "b7170e084d342dfbca17eb415a94a5a2");
-        let preview = params(json!({"width": "100", "token": "x", "project": "p2", "5": "a"}));
-        assert_eq!(
-            identifier("/v1/storage/buckets/b/files/f/preview", &preview, Some(&["width", "project"]), "p1"),
-            "faf402ff8bd061a60af429200a4d86d7"
-        );
-        let numeric = params(json!({"name": "A B", "10": "x", "9": "y", "b": "z"}));
-        assert_eq!(identifier("/v1/avatars/initials", &numeric, None, ""), "7f301db9ba4c392d96602a02b688431a");
-    }
-
     /// A project database holding the `cache` collection
     /// (`app/config/collections/common.php`), with authorization skipped.
     async fn database() -> Database {
         use utopia_database::{Attribute, Collection};
-        let cache = std::sync::Arc::new(Cache::from_dyn(std::sync::Arc::new(utopia_cache::Memory::new())));
+        let cache =
+            std::sync::Arc::new(utopia_cache::Cache::from_dyn(std::sync::Arc::new(utopia_cache::Memory::new())));
         let db = Database::new(std::sync::Arc::new(utopia_database::adapter::memory::Memory::new()), cache);
         db.set_authorization(crate::database::Databases::unchecked());
         db.set_database("appwrite").set_namespace("_1");

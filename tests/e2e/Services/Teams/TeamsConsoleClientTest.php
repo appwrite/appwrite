@@ -15,7 +15,6 @@ use Utopia\System\System;
 final class TeamsConsoleClientTest extends Scope
 {
     use TeamsBase;
-    use TeamsBaseClient;
     use ProjectConsole;
     use SideClient;
 

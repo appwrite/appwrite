@@ -136,6 +136,17 @@ final class ResolverTest extends TestCase
         $this->assertSame([], $response->answers);
         $this->assertCount(1, $response->authority);
         $this->assertSame($soa, $response->authority[0]);
+
+        // A name exists when only a name below it has records
+        $zone = new Zone('example.com', [new Record('a.b.example.com', Record::TYPE_A, ttl: 300, rdata: '1.2.3.4')], $soa);
+        foreach (['b.example.com', 'example.com'] as $name) {
+            $response = Resolver::lookup(Message::query(new Question($name, Record::TYPE_A)), $zone);
+            $this->assertSame(Message::RCODE_NOERROR, $response->header->responseCode, $name);
+            $this->assertSame([], $response->answers, $name);
+            $this->assertSame([$soa], $response->authority, $name);
+        }
+        $response = Resolver::lookup(Message::query(new Question('xb.example.com', Record::TYPE_A)), $zone);
+        $this->assertSame(Message::RCODE_NXDOMAIN, $response->header->responseCode);
     }
 
     public function testLookupSynthesizesWildcardAnswer(): void
@@ -316,19 +327,21 @@ final class ResolverTest extends TestCase
             ttl: 86400,
             rdata: 'ns1.delegated.example.com',
         );
-        $zone = new Zone('example.com', [$delegation], $soa);
+        $glue = new Record('ns1.delegated.example.com', Record::TYPE_A, ttl: 300, rdata: '1.2.3.4');
+        $wildcard = new Record('*.example.com', Record::TYPE_A, ttl: 300, rdata: '5.6.7.8');
+        $zone = new Zone('example.com', [$delegation, $glue, $wildcard], $soa);
 
-        $question = new Question('delegated.example.com', Record::TYPE_A);
-        $query = Message::query($question);
+        foreach (['delegated.example.com', 'www.delegated.example.com', 'ns1.delegated.example.com'] as $name) {
+            $question = new Question($name, Record::TYPE_A);
+            $response = Resolver::lookup(Message::query($question), $zone);
 
-        $response = Resolver::lookup($query, $zone);
-
-        $this->assertSame(Message::RCODE_NOERROR, $response->header->responseCode);
-        $this->assertSame([$question], $response->questions);
-        $this->assertSame([], $response->answers);
-        $this->assertCount(1, $response->authority);
-        $this->assertSame($delegation, $response->authority[0]);
-        $this->assertFalse($response->header->authoritative);
+            $this->assertSame(Message::RCODE_NOERROR, $response->header->responseCode, $name);
+            $this->assertSame([$question], $response->questions, $name);
+            $this->assertSame([], $response->answers, $name);
+            $this->assertSame([$delegation], $response->authority, $name);
+            $this->assertSame([$glue], $response->additional, $name);
+            $this->assertFalse($response->header->authoritative, $name);
+        }
     }
 
     public function testLookupWildcardNodataReturnsSoa(): void
@@ -399,6 +412,19 @@ final class ResolverTest extends TestCase
         $this->assertSame('host.sub.example.com', $answer->name);
         $this->assertSame('2.2.2.2', $answer->rdata);
         $this->assertSame(Record::TYPE_A, $answer->type);
+
+        // A wildcard covers every depth below it, unless a name in between exists
+        $zone = new Zone('example.com', [$broadWildcard, new Record('_acme-challenge.shop.example.com', Record::TYPE_TXT, ttl: 60, rdata: 'token')], $soa);
+        foreach ([
+            'a.b.example.com' => ['1.1.1.1'],
+            // Only a name below this one has records: the wildcard above it still answers
+            'shop.example.com' => ['1.1.1.1'],
+            'www.shop.example.com' => [],
+        ] as $name => $expected) {
+            $response = Resolver::lookup(Message::query(new Question($name, Record::TYPE_A)), $zone);
+            $this->assertSame($expected, array_column($response->answers, 'rdata'), $name);
+            $this->assertSame($expected === [] ? Message::RCODE_NXDOMAIN : Message::RCODE_NOERROR, $response->header->responseCode, $name);
+        }
     }
 
     public function testLookupResolvesWildcardCnameQuery(): void

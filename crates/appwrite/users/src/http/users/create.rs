@@ -5,7 +5,7 @@ use utopia_auth::hashes::Plaintext;
 use utopia_http::Response;
 
 use appwrite_core::params;
-use appwrite_core::platform::params::{CustomId, Text};
+use appwrite_core::platform::params::{RoleId, Text};
 use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::UserModel;
 use appwrite_core::{Error, ErrorType, Result};
@@ -15,7 +15,7 @@ use crate::http::users::inputs::{Contact, ContactKind, NewPassword};
 use crate::{WRITE, audit};
 
 params! { Params {
-    user_id: param!("userId", CustomId, "User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+    user_id: param!("userId", RoleId, "User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
     email: param!("email", Contact(ContactKind::Email), "User email."),
     phone: param!("phone", Contact(ContactKind::Phone), "Phone number. Format this number with a leading '+' and a country code, e.g., +16175551212."),
     password: param!("password", NewPassword, "Plain text user password. Must be at least 8 chars."),

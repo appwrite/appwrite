@@ -48,6 +48,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let db = context.db()?;
     let mut response = context.no_content();
     let mut ended = None;
+    context.commit();
     for session in &user.sessions {
         if !current && Some(&session.id) == calling.as_ref() {
             continue;

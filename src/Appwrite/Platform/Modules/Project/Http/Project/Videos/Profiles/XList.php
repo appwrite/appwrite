@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Project\Http\Project\Videos\Profiles;
 
+use Appwrite\Database\Searches;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Videos\Base;
 use Appwrite\SDK\AuthType;
@@ -57,6 +58,7 @@ class XList extends Base
             ->inject('response')
             ->inject('dbForProject')
             ->inject('authorization')
+            ->inject('searches')
             ->callback($this->action(...));
     }
 
@@ -65,7 +67,8 @@ class XList extends Base
         bool $includeTotal,
         Response $response,
         Database $dbForProject,
-        Authorization $authorization
+        Authorization $authorization,
+        Searches $searches,
     ): void {
         try {
             $queries = Query::parseQueries($queries);
@@ -105,8 +108,12 @@ class XList extends Base
         $filterQueries = Query::groupByType($queries)->filters;
 
         try {
-            $profiles = $authorization->skip(fn () => $dbForProject->find('videosProfiles', $queries));
-            $total = $includeTotal ? $authorization->skip(fn () => $dbForProject->count('videosProfiles', $filterQueries, APP_LIMIT_COUNT)) : 0;
+            [$profiles, $total] = $searches->run(
+                $dbForProject,
+                $queries,
+                fn (): array => $authorization->skip(fn () => $dbForProject->find('videosProfiles', $queries)),
+                $includeTotal ? fn (): int => $authorization->skip(fn () => $dbForProject->count('videosProfiles', $filterQueries, APP_LIMIT_COUNT)) : null,
+            );
         } catch (OrderException $e) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$e->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
         } catch (QueryException $e) {

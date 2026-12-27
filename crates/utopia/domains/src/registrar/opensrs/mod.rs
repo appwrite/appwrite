@@ -141,7 +141,7 @@ impl OpenSrs {
                         _ => success.is_some(),
                     }
             }
-            Operation::Purchase | Operation::Transfer | Operation::Renew => success == Some(true),
+            Operation::Purchase | Operation::Transfer | Operation::Renew | Operation::Dnssec => success == Some(true),
             _ => success.is_some(),
         };
         if !confirmed {
@@ -227,7 +227,7 @@ impl Registrar for OpenSrs {
                 Operation::Nameservers,
                 "ADVANCED_UPDATE_NAMESERVERS",
                 Some(domain),
-                json!({"add_ns":hosts,"op_type":"add_remove"}),
+                json!({"assign_ns":hosts,"op_type":"assign"}),
             )
             .await?;
         Ok(Nameservers {
@@ -236,6 +236,10 @@ impl Registrar for OpenSrs {
             nameservers: hosts.to_vec(),
             text: v["response_text"].as_str().map(String::from),
         })
+    }
+    async fn remove_dnssec(&self, domain: &str) -> Result<()> {
+        self.send(Operation::Dnssec, "SET_DNSSEC_INFO", None, json!({"domain":domain,"dnssec":[]})).await?;
+        Ok(())
     }
     async fn update_domain(&self, domain: &str, d: UpdateDetails) -> Result<bool> {
         if d.privacy.is_some() {

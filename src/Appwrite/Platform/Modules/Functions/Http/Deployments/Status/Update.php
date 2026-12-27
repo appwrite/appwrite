@@ -6,6 +6,7 @@ use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\GitAction;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
+use Appwrite\Locking\Locks;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
@@ -15,6 +16,7 @@ use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Transaction as TransactionException;
+use Utopia\Database\Exception\Unconfirmed as UnconfirmedException;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Lock\Exception\Contention;
@@ -80,7 +82,7 @@ class Update extends Action
         Database $dbForProject,
         Event $queueForEvents,
         Deployments $deployments,
-        callable $locks,
+        Locks $locks,
         Document $project,
         Database $dbForPlatform,
         VcsFactory $vcsFactory,
@@ -120,7 +122,7 @@ class Update extends Action
         $cancel = function () use ($dbForProject, $deployment, $duration) {
             try {
                 return $dbForProject->updateDocument('deployments', $deployment->getId(), new Document($this->cancel($deployment, $duration)));
-            } catch (TransactionException) {
+            } catch (TransactionException | UnconfirmedException) {
                 $deployment = $dbForProject->getDocument('deployments', $deployment->getId());
 
                 if ($deployment->isEmpty()) {
@@ -140,7 +142,7 @@ class Update extends Action
         };
 
         try {
-            $deployment = $locks(Deployments::lock($project->getSequence(), $deploymentId), 30, $cancel, 10.0);
+            $deployment = $locks->withLock(Deployments::lock($project->getSequence(), $deploymentId), 30, $cancel, 10.0);
         } catch (Contention) {
             $deployment = $cancel();
         }

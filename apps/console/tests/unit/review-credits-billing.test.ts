@@ -14,15 +14,17 @@ import { allowsReviewCreditsOverage } from '@/lib/appwrite/organization-review-c
 describe('review credits billing limits', () => {
   const free = 'tier-0'
 
-  test('feature-only limits suspend a Free organization', () => {
-    for (const billingLimits of [
-      { reviewCredits: 120 },
-      { analyticsEvents: 101 },
-    ]) {
-      const organization = { billingLimits, billingPlan: free }
+  test('feature-only limits suspend Free and Education organizations', () => {
+    for (const billingPlan of [free, 'auto-1']) {
+      for (const billingLimits of [
+        { reviewCredits: 120 },
+        { analyticsEvents: 101 },
+      ]) {
+        const organization = { billingLimits, billingPlan }
 
-      expect(isPlanUsageLimitReached(organization)).toBe(true)
-      expect(isProjectLockedByPlanUsage(organization)).toBe(true)
+        expect(isPlanUsageLimitReached(organization)).toBe(true)
+        expect(isProjectLockedByPlanUsage(organization)).toBe(true)
+      }
     }
     expect(isReviewCreditsLimitReached({ reviewCredits: 120 })).toBe(true)
     expect(
@@ -31,7 +33,7 @@ describe('review credits billing limits', () => {
   })
 
   test('feature-only limits never suspend other plans', () => {
-    for (const billingPlan of ['auto-1', 'prepaid-tier-1']) {
+    for (const billingPlan of ['prepaid-tier-1', 'tier-1', 'tier-2']) {
       for (const billingLimits of [
         { reviewCredits: 120 },
         { analyticsEvents: 101 },
@@ -51,7 +53,7 @@ describe('review credits billing limits', () => {
   test('other limits suspend every plan', () => {
     const organization = {
       billingLimits: { analyticsEvents: 101, GBHours: 101 },
-      billingPlan: 'auto-1',
+      billingPlan: 'prepaid-tier-1',
     }
 
     expect(isPlanUsageLimitReached(organization)).toBe(true)

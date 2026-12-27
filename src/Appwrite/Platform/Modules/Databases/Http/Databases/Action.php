@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Databases\Http\Databases;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action as AppwriteAction;
 use Appwrite\Utopia\Cache\ListCache;
+use Utopia\Console\Console;
 use Utopia\Database\Adapter;
 use Utopia\Database\Adapter\Feature\Relationships as FeatureRelationships;
 use Utopia\Database\Adapter\Feature\Spatial as FeatureSpatial;
@@ -233,10 +234,11 @@ class Action extends AppwriteAction
     /**
      * Hash field for a single variation of a cached list response.
      *
-     * Scoped by the collection schema (attributes + indexes), its permissions
-     * and documentSecurity, the caller's authorization roles, the exact query
-     * set, and the field type — so users with different permissions never
-     * share entries and permission changes take effect immediately.
+     * Scoped by the API (the legacy and TablesDB APIs serve the same collection
+     * under other attribute names), the collection schema (attributes + indexes),
+     * its permissions and documentSecurity, the caller's authorization roles, the
+     * exact query set, and the field type — so users with different permissions
+     * never share entries and permission changes take effect immediately.
      *
      * @param Document $collection Collection document (for schema and permissions hash)
      * @param array<mixed> $roles Caller authorization roles
@@ -258,7 +260,8 @@ class Action extends AppwriteAction
         );
 
         return \sprintf(
-            '%s:%s:%s:%s',
+            '%s:%s:%s:%s:%s',
+            $this->getDatabaseType(),
             $schemaHash,
             \md5(\json_encode($roles)),
             \md5(\json_encode($serialized)),
@@ -331,8 +334,13 @@ class Action extends AppwriteAction
             return $readBack ? $dbForProject->getDocument('transactions', $transactionId, forUpdate: true) : $updated;
         });
 
-        // The increment purges the cache before COMMIT, so a concurrent read can cache the old count again
-        $dbForProject->purgeCachedDocument('transactions', $transactionId);
+        // The increment purges the cache before COMMIT, so a concurrent read can cache the old count again.
+        // The operations are staged, so a failure is logged, not thrown.
+        try {
+            $dbForProject->purgeCachedDocument('transactions', $transactionId);
+        } catch (\Throwable $error) {
+            Console::warning('Failed to purge a transaction after staging its operations: ' . $error->getMessage());
+        }
 
         if ($current->getAttribute('status', '') !== 'pending') {
             throw new Exception(Exception::TRANSACTION_NOT_READY);

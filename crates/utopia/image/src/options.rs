@@ -189,6 +189,24 @@ pub enum OutputFormat {
     Heic,
 }
 
+impl OutputFormat {
+    /// The MIME type of an image in this format.
+    ///
+    /// ```
+    /// assert_eq!(utopia_image::OutputFormat::Jpeg.mime_type(), "image/jpeg");
+    /// ```
+    pub const fn mime_type(self) -> &'static str {
+        match self {
+            OutputFormat::Jpeg => "image/jpeg",
+            OutputFormat::Gif => "image/gif",
+            OutputFormat::Png => "image/png",
+            OutputFormat::Webp => "image/webp",
+            OutputFormat::Avif => "image/avif",
+            OutputFormat::Heic => "image/heic",
+        }
+    }
+}
+
 impl FromStr for OutputFormat {
     type Err = Error;
 

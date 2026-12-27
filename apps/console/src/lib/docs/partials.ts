@@ -1,3 +1,5 @@
+import { PARTIAL_TAG } from './partial-tag'
+
 const partialLoaders = import.meta.glob('/src/content/docs-partials/*.md', {
   query: '?raw',
   import: 'default',
@@ -48,17 +50,15 @@ async function loadPartial(fileName: string): Promise<string> {
 }
 
 export function resolvePartials(content: string): string {
-  const partialRegex = /\{%\s*partial\s+file="([^"]+)"\s*\/%\}/g
-  return content.replace(partialRegex, (_, fileName: string) => {
+  return content.replace(PARTIAL_TAG, (_, fileName: string) => {
     return partialCache.get(fileName) ?? ''
   })
 }
 
 /** Load referenced partials into cache before synchronous {@link resolvePartials}. */
 export async function preloadPartialsForContent(content: string): Promise<void> {
-  const partialRegex = /\{%\s*partial\s+file="([^"]+)"\s*\/%\}/g
   const fileNames = new Set<string>()
-  for (const match of content.matchAll(partialRegex)) {
+  for (const match of content.matchAll(PARTIAL_TAG)) {
     fileNames.add(match[1]!)
   }
   await Promise.all([...fileNames].map((fileName) => loadPartial(fileName)))

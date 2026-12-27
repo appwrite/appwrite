@@ -1,0 +1,31 @@
+rules:
+  - id: php.appwrite.callable-injection
+    message: >
+      An action must not take an injected callable. A closure resource hides
+      what it does and what it depends on, and every caller copies the
+      pattern. Inject the object (a factory or domain class registered in
+      app/init/resources.php) and call its method.
+    languages: [php]
+    severity: ERROR
+    metadata:
+      category: maintainability
+      technology: [php]
+    paths:
+      include:
+        - "**/src/Appwrite/Platform/**"
+        - "**/app/controllers/**"
+    patterns:
+      - pattern-either:
+          - pattern: function action(..., callable $X, ...) { ... }
+          - pattern: $HOOK->action(function (..., callable $X, ...) { ... })
+          - pattern: function action(..., ?callable $X, ...) { ... }
+          - pattern: $HOOK->action(function (..., ?callable $X, ...) { ... })
+          - pattern: function action(..., \Closure $X, ...) { ... }
+          - pattern: $HOOK->action(function (..., \Closure $X, ...) { ... })
+          - pattern: function action(..., ?\Closure $X, ...) { ... }
+          - pattern: $HOOK->action(function (..., ?\Closure $X, ...) { ... })
+          - pattern: function action(..., Closure $X, ...) { ... }
+          - pattern: $HOOK->action(function (..., Closure $X, ...) { ... })
+          - pattern: function action(..., ?Closure $X, ...) { ... }
+          - pattern: $HOOK->action(function (..., ?Closure $X, ...) { ... })
+      - focus-metavariable: $X

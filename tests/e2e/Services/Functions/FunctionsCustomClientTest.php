@@ -8,6 +8,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
@@ -20,6 +21,7 @@ final class FunctionsCustomClientTest extends Scope
     use FunctionsBase;
     use ProjectCustom;
     use SideClient;
+    use WithoutHandover;
 
     public function testCreateFunction()
     {
@@ -234,6 +236,29 @@ final class FunctionsCustomClientTest extends Scope
             'async' => true,
         ]);
         $this->assertEquals(202, $execution['headers']['status-code']);
+
+        // Only the body describes the execution, and a queued one is answered in JSON.
+        // Rust's create_execution.rs holds the same.
+        foreach ([
+            '' => 'application/json, text/plain, */*',
+            '?body=other&path=/other&method=GET&headers[x-other]=1&functionId=other' => 'application/json',
+            '?project[]=other' => 'multipart/form-data',
+        ] as $query => $accept) {
+            $execution = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions' . $query, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'accept' => $accept,
+            ], [
+                'async' => true,
+                'path' => '/sent',
+                'method' => 'PUT',
+            ]);
+            $this->assertSame(202, $execution['headers']['status-code'], $query);
+            $this->assertStringStartsWith('application/json', $execution['headers']['content-type']);
+            $this->assertSame($functionId, $execution['body']['resourceId']);
+            $this->assertSame('/sent', $execution['body']['requestPath']);
+            $this->assertSame('PUT', $execution['body']['requestMethod']);
+        }
     }
 
     public function testCreateExecutionReservedHeaderSpoof()
@@ -392,8 +417,35 @@ final class FunctionsCustomClientTest extends Scope
                 'x-appwrite-project' => $this->getProject()['$id'],
                 'x-appwrite-key' => $this->getProject()['apiKey'],
             ]);
-            $this->assertStringContainsString('user-jwt-is-' . $jwt, (string) $execution['body']['logs']);
+            $this->assertStringContainsString('user-jwt-is-' . $jwt, (string) ($execution['body']['logs'] ?? ''));
         }, 60000, 500);
+
+        // A key beside the session or the JWT leaves the execution with the session's user
+        $userId = $this->getUser()['$id'];
+        foreach ([['x-appwrite-session' => $this->getUser()['session']], ['x-appwrite-jwt' => $jwt]] as $caller) {
+            $execution = $this->clientWithoutHandover()->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ], $caller), [
+                'async' => true,
+            ]);
+            $this->assertEquals(202, $execution['headers']['status-code']);
+            $this->assertEquals([Permission::read(Role::user($userId))], $execution['body']['$permissions']);
+            $executionId = $execution['body']['$id'];
+
+            $this->assertEventually(function () use ($functionId, $executionId, $userId) {
+                $execution = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/executions/' . $executionId, [
+                    'content-type' => 'application/json',
+                    'x-appwrite-project' => $this->getProject()['$id'],
+                    'x-appwrite-key' => $this->getProject()['apiKey'],
+                ]);
+                $logs = (string) ($execution['body']['logs'] ?? '');
+                $this->assertStringContainsString('user-is-' . $userId, $logs);
+                $token = \explode('.', \explode('user-jwt-is-', $logs, 2)[1] ?? '')[1] ?? '';
+                $this->assertEquals($userId, \json_decode(\base64_decode(\strtr($token, '-_', '+/')), true)['userId'] ?? '');
+            }, 60000, 500);
+        }
 
         $this->cleanupFunction($functionId);
     }
@@ -435,6 +487,8 @@ final class FunctionsCustomClientTest extends Scope
 
     public function testListTemplates()
     {
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */
@@ -591,6 +645,8 @@ final class FunctionsCustomClientTest extends Scope
 
     public function testListTemplatesWithOldParams(): void
     {
+        $this->useRust();
+
         $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
@@ -621,6 +677,8 @@ final class FunctionsCustomClientTest extends Scope
 
     public function testGetTemplate()
     {
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */

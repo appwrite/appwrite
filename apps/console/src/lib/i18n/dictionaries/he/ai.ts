@@ -93,6 +93,11 @@ export const heAIDictionary: Record<string, string> = {
   // AI: usage card
   'No output tokens yet': 'עדיין אין טוקני פלט',
   "Couldn't load output tokens": 'לא ניתן היה לטעון טוקני פלט',
+  'No input tokens yet': 'עדיין אין טוקני קלט',
+  "Couldn't load input tokens": 'לא ניתן היה לטעון טוקני קלט',
+  '{share} cached': '{share} מהמטמון',
+  'Cached input': 'קלט מהמטמון',
+  Cached: 'מהמטמון',
 
   // AI: generation types, modes and statuses
   Speech: 'דיבור',

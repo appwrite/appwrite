@@ -120,7 +120,7 @@ AI-powered IDEs and code editors provide intelligent code completion and context
 
 # Vibe coding {% #vibe-coding %}
 
-Vibe coding platforms let you build applications through natural language. Describe what you want to build and the AI generates the application for you.
+Vibe coding and AI agent platforms let you work with Appwrite through natural language. Describe what you want to build or get done, and the AI builds the application or completes the task for you.
 
 {% only_light %}
 {% cards %}
@@ -138,6 +138,9 @@ Vibe coding platforms let you build applications through natural language. Descr
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/vibe-coding/zenflow" title="Zenflow" icon="zenflow" %}
+{% /cards_item %}
+
+{% cards_item href="/docs/tooling/ai/vibe-coding/autohive" title="Autohive" icon="autohive" %}
 {% /cards_item %}
 
 {% /cards %}
@@ -159,6 +162,9 @@ Vibe coding platforms let you build applications through natural language. Descr
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/vibe-coding/zenflow" title="Zenflow" icon="zenflow" %}
+{% /cards_item %}
+
+{% cards_item href="/docs/tooling/ai/vibe-coding/autohive" title="Autohive" icon="autohive" %}
 {% /cards_item %}
 
 {% /cards %}

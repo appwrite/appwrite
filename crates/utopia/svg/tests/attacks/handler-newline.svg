@@ -1,0 +1,2 @@
+<!-- A handler behind white space that is none -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><rect width="9" height="9" class="a&#12;b&#10;onload=alert(1)"/></svg>

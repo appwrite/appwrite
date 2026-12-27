@@ -8,6 +8,7 @@ use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Event\Validator\FunctionEvent;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Platform\Modules\Compute\Validator\Specification;
 use Appwrite\SDK\AuthType;
@@ -217,6 +218,12 @@ class Update extends Base
             $runtime = $function->getAttribute('runtime');
         }
 
+        // Clients resend the runtime on every save, so only a switch is checked:
+        // a function stays editable on a deprecated runtime.
+        if ($runtime !== $function->getAttribute('runtime')) {
+            RuntimeStages::current()->assertSelectable($runtime, new \DateTimeImmutable(), 'functions');
+        }
+
         $execute ??= $function->getAttribute('execute', []);
         $events ??= $function->getAttribute('events', []);
         $timeout ??= $function->getAttribute('timeout', 15);
@@ -276,7 +283,7 @@ class Update extends Base
         }
 
         // Git disconnect logic. Disconnecting only when providerRepositoryId is empty, allowing for continue updates without disconnecting git
-        if ($isConnected && ($providerRepositoryId !== null && empty($providerRepositoryId))) {
+        if ($isConnected && empty($providerRepositoryId)) {
             $repositories = $dbForPlatform->find('repositories', [
                 Query::equal('projectInternalId', [$project->getSequence()]),
                 Query::equal('resourceInternalId', [$function->getSequence()]),

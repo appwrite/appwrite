@@ -114,7 +114,14 @@ class Delete extends Base
                 throw new Exception(Exception::EXECUTION_NOT_FOUND);
             }
 
-            if (($schedule->getAttribute('data')['functionId'] ?? null) !== $function->getId()) {
+            $data = $schedule->getAttribute('data');
+            if (($data['functionId'] ?? null) !== $function->getId()) {
+                throw new Exception(Exception::EXECUTION_NOT_FOUND);
+            }
+
+            // A schedule carries no permissions, so users can only cancel their own.
+            $owner = $data['userId'] ?? '';
+            if (!$isAPIKey && !$isPrivilegedUser && ($owner === '' || $owner !== $user->getId())) {
                 throw new Exception(Exception::EXECUTION_NOT_FOUND);
             }
 

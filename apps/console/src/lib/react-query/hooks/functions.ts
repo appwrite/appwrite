@@ -27,7 +27,8 @@ import {
   buildIdLookupQueryBatches,
   fetchLookupBatches,
 } from '@/lib/appwrite-id'
-import { sdk } from '@/lib/appwrite/sdk'
+import { getProjectApiEndpoint, sdk } from '@/lib/appwrite/sdk'
+import { RUNTIMES_STALE_TIME } from '@/lib/runtime-lifecycle'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { SpecificationType } from '@/lib/specifications'
 import {
@@ -927,15 +928,21 @@ export function projectRuntimesQueryOptions(
   projectId: string | null | undefined,
 ) {
   return queryOptions({
-    queryKey: ['runtimes', 'project', projectId],
+    // The list depends only on the server, so one cache entry per API endpoint
+    // (region) serves every project there.
+    queryKey: [
+      'runtimes',
+      'functions',
+      projectId ? getProjectApiEndpoint(projectId) : null,
+    ],
     queryFn: () => fetchProjectRuntimes(projectId!),
     enabled: !!projectId,
-    staleTime: LONG_STALE_TIME,
+    staleTime: RUNTIMES_STALE_TIME,
     retry: false,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    gcTime: projectId ? 5 * 60 * 1000 : 0,
+    gcTime: projectId ? RUNTIMES_STALE_TIME : 0,
   })
 }
 

@@ -1,82 +1,31 @@
-//! PHP validates Messaging writes. These fields describe its SDK validators.
-use appwrite_core::platform::params::Parameter;
-use serde_json::{Value, json};
+//! Fields topics and providers share.
 
-pub(super) enum Field {
-    ProjectCustomId,
-    SubscriptionRoles,
-    NullableRoles,
-    NullableName,
-    Description,
-    NullableDescription,
-    Domain,
-    NullableBool,
-    AutoTls,
-    DisplayName,
-    Email,
-    Fcm,
-    Sandbox,
-    Qos,
-    Expiry,
-    Phone { allow_empty: bool },
-    Port,
-    NullablePort,
-    Password,
-    Encryption,
+use serde_json::{Value, json};
+use utopia_validators::object::{Nullable, Range};
+
+use appwrite_core::Result;
+use appwrite_core::platform::Context;
+use appwrite_core::platform::params::{Input, Parameter};
+
+pub(super) const MAX_QOS: i64 = 1;
+/// `APP_PUSH_LEDGER_RETENTION` in `app/init/constants.php`.
+pub(super) const PUSH_LEDGER_RETENTION: i64 = 60 * 60 * 24 * 7;
+
+/// A number up to a maximum, or null for the default. The outer `None` is one that was not sent.
+pub(super) struct Setting(pub i64);
+impl Parameter for Setting {
+    fn metadata(&self) -> Value {
+        json!({"validator": "Range", "min": 0, "max": self.0, "default": null, "optional": true, "nullable": true})
+    }
+}
+impl Input for Setting {
+    type Output = Option<Option<i64>>;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let value = context.optional(name, Value::Null, &Nullable(Range::new(0, self.0)))?;
+        Ok(context.param(name).is_some().then(|| Range::value(&value)))
+    }
 }
 
-impl Parameter for Field {
-    fn metadata(&self) -> Value {
-        match self {
-            Self::ProjectCustomId => json!({"validator": "CustomId", "default": "", "injections": ["dbForProject"]}),
-            Self::SubscriptionRoles | Self::NullableRoles => {
-                let nullable = matches!(self, Self::NullableRoles);
-                json!({
-                    "validator": "SubscriptionRoles", "max": appwrite_core::validators::LIMIT_ARRAY_PARAMS_SIZE,
-                    "default": if nullable { Value::Null } else { json!(["users"]) },
-                    "optional": true, "nullable": nullable,
-                })
-            }
-            Self::NullableName => {
-                json!({"validator": "Text", "max": 128, "default": null, "optional": true, "nullable": true})
-            }
-            Self::Description => json!({"validator": "Text", "max": 1024, "min": 0, "default": "", "optional": true}),
-            Self::NullableDescription => {
-                json!({"validator": "Text", "max": 1024, "min": 0, "default": null, "optional": true, "nullable": true})
-            }
-            Self::Domain => {
-                json!({"validator": "Text", "max": 0, "default": "", "optional": true, "example": "example.com"})
-            }
-            Self::AutoTls => json!({"validator": "Boolean", "default": true, "optional": true, "loose": false}),
-            Self::NullableBool => {
-                json!({"validator": "Boolean", "default": null, "optional": true, "nullable": true, "loose": false})
-            }
-            Self::DisplayName => json!({"validator": "Text", "max": 128, "min": 0, "default": "", "optional": true}),
-            Self::Phone { allow_empty } => json!({
-                "validator": "Phone", "default": "", "optional": true, "allowEmpty": allow_empty,
-            }),
-            Self::Fcm => json!({"validator": "FCM", "default": null, "optional": true, "nullable": true}),
-            Self::Sandbox => json!({"validator": "Boolean", "default": false, "optional": true, "loose": false}),
-            Self::Qos => {
-                json!({"validator": "Range", "min": 0, "max": 1, "default": null, "optional": true, "nullable": true})
-            }
-            // APP_PUSH_LEDGER_RETENTION in app/init/constants.php.
-            Self::Expiry => json!({
-                "validator": "Range", "min": 0, "max": 60 * 60 * 24 * 7,
-                "default": null, "optional": true, "nullable": true,
-            }),
-            Self::Email => json!({"validator": "Email", "default": "", "optional": true}),
-            Self::Port => {
-                json!({"validator": "Range", "min": 1, "max": 65535, "default": 587, "optional": true, "example": "587"})
-            }
-            Self::NullablePort => {
-                json!({"validator": "Range", "min": 1, "max": 65535, "default": null, "optional": true, "nullable": true})
-            }
-            Self::Password => json!({"validator": "PasswordFormat", "max": 0, "default": "", "optional": true}),
-            Self::Encryption => json!({
-                "validator": "WhiteList", "strict": false, "values": ["none", "ssl", "tls"], "default": "", "optional": true,
-                "enum": {"name": "SmtpEncryption"},
-            }),
-        }
-    }
+pub(super) fn integer(value: Option<i64>) -> utopia_database::Value {
+    value.map(utopia_database::Value::Int).unwrap_or(utopia_database::Value::Null)
 }

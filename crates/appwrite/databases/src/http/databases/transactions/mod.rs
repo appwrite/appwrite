@@ -8,23 +8,22 @@ pub mod list;
 pub mod operations;
 pub mod update;
 
-use appwrite_core::platform::{Context, Group};
+use appwrite_core::platform::Group;
 use appwrite_core::{Error, ErrorType, Result};
 use utopia_database::value::to_plain;
 use utopia_database::{Database, Document, Value};
 use utopia_http::Response;
 
-use crate::{api, model, transaction};
+use crate::{Api, model, transaction};
 
 pub(crate) const GROUPS: &[Group] = &[Group::Api, Group::Database, Group::Transactions];
 
 /// The transaction `transactionId` as `Get.php` and `Delete.php` find it: with the caller's own
 /// permissions, refused as not found when missing or of a type the API does not serve.
-async fn find(context: &Context, db: &Database) -> Result<Document> {
-    let id = context.required_str("transactionId", &api::uid(db))?;
-    let found = db.get_document("transactions", &id, Vec::new(), false).await?;
-    if found.is_empty() || transaction::mismatch(&found) {
-        return Err(Error::with_params(ErrorType::TransactionNotFound, &[&id]));
+async fn find(db: &Database, api: Api, id: &str) -> Result<Document> {
+    let found = db.get_document("transactions", id, Vec::new(), false).await?;
+    if found.is_empty() || transaction::mismatch(api, &found) {
+        return Err(Error::with_params(ErrorType::TransactionNotFound, &[id]));
     }
     Ok(found)
 }

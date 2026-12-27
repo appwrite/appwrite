@@ -6,6 +6,7 @@ pub mod email {
     pub mod update;
 }
 mod fields;
+mod files;
 pub mod get;
 pub mod push {
     pub mod create;
@@ -17,3 +18,4 @@ pub mod sms {
 }
 pub mod list;
 pub mod targets;
+mod write;

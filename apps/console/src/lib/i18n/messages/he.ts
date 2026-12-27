@@ -318,7 +318,7 @@ export const heCatalog: EnCatalog = {
         'open-factory': { lineOne: 'מפעל התוכנה', lineTwo: 'בקוד פתוח' },
       },
       heroDescriptionLineOne:
-        'Appwrite היא פלטפורמת ענן מוכוונת MCP וסוכנים לבנייה ולהרחבה של אפליקציות במהירות המחשבה.', // pragma: allowlist secret
+        'Appwrite היא פלטפורמת ענן מוכוונת MCP וסוכנים לבנייה, לפריסה ולהרחבה של אפליקציות במהירות המחשבה.', // pragma: allowlist secret
       heroDescriptionLineTwo:
         'תנו לסוכנים שלכם אימות, מסדי נתונים, אחסון, פונקציות, הודעות, Realtime ואירוח - הכל במקום אחד.',
       heroPreviewWorkspace: 'Appwrite', // pragma: allowlist secret
@@ -453,6 +453,7 @@ export const heCatalog: EnCatalog = {
           deploy: 'פריסה',
           protect: 'הגנה',
           observeAndProtect: 'ניטור והגנה',
+          observe: 'ניטור',
         },
         items: {
           ...enCatalog.website.products.navigation.items,

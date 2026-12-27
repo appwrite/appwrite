@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { DateRange } from 'react-day-picker'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 import {
+  AI_CACHED_INPUT_TOKENS_EVENT_METRIC,
   AI_INPUT_TOKENS_DESCRIPTION,
   AI_INPUT_TOKENS_EVENT_METRIC,
   AI_OUTPUT_TOKENS_DESCRIPTION,
@@ -13,7 +14,9 @@ import {
   AI_REQUESTS_BY_STATUS_DESCRIPTION,
   AI_REQUESTS_DESCRIPTION,
   AI_REQUESTS_EVENT_METRIC,
+  formatAICachedInputShare,
   formatAICount,
+  getAICachedInputShare,
   type AIUsageBreakdownDimension,
 } from '@/lib/usage/ai-usage'
 import { sumUsageChartPoints } from '@/lib/usage/usage-events-common'
@@ -25,6 +28,7 @@ import {
 } from '@/lib/react-query/hooks'
 import { useRefresh } from '@/components/global/shared/RefreshContext'
 import { periodFilter } from '@/lib/ai/generation-links'
+import { useT } from '@/lib/i18n/translate'
 import { ViewGenerationsButton } from '../shared/ViewGenerations'
 import { UsageTimeSeriesChartCard } from './_components/UsageTimeSeriesChartCard'
 import { UsageBreakdownCard } from './_components/UsageMetricCard'
@@ -71,6 +75,13 @@ export function AISection({
   const inputTokensQuery = useProjectAIUsageChart(
     projectId,
     AI_INPUT_TOKENS_EVENT_METRIC,
+    dateRange,
+    true,
+    chartInterval,
+  )
+  const cachedInputTokensQuery = useProjectAIUsageChart(
+    projectId,
+    AI_CACHED_INPUT_TOKENS_EVENT_METRIC,
     dateRange,
     true,
     chartInterval,
@@ -144,6 +155,12 @@ export function AISection({
           chartGradientId="usage-ai-input-tokens-gradient"
           query={inputTokensQuery}
           onRetry={handleRetryAll}
+          headerAction={
+            <CachedInputTokens
+              inputQuery={inputTokensQuery}
+              cachedQuery={cachedInputTokensQuery}
+            />
+          }
         />
         <AIChartCard
           title="Output tokens"
@@ -201,6 +218,40 @@ function AIChartCard({
       onRetry={onRetry}
       headerAction={headerAction}
     />
+  )
+}
+
+/**
+ * The input tokens read from the prompt cache, as a share of the input and a
+ * count. Nothing until both have loaded, and nothing without input.
+ */
+function CachedInputTokens({
+  inputQuery,
+  cachedQuery,
+}: {
+  inputQuery: ReturnType<typeof useProjectAIUsageChart>
+  cachedQuery: ReturnType<typeof useProjectAIUsageChart>
+}) {
+  const t = useT()
+  if (!inputQuery.data || !cachedQuery.data) return null
+  if (inputQuery.isError || cachedQuery.isError) return null
+  const cached = sumUsageChartPoints(cachedQuery.data.chartPoints)
+  const share = getAICachedInputShare(
+    cached,
+    sumUsageChartPoints(inputQuery.data.chartPoints),
+  )
+  if (share === null) return null
+
+  return (
+    <div className="shrink-0 sm:text-end">
+      <p className="text-[12px] text-muted-foreground">{t('Cached')}</p>
+      <p className="mt-1 text-[14px] font-medium tabular-nums text-foreground">
+        {formatAICachedInputShare(share)}
+      </p>
+      <p className="text-[12px] tabular-nums text-muted-foreground">
+        {t('{count} tokens').replace('{count}', formatAICount(cached))}
+      </p>
+    </div>
   )
 }
 

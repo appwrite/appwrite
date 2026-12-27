@@ -4,6 +4,7 @@
 //! project's SMTP settings, custom templates and the platform's branding they
 //! carry.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use php_std::value as php;
@@ -67,7 +68,7 @@ impl Mail {
 
     /// `$publisherForMails->enqueue(new Mail(...))`, now.
     pub async fn enqueue(&self, context: &Context) {
-        let message = self.message(&context.project, &context.state.config.platform);
+        let message = self.message(&context.project, &platform(context));
         context.enqueue(&context.state.config.queue_mails, &message).await;
     }
 }
@@ -114,10 +115,10 @@ pub fn template_file(context: &Context, name: &str) -> Result<Template> {
 }
 
 /// `$project->getAttribute('templates', [])["email.<kind>-<locale>"] ?? ...["email.<kind>-<fallback>"] ?? []`.
-pub fn custom_template(context: &Context, kind: &str) -> Map<String, Value> {
+pub fn custom_template(context: &Context, kind: &str, locale: &str) -> Map<String, Value> {
     let templates = &context.project.templates;
     let find = |locale: &str| templates.get(format!("{kind}-{locale}")).filter(|t| !t.is_null());
-    match find(&context.locale).or_else(|| find(crate::locale::FALLBACK)) {
+    match find(locale).or_else(|| find(crate::locale::FALLBACK)) {
         Some(Value::Object(template)) => template.clone(),
         _ => Map::new(),
     }
@@ -236,6 +237,15 @@ pub fn alert_smtp(context: &Context, custom: &Map<String, Value>) -> Map<String,
     settings
 }
 
+/// The platform the request's mail is sent for: the edition's ([`crate::platform::Hooks::mail_platform`]),
+/// else CE's.
+pub fn platform(context: &Context) -> Cow<'_, Value> {
+    match context.state.hooks.mail_platform(context) {
+        Some(platform) => Cow::Owned(platform),
+        None => Cow::Borrowed(&context.state.config.platform),
+    }
+}
+
 /// The platform's branding the styled base template reads (`accentColor` to `platform`).
 pub fn branded_variables(platform: &Value, variables: &mut Map<String, Value>) {
     for (key, source) in [
@@ -262,7 +272,7 @@ pub fn platform_sender(platform: &Value) -> Map<String, Value> {
 /// The project's name in a message: the platform's on the console.
 pub fn project_name(context: &Context) -> Value {
     if context.project.is_console() {
-        context.state.config.platform.get("platformName").cloned().unwrap_or(Value::Null)
+        platform(context).get("platformName").cloned().unwrap_or(Value::Null)
     } else {
         Value::String(context.project.name.clone())
     }
@@ -271,4 +281,69 @@ pub fn project_name(context: &Context) -> Value {
 /// A PHP string cast of a JSON value.
 fn text(value: &Value) -> String {
     php::to_string(value).unwrap_or_default()
+}
+
+/// The link mail of `kind` (`verification` or `recovery`): the locale's texts in the inner base
+/// template, or the project's custom template when it has custom SMTP, in the project's base
+/// template, with the link `redirect` the account follows.
+pub struct LinkMail<'a> {
+    pub kind: &'static str,
+    pub template: &'static str,
+    pub base: &'a str,
+    pub email: &'a str,
+    pub name: &'a str,
+    /// The `user` variable.
+    pub user: Value,
+    pub redirect: &'a str,
+    /// Whether the variables open with the locale's `heading` (the verification mail does).
+    pub heading: bool,
+}
+
+/// [`LinkMail`] as the mail queued (`Verifications/Email/Create.php:93-221`).
+pub fn link_mail(context: &crate::platform::ActionContext<'_>, input: LinkMail<'_>) -> Result<Mail> {
+    let kind = input.kind;
+    let text = |key: &str| context.text(&format!("emails.{kind}.{key}"), None);
+    let subject = text("subject");
+    let preview = text("preview");
+    let custom = context.custom_template(&format!("email.{kind}"));
+    let mut template = context.template_file("email-inner-base.tpl")?.param("{{body}}", &text("body"), false);
+    for key in ["hello", "footer", "thanks", "buttonText", "signature"] {
+        template = template.param(&format!("{{{{{key}}}}}"), &text(key), true);
+    }
+    let mut body = template.render();
+    let (smtp, replaced) = context.token_smtp(&custom, &subject);
+    let subject = match replaced {
+        Some((custom_body, custom_subject)) => {
+            body = custom_body;
+            custom_subject
+        }
+        None => subject,
+    };
+
+    let mut variables = Map::new();
+    if input.heading {
+        variables.insert("heading".into(), Value::String(text("heading")));
+    }
+    variables.insert("direction".into(), Value::String(context.text("settings.direction", None)));
+    variables.insert("user".into(), input.user);
+    variables.insert("redirect".into(), Value::String(input.redirect.to_owned()));
+    variables.insert("project".into(), context.project_name());
+    variables.insert("team".into(), Value::String(String::new()));
+    let platform = &context.mail_platform();
+    if input.base == BRANDED {
+        branded_variables(platform, &mut variables);
+    }
+    Ok(Mail {
+        recipient: input.email.to_owned(),
+        name: input.name.to_owned(),
+        subject,
+        template: input.template,
+        body_template: context.config_template_path(&format!("{}.tpl", input.base)),
+        body,
+        preview,
+        smtp,
+        variables,
+        custom_mail_options: if context.project().is_console() { platform_sender(platform) } else { Map::new() },
+        headers: Map::new(),
+    })
 }

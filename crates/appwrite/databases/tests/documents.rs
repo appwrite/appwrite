@@ -5,6 +5,7 @@
 mod support;
 
 use support::{ADA, BOB, EVE, Stack, bearer, key, remove_databases, stack};
+use utopia_database::Query;
 
 const B1: &str = "/v1/databases/legacy/collections/books/documents/b1";
 const R1: &str = "/v1/tablesdb/tables/tables/people/rows/r1";
@@ -284,7 +285,12 @@ async fn unported_reads_are_refused_with_their_reason() {
     let stack = serving("unported").await;
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
+    let join = Query::join("people", "p", vec![Query::equal("title", ["x"])]).unwrap();
+    let join = urlencode(&join.to_json().unwrap());
     for (target, reason) in [
+        (format!("{B1}?queries[]={join}"), "join"),
+        (format!("{R1}?queries[]={join}"), "join"),
+        (format!("{B1}?transactionId=t1&queries[]={join}"), "join"),
         // A transaction read of a collection with relationships stays with PHP.
         ("/v1/databases/legacy/collections/posts/documents/p1?transactionId=t1".to_owned(), "transaction"),
         ("/v1/databases/remote/collections/books/documents/b1".to_owned(), "dedicatedDatabase"),

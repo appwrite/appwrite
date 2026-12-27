@@ -51,7 +51,6 @@ class Get extends Action
                 ],
                 contentType: ContentType::JSON
             ))
-            ->inject('vcsProviders')
             ->inject('vcsFactory')
             ->inject('response')
             ->inject('platform')
@@ -60,7 +59,6 @@ class Get extends Action
     }
 
     public function action(
-        callable $vcsProviders,
         VcsFactory $vcsFactory,
         Response $response,
         array $platform,
@@ -78,7 +76,7 @@ class Get extends Action
 
         $isDomainEnabled = $isAAAAValid || $isAValid || $isCNAMEValid;
 
-        $providers = $vcsProviders();
+        $providers = $vcsFactory->getProviders();
         $isVcsEnabled = !empty($providers);
 
         $providersWithRepositoryCreation = [];

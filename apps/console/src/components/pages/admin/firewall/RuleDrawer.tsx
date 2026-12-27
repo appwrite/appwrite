@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { IdInput } from '@/components/ui/id-input'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NumberInput } from '@/components/ui/number-input'
@@ -19,6 +20,13 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { ConditionsBuilder } from '@/components/pages/projects/$projectId/firewall/_components/ConditionsBuilder'
 import { PriorityHint } from '@/components/pages/projects/$projectId/firewall/_components/PriorityHint'
+import {
+  isRuleLinkAction,
+  ruleLinkSearch,
+  type RuleCondition,
+  type RulePreset,
+} from '@/lib/admin/firewall-rule'
+import { adminShareUrl } from '@/lib/admin/search'
 import { adminPreview } from '@/lib/appwrite/admin-preview'
 import {
   CHALLENGE_ATTEMPTS_DEFAULT,
@@ -29,12 +37,14 @@ import {
   CHALLENGE_TTL_DEFAULT,
   CHALLENGE_TTL_MAX,
   CHALLENGE_TTL_MIN,
+  FIREWALL_CREATABLE_ACTIONS,
   FIREWALL_RATE_LIMIT_KEYS,
   FIREWALL_RATE_LIMIT_KEY_DEFAULT,
   FIREWALL_RATE_LIMIT_STRATEGIES,
   FIREWALL_RATE_LIMIT_STRATEGY_DEFAULT,
   MAX_BUCKET_SIZE_MAX,
   MAX_BUCKET_SIZE_MIN,
+  getFirewallActionLabel,
   getRuleChallenge,
   getRuleRateLimit,
   getRuleRedirect,
@@ -52,13 +62,19 @@ import {
   serializeFirewallConditions,
   type FirewallConditionDraft,
 } from '@/lib/firewall/conditions'
+import { consoleRuleReach } from '@/lib/firewall/reach'
 import type { FirewallRule } from '@/lib/firewall/types'
 import { useAdminRefresh } from '@/lib/react-query/hooks/admin'
 import {
   createFirewallRule,
   updateFirewallRule,
 } from '@/lib/react-query/hooks/waf'
-import { toastActionError } from '../actions/ActionDialog'
+import { cn } from '@/lib/utils'
+import {
+  CopyLinkButton,
+  OptionSelect,
+  toastActionError,
+} from '../actions/ActionDialog'
 
 /** Console rules guard the Console's API: they have no site or function. */
 const RESOURCE_TYPE = 'api'
@@ -85,6 +101,27 @@ const DEFAULT_FORM = {
 }
 
 type Form = typeof DEFAULT_FORM
+
+const ACTION_OPTIONS = FIREWALL_CREATABLE_ACTIONS.map((action) => ({
+  value: action,
+  label: getFirewallActionLabel(action),
+}))
+
+function formFromPreset(preset: RulePreset): Form {
+  const rateLimit = preset.rateLimit ?? {}
+  return {
+    ...DEFAULT_FORM,
+    name: preset.name ?? DEFAULT_FORM.name,
+    description: preset.description ?? DEFAULT_FORM.description,
+    action: preset.action ?? DEFAULT_FORM.action,
+    priority: preset.priority ?? DEFAULT_FORM.priority,
+    limit: rateLimit.limit ?? DEFAULT_FORM.limit,
+    interval: rateLimit.interval ?? DEFAULT_FORM.interval,
+    key: rateLimit.key ?? DEFAULT_FORM.key,
+    strategy: rateLimit.strategy ?? DEFAULT_FORM.strategy,
+    maxBucketSize: rateLimit.maxBucketSize ?? DEFAULT_FORM.maxBucketSize,
+  }
+}
 
 function formFromRule(rule: FirewallRule): Form {
   const rateLimit = getRuleRateLimit(rule)
@@ -117,19 +154,26 @@ function formFromRule(rule: FirewallRule): Form {
 }
 
 /**
- * Create a Console WAF rule, or update `rule`. Conditions the builder cannot
- * hold (`or` groups, several values in one condition) are shown as stored
- * and left out of the update, so saving never rewrites them.
+ * Create a Console WAF rule, filled in from `preset` when a link opened it, or
+ * update `rule`. Conditions the builder cannot hold (`or` groups, several
+ * values in one condition) are shown as they are and never rewritten.
+ *
+ * The form says who else a rule can stop. A rule that isn't tied to one
+ * attacker takes a tick to create: nobody is exempt from Console rules, so
+ * customers and operators would be locked out alike.
  */
 export function RuleDrawer({
   open,
   onOpenChange,
   rule,
+  preset,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** The rule to update; null creates one. */
   rule: FirewallRule | null
+  /** What a new rule starts with. */
+  preset?: RulePreset
 }) {
   const refresh = useAdminRefresh()
   const [ruleId, setRuleId] = useState<string | undefined>()
@@ -137,19 +181,31 @@ export function RuleDrawer({
   const [conditions, setConditions] = useState<FirewallConditionDraft[]>([
     createEmptyConditionDraft(),
   ])
-  const editable = !rule || fitsConditionsBuilder(rule.conditions)
-  const stored = rule ? parseFirewallConditions(rule.conditions) : []
+  /** The action and conditions the operator ticked as checked. */
+  const [checkedFor, setCheckedFor] = useState<string | null>(null)
+  const given: unknown[] | undefined = rule
+    ? (rule.conditions as unknown[] | undefined)
+    : preset?.conditions
+  const editable = fitsConditionsBuilder(given)
+  const stored = parseFirewallConditions(given)
 
   useEffect(() => {
     if (!open) return
     setRuleId(undefined)
-    setForm(rule ? formFromRule(rule) : DEFAULT_FORM)
-    setConditions(
+    setCheckedFor(null)
+    setForm(
       rule
-        ? draftsFromParsedConditions(parseFirewallConditions(rule.conditions))
-        : [createEmptyConditionDraft()],
+        ? formFromRule(rule)
+        : preset
+          ? formFromPreset(preset)
+          : DEFAULT_FORM,
     )
-  }, [open, rule])
+    setConditions(
+      draftsFromParsedConditions(
+        parseFirewallConditions(rule ? rule.conditions : preset?.conditions),
+      ),
+    )
+  }, [open, rule, preset])
 
   const set = (patch: Partial<Form>) =>
     setForm((current) => ({ ...current, ...patch }))
@@ -164,7 +220,9 @@ export function RuleDrawer({
         enabled: form.enabled,
         conditions: editable
           ? serializeFirewallConditions(conditions)
-          : undefined,
+          : rule
+            ? undefined
+            : preset?.conditions?.map((condition) => JSON.stringify(condition)),
         limit: form.limit,
         interval: form.interval,
         key: form.key,
@@ -203,9 +261,28 @@ export function RuleDrawer({
   const action = rule
     ? (String(rule.action) as FirewallCreatableAction)
     : form.action
+  const complete =
+    !editable || areFirewallConditionsComplete(conditions, RESOURCE_TYPE)
+  const current: unknown[] = editable
+    ? serializeFirewallConditions(conditions)
+    : (given ?? [])
+  const reach = complete ? consoleRuleReach(action, current) : null
+  // An update that leaves the conditions alone stops nobody new.
+  const widens =
+    !rule ||
+    (editable &&
+      JSON.stringify(current) !==
+        JSON.stringify(
+          serializeFirewallConditions(draftsFromParsedConditions(stored)),
+        ))
+  const needsCheck = !!reach?.broad && widens
+  // Changing the rule clears the tick.
+  const fingerprint = JSON.stringify([action, current])
+  const checked = checkedFor === fingerprint
   const canSubmit =
     form.name.trim().length > 0 &&
-    (!editable || areFirewallConditionsComplete(conditions, RESOURCE_TYPE)) &&
+    complete &&
+    (!needsCheck || checked) &&
     (action !== WafRuleAction.RateLimit ||
       (form.limit > 0 &&
         form.interval > 0 &&
@@ -221,6 +298,37 @@ export function RuleDrawer({
     (action !== WafRuleAction.Redirect ||
       (form.location.trim().length > 0 && form.statusCode > 0))
   const pending = save.isPending
+
+  /** Opens this form again as filled in, for another operator to review. */
+  const link = () =>
+    adminShareUrl(
+      '/admin/firewall',
+      ruleLinkSearch({
+        action: isRuleLinkAction(form.action) ? form.action : undefined,
+        name: form.name,
+        description: form.description,
+        priority:
+          form.priority === DEFAULT_FORM.priority ? undefined : form.priority,
+        conditions: editable
+          ? serializeFirewallConditions(conditions).map(
+              (condition) => JSON.parse(condition) as RuleCondition,
+            )
+          : preset?.conditions,
+        rateLimit:
+          form.action === WafRuleAction.RateLimit
+            ? {
+                limit: form.limit,
+                interval: form.interval,
+                key: form.key,
+                strategy: form.strategy,
+                maxBucketSize:
+                  form.strategy === 'tokenBucket'
+                    ? form.maxBucketSize
+                    : undefined,
+              }
+            : undefined,
+      }),
+    )
 
   const extras =
     action === WafRuleAction.RateLimit ? (
@@ -427,9 +535,32 @@ export function RuleDrawer({
                   builder can't show. Saving keeps them as they are.
                 </p>
               </div>
+              {rule ? null : (
+                <Field label="Action" id="admin-waf-action">
+                  <OptionSelect
+                    id="admin-waf-action"
+                    value={form.action}
+                    onChange={(next) => set({ action: next })}
+                    options={ACTION_OPTIONS}
+                  />
+                </Field>
+              )}
               {extras}
             </div>
           )}
+
+          {reach && reach.notes.length > 0 ? (
+            <ReachNotes
+              broad={reach.broad}
+              notes={reach.notes}
+              needsCheck={needsCheck}
+              checked={checked}
+              onCheckedChange={(next) =>
+                setCheckedFor(next ? fingerprint : null)
+              }
+              disabled={pending}
+            />
+          ) : null}
 
           <Field
             label={
@@ -487,9 +618,61 @@ export function RuleDrawer({
           >
             Cancel
           </Button>
+          {!rule && isRuleLinkAction(form.action) ? (
+            <CopyLinkButton url={link} className="ms-auto" />
+          ) : null}
         </div>
       </div>
     </BaseDrawer>
+  )
+}
+
+/** Who else the rule can stop, and the tick a broad one takes. */
+function ReachNotes({
+  broad,
+  notes,
+  needsCheck,
+  checked,
+  onCheckedChange,
+  disabled,
+}: {
+  broad: boolean
+  notes: string[]
+  needsCheck: boolean
+  checked: boolean
+  onCheckedChange: (checked: boolean) => void
+  disabled: boolean
+}) {
+  return (
+    <section
+      aria-label="Who this rule stops"
+      className={cn(
+        'space-y-2 rounded-lg border px-4 py-3 text-[13px]',
+        broad
+          ? 'border-amber-500/40 bg-amber-500/10'
+          : 'border-border bg-muted/30',
+      )}
+    >
+      <p className="font-medium text-foreground">
+        {broad ? 'This rule can stop real customers' : 'Who this rule stops'}
+      </p>
+      {notes.map((note) => (
+        <p key={note} className="text-foreground/80">
+          {note}
+        </p>
+      ))}
+      {needsCheck ? (
+        <label className="flex cursor-pointer items-center gap-2 pt-1 text-foreground">
+          <Checkbox
+            className="border-foreground/40"
+            checked={checked}
+            disabled={disabled}
+            onCheckedChange={(value) => onCheckedChange(value === true)}
+          />
+          I checked that no real customers match
+        </label>
+      ) : null}
+    </section>
   )
 }
 

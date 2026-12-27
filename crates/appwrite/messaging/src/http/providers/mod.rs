@@ -1,8 +1,10 @@
-//! Provider reads and PHP-served write declarations.
+//! `Modules/Messaging/Http/Providers`.
 
 pub mod delete;
+mod fields;
 pub mod get;
 pub mod list;
+mod write;
 
 pub mod bird_email {
     pub mod create;
@@ -26,6 +28,7 @@ pub mod ses {
 }
 pub mod smtp {
     pub mod create;
+    mod host;
     pub mod update;
 }
 pub mod bird_sms {

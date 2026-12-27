@@ -8,7 +8,8 @@ use utopia_database::{Database, Document, Query, Value};
 use utopia_validators::object::Validator;
 
 use appwrite_core::auth::proofs;
-use appwrite_core::database::documents::{self, User};
+use appwrite_core::crypto;
+use appwrite_core::database::documents::{self, Attributes, User};
 use appwrite_core::database::filters;
 use appwrite_core::platform::ActionContext;
 use appwrite_core::validators::{PasswordDictionary, PasswordStrength, personal_data_ok};
@@ -18,6 +19,7 @@ use appwrite_core::{Error, ErrorType, Result};
 pub(crate) const RECOVERY_TOKENS: [i64; 2] = [3, 11];
 
 /// `ProofsPassword::createHash($user->hash, $user->hashOptions)->verify($password, $user->password)`.
+/// Fails when the check itself does.
 pub(crate) async fn verifies(user: &User, password: &str) -> Result<bool> {
     let proof = proofs::proof();
     let kind = user.hash.clone().unwrap_or_else(|| proof.name().to_owned());
@@ -26,7 +28,23 @@ pub(crate) async fn verifies(user: &User, password: &str) -> Result<bool> {
         .clone()
         .unwrap_or_else(|| proofs::hash_options(proof.as_ref()).try_to_json().unwrap_or(json!({})));
     let stored = user.password.clone().unwrap_or_default();
-    proofs::verify_password(kind, options, password.to_owned(), stored).await
+    let verified = proofs::check_password(kind, options, password.to_owned(), stored).await?;
+    verified.ok_or_else(unchecked)
+}
+
+/// The answer for a stored password that cannot be checked.
+pub(crate) fn unchecked() -> Error {
+    Error::internal("The stored password cannot be checked.")
+}
+
+/// The answer for a user with a password date whose password was not read: PHP fails on one that
+/// is missing or not encrypted, and refuses one that does not decrypt. The stored text, read once
+/// more without its filters, tells them apart; the password is not checked again.
+pub(crate) async fn unread(db: &Database, id: &str) -> Result<Error> {
+    let find = db.find_one("users", vec![Query::equal("$id", [id])]);
+    let user = db.authorization().skip(db.skip_filters(None::<&[&str]>, find)).await?;
+    let encrypted = user.string("password").as_deref().and_then(crypto::fields);
+    Ok(if encrypted.is_some() { Error::new(ErrorType::UserInvalidCredentials) } else { unchecked() })
 }
 
 /// `!empty($user->getAttribute('passwordUpdate'))`: the account has set a password.
@@ -73,7 +91,10 @@ pub(crate) async fn lock_user(
 }
 
 /// The current password, checked only when the account has one (`USER_INVALID_CREDENTIALS`).
-pub(crate) async fn check_current(user: &User, password: &str) -> Result<()> {
+pub(crate) async fn check_current(context: &mut ActionContext<'_>, user: &User, password: &str) -> Result<()> {
+    if has_password(user) && user.password.is_none() {
+        return Err(unread(&context.db()?, &user.id).await?);
+    }
     if has_password(user) && !verifies(user, password).await? {
         return Err(Error::new(ErrorType::UserInvalidCredentials));
     }

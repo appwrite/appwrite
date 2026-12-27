@@ -2,11 +2,11 @@
 //! `app/init/resources/request.php`, `$context->set('impersonatorUser'`;
 //! hooks.json `resource-impersonation`).
 
-use utopia_database::{Database, Document, Query};
+use utopia_database::Database;
 
 use super::string_param;
 use crate::Result;
-use crate::database::documents::User;
+use crate::auth::identity::impersonated;
 use crate::platform::context::Context;
 
 /// The user an impersonator names, as the request's target user.
@@ -34,21 +34,4 @@ pub(in crate::platform) async fn resolve(context: &mut Context, users_db: &Datab
         }
     }
     Ok(())
-}
-
-/// The user an impersonator names (the `targetUser` resource): by id,
-/// else by email (lower-cased), else by phone; with authorization skipped.
-async fn impersonated(db: &Database, id: &str, email: &str, phone: &str) -> Result<Option<User>> {
-    let authorization = db.authorization();
-    let document = if !id.is_empty() {
-        authorization.skip(db.get_document("users", id, Vec::new(), false)).await?
-    } else if !email.is_empty() {
-        let email = email.to_lowercase();
-        authorization.skip(db.find_one("users", vec![Query::equal("email", [email.as_str()])])).await?
-    } else if !phone.is_empty() {
-        authorization.skip(db.find_one("users", vec![Query::equal("phone", [phone])])).await?
-    } else {
-        Document::default()
-    };
-    Ok(if document.is_empty() { None } else { Some(User::from(&document)) })
 }

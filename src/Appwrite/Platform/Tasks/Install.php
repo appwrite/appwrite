@@ -8,6 +8,7 @@ use Appwrite\Docker\Compose;
 use Appwrite\Docker\Compose\Files;
 use Appwrite\Docker\Compose\Generator;
 use Appwrite\Docker\Env;
+use Appwrite\Encryption\Wrapper\Env as WrapperEnv;
 use Appwrite\Installer\Report;
 use Appwrite\Installer\Secret;
 use Appwrite\Migration\Infrastructure\Migration as InfrastructureMigration;
@@ -45,13 +46,14 @@ class Install extends Action
     private const int DOCKER_COMPOSE_UP_TIMEOUT_SECONDS = 600;
     private const int PROC_CLOSE_TIMEOUT_SECONDS = 60;
 
-    private const string PATTERN_ENV_VAR_NAME = '/^[A-Z0-9_]+$/';
-    private const string PATTERN_DB_PASSWORD_VAR = '/^_APP_DB_.*_PASS$/';
+    private const string ENV_VAR_NAME_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_';
+    private const string DB_PASSWORD_VAR_PREFIX = '_APP_DB_';
+    private const string DB_PASSWORD_VAR_SUFFIX = '_PASS';
     private const string USAGE_PASSWORD_VAR = '_APP_USAGE_PASS';
     // Their defaults are the shared passwords older installs were created with: kept for upgrades, replaced on a fresh install.
     private const array DATABASE_PASSWORD_VARS = ['_APP_DB_PASS', '_APP_DB_ROOT_PASS'];
     private const array USAGE_DSN_VARS = ['_APP_CONNECTIONS_DB_USAGE', '_APP_CONNECTIONS_DB_EXECUTIONS'];
-    private const string PATTERN_SESSION_COOKIE = '/a_session_console=([^;]+)/';
+    private const string SESSION_COOKIE = 'a_session_console=';
 
     public const string CHANNEL_STABLE = 'stable';
     public const string CHANNEL_NIGHTLY = 'nightly';
@@ -472,6 +474,9 @@ class Install extends Action
             };
         }
 
+        // Wraps project keys only. Generated on install and on the first upgrade without it; an existing value is kept.
+        $input['_APP_OPENSSL_KEY_V3'] = WrapperEnv::resolve((string) ($input['_APP_OPENSSL_KEY_V3'] ?? ''));
+
         // The bundled ClickHouse DSNs carry its password, so a fresh install writes the generated or chosen one into them.
         $usagePassword = (string) ($input[self::USAGE_PASSWORD_VAR] ?? '');
         if ($shouldGenerateSecrets && $usagePassword !== '') {
@@ -663,7 +668,7 @@ class Install extends Action
                     // the part after the first colon is an expression, not a version.
                     // Anything that does not start with a digit is left to .env below,
                     // which holds the value that expression resolves to.
-                    if (\preg_match('/^\d/', $tag) === 1) {
+                    if ($tag !== '' && \ctype_digit($tag[0])) {
                         $installedVersion = $tag;
                     }
                 } catch (\Throwable) {
@@ -1288,8 +1293,14 @@ class Install extends Action
             // The last Set-Cookie carrying the session wins, as it would in a browser
             $secret = null;
             foreach ($response->getHeader(Header::SET_COOKIE) as $setCookie) {
-                if (preg_match(self::PATTERN_SESSION_COOKIE, $setCookie, $matches)) {
-                    $secret = $matches[1];
+                $start = strpos($setCookie, self::SESSION_COOKIE);
+                if ($start === false) {
+                    continue;
+                }
+                $start += strlen(self::SESSION_COOKIE);
+                $value = substr($setCookie, $start, strcspn($setCookie, ';', $start));
+                if ($value !== '') {
+                    $secret = $value;
                 }
             }
 
@@ -1392,7 +1403,7 @@ class Install extends Action
                 if ($value === null || $value === '') {
                     continue;
                 }
-                if (!preg_match(self::PATTERN_ENV_VAR_NAME, $key)) {
+                if ($key === '' || strspn((string) $key, self::ENV_VAR_NAME_CHARACTERS) !== strlen((string) $key)) {
                     throw new \Exception("Invalid environment variable name: $key");
                 }
                 $env[] = $key . '=' . $value;
@@ -1846,7 +1857,10 @@ class Install extends Action
     {
         $value = $password->generate();
         $urlSafe = \in_array($varName, [self::USAGE_PASSWORD_VAR, ...self::DATABASE_PASSWORD_VARS], true);
-        if (!$urlSafe && !\preg_match(self::PATTERN_DB_PASSWORD_VAR, $varName)) {
+        $isDatabasePassword = \str_starts_with($varName, self::DB_PASSWORD_VAR_PREFIX)
+            && \str_ends_with($varName, self::DB_PASSWORD_VAR_SUFFIX)
+            && \strlen($varName) >= \strlen(self::DB_PASSWORD_VAR_PREFIX . self::DB_PASSWORD_VAR_SUFFIX);
+        if (!$urlSafe && !$isDatabasePassword) {
             return $value;
         }
 

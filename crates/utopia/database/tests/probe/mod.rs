@@ -67,6 +67,11 @@ pub struct Probe {
     pub checkouts: AtomicUsize,
     mutation: Mutex<Option<Mutation>>,
     pause: Mutex<Option<Pause>>,
+    commit_pause: Mutex<Option<Pause>>,
+    /// What the next commits fail with ([`Probe::fail_commits`]).
+    commit_failures: Mutex<Vec<utopia_database::Error>>,
+    /// The commit whose result stays unknown, counted down to 1 ([`Probe::unconfirm_commit`]).
+    unconfirmed_commit: AtomicUsize,
     /// How long each `find` and `count` takes before it runs ([`Probe::slow_reads`]).
     slow_reads: Mutex<std::time::Duration>,
 }
@@ -88,6 +93,9 @@ impl Probe {
             checkouts: AtomicUsize::new(0),
             mutation: Mutex::new(None),
             pause: Mutex::new(None),
+            commit_pause: Mutex::new(None),
+            commit_failures: Mutex::new(Vec::new()),
+            unconfirmed_commit: AtomicUsize::new(0),
             slow_reads: Mutex::new(std::time::Duration::ZERO),
         }
     }
@@ -137,6 +145,16 @@ impl Probe {
         self.calls.lock().unwrap().clear();
     }
 
+    /// The next commits fail with `errors`, the last one first.
+    pub fn fail_commits(&self, errors: Vec<utopia_database::Error>) {
+        *self.commit_failures.lock().unwrap() = errors;
+    }
+
+    /// The result of the `nth` transaction committed from here stays unknown.
+    pub fn unconfirm_commit(&self, nth: usize) {
+        self.unconfirmed_commit.store(nth, Ordering::SeqCst);
+    }
+
     pub fn mutate_on_next_ping(&self, mutation: impl FnOnce(&Probe) + Send + 'static) {
         *self.mutation.lock().unwrap() = Some(Box::new(mutation));
     }
@@ -146,6 +164,14 @@ impl Probe {
         pause: impl FnOnce() -> futures_util::future::BoxFuture<'static, ()> + Send + 'static,
     ) {
         *self.pause.lock().unwrap() = Some(Box::new(pause));
+    }
+
+    /// Runs `pause` before the next outermost commit is stored.
+    pub fn pause_next_commit(
+        &self,
+        pause: impl FnOnce() -> futures_util::future::BoxFuture<'static, ()> + Send + 'static,
+    ) {
+        *self.commit_pause.lock().unwrap() = Some(Box::new(pause));
     }
 
     /// Makes every `find` and `count` take `duration` before it runs, as a slow list does.
@@ -261,7 +287,26 @@ impl Adapter for Probe {
 
     async fn commit_transaction(&self) -> Result<bool> {
         self.log("commitTransaction");
-        self.inner.commit_transaction().await
+        if let Some(error) = self.commit_failures.lock().unwrap().pop() {
+            return Err(error);
+        }
+        if self.state().lock().in_transaction == 1 {
+            let pause = self.commit_pause.lock().unwrap().take();
+            if let Some(pause) = pause {
+                pause().await;
+            }
+        }
+        let committed = self.inner.commit_transaction().await?;
+        if self.inner.in_transaction() {
+            return Ok(committed);
+        }
+        let left = self.unconfirmed_commit.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1));
+        if left == Ok(1) {
+            // the caller still counts the transaction as open and rolls it back
+            self.inner.start_transaction().await?;
+            return Err(utopia_database::Error::unconfirmed("The commit could not be confirmed"));
+        }
+        Ok(committed)
     }
 
     async fn rollback_transaction(&self) -> Result<bool> {

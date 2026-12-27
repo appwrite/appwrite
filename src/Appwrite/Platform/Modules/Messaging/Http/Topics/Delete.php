@@ -33,7 +33,7 @@ class Delete extends Action
             ->desc('Delete topic')
             ->groups(['api', 'messaging'])
             ->label('audits.event', 'topic.delete')
-            ->label('audits.resource', 'topic/{request.$topicId}')
+            ->label('audits.resource', 'topic/{request.topicId}')
             ->label('event', 'topics.[topicId].delete')
             ->label('scope', 'topics.write')
             ->label('resourceType', RESOURCE_TYPE_TOPICS)

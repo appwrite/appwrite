@@ -4,6 +4,8 @@ namespace Appwrite\URL;
 
 class URL
 {
+    private const string SCHEME_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-';
+
     /**
      * Parse URL
      *
@@ -32,8 +34,9 @@ class URL
         }
 
         // see if $url is just a scheme
-        if (preg_match('/^([a-z][a-z0-9+.-]*):/i', $url, $matches)) {
-            $scheme = $matches[1];
+        $length = \strspn($url, self::SCHEME_CHARACTERS);
+        if ($length > 0 && \ctype_alpha($url[0]) && ($url[$length] ?? '') === ':') {
+            $scheme = \substr($url, 0, $length);
             return \array_merge($default, [
                 'scheme' => $scheme
             ]);

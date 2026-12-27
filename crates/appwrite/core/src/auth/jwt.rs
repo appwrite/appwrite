@@ -45,10 +45,21 @@ pub fn decode_with_leeway(key: &str, token: &str, max_age: i64, leeway: i64) -> 
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .ok_or_else(|| "JSON failed: Syntax error".to_owned())?;
+    // `SigningKey::decode()` refuses an `alg` or `kid` adhocore cannot use as an array key. An empty
+    // `alg` array is only missing.
+    let malformed = || "Invalid token: Malformed".to_owned();
+    match header.get("alg") {
+        Some(Value::Object(_)) => return Err(malformed()),
+        Some(Value::Array(items)) if !items.is_empty() => return Err(malformed()),
+        _ => {}
+    }
     let alg =
         header.get("alg").and_then(Value::as_str).ok_or_else(|| "Invalid token: Missing header algo".to_owned())?;
     if !matches!(alg, "HS256" | "HS384" | "HS512" | "RS256" | "RS384" | "RS512") {
         return Err("Invalid token: Unsupported header algo".to_owned());
+    }
+    if matches!(header.get("kid"), Some(Value::Array(_) | Value::Object(_))) {
+        return Err(malformed());
     }
     let mut mac = HmacSha256::new_from_slice(key.as_bytes()).expect("HMAC accepts any key length");
     mac.update(format!("{}.{}", parts[0], parts[1]).as_bytes());

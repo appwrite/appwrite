@@ -342,8 +342,12 @@ test.describe('project usage contract (mocked)', () => {
     await expect.poll(() => requests.length).toBeGreaterThan(0)
 
     const initialCount = requests.length
+    // The account keeps the last range picked, so this can also show dates,
+    // such as "Dec 19, 12:00 AM - Dec 25, 11:19 AM".
     const dateRangeTrigger = page
-      .getByRole('button', { name: /^(Last |Today|Yesterday|Custom)/i })
+      .getByRole('button', {
+        name: /^(Last |Today|Yesterday|Custom|[A-Z][a-z]{2} \d)/,
+      })
       .first()
     await expect(dateRangeTrigger).toBeVisible()
     const activePreset = (await dateRangeTrigger.textContent())?.trim() ?? ''

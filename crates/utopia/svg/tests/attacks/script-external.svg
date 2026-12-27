@@ -1,0 +1,2 @@
+<!-- A script from another host -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><script href="//evil.test/a.js"/><script xlink:href="//evil.test/b.js"/></svg>

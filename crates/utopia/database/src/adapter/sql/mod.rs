@@ -80,7 +80,7 @@ mod row;
 pub mod scope;
 mod spatial;
 mod tables;
-mod transaction;
+pub(crate) mod transaction;
 mod upsert;
 
 pub use exec::{ParamType, Prepared};

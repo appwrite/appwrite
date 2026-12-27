@@ -28,6 +28,7 @@ export const INTEGRATION_SLUG_ICON_MAP: Record<string, string> = {
   'logging-raygun': 'raygun.svg',
   'logging-sentry': 'sentry.svg',
   'mcp-antigravity': 'google-antigravity.svg',
+  'mcp-autohive': 'autohive.svg',
   'mcp-bolt': 'bolt.svg',
   'mcp-chatgpt': 'chatgpt.svg',
   'mcp-claude': 'claude.svg',

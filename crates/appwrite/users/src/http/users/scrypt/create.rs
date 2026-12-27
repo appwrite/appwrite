@@ -5,7 +5,7 @@ use utopia_http::Response;
 
 use appwrite_core::Result;
 use appwrite_core::params;
-use appwrite_core::platform::params::{CustomId, RequiredText, Text};
+use appwrite_core::platform::params::{RequiredText, RoleId, Text};
 use appwrite_core::platform::{ActionContext, Route};
 
 use crate::http::users::import_user;
@@ -14,7 +14,7 @@ use crate::http::users::scrypt::argument;
 use crate::{WRITE, audit};
 
 params! { Params {
-    user_id: param!("userId", CustomId, "User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+    user_id: param!("userId", RoleId, "User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
     email: param!("email", Email, "User email."),
     password: param!("password", ImportedPassword(HashKind::Other), "User password hashed using Scrypt."),
     password_salt: param!("passwordSalt", RequiredText(128), "Optional salt used to hash password."),

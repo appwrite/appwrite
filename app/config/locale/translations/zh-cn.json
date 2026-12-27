@@ -236,6 +236,7 @@
     "emails.magicSession.optionButton": "点击下方按钮，安全登录您的 {{b}}{{project}}{{/b}} 账户。此链接将在 1 小时后失效。",
     "emails.magicSession.buttonText": "登录 {{project}}",
     "emails.magicSession.clientInfo": "此次登录请求来自 {{b}}{{agentDevice}}{{/b}} {{b}}{{agentOs}}{{/b}} 上的 {{b}}{{agentClient}}{{/b}}。如果您没有请求登录，可以放心忽略此邮件。",
+    "emails.magicSession.clientInfoUnknown": "如果您没有请求登录，可以放心忽略此邮件。",
     "sms.verification.body": "{{secret}}",
     "emails.magicSession.securityPhrase": "此邮件的安全短语为 {{b}}{{phrase}}{{/b}}。如果它与登录时显示的短语一致，即可信任此邮件。",
     "emails.magicSession.optionUrl": "如果无法通过上方按钮登录，请访问以下链接：",
@@ -243,6 +244,7 @@
     "emails.otpSession.hello": "{{user}}，您好：",
     "emails.otpSession.description": "请在提示时输入以下验证码，安全登录您的 {{b}}{{project}}{{/b}} 账户。此验证码将在 15 分钟后失效。",
     "emails.otpSession.clientInfo": "此次登录请求来自 {{b}}{{agentDevice}}{{/b}} {{b}}{{agentOs}}{{/b}} 上的 {{b}}{{agentClient}}{{/b}}。如果您没有请求登录，可以放心忽略此邮件。",
+    "emails.otpSession.clientInfoUnknown": "如果您没有请求登录，可以放心忽略此邮件。",
     "emails.otpSession.securityPhrase": "此邮件的安全短语为 {{b}}{{phrase}}{{/b}}。如果它与登录时显示的短语一致，即可信任此邮件。",
     "emails.otpSession.thanks": "谢谢，",
     "emails.otpSession.signature": "{{project}} 团队"

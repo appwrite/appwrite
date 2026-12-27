@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\VCS\Http\Installations\Repositories\Detectio
 
 use Appwrite\Deployment\Detection;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\Runtimes;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -17,6 +18,7 @@ use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\System\System;
 use Utopia\Validator\Text;
 use Utopia\Validator\WhiteList;
 use Utopia\VCS\Exception\RepositoryNotFound;
@@ -147,13 +149,9 @@ class Create extends Action
             }
 
             if (!empty($runtime)) {
-                $runtimes = Config::getParam('runtimes');
-                $runtimeWithVersion = '';
-                foreach ($runtimes as $runtimeKey => $runtimeConfig) {
-                    if ($runtimeConfig['key'] === $runtime) {
-                        $runtimeWithVersion = $runtimeKey;
-                    }
-                }
+                // The newest enabled version, or the newest in the catalog when none is enabled.
+                $catalog = Config::getParam('runtimes');
+                $runtimeWithVersion = Runtimes::latest($runtime, $catalog, Runtimes::allowList(System::getEnv('_APP_FUNCTIONS_RUNTIMES', ''))) ?? Runtimes::latest($runtime, $catalog, []);
 
                 if (empty($runtimeWithVersion)) {
                     throw new Exception(Exception::FUNCTION_RUNTIME_NOT_DETECTED);

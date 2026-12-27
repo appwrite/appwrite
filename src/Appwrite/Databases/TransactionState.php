@@ -1119,6 +1119,8 @@ class TransactionState
         $entry = $state[$collectionId][$documentId] ?? null;
 
         if ($entry === null || !$entry['exists']) {
+            // Staged without any, a new document reads with none, as it would once stored
+            $data['$permissions'] ??= [];
             $state[$collectionId][$documentId] = [
                 'action' => $entry === null ? 'upsert' : 'create',
                 'document' => new Document($data),
