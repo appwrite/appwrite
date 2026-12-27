@@ -12,7 +12,7 @@ use utopia_cache::Cache;
 use utopia_database::adapter::pool::{Pool, PoolOptions};
 use utopia_database::value::to_text;
 use utopia_database::{Authorization, Database, Document, PermissionType, Query};
-use utopia_schedule::{BoxError, Clock, Entry, Interval, Occurrence, Options, Row, Source, SystemClock};
+use utopia_schedule::{BoxError, Clock, Entry, Interval, Made, Occurrence, Options, Row, Source, SystemClock};
 
 pub const COHORT: &str = "active";
 
@@ -100,6 +100,7 @@ fn row(project: &Document) -> Row<()> {
 
 impl<C: Clock> Source for Projects<C> {
     type Data = ();
+    type Loaded = ();
     type Payload = ();
 
     async fn snapshot(&self) -> Result<Vec<Row<()>>, BoxError> {
@@ -119,10 +120,14 @@ impl<C: Clock> Source for Projects<C> {
         Ok(Some(rows.collect()))
     }
 
-    async fn make(&self, row: &Row<()>) -> Result<Entry<()>, BoxError> {
+    async fn load(&self, _: &[&Row<()>]) -> Result<(), BoxError> {
+        Ok(())
+    }
+
+    fn make(&self, row: &Row<()>, _: &()) -> Result<Made<()>, BoxError> {
         let offset = i64::from(crc32(row.id.as_bytes())) % self.period;
         let every = Interval::new(Duration::from_secs(self.period.unsigned_abs()))?;
-        Ok(Entry::new(every.anchored_at(OffsetDateTime::from_unix_timestamp(offset)?), ()))
+        Ok(Entry::new(every.anchored_at(OffsetDateTime::from_unix_timestamp(offset)?), ()).into())
     }
 }
 
@@ -223,7 +228,7 @@ mod tests {
     use utopia_database::collection::Collection;
     use utopia_database::value::Array;
     use utopia_database::{Database, Document, Value as DatabaseValue};
-    use utopia_schedule::{MemoryStore, Row, Scheduler, Source, TestClock};
+    use utopia_schedule::{Made, MemoryStore, Row, Scheduler, Source, TestClock};
 
     use super::{Dispatcher, INACTIVITY, Projects, Refused, configure, crc32, options};
 
@@ -318,7 +323,7 @@ mod tests {
         assert_eq!(crc32(b"console") % 3600, 2246);
 
         let source = source(database(&[]).await, 3600, &Arc::new(TestClock::new(NOW)));
-        let entry = source.make(&Row::new("console", "1", ())).await.unwrap();
+        let Made::Entry(entry) = source.make(&Row::new("console", "1", ()), &()).unwrap() else { panic!("no entry") };
         let day = entry.trigger.occurrences_between(NOW, NOW + 7200 * SECOND);
         assert_eq!(day, [NOW + 2246 * SECOND, NOW + 5846 * SECOND]);
     }
