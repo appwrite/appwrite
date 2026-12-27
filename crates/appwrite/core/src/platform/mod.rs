@@ -875,6 +875,17 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Whether this route uses the platform database for its acting project.
+    /// Explicit lookups of another project's database are independent of this choice.
+    fn use_platform_database(&self, _route: &Route, _project: &Project, _region: &str) -> bool {
+        false
+    }
+
+    /// Whether to start speculative loads from the project's own database before project resolution.
+    fn project_read_ahead(&self, _project: &Project, _region: &str) -> bool {
+        true
+    }
+
     /// Starts the cache loads [`Hooks::project`] and [`Hooks::init`] will make from the platform
     /// database, with [`Database::read_ahead_document`], so that they share the round trip of the
     /// project's lookup. `project` is the copy the process kept from an earlier request, which
