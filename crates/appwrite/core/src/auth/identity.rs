@@ -20,7 +20,7 @@ use crate::error::{Error, ErrorType};
 
 /// The `id` and `secret` of a session store (`Utopia\Auth\Store::decode()`),
 /// empty when missing.
-pub(crate) fn session_store(data: &str) -> (String, String) {
+pub fn session_store(data: &str) -> (String, String) {
     let mut store = utopia_auth::Store::new();
     store.decode(data.as_bytes());
     let field = |key: &[u8]| match store.property(key) {

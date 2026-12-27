@@ -41,6 +41,25 @@ pub(super) fn expand(frameworks: &mut Vec<FunctionFramework>, versions: &Version
 }
 
 impl Catalogs {
+    /// Write validation uses the unfiltered runtime family, including versions hidden from lists.
+    pub fn function_framework(&self, key: &str) -> Option<&FunctionFramework> {
+        self.framework_config.iter().find(|(id, _)| id == key).map(|(_, item)| item)
+    }
+
+    pub fn framework_defaults<'a>(
+        &self,
+        framework: &'a FunctionFramework,
+        runtime: &str,
+    ) -> Result<(&'a str, &'a str)> {
+        if !self.versions.group(&framework.group).iter().any(|id| id == runtime) {
+            return Err(crate::Error::with_message(
+                crate::ErrorType::FunctionRuntimeUnsupported,
+                format!(r#"{} does not support runtime "{runtime}"."#, framework.name),
+            ));
+        }
+        Ok((&framework.entrypoint, &framework.install_command))
+    }
+
     /// The frameworks a new function can pick, with the versions that aren't deprecated.
     pub async fn list_function_frameworks(&self, queries: StaticList, total: bool) -> Result<FrameworkList> {
         let at = Timestamp::now();

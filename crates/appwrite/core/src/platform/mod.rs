@@ -544,6 +544,12 @@ impl Route {
         matches!(self.action, Serve::Ready(_))
     }
 
+    /// Reuse a route in an edition that still serves it through PHP outside development.
+    pub fn into_ready(mut self) -> Self {
+        self.action = self.action.ready();
+        self
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
@@ -778,6 +784,17 @@ pub trait Hooks: Send + Sync + 'static {
         defaults: RealtimeLimits,
     ) -> BoxFuture<'a, Result<RealtimeLimits>> {
         Box::pin(async move { Ok(defaults) })
+    }
+
+    /// Fields the edition adds to a Realtime greeting or authentication reply.
+    /// These connections have no HTTP request context.
+    fn realtime_account<'a>(
+        &'a self,
+        _state: &'a State,
+        _project: &'a Project,
+        _user: &'a User,
+    ) -> BoxFuture<'a, Result<crate::response::Extension>> {
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// `passwordValidator` hook, called before storing a plaintext password.

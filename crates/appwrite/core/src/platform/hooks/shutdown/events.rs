@@ -10,7 +10,6 @@ use futures_util::TryStreamExt;
 use php_std::json::Flags;
 use serde_json::Value;
 use serde_json::value::RawValue;
-use utopia_database::value::to_text;
 use utopia_database::{Database, PermissionType, Query};
 
 use super::{Job, raw};
@@ -18,6 +17,7 @@ use crate::database::Databases;
 use crate::database::documents::Attributes;
 use crate::database::memberships::PRIVACY as MEMBERSHIP_PRIVACY;
 use crate::event::{self, FunctionMessage, WebhookMessage};
+use crate::platform::hooks::resources::database_listeners::function_events_key;
 
 /// For both tries of the functions events lookup together.
 const FUNCTION_EVENTS_TIMEOUT: Duration = Duration::from_secs(5);
@@ -31,19 +31,32 @@ impl Job {
         payload: &RawValue,
     ) {
         let Some(first) = events.first() else { return };
+        // Rules, migrations, monitors, deployments, a database's columns, attributes and indexes,
+        // and the project's own events are project data for the Console (`fromPayload()`'s
+        // `projectId` of `console`). They are decided here, before any target of the project,
+        // and published to the Console only (`Realtime::trigger()` skips every other project):
+        // their roles are the project's read roles, which inside the project could match one of
+        // its own teams with the same ID. Whatever the outcome, nothing below runs for them.
+        // The users, teams and presences events that `trigger()` lets through for the console
+        // project are none of these, so no event takes both paths.
+        if event::is_console_only(pattern) {
+            let read = self.project.read_roles();
+            let user_id = params.iter().find(|(key, _)| key == "userId").map(|(_, value)| value.as_str());
+            let message = event::console_realtime_target(pattern, params, &self.project.id, &read)
+                .and_then(|target| target.message(user_id, events, payload));
+            if let Some(message) = message
+                && let Err(e) = self.state.publish("realtime", &message).await
+            {
+                self.publish_failure("realtime", &e.to_string());
+            }
+            return;
+        }
         // The member comes from the payload as rendered, before the fields
         // realtime leaves out (`fromPayload()` reads the whole payload).
         let member = serde_json::from_slice::<Value>(&self.payload)
             .ok()
             .and_then(|p| p.get("userId").and_then(Value::as_str).map(str::to_owned));
-        // A proxy rule change reaches the Console connections of project readers.
-        let rule_update = pattern == "rules.[ruleId].update";
         let target = match (&self.database, &self.bucket) {
-            (None, None) if rule_update => Some(event::RealtimeTarget {
-                channels: vec!["console".to_owned(), format!("projects.{}", self.project.id)],
-                roles: self.project.read_roles(),
-                permissions_changed: false,
-            }),
             (Some(database), _) => {
                 // `fromPayload()` reads the payload as rendered, before the sensitive keys go.
                 let payload = serde_json::from_slice::<Value>(&self.payload).unwrap_or(Value::Null);
@@ -67,12 +80,14 @@ impl Job {
                 let payload = serde_json::from_slice(&self.payload).unwrap_or(Value::Null);
                 event::presence_realtime_target(pattern, params, &payload)
             }
+            (None, None) if pattern.starts_with("reports.") => {
+                event::report_realtime_target(pattern, params, self.project.team_id.as_deref())
+            }
             (None, None) => event::realtime_target(pattern, params, member.as_deref()),
         };
         let Some(target) = target else { return };
         let user_id = params.iter().find(|(key, _)| key == "userId").map(|(_, value)| value.as_str());
-        let project_id = if rule_update { "console" } else { &self.project.id };
-        let Some(message) = event::realtime_message(project_id, &target, user_id, events, payload) else {
+        let Some(message) = event::realtime_message(&self.project.id, &target, user_id, events, payload) else {
             return;
         };
         if let Err(e) = self.state.publish("realtime", &message).await {
@@ -143,18 +158,7 @@ impl Job {
         }
         let db = self.state.databases.project(&self.project, Databases::unchecked()).ok()?;
         Databases::scope(&db, &self.scope);
-        Some(self.events_key(&db).await)
-    }
-
-    async fn events_key(&self, db: &Database) -> String {
-        format!(
-            "{}-cache-{}:{}:{}:project:{}:functions:events",
-            db.cache_name(),
-            db.hostname().await.ok().flatten().unwrap_or_default(),
-            db.namespace(),
-            to_text(&db.tenant()),
-            self.project.id
-        )
+        Some(function_events_key(&db, &self.project.id).await)
     }
 
     /// The events the project's functions subscribe to. The request has
@@ -202,7 +206,7 @@ impl Job {
     async fn load_function_events(&self) -> crate::Result<Vec<String>> {
         let db = self.state.databases.project(&self.project, Databases::unchecked())?;
         Databases::scope(&db, &self.scope);
-        let key = self.events_key(&db).await;
+        let key = function_events_key(&db, &self.project.id).await;
         // `v2` held a PHP array; `v3` is a native `Vec<String>`.
         const FIELD: &str = "rust:functions:events:v3";
         if let Ok(Some(cached)) = self.state.cache.load_native::<Vec<String>>(&key, 3600, FIELD).await {

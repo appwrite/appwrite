@@ -16,6 +16,13 @@ class Client
     public const METHOD_HEAD = 'HEAD';
     public const METHOD_OPTIONS = 'OPTIONS';
 
+    /** The gateway run sets a PHP control endpoint and explicitly clears the direct Rust endpoint. */
+    public static function usesRustGateway(): bool
+    {
+        return \getenv('_APP_E2E_RUST_ENDPOINT') === ''
+            && (string) \getenv('_APP_E2E_PHP_ENDPOINT') !== '';
+    }
+
     /**
      * Is Self Signed Certificates Allowed?
      *
@@ -117,6 +124,12 @@ class Client
      */
     public function call(string $method, string $path = '', array $headers = [], mixed $params = [], bool $decode = true, bool $followRedirects = true, int $timeout = 120): array
     {
+        if ($method === self::METHOD_GET && self::usesRustGateway()
+            && \preg_match('~^/(project|reports|migrations|webhooks)(/|$)~', $path)
+        ) {
+            $followRedirects = false;
+        }
+
         $dryRun = $this->dryRun($method, $path, $headers, $params);
 
         $responseHeaders = [];

@@ -69,6 +69,10 @@ impl Binding {
         })
     }
 
+    pub(crate) fn impersonating(&self) -> bool {
+        self.target.is_some()
+    }
+
     pub(crate) fn is_admin(&self) -> bool {
         self.admin.is_some()
     }

@@ -10,9 +10,11 @@
 //! of its subscriptions, filtered by their queries. Connections are counted per owner and
 //! credentials checked for expiry before delivery. Clients can change subscriptions, and
 //! permission changes trigger a fresh check of the roles that may read each event.
-//! Changing users, usage, presence and the console's own events are still to come.
+//! A session message can replace the user and rebind account channels. Usage, presence
+//! and the console's own events are still to come.
 
 mod access;
+mod authentication;
 mod caller;
 mod channels;
 mod connection;

@@ -39,6 +39,10 @@ impl Versions {
         Some(Self { all, ends })
     }
 
+    pub(super) fn ids(&self) -> impl Iterator<Item = &str> {
+        self.all.iter().map(|(id, _)| id.as_str())
+    }
+
     /// `RuntimeStages::selectable()`: whether `version` is still offered.
     pub(super) fn selectable(&self, version: &str, at: Timestamp) -> bool {
         self.ends.get(version).is_none_or(|end| *end > at)
