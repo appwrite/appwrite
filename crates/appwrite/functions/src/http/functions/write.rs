@@ -77,8 +77,11 @@ impl create::Params {
         let function = db.create_document("functions", row).await.map_err(|error| {
             if error.is_a(Kind::Duplicate) { Error::new(ErrorType::FunctionAlreadyExists) } else { error.into() }
         })?;
-        context.purge_function_events(&db).await?;
-        attach(context.project(), &db, &context.platform_db()?, function).await
+        // A failed purge must not interrupt schedule completion. Schedule errors take precedence.
+        let purge = context.purge_function_events(&db).await;
+        let function = attach(context.project(), &db, &context.platform_db()?, function).await?;
+        purge?;
+        Ok(function)
     }
 }
 
@@ -91,8 +94,11 @@ impl update::Params {
         let db = context.db()?;
         context.commit();
         let function = self.persist(&db, &prepared).await?;
-        context.purge_function_events(&db).await?;
-        finish(context.project(), &db, &platform, function).await
+        // A failed purge must not interrupt schedule completion. Schedule errors take precedence.
+        let purge = context.purge_function_events(&db).await;
+        let function = finish(context.project(), &db, &platform, function).await?;
+        purge?;
+        Ok(function)
     }
 
     /// The initial read decides whether PHP must handle this request. Recheck
