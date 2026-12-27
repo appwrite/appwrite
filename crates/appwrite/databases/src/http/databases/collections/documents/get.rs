@@ -73,7 +73,7 @@ impl Input for ProductTransactionId {
     type Output = Option<String>;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
-        let value = context.optional(name, Json::Null, &Nullable(appwrite_core::validators::uid()))?;
+        let value = context.optional(name, Json::Null, &appwrite_core::validators::uid())?;
         Ok(value.as_str().map(str::to_owned))
     }
 }

@@ -13,9 +13,10 @@ use tokio::time::{Instant, timeout_at};
 use appwrite_core::platform::State;
 
 use crate::access::{Binding, Denied, Grant, Reads, Subject, expired};
-use crate::channels::Subscription;
+use crate::authentication::Session;
+use crate::channels::{self, Subscription};
 use crate::filter::{Filter, Payload};
-use crate::open::Opened;
+use crate::open::{Opened, Refusal};
 use crate::outbox::{Frame, Outbox};
 
 /// The role of an event everybody may read (`Role::any()`).
@@ -94,6 +95,53 @@ fn listeners(subscriptions: &[(String, Subscription)]) -> HashMap<String, Arc<Ve
 }
 
 impl Listening {
+    pub(crate) fn revision(&self) -> u64 {
+        self.index.revision()
+    }
+
+    /// Check the new owner's limit before releasing the old one. Delivery, refresh
+    /// and subscription changes all see the same boundary between the two users.
+    pub(crate) fn authenticate(&self, opened: &mut Opened, session: Session, revision: u64) -> Result<bool, Refusal> {
+        let mut subscriptions = opened.subscriptions.clone();
+        channels::rebind(&mut subscriptions, &opened.subscriber, &session.user);
+        let channels = listeners(&subscriptions);
+        let mut index = self.index.lock();
+        if revision != index.revision
+            || !matches!(*self.permission.borrow(), Permission::Active(_))
+            || expired(session.binding.deadline)
+        {
+            return Ok(false);
+        }
+        let switching = opened.subscriber != session.user;
+        let place = if switching {
+            opened.owners.admit(&opened.project, Some(&session.user), "").map_err(|_| Refusal {
+                code: 1013,
+                message: "Too many open connections. Close an existing connection and try again.".to_owned(),
+            })?
+        } else {
+            None
+        };
+        let Some(mut held) = index.remove(self.connection) else {
+            return Err(Refusal::policy("Connection is closed."));
+        };
+        if switching {
+            opened.place = place;
+        }
+        opened.subscriber = session.user;
+        opened.subscriptions = subscriptions;
+        opened.roles = session.roles;
+        opened.binding = Some(session.binding.clone());
+        held.binding = Some(session.binding.clone());
+        held.roles = Arc::new(opened.roles.clone());
+        held.deadline = session.binding.deadline;
+        held.channels = channels;
+        held.outbox.discard_pending();
+        held.permission.send_replace(Permission::Active(Grant { roles: held.roles.clone(), deadline: held.deadline }));
+        held.outbox.push(Frame::whole(session.reply));
+        index.insert(self.connection, held);
+        Ok(true)
+    }
+
     /// Compile outside the lock. The acknowledgement precedes every event matched by
     /// the new subscriptions. Concurrent permission checks keep the same sender.
     pub(crate) async fn replace(&self, state: &State, subscriptions: &[(String, Subscription)], reply: String) -> bool {

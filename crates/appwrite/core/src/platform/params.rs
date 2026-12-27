@@ -162,6 +162,11 @@ impl<'a> ActionContext<'a> {
         Ok(())
     }
 
+    /// Open a named project's database under the current request's scope and authorization.
+    pub fn project_db(&self, project: &Project) -> Result<Database> {
+        self.0.project_db(project)
+    }
+
     /// Ping the configured cache without exposing adapter errors.
     pub async fn cache_health(&self) -> Result<()> {
         check_cache_health(&self.0.state.cache).await

@@ -12,6 +12,7 @@
 pub(crate) mod config;
 
 mod apple;
+mod basic;
 mod bird_resend;
 mod bitbucket;
 mod chatgpt;
@@ -23,6 +24,7 @@ mod google;
 mod microsoft;
 mod mock;
 mod oidc;
+mod paypal;
 mod pkce;
 #[cfg(test)]
 mod requests;
@@ -420,10 +422,26 @@ pub(crate) fn adapter(
             state,
             scopes,
         )),
+        "box" => Box::new(form::Adapter::new(form::Service::Box, app_id, app_secret, callback, state, scopes)),
+        "dailymotion" => {
+            Box::new(form::Adapter::new(form::Service::Dailymotion, app_id, app_secret, callback, state, scopes))
+        }
+        "strava" => Box::new(form::Adapter::new(form::Service::Strava, app_id, app_secret, callback, state, scopes)),
         "dropbox" => Box::new(form::Adapter::new(form::Service::Dropbox, app_id, app_secret, callback, state, scopes)),
         "netlify" => Box::new(form::Adapter::new(form::Service::Netlify, app_id, app_secret, callback, state, scopes)),
         "wordpress" => {
             Box::new(form::Adapter::new(form::Service::WordPress, app_id, app_secret, callback, state, scopes))
+        }
+        "figma" => Box::new(basic::Adapter::new(basic::Service::Figma, app_id, app_secret, callback, state, scopes)),
+        "spotify" => {
+            Box::new(basic::Adapter::new(basic::Service::Spotify, app_id, app_secret, callback, state, scopes))
+        }
+        "zoom" => Box::new(basic::Adapter::new(basic::Service::Zoom, app_id, app_secret, callback, state, scopes)),
+        "paypal" => {
+            Box::new(paypal::Adapter::new(paypal::Service::PayPal, app_id, app_secret, callback, state, scopes))
+        }
+        "paypalSandbox" => {
+            Box::new(paypal::Adapter::new(paypal::Service::PayPalSandbox, app_id, app_secret, callback, state, scopes))
         }
         "x" => Box::new(x::X::new(app_id, app_secret, callback, state, scopes)),
         _ => return None,
@@ -432,13 +450,16 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 18] = [
+pub(crate) const PORTED: [&str; 26] = [
     "apple",
     "bird",
     "bitbucket",
+    "box",
     "chatgpt",
+    "dailymotion",
     "discord",
     "dropbox",
+    "figma",
     "github",
     "gitlab",
     "google",
@@ -448,9 +469,14 @@ pub(crate) const PORTED: [&str; 18] = [
     "mock-no-email",
     "mock-unverified",
     "netlify",
+    "paypal",
+    "paypalSandbox",
     "resend",
+    "spotify",
+    "strava",
     "wordpress",
     "x",
+    "zoom",
 ];
 
 /// `json_decode($json, true)` when it decodes to an array: an object's entries, or a list's under
