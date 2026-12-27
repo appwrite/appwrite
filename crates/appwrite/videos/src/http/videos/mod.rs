@@ -1,4 +1,4 @@
-//! The routes of `Modules/Videos/Http`, in PHP's service order.
+//! The routes under `/v1/videos`, in the order the SDK specs list them.
 
 use http::StatusCode;
 use serde_json::{Value as Json, json};
@@ -214,7 +214,7 @@ impl Parameter for Dimension {
     }
 }
 
-/// A validated integer, as PHP's `int` argument receives it.
+/// A validated integer.
 fn integer(value: &Json) -> i64 {
     Range::value(value).unwrap_or_else(|| php_std::format::Arg::from(value).to_int())
 }

@@ -1,4 +1,4 @@
-//! `Appwrite\Video\Timeline`: the scrubbing timeline's cue file.
+//! The scrubbing timeline's cue file.
 
 /// `withProjectOnThumbnailCues()`: every thumbnail cue with `query` ahead of its `#xywh=`
 /// fragment, so a player can fetch it. Older jobs wrote the sheets as `previews/` or `sprites/`.

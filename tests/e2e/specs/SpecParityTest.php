@@ -19,7 +19,6 @@ use Appwrite\Platform\Modules\Projects\Services\Http as ProjectsService;
 use Appwrite\Platform\Modules\Reviews\Services\Http as ReviewsService;
 use Appwrite\Platform\Modules\Sites\Services\Http as SitesService;
 use Appwrite\Platform\Modules\VCS\Services\Http as VCSService;
-use Appwrite\Platform\Modules\Videos\Services\Http as VideosService;
 use Appwrite\Platform\Modules\Webhooks\Services\Http as WebhooksService;
 use Appwrite\SDK\Declaration;
 use Appwrite\SDK\Method;
@@ -133,7 +132,6 @@ final class SpecParityTest extends TestCase
         yield 'Sites' => ['Sites', SitesService::class];
         yield 'Databases' => ['Databases', DatabasesService::class];
         yield 'VCS' => ['VCS', VCSService::class];
-        yield 'Videos' => ['Videos', VideosService::class];
         yield 'Webhooks' => ['Webhooks', WebhooksService::class];
         yield 'Migrations' => ['Migrations', MigrationsService::class];
         yield 'Organization' => ['Organization', OrganizationService::class];
@@ -156,7 +154,7 @@ final class SpecParityTest extends TestCase
     {
         $rustOnly = static fn (array $methods) => \array_filter($methods, ParametersTest::rustOnly(...), ARRAY_FILTER_USE_KEY);
 
-        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods([RustRoutes::users(), RustRoutes::storage(), RustRoutes::module('teams'), RustRoutes::module('locale'), RustRoutes::module('avatars')])));
+        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods([RustRoutes::users(), RustRoutes::storage(), RustRoutes::module('teams'), RustRoutes::module('locale'), RustRoutes::module('avatars'), RustRoutes::module('videos')])));
         $locked = \array_filter(\array_map($rustOnly, ParametersTest::locked()));
 
         $this->assertNotEmpty($declared);
@@ -178,7 +176,7 @@ final class SpecParityTest extends TestCase
         new \Appwrite\Platform\Appwrite();
         $actions = (new $service())->getActions();
         $names = \array_column($routes[\strtolower($module)], 'name');
-        if (\in_array($module, ['Databases', 'Alerts', 'VCS', 'Webhooks', 'Organization', 'Project', 'Projects', 'GraphQL', 'Reviews', 'Videos', 'Functions'], true)) {
+        if (\in_array($module, ['Databases', 'Alerts', 'VCS', 'Webhooks', 'Organization', 'Project', 'Projects', 'GraphQL', 'Reviews', 'Functions'], true)) {
             // Callback and other internal actions have no SDK method.
             $actions = \array_filter($actions, static fn ($action) => !empty($action->getLabels()['sdk']));
         }

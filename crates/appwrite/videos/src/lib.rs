@@ -1,4 +1,4 @@
-//! The Videos service (`src/Appwrite/Platform/Modules/Videos`): videos, their renditions,
+//! The Videos service: videos, their renditions,
 //! captions, timeline and thumbnails, and the manifests and segments players fetch.
 //!
 //! The routes only queue the jobs: probing, encoding and packaging a video is the videos

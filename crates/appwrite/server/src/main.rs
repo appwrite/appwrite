@@ -251,11 +251,11 @@ mod tests {
             assert_eq!(normalised(&compose_rule(&development, router)), expected, "{router}");
         }
 
-        // The self-hosted file routes the same modules plus Avatars, Storage, Locale and S3 on the configured domains.
+        // The self-hosted file routes the same modules plus Avatars, Storage, Locale, S3 and Videos on the configured domains.
         let self_hosted = std::fs::read_to_string(root().join("docker-compose.yml")).unwrap();
         let hosts = "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`))";
         let expected = format!(
-            "{hosts} && ({} || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && {guard}",
+            "{hosts} && ({} || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`) || PathPrefix(`/v1/videos`)) && {guard}",
             prefixes(&modules)
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
@@ -297,7 +297,6 @@ mod tests {
             "/v1/console/templates/email",
             "/v1/console/scopes",
             "/v1/mock",
-            "/v1/videos",
         ] {
             assert!(!live.contains(path), "{path} must stay out of the live matcher");
         }

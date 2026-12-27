@@ -55,6 +55,12 @@ final class RetiredTest extends TestCase
             $this->assertSame($retired, Retired::serves(new Request($avatars)), $uri);
         }
 
+        $videos = new SwooleRequest();
+        foreach (['/v1/videos' => true, '/v1/videos/v/outputs/hls/master.m3u8' => true, '/v1//videos/codecs' => true, '/v1/videosx' => false, '/v1/project/videos/profiles' => false] as $uri => $retired) {
+            $videos->server = ['request_method' => 'GET', 'request_uri' => $uri];
+            $this->assertSame($retired, Retired::serves(new Request($videos)), $uri);
+        }
+
         $teams = new SwooleRequest();
         foreach ([
             '' => ['GET', 'HEAD', 'POST'],
