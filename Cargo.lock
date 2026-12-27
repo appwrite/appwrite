@@ -249,6 +249,7 @@ dependencies = [
  "serde_json",
  "utopia-database",
  "utopia-http",
+ "utopia-php-std",
 ]
 
 [[package]]

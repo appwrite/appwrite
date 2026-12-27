@@ -31,7 +31,7 @@ async fn action(ctx: &mut ActionContext<'_>, Params { id }: Params) -> Result<Re
     let message = appwrite_core::event::delete_message(
         &ctx.project().message_payload(),
         "report",
-        utopia_database::Value::Array(row.plain_copy()).to_json(),
+        php_std::Value::Array(row.plain_copy()).to_json(),
     );
     // The row is already gone. Never retry a publish with an unknown outcome here.
     ctx.publisher()
