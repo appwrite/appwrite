@@ -99,7 +99,7 @@ Code that extends, subclasses, adapts or wraps a Utopia library goes in `src/App
 
 ## Modules
 
-Users, Teams and Storage are served only by the Rust API and have no PHP module. Other services can have the same route in both, so check `crates/appwrite/` and `crates/utopia/` before you change an endpoint, and keep both sides in step.
+Users, Teams, Storage, Locale, S3 and Avatars are served only by the Rust API and have no PHP module. Other services can have the same route in both, so check `crates/appwrite/` and `crates/utopia/` before you change an endpoint, and keep both sides in step.
 
 Each module under `src/Appwrite/Platform/Modules/` owns one domain: HTTP endpoints, optional workers, and rarely CLI tasks. Generally each API service is its own module; put related code under one roof. Register new modules in `src/Appwrite/Platform/Appwrite.php`.
 

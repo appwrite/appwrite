@@ -18,7 +18,15 @@ mod layers;
 mod lifecycle;
 mod read_ahead;
 mod state;
+mod timelimit;
 
+/// Which origins a project accepts. The realtime server checks the origin of an opening
+/// connection with these, by the rules of a request, and has no request context to ask.
+pub mod origin {
+    pub use super::hooks::resources::hostnames::{
+        Rule, allowed_hostnames, allowed_schemes, origin_domain, rule_document, rule_for,
+    };
+}
 pub mod params;
 pub mod pwned;
 
@@ -36,9 +44,11 @@ use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Rout
 
 pub use context::{Context, Emission, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
+pub const RESOURCE_TOKEN_MAX_AGE: i64 = hooks::resources::resource_token::RESOURCE_TOKEN_MAX_AGE;
 pub use params::ActionContext;
 pub use read_ahead::remember;
 pub use state::{Backends, BootError, State};
+pub use timelimit::Timelimit;
 
 use crate::Result;
 use crate::config::Config;
@@ -535,6 +545,12 @@ impl Route {
         matches!(self.action, Serve::Ready(_))
     }
 
+    /// Reuse a route in an edition that still serves it through PHP outside development.
+    pub fn into_ready(mut self) -> Self {
+        self.action = self.action.ready();
+        self
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
@@ -635,6 +651,8 @@ macro_rules! route {
     };
     (@handler [$($params:ident)?] serve: Rust($action:path) $(,)?) => { $crate::action!($action $(, $params)?) };
     (@handler [$($params:ident)?] action: $action:path $(,)?) => { $crate::action!($action $(, $params)?) };
+    // The declared params document the route; its action reads them from the raw context.
+    (@handler [$params:ident] serve: Raw($action:path) $(,)?) => { $crate::action!($action) };
     (@or [$default:expr]) => { $default };
     (@or [$default:expr] $value:expr) => { $value };
 }
@@ -702,6 +720,14 @@ impl ProjectPhase<'_> {
     }
 }
 
+/// The most subscriptions, channels and queries one Realtime connection may hold.
+#[derive(Clone, Copy)]
+pub struct RealtimeLimits {
+    pub subscriptions: usize,
+    pub channels: usize,
+    pub queries: usize,
+}
+
 /// The names a project's clients address it by (PHP: the `Project` document's `getSessionKey()`,
 /// `getDeviceKey()` and `getCallbackScheme()`), as [`Hooks::project_names`] gives them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -727,16 +753,51 @@ impl ProjectNames {
     }
 }
 
+/// Extends a rendered response using its stored row. Prepared once per request.
+pub type ModelExtension = Box<dyn Fn(&utopia_database::Document, &mut Map<String, Value>) + Send + Sync>;
+
+/// An additional project policy. The platform supplies the ID separately from its settings.
+pub struct ProjectPolicy {
+    pub id: &'static str,
+    pub settings: fn(&Project) -> Map<String, Value>,
+}
+
 /// Extension points for editions built on top of CE (e.g. Appwrite Cloud).
 ///
 /// All methods have CE defaults. Hooks are called a handful of times per
 /// request at most, so dynamic dispatch is negligible.
 pub trait Hooks: Send + Sync + 'static {
+    /// Built once for the ordinary rate limits when Redis is configured.
+    /// CE uses Redis directly.
+    fn timelimit_breaker(&self) -> Option<utopia_circuit_breaker::CircuitBreaker> {
+        None
+    }
+
     /// Plan flags for the request's project (`$plan`); `None` means no plan restrictions. A
     /// hook that resolves the plan keeps it in [`Context::extensions`] from [`Hooks::project`]:
     /// CE's own hooks read it before [`Hooks::init`] runs.
     fn plan(&self, _context: &Context) -> Option<Map<String, Value>> {
         None
+    }
+
+    /// Apply the project's plan when a WebSocket opens outside the HTTP request lifecycle.
+    fn realtime_limits<'a>(
+        &'a self,
+        _project: &'a Project,
+        defaults: RealtimeLimits,
+    ) -> BoxFuture<'a, Result<RealtimeLimits>> {
+        Box::pin(async move { Ok(defaults) })
+    }
+
+    /// Fields the edition adds to a Realtime greeting or authentication reply.
+    /// These connections have no HTTP request context.
+    fn realtime_account<'a>(
+        &'a self,
+        _state: &'a State,
+        _project: &'a Project,
+        _user: &'a User,
+    ) -> BoxFuture<'a, Result<crate::response::Extension>> {
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// `passwordValidator` hook, called before storing a plaintext password.
@@ -776,6 +837,27 @@ pub trait Hooks: Send + Sync + 'static {
     /// and billing fields, and names an environment by the project it belongs to.
     fn project_model(&self, _context: &Context, _row: &utopia_database::Document, _answer: &mut Map<String, Value>) {}
 
+    /// Prepared for monitor list, get and usage create/update before any write. The returned
+    /// function runs after response format conversion, on answers only, not event payloads.
+    fn monitor_model(&self, _context: &Context) -> Result<Option<ModelExtension>> {
+        Ok(None)
+    }
+
+    /// Extends alert list and get answers after response format conversion.
+    fn alert_model(&self, _context: &Context) -> Result<Option<ModelExtension>> {
+        Ok(None)
+    }
+
+    /// Additional schedule resource type, backing collection and missing resource error.
+    fn schedule_resource(&self) -> Option<(&'static str, &'static str, crate::ErrorType)> {
+        None
+    }
+
+    /// Extra policies for validation, list and get. Built-in IDs take precedence.
+    fn policies(&self) -> &'static [ProjectPolicy] {
+        &[]
+    }
+
     /// Adds what a project of the edition can switch on and off besides CE's.
     fn switches(&self, _switches: &mut crate::switches::Switches) {}
 
@@ -798,6 +880,17 @@ pub trait Hooks: Send + Sync + 'static {
     /// key's project check still compare the request against the project it named.
     fn project<'a>(&'a self, _phase: ProjectPhase<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
+    }
+
+    /// Whether this route uses the platform database for its acting project.
+    /// Explicit lookups of another project's database are independent of this choice.
+    fn use_platform_database(&self, _route: &Route, _project: &Project, _region: &str) -> bool {
+        false
+    }
+
+    /// Whether to start speculative loads from the project's own database before project resolution.
+    fn project_read_ahead(&self, _project: &Project, _region: &str) -> bool {
+        true
     }
 
     /// Starts the cache loads [`Hooks::project`] and [`Hooks::init`] will make from the platform
@@ -1026,15 +1119,29 @@ pub trait Hooks: Send + Sync + 'static {
     /// request PHP served or in shadow mode, but for one dropped while PHP still had it.
     fn answered(&self, _answered: &Answered<'_>) {}
 
+    /// What to record of an `api` request once its answer is known, a failed one too, taken while
+    /// its context exists: keep small owned values, not the context. Called on every request, so it
+    /// does nothing for a route the edition does not measure. Not called for a declined request, which
+    /// PHP serves and measures, or in shadow mode. Nothing by default.
+    fn measure(&self, _context: &Context) -> Option<Measure> {
+        None
+    }
+
     /// Edits a request's usage message before it is published: `message` is
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
     fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
 
     /// Edits the usage message of an execution that ran within the request `context` serves,
-    /// before it is published: `{project, metrics, reduce}` as CE builds it. Cloud adds what its
-    /// `Usage` listener and `Event\Message\Usage` add: the client, the team and the time.
-    fn execution_usage<'a>(&'a self, _context: &'a Context, _message: &'a mut Value) -> BoxFuture<'a, ()> {
+    /// before it is published: `{project, metrics, reduce}` as CE builds it for `event`. Cloud
+    /// adds what its `Usage` listener and `Event\Message\Usage` add: the run's request, the client,
+    /// the region, the team and the time.
+    fn execution_usage<'a>(
+        &'a self,
+        _context: &'a Context,
+        _event: &'a crate::bus::events::ExecutionCompleted,
+        _message: &'a mut Value,
+    ) -> BoxFuture<'a, ()> {
         Box::pin(async {})
     }
 
@@ -1057,6 +1164,28 @@ pub trait Hooks: Send + Sync + 'static {
         _context: &'a mut Context,
         _database: &'a utopia_database::Document,
     ) -> BoxFuture<'a, Result<Option<Database>>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Runs before an action writes to the database of a project the request names itself
+    /// ([`Context::project_db`]), which no step of the request's own project covers: Cloud leaves
+    /// the write to PHP while that project moves databases. Nothing by default.
+    fn project_write<'a>(&'a self, _context: &'a mut Context, _project: &'a Project) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// The databases of `product` (a database's `type`) as an edition's `database` model renders
+    /// them, one for each of `documents` in their order, for the routes that read databases. `db`
+    /// is the handle that read them. `None`, the default, renders CE's model, which an edition with
+    /// a model of its own never answers with: the route then stays with PHP. An edition that cannot
+    /// read what its model needs fails the request.
+    fn database_models<'a>(
+        &'a self,
+        _context: &'a Context,
+        _db: &'a Database,
+        _product: &'a str,
+        _documents: &'a [utopia_database::Document],
+    ) -> BoxFuture<'a, Result<Option<Vec<crate::response::rules::Content>>>> {
         Box::pin(async { Ok(None) })
     }
 
@@ -1140,6 +1269,12 @@ pub trait Hooks: Send + Sync + 'static {
         HashMap::new()
     }
 
+    /// Drops the public copies of a video's segments an edition keeps at a CDN, by the
+    /// `Surrogate-Key` they are served with (`Modules/Videos/SegmentCache.php`). CE keeps none.
+    fn purge_video_segments<'a>(&'a self, _project_id: &'a str, _video_id: &'a str) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// The `Cache-Control` header for a Storage preview (`cacheControlForStorage`).
     ///
     /// CE always answers `private, max-age={max_age}`. An edition may answer `public,
@@ -1198,6 +1333,15 @@ pub struct Answered<'a> {
     pub project: &'a str,
     pub pools: &'a utopia_pools::Timings,
 }
+
+/// Records a request with its answer's status and the time from its arrival to the answer
+/// ([`Hooks::measure`]).
+pub type Measure = Arc<dyn Fn(u16, std::time::Duration) + Send + Sync>;
+
+/// The status a synchronous execution ended with, `completed` or `failed`, in
+/// [`Context::extensions`] for [`Hooks::measure`].
+#[derive(Clone, Copy)]
+pub struct ExecutionStatus(pub &'static str);
 
 /// A slow answer, as [`Hooks::slow_answer`] sees it.
 pub struct SlowAnswer {

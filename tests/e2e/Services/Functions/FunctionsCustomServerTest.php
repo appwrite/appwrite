@@ -31,6 +31,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Auth\Proofs\Token;
 use Utopia\Auth\Store;
 use Utopia\Bus\Bus;
@@ -54,6 +55,7 @@ final class FunctionsCustomServerTest extends Scope
     use FunctionsBase;
     use ProjectCustom;
     use SideServer;
+    use WithoutHandover;
 
     protected static array $testFunctionCache = [];
     protected static array $testDeploymentCache = [];
@@ -330,6 +332,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testCreateFunction(): void
     {
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */
@@ -619,6 +623,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testUpdateFunction(): void
     {
+        $this->useRust();
+
         // Create fresh function for this test since it modifies the function
         $function = $this->createFunction([
             'functionId' => Id::unique(),
@@ -716,6 +722,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testUpdateFunctionPreservesOmittedSettings(): void
     {
+        $this->useRust();
+
         $function = $this->createFunction([
             'functionId' => Id::unique(),
             'name' => 'Function Settings Test',
@@ -2967,6 +2975,8 @@ final class FunctionsCustomServerTest extends Scope
             $this->assertEquals('ready', $deployment['body']['status']);
         }, 50000, 500);
 
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */
@@ -3535,6 +3545,8 @@ final class FunctionsCustomServerTest extends Scope
             'activate' => true
         ]);
 
+        $this->useRust();
+
         foreach (['', '*/*'] as $runs => $accept) {
             $execution = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions', array_merge([
                 'content-type' => 'application/json',
@@ -3986,6 +3998,8 @@ final class FunctionsCustomServerTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['functions.read', 'functions.write', 'users.read']),
         ];
+        $this->useRust();
+
         $params = [
             'name' => 'Scopes within key',
             'runtime' => 'node-22',
@@ -5429,15 +5443,19 @@ final class FunctionsCustomServerTest extends Scope
                 'execute' => [Role::any()->toString()],
             ]);
 
-            $this->useRust();
+            $headers = array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders());
+            $client = $this->clientWithoutHandover();
+            $function = $this->getFunction($functionId);
+            $deploymentId = $function['body']['deploymentId'];
+            $this->assertNotEmpty($deploymentId);
 
             /**
              * Test for FAILURE
              */
-            $response = $this->client->call(Client::METHOD_DELETE, '/functions/' . $otherFunctionId . '/executions/' . $executionId, array_merge([
-                'content-type' => 'application/json',
-                'x-appwrite-project' => $this->getProject()['$id'],
-            ], $this->getHeaders()));
+            $response = $client->call(Client::METHOD_DELETE, '/functions/' . $otherFunctionId . '/executions/' . $executionId, $headers);
 
             $this->assertEquals(404, $response['headers']['status-code']);
             $this->assertEquals('execution_not_found', $response['body']['type']);
@@ -5451,12 +5469,21 @@ final class FunctionsCustomServerTest extends Scope
             /**
              * Test for SUCCESS
              */
-            $response = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, array_merge([
-                'content-type' => 'application/json',
-                'x-appwrite-project' => $this->getProject()['$id'],
-            ], $this->getHeaders()));
+            $response = $client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, $headers);
 
             $this->assertEquals(204, $response['headers']['status-code']);
+
+            $response = $client->call(Client::METHOD_DELETE, '/functions/' . $otherFunctionId . '/deployments/' . $deploymentId, $headers);
+            $this->assertSame(404, $response['headers']['status-code']);
+            $this->assertSame('deployment_not_found', $response['body']['type']);
+
+            $response = $client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/deployments/' . $deploymentId, $headers);
+            $this->assertSame(204, $response['headers']['status-code']);
+
+            $function = $this->getFunction($functionId);
+            $this->assertSame(200, $function['headers']['status-code']);
+            $this->assertEmpty($function['body']['deploymentId']);
+            $this->assertEmpty($function['body']['latestDeploymentId']);
         } finally {
             if ($otherFunctionId !== '') {
                 $this->cleanupFunction($otherFunctionId);

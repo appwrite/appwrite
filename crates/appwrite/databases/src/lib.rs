@@ -1216,12 +1216,32 @@ mod tests {
             let embeddings = route.namespace() == "embeddings";
             let resource_type = if embeddings { "embeddingsText" } else { "databases" };
             assert_eq!(route.labels().resource_type, Some(resource_type), "{}", route.path());
-            assert_eq!(route.labels().dry_run, write && route.is_rust(), "{}", route.path());
+            let container_write = matches!(
+                (route.method().as_str(), route.path()),
+                ("POST", "/v1/databases/:databaseId/collections")
+                    | ("PUT", "/v1/databases/:databaseId/collections/:collectionId")
+                    | ("POST", "/v1/tablesdb/:databaseId/tables")
+                    | ("PUT", "/v1/tablesdb/:databaseId/tables/:tableId")
+            );
+            let field = [
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/",
+            ]
+            .iter()
+            .find_map(|fields| route.path().strip_prefix(fields));
+            let field_write = match route.method().as_str() {
+                "POST" => field.is_some_and(|kind| !kind.contains('/')),
+                "PATCH" => field.and_then(|kind| kind.strip_suffix("/:key")).is_some_and(|kind| !kind.contains('/')),
+                _ => false,
+            };
+            let schema_write = container_write || field_write;
+            assert_eq!(route.labels().dry_run, write && route.is_rust() && !schema_write, "{}", route.path());
             // PHP audits no write of a transaction.
             assert_eq!(route.audit().is_some(), write && !transaction, "{}", route.path());
             assert_eq!(
                 !route.labels().abuse.is_empty(),
                 (write || post_query)
+                    && !schema_write
                     && (route.is_rust()
                         || transaction
                         || post_query

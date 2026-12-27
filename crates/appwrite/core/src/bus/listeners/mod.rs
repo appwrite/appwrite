@@ -18,7 +18,7 @@ use crate::{Error, Result};
 /// Publishes a listener's job. The error keeps the reason, which only the log shows.
 async fn publish(state: &State, queue: &str, message: Value) -> Result<()> {
     state.publisher.publish_value(queue, message).await.map_err(|error| {
-        tracing::warn!(error, queue, "queue publish failed");
-        Error::internal(error)
+        tracing::warn!(%error, queue, "queue publish failed");
+        Error::internal(error.to_string())
     })
 }

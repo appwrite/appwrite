@@ -90,6 +90,40 @@ impl From<&Document> for Repository {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Installation {
+    #[serde(rename = "$id")]
+    id: String,
+    #[serde(rename = "$createdAt")]
+    created_at: String,
+    #[serde(rename = "$updatedAt")]
+    updated_at: String,
+    provider: String,
+    organization: String,
+    provider_installation_id: String,
+    /// Only the installations' own routes ask the provider for it.
+    organization_url: &'static str,
+    personal: bool,
+    review_new_repositories: bool,
+}
+
+impl From<&Document> for Installation {
+    fn from(row: &Document) -> Self {
+        Self {
+            id: row.id().to_owned(),
+            created_at: date(row, "$createdAt"),
+            updated_at: date(row, "$updatedAt"),
+            provider: row.string_or_empty("provider"),
+            organization: row.string_or_empty("organization"),
+            provider_installation_id: row.string_or_empty("providerInstallationId"),
+            organization_url: "",
+            personal: row.boolean("personal").unwrap_or_default(),
+            review_new_repositories: row.boolean("reviewNewRepositories").unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Serialize)]
 pub(crate) struct EventList {
     pub total: i64,
     pub events: Vec<Event>,

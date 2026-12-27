@@ -68,10 +68,10 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     if photo.is_none() {
         photo = photos::registered(remote()?, &email_hash, width, height, &rating).await;
     }
+    let rendition = Rendition { width, height, quality, output };
     let photo = match photo {
-        Some(photo) => photo,
-        None => photos::drawn(ctx, Owner::User, &name, width, height).await?,
+        Some(photo) => rendition.render(photo, render::limits(ctx)).await,
+        None => rendition.draw(ctx, Owner::User, &name).await?,
     };
-    let photo = Rendition { width, height, quality, output }.render(photo, render::limits(ctx)).await;
     Ok(ctx.image(output.mime_type(), photo, PHOTO_CACHE_CONTROL))
 }

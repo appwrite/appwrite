@@ -13,6 +13,7 @@ use utopia_http::Response;
 use super::columns::{announce, find, finish, keep};
 use super::definitions::Owner;
 use super::indexes::is_available;
+use super::job::Queue;
 use super::{collection, database};
 use crate::Api;
 use crate::unported::Unported;
@@ -59,6 +60,7 @@ pub(in crate::http) async fn create(
         ])
     };
     let column = document(owner, &key, &new.description, options(&new.related, &two_way_key, "parent"));
+    let queue = Queue::of(context)?;
     let column = keep(context, api, &db, &data, owner, column).await?;
     if new.two_way {
         let mut inverse = document(partner, &two_way_key, "", options(doc.id(), &key, "child"));
@@ -71,7 +73,7 @@ pub(in crate::http) async fn create(
         }
         purge(&db, &data, owner).await?;
     }
-    announce(context, api, database_id, owner, column).await
+    announce(context, api, database_id, owner, column, &queue).await
 }
 
 /// The column of the other side; its collection is read again, which may be the one just changed.

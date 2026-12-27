@@ -1,4 +1,13 @@
+use super::store;
 use crate::http::project::*;
+use crate::model::Variable;
+use appwrite_core::Result;
+use appwrite_core::platform::params::ProjectUid;
+use appwrite_core::platform::{ActionContext, Reply};
+
+params! { Params {
+    variable_id: param!("variableId", ProjectUid, "Variable unique ID."),
+} }
 
 pub const ROUTE: Route = route!(
     Method::GET, "/v1/project/variables/:variableId",
@@ -8,6 +17,13 @@ pub const ROUTE: Route = route!(
     summary: "Get project variable",
     description: "Get a variable by its unique ID. ",
     group: "variables", auth: &["Admin","Key"],
-    params: GetVariableParams, responses: &[ok!("variable")],
-    serve: Php,
+    params: Params, responses: &[ok!("variable")],
+    serve: Ready(action),
 );
+
+async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+    let db = ctx.db()?;
+    let variable = store::find(&db, &params.variable_id).await?;
+
+    Ok(ctx.ok(&Variable::new(&variable, ctx.render())))
+}

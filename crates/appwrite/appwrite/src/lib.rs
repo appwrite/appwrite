@@ -49,10 +49,14 @@ pub use appwrite_sites as sites;
 pub use appwrite_storage as storage;
 #[cfg(feature = "teams")]
 pub use appwrite_teams as teams;
+#[cfg(feature = "tokens")]
+pub use appwrite_tokens as tokens;
 #[cfg(feature = "users")]
 pub use appwrite_users as users;
 #[cfg(feature = "vcs")]
 pub use appwrite_vcs as vcs;
+#[cfg(feature = "videos")]
+pub use appwrite_videos as videos;
 #[cfg(feature = "webhooks")]
 pub use appwrite_webhooks as webhooks;
 #[cfg(feature = "worker")]

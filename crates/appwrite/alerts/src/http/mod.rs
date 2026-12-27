@@ -6,7 +6,7 @@ use appwrite_core::database::list_cache::md5;
 use appwrite_core::platform::params::{Bool, Input, Parameter, Queries, QueryList, StaticQueries};
 use appwrite_core::platform::{ActionContext, Context, Group, Labels, Reply, Route};
 use appwrite_core::validators::{self, LIMIT_ARRAY_PARAMS_SIZE};
-use appwrite_core::{Error, ErrorType, Result, param, params, route};
+use appwrite_core::{Error, ErrorType, Result, params, route};
 use serde_json::{Value, json};
 use utopia_database::value::to_text;
 use utopia_database::{Database, Document, Query};
@@ -142,7 +142,6 @@ enum Field {
     UpdateNotify,
     UpdateSeverity,
     UpdateEscalationId,
-    Acknowledged,
     Steps,
     Repeat,
     UpdateSteps,
@@ -196,7 +195,6 @@ impl Parameter for Field {
             Self::UpdateEscalationId => {
                 json!({"default":null,"validator":"EscalationReference","optional":true,"injections":["dbForPlatform"],"example":"<ESCALATION_ID>","nullable":true})
             }
-            Self::Acknowledged => json!({"default":false,"validator":"Boolean","example":"1","loose":false}),
             Self::Steps => {
                 json!({"default":[],"validator":"JSON","example":"[{\"delay\":0,\"roles\":[\"owner\"]},{\"delay\":900,\"roles\":[\"developer\"],\"userIds\":[\"<USER_ID>\"]}]","arrayMax":LIMIT_ARRAY_PARAMS_SIZE})
             }

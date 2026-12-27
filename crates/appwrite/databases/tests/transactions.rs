@@ -2507,7 +2507,7 @@ impl appwrite_core::queue::Broker for Stuck {
         &'a self,
         queue: &'a str,
         _payload: &'a serde_json::Value,
-    ) -> appwrite_core::platform::BoxFuture<'a, Result<(), String>> {
+    ) -> appwrite_core::platform::BoxFuture<'a, Result<(), appwrite_core::queue::PublishError>> {
         Box::pin(async move {
             if queue == "v1-functions" {
                 let message = self.functions.fetch_add(1, SeqCst) + 1;
@@ -2516,7 +2516,7 @@ impl appwrite_core::queue::Broker for Stuck {
                 }
                 assert!(self.fault != Fault::Panics, "the broker panicked");
                 if self.fault == Fault::Refused {
-                    return Err("refused by the broker".to_owned());
+                    return Err("refused by the broker".into());
                 }
                 while !self.released.load(SeqCst) {
                     utopia_async::sleep(Duration::from_millis(10)).await;

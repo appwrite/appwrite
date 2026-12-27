@@ -21,6 +21,7 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 tokio = { workspace = true, features = ["macros", "sync"] }
 utopia-dsn.workspace = true
+utopia-system.workspace = true
 xxhash-rust.workspace = true
 futures-util.workspace = true
 opentelemetry.workspace = true

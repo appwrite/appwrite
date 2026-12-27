@@ -6,7 +6,7 @@ Deployable applications that live in this repository but are not part of the PHP
 | ------------------ | ---------------------------------------------------------- | -------------- |
 | [console](console) | The Appwrite Console and appwrite.io, Bun + TanStack Start | `appwrite/new` |
 | [utopia/docs](utopia/docs) | API documentation of the Rust Utopia crates, Bun + TanStack Start | local tool |
-| [task-schedule-maintenance](task-schedule-maintenance) | The maintenance scheduler of the inactive cohort, Rust | `appwrite/appwrite:<version>-task-schedule-maintenance` |
+| [task-schedule-maintenance](task-schedule-maintenance) | The maintenance scheduler of every project, Rust | `appwrite/appwrite:<version>-task-schedule-maintenance` |
 | [task-schedule-alerts](task-schedule-alerts) | The `v1-alerts` monitor & escalation scheduler, Rust | `appwrite/appwrite:<version>-task-schedule-alerts` |
 | [task-schedule-executions](task-schedule-executions) | The `v1-functions` one-shot delayed execution scheduler, Rust | `appwrite/appwrite:<version>-task-schedule-executions` |
 | [task-schedule-functions](task-schedule-functions) | The `v1-functions` cron & interval function scheduler, Rust | `appwrite/appwrite:<version>-task-schedule-functions` |
@@ -14,7 +14,9 @@ Deployable applications that live in this repository but are not part of the PHP
 | [worker-executions](worker-executions) | The `v1-executions` queue worker for NATS installations, Rust | `appwrite/appwrite:<version>-worker-executions` |
 | [worker-functions](worker-functions) | The `v1-functions` queue worker (NATS + Redis), Rust | `appwrite/appwrite:<version>-worker-functions` |
 | [worker-mails](worker-mails) | The `v1-mails` queue worker (template rendering + SMTP), Rust | `appwrite/appwrite:<version>-worker-mails` |
+| [worker-maintenance](worker-maintenance) | The `v1-maintenance` queue worker (hands inactive projects' maintenance to the deletes queue), Rust | `appwrite/appwrite:<version>-worker-maintenance` |
 | [worker-screenshots](worker-screenshots) | The `v1-screenshots` queue worker (browser preview capture + storage), Rust | `appwrite/appwrite:<version>-worker-screenshots` |
+| [worker-videos](worker-videos) | The `v1-videos` queue worker (timelines, captions, HLS/DASH/CMAF renditions on ffmpeg), Rust | `appwrite/appwrite:<version>-worker-videos` |
 | [worker-webhooks](worker-webhooks) | The `v1-webhooks` queue worker (signed HTTP delivery + SSRF + alerts), Rust | `appwrite/appwrite:<version>-worker-webhooks` |
 
 ## Apps, packages, and app

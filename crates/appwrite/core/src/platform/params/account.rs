@@ -122,6 +122,10 @@ impl ActionContext<'_> {
         self.0.key.is_some()
     }
 
+    pub fn api_key(&self) -> Option<&crate::auth::ApiKey> {
+        self.0.key.as_ref()
+    }
+
     pub fn key_has_scope(&self, scope: &str) -> bool {
         self.0.key.as_ref().is_some_and(|key| key.scopes.iter().any(|s| s == scope))
     }

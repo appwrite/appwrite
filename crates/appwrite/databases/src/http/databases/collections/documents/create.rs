@@ -188,7 +188,8 @@ pub(crate) async fn create(context: &mut ActionContext<'_>, api: Api, creation: 
     if data.is_empty() && api != Api::Documents {
         return Err(Error::new(missing));
     }
-    if document_id.is_empty() {
+    // PHP's `empty()`.
+    if matches!(document_id.as_str(), "" | "0") {
         return Err(Error::with_message(
             missing,
             format!("{noun} ID is required when creating a single {}.", noun.to_lowercase()),

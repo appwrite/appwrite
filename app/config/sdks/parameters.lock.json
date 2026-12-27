@@ -261,17 +261,6 @@
         "avatars.deletePhoto": [
             "userId"
         ],
-        "avatars.getTeamPhoto": [
-            "teamId",
-            "width",
-            "height",
-            "quality",
-            "output"
-        ],
-        "avatars.updateTeamPhoto": [
-            "teamId",
-            "file"
-        ],
         "avatars.deleteTeamPhoto": [
             "teamId"
         ],
@@ -345,9 +334,20 @@
             "quality",
             "output"
         ],
+        "avatars.getTeamPhoto": [
+            "teamId",
+            "width",
+            "height",
+            "quality",
+            "output"
+        ],
         "avatars.updatePhoto": [
             "file",
             "userId"
+        ],
+        "avatars.updateTeamPhoto": [
+            "teamId",
+            "file"
         ],
         "databases.createDocument": [
             "databaseId",
@@ -1333,17 +1333,6 @@
         "avatars.deletePhoto": [
             "userId"
         ],
-        "avatars.getTeamPhoto": [
-            "teamId",
-            "width",
-            "height",
-            "quality",
-            "output"
-        ],
-        "avatars.updateTeamPhoto": [
-            "teamId",
-            "file"
-        ],
         "avatars.deleteTeamPhoto": [
             "teamId"
         ],
@@ -1417,9 +1406,20 @@
             "quality",
             "output"
         ],
+        "avatars.getTeamPhoto": [
+            "teamId",
+            "width",
+            "height",
+            "quality",
+            "output"
+        ],
         "avatars.updatePhoto": [
             "file",
             "userId"
+        ],
+        "avatars.updateTeamPhoto": [
+            "teamId",
+            "file"
         ],
         "console.getEmailTemplate": [
             "templateId",
@@ -5978,17 +5978,6 @@
         "avatars.deletePhoto": [
             "userId"
         ],
-        "avatars.getTeamPhoto": [
-            "teamId",
-            "width",
-            "height",
-            "quality",
-            "output"
-        ],
-        "avatars.updateTeamPhoto": [
-            "teamId",
-            "file"
-        ],
         "avatars.deleteTeamPhoto": [
             "teamId"
         ],
@@ -6062,9 +6051,20 @@
             "quality",
             "output"
         ],
+        "avatars.getTeamPhoto": [
+            "teamId",
+            "width",
+            "height",
+            "quality",
+            "output"
+        ],
         "avatars.updatePhoto": [
             "file",
             "userId"
+        ],
+        "avatars.updateTeamPhoto": [
+            "teamId",
+            "file"
         ],
         "databases.create": [
             "databaseId",

@@ -456,6 +456,38 @@ async fn jwt_issuance_reports_the_credential_that_failed() {
 }
 
 #[utopia_async::test]
+async fn a_contested_domain_is_served_only_once_issued_a_certificate() {
+    let stack = support::stack_configured("contested", "{}", |config| config.router_protection = true).await;
+    let certificates: [(&str, &[(&str, Value)]); 2] =
+        [("pending", &[]), ("issued", &[("issueDate", Value::from("2026-01-01T00:00:00.000+00:00"))])];
+    for (id, fields) in certificates {
+        stack.console.create_document("certificates", support::document(id, &[], fields)).await.unwrap();
+    }
+    for (id, certificate, served) in [("none", "", false), ("pending", "pending", false), ("issued", "issued", true)] {
+        let host = format!("{id}.example.com");
+        let rule = [
+            ("domain", Value::from(host.as_str())),
+            ("type", Value::from("api")),
+            ("status", Value::from("created")),
+            ("projectId", Value::from("p1")),
+            ("certificateId", Value::from(certificate)),
+        ];
+        let rule = stack.console.create_document("rules", support::document(id, &[], &rule)).await.unwrap();
+        let record = [
+            ("ruleInternalId", Value::from(rule.sequence_text().as_str())),
+            ("type", Value::from("TXT")),
+            ("required", Value::Bool(true)),
+        ];
+        stack.console.create_document("ruleRecords", support::document(id, &[], &record)).await.unwrap();
+
+        let response = send(&stack.platform, "POST", "/v1/account/jwts", &[("host", &host)]).await;
+        let refused = response.body.as_str().is_some_and(|html| html.contains("general_access_forbidden"));
+        assert_eq!(refused, !served, "{id}: {}", response.body);
+    }
+    remove_databases("contested");
+}
+
+#[utopia_async::test]
 async fn expired_project_and_account_keys_cannot_issue_jwts() {
     let stack = stack("jwt-keys", "{}").await;
     for (collection, owner, secret) in [("projects", "p1", "standard_retired"), ("users", "admin", "account_retired")] {

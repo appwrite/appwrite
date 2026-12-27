@@ -44,7 +44,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
     }
 
     context.event_param("siteId", site.id());
-    removal::clean_up(context, "sites", "site", site).await;
+    removal::clean_up(context, "sites", "site", site).await?;
 
     Ok(context.no_content())
 }

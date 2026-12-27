@@ -3,8 +3,8 @@
 //! value as it is.
 
 use appwrite_core::Result;
-use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter};
+use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::unported::{Reason, refuse};
 use appwrite_core::validators::LIMIT_ARRAY_PARAMS_SIZE;
 use php_std::value::truthy;
@@ -146,20 +146,20 @@ input!(
     /// The size a site builds on, by default [`DEFAULT_SITE_BUILD`] where the
     /// server and the plan allow it.
     SiteBuildSpecification -> String, Field::Specification("buildSpecifications"), |context, key| {
-        let allowed = Allowed::new(context.state.hooks.plan(context), &context.state.config, "buildSpecifications");
+        let allowed = Allowed::for_plan(&ActionContext::new(context), "buildSpecifications");
         let default = allowed.default_or(DEFAULT_SITE_BUILD);
         Ok(context.optional_str(key, default, &allowed)?.unwrap_or_default())
     }
 );
 input!(RuntimeSpecification -> String, Field::Specification("runtimeSpecifications"), |context, key| {
-    let allowed = Allowed::new(context.state.hooks.plan(context), &context.state.config, "runtimeSpecifications");
+    let allowed = Allowed::for_plan(&ActionContext::new(context), "runtimeSpecifications");
     Ok(context.optional_str(key, allowed.default(), &allowed)?.unwrap_or_default())
 });
 input!(
     KeptSpecification(plan_key: &'static str) -> Option<String>,
     Nullable(Field::Specification(plan_key)),
     |context, key| {
-        let allowed = Allowed::new(context.state.hooks.plan(context), &context.state.config, plan_key);
+        let allowed = Allowed::for_plan(&ActionContext::new(context), plan_key);
         kept(context, key, allowed, text)
     }
 );

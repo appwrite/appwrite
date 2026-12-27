@@ -25,6 +25,8 @@ import { getInboundRedirect } from '@/lib/seo/inbound-redirects'
 const LEGACY_REDIRECTS: Record<string, string> = {
   '/docs/getting-started-for-web': '/docs/quick-starts',
   '/contact': '/enterprise',
+  // Coupon page of the pre-2.0 Console, still linked from partner videos.
+  '/apply-credit': '/',
   '/docs/server/database': '/docs/references/cloud/server-nodejs/databases',
   '/docs/getting-started-for-flutter': '/docs/quick-starts/flutter',
   '/docs/getting-started-for-apple': '/docs/quick-starts/apple',

@@ -17,7 +17,7 @@ use utopia_database::{Collection, Database, Document, Kind, Value};
 use utopia_http::Response;
 
 use super::definitions::{self, Owner, Resolved};
-use super::job::{Fields, Job, Operation};
+use super::job::{Fields, Job, Operation, Queue};
 use super::{collection, database, model, sequence_text};
 use crate::Api;
 use crate::unported::Unported;
@@ -63,6 +63,21 @@ pub(in crate::http) async fn create(
     document.put("description", Value::from(description.as_str()));
     document.put("search", Value::from(format!("{id} {name} {description}").as_str()));
 
+    // Rendered before the write: a column this process cannot show is PHP's to create. What the
+    // checks below refuse is answered there, after the collection's own errors as in PHP.
+    let draft = Owner { database: &parent, collection: &document };
+    let mut width = None;
+    if let Ok(schema) = Schema::of(context, api, draft, &data, &columns, &indexes) {
+        for column in schema.column_documents {
+            model::attribute(context, api, column)?;
+        }
+        let rights = Some(permissions.clone());
+        if let Ok(draft) =
+            Collection::create(&*id, "", schema.columns, schema.indexes, rights, security, Default::default())
+        {
+            width = Some(db.adapter().attribute_width(&draft).map_err(|_| context.refuse(Unported::SchemaModel))?);
+        }
+    }
     context.commit();
     let collection = db.create_document(&catalog, document).await.map_err(|error| match error.kind() {
         Kind::Duplicate => api.already_exists(&id),
@@ -121,7 +136,7 @@ pub(in crate::http) async fn create(
     context.event_database(&parent);
     context.event_param("databaseId", database_id);
     context.event_param(api.group_param(), collection.id());
-    let mut response = rules::json(&model::collection(context, &db, api, &collection)?)?;
+    let mut response = rules::json(&model::written_collection(&db, api, &collection, width)?)?;
     response.set_status(StatusCode::CREATED);
     Ok(response)
 }
@@ -241,6 +256,15 @@ pub(in crate::http) async fn update(
         updates.put("enabled", Value::Bool(enabled));
     }
 
+    // Rendered before the write: a collection this process cannot show is PHP's to update.
+    let current = db.get_document(&catalog, id, Vec::new(), false).await?;
+    let mut width = None;
+    if !current.is_empty() {
+        model::unmeasured_collection(context, api, &current)?;
+        if api != Api::Vectors {
+            width = Some(model::width(context, &db, &current)?);
+        }
+    }
     context.commit();
     // A missing collection is no error inside the transaction, which would run it again.
     let updated = Box::pin(db.with_transaction(|| {
@@ -271,10 +295,7 @@ pub(in crate::http) async fn update(
     if purge {
         crate::write::purge_before(&crate::write::list_cache(&db, &parent, id).await).await?;
     }
-    if api == Api::Vectors {
-        return rules::json(&model::unmeasured_collection(context, api, &document)?);
-    }
-    rules::json(&model::collection(context, &db, api, &document)?)
+    rules::json(&model::written_collection(&db, api, &document, width)?)
 }
 
 pub(in crate::http) async fn delete(
@@ -289,6 +310,9 @@ pub(in crate::http) async fn delete(
     let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
     let catalog = format!("database_{}", sequence_text(&parent));
 
+    let queue = Queue::of(context)?;
+    // Rendered before the write: a collection this process cannot show is PHP's to delete.
+    let payload = model::unmeasured_collection(context, api, &document)?;
     context.commit();
     if !db.delete_document(&catalog, id).await? {
         return Err(Error::internal(format!("Failed to remove {} from DB", api.context())));
@@ -298,7 +322,6 @@ pub(in crate::http) async fn delete(
     context.event_param("databaseId", database_id);
     context.event_database(&parent);
     context.event_param(api.group_param(), document.id());
-    let payload = model::unmeasured_collection(context, api, &document)?;
     context.event_payload(&rules::Payload(&payload));
     Job {
         operation: Operation::DeleteCollection,
@@ -307,7 +330,7 @@ pub(in crate::http) async fn delete(
         collection: Some(&document),
         item: None,
     }
-    .publish(context)
+    .publish(context, &queue)
     .await?;
     Ok(context.no_content())
 }

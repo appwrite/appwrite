@@ -14,7 +14,7 @@ use crate::platform::context::Context;
 /// `APP_RESOURCE_TOKEN_ACCESS`.
 const RESOURCE_TOKEN_ACCESS: i64 = 24 * 60 * 60;
 /// `RESOURCE_TOKEN_MAX_AGE` and `RESOURCE_TOKEN_LEEWAY`.
-const RESOURCE_TOKEN_MAX_AGE: i64 = 86_400 * 365 * 10;
+pub(in crate::platform) const RESOURCE_TOKEN_MAX_AGE: i64 = 86_400 * 365 * 10;
 const RESOURCE_TOKEN_LEEWAY: i64 = 10;
 
 /// The file a resource token grants (the `resourceToken` resource).

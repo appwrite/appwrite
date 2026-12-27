@@ -15,7 +15,7 @@ pub const ROUTE: Route = route!(
     description: "Get a list of the project's monitors of every type. Use queries to filter by type, resource, severity or status, and `Query.search('search', term)` to search monitor IDs, names, metrics and resources.",
     auth: &["Admin", "Key"],
     params: Params, responses: &[(200, "monitorList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
@@ -36,8 +36,10 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     }
 
     let (page, total) = db.authorization().skip(ctx.search(&db, COLLECTION, queries, total)).await?;
+    let extension = ctx.monitor_model()?;
     let render = ctx.render();
-    let monitors = page.iter().map(|monitor| Monitor::from(monitor).render(render)).collect();
+    let monitors =
+        page.iter().map(|monitor| Monitor::answer(monitor, render, extension.as_ref())).collect::<Result<_>>()?;
 
     Ok(ctx.ok(&MonitorList { total, monitors }))
 }

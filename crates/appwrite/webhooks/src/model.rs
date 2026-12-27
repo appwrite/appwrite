@@ -52,6 +52,10 @@ impl From<&Document> for Webhook {
 
 impl Webhook {
     pub(crate) async fn load(ctx: &ActionContext<'_>, id: &str) -> Result<Self> {
+        Ok(Self::from(&Self::row(ctx, id).await?))
+    }
+
+    pub(crate) async fn row(ctx: &ActionContext<'_>, id: &str) -> Result<Document> {
         let db = ctx.platform_db()?;
         let queries = vec![Query::equal("$id", [id]), Self::owned_by(&ctx.project().sequence)];
         let row = db.authorization().skip(db.find_one(WEBHOOKS, queries)).await?;
@@ -59,7 +63,7 @@ impl Webhook {
             return Err(Error::new(ErrorType::WebhookNotFound));
         }
 
-        Ok(Self::from(&row))
+        Ok(row)
     }
 
     pub(crate) fn owned_by(project: &str) -> Query {
@@ -74,6 +78,7 @@ impl Webhook {
 pub(crate) struct WebhookModel {
     pub webhook: Webhook,
     pub render: Render,
+    pub secret: Option<String>,
 }
 
 impl Serialize for WebhookModel {
@@ -92,7 +97,7 @@ impl Serialize for WebhookModel {
             map.serialize_entry("tls", &webhook.tls)?;
             map.serialize_entry("authUsername", &webhook.username)?;
             map.serialize_entry("authPassword", "")?;
-            map.serialize_entry("secret", "")?;
+            map.serialize_entry("secret", self.secret.as_deref().unwrap_or_default())?;
         }
         if !self.render.before(1, 5, 0) {
             map.serialize_entry("enabled", &webhook.enabled)?;
@@ -103,7 +108,7 @@ impl Serialize for WebhookModel {
             map.serialize_entry("security", &webhook.tls)?;
             map.serialize_entry("httpUser", &webhook.username)?;
             map.serialize_entry("httpPass", "")?;
-            map.serialize_entry("signatureKey", "")?;
+            map.serialize_entry("signatureKey", self.secret.as_deref().unwrap_or_default())?;
         }
         map.end()
     }

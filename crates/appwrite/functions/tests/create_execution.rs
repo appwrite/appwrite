@@ -7,7 +7,8 @@ use std::sync::{
 
 use appwrite_core::ErrorType;
 use appwrite_core::auth::jwt;
-use appwrite_core::platform::{BoxFuture, Context, Hooks, Platform};
+use appwrite_core::bus::events::ExecutionCompleted;
+use appwrite_core::platform::{BoxFuture, Context, ExecutionStatus, Hooks, Measure, Platform};
 use appwrite_core::shadow::Shadow;
 use serde_json::{Value, json};
 use support::{
@@ -418,9 +419,15 @@ struct Failure {
     calls: std::sync::Mutex<Vec<String>>,
     finished: utopia_async::sync::Notify,
     messages: std::sync::Mutex<Vec<Value>>,
+    /// The status of each measured request, and the one its execution ended with.
+    measured: std::sync::Mutex<Vec<(u16, Option<&'static str>)>>,
 }
 impl appwrite_core::queue::Broker for Failure {
-    fn publish<'a>(&'a self, queue: &'a str, message: &'a Value) -> BoxFuture<'a, Result<(), String>> {
+    fn publish<'a>(
+        &'a self,
+        queue: &'a str,
+        message: &'a Value,
+    ) -> BoxFuture<'a, Result<(), appwrite_core::queue::PublishError>> {
         self.calls.lock().unwrap().push(queue.to_owned());
         self.messages.lock().unwrap().push(message.clone());
         Box::pin(async move { if queue == self.at { Err("no acknowledgement".into()) } else { Ok(()) } })
@@ -428,12 +435,23 @@ impl appwrite_core::queue::Broker for Failure {
 }
 struct Failing(Arc<Failure>);
 impl Hooks for Failing {
-    fn execution_usage<'a>(&'a self, context: &'a Context, message: &'a mut Value) -> BoxFuture<'a, ()> {
+    fn execution_usage<'a>(
+        &'a self,
+        context: &'a Context,
+        _: &'a ExecutionCompleted,
+        message: &'a mut Value,
+    ) -> BoxFuture<'a, ()> {
         Box::pin(async move { message["edition"] = json!(context.project.id) })
     }
 
     fn shutdown<'a>(&'a self, _: &'a appwrite_core::platform::Finished) -> BoxFuture<'a, ()> {
         Box::pin(async { self.0.finished.notify_one() })
+    }
+
+    fn measure(&self, context: &Context) -> Option<Measure> {
+        let recorder = self.0.clone();
+        let ended = context.extensions.get::<ExecutionStatus>().map(|status| status.0);
+        Some(Arc::new(move |status, _| recorder.measured.lock().unwrap().push((status, ended))))
     }
 
     fn broker<'a>(
@@ -481,6 +499,7 @@ async fn no_retry_or_decline_once_publish_starts() {
             calls: Default::default(),
             finished: Default::default(),
             messages: Default::default(),
+            measured: Default::default(),
         });
         let telemetry = Arc::new(utopia_telemetry::MemoryTelemetry::new());
         let api = support::configured_platform(
@@ -573,6 +592,16 @@ async fn subscribers_get_only_the_rendered_execution() {
         );
         assert!(!event.to_string().contains("private"));
     }
+    // The event names the session's user, also when the request sends a key too.
+    let key = key(&["executions.write"]);
+    for callers in [&[ADA][..], &[ADA, ("x-appwrite-key", &key)]] {
+        let reply = dry(&api, "fn1", callers, json!({"async":true})).await;
+        let queues = reply["effects"]["queues"].as_array().unwrap();
+        for queue in ["v1-functions", "v1-webhooks"] {
+            let event = queues.iter().skip(2).find(|q| q["queue"] == queue).expect(queue);
+            assert_eq!(event["payload"]["user"]["$id"], "u1", "{queue}");
+        }
+    }
     remove_databases("subscribers");
 }
 
@@ -590,6 +619,7 @@ async fn a_failed_subscriber_lookup_is_retried_counted_and_not_cached() {
             calls: Default::default(),
             finished: Default::default(),
             messages: Default::default(),
+            measured: Default::default(),
         });
         let telemetry = Arc::new(utopia_telemetry::MemoryTelemetry::new());
         let api = support::configured_platform(
@@ -823,6 +853,7 @@ async fn live(
         calls: Default::default(),
         finished: Default::default(),
         messages: Default::default(),
+        measured: Default::default(),
     });
     let hooks = Arc::new(Failing(recorder.clone()));
     let api = platform_with(pools, None, fake_redis(Commands::default()), None, hooks, Arc::new(NoTelemetry)).await;
@@ -962,6 +993,7 @@ async fn a_stage_completed_meanwhile_is_kept() {
         calls: Default::default(),
         finished: Default::default(),
         messages: Default::default(),
+        measured: Default::default(),
     });
     let hooks = Arc::new(Meanwhile { recorder: Failing(recorder.clone()), platform: seeded.platform.clone() });
     let api = platform_with(&pools, None, fake_redis(Commands::default()), None, hooks, Arc::new(NoTelemetry)).await;
@@ -1129,6 +1161,7 @@ async fn sync_executions_run_on_the_executor() {
         calls: Default::default(),
         finished: Default::default(),
         messages: Default::default(),
+        measured: Default::default(),
     });
     let api = support::configured_platform(
         &pools,
@@ -1171,6 +1204,12 @@ async fn sync_executions_run_on_the_executor() {
     // The stored headers keep the allowlist; the reply carries them all plus the execution id.
     let names: Vec<_> = reply.body["responseHeaders"].as_array().unwrap().iter().map(|h| h["name"].clone()).collect();
     assert_eq!(names, ["content-type", "x-private", "x-appwrite-execution-id"]);
+    let missing =
+        send_body(&api, "POST", "/v1/functions/none/executions", &[("content-type", "application/json")], "{}".into())
+            .await;
+    assert_eq!(missing.status, 404);
+    // The declined request is PHP's to measure.
+    assert_eq!(*recorder.measured.lock().unwrap(), [(201, Some("completed")), (404, None)]);
     let request = seen.lock().unwrap().clone();
     assert!(request.contains("APPWRITE_FUNCTION_ID") && request.contains("ping"));
     assert!(request.contains(r#"nohup helpers/start.sh "bash helpers/express/server.sh""#));

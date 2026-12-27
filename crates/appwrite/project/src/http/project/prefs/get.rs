@@ -16,7 +16,7 @@ pub const ROUTE: Route = route!(
     description: "Get the project preferences. Preferences are a key-value object stored on the project for anyone working on it.",
     auth: &["Admin","Key"],
     params: Params, responses: &[ok!("preferences")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, _params: Params) -> Result<Reply> {

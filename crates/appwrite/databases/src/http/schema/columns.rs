@@ -20,7 +20,7 @@ use utopia_validators::object::{Text, Validator};
 use super::collections::{check_encrypted_size, check_encryption};
 use super::definitions::Owner;
 use super::indexes::{is_available, mark};
-use super::job::{Fields, Job, Operation};
+use super::job::{Fields, Job, Operation, Queue};
 use super::{collection, database, formats, model, numbers, spatial};
 use crate::Api;
 use crate::unported::Unported;
@@ -115,8 +115,11 @@ pub(in crate::http) async fn add(
     if required && is_spatial {
         spatial::check_empty(api, &data, owner).await?;
     }
+    let queue = Queue::of(context)?;
+    // Rendered before the write: a column this process cannot show is PHP's to create.
+    model::attribute(context, api, column.clone())?;
     let column = keep(context, api, &db, &data, owner, column).await?;
-    announce(context, api, database_id, owner, column).await
+    announce(context, api, database_id, owner, column, &queue).await
 }
 
 /// Stores the column and drops what the caches hold of its collection.
@@ -155,6 +158,7 @@ pub(super) async fn announce(
     database_id: &str,
     owner: Owner<'_>,
     column: Document,
+    queue: &Queue,
 ) -> Result<Response> {
     owner.event(context, database_id);
     context.event_param("attributeId", column.id());
@@ -166,9 +170,9 @@ pub(super) async fn announce(
         collection: Some(owner.collection),
         item: Some(&column),
     }
-    .publish(context)
+    .publish(context, queue)
     .await?;
-    let mut response = answer(context, api, column)?;
+    let mut response = answer(api, column)?;
     response.set_status(StatusCode::ACCEPTED);
     Ok(response)
 }
@@ -190,7 +194,7 @@ async fn store(
 }
 
 /// The column as written: PHP casts the bounds of a float (`\floatval()`), which a whole one stores as an integer.
-fn answer(context: &mut ActionContext<'_>, api: Api, mut column: Document) -> Result<Response> {
+fn answer(api: Api, mut column: Document) -> Result<Response> {
     if column.string_or_empty("type") == "double" {
         let mut options = column.array("formatOptions");
         for name in ["min", "max"] {
@@ -201,7 +205,7 @@ fn answer(context: &mut ActionContext<'_>, api: Api, mut column: Document) -> Re
         }
         column.put("formatOptions", Value::Array(options));
     }
-    rules::json(&model::attribute(context, api, column)?)
+    rules::json(&model::written_attribute(api, column)?)
 }
 
 fn check_default(api: Api, required: bool, array: bool, default: &Value) -> Result<()> {
@@ -307,6 +311,8 @@ pub(in crate::http) async fn change(
     };
     // PHP reads the key "0" as none.
     let new_key = new_key.filter(|new_key| new_key != "0");
+    // Rendered before the write: a column this process cannot show is PHP's to update.
+    model::attribute(context, api, column.clone())?;
     context.commit();
     let update = Update {
         size,
@@ -375,7 +381,7 @@ pub(super) async fn finish(
     owner.event(context, database_id);
     context.event_param("attributeId", column.id());
     context.event_param("columnId", column.id());
-    answer(context, api, column)
+    answer(api, column)
 }
 
 /// `Attribute::sameType()`: a stored big integer has either of its names.
@@ -419,6 +425,9 @@ pub(in crate::http) async fn delete(
         }
     }
 
+    let queue = Queue::of(context)?;
+    // Rendered before the write: a column this process cannot show is PHP's to delete.
+    model::attribute(context, api, column.clone())?;
     context.commit();
     let available = is_available(&column);
     if available {
@@ -437,7 +446,7 @@ pub(in crate::http) async fn delete(
     owner.event(context, database_id);
     context.event_param("attributeId", column.id());
     context.event_param("columnId", column.id());
-    let payload = model::attribute(context, api, column.clone())?;
+    let payload = model::written_attribute(api, column.clone())?;
     context.event_payload(&Payload(&payload));
     Job {
         operation: Operation::DeleteAttribute,
@@ -450,7 +459,7 @@ pub(in crate::http) async fn delete(
         collection: Some(owner.collection),
         item: Some(&column),
     }
-    .publish(context)
+    .publish(context, &queue)
     .await?;
     Ok(context.no_content())
 }

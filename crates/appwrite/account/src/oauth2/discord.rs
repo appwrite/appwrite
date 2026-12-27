@@ -106,7 +106,7 @@ impl Provider for Discord {
         &mut self.base
     }
 
-    fn login_url(&self) -> String {
+    fn login_url(&self, _signing_key: &str) -> String {
         let state = self.base.state_json();
         let scope = self.base.scope();
         let prompt = self.prompt();
@@ -210,12 +210,12 @@ mod tests {
     #[test]
     fn the_login_url_prompts_only_when_the_secret_asks() {
         let discord = Discord::new("app", "plain", "https://cb", Map::new(), &[]);
-        let url = discord.login_url();
+        let url = discord.login_url("test");
         assert!(url.starts_with("https://discordapp.com/api/oauth2/authorize?response_type=code&client_id=app&state="));
         assert!(url.ends_with("&scope=identify+email&redirect_uri=https%3A%2F%2Fcb"), "{url}");
         assert_eq!(discord.base.client_secret(), "plain");
         let prompted = Discord::new("app", r#"{"clientSecret":"cs","prompt":["none"]}"#, "", Map::new(), &[]);
-        assert!(prompted.login_url().ends_with("&prompt=none"));
+        assert!(prompted.login_url("test").ends_with("&prompt=none"));
         assert_eq!(prompted.base.client_secret(), "cs");
     }
 

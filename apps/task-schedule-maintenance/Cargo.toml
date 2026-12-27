@@ -1,6 +1,6 @@
 [package]
 name = "task-schedule-maintenance"
-description = "The maintenance scheduler of the inactive cohort: publishes each due slot of its cycle to the maintenance queue."
+description = "The maintenance schedulers: publishes each active project to the deletes queue and each slot of the inactive cohort to the maintenance queue."
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
@@ -19,8 +19,10 @@ getrandom = "0.3"
 php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std", default-features = false }
 serde_json = "1"
 time = "0.3"
-tokio = { version = "1", features = ["macros", "rt", "time"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+utopia-cache = { path = "../../crates/utopia/cache" }
 utopia-config = { path = "../../crates/utopia/config" }
+utopia-database = { path = "../../crates/utopia/database", default-features = false, features = ["mariadb-tls", "mongo", "mysql", "pool", "postgres", "postgres-tls"] }
 utopia-dsn = { path = "../../crates/utopia/dsn" }
 utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
 utopia-schedule = { path = "../../crates/utopia/schedule" }
@@ -29,6 +31,7 @@ utopia-telemetry = { path = "../../crates/utopia/telemetry" }
 utopia-validators = { path = "../../crates/utopia/validators" }
 
 [dev-dependencies]
+utopia-database = { path = "../../crates/utopia/database", default-features = false, features = ["memory"] }
 time = { version = "0.3", features = ["macros"] }
 
 [profile.release]

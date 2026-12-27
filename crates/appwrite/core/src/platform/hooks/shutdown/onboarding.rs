@@ -14,6 +14,64 @@ use crate::database::project::{ONBOARDING, Project};
 use crate::database::{Databases, filters};
 use crate::platform::context::Mode;
 
+fn actor_type(key: Option<KeyType>, has_user: bool, mode: Mode) -> &'static str {
+    match key {
+        Some(KeyType::Account) => "keyAccount",
+        Some(KeyType::Organization) => "keyOrganization",
+        Some(_) => "keyProject",
+        None if has_user => {
+            if mode == Mode::Admin {
+                "admin"
+            } else {
+                "user"
+            }
+        }
+        None => "guest",
+    }
+}
+
+impl crate::platform::ActionContext<'_> {
+    /// Update a stage against the project version just read. A concurrent completion wins.
+    pub async fn skip_project_stage(&mut self, mut project: Document, method: &str) -> crate::Result<Document> {
+        let db = self.platform_db()?;
+        let key = self.api_key().filter(|key| key.role == crate::auth::roles::KEYS).map(|key| key.kind);
+        let actor = actor_type(key, self.user().is_some(), self.mode());
+        let id = project.id().to_owned();
+        let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
+        for _ in 0..ATTEMPTS {
+            let mut stages = Project::from(&project).onboarding.unwrap_or_default();
+            if stages.get(method).and_then(|row| row.get("status")).and_then(Value::as_str) == Some("completed") {
+                break;
+            }
+            stages.insert(
+                method.to_owned(),
+                serde_json::json!({
+                    "status":"skipped", "at":Timestamp::now().format(), "actorType":actor
+                }),
+            );
+            let encoded = php_std::json::to_string(&Value::Object(stages), Flags::UNESCAPED_UNICODE)
+                .map_err(|_| crate::Error::internal("Could not encode onboarding stages"))?;
+            let mut changes = Document::default();
+            changes.put("onboarding", utopia_database::Value::from(encoded.as_str()));
+            let since = DateTime::new(project.updated_at().unwrap_or("now").as_bytes(), None, &TzInfo::utc())
+                .map_err(|_| crate::Error::internal("Invalid project timestamp"))?;
+            self.commit();
+            let update = db.skip_filters(Some(skipped.as_slice()), db.update_document("projects", &id, changes));
+            match db.with_request_timestamp(Some(since), update).await {
+                Ok(updated) => {
+                    self.forget_local_project(&id);
+                    return Ok(updated);
+                }
+                Err(error) if error.is_a(Kind::Conflict) => {
+                    project = db.get_document("projects", &id, Vec::new(), false).await?;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(project)
+    }
+}
+
 impl Job {
     pub(super) async fn onboarding(&self) {
         if !self.status.is_success() || self.project.is_console() {
@@ -52,19 +110,7 @@ impl Job {
         if self.project.onboarding.is_none() || pending(&self.project, &methods).is_empty() {
             return;
         }
-        let actor_type = match self.key_kind {
-            Some(KeyType::Account) => "keyAccount",
-            Some(KeyType::Organization) => "keyOrganization",
-            Some(_) => "keyProject",
-            None if self.has_user => {
-                if self.mode == Mode::Admin {
-                    "admin"
-                } else {
-                    "user"
-                }
-            }
-            None => "guest",
-        };
+        let actor_type = actor_type(self.key_kind, self.has_user, self.mode);
         let at = Timestamp::now().format();
         let Ok(db) = self.state.databases.platform(Databases::unchecked()) else { return };
         Databases::scope(&db, &self.scope);

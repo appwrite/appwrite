@@ -30,6 +30,9 @@ const GROUPS = [
     label: 'Users',
     links: [
       { label: 'Block a user', path: '/admin/users/<userId>?action=block&reason=<reason>' },
+      { label: 'Delete a leaked password and sign out', path: '/admin/users/<userId>?action=password&reason=<reason>' },
+      { label: 'Delete several leaked passwords and sign out', path: '/admin/blocks?action=password&users=<userId>,<userId>&reason=<reason>' },
+      { label: 'Sign out everywhere', path: '/admin/users/<userId>?action=sessions&reason=<reason>' },
     ],
   },
   {

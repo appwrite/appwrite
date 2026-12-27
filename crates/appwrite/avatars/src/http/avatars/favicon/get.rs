@@ -7,7 +7,7 @@ use appwrite_core::{Error, ErrorType, Result, params, route};
 use crate::http::avatars::inputs::PublicUrl;
 use crate::http::avatars::{AUTH, CACHE_CONTROL, FETCHES, GROUPS, LOCATION_AUTH};
 use crate::icon::Kind;
-use crate::remote::remote;
+use crate::remote::{parse, remote};
 use crate::{icon, render};
 
 params! { Params {
@@ -29,16 +29,13 @@ pub const ROUTE: Route = route!(
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { url } = params;
     let remote = remote()?;
-    remote.check(&url).await?;
-
-    let failed = |_| Error::new(ErrorType::AvatarRemoteUrlFailed);
     // An error page may link an icon too, so its status does not matter.
-    let (page, page_url) = remote.follow(url.parse().map_err(failed)?).await?;
+    let (page, page_url) = remote.follow(parse(&url)?).await?;
     let find = move || icon::find(&String::from_utf8_lossy(page.body()), &page_url);
     let icon = utopia_async::spawn_blocking(find).await.map_err(|e| Error::internal(e.to_string()))?;
     let icon = icon.map_err(|_| Error::new(ErrorType::AvatarRemoteUrlFailed))?;
 
-    let (answer, _) = remote.follow(icon.url).await?;
+    let (answer, _) = remote.follow(icon.url).await.map_err(|_| Error::new(ErrorType::AvatarRemoteUrlFailed))?;
     if answer.status() != StatusCode::OK {
         return Err(Error::new(ErrorType::AvatarIconNotFound));
     }
