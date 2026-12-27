@@ -1,5 +1,5 @@
-//! Configuration for `worker-videos`: reads the same environment variables as the PHP
-//! `worker-videos` process (and an optional YAML file passed as `argv[1]`).
+//! Configuration for `worker-videos`: reads the environment variables the PHP workers read
+//! (and an optional YAML file passed as `argv[1]`).
 
 use std::collections::HashMap;
 
