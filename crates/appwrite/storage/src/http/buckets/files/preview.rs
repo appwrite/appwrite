@@ -545,8 +545,7 @@ async fn hit(context: &mut Context, store: &Store, key: &str, negotiated: bool) 
         let mut updates = Document::default();
         updates.put(cache_attr::ACCESSED_AT, now.into());
         authorization.skip(db.update_document(schema::CACHE, log.id(), updates)).await?;
-        // Refreshes the entry's time, which the TTL reads.
-        store.save(key, &data).await;
+        store.refresh(key, &data).await;
     }
 
     let mime = log.string_or_empty(cache_attr::MIME_TYPE);
