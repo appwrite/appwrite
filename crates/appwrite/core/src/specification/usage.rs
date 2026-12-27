@@ -342,7 +342,13 @@ fn proxy_rule() -> Model {
     );
     model.rules["status"]["enum"] = json!(["unverified", "verifying", "verified"]);
     model.required("logs", "string", "Logs from rule verification or certificate generation. Certificate generation logs are prioritized if both are available.", "", "Verification of DNS records failed with DNS resolver 8.8.8.8. Domain stage.myapp.com does not have DNS record.");
-    model.required("renewAt", "datetime", "Certificate auto-renewal date in ISO 8601 format.", "datetime", "datetime");
+    model.required(
+        "renewAt",
+        "datetime",
+        "Certificate auto-renewal date in ISO 8601 format. Empty when unknown.",
+        "",
+        DATETIME,
+    );
     model.required(
         "expireAt",
         "datetime",

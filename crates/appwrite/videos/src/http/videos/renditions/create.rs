@@ -56,7 +56,11 @@ async fn action(context: &mut Context) -> Result<Response> {
         return Err(Error::new(ErrorType::VideoRenditionAlreadyExists));
     }
     context
-        .attempt(format!("projectId:{},videoId:{}", context.project.id, video.id()), LIMIT, crate::ENCODE_PERIOD)
+        .check_action_limit(
+            format!("projectId:{},videoId:{}", context.project.id, video.id()),
+            LIMIT,
+            crate::ENCODE_PERIOD,
+        )
         .await?;
 
     let [width, height, video_rate, audio_rate] =

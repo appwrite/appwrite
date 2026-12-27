@@ -55,6 +55,31 @@ final class ArgumentsDashTest extends TestCase
         $this->assertStringContainsString('-use_timeline 1', $argv);
     }
 
+    public function testOnlyTheLanguagesOfTheSourceAreCarriedOver(): void
+    {
+        $info = new Info(
+            duration: 60.0,
+            format: 'mov,mp4',
+            hasVideo: true,
+            hasAudio: true,
+            width: 1920,
+            height: 1080,
+            audioTracks: [
+                ['codec' => 'aac', 'language' => 'en'],
+                ['codec' => 'aac', 'language' => 'not a language'],
+                ['codec' => 'aac', 'language' => "de\n"],
+                ['codec' => 'aac', 'language' => 'pt-BR'],
+            ],
+        );
+
+        $argv = $this->build($info, [new Representation(1280, 720, 2538)]);
+
+        $this->assertStringContainsString(
+            '-map_metadata -1 -metadata:s:a:0 language=en -metadata:s:a:3 language=pt-BR -f dash',
+            $argv,
+        );
+    }
+
     /**
      * Turning both off is what makes the manifest name every segment outright,
      * which is the only way to address them by something other than filename.

@@ -2,6 +2,7 @@
 //! `Appwrite\Utopia\Database\Validator\CustomId`).
 
 pub mod hash;
+pub mod public_url;
 
 use std::collections::HashSet;
 

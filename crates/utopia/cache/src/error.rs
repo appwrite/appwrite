@@ -88,6 +88,11 @@ pub enum Error {
         /// The adapter's failure, when it ran and failed.
         previous: Option<Box<Error>>,
     },
+    /// A strict circuit breaker refused the call: nothing reached the cache.
+    ///
+    /// PHP: `Utopia\Cache\Exception\Unavailable`, without `getPrevious()`.
+    #[error("{0}")]
+    Refused(String),
     /// A storage device failed an operation the [`Storage`](crate::Storage)
     /// adapter lets through (a purge or a flush).
     ///
@@ -120,7 +125,7 @@ impl Error {
             Error::Engine(_) => "Error",
             Error::Type(_) => "TypeError",
             Error::NoScript(_) => "Utopia\\Cache\\Adapter\\Redis\\NoScript",
-            Error::Unavailable { .. } => "Utopia\\Cache\\Exception\\Unavailable",
+            Error::Unavailable { .. } | Error::Refused(_) => "Utopia\\Cache\\Exception\\Unavailable",
             Error::Storage { class, .. } => class,
         }
     }

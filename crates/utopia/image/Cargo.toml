@@ -26,6 +26,7 @@ flate2.workspace = true
 gif.workspace = true
 image.workspace = true
 image-webp.workspace = true
+jpeg-decoder.workspace = true
 jpeg-encoder.workspace = true
 kamadak-exif.workspace = true
 libheif-rs = { workspace = true, optional = true }

@@ -15,10 +15,12 @@ hex.workspace = true
 hmac.workspace = true
 p256.workspace = true
 php-std.workspace = true
+rsa.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-emails = { workspace = true, features = ["service"] }
+utopia-auth.workspace = true
 utopia-client.workspace = true
 utopia-http.workspace = true
 utopia-system.workspace = true

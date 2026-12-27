@@ -155,9 +155,10 @@ fn every_route_is_its_php_action() {
             assert_eq!(by, ["ip", "method", "url", "userId"], "{at}");
         }
 
-        // PHP-served reads declare their parameters independently of the typed Rust handlers.
-        if !route.is_rust() && route.method().as_str() == "GET" {
-            let spec = route.spec().expect("PHP reads declare their SDK contract");
+        // Product reads use their own validators, without the legacy database's project injections.
+        let product = matches!(action.namespace, "documentsDB" | "vectorsDB");
+        if route.method().as_str() == "GET" && (product || !route.is_rust()) {
+            let spec = route.spec().expect("reads declare their SDK contract");
             let fields = spec["params"].as_array().unwrap();
             let names: Vec<_> = fields.iter().map(|field| field["name"].as_str().unwrap()).collect();
             assert_eq!(action.params, names, "{at}");
@@ -188,6 +189,30 @@ fn every_route_is_its_php_action() {
                 assert_eq!(spec["responses"][0]["code"], 200, "{at}");
                 assert_eq!(spec["responses"][0]["model"], model, "{at}");
                 spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
+            }
+            "PUT" if matches!(sdk, "updateCollection" | "updateTable") => {
+                let spec = spec.as_ref().expect("collection and table updates declare SDK contracts");
+                let project = matches!(action.namespace, "databases" | "tablesDB");
+                let params = spec["params"].as_array().unwrap();
+                let field = |name: &str| params.iter().find(|p| p["name"] == name).unwrap();
+                assert_eq!(field("name")["optional"], project, "{at}");
+                assert_eq!(field("permissions")["nullable"], project, "{at}");
+                let security = field(if sdk == "updateTable" { "rowSecurity" } else { "documentSecurity" });
+                assert_eq!(security["loose"], true, "{at}");
+                assert_eq!(field("enabled")["loose"], false, "{at}");
+                if action.namespace == "vectorsDB" {
+                    assert_eq!(field("dimension")["max"], 16000, "{at}");
+                } else {
+                    assert_eq!(field("purge")["default"], false, "{at}");
+                }
+                let model = match action.namespace {
+                    "tablesDB" => "table",
+                    "vectorsDB" => "vectorsdbCollection",
+                    _ => "collection",
+                };
+                assert_eq!(spec["responses"][0]["code"], 200, "{at}");
+                assert_eq!(spec["responses"][0]["model"], model, "{at}");
+                params.iter().map(|param| param["name"].as_str().unwrap()).collect()
             }
             "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
@@ -338,20 +363,6 @@ fn every_route_is_its_php_action() {
                             assert_eq!(param["validator"], "JSONObject", "{at}");
                             assert_eq!(param["arrayMax"], 100, "{at}");
                         }
-                    }
-                } else if matches!(sdk, "updateCollection" | "updateTable") {
-                    let project = matches!(action.namespace, "databases" | "tablesDB");
-                    let params = spec["params"].as_array().unwrap();
-                    let field = |name: &str| params.iter().find(|p| p["name"] == name).unwrap();
-                    assert_eq!(field("name")["optional"], project, "{at}");
-                    assert_eq!(field("permissions")["nullable"], project, "{at}");
-                    let security = field(if sdk == "updateTable" { "rowSecurity" } else { "documentSecurity" });
-                    assert_eq!(security["loose"], true, "{at}");
-                    assert_eq!(field("enabled")["loose"], false, "{at}");
-                    if action.namespace == "vectorsDB" {
-                        assert_eq!(field("dimension")["max"], 16000, "{at}");
-                    } else {
-                        assert_eq!(field("purge")["default"], false, "{at}");
                     }
                 } else if sdk == "createDocument" {
                     let methods = spec["sdkMethods"].as_array().unwrap();
@@ -543,7 +554,13 @@ fn every_route_is_its_php_action() {
                 let fields = spec["params"].as_array().unwrap();
                 assert_eq!(fields[2]["max"], if sdk == "createQuery" { 0 } else { 4096 }, "{at}");
                 assert_eq!(fields[2]["arrayMax"], 100, "{at}");
-                assert_eq!(fields[3]["nullable"], true, "{at}");
+                if product {
+                    assert_eq!(fields[3]["validator"], "UID", "{at}");
+                    assert_eq!(fields[3]["optional"], true, "{at}");
+                    assert!(fields[3].get("injections").is_none(), "{at}");
+                } else {
+                    assert_eq!(fields[3]["nullable"], true, "{at}");
+                }
                 assert_eq!(fields[4]["default"], true, "{at}");
                 assert_eq!(fields[5]["max"], 86_400, "{at}");
                 assert_eq!(

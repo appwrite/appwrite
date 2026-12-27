@@ -36,10 +36,10 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { team_id, width, height, quality, output } = params;
     let team = team(ctx, &team_id).await?;
     let photo_id = team.document.string_or_empty("photoId");
+    let rendition = Rendition { width, height, quality, output };
     let photo = match photos::uploaded(&ctx.project().id, Owner::Team, &team.id, &photo_id).await? {
-        Some(photo) => photo,
-        None => photos::drawn(ctx, Owner::Team, team.name.as_deref().unwrap_or_default(), width, height).await?,
+        Some(photo) => rendition.render(photo, render::limits(ctx)).await,
+        None => rendition.draw(ctx, Owner::Team, team.name.as_deref().unwrap_or_default()).await?,
     };
-    let photo = Rendition { width, height, quality, output }.render(photo, render::limits(ctx)).await;
     Ok(ctx.image(output.mime_type(), photo, PHOTO_CACHE_CONTROL))
 }

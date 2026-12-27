@@ -268,6 +268,8 @@ pub(crate) async fn change(
         }
         Err(e) => return Err(e.into()),
     };
+    // PHP would change the value a second time.
+    context.commit();
     document.put("$databaseId", Value::from(parents.database.id()));
     document.put(api.context_attribute(), Value::from(collection_id.as_str()));
     context.resource_metric(api.writes_metric(), 1, "database", parents.database.id(), &parents.database_sequence());

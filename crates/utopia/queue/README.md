@@ -33,6 +33,8 @@ worker
     .await?;
 ```
 
+To run a worker as a Kubernetes Job, one started when there is work and expected to exit, add `.until_empty()`: `consume` then returns once a pull ends without a message and the running calls are settled.
+
 ## Concurrency and prefetch
 
 `Consume::adaptive(min, max)` adjusts concurrency between `min` and `max` from handler latency, `Failure::Retry` outcomes, local Tokio scheduling lag, and Linux cgroup working-set memory pressure (`>50%` exits slow start, `>75%` freezes growth, `>85%` backs off), sizes prefetch automatically from handler duration and broker RTT (dropping to `0` on slow handlers or quiet queues), and shares ephemeral warm-start hints via the broker (JetStream KV bucket `utopia_queue_adaptive_r{replicas}` on NATS, or `utopia-queue.adaptive.<queue>` with a 5-minute TTL on Redis). Use `.with_broker_hints(false)` on least-privilege NATS accounts scoped strictly to `Q_<NAME>*`.

@@ -3,9 +3,11 @@
 //! `getListCacheKey()`, `getListCacheField()` and the igbinary codec of the Redis cache), byte
 //! for byte.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use appwrite_core::database::cursor::set_cursor;
+use appwrite_databases::Api;
 use appwrite_databases::list_cache::{self, DOCUMENTS, OPERATIONS, TOTAL};
 use php_std::json::Flags;
 use serde_json::Value as Json;
@@ -80,10 +82,21 @@ fn fields_match_php() {
             set_cursor(&mut parsed, cursor.clone());
         }
 
-        for kind in [DOCUMENTS, TOTAL, OPERATIONS] {
-            let field = list_cache::field(&collection, &authorization.roles(), &parsed, kind);
-            assert_eq!(field, format!("{expected}:{kind}"), "{row}");
+        let apis = [
+            ("databases", Api::Collections),
+            ("tablesdb", Api::Tables),
+            ("documentsdb", Api::Documents),
+            ("vectorsdb", Api::Vectors),
+        ];
+        let mut fields = HashSet::new();
+        for (name, api) in apis {
+            for kind in [DOCUMENTS, TOTAL, OPERATIONS] {
+                let field = list_cache::field(api, &collection, &authorization.roles(), &parsed, kind);
+                assert_eq!(field, format!("{}:{expected}:{kind}", text(&fixture["apis"][name])), "{row}");
+                fields.insert(field);
+            }
         }
+        assert_eq!(fields.len(), 4 * 3, "two APIs share a field: {row}");
         checked += 1;
     }
     assert_eq!(checked, 6 * 7 * 8);

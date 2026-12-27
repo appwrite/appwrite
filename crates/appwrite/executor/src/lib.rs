@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use memchr::memmem;
 use serde_json::{Map, Value};
 use utopia_client::{Client, Error as ClientError};
 
@@ -75,8 +76,8 @@ pub struct ExecutionResponse {
     pub headers: Map<String, Value>,
     pub logs: String,
     pub errors: String,
-    /// The `body` part: the function's response body, as text.
-    pub body: String,
+    /// The `body` part: the function's response body, byte for byte.
+    pub body: Vec<u8>,
 }
 
 impl std::fmt::Debug for ExecutionResponse {
@@ -151,10 +152,8 @@ impl Executor {
         multipart.set_str("runtimeEntrypoint", &req.runtime_entrypoint);
         multipart.set_bool("logging", req.logging);
         multipart.set_str("restartPolicy", "always");
-        if let Some(body) = req.body.as_deref()
-            && !body.is_empty()
-        {
-            multipart.set_str("body", body);
+        if let Some(body) = req.body.filter(|body| !body.is_empty()) {
+            multipart.parts.push(("body".to_owned(), MultipartValue::Text(body)));
         }
 
         let content_type = multipart.export_header();
@@ -187,44 +186,38 @@ impl Executor {
         let status = response.status().as_u16();
         let resp_ct = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
         let resp_bytes = response.into_body();
-        let resp_text = String::from_utf8_lossy(&resp_bytes);
+        let resp_text = || String::from_utf8_lossy(&resp_bytes);
+        let mut body = None;
 
         let mime = resp_ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
         let parsed: HashMap<String, Value> = match mime.as_str() {
             "multipart/form-data" => {
                 let boundary = extract_boundary(&resp_ct).unwrap_or_default();
-                let parts = parse_multipart(&boundary, &resp_bytes);
+                let mut parts = parse_multipart(&boundary, &resp_bytes);
+                body = parts.remove("body");
                 parts.into_iter().map(|(k, v)| (k, Value::String(String::from_utf8_lossy(&v).into_owned()))).collect()
             }
-            "application/json" => {
-                let value: Value = serde_json::from_slice(&resp_bytes).map_err(|_| ExecutorError::Http {
-                    status,
-                    message: format!("Failed to parse response: {resp_text}"),
-                })?;
-                match value {
-                    Value::Object(map) => map.into_iter().collect(),
-                    _ => {
-                        return Err(ExecutorError::Http {
-                            status,
-                            message: format!("Failed to parse response: {resp_text}"),
-                        });
-                    }
+            "application/json" => match serde_json::from_slice(&resp_bytes) {
+                Ok(Value::Object(map)) => map.into_iter().collect(),
+                Ok(Value::String(message)) if status >= 400 => {
+                    return Err(ExecutorError::Http { status, message });
                 }
-            }
+                Ok(Value::Null) | Err(_) => {
+                    let message = format!("Failed to parse response: {}", resp_text());
+                    return Err(ExecutorError::Http { status: 0, message });
+                }
+                Ok(_) => HashMap::new(),
+            },
             _ => {
                 if status >= 400 {
-                    return Err(ExecutorError::Http { status, message: resp_text.into_owned() });
+                    return Err(ExecutorError::Http { status, message: resp_text().into_owned() });
                 }
                 HashMap::new()
             }
         };
 
         if status >= 400 {
-            let message = parsed
-                .get("message")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .unwrap_or_else(|| resp_text.into_owned());
+            let message = parsed.get("message").and_then(Value::as_str).unwrap_or_default().to_owned();
             return Err(ExecutorError::Http { status, message });
         }
 
@@ -240,7 +233,8 @@ impl Executor {
         let logs = parsed.get("logs").and_then(Value::as_str).unwrap_or("").to_owned();
         let errors = parsed.get("errors").and_then(Value::as_str).unwrap_or("").to_owned();
 
-        let body = parsed.get("body").and_then(Value::as_str).unwrap_or("").to_owned();
+        let body =
+            body.unwrap_or_else(|| parsed.get("body").and_then(Value::as_str).unwrap_or_default().as_bytes().to_vec());
 
         Ok(ExecutionResponse { status_code, headers, logs, errors, body })
     }
@@ -300,7 +294,8 @@ impl BodyMultipart {
         format!("multipart/form-data; boundary={}", self.boundary)
     }
 
-    fn export_body(&self) -> Vec<u8> {
+    /// Takes the parts, so that a large body is not held twice while the function runs.
+    fn export_body(self) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(b"--");
         out.extend_from_slice(self.boundary.as_bytes());
@@ -352,7 +347,7 @@ pub fn parse_multipart(boundary: &str, body: &[u8]) -> HashMap<String, Vec<u8>> 
         if section == b"--" || section.starts_with(b"--") {
             continue;
         }
-        let Some(sep) = find_subslice(section, b"\r\n\r\n") else {
+        let Some(sep) = memmem::find(section, b"\r\n\r\n") else {
             continue;
         };
         let header_block = String::from_utf8_lossy(&section[..sep]);
@@ -387,19 +382,12 @@ pub fn parse_multipart(boundary: &str, body: &[u8]) -> HashMap<String, Vec<u8>> 
 fn split_bytes<'a>(haystack: &'a [u8], needle: &[u8]) -> Vec<&'a [u8]> {
     let mut out = Vec::new();
     let mut start = 0;
-    while let Some(pos) = find_subslice(&haystack[start..], needle) {
+    while let Some(pos) = memmem::find(&haystack[start..], needle) {
         out.push(&haystack[start..start + pos]);
         start += pos + needle.len();
     }
     out.push(&haystack[start..]);
     out
-}
-
-fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || needle.len() > haystack.len() {
-        return None;
-    }
-    haystack.windows(needle.len()).position(|w| w == needle)
 }
 
 #[cfg(test)]
@@ -528,7 +516,7 @@ mod tests {
 
         assert_eq!(res.status_code, 201);
         assert_eq!(res.logs, "hello log");
-        assert_eq!(res.body, "  hello ê\r\n");
+        assert_eq!(res.body, "  hello ê\r\n".as_bytes());
         assert_eq!(res.headers.get("content-type").and_then(Value::as_str), Some("application/json"));
 
         let raw_req = captured.lock().unwrap().clone();

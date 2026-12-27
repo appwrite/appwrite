@@ -172,6 +172,18 @@ impl Selective for UserEvents {
     }
 }
 
+/// Shared by the PHP and Rust subscriber caches.
+pub(in crate::platform) async fn function_events_key(db: &Database, project_id: &str) -> String {
+    format!(
+        "{}-cache-{}:{}:{}:project:{}:functions:events",
+        db.cache_name(),
+        db.hostname().await.ok().flatten().unwrap_or_default(),
+        db.namespace(),
+        utopia_database::value::to_text(&db.tenant()),
+        project_id
+    )
+}
+
 /// `Appwrite\Utopia\Database\Hook\FunctionCache`: a function created,
 /// updated or deleted, for the shutdown to purge the function events cache.
 struct FunctionCache(Arc<Mutex<Listened>>);

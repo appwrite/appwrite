@@ -4,6 +4,4 @@ use appwrite_core::platform::params::StaticQueries;
 
 pub mod graphql;
 pub mod organization;
-pub mod tokens;
 pub mod usage;
-pub mod vcs;

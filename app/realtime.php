@@ -1503,10 +1503,11 @@ $server->onClose(function (int $connection) use ($realtime, $stats, $register, $
                 $holdProjectId = (string) ($hold['projectId'] ?? '');
                 $holdUserId = (string) ($hold['userId'] ?? '');
                 $holdSequence = (string) ($hold['sequence'] ?? '');
+                $closedAt = DateTime::now();
 
                 // This socket gives up its hold; the row is deleted and offline announced at zero.
                 if ($holdProjectId !== '' && $holdProjectId !== 'console' && $holdUserId !== '') {
-                    go(function () use ($holdProjectId, $holdUserId, $holdSequence, $container, $presenceState): void {
+                    go(function () use ($holdProjectId, $holdUserId, $holdSequence, $closedAt, $container, $presenceState): void {
                         Span::init('realtime.close.presenceCleanup');
                         Span::add('project.id', $holdProjectId);
                         Span::add('user.id', $holdUserId);
@@ -1519,7 +1520,7 @@ $server->onClose(function (int $connection) use ($realtime, $stats, $register, $
                             }
 
                             $dbForProject = getProjectDB($project);
-                            $deleted = $presenceState->releaseConnectionForUser($dbForProject, $holdUserId, $holdSequence);
+                            $deleted = $presenceState->releaseConnectionForUser($dbForProject, $holdUserId, $holdSequence, $closedAt);
                             if ($deleted === null) {
                                 return;
                             }

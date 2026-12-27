@@ -16,14 +16,17 @@ use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Swoole\Coroutine;
+use Swoole\Coroutine\Http\Server as RustServer;
 use Swoole\Http\Request as SwooleRequest;
 use Swoole\Http\Response as SwooleResponse;
+use Swoole\Runtime;
 use Tests\Unit\Execution\CapturingClient;
 use Tests\Unit\Execution\FailingClient;
 use Utopia\Client\Psr18\ResponseStreamingClientInterface;
 use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
 use Utopia\Http\Http;
+use Utopia\Http\Route;
 use Utopia\Psr7\Response as HttpResponse;
 use Utopia\Psr7\Stream;
 
@@ -514,6 +517,68 @@ final class ResolversTest extends TestCase
 
         $this->assertSame(3, $completed, 'Every field resolves');
         $this->assertSame(1, $peak, 'Fields of one request run one at a time');
+    }
+
+    /**
+     * A split deployment serves Storage and Avatars from an endpoint of their own.
+     */
+    #[RunInSeparateProcess]
+    public function testRustFieldsPickTheEndpointOfTheirModule(): void
+    {
+        $seen = [];
+
+        run(function () use (&$seen): void {
+            Runtime::enableCoroutine(SWOOLE_HOOK_ALL);
+            $servers = [];
+            foreach (['_APP_RUST_GRAPHQL_ENDPOINT', '_APP_RUST_STORAGE_ENDPOINT'] as $endpoint) {
+                $rust = new RustServer('127.0.0.1', 0);
+                $rust->handle('/', function (SwooleRequest $request, SwooleResponse $response) use ($endpoint, &$seen): void {
+                    $seen[$request->server['request_uri']] = $endpoint;
+                    $response->header('Content-Type', 'application/json');
+                    $response->end('{}');
+                });
+                \putenv("$endpoint=http://127.0.0.1:{$rust->port}");
+                Coroutine::create($rust->start(...));
+                $servers[] = $rust;
+            }
+
+            $server = new CoroutineServer();
+            $http = new Http($server, 'UTC');
+            $incoming = new SwooleRequest();
+            $incoming->server = ['request_uri' => '/v1/graphql', 'request_method' => 'POST'];
+            $incoming->header = [];
+            $request = new Request($incoming);
+            $response = new Response(new SwooleResponse());
+
+            $context = new Container($server->resources());
+            $setRequestContext = require __DIR__ . '/../../../app/init/resources/request.php';
+            $setRequestContext($context);
+            $context->set('request', fn () => $request);
+            $context->set('response', fn () => $response);
+            $context->set('utopia', fn () => $http);
+            Coroutine::getContext()[CoroutineServer::CONTEXT_KEY] = $context;
+
+            $modules = ['users', 'storage', 'avatars'];
+            foreach ($modules as $module) {
+                $route = (new Route(Http::REQUEST_METHOD_GET, "/v1/$module/mock"))->label('graphql.rust', $module);
+                Resolvers::api($http, $route, Http::REQUEST_METHOD_GET)(null, [], null, null);
+            }
+
+            $deadline = \microtime(true) + 5;
+            while (\count($seen) < \count($modules) && \microtime(true) < $deadline) {
+                Coroutine::sleep(0.01);
+            }
+            foreach ($servers as $rust) {
+                $rust->shutdown();
+            }
+        });
+
+        \ksort($seen);
+        $this->assertSame([
+            '/v1/avatars/mock' => '_APP_RUST_STORAGE_ENDPOINT',
+            '/v1/storage/mock' => '_APP_RUST_STORAGE_ENDPOINT',
+            '/v1/users/mock' => '_APP_RUST_GRAPHQL_ENDPOINT',
+        ], $seen);
     }
 
     /**

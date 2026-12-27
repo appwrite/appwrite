@@ -30,7 +30,7 @@ async fn source(context: &mut Context, bucket_id: &str, file_id: &str) -> Result
 /// Counts a caption job of `video`: a new caption, or a new source for one.
 async fn attempt(context: &mut Context, video: &Document) -> Result<()> {
     let key = format!("url:/v1/videos/captions,projectId:{},videoId:{}", context.project.id, video.id());
-    context.attempt(key, LIMIT, crate::ENCODE_PERIOD).await
+    context.check_action_limit(key, LIMIT, crate::ENCODE_PERIOD).await
 }
 
 fn defaulted(default: bool) -> Document {

@@ -24,7 +24,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Admin"],
     params: Params,
     responses: &[ok!("templateFunction")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

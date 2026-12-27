@@ -14,17 +14,18 @@ pub const ROUTE: Route = route!(
     description: "Get a monitor by its unique ID, with its state as of its last evaluation.",
     auth: &["Admin", "Key"],
     params: Params, responses: &[(200, "monitor")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { id } = params;
 
+    let extension = ctx.monitor_model()?;
     let project = ctx.project().sequence.clone();
     let db = ctx.platform_db()?;
     let monitor = stored(&db, COLLECTION, "projectInternalId", &project, &id)
         .await?
         .ok_or_else(|| Error::new(ErrorType::MonitorNotFound))?;
 
-    Ok(ctx.ok(&Monitor::from(&monitor).render(ctx.render())))
+    Ok(ctx.ok(&Monitor::answer(&monitor, ctx.render(), extension.as_ref())?))
 }

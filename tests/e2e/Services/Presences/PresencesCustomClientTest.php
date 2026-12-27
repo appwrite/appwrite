@@ -9,6 +9,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Tests\E2E\Traits\Impersonation;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
@@ -18,6 +19,7 @@ use WebSocket\TimeoutException;
 
 final class PresencesCustomClientTest extends Scope
 {
+    use Impersonation;
     use PresencesBase;
     use ProjectCustom;
     use SideClient;
@@ -26,8 +28,22 @@ final class PresencesCustomClientTest extends Scope
 
     private static array $presenceApiKeyCache = [];
 
+    /** The project later tests share, kept while a test uses one of its own. */
+    private ?array $shared = null;
+
+    protected function tearDown(): void
+    {
+        // Realtime removes the presence of a closed connection's user in the background, so no later test may use that user.
+        if ($this->shared !== null) {
+            self::$project = $this->shared;
+        }
+
+        parent::tearDown();
+    }
+
     private function bootstrapIsolatedProject(): array
     {
+        $this->shared = self::$project;
         $project = $this->getProject(true);
         self::$project = $project;
 
@@ -978,6 +994,28 @@ final class PresencesCustomClientTest extends Scope
                 && ($message['data']['presence']['$id'] ?? null) === $presenceId
                 && ($message['data']['presence']['status'] ?? null) === $status,
             10_000
+        );
+    }
+
+    public function testImpersonatedPresenceBelongsToTheImpersonatedUser(): void
+    {
+        $this->bootstrapIsolatedProject();
+        ['headers' => $headers, 'userId' => $userId] = $this->impersonate();
+
+        $presence = $this->callPresences(Client::METHOD_PUT, '/presences/' . Id::unique(), $headers, ['status' => 'online']);
+        $this->assertSame(200, $presence['headers']['status-code']);
+        $this->assertSame($userId, $presence['body']['userId']);
+        $this->assertContains(Permission::update(Role::user($userId)), $presence['body']['$permissions']);
+
+        $updated = $this->callPresences(Client::METHOD_PATCH, '/presences/' . $presence['body']['$id'], $headers, [
+            'status' => 'away',
+            'permissions' => [Permission::read(Role::any())],
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame('away', $updated['body']['status']);
+        $this->assertEqualsCanonicalizing(
+            [Permission::read(Role::any()), Permission::update(Role::user($userId)), Permission::delete(Role::user($userId))],
+            $updated['body']['$permissions']
         );
     }
 

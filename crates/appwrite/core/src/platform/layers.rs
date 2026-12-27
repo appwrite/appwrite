@@ -460,6 +460,13 @@ where
                 }
             }
             let matched = matched.unwrap_or_default();
+            let measure = response.extensions_mut().remove::<super::Measure>();
+            if let Some(measure) = measure.filter(|_| served.forwarded.is_none())
+                && let Err(panic) = catch_unwind(AssertUnwindSafe(|| measure(served.status, served.duration)))
+            {
+                let error = super::lifecycle::panicked(panic.as_ref()).message;
+                tracing::error!(%error, "An edition's measure of a request panicked");
+            }
             if served.forwarded.is_none() {
                 answered(hooks.as_deref(), &matched.project, &pools);
             }

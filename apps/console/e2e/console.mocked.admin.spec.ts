@@ -357,6 +357,13 @@ async function mockAppwriteApi(
             : []
         return json(200, { total: sessions.length, sessions })
       }
+      const leaked = [SEO_OWNER, FLAKY_OWNER].find((id) => path === `/admin/users/${id}/password`)
+      if (leaked && method === 'DELETE') {
+        // The first try on one account fails, as on a timeout.
+        if (leaked === FLAKY_OWNER && calls.filter((c) => c.path === path).length === 1)
+          return json(500, { message: 'The server is busy. Try again.', code: 500, type: 'general_unknown' })
+        return json(200, user({ $id: leaked }))
+      }
       if (path === `/admin/users/${VICTIM}/password` && method === 'DELETE') {
         victimState.signedOut = true
         return json(200, victim)
@@ -629,6 +636,38 @@ test.describe('admin explorer (mocked API)', () => {
     const remove = calls.find((c) => c.method === 'DELETE' && c.path === `/admin/users/${VICTIM}/password`)
     expect(remove?.body).toEqual({ reason: 'Credential stuffing' })
     expect(remove?.impersonate).toBe('')
+  })
+
+  test('deletes several leaked passwords from one link and retries what failed', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+    const reason = 'Account takeover (credential-stuffing, flagged 2026-12-26)'
+
+    await page.goto(
+      `/admin/blocks?action=password&users=${SEO_OWNER},${FLAKY_OWNER},${BLOCKED_OWNER},gone0000000000000001&reason=${encodeURIComponent(reason)}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const dialog = page.getByRole('dialog', { name: 'Delete passwords' })
+    await expect(dialog.getByText('presence@menuiserie-a-lyon.fr', { exact: false })).toBeVisible()
+    await expect(dialog.getByText('Not found: skipped.')).toBeVisible()
+    await dialog.getByRole('checkbox', { name: `Account ${BLOCKED_OWNER}` }).click()
+    await dialog.getByRole('button', { name: 'Delete 2 passwords' }).click()
+
+    await expect(page.getByText('1 of 2 failed. The rest are done; confirm again to retry.')).toBeVisible()
+    await expect(dialog.getByRole('checkbox', { name: `Account ${SEO_OWNER}` })).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Retry' }).click()
+
+    await expect(page.getByText('Deleted 2 passwords')).toBeVisible()
+    await expect(dialog).toBeHidden()
+    // The retry covers only the account that failed.
+    const removes = calls.filter((c) => c.method === 'DELETE')
+    expect(removes.map((c) => c.path)).toEqual([
+      `/admin/users/${SEO_OWNER}/password`,
+      `/admin/users/${FLAKY_OWNER}/password`,
+      `/admin/users/${FLAKY_OWNER}/password`,
+    ])
+    expect(removes.every((c) => c.body.reason === reason)).toBe(true)
   })
 
   test('signs a user out everywhere from their sessions', async ({ page }) => {

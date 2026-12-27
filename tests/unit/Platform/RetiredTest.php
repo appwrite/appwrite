@@ -49,6 +49,12 @@ final class RetiredTest extends TestCase
             $this->assertSame($retired, Retired::serves(new Request($s3)), $uri);
         }
 
+        $avatars = new SwooleRequest();
+        foreach (['/v1/avatars/initials' => true, '/v1/avatars/teams/t/photo' => true, '/v1//avatars/photo' => true, '/v1/avatarsx' => false] as $uri => $retired) {
+            $avatars->server = ['request_method' => 'GET', 'request_uri' => $uri];
+            $this->assertSame($retired, Retired::serves(new Request($avatars)), $uri);
+        }
+
         $teams = new SwooleRequest();
         foreach ([
             '' => ['GET', 'HEAD', 'POST'],
@@ -100,6 +106,8 @@ final class RetiredTest extends TestCase
             $s3Presigned->server = ['request_uri' => '/v1/s3?X-Amz-Algorithm=AWS4-HMAC-SHA256'];
             $s3Object = new SwooleRequest();
             $s3Object->server = ['request_uri' => '/v1/s3/bucket/object.txt'];
+            $avatars = new SwooleRequest();
+            $avatars->server = ['request_uri' => '/v1/avatars/photo'];
             $users = new SwooleRequest();
             $users->server = ['request_uri' => '/v1/users'];
 
@@ -107,6 +115,7 @@ final class RetiredTest extends TestCase
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Root)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Presigned)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Object)));
+            $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($avatars)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
 
             \putenv('_APP_RUST_STORAGE_ENDPOINT=http://appwrite-rust-storage');
@@ -117,6 +126,7 @@ final class RetiredTest extends TestCase
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Root)));
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Presigned)));
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Object)));
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($avatars)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
         } finally {
             \putenv($prevGraphql === false ? '_APP_RUST_GRAPHQL_ENDPOINT' : "_APP_RUST_GRAPHQL_ENDPOINT={$prevGraphql}");
@@ -140,6 +150,24 @@ final class RetiredTest extends TestCase
 
         $this->assertSame(200, $status);
         $this->assertSame($cookies, $log['headers']['set-cookie']);
+    }
+
+    public function testForwardsRepeatedHeadersSeparately(): void
+    {
+        $incoming = new SwooleRequest();
+        $incoming->server = ['request_method' => 'GET', 'request_uri' => '/v1/avatars/flags/us'];
+        $directives = ['no-cache, no-store, must-revalidate', 'private, max-age=2592000'];
+        $client = new CapturingClient([
+            (new HttpResponse(200))->withHeader('Cache-Control', $directives)->withHeader('Content-Type', 'image/png'),
+        ]);
+        $log = [];
+        $response = $this->recordingResponse($log);
+
+        $status = (new Retired('http://rust.test', $client))->forward(new Request($incoming), $response);
+
+        $this->assertSame(200, $status);
+        $this->assertSame($directives, $log['headers']['cache-control']);
+        $this->assertSame('image/png', $log['headers']['content-type']);
     }
 
     public function testReconstructsMultipartUploadsAndChunksLargeResponses(): void

@@ -57,9 +57,11 @@ async fn action(context: &mut Context) -> Result<Response> {
     // budget the project's servers share, or lock every other user out.
     let mut key = format!("url:/v1/videos,projectId:{}", context.project.id);
     if !access::trusted(context) {
-        key.push_str(&format!(",userId:{user_id}"));
+        // Impersonating somebody does not give the caller another count.
+        let caller = context.user.as_ref().map(|user| user.id.as_str()).unwrap_or_default();
+        key.push_str(&format!(",userId:{caller}"));
     }
-    context.attempt(key, LIMIT, crate::ENCODE_PERIOD).await?;
+    context.check_action_limit(key, LIMIT, crate::ENCODE_PERIOD).await?;
 
     let video_id = if video_id == "unique()" { utopia_database::id::unique()? } else { video_id };
     let mut video = Document::empty();

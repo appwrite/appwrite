@@ -3,7 +3,10 @@
 mod support;
 
 use serde_json::json;
-use support::{ADA, BOB, EVE, GRAVATAR, WEB, clean, gravatar, key, photos, picture, queued, requests, serving};
+use support::{
+    ADA, BOB, BOTH, EVE, GRAVATAR, LIBRAVATAR, LIBRAVATAR_PROXY, WEB, clean, gravatar, key, libravatar, photos,
+    picture, queued, requests, serving,
+};
 use support::{serving_with, settle};
 use utopia_database::Value;
 use utopia_image::OutputFormat;
@@ -59,6 +62,30 @@ async fn a_user_photo_falls_back_from_one_source_to_the_next() {
     let answer = served.get("/photo?userId=nobody", &key).await;
     assert_eq!(answer.refusal(), (404, "user_not_found"));
     clean("sources");
+}
+
+#[utopia_async::test]
+async fn gravatars_photo_is_sent_when_libravatars_arrives_first() {
+    let served = serving("both").await;
+    let answer = served.get(&format!("/photo?emailHash={BOTH}"), &[]).await;
+    assert_eq!(answer.image(), (200, "image/png", (256, 256), GREEN));
+    clean("both");
+}
+
+#[utopia_async::test]
+async fn libravatar_is_asked_once_for_a_photo_gravatar_does_not_have() {
+    let served = serving("libravatar").await;
+    let answer = served.get(&format!("/photo?emailHash={LIBRAVATAR}"), &[]).await;
+    assert_eq!(answer.image(), (200, "image/png", (256, 256), BLUE));
+
+    // Neither has this one, and Libravatar does not send the request on to Gravatar's again.
+    let nowhere = "2".repeat(64);
+    let answer = served.get(&format!("/photo?emailHash={nowhere}&name=Ada+Byron"), &[]).await;
+    assert_eq!(answer.bytes, served.get("/photo?name=Ada+Byron", &[]).await.bytes);
+    assert_eq!(requests(&gravatar(&nowhere)).len(), 1);
+    assert_eq!(requests(&libravatar(&nowhere)).len(), 1);
+    assert_eq!(requests(LIBRAVATAR_PROXY).len(), 0);
+    clean("libravatar");
 }
 
 #[utopia_async::test]
@@ -237,4 +264,26 @@ async fn racing_uploads_keep_the_photo_in_use() {
     let photo_id = utopia_database::value::to_text(bob.get("photoId").unwrap());
     assert!(files.iter().any(|path| path.ends_with(&photo_id)), "{photo_id}: {files:?}");
     clean("race");
+}
+
+/// Initials and the placeholder come in the format and size asked for, as a photo does.
+#[utopia_async::test]
+async fn a_drawn_photo_is_sent_as_asked_for() {
+    /// `render::SURFACE`, which both are drawn on.
+    const SURFACE: [u8; 3] = [0x4F; 3];
+    let served = serving("drawn").await;
+    // `eve` has no name, so no initials either.
+    for (target, caller) in
+        [("/photo?name=Ada+Byron", ADA), ("/photo?userId=current()", EVE), ("/teams/crew/photo?", ADA)]
+    {
+        for (output, mime_type) in [("jpg", "image/jpeg"), ("webp", "image/webp")] {
+            let answer = served.get(&format!("{target}&width=60&height=40&output={output}"), &[caller]).await;
+            let (status, sent, size, _) = answer.image();
+            assert_eq!((status, sent, size), (200, mime_type, (60, 40)), "{target}");
+            assert_eq!(utopia_storage::mime::detect(&answer.bytes), mime_type, "{target}");
+            let corner = image::load_from_memory(&answer.bytes).unwrap().to_rgb8().get_pixel(0, 0).0;
+            assert!(corner.iter().zip(SURFACE).all(|(a, b)| a.abs_diff(b) <= 3), "{target}: {corner:?}");
+        }
+    }
+    clean("drawn");
 }

@@ -19,7 +19,7 @@ use crate::relationship::{RelationshipSide, RelationshipType};
 use crate::validator::authorization::Input;
 use crate::validator::partial_structure::PartialStructure;
 use crate::validator::structure::Structure;
-use crate::value::{Ext, Str, Value};
+use crate::value::{Array, Ext, Str, Value};
 
 impl Database {
     /// Unmodified attributes whose decode filters were turned off during this update's internal
@@ -702,7 +702,9 @@ impl Database {
 
                             self.assert_not_updated_after_request(document.updated_at(), true)?;
 
-                            let encoded = self.encode(collection, new, true).await?;
+                            let undecoded = undecoded(collection, document, &new)?;
+                            let mut encoded = self.encode(collection, new, true).await?;
+                            self.keep_undecoded(collection, document, &mut encoded, &undecoded).await?;
                             written.push(self.cast_before(collection, encoded)?);
                         }
 
@@ -799,28 +801,42 @@ pub(crate) fn reject_joins(queries: &[Query], message: &str) -> Result<()> {
 /// with one) and that it leaves as `old` has them. One with both `json` and `encrypt` is also
 /// taken when it is an empty list, which is what `json` decodes any other text to.
 pub(crate) fn undecoded(collection: &Collection, old: &Document, document: &Document) -> Result<Vec<String>> {
-    let failed = |value: &Value| match value {
-        Value::Array(items) => items.values().any(|item| matches!(item, Value::Bool(false))),
-        value => matches!(value, Value::Bool(false)),
-    };
     let filtered = |attribute: &Attribute, name: &str| attribute.filters.iter().any(|filter| filter == name);
     let maybe_failed = |attribute: &Attribute, value: &Value| {
         matches!(value, Value::Array(items) if items.is_empty())
             && filtered(attribute, Filter::Json.as_str())
             && filtered(attribute, "encrypt")
     };
-    let kept = |attribute: &Attribute| {
-        old.raw(&attribute.key).is_some_and(|stored| {
-            (failed(stored) || maybe_failed(attribute, stored))
-                && document.raw(&attribute.key).is_some_and(|v| values_equal(v, stored))
-        })
+    let mut keys = Vec::new();
+    for attribute in collection.attributes()? {
+        let key = &attribute.key;
+        let (Some(stored), Some(value)) = (old.raw(key), document.raw(key)) else { continue };
+        if (decode_failed(attribute, stored) || maybe_failed(attribute, stored)) && is_as_read(key, value, stored)? {
+            keys.push(key.clone());
+        }
+    }
+    Ok(keys)
+}
+
+/// Whether a filter of `attribute` could not decode what is stored: it was read as `false`, or as
+/// a list with one.
+pub(crate) fn decode_failed(attribute: &Attribute, read: &Value) -> bool {
+    !attribute.filters.is_empty()
+        && match read {
+            Value::Array(items) => items.values().any(|item| matches!(item, Value::Bool(false))),
+            value => matches!(value, Value::Bool(false)),
+        }
+}
+
+/// Whether `value` is what `key` was read as (`isAsRead()`). A document changes the items with an
+/// ID it is constructed with, so both are constructed again before they are compared.
+pub(crate) fn is_as_read(key: &str, value: &Value, read: &Value) -> Result<bool> {
+    let constructed = |value: &Value| -> Result<Value> {
+        let mut attributes = Array::new();
+        attributes.set(str_key(key), value.clone());
+        Ok(Value::Array(Document::new(attributes)?.array_copy()))
     };
-    Ok(collection
-        .attributes()?
-        .iter()
-        .filter(|attribute| !attribute.filters.is_empty() && kept(attribute))
-        .map(|attribute| attribute.key.clone())
-        .collect())
+    Ok(values_equal(&constructed(value)?, &constructed(read)?))
 }
 
 /// Sets each of `keys` back to its stored value, or removes it when the

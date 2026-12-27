@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: route-exporter-${{ github.ref }}
+  group: route-exporter-${{ github.sha }}
   queue: max
 
 permissions:

@@ -79,7 +79,7 @@ class Upsert extends DocumentUpsert
             ->param('transactionId', null, fn (Database $dbForProject) => new Nullable(new UID($dbForProject->getMaxUidLength())), 'Transaction ID for staging the operation.', true, ['dbForProject'])
             ->inject('requestTimestamp')
             ->inject('response')
-            ->inject('user')
+            ->inject('targetUser')
             ->inject('dbForProject')
             ->inject('getDatabasesDB')
             ->inject('queueForEvents')

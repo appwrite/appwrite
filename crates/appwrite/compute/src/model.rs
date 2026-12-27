@@ -19,7 +19,7 @@ use appwrite_core::response::rules::{
 use appwrite_core::response::{ModelAttribute, Render};
 
 /// `APP_COMPUTE_SPECIFICATION_DEFAULT`.
-const SPECIFICATION_DEFAULT: &str = "s-1vcpu-512mb";
+pub const SPECIFICATION_DEFAULT: &str = "s-1vcpu-512mb";
 
 /// A model of these reads, tagged with the [`Kind`] its format filters match on.
 pub type Model = rules::Model<Kind>;

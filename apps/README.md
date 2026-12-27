@@ -16,6 +16,7 @@ Deployable applications that live in this repository but are not part of the PHP
 | [worker-mails](worker-mails) | The `v1-mails` queue worker (template rendering + SMTP), Rust | `appwrite/appwrite:<version>-worker-mails` |
 | [worker-maintenance](worker-maintenance) | The `v1-maintenance` queue worker (hands inactive projects' maintenance to the deletes queue), Rust | `appwrite/appwrite:<version>-worker-maintenance` |
 | [worker-screenshots](worker-screenshots) | The `v1-screenshots` queue worker (browser preview capture + storage), Rust | `appwrite/appwrite:<version>-worker-screenshots` |
+| [worker-videos](worker-videos) | The `v1-videos` queue worker (timelines, captions, HLS/DASH/CMAF renditions on ffmpeg), Rust | `appwrite/appwrite:<version>-worker-videos` |
 | [worker-webhooks](worker-webhooks) | The `v1-webhooks` queue worker (signed HTTP delivery + SSRF + alerts), Rust | `appwrite/appwrite:<version>-worker-webhooks` |
 
 ## Apps, packages, and app

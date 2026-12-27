@@ -1151,8 +1151,8 @@ final class GraphQLCustomServerTest extends Scope
                 'functionId' => $function['_id'],
                 'name' => 'Test Function Updated',
                 'execute' => [Role::any()->toString()],
-                'entrypoint' => 'index.php',
-                'runtime' => 'php-8.0',
+                'entrypoint' => 'index.js',
+                'runtime' => 'node-22',
                 'vars' => [
                     'name' => 'John Doe',
                     'age' => 42,

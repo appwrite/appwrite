@@ -127,7 +127,7 @@ impl Provider for Apple {
         &mut self.base
     }
 
-    fn login_url(&self) -> String {
+    fn login_url(&self, _signing_key: &str) -> String {
         let state = self.base.state_json();
         let scope = self.base.scope();
         format!(
@@ -311,7 +311,7 @@ pub(super) mod tests {
     #[test]
     fn the_login_url_posts_the_form_back() {
         let apple = Apple::new("app", "{}", "https://cb", Map::new(), &[]);
-        let url = apple.login_url();
+        let url = apple.login_url("test");
         assert!(url.starts_with(
             "https://appleid.apple.com/auth/authorize?client_id=app&redirect_uri=https%3A%2F%2Fcb&state="
         ));

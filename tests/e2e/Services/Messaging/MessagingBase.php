@@ -2622,24 +2622,41 @@ trait MessagingBase
 
     public function testDeleteTopic(): void
     {
-        // Create a fresh topic for deletion
-        $response = $this->client->call(Client::METHOD_POST, '/messaging/topics', [
+        $headers = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getProject()['apiKey'],
-        ], [
+        ];
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => uniqid() . '@example.com',
+            'password' => 'password',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+
+        // Create a fresh topic for deletion
+        $topic = $this->client->call(Client::METHOD_POST, '/messaging/topics', $headers, [
             'topicId' => Id::unique(),
             'name' => 'topic-to-delete',
         ]);
+        $this->assertEquals(201, $topic['headers']['status-code']);
+        $topicPath = '/messaging/topics/' . $topic['body']['$id'];
 
-        $this->assertEquals(201, $response['headers']['status-code']);
-
-        $deleteResponse = $this->client->call(Client::METHOD_DELETE, '/messaging/topics/' . $response['body']['$id'], [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey'],
+        $subscriber = $this->client->call(Client::METHOD_POST, $topicPath . '/subscribers', $headers, [
+            'subscriberId' => Id::unique(),
+            'targetId' => $user['body']['targets'][0]['$id'],
         ]);
-        $this->assertEquals(204, $deleteResponse['headers']['status-code']);
+        $this->assertEquals(201, $subscriber['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, $topicPath, $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        foreach ([$topicPath, $topicPath . '/subscribers/' . $subscriber['body']['$id']] as $path) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers);
+            $this->assertEquals(404, $response['headers']['status-code']);
+            $this->assertEquals('topic_not_found', $response['body']['type']);
+        }
     }
 
     public function testListTargets(): void
@@ -4044,6 +4061,17 @@ trait MessagingBase
                 (new \DateTime($response['body']['scheduledAt']))->getTimestamp()
             );
         }, 10000, 500);
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $response = $this->client->call(Client::METHOD_DELETE, '/messaging/messages/' . $messageId, $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $messageId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
     }
 
     public function testSendEmail(): array

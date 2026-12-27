@@ -9,9 +9,12 @@ publish = false
 
 [dependencies]
 appwrite-core.workspace = true
+hex.workspace = true
 indexmap.workspace = true
+php-std.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 utopia-database.workspace = true
 utopia-http.workspace = true
 utopia-validators.workspace = true

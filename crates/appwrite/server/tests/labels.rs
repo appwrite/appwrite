@@ -231,6 +231,16 @@ fn actions(directory: &Path, found: &mut Vec<Action>) {
                 .replace("self::PREFIX . '/*'", &format!("'{prefix}/*'"))
                 .replace("self::PREFIX", &format!("'{prefix}'"));
             format!("{source}\n{expanded}")
+        } else if source.contains(r"use Appwrite\Platform\Modules\VCS\Http\Authorize\Base;")
+            && source.contains("extends Base")
+        {
+            let provider = returned(&source, "getProvider").expect("authorize action must supply a provider key");
+            let name = returned(&source, "getProviderName").expect("authorize action must supply a provider name");
+            let base =
+                std::fs::read_to_string(root().join("src/Appwrite/Platform/Modules/VCS/Http/Authorize/Base.php"))
+                    .unwrap();
+            let expanded = base.replace("' . $key . '", &provider).replace("' . $name . '", &name);
+            format!("{source}\n{expanded}")
         } else {
             source
         };

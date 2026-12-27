@@ -7,6 +7,7 @@ use Appwrite\Auth\Validator\Hash\Bcrypt;
 use Appwrite\Auth\Validator\Hash\PHPass;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
+use Appwrite\Network\Validator\PublicURL;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\Filename;
 use Appwrite\Utopia\Database\Validator\Folder;
@@ -84,8 +85,13 @@ final class Declaration
         $validator = match ($param['validator']) {
             'Range' => new Range($param['min'], $param['max']),
             'FloatRange' => new Range($param['min'], $param['max'], Range::TYPE_FLOAT),
-            'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
+            'WhiteList' => isset($param['arrayMax'])
+                ? new ArrayList(new WhiteList($param['values'], $param['strict'] ?? true), $param['arrayMax'])
+                : new WhiteList($param['values'], $param['strict'] ?? true),
             'KeywordId' => new KeywordId($param['keyword']),
+            // The Rust API checks the code against the set's catalog.
+            'AvatarCode' => new Text(32),
+            'PhotoUserId' => new KeywordId('current()'),
             'UID' => new UID(),
             'CustomId' => new CustomId(),
             'Assoc' => new Assoc(),
@@ -119,6 +125,8 @@ final class Declaration
             'FileSize' => static fn (array $plan) => new Range(0, empty($plan['fileSize']) ? (int) System::getEnv('_APP_STORAGE_LIMIT', 0) : $plan['fileSize'] * 1000 * 1000),
             'File' => new File(),
             'HexColor' => new HexColor(),
+            'InjectedPublicURL' => static fn (PublicURL $publicURL) => $publicURL,
+            'Timezone' => new WhiteList(\timezone_identifiers_list()),
             'ImageFormat' => new WhiteList([...\array_keys(Config::getParam('storage-outputs')), Request::NEGOTIATE_AUTO], true),
             'Permissions' => new Permissions($param['max'], \array_map(PermissionType::from(...), $param['allowed'])),
             'Text' => new Text($param['max'], $param['min'] ?? 1),

@@ -174,6 +174,7 @@ pub struct Context {
     pub sent: Option<Response>,
     /// The file a `token` query parameter grants (`resourceToken`).
     pub resource_token: Option<super::ResourceToken>,
+    pub usage_path: Option<String>,
     /// Whether the security headers were set when [`Context::send`] sent.
     pub sent_secured: bool,
     /// What an edition's hooks resolve for the request and read again later (Cloud's team and
@@ -238,6 +239,7 @@ impl Context {
             store: Store::default(),
             sent: None,
             resource_token: None,
+            usage_path: None,
             sent_secured: false,
             extensions: http::Extensions::new(),
             geo: None,
@@ -290,11 +292,14 @@ impl Context {
         if let Some(db) = &self.db {
             return Ok(db.clone());
         }
-        let db = self.state.databases.project(&self.project, self.authorization.clone())?;
+        let db = self.state.request_database(&self.route, &self.project, self.authorization.clone())?;
         Databases::scope(&db, &self.scope());
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
-        // The console's database is the platform's, without listeners.
-        if !self.project.is_console() && !self.project.id.is_empty() {
+        // Project listeners belong only on project databases.
+        if !self.project.is_console()
+            && !self.project.id.is_empty()
+            && !self.state.hooks.use_platform_database(&self.route, &self.project, &self.state.config.region)
+        {
             database_listeners::listen(&db, &self.listened)?;
             let hooks = self.state.hooks.clone();
             hooks.database(self, &db)?;
@@ -352,6 +357,14 @@ impl Context {
         let db = self.state.databases.platform(self.authorization.clone())?;
         Databases::scope(&db, &self.scope());
         Ok(self.platform_db.get_or_init(|| db).clone())
+    }
+
+    /// `getProjectDB($project)`: the database of a project the request names itself, rather than
+    /// the one it acts in ([`Context::db`]).
+    pub fn project_db(&self, project: &Project) -> Result<Database> {
+        let db = self.state.databases.project(project, self.authorization.clone())?;
+        Databases::scope(&db, &self.scope());
+        Ok(db)
     }
 
     /// The `scope` of the databases opened for this request, `api.<method>.<uri>`, as PHP's

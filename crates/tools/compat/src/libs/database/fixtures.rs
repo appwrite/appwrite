@@ -41,6 +41,7 @@ const FILTERS: &[(&str, &str)] = &[
     ("operator_double_decode", "operatorDoubleDecode"),
     ("joinedSeal", "joinedSeal"),
     ("nsSliceAuthorSpy", "nsSliceAuthorSpy"),
+    ("jsonOrFalse", "jsonOrFalse"),
 ];
 
 /// The fixtures every `db.open` registers, under their own names
@@ -204,6 +205,10 @@ impl Filter for FixtureFilter {
                 }
                 _ => value,
             },
+            "jsonOrFalse" => match &value {
+                Value::Null | Value::Str(_) => value,
+                _ => json_encode(&value),
+            },
             _ => value,
         })
     }
@@ -260,6 +265,13 @@ impl Filter for FixtureFilter {
             "joinedSeal" => match data_of(&json_decode_assoc(&value)) {
                 Some(data) => b64_decode(&data, true),
                 None => value,
+            },
+            "jsonOrFalse" => match &value {
+                Value::Str(_) => match json_decode_assoc(&value) {
+                    Value::Null => Value::Bool(false),
+                    decoded => decoded,
+                },
+                _ => value,
             },
             _ => value,
         })

@@ -1,12 +1,17 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Check } from 'lucide-react'
 import { toast } from 'sonner'
+import { Checkbox } from '@/components/ui/checkbox'
 import { adminPreview } from '@/lib/appwrite/admin-preview'
 import type { AdminSearch } from '@/lib/admin/search'
 import {
+  adminUserNamesQueryOptions,
   adminUserQueryOptions,
   useAdminRefresh,
 } from '@/lib/react-query/hooks/admin'
+import { adminErrorMessage } from '../_components/AdminTable'
+import { When } from '../_components/Cells'
 import {
   ActionDialog,
   ReasonField,
@@ -116,6 +121,184 @@ export function AccountAction({
       ) : null}
       <ReasonField
         id={`${action}-reason`}
+        value={reason}
+        onChange={setReason}
+      />
+    </ActionDialog>
+  )
+}
+
+const ACCOUNTS_COPY = {
+  password: {
+    title: 'Delete passwords',
+    description:
+      'For accounts someone else signed in to. Each password stops working, pending password resets are cancelled and every session ends. The owners set a new password with Forgot password. No email is sent.',
+    confirm: 'Delete',
+    noun: 'password',
+    row: 'Password deleted',
+    done: 'Deleted',
+  },
+  sessions: {
+    title: 'Sign out accounts',
+    description:
+      'Every Console session of these accounts ends. Their passwords, MFA and API keys stay, so anyone who knows a password can sign in again right away. No email is sent.',
+    confirm: 'Sign out',
+    noun: 'account',
+    row: 'Signed out',
+    done: 'Signed out',
+  },
+} as const
+
+/**
+ * Delete the password or end the sessions of several console users on one
+ * confirm, from a link such as `/admin/blocks?action=password&users=<id>,<id>`.
+ * Each row names its account so a wrong ID stands out, and can be unticked. An
+ * account that fails doesn't stop the others; confirming again retries only
+ * the failed ones.
+ */
+export function AccountsAction({
+  search,
+  action,
+  userIds,
+  onClose,
+}: {
+  search: AdminSearch
+  action: keyof typeof ACCOUNTS_COPY
+  userIds: string[]
+  onClose: () => void
+}) {
+  const refresh = useAdminRefresh()
+  const people = useQuery(adminUserNamesQueryOptions(userIds))
+  const [reason, setReason] = useState(search.reason ?? '')
+  const [spared, setSpared] = useState<Set<string>>(new Set())
+  const [done, setDone] = useState<Set<string>>(new Set())
+  const [failed, setFailed] = useState<Map<string, string>>(new Map())
+  const copy = ACCOUNTS_COPY[action]
+
+  const missing = (id: string) => people.isSuccess && !people.data.has(id)
+  const covered = userIds.filter((id) => !spared.has(id) && !missing(id))
+  const picked = covered.filter((id) => !done.has(id))
+  const count = (n: number) => `${n} ${copy.noun}${n === 1 ? '' : 's'}`
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const errors = new Map<string, string>()
+      for (const userId of picked) {
+        const params = { userId, reason: reason.trim() }
+        try {
+          if (action === 'password')
+            await adminPreview.deleteUserPassword(params)
+          else await adminPreview.deleteUserSessions(params)
+          setDone((prev) => new Set(prev).add(userId))
+        } catch (error) {
+          errors.set(userId, adminErrorMessage(error))
+        }
+      }
+      setFailed(errors)
+      return { errors, attempted: picked.length }
+    },
+    onSuccess: ({ errors, attempted }) => {
+      void refresh()
+      if (errors.size === 0) {
+        toast.success(`${copy.done} ${count(covered.length)}`)
+        onClose()
+        return
+      }
+      toast.error(
+        `${errors.size} of ${attempted} failed. The rest are done; confirm again to retry.`,
+      )
+    },
+    onError: toastActionError,
+  })
+
+  const spare = (id: string, keep: boolean) =>
+    setSpared((prev) => {
+      const next = new Set(prev)
+      if (keep) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
+  return (
+    <ActionDialog
+      title={copy.title}
+      description={copy.description}
+      confirmLabel={
+        failed.size > 0
+          ? 'Retry'
+          : picked.length > 0
+            ? `${copy.confirm} ${count(picked.length)}`
+            : copy.confirm
+      }
+      destructive
+      pending={mutation.isPending}
+      disabled={picked.length === 0 || people.isLoading || !reason.trim()}
+      onConfirm={() => mutation.mutate()}
+      onClose={onClose}
+      share={{
+        ...search,
+        action,
+        reason,
+        users: userIds.filter((id) => !spared.has(id)).join(','),
+      }}
+    >
+      <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+        {userIds.map((id) => {
+          const user = people.data?.get(id)
+          const error = failed.get(id)
+          return (
+            <label
+              key={id}
+              className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-accent/50"
+            >
+              <Checkbox
+                aria-label={`Account ${id}`}
+                checked={!spared.has(id) && !missing(id)}
+                disabled={done.has(id) || missing(id) || mutation.isPending}
+                onCheckedChange={(value) => spare(id, value === true)}
+                className="mt-0.5"
+              />
+              <span className="min-w-0 flex-1 text-[13px]">
+                <span className="flex items-center gap-1.5">
+                  <span className="min-w-0 truncate font-medium text-foreground">
+                    {user?.name || user?.email || id}
+                  </span>
+                  {done.has(id) ? (
+                    <span className="ms-auto flex shrink-0 items-center gap-1 text-[12px] text-muted-foreground">
+                      <Check className="h-3.5 w-3.5" />
+                      {copy.row}
+                    </span>
+                  ) : null}
+                </span>
+                {user ? (
+                  <span className="mt-0.5 block break-words text-[12px] text-muted-foreground">
+                    <span className="font-mono">{id}</span>
+                    {user.name && user.email ? ` · ${user.email}` : null}
+                    {user.accessedAt ? (
+                      <>
+                        {' · last seen '}
+                        <When date={user.accessedAt} />
+                      </>
+                    ) : null}
+                  </span>
+                ) : null}
+                {missing(id) ? (
+                  <span className="mt-0.5 block text-[12px] text-amber-700 dark:text-amber-400">
+                    Not found: skipped.
+                  </span>
+                ) : null}
+                {error ? (
+                  <span className="mt-0.5 block text-[12px] text-destructive">
+                    {error}
+                  </span>
+                ) : null}
+              </span>
+            </label>
+          )
+        })}
+      </div>
+      <ReasonField
+        id={`${action}-accounts-reason`}
         value={reason}
         onChange={setReason}
       />
