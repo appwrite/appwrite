@@ -225,6 +225,7 @@ mod tests {
             ("PUT", "/v1/account/recovery", "updateRecovery"),
             ("POST", "/v1/account/recovery/otp", "createRecoveryOTP"),
             ("PUT", "/v1/account/recovery/otp", "updateRecoveryOTP"),
+            ("GET", "/v1/account/tokens/qr/:tokenId", "getQRToken"),
         ];
         assert_eq!(routes, expected);
     }
