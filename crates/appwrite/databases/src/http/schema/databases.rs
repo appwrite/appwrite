@@ -1,6 +1,7 @@
 //! `Modules/Databases/Http/Databases/{Create,Update,Delete}.php`, which TablesDB's actions extend.
 
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::ActionContext;
@@ -10,11 +11,13 @@ use http::StatusCode;
 use serde_json::Value as Json;
 use utopia_database::value::from_plain;
 use utopia_database::{Attribute, Collection, Database, Document, Index, Kind, Value};
+use utopia_dsn::Dsn;
 use utopia_http::Response;
 
 use super::job::{Fields, Job, Operation, Queue};
-use super::{database, model, sequence_text};
-use crate::Api;
+use super::{database, databases, sequence_text};
+use crate::unported::Unported;
+use crate::{Api, commit};
 
 /// The `collections` collection of PHP's `app/config/collections/databases.json`. The crate has its
 /// own copy, as images are built without `app`; a test compares the two.
@@ -73,7 +76,8 @@ pub(in crate::http) async fn create(
 
     context.event_param("databaseId", document.id());
     context.event_database(&document);
-    let mut response = rules::json(&model::database(&document)?)?;
+    let models = databases(context, &db, api, std::slice::from_ref(&document)).await?;
+    let mut response = rules::json(&models[0])?;
     response.set_status(StatusCode::CREATED);
     Ok(response)
 }
@@ -148,28 +152,67 @@ pub(in crate::http) async fn update(
         }
     }))
     .await?;
-    let Some(document) = updated else {
+    let Some(mut document) = updated else {
         return Err(Error::with_params(ErrorType::DatabaseNotFound, &[id]));
     };
     context.event_param("databaseId", document.id());
     context.event_database(&document);
-    rules::json(&model::database(&document)?)
+    // Only TablesDB's own update answers with the state of the compute.
+    if api == Api::Collections {
+        document.remove(LINK);
+    }
+    let models = databases(context, &db, api, std::slice::from_ref(&document)).await?;
+    rules::json(&models[0])
+}
+
+/// The attribute that names a database's dedicated compute.
+const LINK: &str = "dedicatedDatabaseId";
+
+/// Whether a database has a compute of its own, by its link or by a DSN with a user
+/// (`backingComputeId()`). PHP deletes the two together.
+fn dedicated(database: &Document) -> bool {
+    let dsn = database.string_or_empty("database");
+    let dsn = Dsn::parse(&dsn).or_else(|_| Dsn::parse(&format!("mysql://{dsn}")));
+    !database.string_or_empty(LINK).is_empty() || dsn.is_ok_and(|dsn| dsn.user().is_some_and(|user| !user.is_empty()))
 }
 
 pub(in crate::http) async fn delete(context: &mut ActionContext<'_>, api: Api, id: &str) -> Result<Response> {
     let db = context.db()?;
+    let cloud = context.config().edition == "cloud";
     let document = database(&db, api, id, false).await?;
+    if cloud && dedicated(&document) {
+        return Err(context.refuse(Unported::DedicatedDatabase));
+    }
     let queue = Queue::of(context)?;
-    context.commit();
-    if !db.delete_document("databases", id).await? {
-        return Err(Error::internal("Failed to remove collection from DB"));
+    // The compute can be linked after the read above, so the row is read again under its lock.
+    let writing = AtomicBool::new(false);
+    let deleted = Box::pin(commit::with_transaction(&db, || async {
+        writing.store(false, Ordering::SeqCst);
+        if cloud && dedicated(&db.get_document("databases", id, Vec::new(), true).await?) {
+            return Ok(None);
+        }
+        writing.store(true, Ordering::SeqCst);
+        db.delete_document("databases", id).await.map(Some)
+    }))
+    .await;
+    if writing.load(Ordering::SeqCst) {
+        context.commit();
+    }
+    match deleted? {
+        Some(true) => {}
+        Some(false) => return Err(Error::internal("Failed to remove collection from DB")),
+        None => return Err(context.refuse(Unported::DedicatedDatabase)),
     }
     db.purge_cached_document("databases", document.id()).await?;
     db.purge_cached_collection(&format!("databases_{}", sequence_text(&document))).await?;
 
     context.event_param("databaseId", document.id());
-    context.event_database(&document);
-    context.event_payload(&rules::Payload(&model::database(&document)?));
+    // Cloud's own delete names no database for its event, so a TablesDB one has no `tablesdb` events.
+    if !cloud {
+        context.event_database(&document);
+    }
+    let models = databases(context, &db, api, std::slice::from_ref(&document)).await?;
+    context.event_payload(&rules::Payload(&models[0]));
     Job {
         operation: Operation::DeleteDatabase,
         database: &document,

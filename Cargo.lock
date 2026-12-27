@@ -412,6 +412,7 @@ dependencies = [
  "utopia-async",
  "utopia-cache",
  "utopia-database",
+ "utopia-dsn",
  "utopia-emails",
  "utopia-http",
  "utopia-php-std",
