@@ -15,16 +15,41 @@ const COUPON = 'WELCOME50'
 type Currency = 'USD' | 'GBP' | 'EUR'
 
 const PLANS = [
-  { $id: 'tier-0', name: 'Free', prices: { USD: 0, GBP: 0, EUR: 0 } },
-  { $id: 'tier-1', name: 'Pro', prices: { USD: 25, GBP: 20, EUR: 23 } },
+  {
+    $id: 'tier-0',
+    name: 'Free',
+    order: 0,
+    prices: { USD: 0, GBP: 0, EUR: 0 },
+  },
+  {
+    $id: 'tier-1-1',
+    name: 'Start',
+    order: 5,
+    prices: { USD: 10 },
+    eligibleCountries: ['IN'],
+  },
+  {
+    $id: 'tier-1-1-annual',
+    name: 'Start (annual)',
+    order: 5,
+    prices: { USD: 96 },
+    eligibleCountries: ['IN'],
+  },
+  {
+    $id: 'tier-1',
+    name: 'Pro',
+    order: 10,
+    prices: { USD: 25, GBP: 20, EUR: 23 },
+  },
   {
     $id: 'tier-1-annual',
     name: 'Pro (annual)',
+    order: 10,
     prices: { USD: 240, GBP: 192, EUR: 228 },
   },
-].map((plan, index) => ({
+].map((plan) => ({
   ...plan,
-  order: index * 10,
+  prices: plan.prices as Record<string, number>,
   price: plan.prices.USD,
   currency: 'USD',
   desc: `The ${plan.name} plan`,
@@ -139,7 +164,7 @@ async function mockAppwriteApi(
         items: [{ label: `${plan.name} plan`, value: price }],
         discounts: credit ? [{ label: 'Credits', value: credit }] : [],
         recurringCharge: price,
-        recurringInterval: plan.$id === 'tier-1-annual' ? 'P1Y' : 'P30D',
+        recurringInterval: plan.$id.endsWith('-annual') ? 'P1Y' : 'P30D',
       })
     }
     if (method === 'PATCH' && path === `/organizations/${ORG_ID}/plan`) {
@@ -222,7 +247,12 @@ async function mockAppwriteApi(
       )
     }
     if (path === '/console/plans') {
-      const plans = PLANS.filter((item) => item.$id !== 'tier-1-annual')
+      // As Cloud: annual plans are left out, and Start outside its countries.
+      const plans = PLANS.filter(
+        (item) =>
+          !item.$id.endsWith('-annual') &&
+          (item.eligibleCountries?.includes(countryCode) ?? true),
+      )
       return json(200, { total: plans.length, plans })
     }
     const plan = PLANS.find((item) => path === `/console/plans/${item.$id}`)
@@ -510,4 +540,48 @@ test.describe('prices by country', () => {
       page.getByRole('button', { name: 'Upgrade to Pro · Pay £192.00' }),
     ).toBeVisible()
   })
+
+  for (const path of ['/pricing', `/upgrade?orgId=${ORG_ID}`]) {
+    test(`the debug menu's country decides the prices on ${path}`, async ({
+      page,
+    }) => {
+      await mockAppwriteApi(page, { countryCode: 'US' })
+      await page.goto(path)
+      const price = (amount: string) =>
+        page.getByText(amount, { exact: true }).first()
+      const start = page.getByText('$96 billed annually')
+      await expect(price('$20')).toBeVisible()
+
+      await page.keyboard.type('pink')
+      await page.getByRole('button', { name: 'Debug menu' }).click()
+      await page.getByRole('option', { name: 'Locale' }).click()
+      await page.getByRole('option', { name: 'Country' }).click()
+      const panel = page.getByLabel('Locale', { exact: true })
+      const pick = (name: string) =>
+        panel.getByRole('button', { name, exact: false }).click()
+
+      // Test for SUCCESS: every price follows, without a reload.
+      await pick('United Kingdom')
+      await expect(price('£16')).toBeVisible()
+      await expect(price('$20')).toHaveCount(0)
+      await pick('Germany')
+      await expect(price('€19')).toBeVisible()
+      await pick('India')
+      await expect(price('$20')).toBeVisible()
+      await expect(start.first()).toBeVisible()
+      await pick('Auto')
+      await expect(start).toHaveCount(0)
+
+      // Test for SUCCESS: and it holds after one.
+      await pick('United Kingdom')
+      await page.reload()
+      await expect(price('£16')).toBeVisible()
+      // Test for FAILURE: the panel never leaves the window.
+      const box = await page.getByLabel('Locale', { exact: true }).boundingBox()
+      expect(box!.x).toBeGreaterThanOrEqual(0)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(
+        page.viewportSize()!.width,
+      )
+    })
+  }
 })

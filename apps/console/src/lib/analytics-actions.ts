@@ -614,6 +614,7 @@ const UPGRADE_PLAN_SELECT_ACTIONS: Record<string, AnalyticsActionId> = {
   'tier-0': 'upgrade-select-free',
   start: 'upgrade-select-start',
   'tier-1-1': 'upgrade-select-start',
+  'tier-1-1-annual': 'upgrade-select-start',
   pro: 'upgrade-select-pro',
   'tier-1': 'upgrade-select-pro',
   'tier-1-annual': 'upgrade-select-pro',

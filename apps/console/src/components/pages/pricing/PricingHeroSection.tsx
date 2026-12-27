@@ -4,7 +4,8 @@ import { HomeSoftLights } from '@/components/pages/home/HomeSoftLights'
 import { BillingIntervalToggle } from '@/components/global/shared/BillingIntervalToggle'
 import type { BillingInterval } from '@/lib/billing/annual-plans'
 import { useT } from '@/lib/i18n/translate'
-import { getProAnnualSavings } from '@/lib/pricing/plans'
+import { getPricingAnnualSavings } from '@/lib/pricing/plans'
+import { getVisiblePricingPlans } from '@/lib/pricing/start-plan'
 import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import { PricingCardsGrid } from './_components/PricingShared'
 import { PricingAiActions } from './_components/PricingAiActions'
@@ -19,7 +20,7 @@ export function PricingHeroSection({
   onIntervalChange: (interval: BillingInterval) => void
 }) {
   const t = useT()
-  const { ready, currency } = useVisitorPricing()
+  const { ready, showStartPlan, currency } = useVisitorPricing()
   return (
     <section className="relative isolate overflow-hidden border-b border-border bg-background pb-14 pt-10 sm:pb-16 sm:pt-14 lg:pb-20">
       <HomeSoftLights variant="pricing" />
@@ -42,7 +43,10 @@ export function PricingHeroSection({
         <BillingIntervalToggle
           value={interval}
           onValueChange={onIntervalChange}
-          savings={getProAnnualSavings(currency)}
+          savings={getPricingAnnualSavings(
+            getVisiblePricingPlans(showStartPlan),
+            currency,
+          )}
           savingsReady={ready}
           surface="pricing"
           className="mx-auto mt-8 sm:mt-10"

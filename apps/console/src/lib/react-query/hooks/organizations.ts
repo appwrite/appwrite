@@ -40,7 +40,12 @@ import {
   resolveStripeProviderMethodId,
   SELF_HOSTED_PLAN_ID,
 } from '@/lib/billing/addons'
-import { PRO_ANNUAL_PLAN_ID } from '@/lib/billing/annual-plans'
+import {
+  getIntervalCounterpart,
+  isAnnualPlanId,
+  PRO_ANNUAL_PLAN_ID,
+  START_ANNUAL_PLAN_ID,
+} from '@/lib/billing/annual-plans'
 import { expiringCreditsQueries } from '@/lib/billing/expiring-credits'
 import { fetchConsoleAccount } from '@/lib/console-account-get'
 import { getConsoleAccountQueryRevision } from '@/lib/console-impersonation'
@@ -804,39 +809,40 @@ export async function fetchBillingAddress(billingAddressId: string) {
 export async function fetchBillingPlans() {
   try {
     const consoleService = sdk.forConsole.console
-    // Cloud sells annual Pro but keeps it off the plan list, so it is read by
-    // id. A server that does not sell it refuses, and only monthly shows.
-    const [response, annualPlan] = await Promise.all([
+    const readPlan = (planId: string) =>
+      consoleService.getPlan({ planId }).catch(() => null)
+    // The API gates Start by request IP, so the debug country mock adds it back.
+    const mocksStart = isStartPlanEligibleCountry(readMockLocaleCountryCookie())
+    // Cloud sells annual plans but keeps them off the plan list, so they are
+    // read by id. A server that does not sell one refuses, and only its
+    // monthly plan shows. All at once, so no plan waits for another.
+    const [response, startPlan, ...annualPlans] = await Promise.all([
       consoleService.getPlans(),
-      consoleService.getPlan({ planId: PRO_ANNUAL_PLAN_ID }).catch(() => null),
+      mocksStart ? readPlan(START_PLAN_ID) : null,
+      readPlan(START_ANNUAL_PLAN_ID),
+      readPlan(PRO_ANNUAL_PLAN_ID),
     ])
     const plansObject: Record<string, Models.BillingPlan> = {}
     for (const plan of response.plans) {
       if (plan.$id) plansObject[plan.$id] = plan
     }
 
-    // The API gates Start by request IP, so the debug country mock adds it back.
     let total = response.total || 0
-    if (
-      isStartPlanEligibleCountry(readMockLocaleCountryCookie()) &&
-      !plansObject[START_PLAN_ID]
-    ) {
-      const startPlan = await consoleService
-        .getPlan({ planId: START_PLAN_ID })
-        .catch(() => null)
-      if (startPlan?.$id) {
-        plansObject[startPlan.$id] = startPlan
-        total += 1
-      }
-    }
-
-    if (
-      annualPlan?.$id === PRO_ANNUAL_PLAN_ID &&
-      plansObject[BillingPlanTier.Tier1] &&
-      !plansObject[PRO_ANNUAL_PLAN_ID]
-    ) {
-      plansObject[PRO_ANNUAL_PLAN_ID] = annualPlan
+    const add = (plan: Models.BillingPlan) => {
+      if (plansObject[plan.$id]) return
+      plansObject[plan.$id] = plan
       total += 1
+    }
+    if (startPlan?.$id) add(startPlan)
+    for (const annualPlan of annualPlans) {
+      // An annual plan is sold where its monthly one is.
+      if (
+        annualPlan &&
+        isAnnualPlanId(annualPlan.$id) &&
+        plansObject[getIntervalCounterpart(annualPlan.$id)]
+      ) {
+        add(annualPlan)
+      }
     }
 
     return {

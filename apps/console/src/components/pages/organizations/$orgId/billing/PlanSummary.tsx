@@ -38,9 +38,8 @@ import {
 import {
   getAnnualSavings,
   isAnnualPlanId,
-  PRO_ANNUAL_PLAN_ID,
+  getIntervalCounterpart,
 } from '@/lib/billing/annual-plans'
-import { BillingPlanTier } from '@/lib/constants/billing-plan'
 import { getProjectBreakdownTotals } from '@/lib/billing/project-breakdown-totals'
 import {
   databaseSpecificationsQueryOptions,
@@ -322,16 +321,22 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
     ? (organization as { billingTermEndDate?: string | null } | null)
         ?.billingTermEndDate
     : null
-  const annualSavings = getAnnualSavings(
-    [BillingPlanTier.Tier1, PRO_ANNUAL_PLAN_ID].map((id) => ({
-      id,
-      price: billingPlans[id]?.price,
-    })),
-  )
+  // The current plan paid by the year, when Cloud sells it that way.
+  const annualPlanId =
+    organization?.billingPlan && !annual
+      ? getIntervalCounterpart(organization.billingPlan)
+      : null
+  const annualSavings =
+    organization?.billingPlan && annualPlanId
+      ? getAnnualSavings(
+          [organization.billingPlan, annualPlanId].map((id) => ({
+            id,
+            price: billingPlans[id]?.price,
+          })),
+        )
+      : 0
   const canSwitchToAnnual =
-    organization?.billingPlan === BillingPlanTier.Tier1 &&
-    !organization.billingPlanDowngrade &&
-    annualSavings > 0
+    !organization?.billingPlanDowngrade && annualSavings > 0
 
   if (error) throw error
   if (!canReadInvoice) return null
@@ -691,10 +696,10 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
                 {t('Change plan')}
               </Button>
             )}
-            {canSwitchToAnnual ? (
+            {annualPlanId && canSwitchToAnnual ? (
               <Link
                 to="/upgrade"
-                search={{ orgId, plan: PRO_ANNUAL_PLAN_ID }}
+                search={{ orgId, plan: annualPlanId }}
                 className="text-[12px] font-medium text-foreground underline hover:no-underline"
                 {...analyticsAttrs('billing-switch-annual')}
               >

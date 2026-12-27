@@ -44,7 +44,7 @@ export function getPlanNameFromTier(
     }
 
     const normalized = trimmed.toLowerCase()
-    if (normalized === 'tier-1-1' || normalized === 'start') return 'start'
+    if (isStartPlanRef(normalized)) return 'start'
     if (normalized === 'zero') return 'free'
     // Before the tier match, which would read official-tier-1 as Pro.
     if (normalized.startsWith('official-')) return 'core'
@@ -353,4 +353,24 @@ export function compareBillingPlanRefs(
   if (selectedRank < currentRank) return 'downgrade'
   if (selectedRank > currentRank) return 'upgrade'
   return 'unknown'
+}
+
+/**
+ * `plans` without the annual ones Cloud refuses from `currentRef`. It starts an
+ * annual term only from an equal or a lower plan: anything above moves to the
+ * monthly plan first, so it is offered just that. `catalog` holds the current
+ * plan, for its order, when `plans` does not list it.
+ */
+export function withoutRefusedAnnualPlans<T extends BillingPlanRecord>(
+  plans: Record<string, T>,
+  currentRef: string | null | undefined,
+  catalog: Record<string, BillingPlanRecord> = plans,
+): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(plans).filter(
+      ([id]) =>
+        !isAnnualPlanId(id) ||
+        compareBillingPlanRefs(currentRef, id, catalog) !== 'downgrade',
+    ),
+  )
 }

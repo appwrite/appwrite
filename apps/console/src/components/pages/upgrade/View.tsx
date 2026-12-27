@@ -44,7 +44,6 @@ import {
   getAnnualSavings,
   getIntervalCounterpart,
   getPlanInterval,
-  isAnnualPlanId,
   isIntervalSwitch,
   type BillingInterval,
 } from '@/lib/billing/annual-plans'
@@ -60,6 +59,7 @@ import { linkSourcesBeforeUpgrade } from '@/lib/marketing/utm'
 import { confirmPayment } from '@/lib/utils/stripe'
 import {
   compareBillingPlanRefs,
+  withoutRefusedAnnualPlans,
   getPlanCanonicalFromRecord,
   isFreePlanRef,
   isMovingToFreePlan,
@@ -138,15 +138,7 @@ export function View() {
       currentPlan?.$id && currentPlan.$id === currentPlanId
         ? { ...selectablePlans, [currentPlan.$id]: currentPlan }
         : selectablePlans
-    // Cloud starts an annual term only from an equal or a lower plan: anything
-    // above it moves to the monthly plan first, so it is offered just that.
-    return Object.fromEntries(
-      Object.entries(plans).filter(
-        ([id]) =>
-          !isAnnualPlanId(id) ||
-          getPlanAction(id, currentPlanId, plans) !== 'downgrade',
-      ),
-    )
+    return withoutRefusedAnnualPlans(plans, currentPlanId)
   }, [selectablePlans, currentPlan, currentPlanId])
 
   // Only the first load holds the page: going back to the skeleton later would

@@ -5,7 +5,7 @@ import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { useT } from '@/lib/i18n/translate'
 import type { PricingFlag } from './flags'
-import { getProAnnualSavings, pricingPlans } from './plans'
+import { getPricingAnnualSavings, pricingPlans } from './plans'
 import { formatPricedText, priced, type PricedText } from './priced-text'
 
 export type FaqItem = {
@@ -30,7 +30,7 @@ function T({ children }: { children: string }) {
 const pro = pricingPlans.find((plan) => plan.id === 'pro')
 
 const ANNUAL_BILLING_ANSWER: PricedText = {
-  text: 'You pay for a year of Pro at once: {annual} instead of {monthly}, which saves {savings}%. Add-ons and usage beyond your plan are still billed monthly. You can switch back to monthly at any time, and the unused part of the year becomes credit for your organization.',
+  text: 'You pay for the whole year at once. Pro is {annual} instead of {monthly}, which saves {savings}%. Add-ons and usage beyond your plan are still billed monthly. You can switch back to monthly at any time, and the unused part of the year becomes credit for your organization.',
   prices: {
     annual: pro?.annualPrices ?? {},
     monthly: Object.fromEntries(
@@ -69,7 +69,7 @@ export const pricingFaqItems: readonly FaqItem[] = [
         ANNUAL_BILLING_ANSWER,
         currency,
         t,
-      ).replace('{savings}', String(getProAnnualSavings(currency))),
+      ).replace('{savings}', String(getPricingAnnualSavings(pricingPlans, currency))),
   },
   {
     question: 'What happens if I reach a resource limit in my Pro plan?',

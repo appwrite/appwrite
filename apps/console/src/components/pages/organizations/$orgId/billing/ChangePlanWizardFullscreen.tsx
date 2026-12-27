@@ -134,6 +134,7 @@ import {
   isFreePlanRef,
   isMovingToFreePlan,
   resolveBillingPlanRecord,
+  withoutRefusedAnnualPlans,
 } from '@/lib/utils/plan-filter'
 import type { Models } from '@appwrite.io/console'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
@@ -335,9 +336,18 @@ export function ChangePlanWizardFullscreen() {
   const { organizations } = useOrganizations()
   const {
     billingPlans,
-    selectablePlans,
+    selectablePlans: visiblePlans,
     isLoading: catalogLoading,
   } = useSelectableBillingPlans(isCreateMode ? null : organization?.billingPlan)
+  const selectablePlans = useMemo(
+    () =>
+      withoutRefusedAnnualPlans(
+        visiblePlans,
+        isCreateMode ? null : organization?.billingPlan,
+        plan?.$id ? { ...visiblePlans, [plan.$id]: plan } : visiblePlans,
+      ),
+    [visiblePlans, isCreateMode, organization?.billingPlan, plan],
+  )
   // A free org, including one with a scheduled downgrade to Free, occupies
   // the account's single free-organization slot.
   const hasFreeOrgs = useMemo(() => {

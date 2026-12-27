@@ -328,6 +328,6 @@ export const hePricingDictionary: Record<string, string> = {
   '{price} billed annually': 'חיוב שנתי של {price}',
   'Billed monthly': 'חיוב חודשי',
   'How does annual billing work?': 'איך עובד חיוב שנתי?',
-  'You pay for a year of Pro at once: {annual} instead of {monthly}, which saves {savings}%. Add-ons and usage beyond your plan are still billed monthly. You can switch back to monthly at any time, and the unused part of the year becomes credit for your organization.':
-    'משלמים מראש על שנה של Pro: {annual} במקום {monthly}, חיסכון של {savings}%. תוספות ושימוש מעבר לתוכנית עדיין מחויבים מדי חודש. אפשר לחזור לחיוב חודשי בכל עת, והחלק של השנה שלא נוצל הופך לקרדיט של הארגון.',
+  'You pay for the whole year at once. Pro is {annual} instead of {monthly}, which saves {savings}%. Add-ons and usage beyond your plan are still billed monthly. You can switch back to monthly at any time, and the unused part of the year becomes credit for your organization.':
+    'משלמים מראש על כל השנה. Pro עולה {annual} במקום {monthly}, חיסכון של {savings}%. תוספות ושימוש מעבר לתוכנית עדיין מחויבים מדי חודש. אפשר לחזור לחיוב חודשי בכל עת, והחלק של השנה שלא נוצל הופך לקרדיט של הארגון.',
 }

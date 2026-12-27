@@ -7,9 +7,9 @@ import {
 import { comparisonTables } from './comparison-data'
 import { withFlaggedComparison } from './flags'
 import {
+  getPricingAnnualSavings,
   getPricingPlanAnnualTotal,
   getPricingPlanPrice,
-  getProAnnualSavings,
   pricingPlans,
 } from './plans'
 import { formatPricedText, isPricedText } from './priced-text'
@@ -42,7 +42,7 @@ function plan(entry: PricingPlan): string[] {
   const annualTotal = getPricingPlanAnnualTotal(entry)
   if (annualTotal) {
     lines.push(
-      `Billed annually: ${annualTotal}/year, which is ${getPricingPlanPrice(entry, 'annual')}/month and saves ${getProAnnualSavings()}%.`,
+      `Billed annually: ${annualTotal}/year, which is ${getPricingPlanPrice(entry, 'annual')}/month and saves ${getPricingAnnualSavings([entry])}%.`,
       '',
     )
   }

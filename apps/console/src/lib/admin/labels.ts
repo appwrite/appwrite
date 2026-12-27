@@ -59,6 +59,7 @@ export const PROJECT_RESOURCE_TYPES = options(Object.values(ProjectResourceType)
 export const KNOWN_PLANS = [
   { value: 'tier-0', label: 'Free' },
   { value: 'tier-1-1', label: 'Start' },
+  { value: 'tier-1-1-annual', label: 'Start (annual)' },
   { value: 'tier-1', label: 'Pro' },
   { value: 'tier-1-annual', label: 'Pro (annual)' },
   { value: 'tier-2', label: 'Scale' },

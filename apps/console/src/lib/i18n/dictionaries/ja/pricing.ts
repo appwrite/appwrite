@@ -299,6 +299,6 @@ export const jaPricingDictionary: Record<string, string> = {
   '{price} billed annually': '年額 {price} を一括請求',
   'Billed monthly': '毎月請求',
   'How does annual billing work?': '年払いの仕組みを教えてください',
-  'You pay for a year of Pro at once: {annual} instead of {monthly}, which saves {savings}%. Add-ons and usage beyond your plan are still billed monthly. You can switch back to monthly at any time, and the unused part of the year becomes credit for your organization.':
-    'Pro の 1 年分を一括でお支払いいただきます。料金は {monthly} のところ {annual} で、{savings}% お得です。アドオンとプランを超えた使用量は、これまでどおり毎月請求されます。いつでも月払いに戻すことができ、残りの期間分は組織のクレジットになります。',
+  'You pay for the whole year at once. Pro is {annual} instead of {monthly}, which saves {savings}%. Add-ons and usage beyond your plan are still billed monthly. You can switch back to monthly at any time, and the unused part of the year becomes credit for your organization.':
+    '1 年分を一括でお支払いいただきます。Pro は {monthly} のところ {annual} で、{savings}% お得です。アドオンとプランを超えた使用量は、これまでどおり毎月請求されます。いつでも月払いに戻すことができ、残りの期間分は組織のクレジットになります。',
 }

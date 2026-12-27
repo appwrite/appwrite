@@ -4,9 +4,10 @@ import { env } from './config/env'
 import { appwriteApiPath } from './helpers/appwrite-url'
 
 /**
- * Annual Pro (mocked API). Cloud sells it as a plan of its own, off the plan
- * list and priced for the year; people see one Pro card, priced by the month,
- * with a toggle. These follow the plan each choice sends to the API.
+ * Annual Pro and Start (mocked API). Cloud sells each as a plan of its own, off
+ * the plan list and priced for the year; people see one card per plan, priced
+ * by the month, with a toggle. These follow the plan each choice sends to the
+ * API.
  */
 
 const ORG_ID = 'org-annual'
@@ -14,6 +15,19 @@ const CARD_ID = 'card-visa'
 const TERM_END = '2027-12-27T00:00:00.000+00:00'
 
 const FREE = { $id: 'tier-0', name: 'Free', order: 0, price: 0 }
+const START = {
+  $id: 'tier-1-1',
+  name: 'Start',
+  order: 5,
+  price: 10,
+  eligibleCountries: ['IN'],
+}
+const START_ANNUAL = {
+  ...START,
+  $id: 'tier-1-1-annual',
+  name: 'Start (annual)',
+  price: 96,
+}
 const PRO = { $id: 'tier-1', name: 'Pro', order: 10, price: 25 }
 const PRO_ANNUAL = {
   $id: 'tier-1-annual',
@@ -22,11 +36,13 @@ const PRO_ANNUAL = {
   price: 240,
 }
 const SCALE = { $id: 'tier-2', name: 'Scale', order: 20, price: 599 }
-const PLANS = [FREE, PRO, PRO_ANNUAL, SCALE].map((plan) => ({
-  ...plan,
-  desc: `The ${plan.name} plan`,
-  selfService: true,
-}))
+const PLANS = [FREE, START, START_ANNUAL, PRO, PRO_ANNUAL, SCALE].map(
+  (plan) => ({
+    ...plan,
+    desc: `The ${plan.name} plan`,
+    selfService: true,
+  }),
+)
 
 const CARD = {
   $id: CARD_ID,
@@ -51,14 +67,20 @@ function corsHeaders(route: Route): Record<string, string> {
 
 /** What Cloud quotes for moving to `planId`. */
 function estimate(currentPlan: string, planId: string) {
-  const annual = planId === PRO_ANNUAL.$id
-  const plan = annual ? PRO_ANNUAL : PRO
-  const discount =
-    currentPlan === PRO.$id
-      ? { label: 'Unused Pro plan balance', value: 12.5 }
-      : currentPlan === PRO_ANNUAL.$id
-        ? { label: 'Unused Pro (annual) plan balance', value: 200 }
-        : null
+  const plan = PLANS.find((item) => item.$id === planId) ?? PRO
+  const annual = plan.$id.endsWith('-annual')
+  const unused = {
+    [START.$id]: 5,
+    [START_ANNUAL.$id]: 80,
+    [PRO.$id]: 12.5,
+    [PRO_ANNUAL.$id]: 200,
+  }[currentPlan]
+  const discount = unused
+    ? {
+        label: `Unused ${PLANS.find((item) => item.$id === currentPlan)?.name} plan balance`,
+        value: unused,
+      }
+    : null
   return {
     currency: 'USD',
     amount: plan.price,
@@ -76,7 +98,7 @@ function estimate(currentPlan: string, planId: string) {
 /** Returns the plan of every plan change sent to the API. */
 async function mockAppwriteApi(
   page: Page,
-  { currentPlan = FREE.$id, sellsAnnual = true } = {},
+  { currentPlan = FREE.$id, sellsAnnual = true, countryCode = 'US' } = {},
 ): Promise<string[]> {
   let plan = currentPlan
   const changes: string[] = []
@@ -99,7 +121,7 @@ async function mockAppwriteApi(
       billingPlan: plan,
       billingPlanId: plan,
       paymentMethodId: CARD_ID,
-      billingTermEndDate: plan === PRO_ANNUAL.$id ? TERM_END : null,
+      billingTermEndDate: plan.endsWith('-annual') ? TERM_END : null,
     })
     const body = () =>
       JSON.parse(request.postData() ?? '{}') as { billingPlan?: string }
@@ -117,6 +139,7 @@ async function mockAppwriteApi(
     }
     if (method !== 'GET') return json(404, { code: 404, message: 'Not found' })
 
+    if (path === '/locale') return json(200, { countryCode, eu: false })
     if (path === '/account') {
       const now = new Date().toISOString()
       return json(200, {
@@ -151,16 +174,19 @@ async function mockAppwriteApi(
     // As in production: the list leaves annual out, and it is read by id.
     if (path === '/console/plans') {
       const plans = PLANS.filter((item) =>
-        [FREE.$id, PRO.$id].includes(item.$id),
+        [
+          FREE.$id,
+          PRO.$id,
+          ...(START.eligibleCountries.includes(countryCode) ? [START.$id] : []),
+        ].includes(item.$id),
       )
       return json(200, { total: plans.length, plans })
     }
-    if (path === `/console/plans/${PRO_ANNUAL.$id}` && sellsAnnual) {
-      return json(
-        200,
-        PLANS.find((item) => item.$id === PRO_ANNUAL.$id),
-      )
-    }
+    const annual = PLANS.find(
+      (item) =>
+        item.$id.endsWith('-annual') && path === `/console/plans/${item.$id}`,
+    )
+    if (annual && sellsAnnual) return json(200, annual)
     if (path === '/organization/projects') {
       return json(200, { total: 0, projects: [] })
     }
@@ -171,6 +197,8 @@ async function mockAppwriteApi(
 
 const proCta = (page: Page) =>
   page.locator('[data-analytics="upgrade-select-pro"]')
+const startCta = (page: Page) =>
+  page.locator('[data-analytics="upgrade-select-start"]')
 const interval = (page: Page, name: 'Annual' | 'Monthly') =>
   page
     .getByRole('radiogroup', { name: 'Billing interval' })
@@ -293,5 +321,96 @@ test.describe('annual plans', () => {
     await page.goto(`/upgrade?orgId=${ORG_ID}`)
     await expect(page.getByText('$25', { exact: true })).toBeVisible()
     await expect(interval(page, 'Annual')).toHaveCount(0)
+  })
+
+  test('where Start is sold, the pricing page shows it by the year too', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, { countryCode: 'IN' })
+    await page.goto('/pricing')
+
+    // Test for SUCCESS: the hero card and the closing card, one saving for all.
+    await expect(page.getByText('$8', { exact: true })).toHaveCount(2)
+    await expect(page.getByText('$96 billed annually')).toHaveCount(2)
+    await expect(page.getByText('$240 billed annually')).toHaveCount(2)
+    await expect(interval(page, 'Annual')).toContainText('Save 20%')
+    await interval(page, 'Monthly').click()
+    await expect(page.getByText('$10', { exact: true })).toHaveCount(2)
+    await expect(page.getByText('billed annually')).toHaveCount(0)
+  })
+
+  test('a Free organization upgrades to annual Start', async ({ page }) => {
+    const changes = await mockAppwriteApi(page, { countryCode: 'IN' })
+    await page.goto(`/upgrade?orgId=${ORG_ID}`)
+
+    await expect(startCta(page)).toHaveCount(1)
+    await expect(page.getByText('$8', { exact: true })).toBeVisible()
+    await expect(page.getByText('$96 billed annually')).toBeVisible()
+    await startCta(page).click()
+    await page.waitForURL(/plan=tier-1-1-annual/)
+    await expect(
+      page.getByText('Then $96.00 / year', { exact: false }),
+    ).toBeVisible()
+    await interval(page, 'Monthly').click()
+    await page.waitForURL(/plan=tier-1-1(&|$)/)
+    await interval(page, 'Annual').click()
+    await page.waitForURL(/plan=tier-1-1-annual/)
+
+    await page
+      .getByRole('button', { name: 'Upgrade to Start · Pay $96.00' })
+      .click()
+    await expect(page.getByText('Annual Org is on Start')).toBeVisible()
+    expect(changes).toEqual([START_ANNUAL.$id])
+  })
+
+  test('a monthly Start organization switches to annual', async ({ page }) => {
+    const changes = await mockAppwriteApi(page, {
+      currentPlan: START.$id,
+      countryCode: 'IN',
+    })
+    await page.goto(`/upgrade?orgId=${ORG_ID}`)
+
+    await expect(startCta(page)).toHaveText('Switch to annual')
+    await startCta(page).click()
+    await page
+      .getByRole('button', { name: 'Switch to annual · Pay $91.00' })
+      .click()
+    await expect(page.getByText('Annual Org is on Start')).toBeVisible()
+    expect(changes).toEqual([START_ANNUAL.$id])
+  })
+
+  test('an annual Start organization upgrades to annual Pro', async ({
+    page,
+  }) => {
+    const changes = await mockAppwriteApi(page, {
+      currentPlan: START_ANNUAL.$id,
+      countryCode: 'IN',
+    })
+    await page.goto(`/upgrade?orgId=${ORG_ID}`)
+
+    await proCta(page).click()
+    await page.waitForURL(/plan=tier-1-annual/)
+    await expect(
+      page.getByText('Unused Start (annual) plan balance'),
+    ).toBeVisible()
+    await page
+      .getByRole('button', { name: 'Upgrade to Pro · Pay $160.00' })
+      .click()
+    await expect(page.getByText('Annual Org is on Pro')).toBeVisible()
+    expect(changes).toEqual([PRO_ANNUAL.$id])
+  })
+
+  test('from Pro, Start is only offered by the month', async ({ page }) => {
+    for (const currentPlan of [PRO.$id, PRO_ANNUAL.$id]) {
+      await page.unrouteAll()
+      await mockAppwriteApi(page, { currentPlan, countryCode: 'IN' })
+      await page.goto(`/upgrade?orgId=${ORG_ID}`)
+
+      // Test for FAILURE: Cloud refuses annual Start from a higher plan.
+      await expect(page.getByText('$10', { exact: true })).toBeVisible()
+      await expect(page.getByText('$96', { exact: false })).toHaveCount(0)
+      await startCta(page).click()
+      await page.waitForURL(/plan=tier-1-1(&|$)/)
+    }
   })
 })

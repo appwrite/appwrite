@@ -51,6 +51,7 @@ const DAYS = 14
 const PLANS = [
   { tier: 'tier-0', paid: false },
   { tier: 'tier-1-1', paid: true },
+  { tier: 'tier-1-1-annual', paid: true },
   { tier: 'tier-1', paid: true },
   { tier: 'tier-1-annual', paid: true },
   { tier: 'tier-2', paid: true },

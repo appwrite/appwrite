@@ -1,6 +1,7 @@
 /**
  * Annual plans. Cloud sells an annual term as a plan of its own
- * (`tier-1-annual`, "Pro (annual)") whose price is for the whole year. To
+ * (`tier-1-annual`, "Pro (annual)", and `tier-1-1-annual`, "Start (annual)")
+ * whose price is for the whole year. To
  * people it is the same plan paid another way, so the Console shows one card
  * per plan with an Annual/Monthly toggle, and prices both by the month.
  */
@@ -13,6 +14,7 @@ export type BillingInterval = 'annual' | 'monthly'
 export const DEFAULT_BILLING_INTERVAL: BillingInterval = 'annual'
 
 export const PRO_ANNUAL_PLAN_ID = BillingPlanTier.Tier1Annual
+export const START_ANNUAL_PLAN_ID = BillingPlanTier.StartAnnual
 
 const ANNUAL_SUFFIX = '-annual'
 
@@ -66,13 +68,15 @@ export function pickPlansForInterval<T extends { id: string }>(
 
 /**
  * How much cheaper a year is than 12 monthly payments, in whole percent, for
- * the plan in `plans` that is sold both ways. Rounded down, so it never
- * promises more than the price gives. 0 when there is nothing to compare,
- * which includes two prices in different currencies.
+ * the plans in `plans` that are sold both ways. One figure stands for all of
+ * them, so it is the smallest, rounded down: it never promises more than a
+ * price gives. 0 when there is nothing to compare, which includes two prices
+ * in different currencies.
  */
 export function getAnnualSavings(
   plans: readonly { id: string; price?: number | null; currency?: string }[],
 ): number {
+  let savings = 0
   for (const annual of plans) {
     if (!isAnnualPlanId(annual.id)) continue
     const monthlyId = getIntervalCounterpart(annual.id)
@@ -80,9 +84,11 @@ export function getAnnualSavings(
     if (monthly?.currency !== annual.currency) continue
     const year = (monthly?.price ?? 0) * 12
     const saved = year - (annual.price ?? 0)
-    if (annual.price && saved > 0) return Math.floor((saved * 100) / year)
+    if (!annual.price || saved <= 0) continue
+    const percent = Math.floor((saved * 100) / year)
+    savings = savings === 0 ? percent : Math.min(savings, percent)
   }
-  return 0
+  return savings
 }
 
 /** Whether any of `plans` is sold both ways, so a toggle has something to do. */

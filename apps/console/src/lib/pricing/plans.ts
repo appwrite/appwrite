@@ -2,14 +2,13 @@ import { SALES_FORM_ROUTE } from '@/lib/sales/contact-sales'
 import { DATABASE_COMPUTE_CREDITS_NOTE } from '@/lib/database-create-pricing'
 import {
   getAnnualSavings,
-  PRO_ANNUAL_PLAN_ID,
+  getIntervalCounterpart,
   type BillingInterval,
 } from '@/lib/billing/annual-plans'
 import {
   DEFAULT_BILLING_CURRENCY,
   getPlanPriceIn,
 } from '@/lib/billing/currency'
-import { BillingPlanTier } from '@/lib/constants/billing-plan'
 import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
 import type { PricingPlan } from './types'
 
@@ -146,19 +145,20 @@ export function getPricingPlanAnnualTotal(
   return formatCurrency(price, listed, { trimWholeAmounts: true })
 }
 
-/** Percent an annual Pro saves over 12 monthly payments. It differs by currency. */
-export function getProAnnualSavings(
+/** Percent `plans` save over 12 monthly payments. It differs by currency. */
+export function getPricingAnnualSavings(
+  plans: readonly PricingPlan[],
   currency: string = DEFAULT_BILLING_CURRENCY,
 ): number {
-  const pro = pricingPlans.find((plan) => plan.id === 'pro')
-  return getAnnualSavings([
-    {
-      id: BillingPlanTier.Tier1,
-      ...getPlanPriceIn({ prices: pro?.prices }, currency),
-    },
-    {
-      id: PRO_ANNUAL_PLAN_ID,
-      ...getPlanPriceIn({ prices: pro?.annualPrices }, currency),
-    },
-  ])
+  return getAnnualSavings(
+    plans
+      .filter((plan) => plan.annualPrices)
+      .flatMap((plan) => [
+        { id: plan.id, ...getPlanPriceIn({ prices: plan.prices }, currency) },
+        {
+          id: getIntervalCounterpart(plan.id),
+          ...getPlanPriceIn({ prices: plan.annualPrices }, currency),
+        },
+      ]),
+  )
 }
