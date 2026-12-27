@@ -34,8 +34,14 @@ fn attribute(value: Option<&Json>) -> Outcome<String> {
 
 fn instagram_token(answer: &str, initial: bool) -> Outcome<Map<String, Json>> {
     let mut tokens = assoc(answer).ok_or_else(|| Exception::new(answer, 424))?;
-    if initial && let Some(first) = tokens.get("data").and_then(|items| items.pointer("/0")).filter(|v| !v.is_null()) {
-        tokens = first.as_object().cloned().ok_or_else(|| Exception::new(answer, 424))?;
+    if initial && let Some(data) = tokens.get("data") {
+        // PHP indexes a nonempty string at zero as well. That byte cannot be a token map.
+        if data.as_str().is_some_and(|s| !s.is_empty()) {
+            return Err(Exception::new(answer, 424).into());
+        }
+        if let Some(first) = data.pointer("/0").filter(|v| !v.is_null()) {
+            tokens = first.as_object().cloned().ok_or_else(|| Exception::new(answer, 424))?;
+        }
     }
     if empty(tokens.get("access_token")) {
         return Err(Exception::new(answer, 424).into());
@@ -91,11 +97,18 @@ impl Adapter {
         ]);
         let answer = self.base.request(POST, "https://api.instagram.com/oauth/access_token", &[], &body).await?;
         let tokens = instagram_token(&answer, true)?;
-        let params = query(&[
-            ("grant_type", Some("ig_exchange_token")),
-            ("client_secret", Some(&self.base.app_secret)),
-            ("access_token", Some(&field(&tokens, "access_token"))),
-        ]);
+        // Preserve the decoded value for http_build_query, including indexed fields.
+        let params = php_std::encoding::http_build_query(
+            &serde_json::json!({
+                "grant_type": "ig_exchange_token",
+                "client_secret": self.base.app_secret,
+                "access_token": tokens["access_token"],
+            }),
+            b"",
+            None,
+            php_std::encoding::QueryEncoding::Rfc1738,
+        );
+        let params = String::from_utf8_lossy(&params);
         self.instagram_long_lived(&format!("https://graph.instagram.com/access_token?{params}")).await
     }
 
