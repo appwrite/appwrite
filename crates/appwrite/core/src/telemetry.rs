@@ -13,6 +13,7 @@ use utopia_cache::redis;
 use utopia_cache::redis::aio::{ConnectionLike, ConnectionManager};
 use utopia_telemetry::{Counter, Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
+use crate::cache_socket::CacheSocket;
 use crate::config::Config;
 use crate::database::documents::User;
 
@@ -838,6 +839,8 @@ const OTHER: &str = "other";
 pub struct CountedConnection<C> {
     connection: C,
     failures: Counter,
+    socket: Option<Arc<CacheSocket>>,
+    pub(crate) health: Arc<crate::cache_health::Health>,
 }
 
 impl<C> CountedConnection<C> {
@@ -847,16 +850,56 @@ impl<C> CountedConnection<C> {
         for reason in [TIMEOUT, CONNECTION, OTHER] {
             failures.add(0, &[("reason", reason.into())]);
         }
-        Self { connection, failures }
+        Self { connection, failures, socket: None, health: crate::cache_health::Health::new("cache.socket".into()) }
     }
 
-    /// Counts `commands` that failed with `error`.
-    fn failed(&self, error: &redis::RedisError, commands: usize) {
+    /// Also logs the state of the connection to `host` and `port` when its commands time out.
+    pub fn with_socket(mut self, host: &str, port: u16) -> Self {
+        self.socket = Some(CacheSocket::start(host, port));
+        self
+    }
+
+    /// Each manager gets its own detector and probe. The failure counter and
+    /// socket diagnostics cover the whole pool, as before.
+    pub(crate) fn pool(
+        connections: &[C],
+        host: &str,
+        port: u16,
+        telemetry: Arc<dyn Telemetry>,
+    ) -> (utopia_cache::RoundRobin<Self>, crate::cache_health::Connections)
+    where
+        C: ConnectionLike + Clone + Send + Sync + 'static,
+    {
+        let first = Self::new(connections[0].clone(), &*telemetry).with_socket(host, port);
+        let mut counted = vec![first];
+        for (index, connection) in connections.iter().enumerate().skip(1) {
+            counted.push(Self {
+                connection: connection.clone(),
+                health: crate::cache_health::Health::new(format!("cache.socket.{}", index + 1)),
+                failures: counted[0].failures.clone(),
+                socket: counted[0].socket.clone(),
+            });
+        }
+        let health = counted
+            .iter()
+            .map(|c| {
+                c.health.breaker.set_telemetry(telemetry.clone());
+                c.health.clone()
+            })
+            .collect();
+        (utopia_cache::RoundRobin::new(counted), crate::cache_health::Connections(health))
+    }
+
+    /// Counts `commands` that failed with `error` after `waited`.
+    fn failed(&self, error: &redis::RedisError, commands: usize, waited: Duration) {
         if !error.is_io_error() {
             return self.refused(error.code(), commands);
         }
         let reason = if error.is_timeout() { TIMEOUT } else { CONNECTION };
         self.failures.add(commands, &[("reason", reason.into())]);
+        if let (TIMEOUT, Some(socket)) = (reason, &self.socket) {
+            socket.timed_out(commands, waited);
+        }
     }
 
     /// Counts `commands` that the server answered with the error `code`.
@@ -867,14 +910,23 @@ impl<C> CountedConnection<C> {
     }
 }
 
-impl<C: ConnectionLike + Send> ConnectionLike for CountedConnection<C> {
+impl<C: ConnectionLike + Clone + Send + Sync + 'static> ConnectionLike for CountedConnection<C> {
     fn req_packed_command<'a>(&'a mut self, cmd: &'a redis::Cmd) -> redis::RedisFuture<'a, redis::Value> {
         Box::pin(async move {
-            let answer = self.connection.req_packed_command(cmd).await;
+            let sent = Instant::now();
+            let _in_flight = self.socket.as_ref().map(|socket| socket.sending(1));
+            let read = matches!(
+                cmd.args_iter().next(),
+                Some(redis::Arg::Simple(
+                    b"HGET" | b"HGETALL" | b"HMGET" | b"HKEYS" | b"DBSIZE" | b"GET" | b"PING" | b"EXISTS"
+                ))
+            );
+            let answer = self.health.run(read, self.connection.req_packed_command(cmd)).await;
+            self.health.observe(&self.connection, sent, answer.as_ref().is_err_and(|e| e.is_io_error())).await;
             match &answer {
                 Ok(redis::Value::ServerError(error)) => self.refused(Some(error.code()), 1),
                 Ok(_) => {}
-                Err(error) => self.failed(error, 1),
+                Err(error) => self.failed(error, 1, sent.elapsed()),
             }
             answer
         })
@@ -887,7 +939,10 @@ impl<C: ConnectionLike + Send> ConnectionLike for CountedConnection<C> {
         count: usize,
     ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
         Box::pin(async move {
-            let answers = self.connection.req_packed_commands(cmd, offset, count).await;
+            let sent = Instant::now();
+            let _in_flight = self.socket.as_ref().map(|socket| socket.sending(cmd.len()));
+            let answers = self.health.run(false, self.connection.req_packed_commands(cmd, offset, count)).await;
+            self.health.observe(&self.connection, sent, answers.as_ref().is_err_and(|e| e.is_io_error())).await;
             match &answers {
                 Ok(answers) => {
                     for answer in answers {
@@ -896,7 +951,7 @@ impl<C: ConnectionLike + Send> ConnectionLike for CountedConnection<C> {
                         }
                     }
                 }
-                Err(error) => self.failed(error, cmd.len()),
+                Err(error) => self.failed(error, cmd.len(), sent.elapsed()),
             }
             answers
         })

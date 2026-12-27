@@ -1,5 +1,5 @@
 use crate::http::project::inputs::{Enabled, Protocol};
-use crate::http::project::switch::switch;
+use crate::http::project::stored;
 use crate::http::project::*;
 use crate::unported::project_format;
 use appwrite_core::Result;
@@ -22,13 +22,16 @@ pub const ROUTE: Route = route!(
     description: "Update properties of a specific protocol. Use this endpoint to enable or disable a protocol in your project. ",
     auth: &["Admin","Key"],
     params: Params, responses: &[ok!("project")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { protocol, enabled } = params;
 
-    let project = switch(ctx, "apis", &protocol.key, enabled).await?;
+    let project = stored::change(ctx, "apis", |entries| {
+        entries.set(protocol.key.as_str().into(), enabled.into());
+    })
+    .await?;
     ctx.event_param("protocolId", &protocol.id);
 
     Ok(ctx.ok(&ctx.project_answer(&project)?))

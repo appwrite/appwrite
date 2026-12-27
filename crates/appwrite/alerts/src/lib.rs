@@ -7,6 +7,8 @@ mod model;
 mod rules;
 mod schedules;
 
+pub use model::{Alert, AlertList, Monitor, MonitorList};
+
 pub struct Alerts;
 
 impl Module for Alerts {

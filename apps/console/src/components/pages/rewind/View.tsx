@@ -16,7 +16,10 @@ import {
   useCreateProject,
 } from '@/lib/react-query/hooks'
 import { rememberRewindVisit, type RewindTrack } from '@/lib/rewind/analytics'
-import { rewindDataQueryOptions } from '@/lib/rewind/account-data'
+import {
+  rewindDataQueryOptions,
+  rewindShipsQueryOptions,
+} from '@/lib/rewind/account-data'
 import { isOnlyPlanned, savePlan } from '@/lib/rewind/plan'
 import { rigToday, rigToRewindData, useRewindRig } from '@/lib/rewind/rig'
 import type {
@@ -24,6 +27,7 @@ import type {
   RewindData,
   RewindGoalId,
   RewindProject,
+  RewindShips,
   RewindSlideId,
 } from '@/lib/rewind/types'
 import { RewindRigPanel } from './_components/RewindRigPanel'
@@ -36,6 +40,8 @@ const GOAL_PAGES = {
   auth: '/projects/$projectId/auth/settings',
   agent: '/projects/$projectId/agents',
 } as const satisfies Record<RewindGoalId, string>
+
+const NO_SHIPS: RewindShips = { days: [], isRecent: false, isShared: false }
 
 /** A project from a moment ago, with nothing in it yet. */
 const newProject = (
@@ -109,13 +115,18 @@ export function View() {
     ...rewindDataQueryOptions(queryClient, account ?? null),
     enabled: Boolean(account) && !rig.enabled,
   })
+  const { data: ships = NO_SHIPS, isLoading: isLoadingShips } = useQuery({
+    ...rewindShipsQueryOptions(queryClient, account ?? null),
+    enabled: Boolean(account) && !rig.enabled,
+  })
   /** A project made here stays a plan after a reload, until it is used. */
-  const ownData = useMemo(() => {
-    const own = query.data
-    return own?.project && !own.project.isNew && isOnlyPlanned(own.project)
+  const ownData = useMemo<RewindData | null>(() => {
+    if (!query.data) return null
+    const own = { ...query.data, ships }
+    return own.project && !own.project.isNew && isOnlyPlanned(own.project)
       ? { ...own, project: { ...own.project, isNew: true } }
-      : (own ?? null)
-  }, [query.data])
+      : own
+  }, [query.data, ships])
   const data = rig.enabled ? rigData : ownData
 
   const { data: organizations } = useQuery({
@@ -138,7 +149,7 @@ export function View() {
     }
     const project = await mutateAsync({ name, region })
     savePlan({ projectId: project.$id, app, framework })
-    queryClient.setQueryData<RewindData>(
+    queryClient.setQueryData(
       rewindDataQueryOptions(queryClient, account ?? null).queryKey,
       (current) =>
         current && {
@@ -221,6 +232,7 @@ export function View() {
           <RewindStage
             key={account?.$id ?? 'guest'}
             data={data}
+            isLoading={isLoadingShips}
             canAutoplay={!rig.enabled || rig.autoplay}
             intro={intro}
             onCreateProject={createProject}

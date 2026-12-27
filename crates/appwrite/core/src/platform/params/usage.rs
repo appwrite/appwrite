@@ -6,6 +6,10 @@ use serde_json::Value;
 use utopia_clickhouse::Client;
 
 impl ActionContext<'_> {
+    pub fn usage_path(&mut self, path: String) {
+        self.0.usage_path = Some(path);
+    }
+
     /// Zeroes the storage gauge of a deleted resource. The hourly sweep skips it, so its last size
     /// would count for another 24 hours.
     pub async fn clear_storage(&self, service: &str, kind: &str, id: &str) {

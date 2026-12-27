@@ -1,8 +1,32 @@
 use appwrite_core::database::documents::Attributes;
+use appwrite_core::platform::ModelExtension;
 use appwrite_core::response::Render;
+use appwrite_core::{Error, Result};
 use serde::Serialize;
 use serde_json::{Value as Json, json};
 use utopia_database::{Document, Value};
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Answer<T> {
+    Default(T),
+    Extended(serde_json::Map<String, Json>),
+}
+
+impl<T: Serialize> Answer<T> {
+    fn new(model: T, row: &Document, extension: Option<&ModelExtension>) -> Result<Self> {
+        let Some(extend) = extension else {
+            return Ok(Self::Default(model));
+        };
+        let Json::Object(mut answer) =
+            serde_json::to_value(model).map_err(|error| Error::internal(error.to_string()))?
+        else {
+            return Err(Error::internal("Expected a model object"));
+        };
+        extend(row, &mut answer);
+        Ok(Self::Extended(answer))
+    }
+}
 
 /// The first keys of `types`, `resources` and `metrics` in `app/config/alerts.json`, which the
 /// models default to.
@@ -78,9 +102,10 @@ pub struct Alert {
 }
 
 impl Alert {
-    pub fn render(mut self, render: Render) -> Self {
-        self.critical = critical(render, &self.severity);
-        self
+    pub fn answer(row: &Document, render: Render, extension: Option<&ModelExtension>) -> Result<Answer<Self>> {
+        let mut model = Self::from(row);
+        model.critical = critical(render, &model.severity);
+        Answer::new(model, row, extension)
     }
 }
 
@@ -121,7 +146,7 @@ impl From<&Document> for Alert {
 #[derive(Serialize)]
 pub struct AlertList {
     pub total: i64,
-    pub alerts: Vec<Alert>,
+    pub alerts: Vec<Answer<Alert>>,
 }
 
 #[derive(Serialize)]
@@ -156,9 +181,10 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    pub fn render(mut self, render: Render) -> Self {
-        self.critical = critical(render, &self.severity);
-        self
+    pub fn answer(row: &Document, render: Render, extension: Option<&ModelExtension>) -> Result<Answer<Self>> {
+        let mut model = Self::from(row);
+        model.critical = critical(render, &model.severity);
+        Answer::new(model, row, extension)
     }
 }
 
@@ -196,7 +222,7 @@ impl From<&Document> for Monitor {
 #[derive(Serialize)]
 pub struct MonitorList {
     pub total: i64,
-    pub monitors: Vec<Monitor>,
+    pub monitors: Vec<Answer<Monitor>>,
 }
 
 /// The ID a monitor or an escalation was created with, not the scoped one it is stored under.

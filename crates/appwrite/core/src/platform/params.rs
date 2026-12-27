@@ -152,6 +152,35 @@ impl<'a> ActionContext<'a> {
         self.0.platform_db()
     }
 
+    /// A later schedule write can fail after the function is durable. Invalidate
+    /// subscribers before that write, since an error skips normal shutdown.
+    pub async fn purge_function_events(&self, db: &Database) -> Result<()> {
+        let project = self.project();
+        if project.is_console() || project.id.is_empty() || self.is_shadow() || crate::shadow::dry_run().is_some() {
+            return Ok(());
+        }
+        let key = super::hooks::resources::database_listeners::function_events_key(db, &project.id).await;
+        // Redis returns the number of removed data fields. Zero still clears
+        // the lease, whereas a refused or failed command confirms nothing.
+        self.0
+            .state
+            .cache
+            .purge(&key, "")
+            .await
+            .map_err(|_| crate::Error::new(crate::ErrorType::GeneralCacheUnavailable))?;
+        self.0.listened.lock().unwrap_or_else(|e| e.into_inner()).functions = false;
+        Ok(())
+    }
+
+    /// Open a named project's database under the current request's scope and authorization.
+    pub fn project_db(&self, project: &Project) -> Result<Database> {
+        self.0.project_db(project)
+    }
+
+    pub fn provider_cache(&self) -> Arc<utopia_cache::Cache> {
+        Arc::clone(&self.0.state.cache)
+    }
+
     /// Ping the configured cache without exposing adapter errors.
     pub async fn cache_health(&self) -> Result<()> {
         check_cache_health(&self.0.state.cache).await
@@ -160,6 +189,12 @@ impl<'a> ActionContext<'a> {
     /// Check the publisher connection without publishing a message.
     pub async fn pubsub_health(&self) -> Result<()> {
         super::state::check_pubsub_health(self.0.state.pubsub.clone()).await
+    }
+
+    /// The jobs waiting on `queue`, or with `failed` those it could not get through. `None` when
+    /// the broker cannot count.
+    pub async fn queue_size(&self, queue: &str, failed: bool) -> std::result::Result<Option<u64>, String> {
+        self.0.state.publisher.size(queue, failed).await
     }
 
     /// Database health exposes pool aliases and elapsed milliseconds in configuration order.
@@ -172,6 +207,11 @@ impl<'a> ActionContext<'a> {
     /// replay it, even if the operation later fails. See [`Context::commit`].
     pub fn commit(&mut self) {
         self.0.commit();
+    }
+
+    /// Run only after deciding this request can finish without handing it back to PHP.
+    pub async fn check_action_limit(&mut self, key: String, limit: i64, seconds: i64) -> Result<()> {
+        super::hooks::init::abuse::action_limit(self.0, key, limit, seconds).await
     }
 
     /// Check this and [`crate::shadow::dry_run`] before external delivery.
@@ -237,6 +277,23 @@ impl<'a> ActionContext<'a> {
         self.0.state.shares.take(db, &self.0.project.id, self.0.route.path()).await
     }
 
+    /// A key that is not stored. It names the organization that owns the project now, so that a transfer
+    /// revokes it.
+    pub fn ephemeral_project_key(&self, scopes: &[String], duration: i64) -> String {
+        let project = self.project();
+        let claims = [
+            (crate::auth::PURPOSE_CLAIM, crate::auth::PURPOSE.into()),
+            ("projectId", project.id.as_str().into()),
+            ("projectSequence", project.sequence.as_str().into()),
+            ("teamInternalId", project.team_internal_id.as_str().into()),
+            ("scopes", scopes.into()),
+        ];
+        let claims = claims.into_iter().map(|(name, value)| (name.to_owned(), value)).collect();
+        let token = crate::auth::jwt::encode(&self.0.state.config.signing_key, claims, duration);
+
+        format!("ephemeral_{token}")
+    }
+
     pub fn session_jwt(&self, user_id: &str, session_id: &str, duration: i64) -> String {
         let mut claims = serde_json::Map::new();
         claims.insert("projectId".into(), Value::String(self.project().id.clone()));
@@ -272,12 +329,31 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.account_model(self.0, user)
     }
 
+    /// [`super::Hooks::database_models`].
+    pub fn database_models<'b>(
+        &'b self,
+        db: &'b Database,
+        product: &'b str,
+        documents: &'b [Document],
+    ) -> BoxFuture<'b, Result<Option<Vec<crate::response::rules::Content>>>> {
+        self.0.state.hooks.database_models(self.0, db, product, documents)
+    }
+
     pub fn session_id(&self) -> Option<&str> {
         self.0.session.as_ref().map(|session| session.id.as_str())
     }
 
     pub async fn auth_device(&mut self) -> Result<Option<Device>> {
         self.0.auth_device().await
+    }
+
+    /// Effective request scopes for jobs that continue under the caller's grant.
+    pub fn request_scopes(&self) -> &[String] {
+        &self.0.scopes
+    }
+
+    pub fn has_key_header(&self) -> bool {
+        !self.0.request.header_or_empty("x-appwrite-key").is_empty()
     }
 
     pub fn has_scope(&self, scope: &str) -> bool {
@@ -329,6 +405,18 @@ impl<'a> ActionContext<'a> {
 
     pub fn team_model(&self, team: &Team) -> Option<Extension> {
         self.0.state.hooks.team_model(self.0, team)
+    }
+
+    pub fn monitor_model(&self) -> Result<Option<super::ModelExtension>> {
+        self.0.state.hooks.monitor_model(self.0)
+    }
+
+    pub fn alert_model(&self) -> Result<Option<super::ModelExtension>> {
+        self.0.state.hooks.alert_model(self.0)
+    }
+
+    pub fn policies(&self) -> &'static [super::ProjectPolicy] {
+        self.0.state.hooks.policies()
     }
 
     pub fn render(&self) -> Render {
@@ -391,6 +479,18 @@ impl<'a> ActionContext<'a> {
     pub async fn enqueue_delete(&self, kind: &str, document: Value) {
         let message = crate::event::delete_message(&self.project().message_payload(), kind, document);
         self.0.enqueue(&self.0.state.config.queue_deletes, &message).await;
+    }
+
+    /// Publish once after a committed write. An error may follow broker acceptance,
+    /// so never retry, and answer only a full queue in the broker's words.
+    pub async fn enqueue_required<T: Serialize>(&self, queue: &str, message: &T) -> Result<()> {
+        Ok(self.0.state.publisher.publish(queue, message).await?)
+    }
+
+    /// Synchronous cleanup for actions where a publisher exception fails the request.
+    pub async fn enqueue_delete_required(&self, kind: &str, document: Value) -> Result<()> {
+        let message = crate::event::delete_message(&self.project().message_payload(), kind, document);
+        self.enqueue_required(&self.0.state.config.queue_deletes, &message).await
     }
 
     pub fn event_param(&mut self, key: &str, value: impl Into<String>) {
@@ -548,10 +648,21 @@ impl<'a> ActionContext<'a> {
     ) -> Result<(Document, T)> {
         let db = self.platform_db()?;
         let id = self.project().id.clone();
+        db.authorization().skip(self.change_project_by_id(&db, &id, change)).await
+    }
+
+    /// [`Self::change_project`] for a console route, which names the project in its path: with the
+    /// permissions `db` has, so that a caller reaches only the projects they may change.
+    pub async fn change_project_by_id<T: Send>(
+        &mut self,
+        db: &Database,
+        id: &str,
+        change: impl Fn(&Document) -> Result<(Document, T)> + Send + Sync,
+    ) -> Result<(Document, T)> {
         self.commit();
         let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
         let transaction = db.with_transaction(|| async {
-            let row = db.get_document("projects", &id, Vec::new(), true).await?;
+            let row = db.get_document("projects", id, Vec::new(), true).await?;
             if row.is_empty() {
                 return Ok(Err(crate::Error::new(crate::ErrorType::ProjectNotFound)));
             }
@@ -559,21 +670,29 @@ impl<'a> ActionContext<'a> {
                 Ok(changed) => changed,
                 Err(error) => return Ok(Err(error)),
             };
-            let project = db.update_document("projects", &id, updates).await?;
+            let project = db.update_document("projects", id, updates).await?;
             Ok(Ok((project, result)))
         });
-        let changed = db.authorization().skip(db.skip_filters(Some(skipped.as_slice()), transaction)).await??;
+        let changed = db.skip_filters(Some(skipped.as_slice()), transaction).await??;
         // A concurrent read can cache the old row before the transaction commits.
-        self.forget_project(&db).await?;
+        self.forget_project_by_id(db, id).await?;
         Ok(changed)
     }
 
     /// The project's document carries its platforms, keys and webhooks. Call this after changing one.
     pub async fn forget_project(&self, db: &Database) -> Result<()> {
-        let id = &self.project().id;
+        self.forget_project_by_id(db, &self.project().id).await
+    }
+
+    pub async fn forget_project_by_id(&self, db: &Database, id: &str) -> Result<()> {
         db.purge_cached_document("projects", id).await?;
-        self.0.state.projects.forget(id);
+        self.forget_local_project(id);
         Ok(())
+    }
+
+    /// Drop the in-process copy when the database has already purged its document cache.
+    pub fn forget_local_project(&self, id: &str) {
+        self.0.state.projects.forget(id);
     }
 
     pub async fn check_rule_domain(&self, domain: &str) -> Result<()> {
@@ -1174,17 +1293,18 @@ macro_rules! params {
             const FIELDS: &'static [$crate::platform::params::Field] = &[$(|| $param.metadata(),)*];
         }
     };
-    ($params:ident { $($field:ident: param!($name:literal, $kind:ident $(($($arg:expr),*))?, $doc:literal $(, example: $example:literal)?)),* $(,)? }) => {
+    // A unit variant selects a validator while the enum supplies its Input::Output.
+    ($params:ident { $($field:ident: param!($name:literal, $kind:ident $(:: $variant:ident)? $(($($arg:expr),*))?, $doc:literal $(, example: $example:literal)?)),* $(,)? }) => {
         pub struct $params {
             $(pub $field: <$kind as $crate::platform::params::Input>::Output,)*
         }
         impl $params {
             pub fn read(context: &mut $crate::platform::Context) -> $crate::Result<Self> {
                 let _ = context;
-                Ok(Self { $($field: $crate::param!($name, $kind $(($($arg),*))?, $doc $(, example: $example)?).read(context)?,)* })
+                Ok(Self { $($field: $crate::param!($name, $kind $(:: $variant)? $(($($arg),*))?, $doc $(, example: $example)?).read(context)?,)* })
             }
             pub const FIELDS: &'static [$crate::platform::params::Field] = &[
-                $(|| $crate::param!($name, $kind $(($($arg),*))?, $doc $(, example: $example)?).metadata(),)*
+                $(|| $crate::param!($name, $kind $(:: $variant)? $(($($arg),*))?, $doc $(, example: $example)?).metadata(),)*
             ];
         }
     };

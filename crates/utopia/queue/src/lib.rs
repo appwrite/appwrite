@@ -131,6 +131,9 @@ use crate::metrics::Metrics;
 pub use crate::provision::Provision;
 pub use crate::publish::{Publisher, encode};
 
+/// `ErrMaxMsgs` and `ErrMaxBytes` of nats-server's store.
+const FULL: [&str; 2] = ["maximum messages exceeded", "maximum bytes exceeded"];
+
 #[derive(Debug)]
 pub enum Error {
     Dsn(String),
@@ -151,6 +154,19 @@ impl std::fmt::Display for Error {
             Error::Payload(message) => f.write_str(message),
             Error::Lost => f.write_str("the queue delivery is no longer owned by this worker"),
         }
+    }
+}
+
+impl Error {
+    /// JetStream's words for a message its stream has no room for. The same error code carries
+    /// any other failure of its store, whose text may name a file: those are not a full stream.
+    pub fn full(&self) -> Option<&'static str> {
+        let Error::Nats(error) = self else { return None };
+        std::error::Error::source(&**error)
+            .and_then(|source| source.downcast_ref::<async_nats::jetstream::Error>())
+            .filter(|error| error.error_code() == async_nats::jetstream::ErrorCode::STREAM_STORE_FAILED)
+            .and_then(|error| serde_json::to_value(error).ok())
+            .and_then(|error| FULL.into_iter().find(|text| error["description"] == *text))
     }
 }
 

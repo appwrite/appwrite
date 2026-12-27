@@ -11,17 +11,18 @@ use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::driver::Config as DriverConfig;
 use utopia_database::adapter::sql::{Engine, Sql};
 
-use super::Hooks;
 use super::pwned::Pwned;
+use super::{Hooks, Route, Timelimit};
 use crate::assets;
 use crate::bus::Bus;
 use crate::config::{Config, DatabaseDsn, RedisDsn, RedisServers};
 use crate::database::project::ProjectStore;
-use crate::database::{Connections, Databases, Product};
+use crate::database::{Connections, Databases, Product, Project};
 use crate::geo::Geo;
 use crate::locale::Translations;
 use crate::shadow::{Blocked, ReadOnlyCache, Shadow};
 use crate::telemetry::HttpInstruments;
+use utopia_database::{Authorization, Database};
 use utopia_telemetry::{Counter, NoTelemetry, Telemetry};
 
 pub(super) async fn check_pubsub_health(pubsub: Option<ConnectionManager>) -> crate::Result<()> {
@@ -85,6 +86,7 @@ pub struct State {
     /// Redis for the abuse limits (PHP's `timelimit` pool); `None` for a
     /// `none://` connection, which counts nothing (PHP's `TimeLimit\None`).
     pub abuse: Option<ConnectionManager>,
+    timelimit: Option<Timelimit>,
     pub translations: Translations,
     pub(crate) phone_codes: Option<Vec<crate::locale::phones::CallingCode>>,
     pub(crate) country_codes: Option<Vec<String>>,
@@ -154,6 +156,7 @@ pub struct State {
     pub runtime_delay: Option<crate::telemetry::RuntimeDelay>,
     /// How long the cache's connection takes next to a spare one ([`crate::telemetry::CacheConnections`]).
     pub cache_connections: Option<crate::telemetry::CacheConnections>,
+    pub(crate) cache_health: Option<crate::cache_health::Connections>,
     /// The ClickHouse of `config.executions_dsn`, which keeps the executions of functions and
     /// sites, or why there is none.
     pub executions: Result<utopia_clickhouse::Client, String>,
@@ -182,6 +185,24 @@ pub struct Backends {
 }
 
 impl State {
+    /// Open the acting project's database for a request or its shutdown hooks.
+    pub fn request_database(
+        &self,
+        route: &Route,
+        project: &Project,
+        authorization: Arc<Authorization>,
+    ) -> crate::Result<Database> {
+        if self.hooks.use_platform_database(route, project, &self.config.region) {
+            return self.databases.platform_for_project(authorization);
+        }
+        self.databases.project(project, authorization)
+    }
+
+    /// Subscription patterns available to function writes on this server.
+    pub fn function_event_catalog(&self) -> Option<&serde_json::Map<String, serde_json::Value>> {
+        self.compute.as_ref()?.events.as_ref()
+    }
+
     /// Counts an execution's job that could not be published, by the `step` it belongs to.
     pub(crate) fn execution_publish_failed(&self, step: &'static str) {
         tracing::error!(step, "execution publish failed");
@@ -257,10 +278,17 @@ impl State {
         pools.insert("console".to_owned(), console);
 
         let mut dedicated = None;
+        let mut cache_health = None;
         let backends = Backends {
             cache: match redis.cache {
                 Some(connection) => {
-                    let connection = crate::telemetry::CountedConnection::new(connection, &*telemetry);
+                    let (connection, health) = crate::telemetry::CountedConnection::pool(
+                        connection.connections(),
+                        &config.redis.cache.host,
+                        config.redis.cache.port,
+                        telemetry.clone(),
+                    );
+                    cache_health = Some(health);
                     let writer = utopia_cache::AnyCodec::named(&config.cache_codec)?;
                     if shadow.is_none() {
                         dedicated = dedicated_cache(connection.clone(), writer, &config);
@@ -281,6 +309,7 @@ impl State {
         }
         let _ = state.databases.products.set(products);
         let mut state = state.with_telemetry(telemetry);
+        state.cache_health = cache_health;
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
         state.cache_connections = timed
@@ -288,10 +317,18 @@ impl State {
         Ok(state)
     }
 
-    /// Records the cache's, requests' and shadow mode's metrics with `telemetry`; pools take theirs in
+    /// The ordinary limiter store. Clones share the same circuit across requests.
+    pub fn timelimit(&self) -> Option<Timelimit> {
+        self.timelimit.clone()
+    }
+
+    /// Records the cache's, limiter's, requests' and shadow mode's metrics with `telemetry`; pools take theirs in
     /// [`State::new`].
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
+        if let Some(store) = &self.timelimit {
+            store.set_telemetry(telemetry.clone());
+        }
         if let Some(cache) = self.databases.dedicated_cache.get() {
             cache.set_telemetry(telemetry.clone());
         }
@@ -419,13 +456,19 @@ impl State {
             }),
         );
 
+        let mut projects = ProjectStore::new(&config.region);
+        if let Some((_, platform)) = databases.pools().find(|(name, _)| *name == "console") {
+            projects = projects.with_pool(platform.pool.clone());
+        }
+
         Ok(Self {
             databases,
-            projects: ProjectStore::new(&config.region),
+            projects,
             cache,
             publisher,
             pubsub,
             lock,
+            timelimit: abuse.as_ref().map(|redis| Timelimit::new(redis.clone(), hooks.timelimit_breaker())),
             abuse,
             phone_codes: crate::locale::phones::load(&config.asset(assets::PHONES)).await,
             country_codes: crate::locale::places::load(&config.asset(assets::COUNTRIES)).await,
@@ -472,6 +515,7 @@ impl State {
             profiler: None,
             runtime_delay: None,
             cache_connections: None,
+            cache_health: None,
             executions,
             usage_health,
         })
@@ -492,6 +536,16 @@ impl State {
         }
         let Some(mut pubsub) = self.pubsub.clone() else { return Ok(()) };
         utopia_cache::redis::cmd("PUBLISH").arg(channel).arg(message).query_async::<i64>(&mut pubsub).await.map(drop)
+    }
+
+    /// A connection of its own to the pub/sub server, for a process that subscribes. None with
+    /// a `none://` server, which publishes nothing.
+    pub async fn subscriber(&self) -> Option<utopia_cache::redis::RedisResult<utopia_cache::redis::aio::PubSub>> {
+        let server = unless_none(&self.config.redis.pubsub)?;
+        Some(match redis_client(&server.url()) {
+            Ok(client) => client.get_async_pubsub().await,
+            Err(error) => Err(error),
+        })
     }
 
     /// The platform's hostnames: the edition's ([`crate::platform::Hooks::platform_hostnames`]), else CE's.
@@ -555,10 +609,12 @@ fn redis_cache<C>(connection: C, writer: utopia_cache::AnyCodec, grace_ms: i64) 
 where
     C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
 {
-    Arc::new(
-        utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer))
-            .with_lease_grace_window(grace_ms),
-    )
+    let adapter = utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer))
+        .with_lease_grace_window(grace_ms);
+    // Shared and dedicated adapters can use the same connections but have
+    // independent failure windows. Only dedicated adapters have a grace period.
+    let key = if grace_ms > 0 { "dedicated-cache" } else { "cache" };
+    Arc::new(adapter.with_circuit_breaker(key))
 }
 
 /// Dedicated databases can serve point reads from replicas. Reuse the cache

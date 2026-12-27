@@ -378,6 +378,30 @@ async fn fetch(url: &str) -> Result<String> {
 }
 RUST
 
+expect_error secret-comparison bad_compare <<'RUST'
+fn find<'a>(keys: &'a [Key], header: &str) -> Option<&'a Key> {
+    keys.iter().find(|k| k.secret == header)
+}
+RUST
+
+expect_error tls-verification-off bad_tls <<'RUST'
+fn client() -> Client {
+    Client::new().with_ssl_verification(false)
+}
+RUST
+
+expect_error cookie-without-http-only bad_cookie <<'RUST'
+fn remember(response: &mut Response, name: String, value: Option<String>) {
+    response.add_cookie(Cookie { name, value, expire: None, path: None, domain: None, secure: Some(true), http_only: Some(false), same_site: None });
+}
+RUST
+
+expect_error secret-env-default bad_default <<'RUST'
+fn secret() -> String {
+    utopia_system::env_or("_APP_EXECUTOR_SECRET", "a-random-secret").into_owned()
+}
+RUST
+
 expect_clean ok_house_patterns <<'RUST'
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let ip = context.client_ip();
@@ -390,5 +414,8 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     };
     let client = utopia_client::Client::new().with_destinations(Arc::new(PublicInternet::new()));
     tracing::warn!(user = %user.id, has_secret = !secret.is_empty(), "the token was refused");
+    let stored = keys.iter().find(|k| auth::hash_equals(&k.secret, header));
+    let hook = utopia_client::Client::new().with_ssl_verification(webhook.security);
+    let version = utopia_system::env_or("_APP_OPENSSL_KEY_CURRENT", "1");
 }
 RUST

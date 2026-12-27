@@ -2115,7 +2115,7 @@
         "variables": [
             {
                 "name": "_APP_MAINTENANCE_INTERVAL",
-                "description": "How often, in seconds, the maintenance process runs system cleanups, and how often the scheduler runs maintenance for each project accessed in the last 30 days. Those projects are spread across five-minute slices like inactive ones, so use a multiple of 300. The default value is 86400 seconds (1 day).",
+                "description": "How often, in seconds, the maintenance process runs system cleanups, and how often the scheduler runs maintenance for each project accessed in the last 30 days. Each of those projects has its own moment in the interval. The default value is 86400 seconds (1 day).",
                 "introduction": "0.7.0",
                 "default": "86400",
                 "required": false,

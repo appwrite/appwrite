@@ -40,7 +40,6 @@ import {
 } from '@/lib/utils/plan-filter'
 import { DAY_MS, REWIND_YEAR } from './dates'
 import type {
-  RewindData,
   RewindDay,
   RewindMilestone,
   RewindMilestoneKind,
@@ -48,12 +47,17 @@ import type {
   RewindProject,
   RewindShare,
   RewindShips,
+  RewindStoryData,
   RewindUserMark,
 } from './types'
 
 const PROJECTS_PAGE_SIZE = 100
 /** Projects read at the same time, so big teams do not flood the API. */
 const CONCURRENCY = 12
+/** Projects per organization that can be the busiest one, by billed traffic. */
+const BUSIEST_PER_ORGANIZATION = 12
+/** The most the API returns at once. */
+const BILLED_PAGE_SIZE = 10
 const INIT_EVENT_ID = 'init-nov-2026'
 
 interface Stage {
@@ -127,6 +131,8 @@ interface Entry {
   isOwn: boolean
   isShared: boolean
   plan: Models.BillingPlan | null
+  /** Whether it can be the project with the most requests. */
+  isContender: boolean
 }
 
 interface Measured extends Entry {
@@ -171,16 +177,58 @@ async function mapProjects<T, R>(
 }
 
 async function loadAllProjects(teamId: string): Promise<Models.Project[]> {
-  const projects: Models.Project[] = []
-  for (let page = 0; ; page++) {
-    const { projects: found } = await fetchOrganizationProjects(
-      teamId,
-      page,
-      PROJECTS_PAGE_SIZE,
-    )
-    projects.push(...found)
-    if (found.length < PROJECTS_PAGE_SIZE) return projects
+  const first = await fetchOrganizationProjects(teamId, 0, PROJECTS_PAGE_SIZE)
+  const pages = Math.ceil((first.total ?? 0) / PROJECTS_PAGE_SIZE)
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, pages - 1) }, (_, index) =>
+      fetchOrganizationProjects(teamId, index + 1, PROJECTS_PAGE_SIZE),
+    ),
+  )
+  return [first, ...rest].flatMap((page) => page.projects)
+}
+
+/**
+ * The projects that can be the busiest one. Reading requests takes seconds per
+ * project, so big organizations are narrowed down by the traffic that billing
+ * already added up. Without that, every project stays in.
+ */
+async function findBusiest(
+  team: { $id: string; billingAggregationId?: string },
+  projects: Models.Project[],
+): Promise<Models.Project[]> {
+  const aggregationId = team.billingAggregationId
+  if (projects.length <= BUSIEST_PER_ORGANIZATION || !aggregationId) {
+    return projects
   }
+  const pages = await Promise.all(
+    Array.from(
+      { length: Math.ceil(projects.length / BILLED_PAGE_SIZE) },
+      (_, index) =>
+        sdk.forConsole.organizations.getAggregation({
+          organizationId: team.$id,
+          aggregationId,
+          limit: BILLED_PAGE_SIZE,
+          offset: index * BILLED_PAGE_SIZE,
+        }),
+    ),
+  )
+  const traffic = new Map(
+    pages
+      .flatMap((page) => page.breakdown)
+      .map((row) => [
+        row.$id,
+        Number(
+          row.resources.find(({ resourceId }) => resourceId === 'bandwidth')
+            ?.value,
+        ) || 0,
+      ]),
+  )
+  const billed = (project: Models.Project) => traffic.get(project.$id) ?? 0
+  // A billing cycle that just started has nothing to go by yet.
+  if (!projects.some(billed)) return projects
+  return [...projects]
+    .sort((a, b) => billed(b) - billed(a))
+    .slice(0, BUSIEST_PER_ORGANIZATION)
 }
 
 async function settle<T>(promise: Promise<T>, fallback: T): Promise<T> {
@@ -510,22 +558,24 @@ function readMilestones(project: Models.Project): RewindMilestone[] {
 /** Education plans are free for students, so they do not count. */
 const PAID_PLANS: CanonicalPlanId[] = ['start', 'pro', 'core', 'custom']
 
-async function loadRewindData(
+/** Every project they can see, newest first. */
+async function loadEntries(
   queryClient: QueryClient,
   account: Models.User,
-): Promise<RewindData> {
-  const prefs = account.prefs as UserPrefs | undefined
-  const [organizations, locale, passkeys, sessions] = await Promise.all([
-    settle(queryClient.ensureQueryData(organizationsQueryOptions()), null),
-    settle(queryClient.ensureQueryData(localeQueryOptions()), null),
-    settle(queryClient.ensureQueryData(accountPasskeysQueryOptions()), null),
-    settle(queryClient.ensureQueryData(accountSessionsQueryOptions()), null),
-  ])
-  const teams = organizations?.teams ?? []
+): Promise<Entry[]> {
+  const organizations = await settle(
+    queryClient.ensureQueryData(organizationsQueryOptions()),
+    null,
+  )
   const perTeam = await Promise.all(
-    teams.map(async (team) => {
-      const [projects, isOwn, plan] = await Promise.all([
-        loadAllProjects(team.$id),
+    (organizations?.teams ?? []).map(async (team) => {
+      const [{ projects, contenders }, isOwn, plan] = await Promise.all([
+        loadAllProjects(team.$id).then(async (projects) => ({
+          projects,
+          contenders: new Set(
+            await settle(findBusiest(team, projects), projects),
+          ),
+        })),
         settle(isOwnOrganization(team, account), false),
         settle(
           queryClient.ensureQueryData(organizationPlanQueryOptions(team.$id)),
@@ -537,30 +587,49 @@ async function loadRewindData(
         plan: (plan ?? null) as Models.BillingPlan | null,
         isOwn,
         isShared: team.total > 1,
+        isContender: contenders.has(project),
       }))
     }),
   )
-  const candidates = perTeam
+  return perTeam
     .flat()
     .sort((a, b) => b.project.$createdAt.localeCompare(a.project.$createdAt))
+}
+
+async function loadRewindData(
+  queryClient: QueryClient,
+  account: Models.User,
+): Promise<RewindStoryData> {
+  const prefs = account.prefs as UserPrefs | undefined
+  const [candidates, organizations, locale, passkeys, sessions] =
+    await Promise.all([
+      queryClient.ensureQueryData(entriesQueryOptions(queryClient, account)),
+      settle(queryClient.ensureQueryData(organizationsQueryOptions()), null),
+      settle(queryClient.ensureQueryData(localeQueryOptions()), null),
+      settle(queryClient.ensureQueryData(accountPasskeysQueryOptions()), null),
+      settle(queryClient.ensureQueryData(accountSessionsQueryOptions()), null),
+    ])
+  const teams = organizations?.teams ?? []
   // Their first project comes from an organization they created. Only without
   // one there does it come from an organization they were invited to.
   const first =
     candidates.filter((entry) => entry.isOwn).at(-1) ?? candidates.at(-1)
   // The story is about the project with the most requests, however old it is.
-  const requests = await mapProjects(candidates, ({ project: entry }) =>
-    settle(loadRecentRequests(entry), 0),
-  )
-  const busiest = requests.indexOf(Math.max(...requests))
-  const main = candidates.at(Math.max(0, busiest))
-  const [project, ships] = await Promise.all([
-    main
-      ? settle(loadDays(main.project, main.plan), []).then((days) =>
-          loadProject({ ...main, days }, main === first),
+  const contenders = candidates.filter((entry) => entry.isContender)
+  const requests =
+    contenders.length > 1
+      ? await mapProjects(contenders, ({ project: entry }) =>
+          settle(loadRecentRequests(entry), 0),
         )
-      : null,
-    loadShips(candidates),
-  ])
+      : []
+  const busiest = requests.indexOf(Math.max(...requests))
+  const main = contenders.at(Math.max(0, busiest))
+  const project = main
+    ? await loadProject(
+        { ...main, days: await settle(loadDays(main.project, main.plan), []) },
+        main === first,
+      )
+    : null
   const firstStage = (name: string) =>
     candidates
       .flatMap(({ project: entry, isShared }) => {
@@ -590,13 +659,10 @@ async function loadRewindData(
     isTeam:
       account.emailVerification &&
       account.email.toLowerCase().endsWith('@appwrite.io'),
-    isPaid: perTeam
-      .flat()
-      .some(
-        ({ plan }) =>
-          plan &&
-          PAID_PLANS.includes(getPlanCanonicalFromRecord(plan.$id, null)),
-      ),
+    isPaid: candidates.some(
+      ({ plan }) =>
+        plan && PAID_PLANS.includes(getPlanCanonicalFromRecord(plan.$id, null)),
+    ),
     hasTeammates: teams.some((team) => team.total > 1),
     home: country
       ? {
@@ -618,7 +684,6 @@ async function loadRewindData(
     agent: firstStage('mcp.install'),
     cli: firstStage('cli.install'),
     project,
-    ships,
     initTicket:
       readInitTicketPrefsFromAccountPrefs(
         account.prefs as Record<string, unknown> | undefined,
@@ -629,6 +694,22 @@ async function loadRewindData(
   }
 }
 
+/** The year does not change while someone watches it. */
+const LOAD_ONCE = {
+  staleTime: Number.POSITIVE_INFINITY,
+  retry: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+} as const
+
+function entriesQueryOptions(queryClient: QueryClient, account: Models.User) {
+  return queryOptions({
+    queryKey: ['rewind', '2026', account.$id, 'projects'],
+    queryFn: () => loadEntries(queryClient, account),
+    ...LOAD_ONCE,
+  })
+}
+
 export function rewindDataQueryOptions(
   queryClient: QueryClient,
   account: Models.User | null,
@@ -637,9 +718,27 @@ export function rewindDataQueryOptions(
     queryKey: ['rewind', '2026', account?.$id ?? null],
     queryFn: () => loadRewindData(queryClient, account!),
     enabled: account !== null,
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    ...LOAD_ONCE,
+  })
+}
+
+/**
+ * Deployments have to be read from every project, which takes a while for big
+ * teams. They come late in the story, so it starts without them.
+ */
+export function rewindShipsQueryOptions(
+  queryClient: QueryClient,
+  account: Models.User | null,
+) {
+  return queryOptions({
+    queryKey: ['rewind', '2026', account?.$id ?? null, 'ships'],
+    queryFn: async () =>
+      loadShips(
+        await queryClient.ensureQueryData(
+          entriesQueryOptions(queryClient, account!),
+        ),
+      ),
+    enabled: account !== null,
+    ...LOAD_ONCE,
   })
 }

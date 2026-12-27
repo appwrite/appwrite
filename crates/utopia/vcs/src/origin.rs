@@ -8,7 +8,7 @@ use utopia_cache::Cache;
 
 use crate::adapter::{Adapter, CheckRun, Git, VcsType, WebhookId, WebhookScope};
 use crate::error::{Error, Result};
-use crate::git::{self, normalize_repository_path};
+use crate::git::{self, encode_repository, encode_segment, normalize_repository_path};
 use crate::github::settle;
 use crate::php::{self, at, each, empty, object, or, s};
 use crate::smart_http::{self, FileEntry, SmartHttpRemote};
@@ -75,7 +75,7 @@ impl Origin {
     pub fn new(cache: Arc<Cache>) -> Self {
         Origin {
             cache,
-            transport: Transport::new("https://api.cursor.com/v1/origin"),
+            transport: Transport::new("origin", "https://api.cursor.com/v1/origin"),
             web_endpoint: "https://cursor.com/codebase".into(),
             git_endpoint: "https://origin.cursor.com".into(),
             access_token: String::new(),
@@ -122,8 +122,8 @@ impl Origin {
     }
 
     /// `/repos/<owner>/<repository>`, each segment encoded.
-    fn repository_path(owner: &str, repository_name: &str) -> String {
-        format!("/repos/{}/{}", raw(owner), raw(repository_name))
+    fn repository_path(owner: &str, repository_name: &str) -> Result<String> {
+        Ok(format!("/repos/{}", encode_repository(owner, repository_name)?))
     }
 
     /// Signs the EdDSA app JWT and exchanges it for an installation token.
@@ -136,7 +136,7 @@ impl Origin {
         let response = self
             .transport
             .call(
-                Call::post(format!("/app/installations/{}/access_tokens", self.installation_id))
+                Call::post(format!("/app/installations/{}/access_tokens", raw(&self.installation_id)?))
                     .auth(self.app_bearer())
                     .params(object([
                         ("scopes", Value::Array(Array::new())),
@@ -321,7 +321,7 @@ impl Origin {
     async fn installation(&self, installation_id: &str) -> Result<Value> {
         let response = self
             .transport
-            .call(Call::get(format!("/app/installations/{installation_id}")).auth(self.app_bearer()))
+            .call(Call::get(format!("/app/installations/{}", raw(installation_id)?)).auth(self.app_bearer()))
             .await?;
         if response.status >= 400 {
             return Err(request_failed(&format!("Failed to get installation {installation_id}"), &response));
@@ -441,7 +441,7 @@ impl Origin {
     /// A check run as fetched.
     async fn fetch_check_run(&self, owner: &str, repository_name: &str, check_run_id: &str) -> Result<Value> {
         let response = self
-            .get(format!("{}/check-runs/{}", Self::repository_path(owner, repository_name), raw(check_run_id)), None)
+            .get(format!("{}/check-runs/{}", Self::repository_path(owner, repository_name)?, raw(check_run_id)?), None)
             .await?;
         if response.status >= 400 {
             return Err(request_failed(&format!("Failed to get check run {check_run_id}"), &response));
@@ -453,7 +453,7 @@ impl Origin {
     async fn fetch_check_suite(&self, owner: &str, repository_name: &str, check_suite_id: &str) -> Result<Value> {
         let response = self
             .get(
-                format!("{}/check-suites/{}", Self::repository_path(owner, repository_name), raw(check_suite_id)),
+                format!("{}/check-suites/{}", Self::repository_path(owner, repository_name)?, raw(check_suite_id)?),
                 None,
             )
             .await?;
@@ -491,7 +491,7 @@ impl Origin {
                 s(format!(
                     "{}{}/check-runs/{}",
                     self.transport.endpoint,
-                    Self::repository_path(owner, repository_name),
+                    format_args!("/repos/{}/{}", php::rawurlencode(owner), php::rawurlencode(repository_name)),
                     php::text(&id)
                 )),
             ),
@@ -561,7 +561,7 @@ impl Origin {
         let response = self
             .transport
             .call(
-                Call::new(Method::Patch, format!("{}/pulls/{number}", Self::repository_path(owner, repository_name)))
+                Call::new(Method::Patch, format!("{}/pulls/{number}", Self::repository_path(owner, repository_name)?))
                     .auth(self.bearer())
                     .params(params),
             )
@@ -580,7 +580,7 @@ impl Origin {
         let response = self
             .transport
             .call(
-                Call::post(format!("{}/pulls/{number}/merge", Self::repository_path(owner, repository_name)))
+                Call::post(format!("{}/pulls/{number}/merge", Self::repository_path(owner, repository_name)?))
                     .auth(self.bearer()),
             )
             .await?;
@@ -618,7 +618,7 @@ impl Origin {
         }
         let pulls = self
             .collect_pages(
-                &format!("{}/pulls", Self::repository_path(owner, repository_name)),
+                &format!("{}/pulls", Self::repository_path(owner, repository_name)?),
                 "pullRequests",
                 params,
                 None,
@@ -632,7 +632,7 @@ impl Origin {
     /// PHP: `listPullRequestComments()`.
     pub async fn list_pull_request_comments(&self, owner: &str, repository_name: &str, number: i64) -> Result<Value> {
         self.collect_pages(
-            &format!("{}/pulls/{number}/comments", Self::repository_path(owner, repository_name)),
+            &format!("{}/pulls/{number}/comments", Self::repository_path(owner, repository_name)?),
             "comments",
             Vec::new(),
             None,
@@ -645,7 +645,7 @@ impl Origin {
     /// PHP: `listPullRequestCommits()`.
     pub async fn list_pull_request_commits(&self, owner: &str, repository_name: &str, number: i64) -> Result<Value> {
         self.collect_pages(
-            &format!("{}/pulls/{number}/commits", Self::repository_path(owner, repository_name)),
+            &format!("{}/pulls/{number}/commits", Self::repository_path(owner, repository_name)?),
             "commits",
             Vec::new(),
             None,
@@ -673,7 +673,7 @@ impl Origin {
         let response = self
             .transport
             .call(
-                Call::post(format!("{}/pulls/{number}/reviews", Self::repository_path(owner, repository_name)))
+                Call::post(format!("{}/pulls/{number}/reviews", Self::repository_path(owner, repository_name)?))
                     .auth(self.bearer())
                     .params(params),
             )
@@ -689,7 +689,7 @@ impl Origin {
     /// PHP: `listPullRequestReviews()`.
     pub async fn list_pull_request_reviews(&self, owner: &str, repository_name: &str, number: i64) -> Result<Value> {
         self.collect_pages(
-            &format!("{}/pulls/{number}/reviews", Self::repository_path(owner, repository_name)),
+            &format!("{}/pulls/{number}/reviews", Self::repository_path(owner, repository_name)?),
             "reviews",
             Vec::new(),
             None,
@@ -715,8 +715,8 @@ impl Origin {
                     Method::Patch,
                     format!(
                         "{}/pulls/{number}/reviews/{}",
-                        Self::repository_path(owner, repository_name),
-                        raw(review_id)
+                        Self::repository_path(owner, repository_name)?,
+                        raw(review_id)?
                     ),
                 )
                 .auth(self.bearer())
@@ -747,8 +747,8 @@ impl Origin {
                     Method::Put,
                     format!(
                         "{}/pulls/{number}/reviews/{}/dismissals",
-                        Self::repository_path(owner, repository_name),
-                        raw(review_id)
+                        Self::repository_path(owner, repository_name)?,
+                        raw(review_id)?
                     ),
                 )
                 .auth(self.bearer())
@@ -769,7 +769,7 @@ impl Origin {
         let params = if sha.is_empty() { Vec::new() } else { vec![("sha", s(sha))] };
         let commits = self
             .collect_pages(
-                &format!("{}/commits", Self::repository_path(owner, repository_name)),
+                &format!("{}/commits", Self::repository_path(owner, repository_name)?),
                 "commits",
                 params,
                 None,
@@ -813,7 +813,7 @@ impl Origin {
     /// PHP: `listCommitFiles()`.
     pub async fn list_commit_files(&self, owner: &str, repository_name: &str, sha: &str) -> Result<Value> {
         self.collect_pages(
-            &format!("{}/commits/{}/files", Self::repository_path(owner, repository_name), raw(sha)),
+            &format!("{}/commits/{}/files", Self::repository_path(owner, repository_name)?, raw(sha)?),
             "files",
             Vec::new(),
             None,
@@ -827,7 +827,7 @@ impl Origin {
     pub async fn compare_commits(&self, owner: &str, repository_name: &str, base: &str, head: &str) -> Result<Value> {
         let response = self
             .get(
-                format!("{}/compare/{}...{}", Self::repository_path(owner, repository_name), raw(base), raw(head)),
+                format!("{}/compare/{}...{}", Self::repository_path(owner, repository_name)?, raw(base)?, raw(head)?),
                 None,
             )
             .await?;
@@ -853,7 +853,11 @@ impl Origin {
     pub async fn collaborator_permission(&self, owner: &str, repository_name: &str, user_id: &str) -> Result<String> {
         let response = self
             .get(
-                format!("{}/collaborators/{}/permission", Self::repository_path(owner, repository_name), raw(user_id)),
+                format!(
+                    "{}/collaborators/{}/permission",
+                    Self::repository_path(owner, repository_name)?,
+                    raw(user_id)?
+                ),
                 None,
             )
             .await?;
@@ -876,7 +880,7 @@ impl Origin {
         let response = self
             .transport
             .call(
-                Call::post(format!("/app/installations/{}/access_tokens", raw(&self.installation_id)))
+                Call::post(format!("/app/installations/{}/access_tokens", raw(&self.installation_id)?))
                     .auth(self.app_bearer())
                     .params(object([
                         ("scopes", php::list(scopes.iter().map(s).collect())),
@@ -907,7 +911,7 @@ impl Origin {
         head: &str,
     ) -> Result<Vec<Value>> {
         let path =
-            format!("{}/compare/{}...{}/files", Self::repository_path(owner, repository_name), raw(base), raw(head));
+            format!("{}/compare/{}...{}/files", Self::repository_path(owner, repository_name)?, raw(base)?, raw(head)?);
         let files = self.collect_pages(&path, "files", Vec::new(), None).await?;
         let string = |file: &Value, key: &str| match at(file, key) {
             text @ Value::Str(_) => text,
@@ -930,8 +934,9 @@ impl Origin {
     ///
     /// PHP: `getBlob()`.
     pub async fn blob(&self, owner: &str, repository_name: &str, sha: &str) -> Result<Value> {
-        let response =
-            self.get(format!("{}/git/blobs/{}", Self::repository_path(owner, repository_name), raw(sha)), None).await?;
+        let response = self
+            .get(format!("{}/git/blobs/{}", Self::repository_path(owner, repository_name)?, raw(sha)?), None)
+            .await?;
         if response.status >= 400 {
             return Err(Error::file_not_found());
         }
@@ -965,7 +970,7 @@ impl Origin {
         let response = self
             .transport
             .call(
-                Call::post(format!("{}/contents:batchGet", Self::repository_path(owner, repository_name)))
+                Call::post(format!("{}/contents:batchGet", Self::repository_path(owner, repository_name)?))
                     .auth(self.bearer())
                     .params(params),
             )
@@ -1012,7 +1017,7 @@ impl Origin {
     pub async fn list_check_runs_for_commit(&self, owner: &str, repository_name: &str, sha: &str) -> Result<Value> {
         let runs = self
             .collect_pages(
-                &format!("{}/commits/{}/check-runs", Self::repository_path(owner, repository_name), raw(sha)),
+                &format!("{}/commits/{}/check-runs", Self::repository_path(owner, repository_name)?, raw(sha)?),
                 "checkRuns",
                 Vec::new(),
                 None,
@@ -1034,8 +1039,8 @@ impl Origin {
             .collect_pages(
                 &format!(
                     "{}/check-suites/{}/check-runs",
-                    Self::repository_path(owner, repository_name),
-                    raw(check_suite_id)
+                    Self::repository_path(owner, repository_name)?,
+                    raw(check_suite_id)?
                 ),
                 "checkRuns",
                 Vec::new(),
@@ -1093,7 +1098,7 @@ impl Origin {
         let response = self
             .transport
             .call(
-                Call::post(format!("{}/check-runs:batchUpsert", Self::repository_path(owner, repository_name)))
+                Call::post(format!("{}/check-runs:batchUpsert", Self::repository_path(owner, repository_name)?))
                     .auth(self.bearer())
                     .params(object([
                         ("headSha", s(head_sha)),
@@ -1145,7 +1150,7 @@ impl Origin {
         let response = self
             .transport
             .call(
-                Call::new(Method::Delete, format!("/app/installations/{}", raw(installation_id)))
+                Call::new(Method::Delete, format!("/app/installations/{}", raw(installation_id)?))
                     .auth(self.app_bearer()),
             )
             .await?;
@@ -1259,7 +1264,7 @@ impl Origin {
         let response = self
             .transport
             .call(
-                Call::post(format!("{}:syncMirror", Self::repository_path(owner, repository_name)))
+                Call::post(format!("{}:syncMirror", Self::repository_path(owner, repository_name)?))
                     .auth(self.bearer())
                     .params(params),
             )
@@ -1276,9 +1281,9 @@ fn text(value: &Value) -> String {
     php::text(&php::string(&php::scalar_string(value)))
 }
 
-/// `rawurlencode()`.
-fn raw(s: &str) -> String {
-    php_std::encoding::rawurlencode(s.as_bytes())
+/// A value as a single segment of a request path.
+fn raw(value: &str) -> Result<String> {
+    encode_segment(value, "Repository")
 }
 
 /// The array, or an empty one.
@@ -1440,7 +1445,7 @@ impl Adapter for Origin {
             if !token.is_empty() {
                 php::set(&mut params, "pageToken", s(&token));
             }
-            let response = self.get(format!("/repos/{}", raw(owner)), Some(params)).await?;
+            let response = self.get(format!("/repos/{}", raw(owner)?), Some(params)).await?;
             if response.status == 403 || response.status == 404 {
                 return self.search_installation_repositories(owner, page, per_page, search).await;
             }
@@ -1476,7 +1481,7 @@ impl Adapter for Origin {
     }
 
     async fn repository(&self, owner: &str, repository_name: &str) -> Result<Value> {
-        let response = self.get(Self::repository_path(owner, repository_name), None).await?;
+        let response = self.get(Self::repository_path(owner, repository_name)?, None).await?;
         if response.status == 403 || response.status == 404 {
             return Err(Error::RepositoryNotFound("Repository not found.".into()));
         }
@@ -1497,7 +1502,7 @@ impl Adapter for Origin {
     async fn pull_request_from_branch(&self, owner: &str, repository_name: &str, branch: &str) -> Result<Value> {
         let response = self
             .get(
-                format!("{}/pulls", Self::repository_path(owner, repository_name)),
+                format!("{}/pulls", Self::repository_path(owner, repository_name)?),
                 Some(object([("head", s(branch)), ("state", s("open")), ("pageSize", Value::Int(1))])),
             )
             .await?;
@@ -1515,7 +1520,7 @@ impl Adapter for Origin {
 
     async fn pull_request(&self, owner: &str, repository_name: &str, number: i64) -> Result<Value> {
         let response =
-            self.get(format!("{}/pulls/{number}", Self::repository_path(owner, repository_name)), None).await?;
+            self.get(format!("{}/pulls/{number}", Self::repository_path(owner, repository_name)?), None).await?;
         if response.status >= 400 {
             return Err(request_failed("Failed to get pull request", &response));
         }
@@ -1524,7 +1529,7 @@ impl Adapter for Origin {
 
     async fn pull_request_files(&self, owner: &str, repository_name: &str, number: i64) -> Result<Value> {
         self.collect_pages(
-            &format!("{}/pulls/{number}/files", Self::repository_path(owner, repository_name)),
+            &format!("{}/pulls/{number}/files", Self::repository_path(owner, repository_name)?),
             "files",
             Vec::new(),
             None,
@@ -1536,7 +1541,7 @@ impl Adapter for Origin {
         let response = self
             .transport
             .call(
-                Call::post(format!("{}/pulls/{number}/comments", Self::repository_path(owner, repository_name)))
+                Call::post(format!("{}/pulls/{number}/comments", Self::repository_path(owner, repository_name)?))
                     .auth(self.bearer())
                     .params(object([("body", s(comment))])),
             )
@@ -1554,7 +1559,10 @@ impl Adapter for Origin {
 
     async fn comment(&self, owner: &str, repository_name: &str, comment_id: &str) -> Result<String> {
         let response = self
-            .get(format!("{}/pulls/comments/{}", Self::repository_path(owner, repository_name), raw(comment_id)), None)
+            .get(
+                format!("{}/pulls/comments/{}", Self::repository_path(owner, repository_name)?, raw(comment_id)?),
+                None,
+            )
             .await?;
         if response.status >= 400 {
             return Ok(String::new());
@@ -1575,7 +1583,7 @@ impl Adapter for Origin {
             .call(
                 Call::new(
                     Method::Patch,
-                    format!("{}/pulls/comments/{}", Self::repository_path(owner, repository_name), raw(comment_id)),
+                    format!("{}/pulls/comments/{}", Self::repository_path(owner, repository_name)?, raw(comment_id)?),
                 )
                 .auth(self.bearer())
                 .params(object([("body", s(comment))])),
@@ -1724,7 +1732,7 @@ impl Adapter for Origin {
                 php::set(&mut params, "pageToken", s(&token));
             }
             let response =
-                self.get(format!("{}/branches", Self::repository_path(owner, repository_name)), Some(params)).await?;
+                self.get(format!("{}/branches", Self::repository_path(owner, repository_name)?), Some(params)).await?;
             if response.status >= 400 {
                 // A missing repository, or one with no commits yet, has no branches.
                 return Ok(Vec::new());
@@ -1746,7 +1754,7 @@ impl Adapter for Origin {
     async fn list_tags(&self, owner: &str, repository_name: &str, search: &str) -> Result<Vec<Value>> {
         let response = self
             .get(
-                format!("{}/git/matching-refs", Self::repository_path(owner, repository_name)),
+                format!("{}/git/matching-refs", Self::repository_path(owner, repository_name)?),
                 Some(object([("ref", s("tags/"))])),
             )
             .await?;
@@ -1806,7 +1814,7 @@ impl Adapter for Origin {
         let response = self
             .transport
             .call(
-                Call::post(format!("{}/check-runs", Self::repository_path(owner, repository_name)))
+                Call::post(format!("{}/check-runs", Self::repository_path(owner, repository_name)?))
                     .auth(self.bearer())
                     .params(object([
                         ("headSha", s(sha)),
@@ -1860,7 +1868,7 @@ impl Adapter for Origin {
         let response = self
             .transport
             .call(
-                Call::post(format!("{}/check-runs", Self::repository_path(owner, repository_name)))
+                Call::post(format!("{}/check-runs", Self::repository_path(owner, repository_name)?))
                     .auth(self.bearer())
                     .params(object([
                         ("headSha", s(head_sha)),
@@ -1940,7 +1948,7 @@ impl Adapter for Origin {
         let response = self
             .transport
             .call(
-                Call::post(format!("{}/check-runs", Self::repository_path(owner, repository_name)))
+                Call::post(format!("{}/check-runs", Self::repository_path(owner, repository_name)?))
                     .auth(self.bearer())
                     .params(object([("headSha", field("sha")), ("checkSuite", check_suite), ("checkRun", check_run)])),
             )
@@ -1961,7 +1969,7 @@ impl Adapter for Origin {
         branch: &str,
         recursive: bool,
     ) -> Result<Vec<Value>> {
-        let base = Self::repository_path(owner, repository_name);
+        let base = Self::repository_path(owner, repository_name)?;
         let mut sha = branch.to_owned();
         if !is_sha(branch) {
             let encoded = php_std::encoding::rawurlencode(branch.as_bytes()).replace("%2F", "/");
@@ -2002,7 +2010,7 @@ impl Adapter for Origin {
             php::set(&mut params, "ref", s(reference));
         }
         let response =
-            self.get(format!("{}/contents", Self::repository_path(owner, repository_name)), Some(params)).await?;
+            self.get(format!("{}/contents", Self::repository_path(owner, repository_name)?), Some(params)).await?;
         if response.status >= 400 {
             return Ok(Vec::new());
         }
@@ -2039,7 +2047,7 @@ impl Adapter for Origin {
             php::set(&mut params, "ref", s(reference));
         }
         let response =
-            self.get(format!("{}/contents", Self::repository_path(owner, repository_name)), Some(params)).await?;
+            self.get(format!("{}/contents", Self::repository_path(owner, repository_name)?), Some(params)).await?;
         if response.status != 200 {
             return Err(Error::file_not_found());
         }
@@ -2060,7 +2068,7 @@ impl Adapter for Origin {
 
     async fn commit(&self, owner: &str, repository_name: &str, commit_hash: &str) -> Result<Value> {
         let response = self
-            .get(format!("{}/commits/{}", Self::repository_path(owner, repository_name), raw(commit_hash)), None)
+            .get(format!("{}/commits/{}", Self::repository_path(owner, repository_name)?, raw(commit_hash)?), None)
             .await?;
         if response.status == 404 {
             return Err(Error::RepositoryNotFound("Commit not found.".into()));
@@ -2356,7 +2364,7 @@ impl Git for Origin {
         let response = self
             .transport
             .call(
-                Call::post(format!("{}/pulls", Self::repository_path(owner, repository_name)))
+                Call::post(format!("{}/pulls", Self::repository_path(owner, repository_name)?))
                     .auth(self.bearer())
                     .params(object([("title", s(title)), ("head", s(head)), ("base", s(base)), ("body", s(body))])),
             )

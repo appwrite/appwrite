@@ -25,7 +25,7 @@ pub const ROUTE: Route = route!(
     content_type: "",
     params: Params,
     responses: &[(204, "none")],
-    serve: Ready(action)
+    serve: Rust(action)
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

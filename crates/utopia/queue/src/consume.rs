@@ -34,19 +34,33 @@ pub struct Consume {
     /// (JetStream KV bucket `utopia_queue_adaptive_r{replicas}` or Redis key
     /// `utopia-queue.adaptive.<queue>`). Ignored when `concurrency` is [`Concurrency::Fixed`].
     pub broker_hints: bool,
+    /// Whether to return once the queue has nothing left to hand over, rather than wait for more,
+    /// as `Utopia\Queue\Adapter\KubernetesJob` does: for a process started when there is work and
+    /// expected to exit, such as a Kubernetes Job.
+    pub until_empty: bool,
 }
 
 impl Consume {
     /// Fixed concurrency ceiling with a fixed prefetch buffer.
     pub const fn fixed(concurrency: usize, prefetch: usize) -> Self {
-        Self { concurrency: Concurrency::Fixed(concurrency), prefetch: Prefetch::Fixed(prefetch), broker_hints: false }
+        Self {
+            concurrency: Concurrency::Fixed(concurrency),
+            prefetch: Prefetch::Fixed(prefetch),
+            broker_hints: false,
+            until_empty: false,
+        }
     }
 
     /// Adaptive concurrency in `[min, max]` with adaptive prefetching and broker warm-start hints.
     ///
     /// Best for queues hitting shared downstream bottlenecks (databases, caches, internal APIs).
     pub const fn adaptive(min: usize, max: usize) -> Self {
-        Self { concurrency: Concurrency::Adaptive { min, max }, prefetch: Prefetch::Adaptive, broker_hints: true }
+        Self {
+            concurrency: Concurrency::Adaptive { min, max },
+            prefetch: Prefetch::Adaptive,
+            broker_hints: true,
+            until_empty: false,
+        }
     }
 
     /// Resource-bounded adaptive concurrency in `[min, max]` (scales on Tokio CPU lag, Linux
@@ -60,6 +74,7 @@ impl Consume {
             concurrency: Concurrency::ResourceBounded { min, max },
             prefetch: Prefetch::Adaptive,
             broker_hints: true,
+            until_empty: false,
         }
     }
 
@@ -73,6 +88,12 @@ impl Consume {
     /// Enable or disable broker warm-start hints for adaptive concurrency.
     pub const fn with_broker_hints(mut self, enabled: bool) -> Self {
         self.broker_hints = enabled;
+        self
+    }
+
+    /// Return once a pull ends without a message, and the running calls with it.
+    pub const fn until_empty(mut self) -> Self {
+        self.until_empty = true;
         self
     }
 }
@@ -344,7 +365,8 @@ impl Worker {
     /// worker has and handed over as they arrive, as NATS's Go `Consume` pulls. A new one is
     /// asked for once half the prefetch is free, or a slot is when there is none.
     ///
-    /// Once `stop` completes, the worker asks for nothing more, lets the open request end,
+    /// Once `stop` completes, or a request ends without a message on a queue consumed
+    /// [`until_empty`](Consume::until_empty), the worker asks for nothing more, lets the open request end,
     /// runs and settles every message it holds, and returns. A pull that fails ends consuming
     /// the same way, returning the error once the held messages are settled.
     pub async fn consume(
@@ -527,6 +549,7 @@ impl Worker {
                             total_elapsed,
                             saturated,
                         );
+                        stopping = stopping || (consume.until_empty && open.received == 0);
                     }
                 }
             }
@@ -658,6 +681,35 @@ mod tests {
         let guard = state.lock().unwrap();
         assert_eq!(guard.committed, [0, 1, 2, 3], "all 4 held messages ran in FIFO order and committed");
         assert!(!guard.extended.is_empty(), "waiting/running deliveries must receive heartbeat extensions");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn until_empty_returns_once_every_message_is_settled() {
+        let (worker, state, _) = MemoryBroker::worker(3, Duration::from_secs(30));
+        worker
+            .consume(Consume::fixed(1, 0).until_empty(), std::future::pending::<()>(), async |_: &Delivery| {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(state.lock().unwrap().committed, [0, 1, 2]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn until_empty_lets_the_running_calls_finish() {
+        let (worker, state, _) = MemoryBroker::worker(1, Duration::from_secs(30));
+        // The second slot finds the queue empty long before the first call ends.
+        worker
+            .consume(Consume::fixed(2, 0).until_empty(), std::future::pending::<()>(), async |_: &Delivery| {
+                tokio::time::sleep(Duration::from_secs(600)).await;
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(state.lock().unwrap().committed, [0]);
     }
 
     #[tokio::test(start_paused = true)]

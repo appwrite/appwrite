@@ -16,6 +16,8 @@ use utopia_system::env;
 
 /// `APP_STORAGE_UPLOADS`.
 pub const UPLOADS: &str = "/storage/uploads";
+/// `APP_STORAGE_VIDEOS`.
+pub const VIDEOS: &str = "/storage/videos";
 
 /// The credentials of one provider (`_APP_STORAGE_<PROVIDER>_*`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -247,6 +249,14 @@ pub fn code(folder: Code, project_id: &str) -> utopia_storage::Result<Arc<dyn De
         Code::Builds => "builds",
     };
     settings.code_device(&format!("{base}/{folder}/app-{project_id}"), client.clone())
+}
+
+/// `deviceForVideos` of project `project_id`: its renditions, captions and timelines.
+pub fn videos(project_id: &str) -> utopia_storage::Result<Arc<dyn Device>> {
+    let (settings, client) = shared();
+    let base = env("_APP_RUST_STORAGE_VIDEOS").filter(|root| !root.is_empty());
+    let base = base.as_deref().unwrap_or(VIDEOS);
+    settings.device(&format!("{base}/app-{project_id}"), client.clone())
 }
 
 /// `APP_STORAGE_CACHE`: the response cache's root, on its device as on the filesystem.

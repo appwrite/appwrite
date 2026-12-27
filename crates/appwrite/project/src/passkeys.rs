@@ -5,7 +5,9 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 
-const LOCALHOST: &str = "localhost";
+/// Seconds a registration may take (`Passkey\Ceremony::TIMEOUT`).
+pub(crate) const TIMEOUT: i64 = 300;
+pub(crate) const LOCALHOST: &str = "localhost";
 
 pub(crate) fn origins(project: &Project) -> Vec<String> {
     let stored = project.auth_strings("passkeyOrigins");

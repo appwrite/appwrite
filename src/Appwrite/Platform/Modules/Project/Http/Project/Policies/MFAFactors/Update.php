@@ -10,6 +10,7 @@ use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Validator\Authorization;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\Validator\Boolean;
 
@@ -55,6 +56,7 @@ class Update extends Action
             ->inject('response')
             ->inject('dbForPlatform')
             ->inject('project')
+            ->inject('authorization')
             ->inject('queueForEvents')
             ->callback($this->action(...));
     }
@@ -67,32 +69,35 @@ class Update extends Action
         Response $response,
         Database $dbForPlatform,
         Document $project,
+        Authorization $authorization,
         Event $queueForEvents,
     ): void {
-        $auths = $project->getAttribute('auths', []);
-        $factors = $auths['mfaFactors'] ?? [];
+        $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $totp, $email, $phone, $custom): Document {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
 
-        if ($totp !== null) {
-            $factors['totp'] = $totp;
-        }
-        if ($email !== null) {
-            $factors['email'] = $email;
-        }
-        if ($phone !== null) {
-            $factors['phone'] = $phone;
-        }
-        if ($custom !== null) {
-            $factors['custom'] = $custom;
-        }
+            $auths = $project->getAttribute('auths', []);
+            $factors = $auths['mfaFactors'] ?? [];
 
-        $auths['mfaFactors'] = $factors;
+            if ($totp !== null) {
+                $factors['totp'] = $totp;
+            }
+            if ($email !== null) {
+                $factors['email'] = $email;
+            }
+            if ($phone !== null) {
+                $factors['phone'] = $phone;
+            }
+            if ($custom !== null) {
+                $factors['custom'] = $custom;
+            }
 
-        $updates = new Document([
-            'auths' => $auths,
-        ]);
+            $auths['mfaFactors'] = $factors;
 
-        $project = $dbForPlatform->updateDocument('projects', $project->getId(), $updates);
-        $dbForPlatform->purgeCachedDocument('projects', $project->getId());
+            return $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                'auths' => $auths,
+            ])));
+        });
+        $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents
             ->setParam('projectId', $project->getId())

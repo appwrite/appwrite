@@ -9,6 +9,7 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 use utopia_database::datetime::Timestamp;
 
+use crate::database::Project;
 use crate::platform::Group;
 
 /// `Event::generateEvents($pattern, $params)`: no database in context.
@@ -536,6 +537,123 @@ pub fn execution_realtime_target(event: &str, project: &str, payload: &Value) ->
     Some(RealtimeTarget { channels: suffixed(channels, suffix_action(&parts)), roles, permissions_changed: false })
 }
 
+/// A target that only the Console may receive (`fromPayload()`'s `projectId` of `console`).
+///
+/// Its roles are the read roles of the project the event is about. They name accounts and teams
+/// of the Console. Inside the project the same text could name one of the project's own teams,
+/// which has nothing to do with the project's readers. So the target is kept private and the
+/// only message it makes is the Console's ([`ConsoleTarget::message`]): it cannot be passed to
+/// [`realtime_message`] with a project's ID.
+pub struct ConsoleTarget(RealtimeTarget);
+
+impl ConsoleTarget {
+    /// The message for the Console, or `None` when no connection could receive it
+    /// ([`realtime_message`]).
+    pub fn message(&self, user_id: Option<&str>, events: &[String], payload: &RawValue) -> Option<Vec<u8>> {
+        realtime_message(Project::CONSOLE, &self.0, user_id, events, payload)
+    }
+}
+
+/// Whether events of `pattern` are project data that only the Console receives
+/// (`fromPayload()`'s cases that set `projectId` to `console`): rules, migrations, monitors,
+/// the project itself, the deployments of functions and sites, and the columns, attributes and
+/// indexes of a database.
+pub fn is_console_only(pattern: &str) -> bool {
+    let parts: Vec<&str> = pattern.split('.').collect();
+    match parts[0] {
+        "rules" | "migrations" | "monitors" | "projects" => true,
+        "databases" | "tablesdb" | "documentsdb" | "vectorsdb" => {
+            matches!(parts.get(4).copied(), Some("columns" | "attributes" | "indexes"))
+        }
+        "functions" | "sites" => parts.get(2) == Some(&"deployments"),
+        _ => false,
+    }
+}
+
+/// `Realtime::fromPayload()` for an event of `pattern` that only the Console receives
+/// ([`is_console_only`]): `None` for any other event, and when `params` lack an id the pattern
+/// names.
+///
+/// The channels are `console` and `projects.<projectId>`. The project is the one the event
+/// happened in (`project_id`), except for a `projects.[projectId].…` event, which names its
+/// project in `params`. The roles are `read`, the read roles of the project the event happened
+/// in (`$project->getPermissionsByType(PermissionType::Read)`).
+///
+/// `permissionsChanged` is set for `projects.[projectId].sessions.delete`, after which every
+/// connection of the project checks its session again, and for
+/// `projects.[projectId].update.team`, which changes who may read the project.
+pub fn console_realtime_target(
+    pattern: &str,
+    params: &[(String, String)],
+    project_id: &str,
+    read: &[String],
+) -> Option<ConsoleTarget> {
+    if !is_console_only(pattern) {
+        return None;
+    }
+    let parts: Vec<&str> = pattern.split('.').collect();
+    for (index, part) in parts.iter().enumerate() {
+        if part.starts_with('[') {
+            known(&parts, index, params)?;
+        }
+    }
+    let (project, permissions_changed) = if parts[0] == "projects" {
+        let changed = matches!(
+            (parts.get(2).copied(), parts.get(3).copied()),
+            (Some("sessions"), Some("delete")) | (Some("update"), Some("team"))
+        );
+        (known(&parts, 1, params)?, changed)
+    } else {
+        (project_id, false)
+    };
+    if project.is_empty() {
+        return None;
+    }
+    let channels = vec![Project::CONSOLE.to_owned(), format!("projects.{project}")];
+    Some(ConsoleTarget(RealtimeTarget {
+        channels: suffixed(channels, suffix_action(&parts)),
+        roles: read.to_vec(),
+        permissions_changed,
+    }))
+}
+
+/// `Realtime::fromPayload()` for a report (`reports.[reportId].<action>`) or one of its insights
+/// (`reports.[reportId].insights.[insightId].<action>`): `None` for any other event, and when
+/// `params` lack an id the pattern names.
+///
+/// The channels are `reports` and `reports.<reportId>`, and for an insight also
+/// `reports.<reportId>.insights` and `reports.<reportId>.insights.<insightId>`. The message
+/// stays in the project, for the team that owns it (`team_id`, the project's `teamId`); a
+/// project without a team tells nobody.
+pub fn report_realtime_target(
+    pattern: &str,
+    params: &[(String, String)],
+    team_id: Option<&str>,
+) -> Option<RealtimeTarget> {
+    let parts: Vec<&str> = pattern.split('.').collect();
+    if parts[0] != "reports" {
+        return None;
+    }
+    let team = team_id.filter(|team| !team.is_empty())?;
+    let mut channels = vec!["reports".to_owned()];
+    if parts.len() > 1 {
+        let report = known(&parts, 1, params)?;
+        channels.push(format!("reports.{report}"));
+        if parts.get(2) == Some(&"insights") {
+            channels.push(format!("reports.{report}.insights"));
+            if parts.len() > 3 {
+                let insight = known(&parts, 3, params)?;
+                channels.push(format!("reports.{report}.insights.{insight}"));
+            }
+        }
+    }
+    Some(RealtimeTarget {
+        channels: suffixed(channels, suffix_action(&parts)),
+        roles: vec![format!("team:{team}")],
+        permissions_changed: false,
+    })
+}
+
 /// `fromPayload()`'s action: the event's last segment, or the one before it, when it is one of
 /// `SUPPORTED_ACTIONS`.
 fn suffix_action<'a>(parts: &[&'a str]) -> Option<&'a str> {
@@ -774,7 +892,7 @@ pub fn delete_resource_message(project: &Value, kind: &str, resource: &str, reso
 }
 
 /// One usage metric with its request context (23 fields, PHP order).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Metric {
     pub key: String,
     pub value: i64,
@@ -846,6 +964,50 @@ impl Metric {
         }
         Value::Object(map)
     }
+}
+
+/// The most names [`query_keys`] keeps.
+const QUERY_NAMES_MAX: usize = 20;
+
+/// The longest name [`query_keys`] keeps, in bytes.
+const QUERY_NAME_MAX_BYTES: usize = 64;
+
+/// `Context::setQuery()`: the parameter names of a raw query string, never their values,
+/// comma-separated in the order they were sent, without repeats.
+///
+/// The worker stores a row for each distinct set of tags, so the list is bounded. A name that is
+/// too long, is not UTF-8 or has a comma is left out, not cut: a cut one is a name nobody sent.
+pub fn query_keys(query: &str) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for pair in query.split('&') {
+        let name = pair.split_once('=').map_or(pair, |(name, _)| name);
+        let mut decoded = php_std::encoding::urldecode(name.as_bytes());
+        decoded.make_ascii_lowercase();
+        let Ok(decoded) = String::from_utf8(decoded) else { continue };
+        let name = merge_numbered_brackets(&decoded);
+        if name.is_empty() || name.len() > QUERY_NAME_MAX_BYTES || name.contains(',') || names.contains(&name) {
+            continue;
+        }
+        names.push(name);
+        if names.len() == QUERY_NAMES_MAX {
+            break;
+        }
+    }
+    names.join(",")
+}
+
+/// `name` with each `[<digits>]` written as `[]`: `queries[0]` and `queries[1]` are one name.
+fn merge_numbered_brackets(name: &str) -> String {
+    let mut merged = String::with_capacity(name.len());
+    let mut rest = name;
+    while let Some(bracket) = rest.find('[') {
+        let (before, after) = rest.split_at(bracket + 1);
+        merged.push_str(before);
+        let index = after.trim_start_matches(|c: char| c.is_ascii_digit());
+        rest = if index.starts_with(']') { index } else { after };
+    }
+    merged.push_str(rest);
+    merged
 }
 
 /// Usage queue message.

@@ -229,7 +229,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
     };
 
     let state = if !php_empty(&state_param) {
-        let Some(parsed) = adapter.parse_state(&state_param) else {
+        let Some(parsed) = adapter.parse_state(&state_param, &context.config().signing_keys) else {
             return Err(unreadable_state());
         };
         let mut merged = default_state;

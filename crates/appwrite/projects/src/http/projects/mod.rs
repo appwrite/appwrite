@@ -1,5 +1,5 @@
 //! Project stages, schedules and team transfer declarations.
-use appwrite_core::platform::params::{Parameter, RequiredText, Uid};
+use appwrite_core::platform::params::{Parameter, Uid};
 use appwrite_core::platform::{Group, Labels, Route};
 use appwrite_core::{param, params, route};
 use serde_json::{Value, json};
@@ -29,12 +29,18 @@ impl Parameter for Field {
     }
 }
 
+pub mod auth;
+pub mod list;
 pub mod schedules;
 pub mod stages;
 pub mod team;
+pub mod update;
 
 pub(crate) const ROUTES: &[Route] = &[
+    list::ROUTE,
+    update::ROUTE,
     team::update::ROUTE,
+    auth::mock_numbers::update::ROUTE,
     schedules::create::ROUTE,
     schedules::get::ROUTE,
     schedules::list::ROUTE,

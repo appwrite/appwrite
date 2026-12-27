@@ -1,6 +1,6 @@
 //! Migration routes in service order.
 use appwrite_core::platform::params::{Parameter, ProjectUid, RequiredText, Text, Uid};
-use appwrite_core::platform::{ActionContext, Group, Labels, Route};
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
 use appwrite_core::{ok, param, params, route};
 use serde_json::{Value, json};
 use utopia_http::Method;
@@ -90,20 +90,23 @@ const SUPABASE_RESOURCES: &[&str] =
 const NHOST_RESOURCES: &[&str] =
     &["user", "database", "table", "column", "index", "row", "document", "attribute", "collection", "bucket", "file"];
 
-params! { spec ById {
-    param!("migrationId", ProjectUid, "Migration unique ID."),
+mod export;
+mod grants;
+mod report;
+mod source;
+use export::{TextList, Toggle};
+use source::{Database, Endpoint, Label, OnDuplicate, Password, Port, Resources};
+
+params! { ById {
+    migration_id: param!("migrationId", ProjectUid, "Migration unique ID."),
 } }
 
-params! { spec Delete {
-    param!("migrationId", ProjectUid, "Migration ID."),
-} }
-
-params! { spec Appwrite {
-    param!("resources", Field::Resources("AppwriteMigrationResource", APPWRITE_RESOURCES, false), "List of resources to migrate"),
-    param!("endpoint", Field::Endpoint, "Source Appwrite endpoint"),
-    param!("projectId", ProjectUid, "Source Project ID"),
-    param!("apiKey", RequiredText(512), "Source API Key"),
-    param!("onDuplicate", Field::OnDuplicate, "Behavior when a row with an existing $id is encountered. \"fail\" (default): abort on first conflict. \"skip\": silently ignore. \"overwrite\": replace existing row."),
+params! { Appwrite {
+    resources: param!("resources", Resources("AppwriteMigrationResource", APPWRITE_RESOURCES, false), "List of resources to migrate"),
+    endpoint: param!("endpoint", Endpoint, "Source Appwrite endpoint"),
+    project_id: param!("projectId", ProjectUid, "Source Project ID"),
+    api_key: param!("apiKey", RequiredText(512), "Source API Key"),
+    on_duplicate: param!("onDuplicate", OnDuplicate, "Behavior when a row with an existing $id is encountered. \"fail\" (default): abort on first conflict. \"skip\": silently ignore. \"overwrite\": replace existing row."),
 } }
 
 params! { spec AppwriteReport {
@@ -113,51 +116,51 @@ params! { spec AppwriteReport {
     param!("key", RequiredText(512), "Source's API Key"),
 } }
 
-params! { spec Firebase {
-    param!("resources", Field::Resources("FirebaseMigrationResource", FIREBASE_RESOURCES, false), "List of resources to migrate"),
-    param!("serviceAccount", RequiredText(65536), "JSON of the Firebase service account credentials"),
+params! { Firebase {
+    resources: param!("resources", Resources("FirebaseMigrationResource", FIREBASE_RESOURCES, false), "List of resources to migrate"),
+    service_account: param!("serviceAccount", RequiredText(65536), "JSON of the Firebase service account credentials"),
 } }
 
-params! { spec Supabase {
-    param!("resources", Field::Resources("SupabaseMigrationResource", SUPABASE_RESOURCES, true), "List of resources to migrate"),
-    param!("endpoint", Field::Endpoint, "Source's Supabase Endpoint"),
-    param!("apiKey", RequiredText(512), "Source's API Key"),
-    param!("databaseHost", RequiredText(512), "Source's Database Host"),
-    param!("username", RequiredText(512), "Source's Database Username"),
-    param!("password", Field::Password, "Source's Database Password"),
-    param!("port", Field::Port, "Source's Database Port"),
+params! { Supabase {
+    resources: param!("resources", Resources("SupabaseMigrationResource", SUPABASE_RESOURCES, true), "List of resources to migrate"),
+    endpoint: param!("endpoint", Endpoint, "Source's Supabase Endpoint"),
+    api_key: param!("apiKey", RequiredText(512), "Source's API Key"),
+    database_host: param!("databaseHost", RequiredText(512), "Source's Database Host"),
+    username: param!("username", RequiredText(512), "Source's Database Username"),
+    password: param!("password", Password, "Source's Database Password"),
+    port: param!("port", Port, "Source's Database Port"),
 } }
 
-params! { spec SupabaseReport {
-    param!("resources", Field::Resources("SupabaseMigrationResource", SUPABASE_RESOURCES, true), "List of resources to migrate"),
-    param!("endpoint", Field::Endpoint, "Source's Supabase Endpoint."),
-    param!("apiKey", RequiredText(512), "Source's API Key."),
-    param!("databaseHost", RequiredText(512), "Source's Database Host."),
-    param!("username", RequiredText(512), "Source's Database Username."),
-    param!("password", Field::Password, "Source's Database Password."),
-    param!("port", Field::Port, "Source's Database Port."),
+params! { SupabaseReport {
+    resources: param!("resources", Resources("SupabaseMigrationResource", SUPABASE_RESOURCES, true), "List of resources to migrate"),
+    endpoint: param!("endpoint", Endpoint, "Source's Supabase Endpoint."),
+    api_key: param!("apiKey", RequiredText(512), "Source's API Key."),
+    database_host: param!("databaseHost", RequiredText(512), "Source's Database Host."),
+    username: param!("username", RequiredText(512), "Source's Database Username."),
+    password: param!("password", Password, "Source's Database Password."),
+    port: param!("port", Port, "Source's Database Port."),
 } }
 
-params! { spec NHost {
-    param!("resources", Field::Resources("NHostMigrationResource", NHOST_RESOURCES, false), "List of resources to migrate"),
-    param!("subdomain", Field::Label("<SUBDOMAIN>"), "Source's Subdomain"),
-    param!("region", Field::Label("<REGION>"), "Source's Region"),
-    param!("adminSecret", RequiredText(512), "Source's Admin Secret"),
-    param!("database", Field::Database, "Source's Database Name"),
-    param!("username", RequiredText(512), "Source's Database Username"),
-    param!("password", Field::Password, "Source's Database Password"),
-    param!("port", Field::Port, "Source's Database Port"),
+params! { NHost {
+    resources: param!("resources", Resources("NHostMigrationResource", NHOST_RESOURCES, false), "List of resources to migrate"),
+    subdomain: param!("subdomain", Label("<SUBDOMAIN>"), "Source's Subdomain"),
+    region: param!("region", Label("<REGION>"), "Source's Region"),
+    admin_secret: param!("adminSecret", RequiredText(512), "Source's Admin Secret"),
+    database: param!("database", Database, "Source's Database Name"),
+    username: param!("username", RequiredText(512), "Source's Database Username"),
+    password: param!("password", Password, "Source's Database Password"),
+    port: param!("port", Port, "Source's Database Port"),
 } }
 
-params! { spec NHostReport {
-    param!("resources", Field::Resources("NHostMigrationResource", NHOST_RESOURCES, false), "List of resources to migrate."),
-    param!("subdomain", Field::Label("<SUBDOMAIN>"), "Source's Subdomain."),
-    param!("region", Field::Label("<REGION>"), "Source's Region."),
-    param!("adminSecret", RequiredText(512), "Source's Admin Secret."),
-    param!("database", Field::Database, "Source's Database Name."),
-    param!("username", RequiredText(512), "Source's Database Username."),
-    param!("password", Field::Password, "Source's Database Password."),
-    param!("port", Field::Port, "Source's Database Port."),
+params! { NHostReport {
+    resources: param!("resources", Resources("NHostMigrationResource", NHOST_RESOURCES, false), "List of resources to migrate."),
+    subdomain: param!("subdomain", Label("<SUBDOMAIN>"), "Source's Subdomain."),
+    region: param!("region", Label("<REGION>"), "Source's Region."),
+    admin_secret: param!("adminSecret", RequiredText(512), "Source's Admin Secret."),
+    database: param!("database", Database, "Source's Database Name."),
+    username: param!("username", RequiredText(512), "Source's Database Username."),
+    password: param!("password", Password, "Source's Database Password."),
+    port: param!("port", Port, "Source's Database Port."),
 } }
 
 params! { spec CsvImport {
@@ -169,17 +172,17 @@ params! { spec CsvImport {
     param!("onDuplicate", Field::OnDuplicate, "Behavior when a row with an existing $id is encountered. \"fail\" (default): abort on first conflict. \"skip\": silently ignore. \"overwrite\": replace existing row."),
 } }
 
-params! { spec CsvExport {
-    param!("databaseId", Uid, "Database ID containing the source collection."),
-    param!("collectionId", Uid, "Collection ID to export documents from."),
-    param!("filename", RequiredText(255), "The name of the file to be created for the export, excluding the .csv extension."),
-    param!("columns", Field::TextList(255), "List of attributes to export. If empty, all attributes will be exported. You can use the `*` wildcard to export all attributes from the collection."),
-    param!("queries", Field::TextList(0), "Array of query strings generated using the Query class provided by the SDK to filter documents to export. [Learn more about queries](https://appwrite.io/docs/databases#querying-documents). Maximum of 100 queries are allowed, each 4096 characters long."),
-    param!("delimiter", Text(1, ","), "The character that separates each column value. Default is comma."),
-    param!("enclosure", Text(1, "\""), "The character that encloses each column value. Default is double quotes."),
-    param!("escape", Text(1, "\""), "The escape character for the enclosure character. Default is double quotes."),
-    param!("header", Field::Toggle(true), "Whether to include the header row with column names. Default is true."),
-    param!("notify", Field::Toggle(true), "Set to true to receive an email when the export is complete. Default is true."),
+params! { CsvExport {
+    database_id: param!("databaseId", Uid, "Database ID containing the source collection."),
+    collection_id: param!("collectionId", Uid, "Collection ID to export documents from."),
+    filename: param!("filename", RequiredText(255), "The name of the file to be created for the export, excluding the .csv extension."),
+    columns: param!("columns", TextList(255), "List of attributes to export. If empty, all attributes will be exported. You can use the `*` wildcard to export all attributes from the collection."),
+    queries: param!("queries", TextList(0), "Array of query strings generated using the Query class provided by the SDK to filter documents to export. [Learn more about queries](https://appwrite.io/docs/databases#querying-documents). Maximum of 100 queries are allowed, each 4096 characters long."),
+    delimiter: param!("delimiter", Text(1, ","), "The character that separates each column value. Default is comma."),
+    enclosure: param!("enclosure", Text(1, "\""), "The character that encloses each column value. Default is double quotes."),
+    escape: param!("escape", Text(1, "\""), "The escape character for the enclosure character. Default is double quotes."),
+    header: param!("header", Toggle(true), "Whether to include the header row with column names. Default is true."),
+    notify: param!("notify", Toggle(true), "Set to true to receive an email when the export is complete. Default is true."),
 } }
 
 params! { spec JsonImport {
@@ -191,13 +194,13 @@ params! { spec JsonImport {
     param!("onDuplicate", Field::OnDuplicate, "Behavior when a row with an existing $id is encountered. \"fail\" (default): abort on first conflict. \"skip\": silently ignore. \"overwrite\": replace existing row."),
 } }
 
-params! { spec JsonExport {
-    param!("databaseId", Uid, "Database ID containing the source collection."),
-    param!("collectionId", Uid, "Collection ID to export documents from."),
-    param!("filename", RequiredText(255), "The name of the file to be created for the export, excluding the .json extension."),
-    param!("columns", Field::TextList(255), "List of attributes to export. If empty, all attributes will be exported. You can use the `*` wildcard to export all attributes from the collection."),
-    param!("queries", Field::TextList(0), "Array of query strings generated using the Query class provided by the SDK to filter documents to export. [Learn more about queries](https://appwrite.io/docs/databases#querying-documents). Maximum of 100 queries are allowed, each 4096 characters long."),
-    param!("notify", Field::Toggle(true), "Set to true to receive an email when the export is complete. Default is true."),
+params! { JsonExport {
+    database_id: param!("databaseId", Uid, "Database ID containing the source collection."),
+    collection_id: param!("collectionId", Uid, "Collection ID to export documents from."),
+    filename: param!("filename", RequiredText(255), "The name of the file to be created for the export, excluding the .json extension."),
+    columns: param!("columns", TextList(255), "List of attributes to export. If empty, all attributes will be exported. You can use the `*` wildcard to export all attributes from the collection."),
+    queries: param!("queries", TextList(0), "Array of query strings generated using the Query class provided by the SDK to filter documents to export. [Learn more about queries](https://appwrite.io/docs/databases#querying-documents). Maximum of 100 queries are allowed, each 4096 characters long."),
+    notify: param!("notify", Toggle(true), "Set to true to receive an email when the export is complete. Default is true."),
 } }
 
 const GROUPS: &[Group] = &[Group::Api, Group::Migrations];

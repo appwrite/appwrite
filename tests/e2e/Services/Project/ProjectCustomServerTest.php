@@ -1272,7 +1272,6 @@ final class ProjectCustomServerTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
             'x-appwrite-key' => $apiKey,
-            'x-appwrite-response-format' => '1.9.4',
         ];
 
         // Step 1: Configure privacy to false
@@ -1286,12 +1285,13 @@ final class ProjectCustomServerTest extends Scope
         ]);
 
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertFalse($response['body']['authMembershipsUserId']);
-        $this->assertFalse($response['body']['authMembershipsUserEmail']);
-        $this->assertFalse($response['body']['authMembershipsUserPhone']);
-        $this->assertFalse($response['body']['authMembershipsUserName']);
-        $this->assertFalse($response['body']['authMembershipsMfa']);
-        $this->assertFalse($response['body']['authMembershipsUserAccessedAt']);
+        $policy = $this->getPolicy('membership-privacy')['body'];
+        $this->assertFalse($policy['userId']);
+        $this->assertFalse($policy['userEmail']);
+        $this->assertFalse($policy['userPhone']);
+        $this->assertFalse($policy['userName']);
+        $this->assertFalse($policy['userMFA']);
+        $this->assertFalse($policy['userAccessedAt']);
 
         // Step 2: Setup two users
         $user1Email = 'user1_' . uniqid() . '@localhost.test';
@@ -1429,12 +1429,13 @@ final class ProjectCustomServerTest extends Scope
             'userAccessedAt' => true,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertTrue($response['body']['authMembershipsUserId']);
-        $this->assertTrue($response['body']['authMembershipsUserEmail']);
-        $this->assertTrue($response['body']['authMembershipsUserPhone']);
-        $this->assertTrue($response['body']['authMembershipsUserName']);
-        $this->assertTrue($response['body']['authMembershipsMfa']);
-        $this->assertTrue($response['body']['authMembershipsUserAccessedAt']);
+        $policy = $this->getPolicy('membership-privacy')['body'];
+        $this->assertTrue($policy['userId']);
+        $this->assertTrue($policy['userEmail']);
+        $this->assertTrue($policy['userPhone']);
+        $this->assertTrue($policy['userName']);
+        $this->assertTrue($policy['userMFA']);
+        $this->assertTrue($policy['userAccessedAt']);
 
         // Step 6: List memberships with privacy enabled - user details exposed
         $response = $this->client->call(Client::METHOD_GET, '/teams/' . $teamId . '/memberships', $clientHeaders);
@@ -1512,7 +1513,6 @@ final class ProjectCustomServerTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
             'x-appwrite-key' => $this->getProject()['apiKey'],
-            'x-appwrite-response-format' => '1.9.4',
         ];
 
         $setAccessedAt = function (bool $visible) use ($serverHeaders): void {
@@ -1520,7 +1520,7 @@ final class ProjectCustomServerTest extends Scope
                 'userAccessedAt' => $visible,
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
-            $this->assertSame($visible, $response['body']['authMembershipsUserAccessedAt']);
+            $this->assertSame($visible, $this->getPolicy('membership-privacy')['body']['userAccessedAt']);
         };
 
         $readPolicy = function () use ($serverHeaders): array {
@@ -1866,7 +1866,6 @@ final class ProjectCustomServerTest extends Scope
                 'content-type' => 'application/json',
                 'x-appwrite-project' => $projectId,
                 'x-appwrite-key' => $apiKey,
-                'x-appwrite-response-format' => '1.9.4',
             ];
 
             // "password" is the top entry in the common-passwords dictionary and is 8 chars (min length).
@@ -1877,7 +1876,7 @@ final class ProjectCustomServerTest extends Scope
                 'enabled' => false,
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
-            $this->assertFalse($response['body']['authPasswordDictionary']);
+            $this->assertFalse($this->getPolicy('password-dictionary')['body']['enabled']);
 
             // Step 2: Create user with common password - should succeed
             $user1 = $this->client->call(Client::METHOD_POST, '/users', $serverHeaders, [
@@ -1894,7 +1893,7 @@ final class ProjectCustomServerTest extends Scope
                 'enabled' => true,
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
-            $this->assertTrue($response['body']['authPasswordDictionary']);
+            $this->assertTrue($this->getPolicy('password-dictionary')['body']['enabled']);
 
             // Step 4: Creating another user with the common password must fail
             $user2 = $this->client->call(Client::METHOD_POST, '/users', $serverHeaders, [
@@ -1921,7 +1920,6 @@ final class ProjectCustomServerTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
             'x-appwrite-key' => $apiKey,
-            'x-appwrite-response-format' => '1.9.4',
         ];
 
         // Step 1: Enable password history policy with limit 3
@@ -1929,7 +1927,7 @@ final class ProjectCustomServerTest extends Scope
             'total' => 3,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(3, $response['body']['authPasswordHistory']);
+        $this->assertSame(3, $this->getPolicy('password-history')['body']['total']);
 
         $firstPassword = 'firstpassword';
         $secondPassword = 'secondpassword';
@@ -2017,7 +2015,7 @@ final class ProjectCustomServerTest extends Scope
             'total' => null,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(0, $response['body']['authPasswordHistory']);
+        $this->assertSame(0, $this->getPolicy('password-history')['body']['total']);
 
         // Step 6: With policy off, reusing any previous password should succeed, as should setting a brand new one.
         // oldPassword must match current password, so walk through each previous password sequentially.
@@ -2062,7 +2060,6 @@ final class ProjectCustomServerTest extends Scope
                 'content-type' => 'application/json',
                 'x-appwrite-project' => $projectId,
                 'x-appwrite-key' => $apiKey,
-                'x-appwrite-response-format' => '1.9.4',
             ];
 
             $setPersonalData = function (bool $enabled) use ($serverHeaders): void {
@@ -2070,7 +2067,7 @@ final class ProjectCustomServerTest extends Scope
                     'enabled' => $enabled,
                 ]);
                 $this->assertSame(200, $response['headers']['status-code']);
-                $this->assertSame($enabled, $response['body']['authPersonalDataCheck']);
+                $this->assertSame($enabled, $this->getPolicy('password-personal-data')['body']['enabled']);
             };
 
             $buildCases = function (): array {
@@ -3514,7 +3511,6 @@ final class ProjectCustomServerTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
             'x-appwrite-key' => $apiKey,
-            'x-appwrite-response-format' => '1.9.4',
         ];
 
         $publicHeaders = [
@@ -3528,7 +3524,7 @@ final class ProjectCustomServerTest extends Scope
                 'enabled' => $enabled,
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
-            $this->assertSame($enabled, $response['body']['authSessionAlerts']);
+            $this->assertSame($enabled, $this->getPolicy('session-alert')['body']['enabled']);
         };
 
         $createUser = function (string $email) use ($serverHeaders, $password): void {
@@ -3620,7 +3616,6 @@ final class ProjectCustomServerTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
             'x-appwrite-key' => $apiKey,
-            'x-appwrite-response-format' => '1.9.4',
         ];
 
         $publicHeaders = [
@@ -3634,7 +3629,7 @@ final class ProjectCustomServerTest extends Scope
                 'duration' => $seconds,
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
-            $this->assertSame($seconds, $response['body']['authDuration']);
+            $this->assertSame($seconds, $this->getPolicy('session-duration')['body']['duration']);
         };
 
         // Step 1: Set session duration to 60 seconds (the policy minimum)
@@ -3698,7 +3693,6 @@ final class ProjectCustomServerTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
             'x-appwrite-key' => $apiKey,
-            'x-appwrite-response-format' => '1.9.4',
         ];
 
         $publicHeaders = [
@@ -3712,7 +3706,7 @@ final class ProjectCustomServerTest extends Scope
                 'enabled' => $enabled,
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
-            $this->assertSame($enabled, $response['body']['authInvalidateSessions']);
+            $this->assertSame($enabled, $this->getPolicy('session-invalidation')['body']['enabled']);
         };
 
         $accountHeaders = function (string $sessionCookie) use ($projectId): array {
@@ -3906,7 +3900,6 @@ final class ProjectCustomServerTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
             'x-appwrite-key' => $apiKey,
-            'x-appwrite-response-format' => '1.9.4',
         ];
 
         $signupHeaders = [
@@ -3924,12 +3917,20 @@ final class ProjectCustomServerTest extends Scope
             ]);
         };
 
+        $getLimit = function () use ($serverHeaders): int {
+            $policy = $this->client->call(Client::METHOD_GET, '/project/policies/user-limit', $serverHeaders);
+
+            $this->assertSame(200, $policy['headers']['status-code']);
+
+            return $policy['body']['total'];
+        };
+
         // Step 1: Set user limit to 3
         $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/user-limit', $serverHeaders, [
             'total' => 3,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(3, $response['body']['authLimit']);
+        $this->assertSame(3, $getLimit());
 
         // Create 3 users - all should succeed
         for ($i = 1; $i <= 3; $i++) {
@@ -3947,7 +3948,7 @@ final class ProjectCustomServerTest extends Scope
             'total' => 4,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(4, $response['body']['authLimit']);
+        $this->assertSame(4, $getLimit());
 
         // User 4 now succeeds
         $response = $signup();
@@ -3963,7 +3964,7 @@ final class ProjectCustomServerTest extends Scope
             'total' => null,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(0, $response['body']['authLimit']);
+        $this->assertSame(0, $getLimit());
 
         // User 5 now succeeds
         $response = $signup();

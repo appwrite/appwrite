@@ -69,7 +69,7 @@ pub(in crate::http) async fn create(context: &mut ActionContext<'_>, database_id
     // The table is DDL, which no transaction with the document above covers: what fails from here
     // on takes the document away again.
     let created = async {
-        let mut columns = vec![Attribute::vector("embeddings", dimension)];
+        let mut columns = vec![Attribute::vector("embeddings", dimension).required(true)];
         columns.extend(attributes(&VECTOR_COLLECTIONS["defaultAttributes"])?);
         let indexes = indexes(&VECTOR_COLLECTIONS["defaultIndexes"])?;
         let column_documents =
@@ -112,7 +112,7 @@ pub(in crate::http) async fn create(context: &mut ActionContext<'_>, database_id
     context.event_database(&parent);
     context.event_param("databaseId", database_id);
     context.event_param(api.group_param(), collection.id());
-    let mut response = rules::json(&model::unmeasured_collection(context, api, &collection)?)?;
+    let mut response = rules::json(&model::written_collection(&db, api, &collection, None)?)?;
     response.set_status(StatusCode::CREATED);
     Ok(response)
 }

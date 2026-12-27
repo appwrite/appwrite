@@ -13,6 +13,7 @@ pub mod documents;
 pub mod filters;
 pub mod formats;
 pub mod list_cache;
+mod loads;
 pub mod memberships;
 pub mod placement;
 pub mod project;
@@ -389,23 +390,26 @@ impl Databases {
         Ok(database)
     }
 
+    /// The platform database when it serves as the request's project database.
+    pub(crate) fn platform_for_project(&self, authorization: Arc<Authorization>) -> Result<Database> {
+        // A dry run can buffer only project writes. Keep the platform read-only.
+        if self.guard.is_some()
+            && let Some(run) = crate::shadow::dry_run()
+        {
+            run.skipped("console-project");
+            return Err(Error::with_message(
+                ErrorType::GeneralNotImplemented,
+                "A dry run does not cover the console project.",
+            ));
+        }
+        self.platform(authorization)
+    }
+
     /// `dbForProject` (`getProjectDB`): the platform database for the
     /// console project.
     pub fn project(&self, project: &Project, authorization: Arc<Authorization>) -> Result<Database> {
         if project.is_console() || project.id.is_empty() {
-            // A dry run buffers the project database's writes alone: the console's documents
-            // are the platform database's, which stays read-only. Refused here, before the
-            // write, and named in the effects, so no guard has to refuse it.
-            if self.guard.is_some()
-                && let Some(run) = crate::shadow::dry_run()
-            {
-                run.skipped("console-project");
-                return Err(Error::with_message(
-                    ErrorType::GeneralNotImplemented,
-                    "A dry run does not cover the console project.",
-                ));
-            }
-            return self.platform(authorization);
+            return self.platform_for_project(authorization);
         }
         if project.database.is_empty() {
             return Err(Error::with_message(ErrorType::GeneralServerError, "Project database is not configured"));

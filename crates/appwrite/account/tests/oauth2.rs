@@ -350,7 +350,7 @@ async fn a_state_that_cannot_be_read_is_a_bad_request() {
 #[utopia_async::test]
 async fn a_provider_without_a_port_is_left_to_php() {
     let stack = stack("oauth2_unported", "{}").await;
-    let answer = get(&stack.platform, "/v1/account/sessions/oauth2/amazon", &[]).await;
+    let answer = get(&stack.platform, "/v1/account/sessions/oauth2/zoho", &[]).await;
     assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("oauth2Provider"));
     let disabled = get(&stack.platform, "/v1/account/sessions/oauth2/github", &[]).await;
     assert_eq!(disabled.status, 412);

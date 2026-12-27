@@ -176,16 +176,8 @@ services:
   appwrite-worker-videos:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-videos/Dockerfile
+    image: appwrite-worker-videos-dev
   appwrite-worker-certificates:
     build:
       context: .
@@ -217,16 +209,8 @@ services:
   appwrite-worker-maintenance:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-maintenance/Dockerfile
+    image: appwrite-worker-maintenance-dev
   appwrite-worker-mails:
     build:
       context: .
@@ -332,19 +316,6 @@ services:
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
   appwrite-task-scheduler-messages:
-    build:
-      context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
-  appwrite-task-scheduler-maintenance:
     build:
       context: .
       target: development
@@ -720,6 +691,9 @@ services:
   # with the `rust` profile, which .env enables: the Users module exists only in Rust, so a stack without it
   # cannot serve `/v1/users`. Drop `rust` from COMPOSE_PROFILES only for a PHP-only run that never calls Users.
   appwrite-rust:
+    dns:
+      - 127.0.0.11
+      - 172.16.238.100
     profiles:
       - rust
     build:
@@ -730,6 +704,8 @@ services:
       # Avatars fetch the fixture sites.
       - fixtures
     environment:
+      # CI gives the screenshots worker a host that does not exist. Avatars need the real one.
+      - _APP_BROWSER_HOST=http://appwrite-browser:3000/v1
       - _APP_CUSTOM_DOMAIN_DENY_LIST
       - _APP_DOMAIN_TARGET_CNAME
       - _APP_DOMAIN_TARGET_A
@@ -737,6 +713,29 @@ services:
       - _APP_DOMAIN_TARGET_CAA
       - _APP_DOMAINS_NAMESERVERS
       - _APP_COMPUTE_BUILD_TIMEOUT
+      - _APP_VCS_GITHUB_APP_NAME
+      - _APP_VCS_GITHUB_PRIVATE_KEY
+      - _APP_VCS_GITHUB_APP_ID
+      - _APP_VCS_GITHUB_CLIENT_SECRET
+      - _APP_VCS_GITHUB_CLIENT_ID
+      - _APP_VCS_GITEA_ENDPOINT
+      - _APP_VCS_GITEA_BROWSER_ENDPOINT
+      - _APP_VCS_GITEA_CLIENT_ID
+      - _APP_VCS_GITEA_CLIENT_SECRET
+      - _APP_VCS_GITEA_WEBHOOK_SECRET
+      - _APP_VCS_GITLAB_ENDPOINT
+      - _APP_VCS_GITLAB_CLIENT_ID
+      - _APP_VCS_GITLAB_CLIENT_SECRET
+      - _APP_VCS_GITLAB_WEBHOOK_SECRET
+      - _APP_VCS_BITBUCKET_CLIENT_ID
+      - _APP_VCS_BITBUCKET_CLIENT_SECRET
+      - _APP_VCS_BITBUCKET_WEBHOOK_SECRET
+      - _APP_VCS_ORIGIN_CLIENT_ID
+      - _APP_VCS_ORIGIN_PRIVATE_KEY
+      - _APP_VCS_ENTIRE_PLUGIN
+      - _APP_VCS_ENTIRE_PRIVATE_KEY
+      - _APP_VCS_ENTIRE_ISSUER
+      - _APP_VCS_ENTIRE_ENDPOINT
       - _APP_COMPUTE_SIZE_LIMIT
     volumes:
       - appwrite-console-features:/run/appwrite-console:ro
@@ -759,6 +758,7 @@ services:
         || PathPrefix(`/v1/sites`)
         || PathPrefix(`/v1/avatars`)
         || PathPrefix(`/v1/locale`)
+        || Path(`/v1/project`)
         || PathPrefix(`/v1/project/`)
         || PathPrefix(`/v1/proxy`)
         || PathPrefix(`/v1/reviews`)
@@ -769,19 +769,58 @@ services:
         || Path(`/v1/console/resources`)
         || PathPrefix(`/v1/storage`)
         || PathPrefix(`/v1/s3`)
+        || PathRegexp(`^/v1/vcs/(github|gitlab|gitea|bitbucket|origin|entire)/authorize$`)
+        || PathPrefix(`/v1/vcs/installations`)
+        || PathPrefix(`/v1/vcs/github/installations/`)
+        || PathPrefix(`/v1/tokens/`)
+        || PathPrefix(`/v1/videos`)
         || PathPrefix(`/v1/webhooks`)
         || PathRegexp(`^/v1/projects/[^/]+/webhooks`)
         || PathPrefix(`/v1/monitors`)
         || PathPrefix(`/v1/organization/escalations`)
+        || (Method(`PATCH`) && PathRegexp(`^/v1/migrations/[^/]+$`))
+        || (Method(`POST`) && PathRegexp(`^/v1/migrations/(appwrite|firebase|nhost|supabase|csv/exports|json/exports)$`))
         || (Method(`GET`) && (
         PathPrefix(`/v1/reports`)
         || PathPrefix(`/v1/alerts`)
+        || PathRegexp(`^/v1/migrations/(nhost|supabase)/report$`)
         || Path(`/v1/migrations`)
-        || PathRegexp(`^/v1/migrations/[^/]+$`)
         ))
+        || ((Method(`GET`) || Method(`DELETE`)) && PathRegexp(`^/v1/migrations/[^/]+$`))
         )
         && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       traefik.http.routers.appwrite_rust_https.rule: *rust_rule
+
+  appwrite-realtime-rust:
+    profiles:
+      - realtime-rust
+    extends:
+      file: docker-compose.yml
+      service: appwrite-realtime
+    entrypoint: !override ["/usr/local/bin/appwrite-realtime"]
+    container_name: appwrite-realtime-rust
+    build:
+      context: .
+      dockerfile: Dockerfile.rust
+      target: realtime
+    image: appwrite-realtime-rust-dev
+    labels: !override
+      - traefik.enable=true
+      - traefik.constraint-label-stack=appwrite
+      - traefik.docker.network=appwrite
+      - traefik.http.services.appwrite_realtime_rust.loadbalancer.server.port=80
+      - traefik.http.middlewares.appwrite_realtime_rust_backend.headers.customresponseheaders.X-Appwrite-Backend=rust
+      - traefik.http.routers.appwrite_realtime_rust_ws.entrypoints=appwrite_web
+      - traefik.http.routers.appwrite_realtime_rust_ws.rule=PathPrefix(`/v1/realtime`)
+      - traefik.http.routers.appwrite_realtime_rust_ws.priority=1000
+      - traefik.http.routers.appwrite_realtime_rust_ws.service=appwrite_realtime_rust
+      - traefik.http.routers.appwrite_realtime_rust_ws.middlewares=appwrite_realtime_rust_backend
+      - traefik.http.routers.appwrite_realtime_rust_wss.entrypoints=appwrite_websecure
+      - traefik.http.routers.appwrite_realtime_rust_wss.rule=PathPrefix(`/v1/realtime`)
+      - traefik.http.routers.appwrite_realtime_rust_wss.priority=1000
+      - traefik.http.routers.appwrite_realtime_rust_wss.service=appwrite_realtime_rust
+      - traefik.http.routers.appwrite_realtime_rust_wss.middlewares=appwrite_realtime_rust_backend
+      - traefik.http.routers.appwrite_realtime_rust_wss.tls=true
 
   # The Rust API in shadow mode, beside a stack whose PHP API serves everything: it writes
   # nothing, and answers a write only as a dry run (tests/e2e/Client.php, _APP_E2E_DRY_RUN).
