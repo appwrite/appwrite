@@ -421,6 +421,11 @@ pub(crate) fn adapter(
             state,
             scopes,
         )),
+        "box" => Box::new(form::Adapter::new(form::Service::Box, app_id, app_secret, callback, state, scopes)),
+        "dailymotion" => {
+            Box::new(form::Adapter::new(form::Service::Dailymotion, app_id, app_secret, callback, state, scopes))
+        }
+        "strava" => Box::new(form::Adapter::new(form::Service::Strava, app_id, app_secret, callback, state, scopes)),
         "dropbox" => Box::new(form::Adapter::new(form::Service::Dropbox, app_id, app_secret, callback, state, scopes)),
         "netlify" => Box::new(form::Adapter::new(form::Service::Netlify, app_id, app_secret, callback, state, scopes)),
         "wordpress" => {
@@ -438,11 +443,13 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 21] = [
+pub(crate) const PORTED: [&str; 24] = [
     "apple",
     "bird",
     "bitbucket",
+    "box",
     "chatgpt",
+    "dailymotion",
     "discord",
     "dropbox",
     "figma",
@@ -457,6 +464,7 @@ pub(crate) const PORTED: [&str; 21] = [
     "netlify",
     "resend",
     "spotify",
+    "strava",
     "wordpress",
     "x",
     "zoom",
