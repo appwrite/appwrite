@@ -44,6 +44,7 @@ use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Rout
 
 pub use context::{Context, Emission, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
+pub const RESOURCE_TOKEN_MAX_AGE: i64 = hooks::resources::resource_token::RESOURCE_TOKEN_MAX_AGE;
 pub use params::ActionContext;
 pub use read_ahead::remember;
 pub use state::{Backends, BootError, State};

@@ -1784,11 +1784,21 @@ jobs:
             /v1/reviews/categories /v1/reviews/learnings /v1/reviews/repositories /v1/reviews/summary \
             /v1/reviews/repositories/unknown/learnings /v1/reviews/repositories/unknown/pulls/1/reviews \
             /v1/reviews/repositories/unknown/pulls/1/findings \
+            /v1/tokens/unknown /v1/tokens/buckets/unknown/files/unknown \
+            /v1/vcs/github/installations/unknown/providerRepositories \
+            /v1/vcs/github/installations/unknown/providerRepositories/unknown \
+            /v1/vcs/github/installations/unknown/providerRepositories/unknown/branches \
+            /v1/vcs/github/installations/unknown/providerRepositories/unknown/contents \
+            /v1/vcs/github/authorize /v1/vcs/gitlab/authorize \
+            /v1/vcs/gitea/authorize /v1/vcs/bitbucket/authorize \
+            /v1/vcs/origin/authorize /v1/vcs/entire/authorize \
+            /v1/vcs/installations /v1/vcs/installations/unknown /v1/vcs/installations/unknown/namespaces \
             /v1/webhooks /v1/webhooks/unknown /v1/projects/unknown/webhooks /v1/projects/unknown/webhooks/unknown \
             /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets \
             /v1/reports /v1/reports/unknown /v1/reports/unknown/insights /v1/reports/unknown/insights/unknown \
             /v1/alerts /v1/alerts/unknown /v1/monitors /v1/monitors/unknown \
             /v1/organization/escalations /v1/organization/escalations/unknown \
+            /v1/migrations/nhost/report /v1/migrations/supabase/report \
             /v1/migrations /v1/migrations/unknown; do
             for attempt in $(seq 1 15); do
               served="$(backend "$path")"
@@ -1837,6 +1847,18 @@ jobs:
             "POST /v1/messaging/providers/textmagic" "PATCH /v1/messaging/providers/textmagic/unknown" \
             "POST /v1/messaging/providers/twilio" "PATCH /v1/messaging/providers/twilio/unknown" \
             "POST /v1/messaging/providers/vonage" "PATCH /v1/messaging/providers/vonage/unknown" \
+            "POST /v1/vcs/installations" "DELETE /v1/vcs/installations/unknown" \
+            "POST /v1/tokens/buckets/unknown/files/unknown" "PATCH /v1/tokens/unknown" "DELETE /v1/tokens/unknown" \
+            "POST /v1/vcs/github/installations/unknown/detections" \
+            "POST /v1/vcs/github/installations/unknown/providerRepositories/unknown/detection" \
+            "DELETE /v1/migrations/unknown" "DELETE /v1/proxy/rules/unknown" \
+            "POST /v1/webhooks" "PUT /v1/webhooks/unknown" \
+            "PATCH /v1/webhooks/unknown/secret" "POST /v1/projects/unknown/webhooks" \
+            "PUT /v1/projects/unknown/webhooks/unknown" "PATCH /v1/projects/unknown/webhooks/unknown/signature" \
+            "POST /v1/migrations/appwrite" "POST /v1/migrations/firebase" \
+            "POST /v1/migrations/supabase" "POST /v1/migrations/nhost" \
+            "POST /v1/migrations/csv/exports" "POST /v1/migrations/json/exports" \
+            "PATCH /v1/migrations/unknown" \
             "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
             "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
@@ -2013,14 +2035,14 @@ jobs:
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Alerts
 
-      - name: Run migration reads on Rust
+      - name: Run the Migrations suite on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Migrations
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional --testdox /usr/src/code/tests/e2e/Services/Migrations
 
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

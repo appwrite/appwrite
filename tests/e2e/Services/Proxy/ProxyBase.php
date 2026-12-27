@@ -5,6 +5,7 @@ namespace Tests\E2E\Services\Proxy;
 use Appwrite\Platform\Modules\Proxy\Action;
 use Tests\E2E\Client;
 use Tests\E2E\Support\Proxy\ProxyHelpers;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\System\System;
@@ -12,6 +13,7 @@ use Utopia\System\System;
 trait ProxyBase
 {
     use ProxyHelpers;
+    use WithoutHandover;
 
     private const string CONTESTED_ZONE = 'contested.webapp.com';
     private const string HOLDER_PROOF_ZONE = 'holder-proof-%s.webapp.com';
@@ -297,7 +299,12 @@ trait ProxyBase
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals(APP_VERSION_STABLE, $response['body']['server']);
 
-        $rule = $this->deleteRule($ruleId);
+        $client = $this->clientWithoutHandover();
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $rule = $client->call(Client::METHOD_DELETE, '/proxy/rules/' . $ruleId, $headers);
         $this->assertEquals(204, $rule['headers']['status-code']);
 
         $this->assertEventually(function () use ($proxyClient) {
@@ -312,7 +319,7 @@ trait ProxyBase
         $this->assertEquals(404, $rule['headers']['status-code']);
         $this->assertEquals('rule_not_found', $rule['body']['type']);
 
-        $rule = $this->deleteRule($ruleId);
+        $rule = $client->call(Client::METHOD_DELETE, '/proxy/rules/' . $ruleId, $headers);
         $this->assertEquals(404, $rule['headers']['status-code']);
         $this->assertEquals('rule_not_found', $rule['body']['type']);
 

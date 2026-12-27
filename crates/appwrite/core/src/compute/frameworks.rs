@@ -41,6 +41,12 @@ pub(super) fn expand(frameworks: &mut Vec<FunctionFramework>, versions: &Version
 }
 
 impl Catalogs {
+    pub fn supports_framework(&self, name: &str, runtime: &str) -> bool {
+        self.function_frameworks
+            .iter()
+            .any(|framework| framework.key == name && framework.runtimes.iter().any(|id| id == runtime))
+    }
+
     /// Write validation uses the unfiltered runtime family, including versions hidden from lists.
     pub fn function_framework(&self, key: &str) -> Option<&FunctionFramework> {
         self.framework_config.iter().find(|(id, _)| id == key).map(|(_, item)| item)
