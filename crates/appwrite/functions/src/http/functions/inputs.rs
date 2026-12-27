@@ -146,7 +146,7 @@ pub(super) enum StringList {
 }
 
 /// Reads a list. An update's default is null, which its validator then names as allowed, as in PHP.
-fn list(context: &mut Context, name: &str, default: Value, validator: impl Validator) -> Result<Value> {
+fn list(context: &Context, name: &str, default: Value, validator: impl Validator) -> Result<Value> {
     if default.is_null() {
         context.optional(name, default, &Nullable(validator))
     } else {
