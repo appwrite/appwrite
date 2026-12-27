@@ -256,6 +256,7 @@ name = "appwrite-alerts"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "appwrite-notifications",
  "serde",
  "serde_json",
  "utopia-database",
