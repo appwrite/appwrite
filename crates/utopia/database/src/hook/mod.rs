@@ -84,6 +84,22 @@ pub trait Lifecycle: Send + Sync {
     fn transactional(&self) -> bool {
         false
     }
+
+    /// Whether the hook is handed the update of one document only once the outermost
+    /// transaction around it committed: for one that tells others to read the document again,
+    /// who would still read the old one before that. It gets the document as the update left it,
+    /// not read again, and runs in the order in which updates and cache purges were queued. Its
+    /// error then reaches the caller with the update stored. Outside a transaction it makes no
+    /// difference, and bulk updates, upserts, increases and deletes never wait, nor does the
+    /// update of a related document that a delete announces.
+    ///
+    /// After a commit that could not be confirmed the hook still runs and its error is dropped,
+    /// so it can be handed an update that was rolled back. Outermost means the outermost
+    /// transaction of this [`Database`](crate::Database): inside one begun on the adapter or by
+    /// another handle, the hook runs before that one commits.
+    fn after_commit(&self) -> bool {
+        false
+    }
 }
 
 /// Gives a [`Lifecycle`] hook a stable name: registering a named hook
