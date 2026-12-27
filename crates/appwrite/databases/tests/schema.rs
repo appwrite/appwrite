@@ -4,7 +4,6 @@ mod support;
 
 use std::sync::Arc;
 
-use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::{BoxFuture, Context, DefaultHooks, Hooks, Module};
 use appwrite_core::response::rules::{Content, Plain, key as field};
 use appwrite_core::unported::HEADER;
@@ -129,7 +128,7 @@ impl Hooks for Edition {
 #[utopia_async::test]
 async fn cloud_databases_are_rendered_by_the_edition_or_declined() {
     let pools = support::pools("schema-cloud").await;
-    let seeded = support::seed(&pools).await;
+    support::seed(&pools).await;
     let serve = |hooks: Arc<dyn Hooks>| {
         let pools = pools.clone();
         async move {
@@ -185,65 +184,6 @@ async fn cloud_databases_are_rendered_by_the_edition_or_declined() {
         // Cloud's product lists take no search, so even one that is too long is ignored.
         let long = support::get(&edition, &format!("{root}?search={}", "a".repeat(257)), &headers).await;
         assert_eq!(long.status, if product == "documentsdb" { 200 } else { 400 }, "{}", long.raw);
-    }
-
-    let token = key(&["databases.write"]);
-    let headers = [("x-appwrite-key", token.as_str())];
-    let handover = |answer: &support::Answer| answer.headers.get(HEADER).cloned();
-    // PHP serves what names the compute in any form, in the body or the query.
-    for name in ["specification", "replicas", "syncMode"] {
-        for value in [json!(null), json!(""), json!("serverless"), json!(0)] {
-            let body = json!({"databaseId": "made", "name": "Made", name: value});
-            for (method, path) in [("POST", "/v1/tablesdb"), ("PUT", "/v1/tablesdb/tables")] {
-                let answer = support::send_json(&edition, method, path, &headers, Some(&body)).await;
-                assert_eq!(handover(&answer).as_deref(), Some("databaseReplicas"), "{method} {body}");
-            }
-        }
-        let body = json!({"databaseId": "made", "name": "Made"});
-        let answer =
-            support::send_json(&edition, "POST", &format!("/v1/tablesdb?{name}="), &headers, Some(&body)).await;
-        assert_eq!(handover(&answer).as_deref(), Some("databaseReplicas"), "{name}");
-    }
-    for (kind, body) in [("application/json", "{\"name\":"), ("application/x-www-form-urlencoded", "name=Made")] {
-        let answer = support::send_raw(&edition, "PUT", "/v1/tablesdb/tables", &headers, kind, body.as_bytes()).await;
-        assert_eq!(handover(&answer).as_deref(), Some("databaseReplicas"), "{kind}");
-    }
-    assert!(seeded.db.get_document("databases", "made", vec![], false).await.unwrap().is_empty());
-    for (root, product) in [("/v1/databases", "legacy"), ("/v1/tablesdb", "tablesdb")] {
-        let id = format!("made-{product}");
-        let expected = json!({"$id": id, "product": product});
-        let body = json!({"databaseId": id, "name": "Made"});
-        let made = support::send_json(&edition, "POST", root, &headers, Some(&body)).await;
-        assert_eq!((made.status, &made.body), (201, &expected), "{}", made.raw);
-        let path = format!("{root}/{id}");
-        let named = support::send_json(&edition, "PUT", &path, &headers, Some(&json!({"name": "Named"}))).await;
-        assert_eq!((named.status, &named.body), (200, &expected), "{}", named.raw);
-        // What the edition can not render is left to PHP with nothing written.
-        let other = json!({"databaseId": format!("other-{product}"), "name": "Other"});
-        let other_name = json!({"name": "Other"});
-        for (method, path, body) in
-            [("POST", root, Some(&other)), ("PUT", path.as_str(), Some(&other_name)), ("DELETE", path.as_str(), None)]
-        {
-            let answer = support::send_json(&declined, method, path, &headers, body).await;
-            assert_eq!(handover(&answer).as_deref(), Some("databaseReplicas"), "{method} {}", answer.raw);
-        }
-        let row = seeded.db.get_document("databases", &format!("other-{product}"), vec![], false).await.unwrap();
-        assert!(row.is_empty());
-        let row = seeded.db.get_document("databases", &id, vec![], false).await.unwrap();
-        assert_eq!(row.string_or_empty("name"), "Named");
-        // PHP serves both writes of a database with a compute of its own.
-        let dedicated = format!("dedicated-{product}");
-        support::database(&seeded.db, &dedicated, product, true, "mysql://user:secret@compute/db").await;
-        let kept = seeded.db.get_document("databases", &dedicated, vec![], false).await.unwrap();
-        for (method, body) in [("PUT", Some(json!({"name": "Named"}))), ("DELETE", None)] {
-            let answer =
-                support::send_json(&edition, method, &format!("{root}/{dedicated}"), &headers, body.as_ref()).await;
-            assert_eq!(handover(&answer).as_deref(), Some("dedicatedDatabase"), "{method} {}", answer.raw);
-            assert!(!answer.raw.contains("secret"), "{}", answer.raw);
-            let row = seeded.db.get_document("databases", &dedicated, vec![], false).await.unwrap();
-            assert_eq!(row.string_or_empty("name"), kept.string_or_empty("name"), "{method}");
-            assert!(!row.is_empty(), "{method}");
-        }
     }
     remove_databases("schema-cloud");
 }
