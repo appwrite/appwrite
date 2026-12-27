@@ -1,4 +1,5 @@
 import type { ProductPageContent } from '@/lib/products/types'
+import { priced } from '@/lib/pricing/priced-text'
 
 export const postgresProductContent: ProductPageContent = {
   id: 'postgres',
@@ -10,7 +11,10 @@ export const postgresProductContent: ProductPageContent = {
     description:
       'Appwrite runs the engine and you keep the SQL. Connect with psql or any driver, bring your own ORM and migrations, and get the full PostgreSQL feature set with nothing in between.',
     stats: [
-      { value: '$10/mo', label: 'Compute credits on every Pro plan' },
+      {
+        value: priced('{price}/mo', { USD: 10, GBP: 8, EUR: 9 }),
+        label: 'Compute credits on every Pro plan',
+      },
       { value: '6 regions', label: 'Every Appwrite Cloud region' },
       { value: '5 replicas', label: 'High availability maximum' },
       { value: 'PITR', label: 'Restore to any moment' },
@@ -68,7 +72,10 @@ export const postgresProductContent: ProductPageContent = {
     {
       question: 'How do specifications and pricing work?',
       answer:
-        'PostgreSQL uses the same dedicated compute tiers as pricing: reserved CPU, memory, and connections, from $10/mo per database. Reads and writes are included in the tier. High availability replicas are billed at the full compute tier price per replica, and point-in-time recovery is +20% of base. Extra storage and bandwidth are usage-based overage. Managed databases need a paid plan.',
+        priced(
+          'PostgreSQL uses the same dedicated compute tiers as pricing: reserved CPU, memory, and connections, from {price}/mo per database. Reads and writes are included in the tier. High availability replicas are billed at the full compute tier price per replica, and point-in-time recovery is +20% of base. Extra storage and bandwidth are usage-based overage. Managed databases need a paid plan.',
+          { USD: 10, GBP: 8, EUR: 9 },
+        ),
       links: [
         { label: 'Pricing', href: '/pricing' },
         {

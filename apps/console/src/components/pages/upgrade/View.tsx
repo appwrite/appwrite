@@ -22,6 +22,7 @@ import {
 import {
   fetchPaymentMethods,
   organizationBillingAddressQueryOptions,
+  useBillingCurrency,
   useCouponAccount,
   useCreateOrganization,
   useEstimationCreateOrganization,
@@ -47,6 +48,7 @@ import {
   isIntervalSwitch,
   type BillingInterval,
 } from '@/lib/billing/annual-plans'
+import { getPlanPriceIn } from '@/lib/billing/currency'
 import { GSTIN_PATTERN } from '@/lib/billing/gstin'
 import { isPaymentAuthentication } from '@/lib/billing/addons'
 import { prefetchOrganizationOverviewData } from '@/lib/organization-overview-prefetch'
@@ -87,6 +89,8 @@ type PlanRecord = {
   name?: string
   order?: number
   price?: number
+  currency?: string
+  prices?: Record<string, number>
   desc?: string
   description?: string
   selfService?: boolean
@@ -150,7 +154,17 @@ export function View() {
   // page: going back to the skeleton would unmount the checkout, whose own
   // mount refetches the country again, in a loop.
   const [plansReady, setPlansReady] = useState(false)
-  if (!plansLoading && !plansReady) setPlansReady(true)
+  // An organization whose currency may change waits for Cloud's answer too, so
+  // the prices do not switch under the reader.
+  const { isLoading: currencyLoading } = useBillingCurrency(organization)
+  if (
+    !plansLoading &&
+    !currencyLoading &&
+    (isCreateMode || organization) &&
+    !plansReady
+  ) {
+    setPlansReady(true)
+  }
 
   const loading = !plansReady || (!isCreateMode && !organization)
   if (loading) return <LoadingLayout isCreateMode={isCreateMode} />
@@ -261,6 +275,22 @@ function Checkout({
     (org) => usesFreeOrganizationSlot(org) && org.$id !== orgId,
   )
 
+  // ---------- coupon ----------
+
+  const couponCodeFromUrl = search.code?.trim() || null
+  const { coupon: couponFromUrl } = useCouponAccount(couponCodeFromUrl)
+  const [coupon, setCoupon] = useState<Models.Coupon | null>(null)
+  useEffect(() => {
+    if (couponFromUrl) setCoupon(couponFromUrl)
+  }, [couponFromUrl])
+  const couponId = coupon
+    ? (coupon.code ?? coupon.$id)?.trim() || undefined
+    : undefined
+  const { currency: billingCurrency, couponInUsd } = useBillingCurrency(
+    organization,
+    { coupon: !!coupon },
+  )
+
   // ---------- plans ----------
 
   const planOptions = useMemo<PlanCardOption[]>(() => {
@@ -272,6 +302,7 @@ function Checkout({
       const action = getPlanAction(id, currentPlanId, catalog)
       const freeTaken =
         isCreateMode && canonical === 'free' && hasFreeOrgs
+      const { price, currency } = getPlanPriceIn(plan, billingCurrency)
       return {
         id,
         name: resolveOrganizationPlanDisplayLabel({
@@ -279,7 +310,8 @@ function Checkout({
           planName: plan.name ?? null,
           planId: plan.$id,
         }),
-        price: plan.price ?? 0,
+        price,
+        currency,
         card: pricingCardFor(canonical),
         description: plan.desc ?? plan.description,
         action,
@@ -291,7 +323,15 @@ function Checkout({
             : undefined,
       }
     })
-  }, [catalog, currentPlanId, isCreateMode, hasFreeOrgs, selectablePlans, t])
+  }, [
+    catalog,
+    currentPlanId,
+    isCreateMode,
+    hasFreeOrgs,
+    selectablePlans,
+    billingCurrency,
+    t,
+  ])
 
   const recommendedLabel = getProPlanBadgeLabelForPlans(
     Object.entries(catalog),
@@ -301,6 +341,7 @@ function Checkout({
     ? planOptions.find((plan) => plan.id === checkoutPlanId)
     : undefined
   const planPrice = selectedPlan?.price ?? 0
+  const planCurrency = selectedPlan?.currency ?? 'USD'
   const isPaidPlan = planPrice > 0
   const planInterval = getPlanInterval(checkoutPlanId)
   // The same plan paid the other way, when this checkout can sell that too.
@@ -374,18 +415,6 @@ function Checkout({
   /** A card this visit saved, charged again on a retry. */
   const savedCardIdRef = useRef<string | null>(null)
 
-  // ---------- coupon ----------
-
-  const couponCodeFromUrl = search.code?.trim() || null
-  const { coupon: couponFromUrl } = useCouponAccount(couponCodeFromUrl)
-  const [coupon, setCoupon] = useState<Models.Coupon | null>(null)
-  useEffect(() => {
-    if (couponFromUrl) setCoupon(couponFromUrl)
-  }, [couponFromUrl])
-  const couponId = coupon
-    ? (coupon.code ?? coupon.$id)?.trim() || undefined
-    : undefined
-
   // ---------- estimate ----------
 
   const estimatePlan =
@@ -396,6 +425,8 @@ function Checkout({
     isCreateMode ? null : orgId,
     isCreateMode ? null : estimatePlan,
     couponId,
+    undefined,
+    planCurrency,
   )
   const createEstimationMethodId =
     isCreateMode && source === 'saved' ? selectedMethodId : null
@@ -404,12 +435,14 @@ function Checkout({
     couponId,
     undefined,
     createEstimationMethodId,
+    planCurrency,
   )
   const estimation = isCreateMode ? createEstimation : updateEstimation
   const awaitingCard = isCreateMode && !createEstimationMethodId
   const totals = getCheckoutTotals(
     estimation.estimation,
     planPrice,
+    planCurrency,
     planInterval,
   )
 
@@ -506,7 +539,8 @@ function Checkout({
     if (!accountId || !checkoutPlanId || !isPaidPlan) return
     measureOpenAiAdsCheckoutStarted(accountId, {
       id: checkoutPlanId,
-      price: planPrice,
+      // Ad conversions are reported in USD only.
+      price: planCurrency === 'USD' ? planPrice : undefined,
     })
   }
 
@@ -565,6 +599,7 @@ function Checkout({
           couponId: isPaidPlan ? couponId : undefined,
           budget,
           taxId: businessTaxId || null,
+          currency: planCurrency,
         })
         targetOrgId =
           ('$id' in result ? result.$id : result.organizationId) || targetOrgId
@@ -585,6 +620,7 @@ function Checkout({
           invites: [],
           budget,
           taxId: businessTaxId || null,
+          currency: planCurrency,
         })
       }
 
@@ -646,7 +682,8 @@ function Checkout({
 
       measureOpenAiAdsSubscriptionCreated(targetOrgId, {
         id: checkoutPlanId,
-        price: planPrice,
+        // Ad conversions are reported in USD only.
+        price: planCurrency === 'USD' ? planPrice : undefined,
       })
       void prefetchOrganizationOverviewData(queryClient, targetOrgId).catch(
         () => undefined,
@@ -803,6 +840,7 @@ function Checkout({
       planName={selectedPlan.name}
       cataloguePlanName={catalog[checkoutPlanId]?.name ?? selectedPlan.name}
       planPrice={planPrice}
+      planCurrency={planCurrency}
       interval={planInterval}
       onIntervalChange={counterpartId ? changeCheckoutInterval : undefined}
       annualSavings={getAnnualSavings(planOptions)}
@@ -812,6 +850,7 @@ function Checkout({
       onRetryEstimation={() => void estimation.refetch()}
       awaitingCard={awaitingCard}
       coupon={coupon}
+      couponInUsd={couponInUsd}
       onCouponApply={(applied) => {
         setCoupon(applied)
         upgradeAnalytics.couponApplied()

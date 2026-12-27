@@ -1,4 +1,5 @@
 import type { ProductPageContent } from '@/lib/products/types'
+import { priced } from '@/lib/pricing/priced-text'
 
 export const databasesProductContent: ProductPageContent = {
   id: 'databases',
@@ -41,7 +42,10 @@ export const databasesProductContent: ProductPageContent = {
     {
       question: 'What is the difference between serverless and dedicated databases?',
       answer:
-        'Serverless databases run on a shared pool and are the fastest way to start. Billing is usage-based: there is no fixed compute fee, and you pay for storage plus reads and writes against your plan quota (then overage). Dedicated databases provision isolated compute for predictable performance, higher connection limits, and production options such as read replicas, high availability, and point-in-time recovery. Billing is a fixed monthly compute tier per database (from $10/mo), with reads and writes included in the tier. HA replicas and PITR are optional add-ons, and extra storage or bandwidth is billed as overage. You pick a specification when you create the database and can upgrade later.',
+        priced(
+          'Serverless databases run on a shared pool and are the fastest way to start. Billing is usage-based: there is no fixed compute fee, and you pay for storage plus reads and writes against your plan quota (then overage). Dedicated databases provision isolated compute for predictable performance, higher connection limits, and production options such as read replicas, high availability, and point-in-time recovery. Billing is a fixed monthly compute tier per database (from {price}/mo), with reads and writes included in the tier. HA replicas and PITR are optional add-ons, and extra storage or bandwidth is billed as overage. You pick a specification when you create the database and can upgrade later.',
+          { USD: 10, GBP: 8, EUR: 9 },
+        ),
       links: [{ label: 'Database pricing', href: '/pricing#database-pricing' }],
     },
     {

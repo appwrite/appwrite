@@ -12,6 +12,7 @@ import { getCouponErrorMessage } from '@/components/pages/organizations/$orgId/b
 import {
   formatCurrency,
   formatDate,
+  getCurrencySymbol,
 } from '@/components/pages/organizations/$orgId/billing/utils'
 import { BusinessPurchase } from '@/components/pages/upgrade/BusinessPurchase'
 import { fetchCouponAccount } from '@/lib/react-query/hooks'
@@ -42,10 +43,11 @@ export type CheckoutTotals = {
 export function getCheckoutTotals(
   estimation: unknown,
   planPrice: number,
+  planCurrency: string,
   interval: BillingInterval,
 ): CheckoutTotals {
   if (!estimation) {
-    return { dueToday: null, recurring: planPrice, currency: 'USD' }
+    return { dueToday: null, recurring: planPrice, currency: planCurrency }
   }
   const data = normalizeEstimationPayload(estimation)
   // Every item recurs: the plan, extra seats and projects, add-ons. On an
@@ -62,7 +64,7 @@ export function getCheckoutTotals(
         : interval === 'annual'
           ? planPrice
           : Math.max(itemsTotal, planPrice),
-    currency: data.currency ?? 'USD',
+    currency: data.currency ?? planCurrency,
   }
 }
 
@@ -85,6 +87,7 @@ export function OrderSummary({
   planName,
   cataloguePlanName,
   planPrice,
+  planCurrency,
   interval,
   onIntervalChange,
   annualSavings,
@@ -94,6 +97,7 @@ export function OrderSummary({
   onRetryEstimation,
   awaitingCard,
   coupon,
+  couponInUsd,
   onCouponApply,
   onCouponRemove,
   business,
@@ -115,6 +119,7 @@ export function OrderSummary({
   /** The plan as the API names it on an estimate: "Pro (annual)". */
   cataloguePlanName: string
   planPrice: number
+  planCurrency: string
   /** What `planPrice` pays for. */
   interval: BillingInterval
   /** Omitted when the plan can only be bought one way. */
@@ -128,6 +133,7 @@ export function OrderSummary({
   /** Creating an organization needs a card before it can be estimated. */
   awaitingCard: boolean
   coupon: Models.Coupon | null
+  couponInUsd: boolean
   onCouponApply: (coupon: Models.Coupon) => void
   onCouponRemove: () => void
   business: boolean
@@ -142,8 +148,13 @@ export function OrderSummary({
 }) {
   const t = useT()
   const data = estimation ? normalizeEstimationPayload(estimation) : null
-  const currency = data?.currency ?? 'USD'
-  const totals = getCheckoutTotals(estimation, planPrice, interval)
+  const currency = data?.currency ?? planCurrency
+  const totals = getCheckoutTotals(
+    estimation,
+    planPrice,
+    planCurrency,
+    interval,
+  )
   const annual = interval === 'annual'
   const period = annual ? t('year') : t('month')
   const renewal = annual ? getAnnualRenewal(estimation) : null
@@ -267,6 +278,7 @@ export function OrderSummary({
 
             <CouponRow
               coupon={coupon}
+              inUsd={couponInUsd}
               onApply={onCouponApply}
               onRemove={onCouponRemove}
               disabled={disabled}
@@ -317,6 +329,7 @@ export function OrderSummary({
           />
           <BudgetCap
             value={budget}
+            currency={currency}
             onChange={onBudgetChange}
             disabled={disabled}
           />
@@ -422,11 +435,14 @@ function EstimationError({
 
 function CouponRow({
   coupon,
+  inUsd,
   onApply,
   onRemove,
   disabled,
 }: {
   coupon: Models.Coupon | null
+  /** The code moved the checkout from the visitor's currency to USD. */
+  inUsd: boolean
   onApply: (coupon: Models.Coupon) => void
   onRemove: () => void
   disabled: boolean
@@ -446,6 +462,13 @@ function CouponRow({
             <span className="font-medium">{coupon.code}</span>
           </div>
           <CouponExpirationNotice coupon={coupon} variant="compact" />
+          {inUsd ? (
+            <p className="text-[12px] leading-relaxed text-muted-foreground">
+              {t(
+                'This code is in US dollars, so your plan is billed in US dollars.',
+              )}
+            </p>
+          ) : null}
         </div>
         <Button
           variant="ghost"
@@ -538,10 +561,12 @@ function CouponRow({
 
 function BudgetCap({
   value,
+  currency,
   onChange,
   disabled,
 }: {
   value: number | undefined
+  currency: string
   onChange: (budget: number | undefined) => void
   disabled: boolean
 }) {
@@ -579,7 +604,7 @@ function BudgetCap({
       {enabled ? (
         <div className="relative max-w-[10rem]">
           <span className="absolute start-3 top-1/2 -translate-y-1/2 text-[13px] text-muted-foreground">
-            $
+            {getCurrencySymbol(currency)}
           </span>
           <Input
             aria-label={t('Monthly budget cap')}

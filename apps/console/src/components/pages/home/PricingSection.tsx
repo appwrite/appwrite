@@ -15,9 +15,11 @@ import { cn } from '@/lib/utils'
 import { DEFAULT_BILLING_INTERVAL } from '@/lib/billing/annual-plans'
 import { getPricingPlanPrice, pricingPlans } from '@/lib/pricing/plans'
 import { startPricingPlan } from '@/lib/pricing/start-plan'
+import type { PricingPlan } from '@/lib/pricing/types'
 import { useIntersectionVisible } from '@/hooks/use-intersection-visible'
 import { useMarketingIdleReady } from '@/hooks/use-marketing-idle-ready'
 import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
+import { usePricingCurrency } from '@/hooks/use-visitor-currency'
 import {
   getProPlanBadgeLabel,
   getPricingPlanCardsContainerClassName,
@@ -29,9 +31,8 @@ import {
 type PricingTier = {
   id: string
   name: string
-  price: string
+  plan: PricingPlan
   priceSuffix?: string
-  annual?: { price: string; total: string }
   description: string
   cta: string
   ctaVariant: 'brandCta' | 'outline'
@@ -48,11 +49,13 @@ const HOME_PRICING_CTA_ACTIONS: Record<string, AnalyticsActionId> = {
   enterprise: 'home-pricing-contact-enterprise',
 }
 
+const [freePlan, proPlan, enterprisePlan] = pricingPlans
+
 const pricingTiers: PricingTier[] = [
   {
     id: 'free',
     name: 'Free',
-    price: '$0',
+    plan: freePlan,
     description: 'A great fit for passion projects and small applications.',
     cta: 'Start project',
     ctaVariant: 'outline',
@@ -61,9 +64,8 @@ const pricingTiers: PricingTier[] = [
   {
     id: 'pro',
     name: 'Pro',
-    price: '$25',
+    plan: proPlan,
     priceSuffix: '/month',
-    annual: pricingPlans.find((plan) => plan.id === 'pro')?.annual,
     description:
       'For production applications that scale with included resources and pay as you go.',
     cta: 'Start project',
@@ -74,7 +76,7 @@ const pricingTiers: PricingTier[] = [
   {
     id: 'enterprise',
     name: 'Enterprise',
-    price: 'Custom',
+    plan: enterprisePlan,
     description: 'For enterprises that need more power and premium support.',
     cta: 'Contact us',
     ctaVariant: 'outline',
@@ -126,10 +128,12 @@ function PricingTierCta({ tier }: { tier: PricingTier }) {
 
 function PricingTierCard({
   tier,
+  currency,
   columnCount,
   fourPlanGrid,
 }: {
   tier: PricingTier
+  currency: string
   columnCount: number
   fourPlanGrid: boolean
 }) {
@@ -168,15 +172,22 @@ function PricingTierCard({
         <div>
           <p className="flex flex-wrap items-baseline gap-x-1.5">
             <span className="font-aeonik-pro text-[40px] font-normal leading-none tabular-nums tracking-tight text-foreground sm:text-[44px]">
-              {t(getPricingPlanPrice(tier, DEFAULT_BILLING_INTERVAL))}
+              {t(
+                getPricingPlanPrice(
+                  tier.plan,
+                  DEFAULT_BILLING_INTERVAL,
+                  currency,
+                ),
+              )}
             </span>
             {tier.priceSuffix ? (
               <span className="text-[14px] text-muted-foreground">{t(tier.priceSuffix)}</span>
             ) : null}
           </p>
           <PricingPlanBillingNote
-            plan={tier}
+            plan={tier.plan}
             interval={DEFAULT_BILLING_INTERVAL}
+            currency={currency}
             className="mt-2"
           />
         </div>
@@ -202,10 +213,11 @@ export function PricingSection() {
   const { ready, showStartPlan } = useStartPlanVisibility({
     enabled: idleReady,
   })
+  const { currency } = usePricingCurrency({ enabled: idleReady })
   const startHomeTier: PricingTier = {
     id: startPricingPlan.id,
     name: startPricingPlan.name,
-    price: startPricingPlan.price,
+    plan: startPricingPlan,
     priceSuffix: startPricingPlan.priceSuffix,
     description: startPricingPlan.description,
     cta: startPricingPlan.cta,
@@ -266,6 +278,7 @@ export function PricingSection() {
               <PricingTierCard
                 key={tier.id}
                 tier={tier}
+                currency={currency}
                 columnCount={tiers.length}
                 fourPlanGrid={showStartPlan}
               />

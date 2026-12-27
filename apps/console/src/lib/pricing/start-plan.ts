@@ -155,7 +155,7 @@ export function filterBillingPlansByLocation<T extends LocationGatedPlan>(
 export const startPricingPlan: PricingPlan = {
   id: 'start',
   name: 'Start',
-  price: '$10',
+  prices: { USD: 10 },
   pricePrefix: 'From',
   priceSuffix: '/month',
   description:

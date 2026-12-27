@@ -142,7 +142,6 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Browse by category': 'カテゴリ別に閲覧',
   'Browse files': 'ファイルを閲覧',
   'Budget cap': '予算上限',
-  'Budget cap (USD)': '予算上限 (USD)',
   'Budget cap disabled': '予算上限を無効にしました',
   'Budget cap enabled': '予算上限を有効にしました',
   'Budget cap must be greater than 0': '予算上限は 0 より大きい必要があります',
@@ -653,6 +652,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Registry transfer': 'レジストリ移管',
   'Remove billing address': '請求先住所を削除',
   'Remove coupon': 'クーポンを削除',
+  'This code is in US dollars, so your plan is billed in US dollars.':
+    'このコードは米ドル建てのため、プランも米ドルで請求されます。',
   'Remove from Team': 'チームから削除',
   'Remove from team': 'チームから削除',
   'Renewal price': '更新価格',

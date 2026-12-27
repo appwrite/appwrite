@@ -18,9 +18,9 @@ export function getPricingSchema() {
     url,
     publisher: getOrganizationSchema(),
     offers: pricingPlans
-      .filter((plan) => plan.price.startsWith('$'))
+      .filter((plan) => plan.prices?.USD !== undefined)
       .flatMap((plan) => {
-        const price = plan.price.slice(1)
+        const price = String(plan.prices?.USD)
         const offer = {
           '@type': 'Offer',
           name: plan.name,
@@ -41,8 +41,8 @@ export function getPricingSchema() {
               }
             : {}),
         }
-        if (!plan.annual) return [offer]
-        const total = plan.annual.total.slice(1)
+        if (plan.annualPrices?.USD === undefined) return [offer]
+        const total = String(plan.annualPrices.USD)
         return [
           offer,
           {

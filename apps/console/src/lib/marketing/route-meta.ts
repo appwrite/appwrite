@@ -1,3 +1,4 @@
+import { formatPricedText, type PricedText } from '@/lib/pricing/priced-text'
 import { translate } from '@/lib/i18n/translate'
 import { getSeoSiteOrigin } from '@/lib/marketing/site-origin'
 import { stringifyJsonLd } from '@/lib/seo/json-ld'
@@ -82,7 +83,7 @@ export function getMarketingRouteHead(
 
 /** `FAQPage` JSON-LD for the FAQ section a marketing page renders. */
 export function getMarketingFaqScript(
-  items: ReadonlyArray<{ question: string; answer: string }>,
+  items: ReadonlyArray<{ question: string; answer: string | PricedText }>,
 ) {
   return {
     type: 'application/ld+json',
@@ -94,7 +95,7 @@ export function getMarketingFaqScript(
         name: translate(item.question),
         acceptedAnswer: {
           '@type': 'Answer',
-          text: translate(item.answer),
+          text: formatPricedText(item.answer, undefined, translate),
         },
       })),
     }),

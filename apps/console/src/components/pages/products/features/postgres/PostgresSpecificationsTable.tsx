@@ -9,12 +9,21 @@ import {
 import { DATABASE_COMPUTE_CREDITS_NOTE } from '@/lib/database-create-pricing'
 import { useT } from '@/lib/i18n/translate'
 import { DEDICATED_DATABASE_PRICING_TIERS } from '@/lib/pricing/dedicated-databases'
+import { formatPricedText } from '@/lib/pricing/priced-text'
+import { usePricingCurrency } from '@/hooks/use-visitor-currency'
+import { cn } from '@/lib/utils'
 
 const headClassName =
   'px-4 py-3 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground sm:px-6'
 
 export function PostgresSpecificationsTable() {
   const t = useT()
+  const { ready, currency } = usePricingCurrency()
+  // Until the visitor's currency is known, prices keep their room but do not show.
+  const priceClassName = cn(
+    'transition-opacity duration-200',
+    !ready && 'opacity-0',
+  )
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card/45 text-start">
@@ -46,7 +55,9 @@ export function PostgresSpecificationsTable() {
                   {t(tier.memory)}
                 </TableCell>
                 <TableCell className="px-4 py-3 text-end text-[13px] font-medium text-foreground sm:px-6">
-                  {t(tier.price)}
+                  <span className={priceClassName}>
+                    {formatPricedText(tier.price, currency, t)}
+                  </span>
                 </TableCell>
               </TableRow>
             ))}
@@ -54,8 +65,13 @@ export function PostgresSpecificationsTable() {
         </Table>
       </div>
       <div className="border-t border-border px-4 py-3 sm:px-6">
-        <p className="text-[13px] leading-5 text-muted-foreground">
-          {t(DATABASE_COMPUTE_CREDITS_NOTE)}
+        <p
+          className={cn(
+            'text-[13px] leading-5 text-muted-foreground',
+            priceClassName,
+          )}
+        >
+          {formatPricedText(DATABASE_COMPUTE_CREDITS_NOTE, currency, t)}
         </p>
       </div>
     </div>

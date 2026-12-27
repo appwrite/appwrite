@@ -5,10 +5,15 @@ import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { useT } from '@/lib/i18n/translate'
 import type { PricingFlag } from './flags'
+import { getProAnnualSavings, pricingPlans } from './plans'
+import { formatPricedText, priced, type PricedText } from './priced-text'
 
 export type FaqItem = {
   question: string
-  answer: ReactNode
+  /** A function when the answer quotes prices. */
+  answer:
+    | ReactNode
+    | ((currency: string, t: (text: string) => string) => ReactNode)
   /** Shown only while this Console feature flag is on. */
   flag?: PricingFlag
 }
@@ -20,6 +25,21 @@ const linkClassName =
 function T({ children }: { children: string }) {
   const t = useT()
   return <>{t(children)}</>
+}
+
+const pro = pricingPlans.find((plan) => plan.id === 'pro')
+
+const ANNUAL_BILLING_ANSWER: PricedText = {
+  text: 'You pay for a year of Pro at once: {annual} instead of {monthly}, which saves {savings}%. Add-ons and usage beyond your plan are still billed monthly. You can switch back to monthly at any time, and the unused part of the year becomes credit for your organization.',
+  prices: {
+    annual: pro?.annualPrices ?? {},
+    monthly: Object.fromEntries(
+      Object.entries(pro?.prices ?? {}).map(([currency, price]) => [
+        currency,
+        (price ?? 0) * 12,
+      ]),
+    ),
+  },
 }
 
 export const pricingFaqItems: readonly FaqItem[] = [
@@ -44,8 +64,12 @@ export const pricingFaqItems: readonly FaqItem[] = [
   },
   {
     question: 'How does annual billing work?',
-    answer:
-      'You pay for a year of Pro at once: $240 instead of $300, which saves 20%. Add-ons and usage beyond your plan are still billed monthly. You can switch back to monthly at any time, and the unused part of the year becomes credit for your organization.',
+    answer: (currency, t) =>
+      formatPricedText(
+        ANNUAL_BILLING_ANSWER,
+        currency,
+        t,
+      ).replace('{savings}', String(getProAnnualSavings(currency))),
   },
   {
     question: 'What happens if I reach a resource limit in my Pro plan?',
@@ -141,8 +165,15 @@ export const pricingFaqItems: readonly FaqItem[] = [
   },
   {
     question: 'How are code review credits counted?',
-    answer:
-      'Each completed review uses credits by its strength: 10 for basic, 50 for normal, and 500 for expert. An answer to a review comment costs 1 credit, and failed reviews are free. Free includes 100 credits a month and Pro 2,000. On Pro, extra credits cost $1 per 100; on Free, reviews stop once the month\'s credits are used.',
+    answer: (currency, t) =>
+      formatPricedText(
+        priced(
+          'Each completed review uses credits by its strength: 10 for basic, 50 for normal, and 500 for expert. An answer to a review comment costs 1 credit, and failed reviews are free. Free includes 100 credits a month and Pro 2,000. On Pro, extra credits cost {price} per 100; on Free, reviews stop once the month\'s credits are used.',
+          { USD: 1, GBP: 0.78, EUR: 0.94 },
+        ),
+        currency,
+        t,
+      ),
   },
   {
     question: 'I have a Free plan account. How do I upgrade to a paid plan?',

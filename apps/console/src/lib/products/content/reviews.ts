@@ -1,4 +1,5 @@
 import type { ProductPageContent } from '@/lib/products/types'
+import { priced } from '@/lib/pricing/priced-text'
 
 /**
  * Reviews product page copy. Facts follow the Reviews module, the review
@@ -59,7 +60,10 @@ export const reviewsProductContent: ProductPageContent = {
     {
       question: 'How is Reviews priced?',
       answer:
-        'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, and Pro includes 2,000 a month per project. On paid plans, extra credits cost $1 per 100. An answer costs 1 credit. Failed reviews, skipped reviews, and replies that resolve or dismiss a finding are free.',
+        priced(
+          'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, and Pro includes 2,000 a month per project. On paid plans, extra credits cost {price} per 100. An answer costs 1 credit. Failed reviews, skipped reviews, and replies that resolve or dismiss a finding are free.',
+          { USD: 1, GBP: 0.78, EUR: 0.94 },
+        ),
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
     {

@@ -1593,6 +1593,7 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'Critical to Trivial': 'Critical〜Trivial',
   'Per developer': '開発者単位',
   '$1 per 100 credits': '100 クレジットあたり $1',
+  '{price} per 100 credits': '100 クレジットあたり {price}',
   '$0.25 per file': 'ファイルあたり $0.25',
   // Reviews comparisons: GitHub Copilot
   'Retrying after a timeout can create a second order.': 'タイムアウト後にリトライすると、注文が二重に作成される可能性があります。',

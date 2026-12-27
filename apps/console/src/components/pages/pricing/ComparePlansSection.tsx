@@ -91,10 +91,12 @@ function CompareCategoryTable({
   table,
   columns,
   mobilePlan,
+  currency,
 }: {
   table: ComparisonTable
   columns: readonly { id: PlanId; label: string }[]
   mobilePlan: PlanId
+  currency: string
 }) {
   const t = useT()
   return (
@@ -134,14 +136,21 @@ function CompareCategoryTable({
           {table.rows.map((row) => (
             <TableRow key={row.title} className="hover:bg-transparent border-b border-border">
               <TableCell className="min-w-0 whitespace-normal px-3 py-3 align-middle sm:px-4">
-                <ComparisonRowLabel title={row.title} info={row.info} />
+                <ComparisonRowLabel
+                  title={row.title}
+                  info={row.info}
+                  currency={currency}
+                />
               </TableCell>
               {columns.map((column) => (
                 <TableCell
                   key={column.id}
                   className="min-w-0 whitespace-normal px-2 py-3 text-center align-middle sm:px-3"
                 >
-                  <ComparisonCellValue value={row[column.id] ?? '-'} />
+                  <ComparisonCellValue
+                    value={row[column.id] ?? '-'}
+                    currency={currency}
+                  />
                 </TableCell>
               ))}
             </TableRow>
@@ -158,9 +167,16 @@ function CompareCategoryTable({
               index > 0 && 'border-t border-border',
             )}
           >
-            <ComparisonRowLabel title={row.title} info={row.info} />
+            <ComparisonRowLabel
+                  title={row.title}
+                  info={row.info}
+                  currency={currency}
+                />
             <div className="shrink-0 text-end">
-              <ComparisonCellValue value={row[mobilePlan] ?? '-'} />
+              <ComparisonCellValue
+                value={row[mobilePlan] ?? '-'}
+                currency={currency}
+              />
             </div>
           </div>
         ))}
@@ -169,7 +185,7 @@ function CompareCategoryTable({
   )
 }
 
-export function ComparePlansSection() {
+export function ComparePlansSection({ currency }: { currency: string }) {
   const t = useT()
   const { ready, showStartPlan } = useStartPlanVisibility()
   const [mobilePlan, setMobilePlan] = useState<PlanId>('pro')
@@ -217,6 +233,7 @@ export function ComparePlansSection() {
                     table={table}
                     columns={columns}
                     mobilePlan={mobilePlan}
+                    currency={currency}
                   />
                 ))}
               </div>

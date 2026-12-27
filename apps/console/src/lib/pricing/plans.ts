@@ -5,7 +5,12 @@ import {
   PRO_ANNUAL_PLAN_ID,
   type BillingInterval,
 } from '@/lib/billing/annual-plans'
+import {
+  DEFAULT_BILLING_CURRENCY,
+  getPlanPriceIn,
+} from '@/lib/billing/currency'
 import { BillingPlanTier } from '@/lib/constants/billing-plan'
+import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
 import type { PricingPlan } from './types'
 
 /**
@@ -19,7 +24,7 @@ export const pricingPlans: readonly PricingPlan[] = [
   {
     id: 'free',
     name: 'Free',
-    price: '$0',
+    prices: { USD: 0, GBP: 0, EUR: 0 },
     description: 'A great fit for passion projects and small applications.',
     features: [
       'Unlimited API requests',
@@ -47,10 +52,10 @@ export const pricingPlans: readonly PricingPlan[] = [
   {
     id: 'pro',
     name: 'Pro',
-    price: '$25',
+    prices: { USD: 25, GBP: 20, EUR: 23 },
     pricePrefix: 'From',
     priceSuffix: '/month',
-    annual: { price: '$20', total: '$240' },
+    annualPrices: { USD: 240, GBP: 192, EUR: 228 },
     description:
       'For production applications that scale with included resources and pay as you go.',
     callout: DATABASE_COMPUTE_CREDITS_NOTE,
@@ -107,18 +112,53 @@ export const pricingPlans: readonly PricingPlan[] = [
   },
 ]
 
-const pro = pricingPlans.find((plan) => plan.id === 'pro')
+type PlanPrices = Pick<PricingPlan, 'price' | 'prices' | 'annualPrices'>
 
-/** Percent an annual Pro saves over 12 monthly payments. */
-export const PRO_ANNUAL_SAVINGS = getAnnualSavings([
-  { id: BillingPlanTier.Tier1, price: Number(pro?.price.slice(1)) },
-  { id: PRO_ANNUAL_PLAN_ID, price: Number(pro?.annual?.total.slice(1)) },
-])
-
-/** The price a card shows at `interval`; plans without an annual price keep theirs. */
+/**
+ * The price by the month a card shows, in `currency` or in USD when the plan
+ * has no price in it. Plans not sold by the year keep their monthly price.
+ */
 export function getPricingPlanPrice(
-  plan: Pick<PricingPlan, 'price' | 'annual'>,
-  interval: BillingInterval,
+  plan: PlanPrices,
+  interval: BillingInterval = 'monthly',
+  currency: string = DEFAULT_BILLING_CURRENCY,
 ): string {
-  return interval === 'annual' && plan.annual ? plan.annual.price : plan.price
+  if (!plan.prices) return plan.price ?? ''
+  const annual = interval === 'annual' ? plan.annualPrices : undefined
+  const listed = getPlanPriceIn({ prices: annual ?? plan.prices }, currency)
+  return formatCurrency(
+    annual ? listed.price / 12 : listed.price,
+    listed.currency,
+    { trimWholeAmounts: true },
+  )
+}
+
+/** What a year paid at once costs; undefined when the plan is not sold by the year. */
+export function getPricingPlanAnnualTotal(
+  plan: PlanPrices,
+  currency: string = DEFAULT_BILLING_CURRENCY,
+): string | undefined {
+  if (!plan.annualPrices) return undefined
+  const { price, currency: listed } = getPlanPriceIn(
+    { prices: plan.annualPrices },
+    currency,
+  )
+  return formatCurrency(price, listed, { trimWholeAmounts: true })
+}
+
+/** Percent an annual Pro saves over 12 monthly payments. It differs by currency. */
+export function getProAnnualSavings(
+  currency: string = DEFAULT_BILLING_CURRENCY,
+): number {
+  const pro = pricingPlans.find((plan) => plan.id === 'pro')
+  return getAnnualSavings([
+    {
+      id: BillingPlanTier.Tier1,
+      ...getPlanPriceIn({ prices: pro?.prices }, currency),
+    },
+    {
+      id: PRO_ANNUAL_PLAN_ID,
+      ...getPlanPriceIn({ prices: pro?.annualPrices }, currency),
+    },
+  ])
 }

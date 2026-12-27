@@ -11,8 +11,9 @@ import {
 } from '@/lib/billing/annual-plans'
 import { pricingFaqItems } from '@/lib/pricing/faq'
 import {
+  getPricingPlanAnnualTotal,
   getPricingPlanPrice,
-  PRO_ANNUAL_SAVINGS,
+  getProAnnualSavings,
   pricingPlans,
 } from '@/lib/pricing/plans'
 
@@ -67,6 +68,15 @@ describe('annual plans', () => {
     expect(getAnnualSavings(plans.slice(2))).toBe(0)
   })
 
+  test('never compares prices in different currencies', () => {
+    expect(
+      getAnnualSavings([
+        { id: 'tier-1', price: 25, currency: 'USD' },
+        { id: PRO_ANNUAL_PLAN_ID, price: 192, currency: 'GBP' },
+      ]),
+    ).toBe(0)
+  })
+
   test('lists each plan once, at the chosen interval', () => {
     const ids = (interval: 'annual' | 'monthly') =>
       pickPlansForInterval(catalogue, interval).map((plan) => plan.id)
@@ -85,30 +95,36 @@ describe('annual plans', () => {
 })
 
 /** The pricing page is static, and says what a year saves next to these. */
-describe('annual price on the pricing page', () => {
-  const pro = pricingPlans.find((plan) => plan.id === 'pro')!
-  const amount = (price: string) => Number(price.slice(1))
+describe.each([
+  ['USD', '$25', '$20', '$240', '$300', 20],
+  ['GBP', '£20', '£16', '£192', '£240', 20],
+  ['EUR', '€23', '€19', '€228', '€276', 17],
+])(
+  'annual price on the pricing page in %s',
+  (currency, monthly, byTheMonth, total, twelveMonths, savings) => {
+    const pro = pricingPlans.find((plan) => plan.id === 'pro')!
 
-  test('the written answer agrees with the prices', () => {
-    const answer = pricingFaqItems.find(
-      (item) => item.question === 'How does annual billing work?',
-    )?.answer
-    expect(PRO_ANNUAL_SAVINGS).toBeGreaterThan(0)
-    expect(answer).toContain(`saves ${PRO_ANNUAL_SAVINGS}%`)
-    expect(answer).toContain(
-      `${pro.annual!.total} instead of $${amount(pro.price) * 12}`,
-    )
-  })
+    test('a year is priced by the month, in whole amounts', () => {
+      expect(getPricingPlanPrice(pro, 'monthly', currency)).toBe(monthly)
+      expect(getPricingPlanPrice(pro, 'annual', currency)).toBe(byTheMonth)
+      expect(getPricingPlanAnnualTotal(pro, currency)).toBe(total)
+      expect(getProAnnualSavings(currency)).toBe(savings)
+    })
 
-  test('the monthly value is the year divided by twelve, in whole dollars', () => {
-    expect(amount(pro.annual!.price) * 12).toBe(amount(pro.annual!.total))
-    expect(Number.isInteger(amount(pro.annual!.price))).toBe(true)
-  })
+    test('the written answer agrees with the prices', () => {
+      const answer = pricingFaqItems.find(
+        (item) => item.question === 'How does annual billing work?',
+      )?.answer
+      if (typeof answer !== 'function') throw new Error('No priced answer')
+      expect(answer(currency, (text) => text)).toContain(
+        `${total} instead of ${twelveMonths}, which saves ${savings}%.`,
+      )
+    })
+  },
+)
 
-  test('plans without an annual price keep theirs', () => {
-    const free = pricingPlans.find((plan) => plan.id === 'free')!
-    expect(getPricingPlanPrice(free, 'annual')).toBe(free.price)
-    expect(getPricingPlanPrice(pro, 'monthly')).toBe(pro.price)
-    expect(getPricingPlanPrice(pro, 'annual')).toBe(pro.annual!.price)
-  })
+test('plans without an annual price keep theirs', () => {
+  const free = pricingPlans.find((plan) => plan.id === 'free')!
+  expect(getPricingPlanPrice(free, 'annual')).toBe('$0')
+  expect(getPricingPlanAnnualTotal(free)).toBeUndefined()
 })

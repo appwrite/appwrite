@@ -67,15 +67,18 @@ export function pickPlansForInterval<T extends { id: string }>(
 /**
  * How much cheaper a year is than 12 monthly payments, in whole percent, for
  * the plan in `plans` that is sold both ways. Rounded down, so it never
- * promises more than the price gives. 0 when there is nothing to compare.
+ * promises more than the price gives. 0 when there is nothing to compare,
+ * which includes two prices in different currencies.
  */
 export function getAnnualSavings(
-  plans: readonly { id: string; price?: number | null }[],
+  plans: readonly { id: string; price?: number | null; currency?: string }[],
 ): number {
   for (const annual of plans) {
     if (!isAnnualPlanId(annual.id)) continue
     const monthlyId = getIntervalCounterpart(annual.id)
-    const year = (plans.find((plan) => plan.id === monthlyId)?.price ?? 0) * 12
+    const monthly = plans.find((plan) => plan.id === monthlyId)
+    if (monthly?.currency !== annual.currency) continue
+    const year = (monthly?.price ?? 0) * 12
     const saved = year - (annual.price ?? 0)
     if (annual.price && saved > 0) return Math.floor((saved * 100) / year)
   }

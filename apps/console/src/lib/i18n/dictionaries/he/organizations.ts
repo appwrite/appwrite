@@ -228,7 +228,6 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Browse files': 'עיון בקבצים',
   Buckets: 'באקטים',
   'Budget cap': 'תקרת תקציב',
-  'Budget cap (USD)': 'תקרת תקציב (USD)',
   'Budget cap applies only to additional usage beyond your plan limits':
     'תקרת התקציב חלה רק על שימוש נוסף מעבר למגבלות התוכנית שלכם',
   'Budget cap disabled': 'תקרת התקציב הושבתה',
@@ -1081,6 +1080,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
   Remove: 'הסרה',
   'Remove billing address': 'הסרת כתובת חיוב',
   'Remove coupon': 'הסרת קופון',
+  'This code is in US dollars, so your plan is billed in US dollars.':
+    'הקוד הזה הוא בדולרים, ולכן התוכנית תחויב בדולרים.',
   'Remove from Team': 'הסרה מהארגון',
   'Remove from team': 'הסרה מהארגון',
   'Removing members that are not kept for the target plan.':

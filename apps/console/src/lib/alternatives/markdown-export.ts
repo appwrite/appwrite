@@ -1,3 +1,4 @@
+import { formatPricedText } from '@/lib/pricing/priced-text'
 import { getListedAlternativeIds } from '@/lib/alternatives/availability'
 import { getAlternativeContent } from '@/lib/alternatives/content'
 import {
@@ -118,7 +119,7 @@ export function buildAlternativeMarkdownExport(
     lines.push('## FAQ', '')
     for (const item of content.faq) {
       lines.push(`### ${item.question}`, '')
-      lines.push(item.answer, '')
+      lines.push(formatPricedText(item.answer), '')
       if (item.links?.length) {
         for (const link of item.links) {
           lines.push(`- [${link.label}](${absoluteHref(origin, link.href)})`)

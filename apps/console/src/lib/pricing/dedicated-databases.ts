@@ -3,6 +3,7 @@ import {
   DEFAULT_PITR_RATE,
 } from '@/lib/database-create-pricing'
 import { NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS } from '@/lib/database-specs'
+import { priced } from './priced-text'
 
 export const PRICING_DATABASE_ANCHOR_ID = 'database-pricing'
 
@@ -16,8 +17,8 @@ export const DEDICATED_DB_REPLICA_AND_PITR_PRICING_SUMMARY = `Full tier price pe
 export const DATABASE_PRICING_COMPARISON_ROWS = [
   {
     label: 'Monthly compute',
-    serverless: '$0 fixed fee',
-    dedicated: 'From $10/mo per database',
+    serverless: priced('{price} fixed fee', { USD: 0, GBP: 0, EUR: 0 }),
+    dedicated: priced('From {price}/mo per database', { USD: 10, GBP: 8, EUR: 9 }),
   },
   {
     label: 'Reads and writes',
@@ -76,7 +77,10 @@ export const DEDICATED_DATABASE_PRICING = {
   bestFor: 'Production workloads and direct SQL clients.',
   billingModel: 'Monthly base tier + add-ons',
   costLines: [
-    { label: 'Compute tier', value: 'From $10/mo per database' },
+    {
+      label: 'Compute tier',
+      value: priced('From {price}/mo per database', { USD: 10, GBP: 8, EUR: 9 }),
+    },
     {
       label: 'HA read replicas',
       value: DEDICATED_DB_HA_REPLICA_PRICING_LABEL,

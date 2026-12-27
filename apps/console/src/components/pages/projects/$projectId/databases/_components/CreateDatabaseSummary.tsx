@@ -12,6 +12,8 @@ import {
   formatDedicatedMonthlyPrice,
   type DedicatedDatabaseMonthlyCost,
 } from '@/lib/database-create-pricing'
+import { getBillingPlanCurrency } from '@/lib/billing/currency'
+import { getCurrencySymbol } from '@/components/pages/organizations/$orgId/billing/utils'
 import {
   formatDatabaseOperationOverageRate,
   getPlanDatabaseOperationLimits,
@@ -320,7 +322,10 @@ export function CreateDatabaseSummary({
                   {computeCreditsUsd != null && computeCreditsUsd > 0 ? (
                     <InlineRow label={t('Compute credits')}>
                       <span className="font-medium tabular-nums">
-                        {formatDedicatedMonthlyPrice(computeCreditsUsd)}{' '}
+                        {formatDedicatedMonthlyPrice(
+                          computeCreditsUsd,
+                          getCurrencySymbol(getBillingPlanCurrency(organizationPlan)),
+                        )}{' '}
                         {t('included')}
                       </span>
                     </InlineRow>

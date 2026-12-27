@@ -1101,8 +1101,6 @@ export const jaSharedUiDictionary: Record<string, string> = {
     '大規模な読み取りトラフィックとフェイルオーバー能力の向上のための読み取りレプリカ4台。',
   'Maximum self-serve replica count for high-traffic production environments.':
     '高トラフィックの本番環境向けの、セルフサービスで設定できる最大レプリカ数です。',
-  '$10 of compute credits for database usage included every month.':
-    '毎月、データベース利用分として10ドルのコンピュートクレジットが含まれます。',
   'Save the current SQL as a personal or team query':
     '現在の SQL を個人用またはチーム用のクエリとして保存',
   'Redo the last undone SQL editor change':

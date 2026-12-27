@@ -10,7 +10,7 @@ import { useT } from '@/lib/i18n/translate'
 import { pricingFaqItems } from '@/lib/pricing/faq'
 import { PricingSectionHeading } from './_components/PricingSectionHeading'
 
-export function FaqSection() {
+export function FaqSection({ currency }: { currency: string }) {
   const t = useT()
   const { features } = useConsoleProfile()
   const items = pricingFaqItems.filter((item) => !item.flag || features[item.flag])
@@ -36,7 +36,11 @@ export function FaqSection() {
                   forceMount
                   className="text-[13px] leading-6 text-muted-foreground"
                 >
-                  {typeof item.answer === 'string' ? t(item.answer) : item.answer}
+                  {typeof item.answer === 'function'
+                    ? item.answer(currency, t)
+                    : typeof item.answer === 'string'
+                      ? t(item.answer)
+                      : item.answer}
                 </AccordionContent>
               </AccordionItem>
             ))}

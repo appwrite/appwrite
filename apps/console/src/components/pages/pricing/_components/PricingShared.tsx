@@ -12,7 +12,11 @@ import { useT } from '@/lib/i18n/translate'
 import { SALES_FORM_ROUTE } from '@/lib/sales/contact-sales'
 import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
 import type { BillingInterval } from '@/lib/billing/annual-plans'
-import { getPricingPlanPrice } from '@/lib/pricing/plans'
+import {
+  getPricingPlanAnnualTotal,
+  getPricingPlanPrice,
+} from '@/lib/pricing/plans'
+import { formatPricedText, type PricedText } from '@/lib/pricing/priced-text'
 import { getVisiblePricingPlans } from '@/lib/pricing/start-plan'
 import type { ComparisonCell, ComparisonLinkCell, PlanId, PricingPlan } from '@/lib/pricing/types'
 import { cn } from '@/lib/utils'
@@ -129,15 +133,21 @@ export function getProPlanBadgeLabel(fourPlanGrid: boolean) {
 export function PricingPlanBillingNote({
   plan,
   interval,
+  currency,
   className,
 }: {
-  plan: Pick<PricingPlan, 'priceSuffix' | 'annual'>
+  plan: Pick<PricingPlan, 'priceSuffix' | 'annualPrices'>
   interval: BillingInterval
+  currency: string
   className?: string
 }) {
   return (
     <BillingNote
-      annualTotal={interval === 'annual' ? plan.annual?.total : undefined}
+      annualTotal={
+        interval === 'annual'
+          ? getPricingPlanAnnualTotal(plan, currency)
+          : undefined
+      }
       paid={!!plan.priceSuffix}
       className={className}
     />
@@ -189,11 +199,13 @@ export function PricingPlanCta({
 export function PricingPlanCard({
   plan,
   interval,
+  currency,
   featured = false,
   badgeLabel,
 }: {
   plan: PricingPlan
   interval: BillingInterval
+  currency: string
   featured?: boolean
   badgeLabel?: string
 }) {
@@ -241,7 +253,7 @@ export function PricingPlanCard({
                   : 'text-[36px] sm:text-[40px]',
               )}
             >
-              {t(getPricingPlanPrice(plan, interval))}
+              {t(getPricingPlanPrice(plan, interval, currency))}
             </span>
             {plan.priceSuffix ? (
               <span
@@ -257,6 +269,7 @@ export function PricingPlanCard({
           <PricingPlanBillingNote
             plan={plan}
             interval={interval}
+            currency={currency}
             className="mt-1"
           />
         </div>
@@ -275,7 +288,7 @@ export function PricingPlanCard({
 
         {plan.callout ? (
           <p className="rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-[13px] leading-5 text-foreground">
-            {t(plan.callout)}
+            {formatPricedText(plan.callout, currency, t)}
           </p>
         ) : null}
       </header>
@@ -305,7 +318,13 @@ export function PricingPlanCard({
   )
 }
 
-export function PricingCardsGrid({ interval }: { interval: BillingInterval }) {
+export function PricingCardsGrid({
+  interval,
+  currency,
+}: {
+  interval: BillingInterval
+  currency: string
+}) {
   const { ready, showStartPlan } = useStartPlanVisibility()
   const plans = getVisiblePricingPlans(showStartPlan)
   const proBadgeLabel = getProPlanBadgeLabel(showStartPlan)
@@ -328,6 +347,7 @@ export function PricingCardsGrid({ interval }: { interval: BillingInterval }) {
               <PricingPlanCard
                 plan={plan}
                 interval={interval}
+                currency={currency}
                 featured={featured}
                 badgeLabel={featured ? proBadgeLabel : undefined}
               />
@@ -343,7 +363,13 @@ function isLinkCell(value: ComparisonCell): value is ComparisonLinkCell {
   return typeof value === 'object' && value !== null && 'href' in value
 }
 
-export function ComparisonCellValue({ value }: { value: ComparisonCell }) {
+export function ComparisonCellValue({
+  value,
+  currency,
+}: {
+  value: ComparisonCell
+  currency: string
+}) {
   const t = useT()
   if (value === true) {
     return (
@@ -369,7 +395,7 @@ export function ComparisonCellValue({ value }: { value: ComparisonCell }) {
 
   return (
     <span className="inline-block max-w-full whitespace-normal break-words text-[13px] leading-5 text-muted-foreground">
-      {t(value)}
+      {formatPricedText(value, currency, t)}
     </span>
   )
 }
@@ -377,9 +403,11 @@ export function ComparisonCellValue({ value }: { value: ComparisonCell }) {
 export function ComparisonRowLabel({
   title,
   info,
+  currency,
 }: {
   title: string
-  info?: string
+  info?: string | PricedText
+  currency: string
 }) {
   const t = useT()
   return (
@@ -397,7 +425,7 @@ export function ComparisonRowLabel({
             </button>
           </TooltipTrigger>
           <TooltipContent side="top" className="max-w-xs text-[12px] leading-5">
-            {t(info)}
+            {formatPricedText(info, currency, t)}
           </TooltipContent>
         </Tooltip>
       ) : null}

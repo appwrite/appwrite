@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Ticket, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { formatCurrency } from './utils'
+import { formatCurrency, getOrganizationCurrency } from './utils'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { cn } from '@/lib/utils'
 import {
@@ -107,6 +107,8 @@ export function AvailableCreditsSection({
 
   // Check if credits are supported
   const areCreditsSupported = plan?.supportsCredits === true
+
+  const currency = getOrganizationCurrency(organization)
 
   // Calculate total available credit
   const totalAvailableCredit = useMemo(() => {
@@ -255,7 +257,7 @@ export function AvailableCreditsSection({
               variant="info"
               className="h-6 px-2.5 text-[10px] font-medium shrink-0"
             >
-              {t('Balance:')} {formatCurrency(totalAvailableCredit)}
+              {t('Balance:')} {formatCurrency(totalAvailableCredit, currency)}
             </Badge>
           )}
         </div>
@@ -271,7 +273,7 @@ export function AvailableCreditsSection({
                 hasCredits ? 'text-foreground' : 'text-muted-foreground',
               )}
             >
-              {formatCurrency(totalAvailableCredit)}
+              {formatCurrency(totalAvailableCredit, currency)}
             </p>
             <p className="text-[12px] text-muted-foreground">
               {t('Available balance')}
@@ -343,7 +345,7 @@ export function AvailableCreditsSection({
                         </code>
                       </TableCell>
                       <TableCell className="px-4 py-3 text-end text-[13px] text-muted-foreground">
-                        {formatCurrency(credit.total || 0, 'USD')}
+                        {formatCurrency(credit.total || 0, currency)}
                       </TableCell>
                       <TableCell className="px-4 py-3 text-end">
                         <span
@@ -354,7 +356,7 @@ export function AvailableCreditsSection({
                               : 'text-foreground',
                           )}
                         >
-                          {formatCurrency(credit.credits || 0, 'USD')}
+                          {formatCurrency(credit.credits || 0, currency)}
                         </span>
                       </TableCell>
                       <TableCell className="px-4 py-3 text-end">

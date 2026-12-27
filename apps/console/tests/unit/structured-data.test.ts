@@ -17,11 +17,11 @@ describe('organization schema', () => {
 describe('pricing schema', () => {
   test('lists every plan with a USD price and skips quoted plans', () => {
     const offers = getPricingSchema().offers
-    const listed = pricingPlans.filter((plan) => plan.price.startsWith('$'))
+    const listed = pricingPlans.filter((plan) => plan.prices?.USD !== undefined)
 
     expect(offers.map((offer) => offer.name)).toEqual(
       listed.flatMap((plan) =>
-        plan.annual ? [plan.name, `${plan.name} (annual)`] : [plan.name],
+        plan.annualPrices ? [plan.name, `${plan.name} (annual)`] : [plan.name],
       ),
     )
     expect(offers.map((offer) => offer.name)).not.toContain('Enterprise')
@@ -35,7 +35,7 @@ describe('pricing schema', () => {
       if (!plan) continue
       const monthly = plan.priceSuffix === '/month'
 
-      expect(`$${offer.price}`).toBe(plan.price)
+      expect(offer.price).toBe(String(plan.prices?.USD))
       expect(offer.priceCurrency).toBe('USD')
       expect(offer.priceSpecification?.unitCode).toBe(
         monthly ? 'MON' : undefined,
@@ -52,7 +52,7 @@ describe('pricing schema', () => {
       (item) => item.name === 'Pro (annual)',
     )
 
-    expect(`$${offer?.price}`).toBe(pro.annual!.total)
+    expect(offer?.price).toBe(String(pro.annualPrices?.USD))
     expect(offer?.priceSpecification?.unitCode).toBe('ANN')
   })
 })

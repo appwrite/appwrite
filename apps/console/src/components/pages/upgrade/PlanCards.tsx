@@ -22,8 +22,10 @@ import {
 } from '@/lib/billing/annual-plans'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
+import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
 import type { PricingPlan } from '@/lib/pricing/types'
-import { pricingPlans } from '@/lib/pricing/plans'
+import { getPricingPlanPrice, pricingPlans } from '@/lib/pricing/plans'
+import { formatPricedText } from '@/lib/pricing/priced-text'
 
 /** One plan the organization can move to, with its pricing card copy. */
 export type PlanCardOption = {
@@ -32,6 +34,7 @@ export type PlanCardOption = {
   name: string
   /** Catalogue price: for the year on an annual plan, else for the month. */
   price: number
+  currency: string
   /** The pricing page card for this plan, when it has one. */
   card?: PricingPlan
   description?: string
@@ -192,9 +195,19 @@ function PlanColumn({
 
       <PlanPrice
         prefix={card?.pricePrefix}
-        price={`$${formatPlanPrice(getMonthlyPrice(plan.id, plan.price))}`}
+        price={formatCurrency(
+          getMonthlyPrice(plan.id, plan.price),
+          plan.currency,
+          { trimWholeAmounts: true },
+        )}
         suffix={t('/month')}
-        annualTotal={annual ? `$${formatPlanPrice(plan.price)}` : undefined}
+        annualTotal={
+          annual
+            ? formatCurrency(plan.price, plan.currency, {
+                trimWholeAmounts: true,
+              })
+            : undefined
+        }
         paid={plan.price > 0}
       />
 
@@ -220,7 +233,11 @@ function PlanColumn({
         ) : null}
       </div>
 
-      {note ? <PlanNote>{t(note)}</PlanNote> : <div aria-hidden />}
+      {note ? (
+        <PlanNote>{formatPricedText(note, plan.currency, t)}</PlanNote>
+      ) : (
+        <div aria-hidden />
+      )}
 
       <FeatureList features={card?.features ?? []} trailingNote={trailingNote} />
     </section>
@@ -252,7 +269,7 @@ function EnterpriseColumn({
         </p>
       </header>
 
-      <PlanPrice price={t(card.price)} />
+      <PlanPrice price={t(getPricingPlanPrice(card))} />
 
       <div>
         <Button variant="outline" className="h-9 w-full text-[13px]" asChild>
@@ -340,8 +357,4 @@ function FeatureList({
       ) : null}
     </div>
   )
-}
-
-export function formatPlanPrice(price: number) {
-  return Number.isInteger(price) ? String(price) : price.toFixed(2)
 }

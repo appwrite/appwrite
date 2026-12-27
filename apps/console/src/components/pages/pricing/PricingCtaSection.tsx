@@ -49,10 +49,12 @@ function getPlanPromoCtaLabel(planId: PlanId): string {
 function PricingPromoPlanCard({
   plan,
   interval,
+  currency,
   fourPlanGrid,
 }: {
   plan: PricingPlan
   interval: BillingInterval
+  currency: string
   fourPlanGrid: boolean
 }) {
   const t = useT()
@@ -93,13 +95,18 @@ function PricingPromoPlanCard({
             isPro ? 'text-[36px] lg:text-[40px]' : 'text-[32px]',
           )}
         >
-          {t(getPricingPlanPrice(plan, interval))}
+          {t(getPricingPlanPrice(plan, interval, currency))}
         </span>
         {plan.priceSuffix ? (
           <span className="text-[14px] text-muted-foreground">{t(plan.priceSuffix)}</span>
         ) : null}
       </p>
-      <PricingPlanBillingNote plan={plan} interval={interval} className="mt-2" />
+      <PricingPlanBillingNote
+        plan={plan}
+        interval={interval}
+        currency={currency}
+        className="mt-2"
+      />
 
       <p className="mt-3 flex-1 text-[13px] leading-6 text-muted-foreground">
         {t(plan.description)}
@@ -144,7 +151,13 @@ function PricingPromoPlanCard({
   )
 }
 
-export function PricingCtaSection({ interval }: { interval: BillingInterval }) {
+export function PricingCtaSection({
+  interval,
+  currency,
+}: {
+  interval: BillingInterval
+  currency: string
+}) {
   const t = useT()
   const { ready, showStartPlan } = useStartPlanVisibility()
   const plans = getVisiblePricingPlans(showStartPlan)
@@ -183,6 +196,7 @@ export function PricingCtaSection({ interval }: { interval: BillingInterval }) {
                   <PricingPromoPlanCard
                     plan={plan}
                     interval={interval}
+                    currency={currency}
                     fourPlanGrid={showStartPlan}
                   />
                 </PricingPlanCardWrapper>

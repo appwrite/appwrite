@@ -1,4 +1,5 @@
 import type { Models } from '@appwrite.io/console'
+import type { PricedText } from '@/lib/pricing/priced-text'
 
 /** Fraction-of-base-tier rates for dedicated database add-ons. */
 export type DedicatedDatabaseCreatePricing = {
@@ -77,21 +78,20 @@ export function calculateDedicatedDatabaseMonthlyCost(params: {
   }
 }
 
-/** English source for the included compute-credit callout. Amount comes from the plan. */
-export function formatDatabaseComputeCreditsNote(amountUsd: number): string {
-  const rounded = Number.isInteger(amountUsd)
-    ? amountUsd.toFixed(0)
-    : amountUsd.toFixed(2)
-  return `$${rounded} of compute credits for database usage included every month.`
+/** The compute credit paid plans include every month. */
+export const DATABASE_COMPUTE_CREDITS_NOTE: PricedText = {
+  text: '{credit} of compute credits for database usage included every month.',
+  prices: { credit: { USD: 10, GBP: 8, EUR: 9 } },
 }
 
-/** Marketing fallback when no organization plan is available. */
-export const DATABASE_COMPUTE_CREDITS_NOTE = formatDatabaseComputeCreditsNote(10)
-
-export function formatDedicatedMonthlyPrice(amountUsd: number): string {
+/** `symbol` defaults to USD's: specification prices are quoted in USD. */
+export function formatDedicatedMonthlyPrice(
+  amountUsd: number,
+  symbol: string = '$',
+): string {
   const rounded =
     Number.isInteger(amountUsd) ? amountUsd.toFixed(0) : amountUsd.toFixed(2)
-  return `$${rounded}/mo`
+  return `${symbol}${rounded}/mo`
 }
 
 export function formatDedicatedAddonPrice(amountUsd: number): string {
