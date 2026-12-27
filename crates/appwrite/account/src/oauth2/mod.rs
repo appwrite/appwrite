@@ -17,6 +17,7 @@ mod bird_resend;
 mod bitbucket;
 mod chatgpt;
 mod discord;
+mod domains;
 mod form;
 mod form_pkce;
 mod github;
@@ -410,6 +411,23 @@ pub(crate) fn adapter(
         }
         "bitbucket" => Box::new(bitbucket::Bitbucket::new(app_id, app_secret, callback, state, scopes)),
         "chatgpt" => Box::new(chatgpt::ChatGpt::new(app_id, app_secret, callback, state, scopes)),
+        "authentik" => {
+            Box::new(domains::Adapter::new(domains::Service::Authentik, app_id, app_secret, callback, state, scopes)?)
+        }
+        "clerk" => {
+            Box::new(domains::Adapter::new(domains::Service::Clerk, app_id, app_secret, callback, state, scopes)?)
+        }
+        "fusionauth" => {
+            Box::new(domains::Adapter::new(domains::Service::FusionAuth, app_id, app_secret, callback, state, scopes)?)
+        }
+        "auth0" => {
+            Box::new(domains::Adapter::new(domains::Service::Auth0, app_id, app_secret, callback, state, scopes)?)
+        }
+        "keycloak" => {
+            Box::new(domains::Adapter::new(domains::Service::Keycloak, app_id, app_secret, callback, state, scopes)?)
+        }
+        "oidc" => Box::new(domains::Adapter::new(domains::Service::Oidc, app_id, app_secret, callback, state, scopes)?),
+        "okta" => Box::new(domains::Adapter::new(domains::Service::Okta, app_id, app_secret, callback, state, scopes)?),
         "github" => Box::new(github::Github::new(app_id, app_secret, callback, state, scopes)),
         "gitlab" => Box::new(gitlab::Gitlab::new(app_id, app_secret, callback, state, scopes)),
         "google" => Box::new(google::Google::new(app_id, app_secret, callback, state, scopes)),
@@ -523,13 +541,16 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 42] = [
+pub(crate) const PORTED: [&str; 49] = [
     "apple",
     "appwrite",
+    "auth0",
+    "authentik",
     "bird",
     "bitbucket",
     "box",
     "chatgpt",
+    "clerk",
     "cloudflare",
     "dailymotion",
     "discord",
@@ -537,10 +558,12 @@ pub(crate) const PORTED: [&str; 42] = [
     "etsy",
     "facebook",
     "figma",
+    "fusionauth",
     "github",
     "gitlab",
     "google",
     "instagram",
+    "keycloak",
     "kick",
     "line",
     "linear",
@@ -550,6 +573,8 @@ pub(crate) const PORTED: [&str; 42] = [
     "mock-no-email",
     "mock-unverified",
     "netlify",
+    "oidc",
+    "okta",
     "paypal",
     "paypalSandbox",
     "railway",

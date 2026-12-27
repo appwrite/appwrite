@@ -396,7 +396,7 @@ pub static CONTENTION: CustomType = CustomType {
 };
 
 /// Status codes that pass through to clients; everything else becomes 500.
-const PUBLIC_CODES: [u16; 16] = [400, 401, 402, 403, 404, 405, 408, 409, 410, 412, 416, 422, 429, 451, 501, 503];
+const PUBLIC_CODES: [u16; 17] = [400, 401, 402, 403, 404, 405, 408, 409, 410, 412, 416, 422, 424, 429, 451, 501, 503];
 
 /// An API error.
 #[derive(Debug, Clone)]
