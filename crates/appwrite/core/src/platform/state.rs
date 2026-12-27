@@ -168,6 +168,11 @@ pub struct Backends {
 }
 
 impl State {
+    /// Subscription patterns available to function writes on this server.
+    pub fn function_event_catalog(&self) -> Option<&serde_json::Map<String, serde_json::Value>> {
+        self.compute.as_ref()?.events.as_ref()
+    }
+
     /// Counts an execution's job that could not be published, by the `step` it belongs to.
     pub(crate) fn execution_publish_failed(&self, step: &'static str) {
         tracing::error!(step, "execution publish failed");

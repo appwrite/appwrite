@@ -29,6 +29,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use opentelemetry::KeyValue;
+use utopia_cache::telemetry::OpenTelemetry;
 use utopia_cache::{AnyCodec, Cache, Codec, Error as CacheError, None as NoCache, Redis as RedisCache};
 use utopia_queue::{self as queue, Delivery, Publisher, Worker};
 use utopia_span::{Failure as SpanFailure, Level, Span, Stdout};
@@ -153,6 +154,10 @@ fn main() -> ExitCode {
         }
     };
 
+    let telemetry = meters
+        .as_ref()
+        .filter(|_| config.is_cloud())
+        .map(|provider| Arc::new(OpenTelemetry::from_provider(provider.clone())));
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => {
@@ -170,7 +175,7 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        match connect(config).await {
+        match connect(config, telemetry).await {
             Ok((config, consumer, worker)) => {
                 start.finish();
                 worker
@@ -238,7 +243,10 @@ pub(crate) fn configure_cache(raw: Cache, config: &Config) -> Arc<Cache> {
     Arc::new(cache)
 }
 
-async fn connect(config: Config) -> Result<(Config, Consumer, Worker), SpanFailure> {
+async fn connect(
+    config: Config,
+    telemetry: Option<Arc<OpenTelemetry>>,
+) -> Result<(Config, Consumer, Worker), SpanFailure> {
     let start_err = |message: String| SpanFailure::new("process.start", message);
 
     let cache = match config.cache_dsn() {
@@ -249,7 +257,14 @@ async fn connect(config: Config) -> Result<(Config, Consumer, Worker), SpanFailu
                 .await
                 .map_err(|e| start_err(format!("cache connect: {e}")))?;
             let writer = AnyCodec::named(config.redis.cache_codec.as_deref().unwrap_or_default()).map_err(start_err)?;
-            configure_cache(Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, DirectCompat { writer }))), &config)
+            let cache = configure_cache(
+                Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, DirectCompat { writer }))),
+                &config,
+            );
+            if let Some(telemetry) = telemetry {
+                cache.set_telemetry(telemetry);
+            }
+            cache
         }
         None => Arc::new(Cache::from_dyn(Arc::new(NoCache))),
     };

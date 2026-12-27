@@ -131,26 +131,24 @@ pub(in crate::platform) async fn auth(
         if admin_roles.is_empty() {
             return Err(Error::new(ErrorType::UserUnauthorized));
         }
-        // On the console, project routes act on the project in the path.
-        let project_id = if context.project.is_console() && context.route.path().starts_with("/v1/projects/:projectId")
-        {
-            path_project.clone()
+        let path = context.route.path();
+        let project_id = if path.starts_with("/v1/organization/projects") {
+            if path_project.is_empty() { Project::CONSOLE } else { &path_project }
+        } else if context.project.is_console() && path.starts_with("/v1/projects/:projectId") {
+            &path_project
         } else {
-            context.project.id.clone()
+            &context.project.id
         };
         scopes = vec!["teams.read".to_owned(), "projects.read".to_owned()];
-        for (name, granted) in identity::granted(&admin_roles, &project_id, role_scopes) {
+        for (name, granted) in identity::granted(&admin_roles, project_id, role_scopes) {
             scopes.extend(granted);
             extra_roles.push(name.clone());
             role = name;
         }
-        // The console's project list and project read the platform
-        // database, where permissions limit an admin to their projects.
-        let projects =
-            context.project.is_console() && matches!(context.route.path(), "/v1/projects" | "/v1/projects/:projectId");
-        if !projects {
-            authorization = false;
-        }
+        let projects = context.project.is_console() && matches!(path, "/v1/projects" | "/v1/projects/:projectId");
+        let organization_projects = context.request.method() == Method::GET
+            && matches!(path, "/v1/organization/projects" | "/v1/organization/projects/:projectId");
+        authorization = projects || organization_projects;
     }
 
     let mut unique_scopes: Vec<String> = Vec::with_capacity(scopes.len());

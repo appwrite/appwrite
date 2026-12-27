@@ -56,9 +56,7 @@ pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
         };
         if verdict.limit != 0 && closest.is_none_or(|c| verdict.remaining < c) {
             closest = Some(verdict.remaining);
-            context.response_headers.push(("x-ratelimit-limit", verdict.limit.to_string()));
-            context.response_headers.push(("x-ratelimit-remaining", verdict.remaining.to_string()));
-            context.response_headers.push(("x-ratelimit-reset", verdict.reset.to_string()));
+            rate_headers(context, &verdict);
         }
         if check && verdict.limited {
             for hit in reserved {
@@ -69,6 +67,36 @@ pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
         if check && limit.failures {
             reserved.push(limit);
         }
+    }
+    Ok(())
+}
+
+fn rate_headers(context: &mut Context, verdict: &Verdict) {
+    context.response_headers.push(("x-ratelimit-limit", verdict.limit.to_string()));
+    context.response_headers.push(("x-ratelimit-remaining", verdict.remaining.to_string()));
+    context.response_headers.push(("x-ratelimit-reset", verdict.reset.to_string()));
+}
+
+/// An action can charge a fixed window after validation. Unlike a route label, this
+/// counts trusted callers too and reports all three headers even for an unlimited rule.
+pub(in crate::platform) async fn action_limit(
+    context: &mut Context,
+    key: String,
+    limit: i64,
+    seconds: i64,
+) -> Result<()> {
+    let count = context.state.config.abuse && !context.state.is_shadow();
+    let store = context.state.timelimit();
+    if count && limit != 0 && store.is_some() {
+        // Even a lost Redis response may have charged the request. PHP must not replay it.
+        context.commit();
+    }
+    let result = verdict(store, key, limit, seconds, count, Timestamp::now().unix())
+        .await
+        .map_err(|_| Error::new(ErrorType::GeneralServerError))?;
+    rate_headers(context, &result);
+    if count && result.limited {
+        return Err(Error::new(ErrorType::GeneralRateLimitExceeded));
     }
     Ok(())
 }
