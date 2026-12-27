@@ -4,6 +4,7 @@ mod support;
 
 use std::sync::Arc;
 
+use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::{BoxFuture, Context, DefaultHooks, Hooks, Module};
 use appwrite_core::response::rules::{Content, Plain, key as field};
 use appwrite_core::unported::HEADER;
