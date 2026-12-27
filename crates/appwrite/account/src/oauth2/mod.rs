@@ -417,6 +417,13 @@ pub(crate) fn adapter(
         "fusionauth" => {
             Box::new(domains::Adapter::new(domains::Service::FusionAuth, app_id, app_secret, callback, state, scopes)?)
         }
+        "auth0" => {
+            Box::new(domains::Adapter::new(domains::Service::Auth0, app_id, app_secret, callback, state, scopes)?)
+        }
+        "keycloak" => {
+            Box::new(domains::Adapter::new(domains::Service::Keycloak, app_id, app_secret, callback, state, scopes)?)
+        }
+        "okta" => Box::new(domains::Adapter::new(domains::Service::Okta, app_id, app_secret, callback, state, scopes)?),
         "github" => Box::new(github::Github::new(app_id, app_secret, callback, state, scopes)),
         "gitlab" => Box::new(gitlab::Gitlab::new(app_id, app_secret, callback, state, scopes)),
         "google" => Box::new(google::Google::new(app_id, app_secret, callback, state, scopes)),
@@ -492,8 +499,9 @@ pub(crate) fn adapter(
 }
 
 /// The providers [`adapter`] has, by their key in `oAuthProviders`.
-pub(crate) const PORTED: [&str; 34] = [
+pub(crate) const PORTED: [&str; 37] = [
     "apple",
+    "auth0",
     "authentik",
     "bird",
     "bitbucket",
@@ -510,12 +518,14 @@ pub(crate) const PORTED: [&str; 34] = [
     "gitlab",
     "google",
     "instagram",
+    "keycloak",
     "microsoft",
     "mock",
     "mock-link-only",
     "mock-no-email",
     "mock-unverified",
     "netlify",
+    "okta",
     "paypal",
     "paypalSandbox",
     "resend",

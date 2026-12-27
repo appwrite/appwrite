@@ -8,15 +8,19 @@ use super::{Failure, GET, OAuth2, Outcome, POST, Provider, assoc, empty, field, 
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Service {
+    Auth0,
     Authentik,
     Clerk,
     FusionAuth,
+    Keycloak,
+    Okta,
 }
 
 pub(crate) struct Adapter {
     service: Service,
     base: OAuth2,
     endpoint: String,
+    prompt: Option<String>,
     tokens: Map<String, Json>,
     user: Map<String, Json>,
 }
@@ -30,13 +34,40 @@ impl Adapter {
         state: Map<String, Json>,
         scopes: &[String],
     ) -> Option<Self> {
-        let (key, path) = match service {
-            Service::Authentik => ("authentikDomain", "application/o"),
-            Service::Clerk => ("clerkDomain", "oauth"),
-            Service::FusionAuth => ("fusionAuthDomain", "oauth2"),
-        };
-        // Leave unsupported configurations to PHP. Never send the JSON object as the client secret.
+        // Decline configurations outside the supported form before starting a sign-in.
         let settings = assoc(app_secret)?;
+        let (key, path) = match service {
+            Service::Auth0 => ("auth0Domain", String::new()),
+            Service::Authentik => ("authentikDomain", "/application/o".to_owned()),
+            Service::Clerk => ("clerkDomain", "/oauth".to_owned()),
+            Service::FusionAuth => ("fusionAuthDomain", "/oauth2".to_owned()),
+            Service::Keycloak => {
+                let realm = settings.get("keycloakRealm")?.as_str()?;
+                if matches!(realm, "" | "0" | "." | "..") {
+                    return None;
+                }
+                let realm = php_std::encoding::rawurlencode(realm.as_bytes());
+                ("keycloakDomain", format!("/realms/{realm}/protocol/openid-connect"))
+            }
+            Service::Okta => {
+                let server = match settings.get("authorizationServerId") {
+                    Some(Json::Null) | None => "default",
+                    Some(value) => value.as_str()?,
+                };
+                if server.is_empty() || !server.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+                    return None;
+                }
+                ("oktaDomain", format!("/oauth2/{server}/v1"))
+            }
+        };
+        let prompt = match (service, settings.get("prompt")) {
+            (Service::Auth0 | Service::Okta, Some(value)) if !value.is_null() => {
+                let parts = value.as_array()?.iter().map(Json::as_str).collect::<Option<Vec<_>>>()?;
+                let joined = parts.join(" ");
+                (!matches!(joined.as_str(), "" | "0")).then_some(joined)
+            }
+            _ => None,
+        };
         let domain = settings.get(key)?.as_str()?;
         let secret = settings.get("clientSecret")?.as_str()?;
         if domain.is_empty()
@@ -47,10 +78,22 @@ impl Adapter {
         }
         let base =
             OAuth2::new(&["openid", "profile", "email", "offline_access"], app_id, secret, callback, state, scopes);
-        Some(Self { service, base, endpoint: format!("https://{domain}/{path}"), tokens: Map::new(), user: Map::new() })
+        Some(Self {
+            service,
+            base,
+            prompt,
+            endpoint: format!("https://{domain}{path}"),
+            tokens: Map::new(),
+            user: Map::new(),
+        })
     }
 
     fn url(&self, action: &str) -> String {
+        let action = match (self.service, action) {
+            (Service::Keycloak, "authorize") => "auth",
+            (Service::Auth0, "token") => "oauth/token",
+            _ => action,
+        };
         let suffix = if self.service == Service::Authentik { "/" } else { "" };
         format!("{}/{action}{suffix}", self.endpoint)
     }
@@ -102,6 +145,7 @@ impl Provider for Adapter {
             ("state", Some(&self.base.state_json())),
             ("scope", Some(&self.base.scope())),
             ("response_type", Some("code")),
+            ("prompt", self.prompt.as_deref()),
         ]);
         format!("{}?{params}", self.url("authorize"))
     }
@@ -153,7 +197,7 @@ impl Provider for Adapter {
     }
 
     async fn user_photo(&mut self, token: &str) -> Outcome<String> {
-        if self.service != Service::Clerk {
+        if !matches!(self.service, Service::Clerk | Service::Auth0) {
             return Ok(String::new());
         }
         self.attribute(token, "picture").await
