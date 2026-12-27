@@ -8,7 +8,7 @@ use crate::decode;
 use crate::error::{Error, Result};
 use crate::format::Format;
 use crate::image::Image;
-use crate::options::{FocalPoint, Gravity, Limits, OutputFormat, check_dimensions};
+use crate::options::{FocalPoint, Gravity, Limits, OutputFormat, canvas_bytes, check_dimensions};
 
 /// One preview: a crop, then opacity, a background, a border, rounded corners
 /// and a rotation, in that order. A part left at its default is skipped.
@@ -126,6 +126,21 @@ pub struct Canvas {
     height: u32,
     orientation: u32,
     format: Option<Format>,
+    /// The bytes decoding holds at its peak and the frames it gives, from the header.
+    decoding: (u64, u64),
+}
+
+/// The bytes one output pixel costs while an image is encoded to `format`: the canvas it is
+/// read from, the encoder's own copy and its working memory. From the peak memory of single
+/// renders of 12 and 24 megapixel sources at outputs of 0.6 to 24 megapixels, rounded up.
+/// AVIF and HEIC take the larger of libheif's encoders and the pure-Rust one. GIF was not
+/// measured and is charged as PNG.
+const fn output_bytes(format: OutputFormat) -> u64 {
+    match format {
+        OutputFormat::Jpeg | OutputFormat::Png | OutputFormat::Gif => 10,
+        OutputFormat::Webp => 16,
+        OutputFormat::Avif | OutputFormat::Heic => 22,
+    }
 }
 
 /// The size a file's header declares, without decoding its pixels.
@@ -179,6 +194,7 @@ impl Canvas {
             height,
             orientation: decode::orientation(data).unwrap_or(1),
             format: Some(format),
+            decoding: limits.scope(|| decode::size(data, format, width, height)),
         })
     }
 
@@ -199,6 +215,7 @@ impl Canvas {
             height,
             orientation: 1,
             format: None,
+            decoding: (canvas_bytes(width.into(), height.into()), 1),
         })
     }
 
@@ -220,6 +237,53 @@ impl Canvas {
     /// The format of the source; `None` for a blank canvas.
     pub fn format(&self) -> Option<Format> {
         self.format
+    }
+
+    /// The bytes [`encode`](Canvas::encode) to `format` needs at its peak, from the header and
+    /// the plan alone: the file itself, with the larger of what decoding holds and the decoded
+    /// canvas with a crop's covering canvas and the output while it is encoded. An estimate to
+    /// plan memory with, not a limit that is enforced.
+    pub fn memory(&self, format: OutputFormat) -> u64 {
+        let source = canvas_bytes(self.width.into(), self.height.into());
+        let (decoding, frames) = self.decoding;
+        let encoded = match &self.source {
+            Source::Encoded(data) => data.len() as u64,
+            Source::Blank { .. } => 0,
+        };
+        let (mut width, mut height) = (u64::from(self.width), u64::from(self.height));
+        let mut cover = 0;
+        for step in &self.steps {
+            let Step::Transform(transform) = step else { continue };
+            // A crop resamples to the canvas that covers its size before it cuts the centre out.
+            if transform.width > 0 && transform.height > 0 {
+                let from = (u32::try_from(width).unwrap_or(u32::MAX), u32::try_from(height).unwrap_or(u32::MAX));
+                let (wide, high) =
+                    crate::transform::cover(transform.width, transform.height, from.0.max(1), from.1.max(1));
+                let (wide, high) = (wide.unsigned_abs(), high.unsigned_abs());
+                // One past the limits is refused before it is made.
+                if wide <= self.limits.width
+                    && high <= self.limits.height
+                    && canvas_bytes(wide, high) <= self.limits.memory
+                {
+                    cover = cover.max(canvas_bytes(wide, high));
+                }
+            }
+            (width, height) = match (u64::from(transform.width), u64::from(transform.height)) {
+                (0, 0) => (width, height),
+                (0, target) => ((target * width).checked_div(height).unwrap_or(0).max(1), target),
+                (target, 0) => (target, (target * height).checked_div(width).unwrap_or(0).max(1)),
+                target => target,
+            };
+            let border = transform.border.as_ref().map_or(0, |(border, _)| u64::from(*border) * 2);
+            (width, height) = (width + border, height + border);
+            // A rotation that is not a quarter turn grows the canvas to hold the corners.
+            if transform.rotation % 90 != 0 {
+                (width, height) = (width + height, width + height);
+            }
+        }
+        let output = width.saturating_mul(height).saturating_mul(frames).saturating_mul(output_bytes(format));
+        let rendering = source.saturating_add(cover).saturating_mul(frames).saturating_add(output);
+        decoding.max(rendering).saturating_add(encoded)
     }
 
     /// A canvas with `transform` added to its plan. Fails for a colour that cannot be parsed,

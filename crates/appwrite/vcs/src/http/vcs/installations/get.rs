@@ -11,7 +11,7 @@ pub const ROUTE: Route = route!(
     description: "/docs/references/vcs/get-installation.md",
     group: "installations", auth: &["Admin"],
     params: Installation, responses: &[ok!("installation")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Installation) -> Result<Reply> {

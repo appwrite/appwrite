@@ -7,7 +7,7 @@
 //! (`_APP_AUTOGRAVITY_HOST`), borders, radius, opacity, rotation, background, file-type logos,
 //! AVIF/HEIC decoding via `libheif`, and JPEG, PNG, GIF, WebP, AVIF and HEIC output.
 
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -28,6 +28,7 @@ use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
 use super::contents;
+use crate::admission::Admission;
 use crate::response_cache::{self, Store};
 use crate::schema::{self, bucket as bucket_attr, cache as cache_attr, file as file_attr};
 use crate::{FILES_READ, GROUPS, LABELS, encryption};
@@ -78,6 +79,14 @@ const LOGOS: &[(&str, &str)] = &[
     ("video/x-msvideo", "storage/logos/video.png"),
     ("video/x-ms-wmv", "storage/logos/video.png"),
 ];
+
+/// Admits the previews that render at once by the memory they need: the container's, or the
+/// machine's without a limit.
+static MEMORY: LazyLock<Admission> = LazyLock::new(|| {
+    let memory = utopia_system::memory_use();
+    tracing::info!(limit = ?memory.map(|memory| memory.limit), "preview rendering memory");
+    Admission::new(utopia_system::memory_use)
+});
 
 /// `Autogravity\Detector::CACHE_TTL`: 180 days.
 const AUTO_GRAVITY_CACHE_TTL: i64 = 15_552_000;
@@ -179,6 +188,10 @@ const LOADS: &str = "storage.cache.operations.load";
 /// attribute `storage.timing.rendering_seconds`; this histogram exports as
 /// `storage_timing_rendering_seconds`.
 const RENDERING: &str = "storage.timing.rendering";
+
+/// How long a preview waited for memory before it rendered, in seconds: exports as
+/// `storage_timing_rendering_wait_seconds`, with [`RENDERING`]'s buckets.
+const WAITING: &str = "storage.timing.rendering.wait";
 
 /// The bounds of [`RENDERING`]'s buckets, in seconds.
 const RENDERING_BUCKETS: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0];
@@ -391,46 +404,40 @@ async fn load_source(
     contents::whole(context, device, file, file_path).await
 }
 
-/// Decodes, transforms, and encodes `source` off the async runtime.
+/// Reads the header of `source`, then decodes, transforms and encodes it, both off the async
+/// runtime.
 ///
-/// The common path (`gravity != "auto"`) runs decode + transform + encode in a single
-/// `spawn_blocking` hop. `gravity == "auto"` decodes on the blocking pool first so aspect-ratio
-/// and EXIF orientation are available before the async autogravity HTTP request.
+/// The header gives the size, format and EXIF orientation without decoding a pixel, so the focus
+/// of `gravity == "auto"` is asked for before any memory is taken. The pixels are decoded in
+/// `encode`, which runs once [`MEMORY`] has room for what the preview needs.
 async fn render_preview(context: &Context, req: &PreviewRequest, source: Bytes, format: OutputFormat) -> Result<Bytes> {
-    let image_limits = limits();
     let quality = req.quality;
-    let rendering = std::time::Instant::now();
-
-    let rendered = if req.gravity != "auto" {
-        let transform = req.transform(None);
-        let bytes = source.clone();
-        utopia_async::spawn_blocking(move || -> utopia_image::Result<Vec<u8>> {
-            Canvas::decode(&bytes, image_limits)?.apply(transform)?.encode(format, quality)
-        })
+    let header = source.clone();
+    let canvas = utopia_async::spawn_blocking(move || Canvas::decode(&header, limits()))
         .await
         .map_err(|error| Error::internal(error.to_string()))?
-    } else {
-        let bytes = source.clone();
-        let canvas = utopia_async::spawn_blocking(move || Canvas::decode(&bytes, image_limits))
-            .await
-            .map_err(|error| Error::internal(error.to_string()))?
-            .map_err(|error| map_image_error(error, &source))?;
+        .map_err(|error| map_image_error(error, declared(&source)))?;
+    let focus = if req.gravity == "auto" { resolve_auto_focus(context, req, &canvas, &source).await? } else { None };
+    let canvas = canvas.apply(req.transform(focus)).map_err(|error| map_image_error(error, declared(&source)))?;
+    // The canvas shares the file: a preview that waits for memory holds it once.
+    let size = (canvas.width(), canvas.height());
+    drop(source);
 
-        let focus = resolve_auto_focus(context, req, &canvas, &source).await?;
-        let transform = req.transform(focus);
-        utopia_async::spawn_blocking(move || canvas.apply(transform)?.encode(format, quality))
-            .await
-            .map_err(|error| Error::internal(error.to_string()))?
-    };
+    let asked = std::time::Instant::now();
+    let rendered = MEMORY
+        .run(canvas.memory(format), move || {
+            let waited = asked.elapsed();
+            let rendering = std::time::Instant::now();
+            (canvas.encode(format, quality), waited, rendering.elapsed())
+        })
+        .await?;
 
-    match rendered {
-        Ok(data) => {
-            let histogram = context.state.telemetry.histogram(RENDERING, Some("s"), None, Some(&RENDERING_BUCKETS));
-            histogram.record(rendering.elapsed().as_secs_f64(), &[]);
-            Ok(Bytes::from(data))
-        }
-        Err(error) => Err(map_image_error(error, &source)),
-    }
+    let histogram = |name| context.state.telemetry.histogram(name, Some("s"), None, Some(&RENDERING_BUCKETS));
+    let (rendered, waited, rendering) = rendered;
+    histogram(WAITING).record(waited.as_secs_f64(), &[]);
+    let data = rendered.map_err(|error| map_image_error(error, size))?;
+    histogram(RENDERING).record(rendering.as_secs_f64(), &[]);
+    Ok(Bytes::from(data))
 }
 
 async fn resolve_auto_focus(
@@ -460,11 +467,16 @@ async fn resolve_auto_focus(
     Ok(None)
 }
 
-fn map_image_error(error: utopia_image::Error, source: &[u8]) -> Error {
+fn map_image_error(error: utopia_image::Error, size: (u32, u32)) -> Error {
     match error {
-        utopia_image::Error::LimitExceeded => resolution_exceeded(source),
+        utopia_image::Error::LimitExceeded => resolution_exceeded(size),
         other => Error::with_message(ErrorType::StorageFileTypeUnsupported, other.to_string()),
     }
+}
+
+/// The size `source`'s header declares; 0 by 0 when it cannot be read.
+fn declared(source: &[u8]) -> (u32, u32) {
+    Canvas::dimensions(source).unwrap_or((0, 0))
 }
 
 /// The init hook's hit: the cached bytes when the entry and its record exist and the caller
@@ -582,8 +594,7 @@ fn extension(path: &str) -> String {
 
 /// `storage-image-limits`: `_APP_IMAGES_LIMIT_WIDTH`, `_HEIGHT` and `_MEMORY`, each its
 /// default when unset or not positive.
-fn resolution_exceeded(source: &[u8]) -> Error {
-    let (width, height) = Canvas::dimensions(source).unwrap_or((0, 0));
+fn resolution_exceeded((width, height): (u32, u32)) -> Error {
     Error::with_message(
         ErrorType::StorageImageResolutionExceeded,
         format!("Image resolution {width}x{height} exceeds the maximum allowed for processing"),
