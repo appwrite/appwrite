@@ -117,13 +117,21 @@ Http::init()
                 }
                 break;
 
-            case 'ldap':
-                if (($auths[Config::getParam('auth')['ldap']['key']] ?? false) !== true) {
-                    throw new Exception(Exception::USER_AUTH_METHOD_UNSUPPORTED, 'LDAP authentication is disabled for this project');
+            case 'qr':
+                if (($auths[Config::getParam('auth')['qr']['key']] ?? true) === false) {
+                    throw new Exception(Exception::USER_AUTH_METHOD_UNSUPPORTED, 'QR code authentication is disabled for this project');
                 }
                 break;
 
             default:
-                throw new Exception(Exception::USER_AUTH_METHOD_UNSUPPORTED, 'Unsupported authentication route');
+                // A method added to the auth config by an edition built on this server
+                // follows its own default until the project switches it.
+                $method = Config::getParam('auth')[$route->getLabel('auth.type', '')] ?? null;
+                if ($method === null) {
+                    throw new Exception(Exception::USER_AUTH_METHOD_UNSUPPORTED, 'Unsupported authentication route');
+                }
+                if (($auths[$method['key']] ?? $method['enabled'] ?? false) !== true) {
+                    throw new Exception(Exception::USER_AUTH_METHOD_UNSUPPORTED, $method['name'] . ' authentication is disabled for this project');
+                }
         }
     });

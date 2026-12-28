@@ -122,13 +122,13 @@ func handleSignInWithAppleSuccess(with authorization: ASAuthorization) async thr
                 let responseBodyData = execution.responseBody.data(using: .utf8)
                 let token = try! JSONDecoder().decode([String : String].self, from: responseBodyData!)
                 let secret = token["secret"]
-                let userId = token["userId"]
+                let tokenId = token["$id"]
                 
-                print(userId)
+                print(tokenId)
                 print(secret)
 
                 // Create a session for the user using Appwrite Auth
-                try await account.createSession(userId: userId!, secret: secret!)
+                try await account.createSession(tokenId: tokenId!, secret: secret!)
                 
                 try await getAccount()
             }

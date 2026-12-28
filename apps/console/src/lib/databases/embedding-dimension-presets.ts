@@ -7,13 +7,14 @@ export type EmbeddingDimensionPresetId =
   | typeof EMBEDDING_DIMENSION_CUSTOM
 
 export type EmbeddingDimensionPreset = {
-  id: EmbeddingModel
   label: string
   vendor: string
   dimension: number
   description: string
-  comingSoon?: boolean
-}
+} & (
+  | { id: EmbeddingModel; comingSoon?: false }
+  | { id: 'embedding-gemma' | 'bge-small'; comingSoon: true }
+)
 
 export const EMBEDDING_DIMENSION_PRESETS: EmbeddingDimensionPreset[] = [
   {
@@ -25,7 +26,7 @@ export const EMBEDDING_DIMENSION_PRESETS: EmbeddingDimensionPreset[] = [
       'General-purpose English embeddings with an 8K context window.',
   },
   {
-    id: EmbeddingModel.Embeddinggemma,
+    id: 'embedding-gemma',
     label: 'embedding-gemma',
     vendor: 'Google',
     dimension: 768,
@@ -42,7 +43,7 @@ export const EMBEDDING_DIMENSION_PRESETS: EmbeddingDimensionPreset[] = [
       'Lightweight and fast English embeddings for resource-constrained workloads.',
   },
   {
-    id: EmbeddingModel.Bgesmall,
+    id: 'bge-small',
     label: 'bge-small',
     vendor: 'BAAI',
     dimension: 384,
@@ -54,11 +55,11 @@ export const EMBEDDING_DIMENSION_PRESETS: EmbeddingDimensionPreset[] = [
 
 export function isEmbeddingDimensionPresetSelectable(
   preset: EmbeddingDimensionPreset,
-): boolean {
+): preset is EmbeddingDimensionPreset & { id: EmbeddingModel } {
   return !preset.comingSoon
 }
 
-export function getSelectableEmbeddingDimensionPresets(): EmbeddingDimensionPreset[] {
+export function getSelectableEmbeddingDimensionPresets() {
   return EMBEDDING_DIMENSION_PRESETS.filter(isEmbeddingDimensionPresetSelectable)
 }
 

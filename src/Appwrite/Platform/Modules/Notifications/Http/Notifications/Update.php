@@ -2,7 +2,10 @@
 
 namespace Appwrite\Platform\Modules\Notifications\Http\Notifications;
 
+use Appwrite\Event\Publisher\Notification as NotificationPublisher;
+use Appwrite\Event\Realtime;
 use Appwrite\Extend\Exception;
+use Appwrite\Notification\Events;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
@@ -52,6 +55,8 @@ class Update extends Action
             ->inject('authorization')
             ->inject('project')
             ->inject('user')
+            ->inject('queueForRealtime')
+            ->inject('publisherForNotifications')
             ->callback($this->action(...));
     }
 
@@ -63,6 +68,8 @@ class Update extends Action
         Authorization $authorization,
         Document $project,
         Document $user,
+        Realtime $queueForRealtime,
+        NotificationPublisher $publisherForNotifications,
     ): void {
         if ($project->getId() !== 'console') {
             throw new Exception(Exception::USER_UNAUTHORIZED);
@@ -78,9 +85,15 @@ class Update extends Action
             throw new Exception(Exception::DOCUMENT_NOT_FOUND);
         }
 
-        $updated = $dbForPlatform->updateDocument('notifications', $notificationId, new Document([
+        // Reading a notification does not change it, so it keeps its place in the Console inbox, which lists the latest changes first.
+        $updated = $dbForPlatform->withPreserveDates(true, fn () => $dbForPlatform->updateDocument('notifications', $notificationId, new Document([
             'read' => $read,
-        ]));
+            '$updatedAt' => $notification->getUpdatedAt(),
+        ])));
+
+        $events = new Events($queueForRealtime, $publisherForNotifications);
+        $events->updated([$updated]);
+        $events->read([$updated]);
 
         $response->dynamic($updated, Response::MODEL_NOTIFICATION);
     }

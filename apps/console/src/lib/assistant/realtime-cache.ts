@@ -1,38 +1,67 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { z } from 'zod'
 import type * as AgentModels from '@/lib/appwrite/agent/models'
 import { isAssistantMessageInFlight, normalizeTimeline } from './turn-view'
 
-type MessagesCache = {
-  messages: AgentModels.AgentMessage[]
-  total: number
-}
+type MessagesCache = AgentModels.AgentMessageList
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object'
 }
 
-function asAssistantMessage(
-  payload: Record<string, unknown>,
-): AgentModels.AgentMessage | null {
-  if (typeof payload.$id !== 'string') return null
-  if (typeof payload.conversationId !== 'string') return null
+// An event may introduce a message or patch a cached one. Check only incoming
+// fields on a patch so streaming text doesn't require re-parsing hydrated tools.
+const messageSchema = z.looseObject({
+  $id: z.string().min(1),
+  $createdAt: z.iso.datetime({ offset: true }),
+  $updatedAt: z.string(),
+  conversationId: z.string().min(1),
+  parentMessageId: z.string(),
+  role: z.string(),
+  status: z.string(),
+  runId: z.string(),
+  contentType: z.string(),
+  contentText: z.string(),
+  contextTeamId: z.string(),
+  contextProjectId: z.string(),
+  contextOrganizationId: z.string(),
+  contextPagePath: z.string(),
+  contextPageTitle: z.string(),
+  contextPageUrl: z.string(),
+  attachments: z.array(z.string()),
+  tools: z.array(
+    z.looseObject({
+      $id: z.string(),
+      $createdAt: z.string(),
+      $updatedAt: z.string(),
+      conversationId: z.string(),
+      messageId: z.string(),
+      runId: z.string(),
+      toolCallId: z.string(),
+      name: z.string(),
+      agent: z.string(),
+      status: z.string(),
+      argumentsJson: z.string(),
+      resultText: z.string(),
+      resultJson: z.string(),
+      errorMessage: z.string(),
+    }),
+  ),
+  routeAgent: z.string(),
+  routeNext: z.string(),
+  routeReason: z.string(),
+  timeline: z.array(z.record(z.string(), z.unknown())),
+  editedFromMessageId: z.string(),
+  retryFromMessageId: z.string(),
+  errorCode: z.string(),
+  errorMessage: z.string(),
+  score: z.number(),
+}) satisfies z.ZodType<AgentModels.AgentMessage>
 
-  const timeline =
-    payload.timeline !== undefined
-      ? normalizeTimeline(payload.timeline)
-      : typeof payload.timelineJson === 'string'
-        ? normalizeTimeline(payload.timelineJson)
-        : Array.isArray(payload.timeline)
-          ? normalizeTimeline(payload.timeline)
-          : undefined
-
-  return {
-    ...(payload as unknown as AgentModels.AgentMessage),
-    $id: payload.$id,
-    conversationId: payload.conversationId,
-    ...(timeline !== undefined ? { timeline } : {}),
-  }
-}
+const messagePatchSchema = messageSchema.partial().required({
+  $id: true,
+  conversationId: true,
+})
 
 function asAssistantTool(
   payload: Record<string, unknown>,
@@ -49,43 +78,32 @@ function asAssistantConversation(
   return payload as unknown as AgentModels.AgentConversation
 }
 
-function mergeMessageFields(
-  previous: AgentModels.AgentMessage | undefined,
-  next: AgentModels.AgentMessage,
-): AgentModels.AgentMessage {
-  if (!previous) return next
-
-  const merged: AgentModels.AgentMessage = { ...previous, ...next }
-
-  // Streaming message updates often omit hydrated tools; keep what we already have.
-  if (!Array.isArray(next.tools)) {
-    merged.tools = previous.tools
-  } else if (next.tools.length === 0 && previous.tools?.length) {
-    merged.tools = previous.tools
-  }
-
-  return merged
-}
-
 function upsertMessageInList(
   messages: AgentModels.AgentMessage[],
-  next: AgentModels.AgentMessage,
-): AgentModels.AgentMessage[] {
-  const existingIndex = messages.findIndex(
-    (message) => message.$id === next.$id,
-  )
-  let nextMessages =
-    existingIndex >= 0
-      ? messages.map((message, index) =>
-          index === existingIndex ? mergeMessageFields(message, next) : message,
-        )
-      : [...messages, next]
+  patch: z.infer<typeof messagePatchSchema>,
+): AgentModels.AgentMessage[] | undefined {
+  const index = messages.findIndex((entry) => entry.$id === patch.$id)
+  const previous = messages[index]
+  const next = previous
+    ? {
+        ...previous,
+        ...patch,
+        $createdAt: patch.$createdAt ?? previous.$createdAt,
+        // A stream may omit tools or send an empty list before hydration.
+        tools: patch.tools?.length ? patch.tools : previous.tools,
+      }
+    : messageSchema.safeParse({ tools: [], timeline: [], ...patch }).data
+  if (!next) return
 
-  // Drop superseded originals when a replacement arrives.
-  const editedFrom =
-    typeof next.editedFromMessageId === 'string' ? next.editedFromMessageId : ''
-  if (editedFrom) {
-    nextMessages = nextMessages.filter((message) => message.$id !== editedFrom)
+  let nextMessages = [...messages]
+  if (index < 0) nextMessages.push(next)
+  else nextMessages[index] = next
+
+  // Drop a superseded original only after validating its replacement.
+  if (next.editedFromMessageId) {
+    nextMessages = nextMessages.filter(
+      (message) => message.$id !== next.editedFromMessageId,
+    )
   }
 
   return nextMessages.sort((a, b) => a.$createdAt.localeCompare(b.$createdAt))
@@ -221,7 +239,7 @@ export function patchAssistantConversationInCache(
 
 function syncConversationStatusFromMessage(
   queryClient: QueryClient,
-  message: AgentModels.AgentMessage,
+  message: Pick<AgentModels.AgentMessage, 'conversationId' | 'role' | 'status'>,
 ): void {
   if (message.role !== 'assistant') return
 
@@ -269,72 +287,51 @@ export function removeAssistantConversationFromCache(
   })
 }
 
-function applyMessagesCacheUpdate(
-  queryClient: QueryClient,
-  conversationId: string,
-  updater: (old: MessagesCache | undefined) => MessagesCache | undefined,
-): void {
-  queryClient.setQueriesData<MessagesCache | undefined>(
-    { queryKey: ['agent', 'messages', conversationId], exact: false },
-    updater,
-  )
-  // List-row resource counters use a dedicated hydrated query; keep it in sync.
-  queryClient.setQueriesData<MessagesCache | undefined>(
-    {
-      queryKey: ['agent', 'conversation-resource-stats', conversationId],
-      exact: false,
-    },
-    updater,
-  )
-}
+const messageQueries = ['messages', 'conversation-resource-stats'] as const
 
 export function mergeAssistantMessageIntoCache(
   queryClient: QueryClient,
-  message: AgentModels.AgentMessage,
+  message: { $id: string; conversationId: string } & Record<string, unknown>,
 ): void {
-  applyMessagesCacheUpdate(queryClient, message.conversationId, (old) => {
-    if (!old) {
-      return { messages: [message], total: 1 }
+  const timeline = message.timeline ?? message.timelineJson
+  const patch = messagePatchSchema.safeParse({
+    ...message,
+    ...(timeline !== undefined
+      ? { timeline: normalizeTimeline(timeline) }
+      : {}),
+  }).data
+
+  // Each page can contain a different set of messages and hydrated tools.
+  for (const resource of messageQueries) {
+    const pages = queryClient.getQueriesData<MessagesCache>({
+      queryKey: ['agent', resource, message.conversationId],
+    })
+    for (const [queryKey, page] of pages) {
+      const old = page ?? { messages: [], total: 0 }
+      const messages = patch && upsertMessageInList(old.messages, patch)
+      if (!messages) {
+        // Leave the page untouched. Repeated chunks must not cancel an in-flight fetch.
+        void queryClient.invalidateQueries(
+          { queryKey, exact: true },
+          { cancelRefetch: false },
+        )
+        continue
+      }
+
+      const added = messages.length - old.messages.length
+      queryClient.setQueryData<MessagesCache>(queryKey, {
+        messages,
+        total: Math.max(old.total + added, messages.length),
+      })
     }
-    const previousLength = old.messages.length
-    const messages = upsertMessageInList(old.messages, message)
-    const added = messages.length - previousLength
-    return {
-      messages,
-      total: Math.max(old.total + added, messages.length),
-    }
-  })
+  }
 }
 
 export function mergeAssistantToolIntoCache(
   queryClient: QueryClient,
   tool: AgentModels.AgentTool,
 ): void {
-  const conversationId = tool.conversationId
-  if (!conversationId) {
-    // Fall back to scanning all message caches for this message id.
-    const updater = (old: MessagesCache | undefined) => {
-      if (!old?.messages?.length) return old
-      let changed = false
-      const messages = old.messages.map((message) => {
-        if (message.$id !== tool.messageId) return message
-        changed = true
-        return upsertToolOnMessage(message, tool)
-      })
-      return changed ? { ...old, messages } : old
-    }
-    queryClient.setQueriesData<MessagesCache | undefined>(
-      { queryKey: ['agent', 'messages'], exact: false },
-      updater,
-    )
-    queryClient.setQueriesData<MessagesCache | undefined>(
-      { queryKey: ['agent', 'conversation-resource-stats'], exact: false },
-      updater,
-    )
-    return
-  }
-
-  applyMessagesCacheUpdate(queryClient, conversationId, (old) => {
+  const update = (old: MessagesCache | undefined) => {
     if (!old?.messages?.length) return old
     let changed = false
     const messages = old.messages.map((message) => {
@@ -343,7 +340,14 @@ export function mergeAssistantToolIntoCache(
       return upsertToolOnMessage(message, tool)
     })
     return changed ? { ...old, messages } : old
-  })
+  }
+  for (const resource of messageQueries) {
+    // Without a conversation id, scan all message caches for this message id.
+    const queryKey = tool.conversationId
+      ? ['agent', resource, tool.conversationId]
+      : ['agent', resource]
+    queryClient.setQueriesData<MessagesCache>({ queryKey }, update)
+  }
 }
 
 /** Match both `agent.messages` / `agentmessages` and legacy `assistant.*` forms. */
@@ -394,12 +398,21 @@ export function applyAssistantRealtimePayload(
   }
 
   if (eventMatchesAssistantResource(eventNames, 'messages')) {
-    const message = asAssistantMessage(payload)
-    if (message) {
-      mergeAssistantMessageIntoCache(queryClient, message)
-      // Keep conversation list status dots in sync when message events arrive
-      // before (or instead of) a conversation payload.
-      syncConversationStatusFromMessage(queryClient, message)
+    const { $id, conversationId, role, status } = payload
+    if (typeof $id === 'string' && typeof conversationId === 'string') {
+      mergeAssistantMessageIntoCache(queryClient, {
+        ...payload,
+        $id,
+        conversationId,
+      })
+      // A status event can arrive before the conversation list refreshes.
+      if (typeof role === 'string' && typeof status === 'string') {
+        syncConversationStatusFromMessage(queryClient, {
+          conversationId,
+          role,
+          status,
+        })
+      }
       return true
     }
   }

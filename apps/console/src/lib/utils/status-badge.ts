@@ -5,9 +5,9 @@
  * All status badges should use these utilities for consistency.
  */
 
-import type { ProxyRuleRecord } from '@/lib/appwrite/proxy-rules'
+import type { Models } from '@appwrite.io/console'
 import type { CanonicalPlanId } from '@/lib/utils/plan-filter'
-import { getRecordName } from '@/lib/utils/proxy-domains'
+import { getRecordName, isOwnershipPending } from '@/lib/utils/proxy-domains'
 
 /**
  * Status types for general use cases
@@ -94,6 +94,9 @@ export type InvoiceStatus =
   | 'cancelled'
   | 'abandoned'
   | 'requires_authentication'
+  | 'processing'
+  | 'refunded'
+  | 'disputed'
 
 /**
  * Map billing API invoice status strings to UI statuses.
@@ -120,6 +123,12 @@ export function mapInvoiceApiStatus(
       return 'due'
     case 'overdue':
       return 'overdue'
+    case 'processing':
+      return 'processing'
+    case 'refunded':
+      return 'refunded'
+    case 'disputed':
+      return 'disputed'
     case 'pending':
     default:
       return 'pending'
@@ -139,9 +148,12 @@ export function getInvoiceStatusColor(status: InvoiceStatus): string {
       return 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
     case 'overdue':
     case 'failed':
+    case 'disputed':
       return 'bg-red-500/10 text-red-600 dark:text-red-400'
     case 'cancelled':
     case 'abandoned':
+    case 'processing':
+    case 'refunded':
       return 'bg-muted text-muted-foreground'
     default:
       return 'bg-muted text-muted-foreground'
@@ -166,9 +178,12 @@ export function getInvoiceStatusBadgeVariant(
       return 'warning'
     case 'overdue':
     case 'failed':
+    case 'disputed':
       return 'error'
     case 'cancelled':
     case 'abandoned':
+    case 'processing':
+    case 'refunded':
       return 'info'
     default:
       return 'info'
@@ -317,8 +332,8 @@ export function isWaitingForDns(
  * regions without it failed their lookup, or the server reports no regions.
  */
 export function getLaggingRegions(
-  check: Pick<ProxyRuleRecord, 'regions'>,
-): NonNullable<ProxyRuleRecord['regions']> {
+  check: Pick<Models.ProxyRuleRecord, 'regions'>,
+): NonNullable<Models.ProxyRuleRecord['regions']> {
   const regions = check.regions ?? []
   // A region whose lookup failed says nothing about the record, so it is not behind
   const lagging = regions.filter(
@@ -341,7 +356,7 @@ export function getLaggingRegions(
  */
 export function hasWrongDnsRecord(
   domain: string,
-  records: Pick<ProxyRuleRecord, 'type' | 'status' | 'regions'>[],
+  records: Pick<Models.ProxyRuleRecord, 'type' | 'status' | 'regions'>[],
 ): boolean {
   if (
     records.some(
@@ -394,7 +409,7 @@ export function hasWrongDnsRecord(
  */
 export function isDnsPropagating(
   domain: string,
-  records: Pick<ProxyRuleRecord, 'type' | 'status' | 'regions'>[],
+  records: Pick<Models.ProxyRuleRecord, 'type' | 'status' | 'regions'>[],
 ): boolean {
   const pointingTypes = ['CNAME', 'A', 'AAAA']
   if (
@@ -479,7 +494,10 @@ export function getRuleStatusBadgeConfig(
     $createdAt?: string
     domain?: string
     /** The stored DNS checks, see ProxyRuleRecord */
-    records?: Pick<ProxyRuleRecord, 'type' | 'status' | 'regions'>[] | null
+    records?:
+      | (Pick<Models.ProxyRuleRecord, 'type' | 'status' | 'regions'> &
+          Partial<Pick<Models.ProxyRuleRecord, 'required'>>)[]
+      | null
   },
   now: Date = new Date(),
 ): {
@@ -509,6 +527,15 @@ export function getRuleStatusBadgeConfig(
       variant: 'warning',
       label: 'Certificate blocked',
       hint: 'The certificate is waiting on a DNS record. Add the record shown in View logs.',
+    }
+  }
+  if (isDnsUnverified(rule) && isOwnershipPending(rule)) {
+    return {
+      variant: 'error',
+      label: 'Action needed',
+      hint: isWaitingForDns(rule, now)
+        ? 'Another project tried to add this domain. Open Records to see the TXT record that proves it is yours.'
+        : 'Another project tried to add this domain. Open Records to see the TXT record that proves it is yours, then verify again.',
     }
   }
   // Not an error while Appwrite still checks the DNS on its own.

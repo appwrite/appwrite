@@ -55,7 +55,7 @@ export const POST = async ({ redirect, url, cookies }) => {
 };
 ```
 
-The `createOAuth2Token` method returns a URL to the OAuth provider. After authentication the OAuth provider redirects the user back to the `/oauth` route with the `userId`, `secret` and `state` URL query parameters. The `state` is the value stored in the `oauth-state` cookie, which lets the callback check that this browser started the sign-in.
+The `createOAuth2Token` method returns a URL to the OAuth provider. After authentication the OAuth provider redirects the user back to the `/oauth` route with the `tokenId`, `secret` and `state` URL query parameters. The `state` is the value stored in the `oauth-state` cookie, which lets the callback check that this browser started the sign-in.
 
 Create a new `GET` route to handle the callback and create a session for the user.
 
@@ -69,7 +69,7 @@ import { OAuthProvider } from "node-appwrite";
 
 export const GET = async ({ redirect, cookies, url }) => {
   // Get the user ID and secret from the URL
-  const userId = url.searchParams.get("userId");
+  const tokenId = url.searchParams.get("tokenId");
   const secret = url.searchParams.get("secret");
   const state = url.searchParams.get("state");
 
@@ -85,7 +85,7 @@ export const GET = async ({ redirect, cookies, url }) => {
 
   // Exchange the token for a session
   const session = await account.createSession({
-    userId,
+    tokenId,
     secret
   });
 

@@ -12,7 +12,13 @@ import {
   keepPreviousData,
   type QueryClient,
 } from '@tanstack/react-query'
-import { ID, Query, WafRuleAction, type Models } from '@appwrite.io/console'
+import {
+  ID,
+  Query,
+  WafRuleAction,
+  type Models,
+  type Waf,
+} from '@appwrite.io/console'
 import type { FirewallRule } from '@/lib/firewall/types'
 import type { FirewallSchedulePayload } from '@/lib/firewall/schedule'
 import { sdk } from '@/lib/appwrite/sdk'
@@ -370,11 +376,14 @@ export function useFirewallResourceNames(
   }
 }
 
-async function createFirewallRule(
-  projectId: string,
+/**
+ * Creates a rule through `waf`: a project's WAF service, or the Admin API's
+ * stand-in for the Console's own rules (`adminPreview.waf()`).
+ */
+export async function createFirewallRule(
+  waf: Waf,
   input: CreateFirewallRuleInput,
 ) {
-  const waf = sdk.forProject(projectId).waf
   const ruleId = input.ruleId?.trim() || ID.unique()
   const base = {
     ruleId,
@@ -417,11 +426,11 @@ async function createFirewallRule(
   }
 }
 
-async function updateFirewallRule(
-  projectId: string,
+/** Updates a rule through `waf`; fields left undefined keep their stored value. */
+export async function updateFirewallRule(
+  waf: Waf,
   input: UpdateFirewallRuleInput,
 ) {
-  const waf = sdk.forProject(projectId).waf
   const base = {
     ruleId: input.ruleId,
     resourceType: input.resourceType,
@@ -469,7 +478,7 @@ export function useCreateFirewallRule(projectId: string | null | undefined) {
   return useMutation({
     mutationFn: async (input: CreateFirewallRuleInput) => {
       if (!projectId) throw new Error('Project ID is required')
-      return createFirewallRule(projectId, input)
+      return createFirewallRule(sdk.forProject(projectId).waf, input)
     },
     onSuccess: async () => {
       await queryClient.refetchQueries({
@@ -487,7 +496,7 @@ export function useUpdateFirewallRule(projectId: string | null | undefined) {
   return useMutation({
     mutationFn: async (input: UpdateFirewallRuleInput) => {
       if (!projectId) throw new Error('Project ID is required')
-      return updateFirewallRule(projectId, input)
+      return updateFirewallRule(sdk.forProject(projectId).waf, input)
     },
     onSuccess: async (_data, variables) => {
       await queryClient.refetchQueries({
@@ -630,7 +639,7 @@ export function useSetFirewallAttackMode(
       if (!enabled) {
         if (!existing?.enabled) return existing
         const challenge = getRuleChallenge(existing)
-        return updateFirewallRule(projectId, {
+        return updateFirewallRule(sdk.forProject(projectId).waf, {
           ruleId: existing.$id,
           action: WafRuleAction.Challenge,
           enabled: false,
@@ -647,7 +656,7 @@ export function useSetFirewallAttackMode(
       const conditions = getAttackModeConditions()
       if (existing) {
         const challenge = getRuleChallenge(existing)
-        return updateFirewallRule(projectId, {
+        return updateFirewallRule(sdk.forProject(projectId).waf, {
           ruleId: existing.$id,
           action: WafRuleAction.Challenge,
           enabled: true,
@@ -662,7 +671,7 @@ export function useSetFirewallAttackMode(
         })
       }
 
-      return createFirewallRule(projectId, {
+      return createFirewallRule(sdk.forProject(projectId).waf, {
         ruleId: getAttackModeRuleId(normalizedResourceId),
         action: WafRuleAction.Challenge,
         resourceType,
@@ -839,9 +848,6 @@ export function useFirewallRuleImpactUnion(
   const isFetching = queries.some((query) => query.isFetching)
   const isError = enabled && queries.some((query) => query.isError)
   const error = queries.find((query) => query.error)?.error
-  const impactDataKey = queries
-    .map((query) => query.dataUpdatedAt ?? 0)
-    .join(',')
   const impact = useMemo(() => {
     if (!enabled || conditionSets.length === 0) return undefined
     const results = queries
@@ -849,7 +855,7 @@ export function useFirewallRuleImpactUnion(
       .filter((data): data is FirewallRuleImpactData => data != null)
     if (results.length !== conditionSets.length) return undefined
     return mergeFirewallRuleImpactUnion(results)
-  }, [enabled, conditionSets.length, impactDataKey, queries])
+  }, [enabled, conditionSets.length, queries])
 
   return {
     impact,

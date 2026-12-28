@@ -19,7 +19,7 @@ export const Route = createFileRoute('/_marketing/integrations/')({
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
   validateSearch: integrationsSearchSchema,
-  loader: async ({ context, location }) => {
+  loader: async ({ location }) => {
     const search = integrationsSearchSchema.parse(location.search)
     return getFilteredIntegrationsCatalog(search)
   },

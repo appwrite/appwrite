@@ -10,13 +10,6 @@ import { canAccessFunctionSecuritySettings } from '@/lib/console-rbac-loader'
 export const Route = createFileRoute(
   '/_public/projects/$projectId/functions/$functionId/security',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.function?.name ?? 'Function', 'Functions'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
 
@@ -45,5 +38,12 @@ export const Route = createFileRoute(
     )
     return { function: fn }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.function?.name ?? 'Function', 'Functions'),
+      },
+    ],
+  }),
   component: View,
 })

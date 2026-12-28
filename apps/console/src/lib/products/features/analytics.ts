@@ -101,7 +101,7 @@ export const analyticsProductFeatures: ProductFeatureContent[] = [
     id: 'mcp',
     title: 'Ask your analytics from your AI tools',
     description:
-      'Connect the Appwrite MCP server to Claude, Cursor, VS Code, or any MCP client and ask about your traffic in plain language. Your agent pulls metrics for any range and filter, compares periods, spots which crawlers hit a page, and drafts the Firewall rule for you to approve.',
+      'Connect the Appwrite MCP server to Claude, Grok Build, VS Code, or any MCP client and ask about your traffic in plain language. Your agent pulls metrics for any range and filter, compares periods, spots which crawlers hit a page, and drafts the Firewall rule for you to approve.',
     docsHref: '/docs/tooling/ai/mcp-servers',
     docsLabel: 'MCP server docs',
   },

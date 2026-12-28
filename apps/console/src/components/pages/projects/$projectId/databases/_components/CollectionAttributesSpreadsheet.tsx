@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useState } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { getColumnIcon } from '@/lib/utils/column-icons'
 import { useProjectCollectionAttributes } from '@/lib/react-query/hooks'
@@ -28,14 +28,6 @@ type CollectionAttributesSpreadsheetProps = {
   table: Models.Collection | { $id: string; name?: string }
 }
 
-function getAttributeKey(attr: Record<string, unknown>): string {
-  return String(attr.key ?? attr.name ?? attr.$id ?? '')
-}
-
-function getAttributeType(attr: Record<string, unknown>): string {
-  return String(attr.type ?? 'string')
-}
-
 export function CollectionAttributesSpreadsheet({
   table,
 }: CollectionAttributesSpreadsheetProps) {
@@ -51,19 +43,20 @@ export function CollectionAttributesSpreadsheet({
     : 'documentsdb'
   const dbLabels = getLocalizedDatabaseConsoleLabels(t, dbKind)
 
-  const { columns, total, isLoading } = useProjectCollectionAttributes(
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(COLUMNS_INDEXES_DEFAULT_PAGE_SIZE)
+  const {
+    columns: attributes,
+    total,
+    isLoading,
+  } = useProjectCollectionAttributes(
     projectId,
     databaseId,
     dbKind,
     collectionId,
     undefined,
-    0,
-    COLUMNS_INDEXES_DEFAULT_PAGE_SIZE,
-  )
-
-  const attributes = useMemo(
-    () => (columns ?? []) as Record<string, unknown>[],
-    [columns],
+    page - 1,
+    pageSize,
   )
 
   if (isLoading && attributes.length === 0) {
@@ -115,13 +108,10 @@ export function CollectionAttributesSpreadsheet({
           </TableHeader>
           <TableBody>
             {attributes.map((attr) => {
-              const key = getAttributeKey(attr)
-              const type = getAttributeType(attr)
+              const { key, type, required, status } = attr
               const Icon = getColumnIcon(type)
-              const required = Boolean(attr.required)
-              const status = String(attr.status ?? 'available')
               return (
-                <TableRow key={key || String(attr.$id ?? Math.random())}>
+                <TableRow key={key}>
                   <TableCell className="px-4 py-3">
                     <span className="inline-flex items-center gap-2 text-[13px] font-medium">
                       <Icon className="h-4 w-4 text-muted-foreground shrink-0" />
@@ -154,13 +144,17 @@ export function CollectionAttributesSpreadsheet({
           </TableBody>
         </Table>
       </div>
-      {total > COLUMNS_INDEXES_DEFAULT_PAGE_SIZE ? (
+      {total > pageSize || pageSize !== COLUMNS_INDEXES_DEFAULT_PAGE_SIZE ? (
         <div className="mt-4">
           <Pagination
-            currentPage={1}
+            currentPage={page}
             totalItems={total}
-            pageSize={COLUMNS_INDEXES_DEFAULT_PAGE_SIZE}
-            onPageChange={() => undefined}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size)
+              setPage(1)
+            }}
             itemLabel="attributes"
           />
         </div>

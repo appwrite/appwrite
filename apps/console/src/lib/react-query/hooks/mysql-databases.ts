@@ -18,6 +18,7 @@ import {
 } from './databases'
 import {
   mapDedicatedDatabaseCredentials,
+  resetDedicatedDatabaseCredentials,
   type DedicatedDatabaseConnectionList,
   type DedicatedDatabaseCredentials,
 } from '@/lib/databases/dedicated-engine'
@@ -49,7 +50,6 @@ import {
   MYSQL_SIDEBAR_LIST_PAGE_SIZE,
   type MysqlColumnRow,
   type MysqlListSchemasOptions,
-  type MysqlListTablesOptions,
   type MysqlTableColumnRow,
   type MysqlTableIndexRow,
   type MysqlTableInfoRow,
@@ -1029,7 +1029,10 @@ export async function resetMysqlDatabaseCredentials(
   projectId: string,
   databaseId: string,
 ) {
-  return sdk.forProject(projectId).mysql.updateCredentials({ databaseId })
+  return resetDedicatedDatabaseCredentials(
+    sdk.forProject(projectId).mysql,
+    databaseId,
+  )
 }
 
 export function useUpdateMysqlDatabase(
@@ -2832,7 +2835,7 @@ export function useMysqlSavedQueries(
         prefs?: Record<string, unknown>
       }>(teamQueryKey)
 
-      queryClient.setQueryData(teamQueryKey, (current) => {
+      queryClient.setQueryData<typeof previousTeam>(teamQueryKey, (current) => {
         if (!current) return current
         const currentList = parseMysqlSavedQueries(
           current.prefs as Record<string, unknown>,
@@ -2933,7 +2936,7 @@ export function useMysqlSavedQueries(
       name: args.name,
       sql: args.sql,
     })
-    if (!databaseId) return undefined
+    if (!databaseId || !updatedAccount) return undefined
     const queries = parseMysqlSavedQueries(updatedAccount.prefs, databaseId)
     return (
       queries.find(

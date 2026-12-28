@@ -10,7 +10,7 @@ import {
   type ReferencePlatform,
   type ReferenceVersion,
 } from './constants'
-import type { ApiReferenceMethod } from './types'
+import type { ApiReferenceMethod, ApiReferenceModelProperty } from './types'
 
 const DEFAULT_BASE_URL = 'https://<REGION>.cloud.appwrite.io/v1'
 
@@ -121,7 +121,7 @@ function buildResponsesSection(method: ApiReferenceMethod): string {
 
 export function buildApiReferenceMethodMarkdown(
   method: ApiReferenceMethod,
-  version: ReferenceVersion,
+  _version: ReferenceVersion,
   platform: ReferencePlatform,
   options?: { baseUrl?: string; pageUrl?: string },
 ): string {

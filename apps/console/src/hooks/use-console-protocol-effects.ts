@@ -60,9 +60,7 @@ export function useConsoleProtocolHandlers(options?: {
   const organizationId = options?.organizationId
 
   return useMemo<ConsoleProtocolHandlers>(() => {
-    const openCreate = createOpenCreateHandler((opts) => {
-      return navigate(opts as never)
-    }, projectId)
+    const openCreate = createOpenCreateHandler(navigate, projectId)
     const refreshScopes = createConsoleRefreshHandler(queryClient, projectId)
 
     return {
@@ -77,7 +75,7 @@ export function useConsoleProtocolHandlers(options?: {
         }
         const href = hashValue ? `${normalized}#${hashValue}` : normalized
         return navigate({
-          to: href as never,
+          to: href,
           replace: !!replace,
         }).catch(() => {
           if (typeof window !== 'undefined') {

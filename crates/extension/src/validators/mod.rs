@@ -10,6 +10,8 @@
 //! constructor of its own would inherit the throwing one. Built by hand, a class has no
 //! constructor (unless PHP's has one) and no object handlers, as a class declared in PHP.
 
+use crate::libraries::Library;
+
 pub mod compose;
 pub mod network;
 pub mod scalar;
@@ -67,6 +69,23 @@ fn register_base(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::intern();
     Box::leak(tables);
 }
+
+/// `validators`: `Utopia\Validator\Validator` and every validator of `packages/validators`. They
+/// register together, the base first, as every leaf extends it; the names of the groups they were
+/// once switched on by each mean all of them.
+pub const LIBRARY: Library = Library {
+    name: "validators",
+    aliases: &["validators-scalar", "validators-text", "validators-network", "validators-compose"],
+    startup: || {
+        register()?;
+        scalar::register()?;
+        text::register()?;
+        network::register()?;
+        compose::register()
+    },
+    request_shutdown: compose::request_shutdown,
+    ..Library::NONE
+};
 
 /// Registers `Utopia\Validator\Validator`. Called from the module's startup (MINIT).
 pub fn register() -> ext_php_rs::error::Result<()> {

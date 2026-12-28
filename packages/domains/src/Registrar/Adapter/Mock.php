@@ -7,6 +7,7 @@ use Utopia\Domains\Exception as DomainsException;
 use Utopia\Domains\Registrar;
 use Utopia\Domains\Registrar\Adapter;
 use Utopia\Domains\Registrar\Contact;
+use Utopia\Domains\Registrar\DelegationSigner;
 use Utopia\Domains\Registrar\Domain;
 use Utopia\Domains\Registrar\Exception\DomainTakenException;
 use Utopia\Domains\Registrar\Exception\InvalidContactException;
@@ -16,6 +17,7 @@ use Utopia\Domains\Registrar\Renewal;
 use Utopia\Domains\Registrar\TransferStatus;
 use Utopia\Domains\Registrar\TransferStatusEnum;
 use Utopia\Domains\Registrar\UpdateDetails;
+use Utopia\Domains\Registrar\Verification;
 
 class Mock extends Adapter
 {
@@ -45,6 +47,27 @@ class Mock extends Adapter
      * Domains that have been transferred in this mock session
      */
     protected array $transferredDomains = [];
+
+    /**
+     * Pending contact verifications (for testing purposes)
+     *
+     * @var array<string, Verification>
+     */
+    protected array $unverifiedContacts = [];
+
+    /**
+     * WHOIS privacy of the domains it was changed for
+     *
+     * @var array<string, bool>
+     */
+    protected array $privacy = [];
+
+    /**
+     * DS records of the domains that have any
+     *
+     * @var array<string, list<DelegationSigner>>
+     */
+    protected array $delegationSigners = [];
 
     /**
      * Supported TLDs
@@ -219,6 +242,7 @@ class Mock extends Adapter
                 'ns1.example.com',
                 'ns2.example.com',
             ],
+            privacy: $this->privacy[$domain] ?? true,
         );
     }
 
@@ -309,8 +333,12 @@ class Mock extends Adapter
             throw new DomainsException("Domain {$domain} not found in mock registry", self::RESPONSE_CODE_NOT_FOUND);
         }
 
-        if ($details->autoRenew === null) {
-            throw new DomainsException('Details must include autoRenew', 400);
+        if ($details->autoRenew === null && $details->privacy === null) {
+            throw new DomainsException('Details must include autoRenew or privacy', 400);
+        }
+
+        if ($details->privacy !== null) {
+            $this->privacy[$domain] = $details->privacy;
         }
 
         return true;
@@ -358,6 +386,30 @@ class Mock extends Adapter
     {
         $this->purchasedDomains = [];
         $this->transferredDomains = [];
+        $this->unverifiedContacts = [];
+        $this->privacy = [];
+        $this->delegationSigners = [];
+    }
+
+    /**
+     * Add a pending contact verification (for testing purposes)
+     */
+    public function addUnverifiedContact(Verification $verification): void
+    {
+        $this->unverifiedContacts[$verification->id] = $verification;
+    }
+
+    /**
+     * @return list<Verification>
+     */
+    public function getUnverifiedContacts(): array
+    {
+        return array_values($this->unverifiedContacts);
+    }
+
+    public function resendVerification(string $verificationId): bool
+    {
+        return isset($this->unverifiedContacts[$verificationId]);
     }
 
     /**
@@ -426,6 +478,32 @@ class Mock extends Adapter
             'successful' => true,
             'nameservers' => $nameservers,
         ];
+    }
+
+    /**
+     * @return list<DelegationSigner>
+     */
+    public function getDelegationSigners(string $domain): array
+    {
+        return $this->delegationSigners[$domain] ?? [];
+    }
+
+    public function addDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->delegationSigners[$domain] = [...$this->getDelegationSigners($domain), $signer];
+    }
+
+    public function removeDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->delegationSigners[$domain] = array_values(array_filter(
+            $this->getDelegationSigners($domain),
+            fn (DelegationSigner $existing): bool => $existing->digest !== $signer->digest,
+        ));
+    }
+
+    public function removeDnssec(string $domain): void
+    {
+        $this->delegationSigners[$domain] = [];
     }
 
     /**

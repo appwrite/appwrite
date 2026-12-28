@@ -158,6 +158,8 @@ class Realtime extends Event
         $tableOrCollection = $this->getContext('table') ?? $this->getContext('collection');
 
         $userId = $this->getParam('userId');
+        $teamId = $this->getParam('teamId');
+        $membershipId = $this->getParam('membershipId');
 
         $target = RealtimeAdapter::fromPayload(
             event: $allEvents[0],
@@ -167,6 +169,8 @@ class Realtime extends Event
             collection: $tableOrCollection,
             bucket: $bucket,
             userId: \is_string($userId) ? $userId : null,
+            teamId: \is_string($teamId) ? $teamId : null,
+            membershipId: \is_string($membershipId) ? $membershipId : null,
         );
 
         $projectIds = !empty($this->getSubscribers())

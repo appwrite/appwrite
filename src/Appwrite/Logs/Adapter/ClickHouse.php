@@ -95,6 +95,7 @@ class ClickHouse extends Adapter
         $ttl = $retention > 0 ? 'TTL expiresAt DELETE SETTINGS ttl_only_drop_parts = 1' : '';
 
         $this->query("CREATE DATABASE IF NOT EXISTS {$database}");
+        $engine = $this->replicated() ? 'ReplicatedMergeTree' : 'MergeTree';
         $this->query(<<<SQL
             CREATE TABLE IF NOT EXISTS {$table} (
                 projectId String,
@@ -109,7 +110,7 @@ class ClickHouse extends Adapter
                 message String CODEC(ZSTD(3)),
                 expiresAt DateTime64(6)
             )
-            ENGINE = MergeTree
+            ENGINE = {$engine}
             PARTITION BY toYYYYMMDD(expiresAt)
             ORDER BY (projectId, deploymentId, timestamp, id)
             {$ttl}
@@ -308,6 +309,47 @@ class ClickHouse extends Adapter
         return $buckets;
     }
 
+    /**
+     * @return list<array{projectId: string, resourceType: string, resourceId: string, resourceInternalId: string, deploymentId: string, region: string, time: string, total: int, stderr: int}>
+     */
+    public function volume(string $from, string $to, int $interval): array
+    {
+        if ($interval < 1) {
+            throw new \InvalidArgumentException('Log volume interval must be at least one second');
+        }
+
+        $params = [
+            'from' => $this->date($from),
+            'to' => $this->date($to),
+            'interval' => $interval,
+        ];
+        $groups = 'projectId, resourceType, resourceId, resourceInternalId, deploymentId, region, bucket';
+        $sql = 'SELECT projectId, resourceType, resourceId, resourceInternalId, deploymentId, region, toStartOfInterval(timestamp, INTERVAL {interval:UInt32} SECOND) AS bucket, count() AS total, countIf(stream = \'stderr\') AS stderr FROM '
+            . $this->quotedTable()
+            . " WHERE timestamp >= {from:String} AND timestamp < {to:String} GROUP BY {$groups} ORDER BY {$groups} FORMAT JSON";
+
+        $rows = [];
+        foreach ($this->rows($this->query($sql, $params, self::READ_SETTINGS)) as $row) {
+            $time = DateTime::formatTz($this->date((string) ($row['bucket'] ?? '')));
+            if (!\is_string($time)) {
+                continue;
+            }
+            $rows[] = [
+                'projectId' => (string) ($row['projectId'] ?? ''),
+                'resourceType' => (string) ($row['resourceType'] ?? ''),
+                'resourceId' => (string) ($row['resourceId'] ?? ''),
+                'resourceInternalId' => (string) ($row['resourceInternalId'] ?? ''),
+                'deploymentId' => (string) ($row['deploymentId'] ?? ''),
+                'region' => (string) ($row['region'] ?? ''),
+                'time' => $time,
+                'total' => (int) ($row['total'] ?? 0),
+                'stderr' => (int) ($row['stderr'] ?? 0),
+            ];
+        }
+
+        return $rows;
+    }
+
     /** @return array<string, mixed> */
     private function snapshot(string $projectId, Document $log): array
     {
@@ -500,7 +542,7 @@ class ClickHouse extends Adapter
     private function containsSql(string $column, array $parameters, bool $negated): string
     {
         $parts = \array_map(
-            fn (string $parameter) => "positionCaseSensitive({$column}, {$parameter}) " . ($negated ? '= 0' : '> 0'),
+            fn (string $parameter) => "position({$column}, {$parameter}) " . ($negated ? '= 0' : '> 0'),
             $parameters
         );
 
@@ -511,7 +553,7 @@ class ClickHouse extends Adapter
     private function containsAllSql(string $column, array $parameters): string
     {
         $parts = \array_map(
-            fn (string $parameter) => "positionCaseSensitive({$column}, {$parameter}) > 0",
+            fn (string $parameter) => "position({$column}, {$parameter}) > 0",
             $parameters
         );
 
@@ -730,6 +772,21 @@ class ClickHouse extends Adapter
         $this->secure = \strtolower((string) $dsn->getParam('secure', '')) === 'true';
 
         $this->identifier($this->database);
+    }
+
+    /**
+     * Whether the database replicates its tables. A Replicated database runs
+     * the CREATE on every replica, but a plain MergeTree made there keeps its
+     * rows on the replica that wrote them, so reads miss the others' rows.
+     */
+    private function replicated(): bool
+    {
+        $rows = $this->rows($this->query(
+            'SELECT engine FROM system.databases WHERE name = {database:String} FORMAT JSON',
+            ['database' => $this->database()]
+        ));
+
+        return ($rows[0]['engine'] ?? '') === 'Replicated';
     }
 
     private function database(): string

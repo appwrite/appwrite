@@ -1,7 +1,7 @@
 /**
  * True when the app uses the theme-aware favicon base (`/logo-theme.svg`),
  * matching {@link DynamicFavicon}: localhost, loopback, or Vite dev.
- * Production uses `/logo.svg` instead.
+ * Production uses `/favicon.svg` instead.
  */
 export function usesThemeAwareFaviconHost(): boolean {
   if (typeof window === 'undefined') return false

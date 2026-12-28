@@ -23,7 +23,6 @@ export function useReviewsAccess(projectId: string | null | undefined) {
   const environmentId = useActiveEnvironmentId(projectId ?? undefined)
 
   const visible =
-    features.reviews &&
     reviewsEnabled &&
     canSeeProjectNavItem(access, features, 'reviews') &&
     !environmentId

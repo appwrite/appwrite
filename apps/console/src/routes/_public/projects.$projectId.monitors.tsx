@@ -1,6 +1,5 @@
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { MonitorsLayout } from '@/components/pages/projects/$projectId/monitors/Layout'
-import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import {
   monitorsQueryOptions,
   projectQueryOptions,
@@ -9,15 +8,6 @@ import { pageTitle } from '@/lib/utils/page-title'
 
 export const Route = createFileRoute('/_public/projects/$projectId/monitors')({
   head: () => ({ meta: [{ title: pageTitle('Monitors') }] }),
-  beforeLoad: ({ params }) => {
-    if (!getActiveProfileFeatures().alerts) {
-      throw redirect({
-        to: '/projects/$projectId/overview',
-        params,
-        replace: true,
-      })
-    }
-  },
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
     const { queryClient } = context

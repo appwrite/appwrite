@@ -1,5 +1,8 @@
 import { scrollToInitDayCard } from '@/lib/init/scroll-to-day-card'
-import type { LaunchEventDayView } from '@/lib/init/types'
+import {
+  formatLaunchEventDayName,
+  type LaunchEventDayView,
+} from '@/lib/init/types'
 import { useInitPresenceActivity } from '@/lib/init/init-presence-context'
 import { buildInitDayPreviewActivity } from '@/lib/init/init-presence-day-activity'
 import { Button } from '@/components/ui/button'
@@ -42,7 +45,7 @@ export function InitCollapsedDayNav({ days, activeDay, currentDay }: InitCollaps
             onFocus={() => setTransientActivity(buildInitDayPreviewActivity(day, currentDay))}
             onBlur={() => setTransientActivity(null)}
           >
-            Day {day.day}
+            {formatLaunchEventDayName(day)}
           </Button>
         )
       })}

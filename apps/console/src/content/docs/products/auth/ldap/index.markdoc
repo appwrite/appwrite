@@ -8,7 +8,7 @@ LDAP login lets users sign in to your app with the username and password they al
 
 Use LDAP login for internal tools, employee and student portals, and apps you sell to companies and schools that manage their people in a directory. You can limit sign-in to the members of one group, and map any attribute your directory uses to the account.
 
-LDAP login is available on Appwrite Cloud, and is coming to self-hosted Appwrite soon.
+LDAP login is an Appwrite Cloud feature. It isn't available on self-hosted Appwrite.
 
 # How it works {% #how-it-works %}
 
@@ -23,7 +23,7 @@ When a user signs in with their directory username and password, Appwrite:
 An unknown username, a username that matches more than one entry, a wrong password, and a missing group membership all return the same error, so nobody can probe your directory for valid usernames.
 
 {% info title="Appwrite must reach your directory" %}
-Appwrite connects to your directory over the network and refuses hosts that resolve to private or reserved addresses, so on Appwrite Cloud your directory must be reachable from the internet. Expose it over LDAPS, and if you sign its certificate yourself, add the [certificate](#connection) to trust. Enterprise teams that need a private connection, such as a VPN, can [contact us](/enterprise).
+Appwrite Cloud connects to your directory over the internet and refuses hosts that resolve to private or reserved addresses, so your directory must be reachable from the internet. Expose it over LDAPS, and if you sign its certificate yourself, add the [certificate](#connection) to trust. Enterprise teams that need a private connection, such as a VPN, can [contact us](/enterprise).
 {% /info %}
 
 # Configure your directory {% #configure %}
@@ -316,13 +316,6 @@ On every sign-in, the account's name, email address, and phone number follow the
 - A phone number that isn't in international format isn't copied. A new phone number is not verified, and a verified phone number that the user uses for MFA stays as it is.
 
 The directory password is never stored in Appwrite, so it doesn't work with [email and password login](/docs/products/auth/email-password).
-
-# Self-hosted Appwrite {% #self-hosted %}
-
-LDAP login is coming to self-hosted Appwrite soon. On a self-hosted instance, Appwrite refuses directory hosts that resolve to private or reserved addresses, and resolves their hostnames with the DNS servers in `_APP_DNS_EXTERNAL`, or `_APP_DNS` when it is empty, rather than the container's own resolver. To reach a directory on your internal network, set these [environment variables](/docs/advanced/self-hosting/configuration/environment-variables) and restart Appwrite:
-
-- `_APP_ALLOWED_INTERNAL_ADDRESSES`: the IP addresses or CIDR ranges of your directory hosts, such as `10.0.0.0/8`.
-- `_APP_DNS_EXTERNAL`: a DNS server that resolves your directory's hostnames, if public DNS can't.
 
 # Errors {% #errors %}
 

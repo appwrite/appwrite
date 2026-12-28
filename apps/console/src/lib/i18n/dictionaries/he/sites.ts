@@ -506,7 +506,7 @@ export const heSitesDictionary: Record<string, string> = {
   Back: 'חזרה',
 
   // Create wizard: manual upload
-  'Only .tar.gz files are supported': 'נתמכים רק קובצי .tar.gz',
+  'Only .tar and .tar.gz files are supported': 'נתמכים רק קובצי .tar ו-.tar.gz',
   'Please fill in all required fields and upload a file':
     'מלאו את כל שדות החובה והעלו קובץ',
   'Please enter a valid domain': 'הזינו דומיין תקין',
@@ -515,10 +515,10 @@ export const heSitesDictionary: Record<string, string> = {
   'Import from Git': 'ייבוא מ-Git',
   'Browse templates': 'עיון בתבניות',
   'Upload file': 'העלאת קובץ',
-  'Upload a .tar.gz file containing your site source code':
-    'העלו קובץ .tar.gz המכיל את קוד המקור של האתר שלכם',
+  'Upload a .tar or .tar.gz file containing your site source code':
+    'העלו קובץ .tar או .tar.gz המכיל את קוד המקור של האתר שלכם',
   'Drop your file here or click to browse': 'גררו את הקובץ לכאן או לחצו לעיון',
-  'Only .tar.gz files up to': 'רק קובצי .tar.gz עד',
+  'Only .tar and .tar.gz files up to': 'רק קובצי .tar ו-.tar.gz עד',
   'File is too large. Maximum size:': 'הקובץ גדול מדי. הגודל המרבי:',
   'Site name': 'שם האתר',
   'Site ID': 'מזהה אתר',
@@ -697,12 +697,17 @@ export const heSitesDictionary: Record<string, string> = {
   'Checked from {n} regions': 'נבדק מ-{n} אזורים',
   'Tracked pageviews and events are billed as analytics usage, which adds up quickly on a high-traffic site.':
     'צפיות בדפים ואירועים שנמדדים מחויבים כשימוש באנליטיקה, והעלות מצטברת מהר באתר עם תנועה גבוהה.',
-  'If your site sets a Content-Security-Policy, in a header or a <meta> tag, add these sources. Otherwise the browser blocks the tracker and no data is recorded.':
-    'אם האתר שלכם מגדיר Content-Security-Policy, בכותרת או בתגית <meta>, הוסיפו את המקורות האלה. אחרת הדפדפן חוסם את סקריפט המעקב ולא נאספים נתונים.',
   'Enable analytics': 'הפעלת אנליטיקה',
   'Production domains only. Preview deployments are not tracked.':
     'דומיינים של סביבת הייצור בלבד. פריסות תצוגה מקדימה אינן נמדדות.',
   'Failed to enable analytics': 'הפעלת האנליטיקה נכשלה',
+  'Creates a property for this site and adds the tracker to its production pages.':
+    'יוצר נכס אנליטיקה לאתר הזה ומוסיף את סקריפט המעקב לדפים בדומיינים של סביבת הייצור.',
+  'Pageviews and events are billed as analytics usage.':
+    'צפיות בדפים ואירועים מחויבים כשימוש באנליטיקה.',
+  "You don't have permission to enable analytics on this site.":
+    'אין לכם הרשאה להפעיל אנליטיקה באתר הזה.',
+  'Analytics enabled': 'האנליטיקה הופעלה',
 
   // Preview domain settings card (sites and functions)
   'Preview domain': 'דומיין לתצוגות מקדימות',

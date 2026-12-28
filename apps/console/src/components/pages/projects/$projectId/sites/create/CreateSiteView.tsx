@@ -319,7 +319,7 @@ export function CreateSiteView() {
     reconnectReturnUrl,
   )
 
-  const handleSelectRepository = (repo: unknown) => {
+  const handleSelectRepository = (repo: Models.ProviderRepository) => {
     const installationId = selectedInstallationId!
     const providerRepositoryId = repo.id
     updateFormData({
@@ -327,7 +327,6 @@ export function CreateSiteView() {
       providerRepositoryId,
       repositoryOwner: repo.organization,
       repositoryName: repo.name,
-      repositoryUrl: repo.url,
       siteName: repo.name,
     })
 
@@ -489,7 +488,7 @@ export function CreateSiteView() {
                       reposFetching && 'opacity-60 pointer-events-none',
                     )}
                   >
-                    {repositories.map((repo: unknown) => (
+                    {repositories.map((repo) => (
                       <div
                         key={repo.id}
                         className="flex w-full items-center gap-3 px-4 py-3.5 hover:bg-accent/50 transition-colors"

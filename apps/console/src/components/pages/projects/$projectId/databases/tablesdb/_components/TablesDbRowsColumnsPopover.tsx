@@ -454,7 +454,7 @@ export function TablesDbRowsColumnsPopover({
       saved.hiddenKeys,
       allKeys,
     )
-  }, [savedRaw, schemaKeys, allKeys.length])
+  }, [savedRaw, schemaKeys, allKeys])
 
   const visibleColumnBadgeCount = effectiveSavedVisible?.length ?? allKeys.length
 

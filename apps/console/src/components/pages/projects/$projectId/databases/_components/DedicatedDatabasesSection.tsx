@@ -15,6 +15,7 @@ import {
 } from '@/lib/database-routes'
 import {
   getNativeDatabaseEmptyLabel,
+  isMongoEngine,
   matchesNativeEngine,
   NATIVE_DATABASE_ENGINE_LABELS,
   type NativeDatabaseEngine,
@@ -308,6 +309,7 @@ function DedicatedDatabaseCard({
           replicaCount,
         )}
         nodeMetrics={nodeMetrics}
+        replicaNoun={isMongoEngine(db.engine) ? 'secondary' : 'replica'}
       />
 
       <div className={RESOURCE_CARD_METADATA_DIVIDER_CLASSNAME}>

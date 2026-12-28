@@ -139,14 +139,16 @@ class Console
         }
 
         while (\is_resource($process)) {
-            $stdoutContents = stream_get_contents($pipes[1]) ?: '';
-            $stderrContents = stream_get_contents($pipes[2]) ?: '';
+            // Observe exit before reading so the final poll drains everything the child wrote.
+            $procStatus = proc_get_status($process);
+            $stdoutContents = (string) stream_get_contents($pipes[1]);
+            $stderrContents = (string) stream_get_contents($pipes[2]);
 
             $stderr .= $stderrContents;
 
             $outputContents = $stdoutContents;
 
-            if (isset($onProgress) && ($outputContents !== '' && $outputContents !== '0')) {
+            if (isset($onProgress) && $outputContents !== '') {
                 $onProgress($outputContents, $process);
             }
 
@@ -159,10 +161,10 @@ class Console
                 return 1;
             }
 
-            $procStatus = proc_get_status($process);
             if (! $procStatus['running']) {
                 fclose($pipes[1]);
                 fclose($pipes[2]);
+                fclose($pipes[3]);
                 proc_close($process);
 
                 return ($status !== '')

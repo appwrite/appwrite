@@ -197,7 +197,7 @@ export function RestoreProgressBanner({
               className="h-7 gap-1.5 text-[12px] px-2.5"
             >
               <Link
-                to="/projects/$projectId/databases/$dbKind/$databaseId/"
+                to="/projects/$projectId/databases/$dbKind/$databaseId"
                 params={{
                   projectId,
                   dbKind: restoredTarget.dbKind,

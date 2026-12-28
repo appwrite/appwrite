@@ -59,7 +59,6 @@ import {
   PROJECT_RAR_TYPE,
   WILDCARD_IDENTIFIER,
   type ResolvedResource,
-  type ResourceNameMap,
 } from '@/lib/oauth2/authorization-details'
 import { isWebRedirect } from '@/lib/oauth2/redirect'
 import { OAuth2ResourceSelector } from './OAuth2ResourceSelector'
@@ -187,7 +186,10 @@ export function OAuth2ConsentCard({
 
   // Reset the selection to exactly what the client requested whenever the grant
   // changes, so a stale selection can't leak across requests.
+  const initializedGrant = useRef<string | null>(null)
   useEffect(() => {
+    if (initializedGrant.current === grant.$id) return
+    initializedGrant.current = grant.$id
     setProjectSelected([...projectIdentifiers])
     setOrganizationSelected([...organizationIdentifiers])
     setCustomize(false)
@@ -197,8 +199,7 @@ export function OAuth2ConsentCard({
     setProjectPermissionsOpen(true)
     setOrganizationPermissionsOpen(true)
     setPermissionGroupOpen({})
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [grant.$id])
+  }, [grant.$id, projectIdentifiers, organizationIdentifiers])
 
   function sameIdentifiers(a: string[], b: string[]): boolean {
     return a.length === b.length && a.every((id) => b.includes(id))
@@ -318,11 +319,6 @@ export function OAuth2ConsentCard({
       : all
     return filtered.slice(0, 8)
   }
-  const resolveProjects = (ids: string[]): Promise<ResourceNameMap> =>
-    resolveProjectNames(ids)
-  const resolveOrganizations = (ids: string[]): Promise<ResourceNameMap> =>
-    resolveOrganizationNames(ids)
-
   // --- Header subtitle --------------------------------------------------------
   const summary = useMemo(() => {
     const parts: string[] = []
@@ -852,7 +848,7 @@ export function OAuth2ConsentCard({
               selected={projectSelected}
               onSelectedChange={setProjectSelected}
               find={findProjects}
-              resolveNames={resolveProjects}
+              resolveNames={resolveProjectNames}
               disabled={isBusy}
             />
           </ScopePanel>
@@ -876,7 +872,7 @@ export function OAuth2ConsentCard({
               selected={organizationSelected}
               onSelectedChange={setOrganizationSelected}
               find={findOrganizations}
-              resolveNames={resolveOrganizations}
+              resolveNames={resolveOrganizationNames}
               disabled={isBusy}
             />
           </ScopePanel>

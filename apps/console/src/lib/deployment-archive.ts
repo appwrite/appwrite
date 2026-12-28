@@ -6,9 +6,13 @@
  * types are what keep `code.tar.gz` selectable there (appwrite/appwrite#13635).
  */
 export const DEPLOYMENT_ARCHIVE_ACCEPT =
-  '.tar.gz,.gz,application/gzip,application/x-gzip'
+  '.tar.gz,.gz,.tar,application/gzip,application/x-gzip,application/x-tar'
 
-/** The server only accepts the `gz` extension, so `.tgz` is not allowed. */
+/**
+ * The server checks the last extension only and accepts `gz` and `tar`, so
+ * `.tar.gz` and `.tar` pass and `.tgz` does not.
+ */
 export function isDeploymentArchive(file: File): boolean {
-  return file.name.toLowerCase().endsWith('.tar.gz')
+  const name = file.name.toLowerCase()
+  return name.endsWith('.gz') || name.endsWith('.tar')
 }

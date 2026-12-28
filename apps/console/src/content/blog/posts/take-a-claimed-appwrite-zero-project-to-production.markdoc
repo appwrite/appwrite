@@ -8,7 +8,7 @@ timeToRead: 4
 author: chirag-aggarwal
 category: tutorials, ai
 featured: false
-draft: true
+draft: false
 callToAction: true
 faqs:
   - question: "Does claiming a Zero project break the coding agent's CLI setup?"

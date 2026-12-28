@@ -10,6 +10,6 @@ export function isThreadsRoutePath(pathname: string): boolean {
 }
 
 /** Threads are never built as static HTML, even when SITES_PRERENDER_SCOPE=full. */
-export function isThreadPrerenderPath(pathname: string): boolean {
+export function isThreadPrerenderPath(_pathname: string): boolean {
   return false
 }

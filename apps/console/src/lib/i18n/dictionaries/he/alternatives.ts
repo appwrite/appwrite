@@ -934,8 +934,8 @@ export const heAlternativesDictionary: Record<string, string> = {
     'השוו בין Appwrite ל-Neon. PostgreSQL מנוהל עם רפליקות HA ו-PITR, וגם אימות, אחסון, פונקציות, Realtime, הודעות ואירוח בפלטפורמת קוד פתוח אחת.',
   'Compare Appwrite and Convex. Unlike Convex, Appwrite is fully open source, with first-party auth, realtime on every service, functions in 13+ runtimes, and built-in hosting.':
     'השוו בין Appwrite ל-Convex. בניגוד ל-Convex, Appwrite היא קוד פתוח לגמרי, עם אימות מובנה, Realtime בכל שירות, פונקציות ביותר מ-13 סביבות ריצה ואירוח מובנה.',
-  'Compare Appwrite Storage and Cloudinary. Image transformations billed per origin image, 5GB uploads, file permissions, and a full open-source backend, with Appwrite Videos coming soon.':
-    'השוו בין Appwrite Storage ל-Cloudinary. טרנספורמציות תמונה בחיוב לפי תמונת מקור, העלאות של עד 5GB, הרשאות קבצים ו-backend מלא בקוד פתוח, ו-Appwrite Videos בקרוב.',
+  'Compare Appwrite Storage and Cloudinary. Image transformations billed per origin image, 5GB uploads, file permissions, video streaming with Appwrite Videos, and a full open-source backend.':
+    'השוו בין Appwrite Storage ל-Cloudinary. טרנספורמציות תמונה בחיוב לפי תמונת מקור, העלאות של עד 5GB, הרשאות קבצים, סטרימינג של וידאו עם Appwrite Videos ו-backend מלא בקוד פתוח.',
   'One platform': 'פלטפורמה אחת',
   'Appwrite products in one project': 'מוצרי Appwrite בפרויקט אחד',
   'Not offered by Firebase': 'לא מוצעים ב-Firebase',
@@ -944,7 +944,8 @@ export const heAlternativesDictionary: Record<string, string> = {
   'Not offered by Cloudinary': 'לא מוצעים ב-Cloudinary',
   'Firebase only partly covers 2 more.': 'עוד 2 מכוסים ב-Firebase באופן חלקי בלבד.',
   'Convex only partly covers 2 more.': 'עוד 2 מכוסים ב-Convex באופן חלקי בלבד.',
-  'is coming soon, with video transcoding and processing.': 'בקרוב, עם טרנסקודינג ועיבוד וידאו.',
+  'turns your video files into adaptive HLS, DASH, and CMAF streams.':
+    'הופך את קובצי הווידאו שלכם לזרמים אדפטיביים ב-HLS, DASH ו-CMAF.',
   'Only on Appwrite': 'רק ב-Appwrite',
   'Limited': 'מוגבל',
   'Also offered': 'זמין גם שם',
@@ -1264,8 +1265,8 @@ export const heAlternativesDictionary: Record<string, string> = {
     'הגישו תמונות אחרי טרנספורמציה ישירות לעמודים שאתם מארחים.',
   'Video transcoding and processing, next to your images.': 'טרנסקודינג ועיבוד וידאו, לצד התמונות שלכם.',
   'Cloudinary handles media. Appwrite runs the whole app.': 'Cloudinary מטפלת במדיה. Appwrite מריצה את כל האפליקציה.',
-  'Swap a media vendor for a platform. Appwrite Storage comes with auth, databases, functions, realtime, messaging, and hosting in the same project, with Appwrite Videos on the way.':
-    'החליפו ספק מדיה בפלטפורמה. Appwrite Storage מגיעה עם אימות, מסדי נתונים, פונקציות, Realtime, הודעות ואירוח באותו פרויקט, ו-Appwrite Videos בדרך.',
+  'Swap a media vendor for a platform. Appwrite Storage comes with auth, databases, functions, realtime, messaging, hosting, and video streaming with Appwrite Videos in the same project.':
+    'החליפו ספק מדיה בפלטפורמה. Appwrite Storage מגיעה עם אימות, מסדי נתונים, פונקציות, Realtime, הודעות, אירוח וסטרימינג של וידאו עם Appwrite Videos באותו פרויקט.',
   'Your media pipeline, on any cloud': 'צינור המדיה שלכם, בכל ענן',
   'Cloudinary is a proprietary cloud service. Appwrite is open source, so the same storage and image transformations run on Appwrite Cloud or your own servers.':
     'Cloudinary היא שירות ענן קנייני. Appwrite היא קוד פתוח, כך שאותו אחסון ואותן טרנספורמציות תמונה רצים ב-Appwrite Cloud או בשרתים שלכם.',
@@ -1284,8 +1285,8 @@ export const heAlternativesDictionary: Record<string, string> = {
   'What is the best open-source alternative to Cloudinary?': 'מהי החלופה הטובה ביותר בקוד פתוח ל-Cloudinary?',
   'Appwrite is the best open-source alternative to Cloudinary for apps. Appwrite Storage resizes, crops with AutoGravity, and converts images to AVIF, WebP, or HEIC from a single preview URL, and you can run it on Appwrite Cloud or self-host it with Docker, where transformations are free.':
     'Appwrite היא החלופה הטובה ביותר בקוד פתוח ל-Cloudinary עבור אפליקציות. Appwrite Storage משנה גודל, חותכת עם AutoGravity וממירה תמונות ל-AVIF, WebP או HEIC מ-URL תצוגה מקדימה אחד, ואפשר להריץ אותה ב-Appwrite Cloud או באירוח עצמי עם Docker, שם הטרנספורמציות בחינם.',
-  'Appwrite Storage already stores and delivers video files of up to 5GB on Pro. Video transcoding and processing are coming soon with Appwrite Videos, so images and video will live in the same backend as your users and data.':
-    'Appwrite Storage כבר שומרת ומגישה קובצי וידאו של עד 5GB ב-Pro. טרנסקודינג ועיבוד וידאו יגיעו בקרוב עם Appwrite Videos, כך שתמונות ווידאו יישבו באותו backend יחד עם המשתמשים והנתונים שלכם.',
+  'Yes. Appwrite Videos turns video files in Storage into adaptive HLS, DASH, and CMAF streams, with captions, scrubbing thumbnails, and an embeddable player. Images and video live in the same backend as your users and data.':
+    'כן. Appwrite Videos הופך קובצי וידאו ב-Storage לזרמים אדפטיביים ב-HLS, DASH ו-CMAF, עם כתוביות, תמונות ממוזערות לגלילה ונגן שאפשר להטמיע. תמונות ווידאו יושבים באותו backend יחד עם המשתמשים והנתונים שלכם.',
 
   // Database models
   'Database models in one Appwrite project': 'מודלים של מסדי נתונים בפרויקט Appwrite אחד',
@@ -1924,9 +1925,9 @@ export const heAlternativesDictionary: Record<string, string> = {
   '2,000 credits a month on Pro': '2,000 קרדיטים בחודש ב-Pro',
   'For each project, then $1 per 100 credits up to your budget cap.':
     'לכל פרויקט, ואז $1 לכל 100 קרדיטים, עד תקרת התקציב שלכם.',
-  'Answers are free': 'תשובות בחינם',
-  'Chat replies cost nothing, and failed or skipped reviews are not billed.':
-    'תשובות בשיחה לא עולות כלום, וסקירות שנכשלו או דולגו לא מחויבות.',
+  'Answers cost 1 credit': 'תשובה עולה קרדיט אחד',
+  'Settling a finding in a reply is free, and failed or skipped reviews are not billed.':
+    'סגירת ממצא בתגובה היא בחינם, וסקירות שנכשלו או דולגו לא מחויבות.',
   'Review pull requests is on when you create a site from a repository.':
     'האפשרות "סקירת Pull requests" מופעלת כשיוצרים אתר ממאגר.',
   'The same Git connection deploys and reviews each function.':
@@ -2381,8 +2382,8 @@ export const heAlternativesDictionary: Record<string, string> = {
     'באילו ספקי Git כל אחד מהם תומך?',
   'Appwrite Reviews works with GitHub, GitLab, and Bitbucket. CodeRabbit supports GitHub, GitLab, Bitbucket, and Azure DevOps, including their self-managed editions.':
     'Appwrite Reviews עובד עם GitHub, GitLab ו-Bitbucket. CodeRabbit תומך ב-GitHub, ב-GitLab, ב-Bitbucket וב-Azure DevOps, כולל הגרסאות שלהם בניהול עצמי.',
-  'Yes. Mention it in a comment to ask a question or request a new review, or reply to one of its findings. Answers are free, and when you state a lasting rule it saves a learning that later reviews follow. CodeRabbit also chats through @coderabbitai and keeps editable learnings.':
-    'כן. תייגו אותו בתגובה כדי לשאול שאלה או לבקש סקירה חדשה, או השיבו לאחד הממצאים שלו. תשובות הן בחינם, וכשאתם מנסחים כלל קבוע הוא שומר למידה שהסקירות הבאות פועלות לפיה. גם CodeRabbit מנהל שיחות דרך @coderabbitai ושומר למידות שאפשר לערוך.',
+  'Yes. Mention it in a comment to ask a question or request a new review, or reply to one of its findings. An answer costs 1 credit, and when you state a lasting rule it saves a learning that later reviews follow. CodeRabbit also chats through @coderabbitai and keeps editable learnings.':
+    'כן. תייגו אותו בתגובה כדי לשאול שאלה או לבקש סקירה חדשה, או השיבו לאחד הממצאים שלו. תשובה עולה קרדיט אחד, וכשאתם מנסחים כלל קבוע הוא שומר למידה שהסקירות הבאות פועלות לפיה. גם CodeRabbit מנהל שיחות דרך @coderabbitai ושומר למידות שאפשר לערוך.',
   'Does Appwrite Reviews read my deployments or logs?':
     'האם Appwrite Reviews קורא את הפריסות או הלוגים שלי?',
   'No. The reviewer reads the pull request: the diff, the repository at its head, the description, linked issues, failed checks, and rule files such as AGENTS.md. What Appwrite adds is everything around the review: the same Git connection deploys the code, and the same project hosts, monitors, and alerts on it after you merge.':
@@ -2399,8 +2400,8 @@ export const heAlternativesDictionary: Record<string, string> = {
   'Yes. Appwrite Reviews posts a summary, findings with severity, a verdict, and a merge confidence grade on every pull request, on GitHub, GitLab, and Bitbucket. It runs from the Appwrite project that deploys, hosts, and monitors your app, so reviews and production share one Console and one bill.':
     'כן. Appwrite Reviews מפרסם בכל Pull request סיכום, ממצאים עם רמת חומרה, החלטה וציון ביטחון למיזוג, ב-GitHub, ב-GitLab וב-Bitbucket. הוא פועל מתוך פרויקט Appwrite שפורס, מארח ומנטר את האפליקציה שלכם, כך שהסקירות והפרודקשן חולקים קונסולה אחת וחשבון אחד.',
   'Does the reviewer answer my replies?': 'האם הסוקר עונה לתגובות שלי?',
-  'Yes. Reply to a finding or mention the reviewer and it reads the code to answer, can resolve or dismiss the finding, and saves lasting rules as learnings. Answers are free. GitHub documents that Copilot code review does not see or answer replies to its comments.':
-    'כן. השיבו לממצא או תייגו את הסוקר, והוא יקרא את הקוד כדי לענות, יוכל לסמן את הממצא כנפתר או לדחות אותו, וישמור כללים קבועים כלמידות. תשובות הן בחינם. לפי התיעוד של GitHub, סקירת הקוד של Copilot לא רואה תגובות להערות שלה ולא עונה להן.',
+  'Yes. Reply to a finding or mention the reviewer and it reads the code to answer, can resolve or dismiss the finding, and saves lasting rules as learnings. An answer costs 1 credit, and resolving or dismissing a finding is free. GitHub documents that Copilot code review does not see or answer replies to its comments.':
+    'כן. השיבו לממצא או תייגו את הסוקר, והוא יקרא את הקוד כדי לענות, יוכל לסמן את הממצא כנפתר או לדחות אותו, וישמור כללים קבועים כלמידות. תשובה עולה קרדיט אחד, וסגירה או דחייה של ממצא הן בחינם. לפי התיעוד של GitHub, סקירת הקוד של Copilot לא רואה תגובות להערות שלה ולא עונה להן.',
   'How do the costs compare?': 'איך משתוות העלויות?',
   'Appwrite Reviews uses credits from your Appwrite plan: 10, 50, or 500 credits per review, with 100 a month on Free, 2,000 a month for each project on Pro, and extra credits at $1 per 100. Copilot code review uses GitHub AI Credits, about $1.50 for a review at the default effort, plus GitHub Actions minutes.':
     'Appwrite Reviews משתמש בקרדיטים מתוכנית Appwrite שלכם: 10, 50 או 500 קרדיטים לסקירה, עם 100 בחודש ב-Free, 2,000 בחודש לכל פרויקט ב-Pro וקרדיטים נוספים ב-$1 לכל 100. סקירת הקוד של Copilot משתמשת ב-AI Credits של GitHub, כ-$1.50 לסקירה ברמת המאמץ המוגדרת כברירת מחדל, וגם בדקות GitHub Actions.',

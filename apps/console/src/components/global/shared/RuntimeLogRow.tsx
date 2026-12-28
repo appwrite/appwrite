@@ -7,15 +7,18 @@ import {
   FileJson,
   FileText,
   Filter,
+  FilterX,
   Globe,
   Hash,
   TextQuote,
+  X,
   Zap,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { ContextMenuIcon } from '@/components/global/shared/ContextMenuIcon'
 import { FrameworkIcon } from '@/components/global/shared/FrameworkIcon'
 import { RuntimeIcon } from '@/components/global/shared/RuntimeIcon'
+import { RUNTIME_LOG_LEVEL_OPTIONS } from '@/components/global/shared/RuntimeLogsToolbar'
 import { DatabaseTypeIcon } from '@/components/pages/projects/$projectId/databases/_components/DatabaseTypeIcon'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -33,6 +36,11 @@ import {
   rowRuntimeLogFields,
   type RuntimeLogEntry,
 } from '@/lib/runtime-log-entry'
+import {
+  runtimeLogQuickFilters,
+  type RuntimeLogFilters,
+  type RuntimeLogQuickFilter,
+} from '@/lib/runtime-log-filters'
 import {
   summarizeRuntimeLogMessage,
   type RuntimeLogLevel,
@@ -181,8 +189,9 @@ export interface RuntimeLogRowProps {
   formatTime: (timestamp: string) => string
   insetClassName?: string
   onOpen: (id: string) => void
-  /** Narrows a project-wide list to this line's resource. */
-  onShowSource?: (entry: RuntimeLogEntry) => void
+  /** The list's filters, which the context menu's quick filters change. */
+  filters?: RuntimeLogFilters
+  onFilter?: (patch: Partial<RuntimeLogFilters>) => void
   /** Opens the line's resource, when the Console has a page for it. */
   onOpenSource?: (entry: RuntimeLogEntry) => void
 }
@@ -191,6 +200,20 @@ const OPEN_SOURCE_LABELS: Record<string, string> = {
   functions: 'Open function',
   sites: 'Open site',
   databases: 'Open database',
+}
+
+/** Quick filters are named like the chips and the resource picker. */
+const QUICK_FILTER_LABELS: Record<RuntimeLogQuickFilter['field'], string> = {
+  level: 'Level',
+  resource: 'Resource',
+  resourceType: 'Resource type',
+  stream: 'Stream',
+}
+
+const RESOURCE_TYPE_LABELS: Record<string, string> = {
+  functions: 'Functions',
+  sites: 'Sites',
+  databases: 'Databases',
 }
 
 /**
@@ -227,7 +250,8 @@ export function canOpenRuntimeLogSource(
 /**
  * One runtime log line in the list: time, level, the resource on
  * project-wide lists, then the message with its fields. The row opens the
- * line's details; right-click offers copy and filter actions.
+ * line's details; right-click offers quick filters by the line's values, as
+ * the Activity page's rows do, and copy actions.
  */
 export const RuntimeLogRow = memo(function RuntimeLogRow({
   entry,
@@ -240,7 +264,8 @@ export const RuntimeLogRow = memo(function RuntimeLogRow({
   formatTime,
   insetClassName,
   onOpen,
-  onShowSource,
+  filters,
+  onFilter,
   onOpenSource,
 }: RuntimeLogRowProps) {
   const t = useT()
@@ -252,8 +277,43 @@ export const RuntimeLogRow = memo(function RuntimeLogRow({
     onOpenSource && canOpenRuntimeLogSource(log.resourceType, source)
       ? OPEN_SOURCE_LABELS[log.resourceType]
       : null
-  const canFilter =
-    !!onShowSource && canFilterRuntimeLogSource(log.resourceType, source)
+  const quickFilters =
+    filters && onFilter
+      ? runtimeLogQuickFilters(
+          entry,
+          filters,
+          showSource
+            ? {
+                filterable: canFilterRuntimeLogSource(log.resourceType, source),
+                name: source?.name,
+              }
+            : undefined,
+        )
+      : []
+  const exclusions = quickFilters.flatMap(({ field, exclude }) =>
+    exclude ? [{ field, patch: exclude }] : [],
+  )
+
+  // The line's own value for a quick filter, as the row and chips show it
+  const quickFilterValue = (field: RuntimeLogQuickFilter['field']) => {
+    if (field === 'level') {
+      const option = RUNTIME_LOG_LEVEL_OPTIONS.find((o) => o.value === level)
+      return <>{t(option?.label ?? level)}</>
+    }
+    if (field === 'resource') {
+      return source ? (
+        <>{source.name}</>
+      ) : (
+        <span className="font-mono text-[12px]">{log.resourceId}</span>
+      )
+    }
+    if (field === 'resourceType') {
+      return (
+        <>{t(RESOURCE_TYPE_LABELS[log.resourceType] ?? log.resourceType)}</>
+      )
+    }
+    return <span className="font-mono text-[12px]">{log.stream}</span>
+  }
 
   const toggle = () => {
     // Selecting text to copy shouldn't open the details
@@ -389,12 +449,51 @@ export const RuntimeLogRow = memo(function RuntimeLogRow({
           <ContextMenuIcon icon={FileText} />
           {t('View details')}
         </ContextMenuItem>
-        {(canFilter || openLabel) && <ContextMenuSeparator />}
-        {canFilter && (
-          <ContextMenuItem onSelect={() => onShowSource?.(entry)}>
-            <ContextMenuIcon icon={Filter} />
-            <span className="min-w-0 truncate">{t('Only this resource')}</span>
-          </ContextMenuItem>
+        {(quickFilters.length > 0 || openLabel) && <ContextMenuSeparator />}
+        {quickFilters.length > 0 && (
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>
+              <ContextMenuIcon icon={Filter} />
+              {t('Filters')}
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent className="w-64">
+              {quickFilters.map((filter) => (
+                <ContextMenuItem
+                  key={filter.field}
+                  onSelect={() => onFilter?.(filter.patch)}
+                >
+                  <ContextMenuIcon icon={filter.active ? X : Filter} />
+                  <span className="min-w-0 truncate">
+                    {filter.active ? (
+                      `${t('Remove filter')}: ${t(QUICK_FILTER_LABELS[filter.field])}`
+                    ) : (
+                      <>
+                        {t(QUICK_FILTER_LABELS[filter.field])}:{' '}
+                        {quickFilterValue(filter.field)}
+                      </>
+                    )}
+                  </span>
+                </ContextMenuItem>
+              ))}
+              {exclusions.length > 0 && (
+                <>
+                  <ContextMenuSeparator />
+                  {exclusions.map((exclusion) => (
+                    <ContextMenuItem
+                      key={exclusion.field}
+                      onSelect={() => onFilter?.(exclusion.patch)}
+                    >
+                      <ContextMenuIcon icon={FilterX} />
+                      <span className="min-w-0 truncate">
+                        {t('Exclude this value')}:{' '}
+                        {quickFilterValue(exclusion.field)}
+                      </span>
+                    </ContextMenuItem>
+                  ))}
+                </>
+              )}
+            </ContextMenuSubContent>
+          </ContextMenuSub>
         )}
         {openLabel && (
           <ContextMenuItem onSelect={() => onOpenSource?.(entry)}>

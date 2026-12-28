@@ -5,12 +5,17 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { allowsReviewCreditsOverage } from '@/lib/appwrite/organization-review-credits'
 import { isReviewCreditsLimitReached } from '@/lib/billing/billing-limits'
 import {
+  getUsageLimitApproachingPercentage,
+  getUsageLimitStatus,
+} from '@/lib/billing/usage-limits'
+import {
   useOrganizationById,
   useOrganizationPlan,
   useOrganizationUsage,
 } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type CreditsProps = {
   projectId: string
@@ -73,6 +78,13 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
     (spent >= allowance ||
       isReviewCreditsLimitReached(organization?.billingLimits))
   const percent = Math.min(100, (spent / allowance) * 100)
+  const approaching =
+    !canBuyMore &&
+    !blocked &&
+    getUsageLimitStatus(
+      percent,
+      getUsageLimitApproachingPercentage('reviewCredits', allowance),
+    ) === 'approaching'
   const format = (n: number) => n.toLocaleString()
 
   return (
@@ -96,14 +108,23 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
             {/* Spent before allowance in every language. */}
             <p
               dir="ltr"
-              className="shrink-0 text-[12px] tabular-nums text-muted-foreground"
+              className={cn(
+                'shrink-0 text-[12px] tabular-nums',
+                approaching
+                  ? 'font-medium text-amber-600 dark:text-amber-400'
+                  : 'text-muted-foreground',
+              )}
             >
               {format(Math.min(spent, allowance))} / {format(allowance)}
             </p>
           </div>
           <Progress
             value={percent}
-            className={cn('mt-1.5 h-1.5', blocked && '[&>div]:bg-destructive')}
+            className={cn(
+              'mt-1.5 h-1.5',
+              blocked && '[&>div]:bg-destructive',
+              approaching && '[&>div]:bg-amber-500',
+            )}
           />
           <p className="mt-1.5 text-[11px] text-muted-foreground">
             {blocked
@@ -129,7 +150,7 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
                         'Reviews stop when the included credits are used, so you are never billed for extra credits.',
                       )
                     : t(
-                        'A normal review costs 50 credits. Answers to comments are free.',
+                        'A normal review costs 50 credits, and an answer to a question costs 1.',
                       )}
           </p>
         </div>
@@ -148,6 +169,7 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
           <Link
             to="/upgrade"
             search={{ orgId }}
+            {...analyticsAttrs('reviews-credits-upgrade')}
             className={cn(
               'inline-flex h-8 items-center rounded-md px-3 text-[13px] font-medium',
               blocked

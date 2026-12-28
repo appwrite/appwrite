@@ -3,6 +3,7 @@
 namespace Appwrite\Alert;
 
 use Appwrite\Extend\Exception;
+use Appwrite\Notification\Events;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
@@ -17,7 +18,7 @@ use Utopia\Database\Query;
  */
 readonly class Acknowledgements
 {
-    public function __construct(private Database $dbForPlatform)
+    public function __construct(private Database $dbForPlatform, private ?Events $events = null)
     {
     }
 
@@ -38,7 +39,7 @@ readonly class Acknowledgements
 
         if (($alert->getAttribute('acknowledgedAt') !== null) === $acknowledged) {
             // A notification written after the alert was acknowledged catches up.
-            $this->updateNotifications($alert);
+            $this->updateNotifications($alert, $acknowledged ? $user->getId() : '');
 
             return $alert;
         }
@@ -55,7 +56,7 @@ readonly class Acknowledgements
 
         $alert = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('monitorAlerts', $alert->getId(), $changes));
 
-        $this->updateNotifications($alert);
+        $this->updateNotifications($alert, $acknowledged ? $user->getId() : '');
         $escalations = new Escalations($this->dbForPlatform);
 
         return $acknowledged ? $escalations->stop($alert) : $escalations->resume($alert, new \DateTimeImmutable());
@@ -66,16 +67,38 @@ readonly class Acknowledgements
      * The alert is written before its notifications here, and a notification before its alert is read in the Notifications
      * worker, so one of the two always sees the other.
      */
-    public function updateNotifications(Document $alert): void
+    public function updateNotifications(Document $alert, string $readerId = ''): void
     {
         $acknowledged = $alert->getAttribute('acknowledgedAt') !== null;
+        $updated = [];
+        $collect = function (Document $notification) use (&$updated): void {
+            $updated[] = $notification;
+        };
         $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocuments('notifications', new Document([
             'status' => $acknowledged ? Change::Acknowledged->value : Change::Firing->value,
         ]), [
             Query::equal('subjectType', [RESOURCE_TYPE_ALERTS]),
             Query::equal('subjectId', [$alert->getId()]),
             Query::equal('status', [$acknowledged ? Change::Firing->value : Change::Acknowledged->value]),
-        ]));
+        ], onNext: $collect));
+        $this->events?->updated($updated);
+
+        if ($acknowledged && $readerId !== '') {
+            $updated = [];
+            $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocuments('notifications', new Document([
+                'read' => true,
+            ]), [
+                Query::equal('subjectType', [RESOURCE_TYPE_ALERTS]),
+                Query::equal('subjectId', [$alert->getId()]),
+                Query::equal('status', [Change::Acknowledged->value]),
+                Query::equal('channel', [NOTIFICATION_TYPE_CONSOLE]),
+                Query::equal('resourceType', [RESOURCE_TYPE_USERS]),
+                Query::equal('resourceId', [$readerId]),
+                Query::equal('read', [false]),
+            ], onNext: $collect));
+            $this->events?->updated($updated);
+            $this->events?->read($updated);
+        }
     }
 
     /**

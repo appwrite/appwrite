@@ -243,8 +243,10 @@ export function DateRangePicker({
   )
 
   React.useEffect(() => {
-    const matching = isOpen ? pendingMatchingPreset : matchingPreset
-    setSelectedPreset(matching?.value ?? null)
+    const matching = isOpen
+      ? pendingMatchingPreset?.value
+      : matchingPreset?.value
+    setSelectedPreset(matching ?? null)
   }, [isOpen, matchingPreset?.value, pendingMatchingPreset?.value])
 
   const handleOpenChange = (open: boolean) => {

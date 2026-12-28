@@ -19,7 +19,32 @@ import type {
   MonitorType as Kind,
 } from '@appwrite.io/console'
 
-export type AlertMetric = `${Metric}`
+/**
+ * Metrics the server registers that the SDK's enum does not list yet, until
+ * it is regenerated from a spec that has them.
+ */
+type RegisteredMetric =
+  | 'functions.executions'
+  | 'sites.executions'
+  | 'compute.mbSeconds'
+  | 'functions.mbSeconds'
+  | 'sites.mbSeconds'
+  | 'network.bandwidth'
+  | 'realtime.messages.sent'
+  | 'realtime.bandwidth'
+  | 'webhooks'
+  | 'collections'
+  | 'documents'
+  | 'topics'
+  | 'renditions.success'
+  | 'renditions.failed'
+  | 'videos.mbSeconds'
+  | 'videos'
+  | 'videos.storage'
+  | 'files.imagesTransformed'
+  | 'sandboxes.mbSeconds'
+
+export type AlertMetric = `${Metric}` | RegisteredMetric
 
 export type AlertResourceType = `${MonitorResourceType}`
 
@@ -82,6 +107,10 @@ export type Alert = Omit<
   metric?: AlertMetric | null
   comparator?: AlertComparator | null
   result?: MonitorResult | null
+  /** Status or reply code the failing check got; missing on older alerts and servers. */
+  code?: number | null
+  /** When the failing check ran; missing on older alerts and servers. */
+  checkedAt?: string | null
 }
 
 export type AlertList = { total: number; alerts: Alert[] }

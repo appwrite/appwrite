@@ -1,7 +1,7 @@
 /**
  * Manual Upload Screen
  *
- * Upload a tar.gz file containing site source code.
+ * Upload a .tar or .tar.gz file containing site source code.
  */
 
 import { createFileRoute } from '@tanstack/react-router'

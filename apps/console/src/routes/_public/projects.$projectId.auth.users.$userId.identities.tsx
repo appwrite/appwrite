@@ -11,16 +11,6 @@ import { pageTitle } from '@/lib/utils/page-title'
 export const Route = createFileRoute(
   '/_public/projects/$projectId/auth/users/$userId/identities',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(
-          loaderData?.user?.name ?? loaderData?.user?.email ?? 'User',
-          'Auth',
-        ),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     // Only run on client side (SDK requires browser environment)
     if (typeof window === 'undefined') {
@@ -68,6 +58,16 @@ export const Route = createFileRoute(
       return { user }
     }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(
+          loaderData?.user?.name ?? loaderData?.user?.email ?? 'User',
+          'Auth',
+        ),
+      },
+    ],
+  }),
   component: UserIdentitiesPage,
 })
 

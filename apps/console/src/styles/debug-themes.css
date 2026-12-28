@@ -1,0 +1,522 @@
+/* Debug-only themes: loaded with console.css and dynamically when a debug theme is selected. */
+
+.crazy {
+  /* Secret wild theme - neon colors, high saturation, crazy combinations */
+  --editor-bg: oklch(0.25 0.25 300);
+  --background: oklch(0.25 0.25 300);
+  --foreground: oklch(0.95 0.3 120);
+  --card: oklch(0.3 0.28 280);
+  --card-foreground: oklch(0.98 0.25 60);
+  --popover: oklch(0.28 0.3 320);
+  --popover-foreground: oklch(0.95 0.28 140);
+  --primary: oklch(0.7 0.35 180);
+  --primary-foreground: oklch(0.2 0.3 0);
+  --secondary: oklch(0.45 0.3 20);
+  --secondary-foreground: oklch(0.95 0.25 240);
+  --muted: oklch(0.35 0.25 260);
+  --muted-foreground: oklch(0.85 0.2 100);
+  --accent: oklch(0.6 0.4 30);
+  --accent-foreground: oklch(0.15 0.25 200);
+  --destructive: oklch(0.65 0.35 15);
+  --destructive-foreground: oklch(0.98 0.3 60);
+  --border: oklch(0.5 0.35 270);
+  --input: oklch(0.4 0.3 310);
+  --ring: oklch(0.7 0.4 200);
+  --chart-1: oklch(0.7 0.35 180);
+  --chart-2: oklch(0.65 0.4 30);
+  --chart-3: oklch(0.75 0.35 280);
+  --chart-4: oklch(0.6 0.4 120);
+  --chart-5: oklch(0.7 0.35 340);
+  --chart-brand: oklch(0.75 0.4 330);
+  --sidebar: oklch(0.22 0.28 290);
+  --sidebar-foreground: oklch(0.95 0.3 150);
+  --sidebar-primary: oklch(0.7 0.4 200);
+  --sidebar-primary-foreground: oklch(0.2 0.3 0);
+  --sidebar-accent: oklch(0.5 0.35 30);
+  --sidebar-accent-foreground: oklch(0.95 0.25 240);
+  --sidebar-border: oklch(0.55 0.4 280);
+  --sidebar-ring: oklch(0.75 0.4 200);
+}
+
+/*
+ * Keep debug dark-chrome themes on the same readable text/icon baseline as dark.
+ * This prevents dark-on-dark combinations from custom palette experiments.
+ */
+.crazy,
+.stealth,
+.premium {
+  --foreground: oklch(0.985 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --muted-foreground: oklch(0.705 0.015 286.067);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+}
+
+.stealth {
+  /* Secret stealth theme - tactical colors, olive greens, khaki, dark earth tones */
+  --editor-bg: oklch(0.18 0.04 110);
+  --background: oklch(0.18 0.04 110);
+  --foreground: oklch(0.92 0.03 85);
+  --card: oklch(0.22 0.05 105);
+  --card-foreground: oklch(0.9 0.03 80);
+  --popover: oklch(0.2 0.05 100);
+  --popover-foreground: oklch(0.92 0.03 85);
+  --primary: oklch(0.5 0.12 100);
+  --primary-foreground: oklch(0.95 0.02 80);
+  --secondary: oklch(0.35 0.08 70);
+  --secondary-foreground: oklch(0.9 0.03 90);
+  --muted: oklch(0.28 0.04 95);
+  --muted-foreground: oklch(0.65 0.05 85);
+  --accent: oklch(0.45 0.1 65);
+  --accent-foreground: oklch(0.95 0.02 80);
+  --destructive: oklch(0.55 0.18 25);
+  --destructive-foreground: oklch(0.95 0.02 80);
+  --border: oklch(0.32 0.06 90);
+  --input: oklch(0.25 0.05 100);
+  --ring: oklch(0.5 0.12 100);
+  --chart-1: oklch(0.5 0.12 100);
+  --chart-2: oklch(0.45 0.1 65);
+  --chart-3: oklch(0.55 0.12 120);
+  --chart-4: oklch(0.4 0.1 50);
+  --chart-5: oklch(0.5 0.1 75);
+  --chart-brand: oklch(0.55 0.14 95);
+  --sidebar: oklch(0.16 0.04 110);
+  --sidebar-foreground: oklch(0.9 0.03 85);
+  --sidebar-primary: oklch(0.5 0.12 100);
+  --sidebar-primary-foreground: oklch(0.95 0.02 80);
+  --sidebar-accent: oklch(0.3 0.06 90);
+  --sidebar-accent-foreground: oklch(0.9 0.03 85);
+  --sidebar-border: oklch(0.32 0.06 90);
+  --sidebar-ring: oklch(0.5 0.12 100);
+}
+
+/*
+ * Premium - secret gold palette: warm dark surfaces, soft champagne text, muted gold accents.
+ * Lower surface/text/chart contrast than earlier iterations. Debug menu only.
+ */
+.premium {
+  color-scheme: dark;
+  --editor-bg: oklch(0.14 0.024 82);
+  --background: oklch(0.175 0.022 82);
+  --foreground: oklch(0.88 0.01 88);
+  --card: oklch(0.195 0.024 83);
+  --card-foreground: oklch(0.88 0.01 88);
+  --popover: oklch(0.185 0.023 82);
+  --popover-foreground: oklch(0.88 0.01 88);
+  --primary: oklch(0.68 0.11 78);
+  --primary-foreground: oklch(0.17 0.028 76);
+  --secondary: oklch(0.235 0.03 82);
+  --secondary-foreground: oklch(0.88 0.01 88);
+  --muted: oklch(0.215 0.027 83);
+  --muted-foreground: oklch(0.62 0.032 82);
+  --accent: oklch(0.245 0.032 81);
+  --accent-foreground: oklch(0.88 0.01 88);
+  --destructive: oklch(0.52 0.17 25);
+  --destructive-foreground: oklch(0.95 0.01 90);
+  --border: oklch(0.21 0.016 81);
+  /* Stronger than default dark --input: Checkbox uses border-input; premium uses .premium without .dark so unchecked boxes miss dark:bg-input/30 and need a visible edge + fill. */
+  --input: oklch(0.31 0.034 79);
+  --ring: oklch(0.48 0.065 78);
+  --chart-1: oklch(0.66 0.1 78);
+  --chart-2: oklch(0.6 0.09 72);
+  --chart-3: oklch(0.57 0.085 85);
+  --chart-4: oklch(0.63 0.095 75);
+  --chart-5: oklch(0.54 0.085 70);
+  --chart-brand: oklch(0.68 0.11 78);
+  --sidebar: oklch(0.16 0.023 83);
+  --sidebar-foreground: oklch(0.88 0.01 88);
+  --sidebar-primary: oklch(0.68 0.11 78);
+  --sidebar-primary-foreground: oklch(0.17 0.028 76);
+  --sidebar-accent: oklch(0.225 0.029 82);
+  --sidebar-accent-foreground: oklch(0.88 0.01 88);
+  --sidebar-border: oklch(0.195 0.015 82);
+  --sidebar-ring: oklch(0.48 0.065 78);
+}
+
+/*
+ * Premium theme sets class "premium" on <html> instead of "dark", so Checkbox never gets
+ * Tailwind's dark:bg-input/30. Mirror that fill for unchecked boxes without fighting checked:bg-primary.
+ */
+.premium [data-slot='checkbox']:not([data-state='checked']) {
+  background-color: color-mix(in oklch, var(--input) 30%, transparent);
+}
+
+/*
+ * High contrast - debug-only: near-black surfaces, near-white text, vivid borders,
+ * yellow primary (WCAG-style). Hidden theme; see Debug menu.
+ */
+.high-contrast {
+  color-scheme: dark;
+  --editor-bg: oklch(0 0 0);
+  --background: oklch(0 0 0);
+  --foreground: oklch(1 0 0);
+  --card: oklch(0.12 0 0);
+  --card-foreground: oklch(1 0 0);
+  --popover: oklch(0.1 0 0);
+  --popover-foreground: oklch(1 0 0);
+  --primary: oklch(0.96 0.21 102);
+  --primary-foreground: oklch(0 0 0);
+  --secondary: oklch(0.2 0 0);
+  --secondary-foreground: oklch(1 0 0);
+  --muted: oklch(0.18 0 0);
+  --muted-foreground: oklch(0.88 0 0);
+  --accent: oklch(0.22 0 0);
+  --accent-foreground: oklch(1 0 0);
+  --destructive: oklch(0.62 0.24 25);
+  --destructive-foreground: oklch(0 0 0);
+  --border: oklch(0.92 0 0);
+  --input: oklch(0.16 0 0);
+  --ring: oklch(0.96 0.21 102);
+  --chart-1: oklch(0.96 0.21 102);
+  --chart-2: oklch(0.82 0.15 195);
+  --chart-3: oklch(0.78 0.2 310);
+  --chart-4: oklch(0.85 0.2 145);
+  --chart-5: oklch(0.8 0.18 55);
+  --chart-brand: oklch(0.96 0.21 102);
+  --sidebar: oklch(0 0 0);
+  --sidebar-foreground: oklch(1 0 0);
+  --sidebar-primary: oklch(0.96 0.21 102);
+  --sidebar-primary-foreground: oklch(0 0 0);
+  --sidebar-accent: oklch(0.18 0 0);
+  --sidebar-accent-foreground: oklch(1 0 0);
+  --sidebar-border: oklch(0.92 0 0);
+  --sidebar-ring: oklch(0.96 0.21 102);
+}
+
+/*
+ * Barbie - hidden debug theme: deeper dusty pink surfaces, rose text (AA contrast),
+ * soft borders, light chrome (not dark UI).
+ */
+.barbie {
+  color-scheme: light;
+  --editor-bg: oklch(0.82 0.055 350);
+  --background: oklch(0.86 0.048 350);
+  --foreground: oklch(0.22 0.065 350);
+  --card: oklch(0.9 0.042 350);
+  --card-foreground: oklch(0.22 0.065 350);
+  --popover: oklch(0.91 0.04 350);
+  --popover-foreground: oklch(0.22 0.065 350);
+  --primary: oklch(0.46 0.17 350);
+  --primary-foreground: oklch(0.99 0.012 350);
+  --secondary: oklch(0.8 0.055 350);
+  --secondary-foreground: oklch(0.24 0.07 350);
+  --muted: oklch(0.81 0.05 350);
+  --muted-foreground: oklch(0.38 0.075 350);
+  --accent: oklch(0.78 0.058 350);
+  --accent-foreground: oklch(0.24 0.07 350);
+  --destructive: oklch(0.44 0.2 25);
+  --destructive-foreground: oklch(0.99 0.01 350);
+  --border: oklch(0.74 0.038 350);
+  --input: oklch(0.81 0.048 350);
+  --ring: oklch(0.48 0.16 350);
+  --chart-1: oklch(0.5 0.17 350);
+  --chart-2: oklch(0.46 0.15 200);
+  --chart-3: oklch(0.52 0.13 310);
+  --chart-4: oklch(0.48 0.15 145);
+  --chart-5: oklch(0.5 0.14 285);
+  --chart-brand: oklch(0.48 0.17 350);
+  --sidebar: oklch(0.81 0.058 350);
+  --sidebar-foreground: oklch(0.22 0.065 350);
+  --sidebar-primary: oklch(0.46 0.17 350);
+  --sidebar-primary-foreground: oklch(0.99 0.012 350);
+  --sidebar-accent: oklch(0.76 0.06 350);
+  --sidebar-accent-foreground: oklch(0.24 0.07 350);
+  --sidebar-border: oklch(0.7 0.042 350);
+  --sidebar-ring: oklch(0.48 0.16 350);
+}
+
+/*
+ * 90s web - hidden debug theme: Win-gray, classic blue links, neon accents,
+ * CRT scanlines + grid + faux starfield. Debug menu only.
+ */
+/*
+ * Legacy - hidden debug theme: classic Appwrite console (light workspace, dark sidebar, pink accents).
+ * Debug menu only.
+ */
+.legacy {
+  color-scheme: light;
+  --legacy-header-bg: #fff5f7;
+  --legacy-card-shadow:
+    0 1px 2px rgba(28, 43, 62, 0.05), 0 6px 18px rgba(28, 43, 62, 0.05);
+  --editor-bg: #ffffff;
+  --background: #eef1f5;
+  --foreground: #2a3544;
+  --card: #ffffff;
+  --card-foreground: #2a3544;
+  --popover: #ffffff;
+  --popover-foreground: #2a3544;
+  --primary: #f02e65;
+  --primary-foreground: #ffffff;
+  --secondary: #e4e8ef;
+  --secondary-foreground: #2a3544;
+  --muted: #e8ecf2;
+  --muted-foreground: #6b7c93;
+  --accent: #e8ecf2;
+  --accent-foreground: #2a3544;
+  --destructive: #ff453a;
+  --destructive-foreground: #ffffff;
+  --border: #e4e8ef;
+  --input: #e8ecf2;
+  --ring: #f02e65;
+  --chart-1: #2ebde5;
+  --chart-2: #f02e65;
+  --chart-3: #00bc5d;
+  --chart-4: #f38500;
+  --chart-5: #a1c4ff;
+  --chart-brand: #f02e65;
+  --network-globe-edge: #7c67fe;
+  --network-globe-region: #f38500;
+  --radius: 0.5rem;
+  --sidebar: #1c2b3e;
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #f02e65;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #243447;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #243447;
+  --sidebar-ring: #f02e65;
+}
+
+.nineties {
+  color-scheme: light;
+  --radius: 0.25rem;
+  --editor-bg: oklch(0.74 0.04 275);
+  --background: oklch(0.8 0.032 275);
+  --foreground: oklch(0.14 0.03 285);
+  --card: oklch(0.95 0.035 95);
+  --card-foreground: oklch(0.14 0.03 285);
+  --popover: oklch(0.97 0.028 95);
+  --popover-foreground: oklch(0.14 0.03 285);
+  --primary: oklch(0.42 0.29 264);
+  --primary-foreground: oklch(0.99 0.01 95);
+  --secondary: oklch(0.58 0.14 195);
+  --secondary-foreground: oklch(0.99 0.02 195);
+  --muted: oklch(0.72 0.04 275);
+  --muted-foreground: oklch(0.34 0.05 285);
+  --accent: oklch(0.9 0.2 95);
+  --accent-foreground: oklch(0.16 0.04 285);
+  --destructive: oklch(0.5 0.21 25);
+  --destructive-foreground: oklch(0.99 0.01 95);
+  --border: oklch(0.42 0.05 285);
+  --input: oklch(0.88 0.035 275);
+  --ring: oklch(0.42 0.29 264);
+  --chart-1: oklch(0.55 0.26 145);
+  --chart-2: oklch(0.48 0.29 264);
+  --chart-3: oklch(0.62 0.22 330);
+  --chart-4: oklch(0.58 0.2 195);
+  --chart-5: oklch(0.72 0.18 95);
+  --chart-brand: oklch(0.42 0.29 264);
+  --sidebar: oklch(0.72 0.045 275);
+  --sidebar-foreground: oklch(0.14 0.03 285);
+  --sidebar-primary: oklch(0.42 0.29 264);
+  --sidebar-primary-foreground: oklch(0.99 0.01 95);
+  --sidebar-accent: oklch(0.65 0.08 310);
+  --sidebar-accent-foreground: oklch(0.99 0.02 310);
+  --sidebar-border: oklch(0.45 0.05 285);
+  --sidebar-ring: oklch(0.42 0.29 264);
+}
+
+@layer base {
+  /*
+   * 90s theme: serif body, layered “early web” motifs on <html>, transparent body so texture shows.
+   */
+  html.nineties {
+    min-height: 100%;
+    background-color: var(--background);
+    background-image:
+      repeating-linear-gradient(
+        0deg,
+        oklch(0.35 0.12 280 / 0.07) 0 1px,
+        transparent 1px 4px
+      ),
+      repeating-linear-gradient(
+        90deg,
+        oklch(0.4 0.08 260 / 0.06) 0 1px,
+        transparent 1px 12px
+      ),
+      radial-gradient(
+        circle at 20% 0%,
+        oklch(0.72 0.18 300 / 0.35) 0%,
+        transparent 45%
+      ),
+      radial-gradient(
+        circle at 80% 15%,
+        oklch(0.65 0.2 200 / 0.2) 0%,
+        transparent 40%
+      ),
+      radial-gradient(
+        circle at 1px 1px,
+        oklch(0.45 0.15 270 / 0.11) 1px,
+        transparent 0
+      );
+    background-size:
+      100% 100%,
+      100% 100%,
+      100% 100%,
+      100% 100%,
+      24px 24px;
+    background-attachment: fixed;
+  }
+
+  html.nineties body {
+    font-family:
+      Georgia,
+      'Times New Roman',
+      Times,
+      serif;
+    letter-spacing: 0.01em;
+    background: transparent;
+  }
+
+  html.nineties code,
+  html.nineties kbd,
+  html.nineties pre,
+  html.nineties .font-mono {
+    font-family:
+      ui-monospace,
+      'Courier New',
+      Courier,
+      monospace;
+  }
+
+  html.nineties ::selection {
+    background-color: oklch(0.92 0.18 95);
+    color: oklch(0.14 0.03 285);
+  }
+
+  /*
+   * Legacy console: dark project sidebar on a light workspace (classic split chrome).
+   * Descendants use sidebar-scoped tokens so Tailwind utilities read correctly inside the nav.
+   */
+  html.legacy .console-sidebar {
+    --background: var(--sidebar);
+    --foreground: var(--sidebar-foreground);
+    --muted: var(--sidebar-accent);
+    --muted-foreground: #8b9cb3;
+    --accent: var(--sidebar-accent);
+    --accent-foreground: var(--sidebar-accent-foreground);
+    --border: var(--sidebar-border);
+    --card: var(--sidebar-accent);
+    --ring: var(--sidebar-ring);
+    --secondary: var(--sidebar-accent);
+    --secondary-foreground: var(--sidebar-foreground);
+    background-color: var(--sidebar);
+    border-color: var(--sidebar-border);
+    color: var(--sidebar-foreground);
+  }
+
+  html.legacy .console-sidebar img[alt='Appwrite'] {
+    filter: brightness(0) invert(1);
+  }
+
+  html.legacy .console-sidebar p.uppercase {
+    color: #6d7f99;
+  }
+
+  html.legacy .project-layout-container > div[class*='sticky'] > header {
+    background-color: #ffffff;
+    border-color: #e4e8ef;
+  }
+
+  html.legacy .legacy-theme-header {
+    background-color: var(--legacy-header-bg);
+  }
+
+  html.legacy .legacy-theme-header h1 {
+    color: #f02e65 !important;
+    font-weight: 600 !important;
+    font-size: 1.625rem !important;
+    letter-spacing: -0.02em;
+  }
+
+  html.legacy .project-layout-container .rounded-xl.border.border-border,
+  html.legacy .project-layout-container .rounded-xl.border.border-border.bg-card\/50 {
+    background-color: #ffffff;
+    border-color: #e8ebf0;
+    box-shadow: var(--legacy-card-shadow);
+  }
+
+  html.legacy
+    .project-layout-container
+    [role='tab'][aria-selected='true']
+    .text-\[18px\] {
+    color: #f02e65;
+  }
+
+  html.legacy
+    .project-layout-container
+    [role='tab'][aria-selected='true']
+    .text-\[12px\]:not(.font-medium) {
+    color: color-mix(in srgb, #f02e65 70%, #6b7c93);
+  }
+
+  html.legacy .project-layout-container [role='tab'][aria-selected='true'] {
+    color: #f02e65;
+  }
+
+  html.legacy
+    .project-layout-container
+    [role='tab'][aria-selected='true']
+    .bg-foreground,
+  html.legacy
+    .project-layout-container
+    [role='tablist']
+    [aria-selected='true']
+    .bg-foreground {
+    background-color: #f02e65;
+  }
+
+  html.legacy
+    .project-layout-container
+    [role='tablist']
+    a[role='tab'][aria-selected='true'],
+  html.legacy
+    .project-layout-container
+    [role='tablist']
+    button[role='tab'][aria-selected='true'] {
+    color: #f02e65;
+  }
+
+  html.legacy .legacy-theme-header [role='tab'] {
+    color: color-mix(in srgb, #f02e65 68%, #6b7c93);
+  }
+
+  html.legacy .legacy-theme-header [role='tab'][aria-selected='true'] {
+    color: #f02e65 !important;
+  }
+
+  html.legacy .legacy-theme-header .border-border {
+    border-color: color-mix(in srgb, #f02e65 10%, #e4e8ef);
+  }
+
+  html.legacy {
+    --brand-cta: #f02e65;
+    --brand-cta-foreground: #ffffff;
+  }
+}
+
+/*
+ * Custom themes (crazy, stealth, premium, high-contrast, barbie, nineties): CTA ring and hover follow theme --primary
+ * instead of the light/dark luxury chrome. Inner button already uses bg-primary.
+ */
+html:is(.crazy, .stealth, .premium, .high-contrast, .barbie, .nineties) .upgrade-button-wrapper {
+  background: var(--brand-cta);
+}
+
+html:is(.crazy, .stealth, .premium, .high-contrast, .barbie, .nineties) .upgrade-button-wrapper:hover {
+  filter: brightness(1.1);
+}
+
+html:is(.crazy, .stealth, .premium, .high-contrast, .barbie, .nineties) .upgrade-button-wrapper::before,
+html:is(.crazy, .stealth, .premium, .high-contrast, .barbie, .nineties) .upgrade-button-wrapper::after {
+  opacity: 0;
+  animation: none;
+}
+
+html:is(.crazy, .stealth, .premium, .high-contrast, .barbie, .nineties) .upgrade-button-wrapper:hover::after {
+  opacity: 0;
+}

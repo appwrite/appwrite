@@ -4,7 +4,6 @@ import { cn } from '@/lib/utils'
 import {
   RESOURCE_CARD_GRID_CLASSNAME,
   RESOURCE_CARD_MEDIA_SHELL_CLASSNAME,
-  RESOURCE_CARD_SHELL_CLASSNAME,
 } from '../shared/ResourceCard'
 import { File, List, LayoutGrid, ArrowLeft, AlertCircle } from 'lucide-react'
 import { formatBytes } from '@/lib/utils/mock-data'

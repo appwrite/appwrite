@@ -24,7 +24,7 @@ function ResizablePanelGroup({
       direction={direction}
       style={{
         ...style,
-        direction: groupDirection,
+        direction: groupDirection === 'auto' ? undefined : groupDirection,
       }}
       className={cn(
         'flex h-full w-full data-[panel-group-direction=vertical]:flex-col',

@@ -64,7 +64,7 @@ export function getMarketingPageMetaTags(input: MarketingPageMetaInput): MetaTag
             cta: input.ogImageCta,
           }),
       siteOrigin,
-    }) as unknown as MetaTag[],
+    }),
   )
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import type { DateRange } from 'react-day-picker'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
@@ -21,7 +21,7 @@ import {
   normalizeUsageDateRangeSelection,
   resetStableUsageChartDateRange,
 } from '@/lib/usage/usage-date-range'
-import { getUsageDateRangePresetByValue } from '@/lib/usage/usage-date-range-presets'
+import { useRollingDateRange } from './use-rolling-date-range'
 import {
   syncConsoleAccountAfterMutation,
   updateAccountPrefs,
@@ -43,7 +43,6 @@ export function useUsageChartFilters(
   const accountPrefs = (account as Models.User | undefined)?.prefs as
     | UserPrefs
     | undefined
-  const [rollingRangeNonce, setRollingRangeNonce] = useState(0)
 
   const previousAccountIdRef = useRef(accountId)
   if (previousAccountIdRef.current !== accountId) {
@@ -51,24 +50,16 @@ export function useUsageChartFilters(
     previousAccountIdRef.current = accountId
   }
 
-  const usageFiltersPrefsKey = useMemo(() => {
-    const serialized = parseUsageChartDateRangeFromPrefs(accountPrefs)
-    const interval = parseUsageChartIntervalFromPrefs(accountPrefs)
-    if (serialized) {
-      return `${serialized.preset ?? ''}|${serialized.from ?? ''}|${serialized.to ?? ''}|${interval ?? ''}`
-    }
-    return `default:${accountId ?? 'anonymous'}`
-  }, [accountPrefs, accountId])
-
-  const planIntervalsKey = plan?.usageLogsIntervals?.join(',') ?? ''
-
   const dateRangePresetId = useMemo(() => {
     const serialized = parseUsageChartDateRangeFromPrefs(accountPrefs)
     if (serialized?.preset) return serialized.preset
     // Default overview range is rolling last 24 hours when nothing is saved.
     if (!serialized) return '24h'
     return null
-  }, [usageFiltersPrefsKey, accountPrefs])
+  }, [accountPrefs])
+
+  const { rollingDateRange, refreshRollingDateRange } =
+    useRollingDateRange(dateRangePresetId)
 
   const { dateRange, chartInterval } = useMemo(() => {
     const filters = resolveUsageChartFiltersFromPrefs(accountPrefs, plan)
@@ -76,16 +67,13 @@ export function useUsageChartFilters(
     let resolvedDateRange = filters.dateRange
     let resolvedChartInterval = filters.chartInterval
 
-    if (dateRangePresetId) {
-      const preset = getUsageDateRangePresetByValue(dateRangePresetId)
-      if (preset) {
-        resolvedDateRange = preset.getRange()
-        resolvedChartInterval = resolveUsageChartInterval(
-          filters.chartInterval,
-          resolvedDateRange,
-          plan,
-        )
-      }
+    if (rollingDateRange) {
+      resolvedDateRange = rollingDateRange
+      resolvedChartInterval = resolveUsageChartInterval(
+        filters.chartInterval,
+        resolvedDateRange,
+        plan,
+      )
     }
 
     const clampedDateRange =
@@ -100,19 +88,7 @@ export function useUsageChartFilters(
       dateRange: clampedDateRange,
       chartInterval: resolvedChartInterval,
     }
-  }, [
-    usageFiltersPrefsKey,
-    dateRangePresetId,
-    rollingRangeNonce,
-    accountPrefs,
-    plan,
-    planIntervalsKey,
-    logRetentionHours,
-  ])
-
-  const refreshRollingDateRange = useCallback(() => {
-    setRollingRangeNonce((nonce) => nonce + 1)
-  }, [])
+  }, [rollingDateRange, accountPrefs, plan, logRetentionHours])
 
   const updateMutation = useMutation({
     mutationFn: async (next: {

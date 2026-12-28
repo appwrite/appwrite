@@ -27,10 +27,10 @@ async function setupNativeSuite(
   browser: import('@playwright/test').Browser,
   engine: NativeEngine,
   namePrefix: string,
-  use: (suite: NativeSuite) => Promise<void>,
+  provide: (suite: NativeSuite) => Promise<void>,
 ) {
   if (!env.E2E_ORG_ID) {
-    await use({
+    await provide({
       project: { projectId: '', projectName: '' },
       database: { engine, databaseId: '', databaseName: '' },
     })
@@ -55,7 +55,7 @@ async function setupNativeSuite(
       engine,
       { namePrefix },
     )
-    await use({ project, database })
+    await provide({ project, database })
   } finally {
     try {
       if (project?.projectId) {
@@ -68,24 +68,24 @@ async function setupNativeSuite(
 }
 
 export const mysqlTest = base.extend<
-  Record<string, never>,
+  object,
   { mysqlSuite: NativeSuite }
 >({
   mysqlSuite: [
-    async ({ browser }, use) => {
-      await setupNativeSuite(browser, 'mysql', 'e2e-sqlm', use)
+    async ({ browser }, provide) => {
+      await setupNativeSuite(browser, 'mysql', 'e2e-sqlm', provide)
     },
     { scope: 'worker', timeout: DATABASE_SUITE_FIXTURE_TIMEOUT_MS },
   ],
 })
 
 export const postgresTest = base.extend<
-  Record<string, never>,
+  object,
   { postgresSuite: NativeSuite }
 >({
   postgresSuite: [
-    async ({ browser }, use) => {
-      await setupNativeSuite(browser, 'postgres', 'e2e-sqlp', use)
+    async ({ browser }, provide) => {
+      await setupNativeSuite(browser, 'postgres', 'e2e-sqlp', provide)
     },
     { scope: 'worker', timeout: DATABASE_SUITE_FIXTURE_TIMEOUT_MS },
   ],

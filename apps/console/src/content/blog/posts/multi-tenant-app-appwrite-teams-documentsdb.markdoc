@@ -28,7 +28,7 @@ faqs:
 
 Every multi-tenant SaaS product has the same bug waiting in it. Somewhere in the codebase a query forgets the `WHERE tenant_id = ?` clause, and one customer sees another customer's data. The usual defense is discipline. Every table gets a tenant column, middleware injects the filter, and code review catches the misses. That holds up until one new query ships without the filter.
 
-The alternative is to let Appwrite refuse cross-tenant requests, so the application never has to remember a filter. [Formwrite](https://formwrite.appwrite.network) is built that way. It is a multi-tenant forms builder in the style of Typeform or Google Forms. Every workspace is an [Appwrite Team](https://appwrite.io/docs/products/auth/teams), each workspace's data lives in its own [DocumentsDB](https://appwrite.io/docs/products/databases/documentsdb) collections, and no application code filters by tenant. The app is live and the [source is on GitHub](https://github.com/adityaoberai/formwrite).
+The alternative is to let Appwrite refuse cross-tenant requests, so the application never has to remember a filter. Formwrite is built that way. It is a multi-tenant forms builder in the style of Typeform or Google Forms. Every workspace is an [Appwrite Team](https://appwrite.io/docs/products/auth/teams), each workspace's data lives in its own [DocumentsDB](https://appwrite.io/docs/products/databases/documentsdb) collections, and no application code filters by tenant. The [source is on GitHub](https://github.com/adityaoberai/formwrite).
 
 # Multi-tenancy with Appwrite Teams in one paragraph
 
@@ -651,7 +651,7 @@ Collection-per-tenant makes cross-tenant analytics harder. If you ever need "tot
 
 The pieces that made Formwrite work are all general. One team per tenant, resources granted to `Role.team`, a session client for every user action, and an admin client only where Appwrite cannot act on the user's behalf. The admin client always takes the tenant ID from the request and checks membership first. On Appwrite Sites that admin client runs on an ephemeral API key that arrives with each request, so the deployment stores no secret at all. DocumentsDB fits wherever your users decide the shape of the data rather than you, which describes forms, surveys, CMS content, and most user-generated structures.
 
-Try the live app at [formwrite.appwrite.network](https://formwrite.appwrite.network) and read the full source, including the builder, theming, and the end-to-end isolation test, in the [Formwrite repository](https://github.com/adityaoberai/formwrite). To build your own, start with these docs:
+Read the full source, including the builder, theming, and the end-to-end isolation test, in the [Formwrite repository](https://github.com/adityaoberai/formwrite). To build your own, start with these docs:
 
 - [Multi-tenancy with Teams](https://appwrite.io/docs/products/auth/multi-tenancy)
 - [Teams and roles](https://appwrite.io/docs/products/auth/teams)

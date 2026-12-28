@@ -232,8 +232,8 @@ export function DeployingView({ siteId, deploymentId }: DeployingViewProps) {
   const screenshotUrl = useMemo(() => {
     if (!deployment) return null
     const screenshotId = isDark
-      ? (deployment as unknown).screenshotDark
-      : (deployment as unknown).screenshotLight
+      ? deployment.screenshotDark
+      : deployment.screenshotLight
     if (!screenshotId || !projectId) return null
     return getSiteScreenshotFilePreviewUrl(projectId, {
       bucketId: SITE_SCREENSHOTS_BUCKET_ID,

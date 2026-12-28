@@ -7,70 +7,7 @@ import type { CoverRenderData, CoverCardsAngledIconVisibility } from '@/lib/cove
 
 export type { CoverCardsAngledIconVisibility } from '@/lib/cover-generator/types'
 
-export const COVER_CARDS_ANGLED_ICON_VISIBILITY_OPTIONS = [
-  { value: 'visible', label: 'Visible' },
-  { value: 'fade', label: 'Faded' },
-  { value: 'hidden', label: 'Hidden' },
-] as const
-
-export const COVER_CARDS_ANGLED_FADED_ICON_OPACITY = 0.35
-
-export const COVER_CARDS_ANGLED_HALO_EMPTY_OPACITY = 0.6
-
 export const COVER_CARDS_ANGLED_ICON_SLOTS = 12
-
-export const COVER_CARDS_ANGLED_HALO_GRID_COLUMNS = 6
-
-export const COVER_CARDS_ANGLED_HALO_BOTTOM_ROWS = 2
-
-export type CoverCardsAngledGridCell =
-  | { kind: 'empty' }
-  | { kind: 'filled'; iconIndex: number }
-
-export type CoverCardsAngledHaloGrid = {
-  columns: number
-  rows: number
-  cells: CoverCardsAngledGridCell[]
-}
-
-/**
- * Frame the filled icon block with empty cards on top, left, right, and bottom.
- * Default 4×3 selection sits in a 6-wide grid with two full-width bottom rows.
- */
-export function buildCoverCardsAngledHaloGrid(
-  filledColumns: number,
-  filledRows: number,
-): CoverCardsAngledHaloGrid {
-  const gridColumns = Math.max(
-    COVER_CARDS_ANGLED_HALO_GRID_COLUMNS,
-    filledColumns + 2,
-  )
-  const gridRows = 1 + filledRows + COVER_CARDS_ANGLED_HALO_BOTTOM_ROWS
-  const filledColStart = Math.floor((gridColumns - filledColumns) / 2)
-  const filledRowStart = 1
-
-  const cells: CoverCardsAngledGridCell[] = []
-
-  for (let row = 0; row < gridRows; row += 1) {
-    for (let col = 0; col < gridColumns; col += 1) {
-      const inFilledRow =
-        row >= filledRowStart && row < filledRowStart + filledRows
-      const inFilledCol =
-        col >= filledColStart && col < filledColStart + filledColumns
-
-      if (inFilledRow && inFilledCol) {
-        const iconIndex =
-          (row - filledRowStart) * filledColumns + (col - filledColStart)
-        cells.push({ kind: 'filled', iconIndex })
-        continue
-      }
-
-      cells.push({ kind: 'empty' })
-    }
-  }
-
-  return { columns: gridColumns, rows: gridRows, cells }
-}
 
 export const COVER_CARDS_ANGLED_DEFAULT_ICONS = [
   '/icons/appwrite.svg',
@@ -141,11 +78,6 @@ export function parseCoverCardsAngledIconVisibility(
   return 'visible'
 }
 
-export type CoverCardsAngledIconSlot = {
-  src: string
-  visibility: CoverCardsAngledIconVisibility
-}
-
 export function getCoverCardsAngledIconKeys(): CoverCardsAngledIconKey[] {
   return [...COVER_CARDS_ANGLED_ICON_KEYS]
 }
@@ -160,16 +92,6 @@ export function buildCoverCardsAngledDefaultIconParams(): Record<
       COVER_CARDS_ANGLED_DEFAULT_ICONS[index] ?? '/icons/appwrite.svg',
     ]),
   ) as Record<CoverCardsAngledIconKey, string>
-}
-
-export function getCoverCardsAngledLayoutResetFields() {
-  return {
-    columns: COVER_CARDS_ANGLED_GRID.columns.default,
-    rows: COVER_CARDS_ANGLED_GRID.rows.default,
-    iconSize: COVER_CARDS_ANGLED_GRID.iconSize.default,
-    gap: COVER_CARDS_ANGLED_GRID.gap.default,
-    ...COVER_CARDS_ANGLED_3D_DEFAULTS,
-  }
 }
 
 export function normalizeCoverCardsAngledData(
@@ -253,27 +175,6 @@ export function normalizeCoverCardsAngledData(
   }
 }
 
-export function getCoverCardsAngledIconSlots(
-  data: Extract<CoverRenderData, { template: 'cards-angled' }>,
-): CoverCardsAngledIconSlot[] {
-  const normalized = normalizeCoverCardsAngledData(data)
-  const slotCount = Math.min(
-    normalized.columns * normalized.rows,
-    COVER_CARDS_ANGLED_ICON_SLOTS,
-  )
-
-  return getCoverCardsAngledIconKeys()
-    .slice(0, slotCount)
-    .map((key, index) => {
-      const visibilityKey = getCoverCardsAngledIconVisibilityKey(key)
-      const value = normalized[key]?.trim()
-      return {
-        src: value || COVER_CARDS_ANGLED_DEFAULT_ICONS[index] || '/icons/appwrite.svg',
-        visibility: normalized[visibilityKey] ?? 'visible',
-      }
-    })
-}
-
 export function getCoverCardsAngledIcons(
   data: Extract<CoverRenderData, { template: 'cards-angled' }>,
 ): string[] {
@@ -289,16 +190,4 @@ export function getCoverCardsAngledIcons(
       const value = normalized[key]?.trim()
       return value || COVER_CARDS_ANGLED_DEFAULT_ICONS[index] || '/icons/appwrite.svg'
     })
-}
-
-export function getCoverCardsAngledIconCardMetrics(iconSize: number) {
-  const padding = Math.max(10, Math.round(iconSize * (28 / 120)))
-  const cardSize = padding * 2 + iconSize
-  const radius = Math.max(14, Math.round(iconSize * (32 / 120)))
-
-  return { padding, cardSize, radius }
-}
-
-export function isCoverDomPreviewTemplate(template: string): boolean {
-  return template === 'screenshot-angled' || template === 'cards-angled'
 }

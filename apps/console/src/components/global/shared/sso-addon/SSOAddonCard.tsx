@@ -321,6 +321,7 @@ export function SSOAddonCard({
           size="sm"
           className="h-9 text-[13px]"
           onClick={() => navigateToUpgradeWizard(navigate, orgId)}
+          {...analyticsAttrs('sso-addon-upgrade')}
         >
           {t('Upgrade plan')}
         </Button>

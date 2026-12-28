@@ -34,3 +34,41 @@ services:
       timeout: 3s
       retries: 10
       start_period: 15s
+
+  # Two servers for the cross-replica checks: clickhouse-a's {cluster} macro
+  # names a cluster of both, and clickhouse-b is the replica that lags.
+  clickhouse-a:
+    image: clickhouse/clickhouse-server:25.11-alpine
+    hostname: clickhouse-a
+    environment:
+      - CLICKHOUSE_DB=default
+      - CLICKHOUSE_USER=default
+      - CLICKHOUSE_PASSWORD=clickhouse
+      - CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1
+    volumes:
+      - ./tests/E2E/resources/clickhouse-pair.xml:/etc/clickhouse-server/config.d/pair.xml:ro
+    ports:
+      - "18224:8123"
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--host=localhost", "--port=9000", "-q", "SELECT 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+
+  clickhouse-b:
+    image: clickhouse/clickhouse-server:25.11-alpine
+    hostname: clickhouse-b
+    environment:
+      - CLICKHOUSE_DB=default
+      - CLICKHOUSE_USER=default
+      - CLICKHOUSE_PASSWORD=clickhouse
+      - CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1
+    ports:
+      - "18225:8123"
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--host=localhost", "--port=9000", "-q", "SELECT 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 15s

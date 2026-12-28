@@ -51,7 +51,7 @@ export async function signUpWithGithub() {
 };
 ```
 
-The `createOAuth2Token` method redirects the user to the OAuth provider, and then the OAuth provider redirects the user back to the `/OAuth` route with the `userId`, `secret` and `state` URL query parameters. The `state` is the value stored in the `oauth-state` cookie, which lets the callback check that this browser started the sign-in.
+The `createOAuth2Token` method redirects the user to the OAuth provider, and then the OAuth provider redirects the user back to the `/OAuth` route with the `tokenId`, `secret` and `state` URL query parameters. The `state` is the value stored in the `oauth-state` cookie, which lets the callback check that this browser started the sign-in.
 
 ## OAuth form {% #oauth-form %}
 
@@ -91,7 +91,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 export async function GET(request) {
-  const userId = request.nextUrl.searchParams.get("userId");
+  const tokenId = request.nextUrl.searchParams.get("tokenId");
   const secret = request.nextUrl.searchParams.get("secret");
   const state = request.nextUrl.searchParams.get("state");
 
@@ -105,7 +105,7 @@ export async function GET(request) {
 
   const { account } = await createAdminClient();
   const session = await account.createSession({
-    userId,
+    tokenId,
     secret
   });
 

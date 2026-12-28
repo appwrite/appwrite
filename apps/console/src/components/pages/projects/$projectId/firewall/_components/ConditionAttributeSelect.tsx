@@ -1,5 +1,6 @@
-import { useState, type LucideIcon } from 'react'
+import { useState } from 'react'
 import {
+  type LucideIcon,
   Activity,
   AppWindow,
   Building,

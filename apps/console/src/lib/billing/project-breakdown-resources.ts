@@ -723,6 +723,34 @@ export function groupBillingProjectResources(
   }))
 }
 
+type RecordedBillingLine = {
+  resourceId?: string | null
+  type?: string | null
+  amount: number
+}
+
+/**
+ * Recorded invoice lines that no usage category shows. Cloud records a usage
+ * line for every metric a project used, priced or not: metrics billed inside
+ * another resource (builds and deployments storage are part of storage) and
+ * metrics no plan charges for (users) arrive as $0 lines. Those carry no
+ * charge and no category, so they are left out; any other line is kept.
+ */
+export function getUncategorizedBillingLines<T extends RecordedBillingLine>(
+  items: readonly T[],
+  categories: readonly BillingProjectResourceCategoryGroup[],
+): T[] {
+  return items.filter(
+    (item) =>
+      !(item.type === 'usage' && item.amount === 0) &&
+      !categories.some((category) =>
+        category.resources.some(
+          (resource) => resource.resourceId === item.resourceId,
+        ),
+      ),
+  )
+}
+
 export type BillingProjectBreakdown = {
   projectId: string
   projectName: string
@@ -737,21 +765,12 @@ export type AggregationResourceLike = {
   name?: string
 }
 
-const BILLING_PLAN_RESOURCE_PROPERTY_MAP: Record<string, string> = {
-  bandwidth: 'bandwidth',
-  storage: 'storage',
-  users: 'users',
-  executions: 'executions',
+const BILLING_PLAN_RESOURCE_PROPERTY_MAP: Partial<
+  Record<string, keyof Models.BillingPlan>
+> = {
   gbHours: 'GBHours',
   databaseReads: 'databasesReads',
   databaseWrites: 'databasesWrites',
-  imageTransformations: 'imageTransformations',
-  screenshotsGenerated: 'screenshotsGenerated',
-  authPhone: 'authPhone',
-  realtime: 'realtime',
-  realtimeMessages: 'realtimeMessages',
-  realtimeBandwidth: 'realtimeBandwidth',
-  reviewCredits: 'reviewCredits',
 }
 
 function getBillingPlanRawResourceLimit(
@@ -760,9 +779,13 @@ function getBillingPlanRawResourceLimit(
 ): number | null {
   if (!plan) return null
 
-  const planProperty = BILLING_PLAN_RESOURCE_PROPERTY_MAP[planKey] || planKey
-  const limitValue = (plan as unknown as Record<string, unknown>)[planProperty]
-  if (limitValue === null || limitValue === undefined) return null
+  const planProperty = BILLING_PLAN_RESOURCE_PROPERTY_MAP[planKey]
+  // Plans can include new metrics before they appear in the generated SDK.
+  const limitValue: unknown = planProperty
+    ? plan[planProperty]
+    : Reflect.get(plan, planKey)
+  if (typeof limitValue !== 'number' && typeof limitValue !== 'string')
+    return null
 
   const numValue = Number(limitValue)
   if (!Number.isFinite(numValue)) return null

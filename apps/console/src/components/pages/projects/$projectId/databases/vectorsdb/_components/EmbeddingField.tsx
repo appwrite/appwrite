@@ -205,7 +205,11 @@ export function EmbeddingField({
     }
   }, [])
 
+  const previousEmbedding = useRef(value)
   useEffect(() => {
+    // Invalid drafts stay editable until a new embedding arrives.
+    if (previousEmbedding.current === value) return
+    previousEmbedding.current = value
     if (!hasEmbedding) {
       if (mode === 'external' && externalText.trim() === '') {
         setExternalText('')
@@ -228,9 +232,7 @@ export function EmbeddingField({
         setExternalError(null)
       }
     }
-    // Only sync when the stored embedding identity changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasEmbedding, value])
+  }, [hasEmbedding, value, mode, externalText])
 
   const dimensionMismatch =
     typeof expectedDimension === 'number' &&

@@ -50,7 +50,7 @@ function RecoveryPage() {
       setIsSuccess(true)
       toast.success(t('Recovery email sent'))
     },
-    onError: (error: unknown) => {
+    onError: (error) => {
       console.error('Recovery error:', error)
       toast.error(error.message || t('Failed to send recovery email'))
     },

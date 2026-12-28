@@ -14,9 +14,8 @@ export const SITEMAP_EXCLUDED_EXACT_PATHS = [
   '/mfa',
   '/verify-email',
   '/init',
+  '/rewind',
   '/comps',
-  '/blocks',
-  '/cache',
   '/domains/continue',
   '/llms/txt',
   '/llms-full/txt',
@@ -50,6 +49,7 @@ export const SITEMAP_EXCLUDED_PATH_PREFIXES = [
   '/_api/',
   '/_protected/',
   '/debug/',
+  '/rewind/',
 ] as const
 
 export function normalizeSitemapPath(pathname: string): string {

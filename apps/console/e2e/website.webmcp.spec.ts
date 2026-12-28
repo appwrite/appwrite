@@ -2,12 +2,19 @@ import type { ToolError } from '../src/lib/webmcp/calls'
 import type { Page } from '@playwright/test'
 import { RUNTIME_CONFIG_WINDOW_KEY } from '../src/lib/runtime-config-shared'
 import { expect, test } from './fixtures'
-import { WEBMCP_CHANNEL, openAsAgent, type WebMcpAgent } from './helpers/webmcp'
+import {
+  WEBMCP_CHANNEL,
+  openAsAgent,
+  toolAnswers,
+  usesNativeWebMcp,
+  type WebMcpAgent,
+} from './helpers/webmcp'
 
 /**
  * WebMCP tools on appwrite.io, called the way a browser agent calls them:
- * getTools() to discover, executeTool() to run. Runs against Chrome's native
- * API with E2E_WEBMCP_CHANNEL=chrome, otherwise against a spec-shaped registry.
+ * getTools() to discover, executeTool() to run. Runs against the browser's
+ * native API where it has one (Playwright's Chromium since 1.66, or Chrome with
+ * E2E_WEBMCP_CHANNEL=chrome), otherwise against a spec-shaped registry.
  */
 test.use({
   channel: WEBMCP_CHANNEL,
@@ -312,9 +319,19 @@ test('a call cancelled before the page connects its handlers is answered', async
       (error: Error) => ({ code: error.name }),
     )
   })
-  // Chrome rejects an aborted executeTool() itself; the registry passes the
-  // page's own answer through, which shows the waiting call was released.
-  expect(result.code).toBe(WEBMCP_CHANNEL ? 'AbortError' : 'cancelled')
+  // The page released the waiting call with its own answer...
+  await expect
+    .poll(async () =>
+      (await toolAnswers<{ code?: string }>(page, 'search_docs')).map(
+        (answer) => answer.code,
+      ),
+    )
+    .toEqual(['cancelled'])
+  // ...which the registry passes on; Chrome rejects an aborted executeTool()
+  // itself and drops it.
+  expect(result.code).toBe(
+    (await usesNativeWebMcp(page)) ? 'AbortError' : 'cancelled',
+  )
 })
 
 test('a self-hosted console registers no Appwrite Cloud tools', async ({

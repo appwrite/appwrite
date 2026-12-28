@@ -134,7 +134,9 @@ export function InitOrgPromoBanner() {
             </Badge>
             {content.day ? (
               <span className="relative z-10 hidden shrink-0 text-[10px] font-semibold uppercase tracking-[0.2em] text-foreground sm:inline">
-                {t('Day')} {content.day}
+                {content.dayLabel
+                  ? t(content.dayLabel)
+                  : `${t('Day')} ${content.day}`}
               </span>
             ) : null}
           </>

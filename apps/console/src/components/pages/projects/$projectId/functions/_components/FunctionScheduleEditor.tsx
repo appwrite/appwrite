@@ -183,7 +183,7 @@ export function FunctionScheduleEditor({
       {cronLocked && (
         <p className="text-[12px] text-muted-foreground">
           {t('Cron schedules are available on paid plans.')}{' '}
-          <UpgradePlanLink orgId={orgId} /> {t('to use cron.')}
+          <UpgradePlanLink orgId={orgId} analytics="function-cron-upgrade" /> {t('to use cron.')}
         </p>
       )}
 
@@ -210,7 +210,7 @@ export function FunctionScheduleEditor({
                   {t(
                     'This function keeps running on its current interval. A new interval must be {minutes} minutes or longer.',
                   ).replace('{minutes}', String(intervalMinimum))}{' '}
-                  <UpgradePlanLink orgId={orgId} />{' '}
+                  <UpgradePlanLink orgId={orgId} analytics="function-interval-below-minimum-upgrade" />{' '}
                   {t('to use shorter intervals.')}
                 </p>
               </AlertDescription>
@@ -227,7 +227,7 @@ export function FunctionScheduleEditor({
                   {t(
                     'Your plan supports intervals of {minutes} minutes or longer.',
                   ).replace('{minutes}', String(intervalMinimum))}{' '}
-                  <UpgradePlanLink orgId={orgId} />{' '}
+                  <UpgradePlanLink orgId={orgId} analytics="function-interval-upgrade" />{' '}
                   {t('to use shorter intervals.')}
                 </p>
               </AlertDescription>
@@ -384,7 +384,7 @@ export function FunctionScheduleEditor({
                   {t(
                     'This function keeps running on its current cron until you switch it to an interval.',
                   )}{' '}
-                  <UpgradePlanLink orgId={orgId} />{' '}
+                  <UpgradePlanLink orgId={orgId} analytics="function-cron-locked-upgrade" />{' '}
                   {t('to edit cron schedules.')}
                 </p>
               </AlertDescription>

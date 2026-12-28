@@ -414,7 +414,7 @@ export function TeamOverview() {
               </p>
               <p className="text-[12px] text-muted-foreground">
                 {(() => {
-                  const parts = [
+                  const parts: React.ReactNode[] = [
                     `${totalMembers} ${totalMembers !== 1 ? t('members') : t('member')}`,
                   ]
                   if (team.$createdAt) {

@@ -1,5 +1,5 @@
 import { redirect } from '@tanstack/react-router'
-import { bucketsQueryOptions } from '@/lib/react-query/hooks'
+import { bucketsQueryOptions } from '@/lib/react-query/hooks/storage'
 
 /** Placeholder bucket id (same pattern as database `tables/-/rows`). */
 export const STORAGE_PLACEHOLDER_BUCKET_ID = '-' as const

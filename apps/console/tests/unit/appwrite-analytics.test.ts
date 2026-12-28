@@ -69,7 +69,9 @@ mock.module('@appwrite.io/console', () => ({
 const { resetAppwriteAnalyticsForTests, startAppwriteAnalytics } = await import(
   '@/lib/appwrite-analytics'
 )
-const { trackEvent, trackPageView } = await import('@/lib/analytics')
+const { setAnalyticsPageProps, trackEvent, trackPageView } = await import(
+  '@/lib/analytics'
+)
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -150,6 +152,22 @@ describe('appwrite analytics', () => {
     await flush()
     expect(calls.at(-1)).toBe(
       'track:Form Submitted:https://cloud.appwrite.io/console/recover:undefined:{"form":"enterprise","auth":"guest","plan":"none","lang":"en"}',
+    )
+  })
+
+  test('events carry the open page props until it closes, and their own props win', async () => {
+    startAppwriteAnalytics()
+    setAnalyticsPageProps({ source: 'header-upgrade', mode: 'change' })
+    trackEvent('Button Clicked', { mode: 'create' })
+    setAnalyticsPageProps(null)
+    trackEvent('Button Clicked')
+    await flush()
+    const tracked = calls.filter((call) => call.startsWith('track:'))
+    expect(tracked.at(-2)).toEndWith(
+      ':{"source":"header-upgrade","mode":"create","auth":"guest","plan":"none","lang":"en"}',
+    )
+    expect(tracked.at(-1)).toEndWith(
+      ':{"auth":"guest","plan":"none","lang":"en"}',
     )
   })
 

@@ -7,12 +7,14 @@ use Utopia\Database\Database;
 abstract class Filter
 {
     private array $params;
-    private ?Database $dbForProject;
+    private ?Database $dbForProject = null;
 
-    public function __construct(?Database $dbForProject = null, array $params = [])
+    /**
+     * @param (\Closure(): Database)|null $getProjectDB
+     */
+    public function __construct(private readonly ?\Closure $getProjectDB = null, array $params = [])
     {
         $this->params = $params;
-        $this->dbForProject = $dbForProject;
     }
 
     /**
@@ -32,6 +34,10 @@ abstract class Filter
      */
     public function getDbForProject(): ?Database
     {
+        if ($this->dbForProject === null && $this->getProjectDB !== null) {
+            $this->dbForProject = ($this->getProjectDB)();
+        }
+
         return $this->dbForProject;
     }
 

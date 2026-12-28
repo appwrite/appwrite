@@ -77,7 +77,6 @@ import {
   resetImageTransformQualitySection,
   resetImageTransformSizeSection,
   resetImageTransformStyleSection,
-  IMAGE_GRAVITY_AUTO,
   TRANSFORM_IMAGE_GRAVITY_GRID_ROWS,
   type ImageTransformState,
   type StorageInspectorPreviewDefaults,
@@ -94,7 +93,10 @@ import { ICON_NO_RTL_FLIP_CLASS } from '@/lib/layout/force-ltr'
 
 type TransformWizardCanvasMode = 'edit' | 'compare'
 
-const GRAVITY_PICKER_ICON: Record<ImageGravity, LucideIcon> = {
+const GRAVITY_PICKER_ICON: Record<
+  (typeof TRANSFORM_IMAGE_GRAVITY_GRID_ROWS)[number][number],
+  LucideIcon
+> = {
   [ImageGravity.Topleft]: CornerUpLeft,
   [ImageGravity.Top]: ArrowUp,
   [ImageGravity.Topright]: CornerUpRight,
@@ -428,7 +430,7 @@ function previewDownloadExtension(
   const fromMime = PREVIEW_DOWNLOAD_MIME_EXT[baseMime]
   if (fromMime) return fromMime
   if (output != null) {
-    const s = String(output as unknown as string).toLowerCase()
+    const s = String(output).toLowerCase()
     if (s === 'jpeg' || s === 'jpg') return 'jpg'
     if (/^[a-z0-9]+$/.test(s)) return s
   }
@@ -1432,10 +1434,11 @@ export function TransformImageWizard({
                           }),
                         )}
                         {(() => {
-                          const autoSelected = state.gravity === IMAGE_GRAVITY_AUTO
+                          const autoSelected =
+                            state.gravity === ImageGravity.Auto
                           return (
                             <button
-                              key={IMAGE_GRAVITY_AUTO}
+                              key={ImageGravity.Auto}
                               type="button"
                               className={cn(
                                 'relative col-span-3 flex min-h-10 w-full min-w-0 items-center justify-center gap-1.5',
@@ -1447,13 +1450,13 @@ export function TransformImageWizard({
                                   ? 'z-[1] bg-primary/[0.12] text-primary ring-1 ring-inset ring-primary/40 dark:bg-primary/18 dark:ring-primary/55'
                                   : 'text-muted-foreground',
                               )}
-                              aria-label={IMAGE_GRAVITY_AUTO}
+                              aria-label={ImageGravity.Auto}
                               aria-pressed={autoSelected}
-                              title={IMAGE_GRAVITY_AUTO}
+                              title={ImageGravity.Auto}
                               onClick={() =>
                                 setState((s) => ({
                                   ...s,
-                                  gravity: IMAGE_GRAVITY_AUTO,
+                                  gravity: ImageGravity.Auto,
                                 }))
                               }
                             >
@@ -1466,7 +1469,7 @@ export function TransformImageWizard({
                                 aria-hidden
                               />
                               <span className="font-mono text-[11px] leading-none tracking-wide">
-                                {IMAGE_GRAVITY_AUTO}
+                                {ImageGravity.Auto}
                               </span>
                             </button>
                           )

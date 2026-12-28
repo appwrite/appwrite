@@ -106,29 +106,16 @@ export function CreateProjectDialog({
   const visitorCountryReady = useVisitorCountryResolutionComplete()
   const { data: locale } = useLocale()
 
-  // Check if a region is coming soon (disabled/inactive)
-  const isRegionComingSoon = (region: unknown): boolean => {
-    return (
-      region.status === 'coming-soon' ||
-      region.comingSoon === true ||
-      region.disabled === true ||
-      region.status === 'disabled' ||
-      region.status === 'inactive' ||
-      region.inactive === true
-    )
-  }
-
   // Get available (non-coming-soon) regions
   const availableRegions = useMemo(() => {
-    return regions.filter((r: unknown) => !isRegionComingSoon(r))
+    return regions.filter((r) => !r.disabled)
   }, [regions])
 
   // Sort regions: available first, inactive/coming soon last
   const sortedRegions = useMemo(() => {
-    const available = regions.filter((r: unknown) => !isRegionComingSoon(r))
-    const inactive = regions.filter((r: unknown) => isRegionComingSoon(r))
-    return [...available, ...inactive]
-  }, [regions])
+    const inactive = regions.filter((r) => r.disabled)
+    return [...availableRegions, ...inactive]
+  }, [availableRegions, regions])
 
   // Suggest a region from the visitor's country once regions are loaded.
   // Wait for country resolution so we do not paint Frankfurt and then swap.
@@ -285,7 +272,7 @@ export function CreateProjectDialog({
         }
       }
     } catch (error: unknown) {
-      toast.error(error?.message || t('Failed to create project'))
+      toast.error(getErrorMessage(error, t('Failed to create project')))
     }
   }
 
@@ -378,7 +365,7 @@ export function CreateProjectDialog({
                         {selectedRegion
                           ? (() => {
                               const region = regions.find(
-                                (r: unknown) => r.$id === selectedRegion,
+                                (r) => r.$id === selectedRegion,
                               )
                               if (!region) return t('Select a region')
                               const flagCode = region.flag || ''
@@ -419,7 +406,7 @@ export function CreateProjectDialog({
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      {sortedRegions.map((region: unknown, index: number) => {
+                      {sortedRegions.map((region, index: number) => {
                         const flagCode = region.flag || ''
                         const regionName =
                           region.name || region.$id || t('Unknown')
@@ -431,10 +418,10 @@ export function CreateProjectDialog({
                               quality: 100,
                             })
                           : null
-                        const isComingSoon = isRegionComingSoon(region)
+                        const isComingSoon = region.disabled
                         const isFirstInactive =
                           index > 0 &&
-                          !isRegionComingSoon(sortedRegions[index - 1]) &&
+                          !sortedRegions[index - 1].disabled &&
                           isComingSoon
 
                         return (

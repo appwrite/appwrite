@@ -8,6 +8,8 @@ use Utopia\Validator\Validator;
 
 class Origin extends Validator
 {
+    private const string SCHEME_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-';
+
     protected ?string $scheme = null;
     protected ?string $host = null;
     protected string $origin = '';
@@ -164,8 +166,9 @@ class Origin extends Validator
 
         $scheme = parse_url($uri, PHP_URL_SCHEME);
         if ($scheme === false) {
-            if (preg_match('/^([a-z][a-z0-9+.-]*):/i', $uri, $matches)) {
-                return $matches[1];
+            $length = strspn($uri, self::SCHEME_CHARACTERS);
+            if ($length > 0 && ctype_alpha($uri[0]) && ($uri[$length] ?? '') === ':') {
+                return substr($uri, 0, $length);
             } else {
                 return null;
             }
@@ -179,9 +182,7 @@ class Origin extends Validator
      */
     protected function isLoopback(?string $host): bool
     {
-        return $host === Platform::LOOPBACK_HOSTNAME
-            || \str_ends_with($host ?? '', '.' . Platform::LOOPBACK_HOSTNAME)
-            || \in_array($host, Platform::LOOPBACK_ALIASES, true);
+        return Platform::isLoopback($host ?? '');
     }
 
     private function isHttpScheme(?string $scheme): bool

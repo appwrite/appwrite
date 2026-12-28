@@ -279,7 +279,9 @@ async function deflate(bytes: Uint8Array): Promise<Uint8Array | null> {
   if (typeof CompressionStream === 'undefined') return null
   return new Uint8Array(
     await new Response(
-      new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate')),
+      new Blob([bytes.slice()])
+        .stream()
+        .pipeThrough(new CompressionStream('deflate')),
     ).arrayBuffer(),
   )
 }
@@ -551,14 +553,14 @@ export class PdfDocument {
   /** Assemble the file. Content and font streams are deflated when possible. */
   async toBlob(): Promise<Blob> {
     const encoder = new TextEncoder()
-    const chunks: Uint8Array[] = []
+    const chunks: BlobPart[] = []
     const offsets: number[] = []
     let length = 0
     let nextId = 1
     const allocate = () => nextId++
     const push = (part: string | Uint8Array) => {
       const bytes = typeof part === 'string' ? encoder.encode(part) : part
-      chunks.push(bytes)
+      chunks.push(new Uint8Array(bytes))
       length += bytes.length
     }
     const object = (id: number, body: string) => {

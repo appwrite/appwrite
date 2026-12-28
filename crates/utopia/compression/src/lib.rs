@@ -3,11 +3,10 @@
 //! choice of one from a name or an HTTP `Accept-Encoding` header
 //! ([`Compression::from_accept_encoding`]).
 //!
-//! Every algorithm writes the bytes PHP's extension writes at the same level, on
-//! the same C library (zlib, C brotli, libzstd, LZ4) or a port of it (snappy),
-//! so data compressed by either runtime is read by the other, and responses
-//! are identical. Each one can also write into a caller's buffer ([`Sink`]), so
-//! the output is never copied.
+//! The algorithms run on the reference C libraries (zlib, C brotli, libzstd,
+//! LZ4) or, for Snappy, a Rust translation of Google's C++ library, so they
+//! write what those libraries write at the same level. Each one can also write
+//! into a caller's buffer ([`Sink`]), so the output is never copied.
 //!
 //! ```
 //! use utopia_compression::{Algorithm, Compression};
@@ -36,14 +35,15 @@
 //!
 //! ## Cargo features
 //!
-//! Each algorithm that needs a codec library is behind a feature, as each
-//! needs an extension in PHP: `brotli`, `lz4`, `zlib` (Deflate and GZIP),
-//! `zstd` (all on by default) and `xz` (off). Without its feature an
-//! algorithm reports [`Algorithm::supported`] `false` and fails with
-//! [`Error::Unsupported`], like PHP without the extension. [`Snappy`] is pure
-//! Rust and always available.
+//! Each algorithm that needs a codec library is behind a feature: `brotli`,
+//! `lz4`, `zlib` (Deflate and GZIP), `zstd` (all on by default) and `xz`
+//! (off). Without its feature an algorithm reports [`Algorithm::supported`]
+//! `false` and fails with [`Error::Unsupported`]. [`Snappy`] is pure Rust and
+//! always available.
 //!
-//! PHP: ports `utopia-php/compression`.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/compression`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -60,9 +60,17 @@
 //! | `Algorithms\Brotli`, `Deflate`, `GZIP`, `LZ4`, `Snappy`, `XZ`, `Zstd` | [`Brotli`], [`Deflate`], [`Gzip`], [`Lz4`], [`Snappy`], [`Xz`], [`Zstd`] |
 //! | `\InvalidArgumentException`, a warning and `""`, `\Error` | [`Error::InvalidArgument`], [`Error::Codec`], [`Error::Unsupported`] |
 //!
-//! PHP: where an extension emits a warning and returns `false` (invalid
-//! data, a level the codec refuses), the PHP method returns an empty string;
-//! Rust returns [`Error::Codec`] with the warning's text.
+//! Every algorithm writes the bytes PHP's extension writes at the same level,
+//! on the same C library, so data compressed by either runtime is read by the
+//! other, and responses are identical. The PHP extension writes straight into
+//! the PHP string it returns through a [`Sink`].
+//!
+//! Each feature stands for the extension PHP needs for its algorithms;
+//! without it, an algorithm fails as PHP does without the extension.
+//!
+//! Where an extension emits a warning and returns `false` (invalid data, a
+//! level the codec refuses), the PHP method returns an empty string; Rust
+//! returns [`Error::Codec`] with the warning's text.
 
 #![warn(missing_docs)]
 

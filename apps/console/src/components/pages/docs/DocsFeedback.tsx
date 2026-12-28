@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Check, ThumbsDown, ThumbsUp } from 'lucide-react'
@@ -8,8 +8,7 @@ import { useAuth } from '@/components/global/auth/RequireAuth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { submitDocsFeedback, type DocsFeedbackType } from '@/lib/feedback'
-import { GrowthError } from '@/lib/growth'
+import type { DocsFeedbackType } from '@/lib/feedback'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -44,27 +43,18 @@ export function DocsFeedback() {
     comment.length <= MAX_COMMENT_LENGTH &&
     (!commentRequired || comment.trim().length > 0)
 
-  const resetForm = () => {
+  const resetForm = useCallback(() => {
     setComment('')
     setFeedbackType(null)
     setSubmitted(false)
     setError(null)
-    if (!hasAccountEmail) {
-      setEmail('')
-    }
-  }
-
-  useEffect(() => {
-    if (accountEmail) {
-      setEmail(accountEmail)
-    }
-  }, [accountEmail])
+    setEmail('')
+  }, [])
 
   useEffect(() => {
     setShowForm(false)
     resetForm()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when the docs page changes
-  }, [pathname])
+  }, [pathname, resetForm])
 
   useEffect(() => {
     if (!showForm || !feedbackType || submitted) return
@@ -100,6 +90,7 @@ export function DocsFeedback() {
     setError(null)
 
     try {
+      const { submitDocsFeedback } = await import('@/lib/feedback')
       await submitDocsFeedback({
         type: feedbackType,
         route: pathname,
@@ -111,6 +102,7 @@ export function DocsFeedback() {
 
       setSubmitted(true)
     } catch (error) {
+      const { GrowthError } = await import('@/lib/growth')
       setError(
         error instanceof GrowthError && error.isRateLimited
           ? t(error.message)

@@ -3,6 +3,10 @@
 require __DIR__ . '/../../vendor/autoload.php';
 
 use Utopia\DNS\Adapter\Swoole;
+use Utopia\DNS\DNSSEC\Key;
+use Utopia\DNS\DNSSEC\Keyset;
+use Utopia\DNS\DNSSEC\PublicKey;
+use Utopia\DNS\DNSSEC\Signer;
 use Utopia\DNS\Message;
 use Utopia\DNS\Message\Record;
 use Utopia\DNS\Query;
@@ -45,6 +49,14 @@ $records = [
     new Record(name: 'dev.appwrite.io', type: Record::TYPE_MX, ttl: 30, rdata: '10 mail.appwrite.io'),
     // Single CAA
     new Record(name: 'dev.appwrite.io', type: Record::TYPE_CAA, ttl: 30, rdata: '0 issue "letsencrypt.org"'),
+    // Records for the DNS validator
+    new Record(name: 'cname-unit-test.appwrite.io', type: Record::TYPE_CNAME, ttl: 30, rdata: 'appwrite.io'),
+    new Record(name: 'a-unit-test.appwrite.io', type: Record::TYPE_A, ttl: 30, rdata: '203.0.113.1'),
+    new Record(name: 'aaaa-unit-test.appwrite.io', type: Record::TYPE_AAAA, ttl: 30, rdata: '2001:db8::1'),
+    // CAA inheritance tree for the DNS validator
+    new Record(name: 'certainly.caa.appwrite.io', type: Record::TYPE_CAA, ttl: 30, rdata: '0 issue "certainly.com"'),
+    new Record(name: 'certainly-full.caa.appwrite.io', type: Record::TYPE_CAA, ttl: 30, rdata: '128 issuewild "certainly.com;account=123456;validationmethods=dns-01"'),
+    new Record(name: 'letsencrypt.certainly.caa.appwrite.io', type: Record::TYPE_CAA, ttl: 30, rdata: '0 issue "letsencrypt.org"'),
     // Subdomain NS delegation
     new Record(name: 'delegated.appwrite.io', type: Record::TYPE_NS, ttl: 30, rdata: 'ns1.test.io'),
     new Record(name: 'delegated.appwrite.io', type: Record::TYPE_NS, ttl: 30, rdata: 'ns2.test.io'),
@@ -65,12 +77,54 @@ $appwriteZone = new Zone(
 $localhostZoneContent = (string) file_get_contents(__DIR__ . '/zone-valid-localhost.txt');
 $localhostZone = File::import($localhostZoneContent);
 
+// Signed with a key made at startup: tests read it from the zone, as resolvers do
+$signedZone = new Zone(
+    name: 'signed.test',
+    records: [
+        new Record(name: 'signed.test', type: Record::TYPE_A, ttl: 60, rdata: '203.0.113.1'),
+        new Record(name: 'signed.test', type: Record::TYPE_A, ttl: 60, rdata: '203.0.113.2'),
+        new Record(name: '*.signed.test', type: Record::TYPE_CNAME, ttl: 60, rdata: 'Signed.test'),
+        new Record(name: 'mail.signed.test', type: Record::TYPE_MX, ttl: 60, rdata: 'mx.signed.test', priority: 10),
+        new Record(name: 'child.signed.test', type: Record::TYPE_NS, ttl: 60, rdata: 'ns1.test.io'),
+        new Record(name: 'a.name.empty.signed.test', type: Record::TYPE_A, ttl: 60, rdata: '203.0.113.3'),
+    ],
+    soa: new Record(
+        name: 'signed.test',
+        type: Record::TYPE_SOA,
+        ttl: 60,
+        rdata: 'ns1.appwrite.zone team.appwrite.io 1 7200 1800 1209600 30',
+    ),
+);
+$secret = random_bytes(32);
+$key = Key::decrypt(Key::encrypt(Key::generate(), $secret, 'signed.test'), $secret, 'signed.test');
+$signer = new Signer($key, [$key]);
+
+// Signed with two keys. Only OpenSSL holds the main one, as a KMS would.
+$keysetZone = new Zone(
+    name: 'keyset.test',
+    records: [new Record(name: 'keyset.test', type: Record::TYPE_A, ttl: 60, rdata: '203.0.113.4')],
+    soa: $signedZone->soa->withName('keyset.test'),
+);
+$main = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']) ?: throw new RuntimeException('Failed to create the main key');
+/** @var array{key: string} $details */
+$details = openssl_pkey_get_details($main);
+$working = new Key(Key::generate(), Key::WORKING);
+$keyset = Keyset::sign('keyset.test', PublicKey::fromPem($details['key']), [$working->publicKey], function (string $data) use ($main): string {
+    openssl_sign($data, $signature, $main, OPENSSL_ALGO_SHA256);
+
+    return \is_string($signature) ? $signature : '';
+});
+$keysetSigner = new Signer($working, Keyset::parse($keyset->toString()));
+
 /**
  * Simple multi-zone resolver for testing purposes
  */
-$multiZoneResolver = new readonly class ([$appwriteZone, $localhostZone]) implements Resolver {
-    /** @param list<Zone> $zones */
-    public function __construct(private array $zones)
+$multiZoneResolver = new readonly class ([$appwriteZone, $localhostZone, $signedZone, $keysetZone], ['signed.test' => $signer, 'keyset.test' => $keysetSigner]) implements Resolver {
+    /**
+     * @param list<Zone> $zones
+     * @param array<string, Signer> $signers By zone
+     */
+    public function __construct(private array $zones, private array $signers)
     {
     }
 
@@ -91,7 +145,9 @@ $multiZoneResolver = new readonly class ([$appwriteZone, $localhostZone]) implem
         foreach ($this->zones as $zone) {
             $zoneName = $zone->name;
             if ($queryName === $zoneName || str_ends_with($queryName, '.' . $zoneName)) {
-                return ZoneResolver::lookup($message, $zone);
+                return isset($this->signers[$zoneName])
+                    ? $this->signers[$zoneName]->lookup($message, $zone)
+                    : ZoneResolver::lookup($message, $zone);
             }
         }
 

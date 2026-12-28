@@ -33,6 +33,7 @@ import { useT } from '@/lib/i18n/translate'
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
 import { domainUrl } from '@/lib/domains/url'
 import { useVisitUrl } from '@/hooks/use-visit-url'
+import { DomainMonitorContextMenuItem } from '@/components/pages/projects/$projectId/monitors/_components/DomainMonitor'
 
 interface ProxyRuleContextMenuProps {
   projectId: string
@@ -41,6 +42,8 @@ interface ProxyRuleContextMenuProps {
   onUpdate?: (rule: Models.ProxyRule) => void
   onRecords: (rule: Models.ProxyRule) => void
   onDelete: (rule: Models.ProxyRule) => void
+  /** Offers the domain's uptime monitor; function and site domains serve a page to check. */
+  uptime?: boolean
   children: React.ReactNode
 }
 
@@ -51,6 +54,7 @@ export function ProxyRuleContextMenu({
   onUpdate,
   onRecords,
   onDelete,
+  uptime = false,
   children,
 }: ProxyRuleContextMenuProps) {
   const t = useT()
@@ -84,6 +88,9 @@ export function ProxyRuleContextMenu({
             <ContextMenuIcon icon={Pencil} />
             {t('Update')}
           </ContextMenuItem>
+        )}
+        {uptime && (
+          <DomainMonitorContextMenuItem projectId={projectId} rule={rule} />
         )}
         <ContextMenuSeparator />
         <ContextMenuSub>

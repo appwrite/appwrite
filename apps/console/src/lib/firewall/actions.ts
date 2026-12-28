@@ -358,25 +358,28 @@ export function getRuleChallenge(rule: FirewallRule): {
 } | null {
   const config = readRuleConfig(rule)
   // Rules keep their settings under config; the challenge type is `type` there.
-  const fromRule = (key: string): unknown =>
-    isChallengeRule(rule)
-      ? (rule as unknown as Record<string, unknown>)[key]
-      : undefined
+  const challenge = isChallengeRule(rule) ? rule : undefined
   const challengeType = [
-    fromRule('challengeType'),
+    challenge?.challengeType,
     config?.challengeType,
     config?.type,
   ].find((value): value is string => typeof value === 'string' && value !== '')
   const attempts =
-    toFiniteNumber(fromRule('attempts')) ??
+    toFiniteNumber(
+      challenge && 'attempts' in challenge ? challenge.attempts : undefined,
+    ) ??
     toFiniteNumber(config?.attempts) ??
     CHALLENGE_ATTEMPTS_DEFAULT
   const attemptsInterval =
-    toFiniteNumber(fromRule('attemptsInterval')) ??
+    toFiniteNumber(
+      challenge && 'attemptsInterval' in challenge
+        ? challenge.attemptsInterval
+        : undefined,
+    ) ??
     toFiniteNumber(config?.attemptsInterval) ??
     CHALLENGE_ATTEMPTS_INTERVAL_DEFAULT
 
-  if (!isChallengeRule(rule)) {
+  if (!challenge) {
     if (!config) return null
     const difficulty = toFiniteNumber(config.difficulty)
     const ttl = toFiniteNumber(config.ttl)
@@ -395,11 +398,11 @@ export function getRuleChallenge(rule: FirewallRule): {
   return {
     challengeType: challengeType ?? '',
     difficulty:
-      toFiniteNumber(fromRule('difficulty')) ??
+      toFiniteNumber(challenge.difficulty) ??
       toFiniteNumber(config?.difficulty) ??
       CHALLENGE_DIFFICULTY_DEFAULT,
     ttl:
-      toFiniteNumber(fromRule('ttl')) ??
+      toFiniteNumber(challenge.ttl) ??
       toFiniteNumber(config?.ttl) ??
       CHALLENGE_TTL_DEFAULT,
     attempts,

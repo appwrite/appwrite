@@ -1,8 +1,10 @@
+import { hasInitDayOverride } from '@/lib/debug-overrides'
 import { parseDateOnly } from './dates'
 import { getLaunchEventDerivedStatus, LAUNCH_EVENTS } from './events'
 import { INIT_EVENT_CATALOG } from './init-event-catalog'
 import {
   getInitMockCurrentDayDefault,
+  getInitMockDayAfter,
   INIT_MOCK_DAY_BEFORE,
 } from './mock-current-day'
 import type { LaunchEvent, LaunchEventStatus } from './types'
@@ -57,10 +59,11 @@ export function listBrowsableInitEvents(
 }
 
 /**
- * When browsing an upcoming event, avoid recap mode from the global default
- * current day (post Init 4). Show the before-event state instead. Only the
- * untouched default is mapped: a day picked in the debug menu, "after the
- * event" included, is shown as picked.
+ * The featured event shows exactly the controlled current day: its days unlock
+ * only when the default (or the debug Day slider) changes, never from the
+ * calendar. Other events map the untouched default from their dates: past
+ * weeks open as a recap, upcoming weeks as before the event. A day picked in
+ * the debug menu is shown as picked.
  */
 export function resolveInitBrowseDisplayCurrentDay(
   event: LaunchEvent,
@@ -69,11 +72,14 @@ export function resolveInitBrowseDisplayCurrentDay(
 ): number {
   const maxDay = event.days.reduce((max, day) => Math.max(max, day.day), 0)
   if (maxDay === 0) return currentDay
+  if (event.featured) return currentDay
+  if (hasInitDayOverride() || currentDay !== getInitMockCurrentDayDefault()) {
+    return currentDay
+  }
 
   const status = getLaunchEventDerivedStatus(event, now)
-  if (status === 'upcoming' && currentDay === getInitMockCurrentDayDefault()) {
-    return INIT_MOCK_DAY_BEFORE
-  }
+  if (status === 'past') return getInitMockDayAfter(maxDay)
+  if (status === 'upcoming') return INIT_MOCK_DAY_BEFORE
 
   return currentDay
 }

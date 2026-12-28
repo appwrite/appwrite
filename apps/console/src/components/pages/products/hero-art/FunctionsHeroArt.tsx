@@ -22,9 +22,11 @@ function Track({ delayMs }: { delayMs: number }) {
   return (
     <div className="relative h-0 w-full border-t border-dashed border-foreground/25" aria-hidden>
       <span
-        className="product-hero-travel absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--tone-ink)] opacity-0 shadow-[0_0_10px_rgb(var(--tone-rgb))]"
+        className="product-hero-travel pointer-events-none absolute inset-0 opacity-0"
         style={{ '--travel-delay': `${delayMs}ms` } as CSSProperties}
-      />
+      >
+        <span className="absolute start-0 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--tone-ink)] shadow-[0_0_10px_rgb(var(--tone-rgb))] rtl:translate-x-1/2" />
+      </span>
     </div>
   )
 }

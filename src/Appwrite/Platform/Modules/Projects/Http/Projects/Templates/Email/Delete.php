@@ -7,6 +7,7 @@ use Appwrite\Platform\Modules\Projects\Http\Projects\Action;
 use Appwrite\Utopia\Response;
 use Utopia\Config\Config;
 use Utopia\Database\Database;
+use Utopia\Database\Document;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\System\System;
@@ -45,15 +46,17 @@ class Delete extends Action
     {
         $locale = $locale ?: System::getEnv('_APP_LOCALE', 'en');
 
-        $project = $dbForPlatform->getDocument('projects', $projectId);
-        if ($project->isEmpty()) {
-            throw new Exception(Exception::PROJECT_NOT_FOUND);
-        }
+        $dbForPlatform->withTransaction(function () use ($dbForPlatform, $projectId, $type, $locale): Document {
+            $project = $dbForPlatform->getDocument('projects', $projectId, forUpdate: true);
+            if ($project->isEmpty()) {
+                throw new Exception(Exception::PROJECT_NOT_FOUND);
+            }
 
-        $templates = $project->getAttribute('templates', []);
-        unset($templates['email.' . $type . '-' . $locale]);
+            $templates = $project->getAttribute('templates', []);
+            unset($templates['email.' . $type . '-' . $locale]);
 
-        $project = $dbForPlatform->updateDocument('projects', $project->getId(), $project->setAttribute('templates', $templates));
+            return $dbForPlatform->updateDocument('projects', $project->getId(), new Document(['templates' => $templates]));
+        });
 
         $response->noContent();
     }

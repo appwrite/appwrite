@@ -138,10 +138,10 @@ class Mails extends Listener
                 'username' => $smtp['username'] ?? '',
                 'password' => $smtp['password'] ?? '',
                 'secure' => $smtp['secure'] ?? '',
-                'replyToEmail' => $customTemplate['replyToEmail'] ?? $customTemplate['replyTo'] ?? $smtp['replyToEmail'] ?? $smtp['replyTo'] ?? '', // Includes backwards compatibility
-                'replyToName' => $customTemplate['replyToName'] ?? $smtp['replyToName'] ?? '',
-                'senderEmail' => $customTemplate['senderEmail'] ?? $smtp['senderEmail'] ?? System::getEnv('_APP_SYSTEM_EMAIL_ADDRESS', APP_EMAIL_TEAM),
-                'senderName' => $customTemplate['senderName'] ?? $smtp['senderName'] ?? System::getEnv('_APP_SYSTEM_EMAIL_NAME', APP_NAME . ' Server'),
+                'replyToEmail' => ($customTemplate['replyToEmail'] ?? '') ?: ($customTemplate['replyTo'] ?? '') ?: ($smtp['replyToEmail'] ?? '') ?: ($smtp['replyTo'] ?? ''), // Includes backwards compatibility
+                'replyToName' => ($customTemplate['replyToName'] ?? '') ?: ($smtp['replyToName'] ?? ''),
+                'senderEmail' => ($customTemplate['senderEmail'] ?? '') ?: ($smtp['senderEmail'] ?? '') ?: System::getEnv('_APP_SYSTEM_EMAIL_ADDRESS', APP_EMAIL_TEAM),
+                'senderName' => ($customTemplate['senderName'] ?? '') ?: ($smtp['senderName'] ?? '') ?: System::getEnv('_APP_SYSTEM_EMAIL_NAME', APP_NAME . ' Server'),
             ];
         }
 

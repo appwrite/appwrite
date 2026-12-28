@@ -296,14 +296,36 @@ function timeZonePreferences(timeZone: string): readonly string[] | null {
   return null
 }
 
-function firstAvailable(
-  preferences: readonly string[],
-  available: ReadonlySet<string>,
-): string | null {
-  for (const region of preferences) {
-    if (available.has(region)) return region
+/**
+ * Available regions for the visitor, closest first: their ranked
+ * preferences, then the remaining live regions in their usual order, then
+ * any other region the server offers. Empty only when none are available.
+ */
+export function rankProjectRegions(input: SuggestProjectRegionInput): string[] {
+  const available = new Set(
+    input.availableRegionIds
+      .map((id) => normalizeRegionId(id))
+      .filter((id): id is string => id !== null),
+  )
+  if (available.size === 0) return []
+
+  const country = normalizeVisitorCountryCode(input.countryCode)
+  const timeZone = normalizeTimeZone(input.timeZone)
+  const continent = normalizeContinentCode(input.continentCode)
+
+  const byCountry = country ? countryPreferences(country, timeZone) : null
+  const byContinent = continent ? CONTINENT_PREFERENCES[continent] : null
+  const ranked =
+    byCountry ??
+    byContinent ??
+    (timeZone ? timeZonePreferences(timeZone) : null) ??
+    []
+
+  const order = new Set<string>()
+  for (const region of [...ranked, ...LIVE_PROJECT_REGIONS, ...available]) {
+    if (available.has(region)) order.add(region)
   }
-  return null
+  return [...order]
 }
 
 /**
@@ -313,26 +335,5 @@ function firstAvailable(
 export function suggestProjectRegion(
   input: SuggestProjectRegionInput,
 ): string | null {
-  const available = new Set(
-    input.availableRegionIds
-      .map((id) => normalizeRegionId(id))
-      .filter((id): id is string => id !== null),
-  )
-  if (available.size === 0) return null
-
-  const country = normalizeVisitorCountryCode(input.countryCode)
-  const timeZone = normalizeTimeZone(input.timeZone)
-  const continent = normalizeContinentCode(input.continentCode)
-
-  const ranked: readonly string[] | null =
-    (country ? countryPreferences(country, timeZone) : null) ??
-    (continent ? (CONTINENT_PREFERENCES[continent] ?? null) : null) ??
-    (timeZone ? timeZonePreferences(timeZone) : null)
-
-  return (
-    (ranked ? firstAvailable(ranked, available) : null) ??
-    firstAvailable(LIVE_PROJECT_REGIONS, available) ??
-    available.values().next().value ??
-    null
-  )
+  return rankProjectRegions(input)[0] ?? null
 }

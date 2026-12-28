@@ -1,4 +1,4 @@
-import type { Models } from '@appwrite.io/console'
+import { Framework, type Models } from '@appwrite.io/console'
 
 /** Public catalog project for site templates (use sdk.forConsole, not forProject admin mode). */
 export const MARKETING_SITE_TEMPLATES_PROJECT_ID = 'console'
@@ -13,16 +13,28 @@ export const MARKETING_SITE_TEMPLATES_COLUMNS = 4
 /** @deprecated Use SITE_TEMPLATE_GALLERY_DEFAULT_PAGE_SIZE */
 export const PRODUCT_SITES_TEMPLATES_PREVIEW_LIMIT = SITE_TEMPLATE_GALLERY_DEFAULT_PAGE_SIZE
 
-/** Use case options for template filtering (must match API enum values). */
+/** Use case options for template filtering (must match the API's `useCases` values). */
 export const SITE_TEMPLATE_USE_CASE_OPTIONS = [
   { value: 'all', label: 'All use cases' },
   { value: 'starter', label: 'Starter' },
   { value: 'ai', label: 'AI' },
-  { value: 'databases', label: 'Databases' },
-  { value: 'messaging', label: 'Messaging' },
-  { value: 'dev-tools', label: 'Dev tools' },
-  { value: 'utilities', label: 'Utilities' },
+  { value: 'portfolio', label: 'Portfolio' },
+  { value: 'events', label: 'Events' },
+  { value: 'ecommerce', label: 'Ecommerce' },
+  { value: 'documentation', label: 'Documentation' },
+  { value: 'blog', label: 'Blog' },
+  { value: 'forms', label: 'Forms' },
+  { value: 'dashboard', label: 'Dashboard' },
 ] as const
+
+/**
+ * A use case of the site templates. The API filters templates with queries
+ * now, so the SDK no longer has an enum for it.
+ */
+export type SiteTemplateUseCase = Exclude<
+  (typeof SITE_TEMPLATE_USE_CASE_OPTIONS)[number]['value'],
+  'all'
+>
 
 const SITE_TEMPLATE_SCREENSHOT_PATH = '/images/sites/templates/'
 
@@ -54,45 +66,21 @@ export function getSiteTemplateScreenshotUrl(
 }
 
 export type SiteTemplateFrameworkOption = {
-  value: string
+  value: Framework | 'all'
   label: string
 }
 
 /** Framework filter options from API framework list (same shape as create wizard). */
 export function buildSiteTemplateFrameworkOptions(
-  frameworks: unknown[] | undefined,
+  frameworks: Models.Framework[] | undefined,
 ): SiteTemplateFrameworkOption[] {
   const options: SiteTemplateFrameworkOption[] = [
     { value: 'all', label: 'All frameworks' },
   ]
-  if (!frameworks?.length) return options
 
-  for (const fw of frameworks) {
-    const key =
-      typeof fw === 'string'
-        ? fw
-        : typeof fw === 'object' && fw !== null
-          ? String(
-              (fw as Record<string, unknown>).key ??
-                (fw as Record<string, unknown>).name ??
-                (fw as Record<string, unknown>).id ??
-                '',
-            )
-          : ''
-    const name =
-      typeof fw === 'string'
-        ? fw
-        : typeof fw === 'object' && fw !== null
-          ? String(
-              (fw as Record<string, unknown>).name ??
-                (fw as Record<string, unknown>).key ??
-                (fw as Record<string, unknown>).id ??
-                '',
-            )
-          : ''
-    if (key && name) {
-      options.push({ value: key, label: name })
-    }
+  for (const framework of frameworks ?? []) {
+    const value = Object.values(Framework).find((id) => id === framework.key)
+    if (value) options.push({ value, label: framework.name })
   }
 
   return options

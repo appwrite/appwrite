@@ -1,5 +1,11 @@
 # Change Log
 
+## 22.0.0
+
+* Breaking: Replaced `userId` with `tokenId` on `createSession` and `updateRecoveryOTP`. Token creation returned the existing account's ID, revealing whether an email or phone was registered; tokens are now redeemed by their own `$id`
+* Migrate: pass `token.$id` as `tokenId`; magic URL and OAuth2 redirects add a `tokenId` query parameter
+* Note: the server still accepts `userId`, so older SDK versions keep working
+
 ## 21.5.0
 
 * Added: `videos` service to create, list, get, update and delete videos from files in Storage

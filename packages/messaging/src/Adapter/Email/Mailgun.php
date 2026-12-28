@@ -147,7 +147,16 @@ class Mailgun extends EmailAdapter
             foreach ($message->getTo() as $to) {
                 $response->addResult($to['email']);
             }
-        } elseif ($statusCode >= 400 && $statusCode < 500) {
+        } elseif ($statusCode === 0 || $statusCode === 429 || $statusCode >= 500) {
+            $error = match ($statusCode) {
+                429 => 'Mailgun rate limit exceeded',
+                503 => 'Mailgun service unavailable',
+                default => 'Mailgun delivery unconfirmed',
+            };
+            foreach ($toEmails as $email) {
+                $response->addResult($email, $error, code: $statusCode);
+            }
+        } elseif ($statusCode >= 400) {
             foreach ($message->getTo() as $to) {
                 if (\is_string($result['response'])) {
                     $response->addResult($to['email'], $result['response']);

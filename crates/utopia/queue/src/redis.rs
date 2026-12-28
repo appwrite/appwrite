@@ -1,6 +1,7 @@
 //! A queue on Redis, as `Utopia\Queue\Broker\Redis` keeps it: the same keys, changed by the same
 //! Lua scripts (`redis/`, copied from `Broker/Redis/`), so PHP and Rust workers can share it.
 
+use std::borrow::Cow;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -10,7 +11,9 @@ use redis::{Script, Value};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
+use crate::adaptive::{HINT_IO_TIMEOUT, HINT_TTL, Hint};
 use crate::consume::WAIT;
+use crate::json::{self, Plain, Text};
 use crate::{Delivery, Envelope, Error, Pull, Receipt, Result};
 
 /// The namespace every Appwrite queue runs under (`Utopia\Queue\Queue`'s default).
@@ -22,10 +25,10 @@ const RESERVATION_GRACE: u64 = 10;
 /// How often one worker on the queue sweeps it (`REAP_INTERVAL`, the sweep lock's expiry).
 const REAP_INTERVAL: Duration = Duration::from_secs(60);
 /// The most claims one sweep requeues, and messages one receive takes (`REAP_LIMIT`).
-const REAP_LIMIT: usize = 1_000;
+pub(crate) const REAP_LIMIT: usize = 1_000;
 /// How old a claim without a heartbeat must be before a sweep requeues it, in seconds: the
 /// `reapAfter` appwrite's PHP workers construct `Broker\Redis` with.
-const REAP_AFTER: i64 = 90_000;
+const REAP_AFTER: i64 = 300;
 
 macro_rules! script {
     ($name:literal) => {
@@ -60,12 +63,18 @@ struct Stored {
 /// A claimed message's stored payload, as a sweep reads it to requeue it: the payload is kept as
 /// the bytes it was written with.
 #[derive(Deserialize)]
-struct Job<'a> {
+struct Job<T> {
     timestamp: i64,
     #[serde(default)]
     attempts: u64,
-    #[serde(borrow)]
-    payload: Option<&'a RawValue>,
+    payload: Option<T>,
+}
+
+fn job(stored: &[u8]) -> Option<Job<Text<'static>>> {
+    fn kept<T: Into<Text<'static>>>(Job { timestamp, attempts, payload }: Job<T>) -> Job<Text<'static>> {
+        Job { timestamp, attempts, payload: payload.map(Into::into) }
+    }
+    json::read::<Job<Box<RawValue>>>(stored).map(kept).or_else(|_| json::read::<Job<Plain>>(stored).map(kept)).ok()
 }
 
 /// `Broker\Redis::retryPayload()`: a fresh pid and timestamp, one more attempt.
@@ -74,7 +83,7 @@ struct Requeued<'a> {
     pid: String,
     queue: &'a str,
     timestamp: i64,
-    payload: &'a RawValue,
+    payload: Text<'a>,
     attempts: u64,
 }
 
@@ -113,6 +122,10 @@ impl Redis {
     /// `Broker\Redis::receive()`: up to `max` messages, waiting at most `expires` for the first.
     /// The queue is swept first when it is due.
     pub(crate) async fn receive(&self, max: usize, expires: Duration) -> Result<Vec<Delivery>> {
+        self.receive_with_parked(max, expires).await.map(|(deliveries, _)| deliveries)
+    }
+
+    async fn receive_with_parked(&self, max: usize, expires: Duration) -> Result<(Vec<Delivery>, usize)> {
         self.maintain().await;
 
         let token = token();
@@ -144,14 +157,15 @@ impl Redis {
             batch = RESERVE.key(&keys).arg(max).arg(RESERVATION_GRACE).invoke_async(&mut receive).await?;
         }
         if batch.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), 0));
         }
         self.claim(batch, token, &reservation).await
     }
 
     /// `Broker\Redis::claim()`: the reserved messages become this worker's, each under the
-    /// receive's token. One that is not an envelope is parked on the poison list.
-    async fn claim(&self, batch: Vec<Vec<u8>>, token: String, reservation: &str) -> Result<Vec<Delivery>> {
+    /// receive's token. One that is not an envelope is parked on the poison list and counted in
+    /// the returned `parked` count so `pull` does not mistake poison entries for an empty queue.
+    async fn claim(&self, batch: Vec<Vec<u8>>, token: String, reservation: &str) -> Result<(Vec<Delivery>, usize)> {
         let mut keys = vec![
             self.key("reservations"),
             reservation.to_owned(),
@@ -166,7 +180,7 @@ impl Redis {
         let mut deliveries = Vec::new();
         let received = Instant::now();
         for raw in batch {
-            let Ok(stored) = serde_json::from_slice::<Stored>(&raw) else {
+            let Ok(stored) = json::read::<Stored>(&raw) else {
                 poison.push(raw);
                 continue;
             };
@@ -177,6 +191,7 @@ impl Redis {
             deliveries.push(Delivery {
                 envelope: stored.envelope,
                 attempts: stored.attempts,
+                is_last_attempt: false,
                 size: raw.len(),
                 receipt: Receipt::Redis(token.clone()),
                 received,
@@ -184,22 +199,26 @@ impl Redis {
             claimed.push(raw);
             claimed.push(pid.into_bytes());
         }
+        let parked = poison.len();
         let mut invocation = CLAIM.key(keys);
         invocation.arg(CLAIM_TTL.as_secs()).arg(&token).arg(deliveries.len()).arg(claimed).arg(poison);
         let count: i64 = invocation.invoke_async(&mut self.commands.clone()).await?;
         // The reservation outlived its grace and went back on the queue, for any worker to take.
         if count == -1 {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), 0));
         }
-        Ok(deliveries)
+        Ok((deliveries, parked))
     }
 
-    /// The deliveries of one receive, open for up to WAIT.
+    /// The deliveries of one receive, open for up to WAIT. Parked poison messages yield `Ok(None)`
+    /// so `consume` counts them toward the pull's requested batch size.
     pub(crate) fn pull(&self, room: usize) -> Pull<'_> {
-        stream::once(self.receive(room, WAIT))
+        stream::once(self.receive_with_parked(room, WAIT))
             .flat_map(|received| {
                 stream::iter(match received {
-                    Ok(deliveries) => deliveries.into_iter().map(Ok).collect(),
+                    Ok((deliveries, parked)) => {
+                        deliveries.into_iter().map(|d| Ok(Some(d))).chain((0..parked).map(|_| Ok(None))).collect()
+                    }
                     Err(error) => vec![Err(error)],
                 })
             })
@@ -244,6 +263,32 @@ impl Redis {
         let _: i64 =
             EXTEND.key(&keys).arg(CLAIM_TTL.as_secs()).arg(token).invoke_async(&mut self.commands.clone()).await?;
         Ok(())
+    }
+
+    /// Best-effort read of the queue's adaptive warm-start hint from Redis.
+    pub(crate) async fn load_hint(&self) -> Option<Hint> {
+        let mut conn = self.commands.clone();
+        let key = self.key("adaptive");
+        let raw: Option<Vec<u8>> =
+            tokio::time::timeout(HINT_IO_TIMEOUT, redis::cmd("GET").arg(key).query_async(&mut conn))
+                .await
+                .ok()?
+                .ok()?;
+        serde_json::from_slice::<Hint>(&raw?).ok().filter(Hint::is_valid)
+    }
+
+    /// Best-effort write of the queue's adaptive warm-start hint to Redis with a short TTL.
+    pub(crate) async fn save_hint(&self, hint: Hint) {
+        let Ok(payload) = serde_json::to_vec(&hint) else {
+            return;
+        };
+        let mut conn = self.commands.clone();
+        let key = self.key("adaptive");
+        let _: std::result::Result<std::result::Result<(), _>, _> = tokio::time::timeout(
+            HINT_IO_TIMEOUT,
+            redis::cmd("SET").arg(key).arg(payload).arg("EX").arg(HINT_TTL.as_secs()).query_async(&mut conn),
+        )
+        .await;
     }
 
     /// `Broker\Redis::maintain()`, at most once per REAP_INTERVAL from this worker: one worker on
@@ -330,7 +375,7 @@ impl Redis {
             let job_key = self.message("jobs", &pid);
             let stored: Option<Vec<u8>> = redis::cmd("GET").arg(&job_key).query_async(commands).await?;
             let owner: Option<String> = redis::cmd("GET").arg(&owner_key).query_async(commands).await?;
-            let job = stored.as_deref().and_then(|stored| serde_json::from_slice::<Job>(stored).ok());
+            let job = stored.as_deref().and_then(job);
 
             let Some(job) = job else {
                 let Some(owner) = owner else {
@@ -353,19 +398,11 @@ impl Redis {
             }
 
             // PHP's Message reads a missing payload as an empty array.
-            let empty;
-            let payload = match job.payload {
-                Some(payload) => payload,
-                None => {
-                    empty = RawValue::from_string("[]".to_owned()).expect("valid JSON");
-                    &empty
-                }
-            };
             let requeue = serde_json::to_vec(&Requeued {
-                pid: php_std::system::uniqid("", true),
+                pid: crate::id::uniqid(),
                 queue: &self.queue,
                 timestamp: now(),
-                payload,
+                payload: job.payload.unwrap_or_else(|| Text::Read(Cow::Owned(serde_json::json!([])))),
                 attempts: job.attempts + 1,
             })
             .expect("an envelope serializes");

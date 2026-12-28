@@ -70,6 +70,18 @@ final readonly class Canvas
     public function encode(Format $format, ?int $quality = null): string
     {
     }
+
+    /**
+     * Removes metadata from an encoded image without re-encoding its pixels, keeping
+     * the ICC colour profile and orientation. Supports JPEG, PNG, GIF, WebP, TIFF,
+     * AVIF and HEIC.
+     *
+     * @throws UnsupportedFormatException When the format is not supported.
+     * @throws CorruptImageException When the container is damaged.
+     */
+    public static function stripMetadata(string $data): string
+    {
+    }
 }
 
 /**

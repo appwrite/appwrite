@@ -20,9 +20,7 @@ abstract class GiteaBase extends Base
     protected static array $pullRequestOpenedActions = ['opened', 'synchronized'];
 
     #[\Override]
-    protected static string $presignedTarballFragment = '.tar.gz?token=';
-    #[\Override]
-    protected static string $presignedZipballFragment = '.zip?token=';
+    protected static bool $verifiesArchiveDownload = true;
 
     #[\Override]
     protected static string $avatarDomain = 'gravatar.com';

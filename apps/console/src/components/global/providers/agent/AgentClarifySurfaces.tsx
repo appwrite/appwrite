@@ -340,14 +340,17 @@ function ClarifyEnvelopeForm({
   // Sync guard: React may double-invoke updaters; never submit twice.
   const submittedRef = useRef(!!priorAnswers)
 
+  // The parent keys the form by tool call. Preserve drafts during streaming
+  // updates until the saved reply changes.
+  const previousAnswers = useRef(priorAnswers)
   useEffect(() => {
+    if (previousAnswers.current === priorAnswers) return
+    previousAnswers.current = priorAnswers
     setDrafts(buildInitialDrafts(envelope.prompts, priorAnswers))
     const alreadyAnswered = !!priorAnswers
     setSubmitted(alreadyAnswered)
     submittedRef.current = alreadyAnswered
-    // Reset only when the tool call identity or hydrated reply changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- prompts tied to item.key
-  }, [item.key, priorAnswers])
+  }, [envelope.prompts, priorAnswers])
 
   const disabled = !interactive || submitted
   const canSubmit = canSubmitClarify(envelope.prompts, drafts)

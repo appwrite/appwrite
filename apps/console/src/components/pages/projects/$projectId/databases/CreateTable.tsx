@@ -70,7 +70,6 @@ export function CreateTable({
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   const isCollection = variant === 'documents' || variant === 'vectors'
-  const resourceWord = isCollection ? 'collection' : 'table'
   const title = isCollection ? t('Create collection') : t('Create table')
   const idLabel = isCollection ? t('Collection ID') : t('Table ID')
 

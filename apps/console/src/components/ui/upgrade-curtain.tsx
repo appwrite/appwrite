@@ -7,7 +7,10 @@ import {
   navigateToUpgradeWizard,
 } from '@/lib/open-upgrade-wizard'
 import { cn } from '@/lib/utils'
-import { analyticsAttrs } from '@/lib/analytics-actions'
+import {
+  analyticsAttrs,
+  type AnalyticsActionId,
+} from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
 
 interface UpgradeCurtainProps {
@@ -24,6 +27,11 @@ interface UpgradeCurtainProps {
    * If not provided, will try to get from URL params
    */
   orgId?: string | null
+  /**
+   * Distinct upgrade action for the CTA, e.g. `smtp-upgrade`. Pass `null` when
+   * the CTA does something other than upgrade (e.g. enabling an addon).
+   */
+  analytics: AnalyticsActionId | null
   /**
    * Optional custom title to display
    */
@@ -58,7 +66,11 @@ interface UpgradeCurtainProps {
  *
  * Usage:
  * ```tsx
- * <UpgradeCurtain isLocked={!plan.supportsFeature} orgId={orgId}>
+ * <UpgradeCurtain
+ *   isLocked={!plan.supportsFeature}
+ *   orgId={orgId}
+ *   analytics="<feature>-upgrade"
+ * >
  *   <YourContent />
  * </UpgradeCurtain>
  * ```
@@ -67,6 +79,7 @@ export function UpgradeCurtain({
   isLocked,
   children,
   orgId,
+  analytics,
   title,
   message = 'This feature requires an upgrade to access.',
   ctaLabel,
@@ -132,7 +145,7 @@ export function UpgradeCurtain({
                   size="sm"
                   className="h-6 @[200px]:h-7 @[250px]:h-8 @[300px]:h-9 text-[10px] @[200px]:text-[11px] @[250px]:text-[12px] @[300px]:text-[13px] w-full @[400px]:w-auto px-2 @[200px]:px-3 @[250px]:px-4"
                   onClick={handleUpgrade}
-                  {...analyticsAttrs('upgrade-clicked')}
+                  {...(analytics ? analyticsAttrs(analytics) : {})}
                 >
                   {resolvedCtaLabel}
                 </Button>

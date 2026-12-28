@@ -7,14 +7,11 @@ import type { ConsoleProfileFeatures } from '@/lib/console-profiles'
  */
 export type PricingFlag = keyof Pick<
   ConsoleProfileFeatures,
-  'analytics' | 'videos' | 'alerts' | 'reviews' | 'zero'
+  'analytics' | 'zero'
 >
 
 const COMPARISON_TABLE_FLAGS: Record<string, PricingFlag> = {
   Analytics: 'analytics',
-  Videos: 'videos',
-  Monitors: 'alerts',
-  Reviews: 'reviews',
 }
 
 export function withFlaggedComparison<T extends { title: string }>(

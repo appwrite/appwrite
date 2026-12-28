@@ -224,7 +224,7 @@ export function ConsoleChartView({
               </a>
             ) : (
               <Link
-                to={href as never}
+                to={href}
                 className="shrink-0 text-[12px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
               >
                 {t('View usage')}

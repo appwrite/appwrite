@@ -22,11 +22,18 @@ import {
 } from '@/lib/date-range-retention'
 import { formatLocalizedDate } from '@/lib/i18n/date-format'
 import type { DateRange } from 'react-day-picker'
-import type { Models, UsageEventDimension } from '@appwrite.io/console'
+import { z } from 'zod'
+import {
+  type Models,
+  UsageEventDimension,
+} from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import { buildUsageResourceFilterQueries } from '@/lib/usage/usage-resource-queries'
-import type { UsageChartInterval } from '@/lib/usage/chart-interval'
-import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
+import {
+  DEFAULT_USAGE_CHART_INTERVAL,
+  toUsageInterval,
+  type UsageChartInterval,
+} from '@/lib/usage/chart-interval'
 import {
   isFullCalendarDayRange,
   resolveUsageDateBounds,
@@ -37,6 +44,7 @@ import {
 } from '@/lib/usage/breakdown-limits'
 import { isUsageProjectResourceType } from '@/lib/usage/usage-resource-filters'
 import { isScreenshotModeActive } from '@/lib/screenshot-mode'
+import { assertProjectUsageReadable } from '@/lib/usage/paused-projects'
 
 export type { UsageChartInterval } from '@/lib/usage/chart-interval'
 export {
@@ -92,14 +100,14 @@ export type UsageEventBreakdownDimension =
   | 'sdk'
 
 export const USAGE_RESOURCE_BREAKDOWN_DIMENSIONS = [
-  'resourceId',
-  'resourceType',
+  UsageEventDimension.ResourceId,
+  UsageEventDimension.ResourceType,
 ] as const
 
-export const USAGE_SDK_BREAKDOWN_DIMENSIONS = ['sdk', 'sdkVersion'] as const
-
-/** Closed listEvents dimension contract used at the SDK boundary. */
-export type UsageEventApiDimension = `${UsageEventDimension}`
+export const USAGE_SDK_BREAKDOWN_DIMENSIONS = [
+  UsageEventDimension.Sdk,
+  UsageEventDimension.SdkVersion,
+] as const
 
 export interface UsageBreakdownItem {
   id: string
@@ -315,7 +323,7 @@ export async function fetchProjectUsageEventBreakdown(
       ? [...USAGE_RESOURCE_BREAKDOWN_DIMENSIONS]
       : dimension === 'sdk'
         ? [...USAGE_SDK_BREAKDOWN_DIMENSIONS]
-        : [dimension]
+        : [z.enum(UsageEventDimension).parse(dimension)]
 
   const groups = await listUsageEventGroupsForMetric(projectId, metric, {
     dimensions,
@@ -328,6 +336,146 @@ export async function fetchProjectUsageEventBreakdown(
   })
 
   return mapBreakdownGroupsForDimension(groups, dimension, breakdownLimit)
+}
+
+/** listEvents accepts at most this many metrics in one request. */
+export const USAGE_EVENTS_METRICS_PER_REQUEST = 10
+
+/**
+ * One total per metric over the window: listEvents with no interval and no
+ * dimensions answers a single sum per metric. Metrics are sent ten at a time,
+ * the most one request takes.
+ */
+export async function fetchProjectUsageMetricTotals(
+  projectId: string,
+  metrics: readonly string[],
+  dateRange: DateRange | undefined,
+  queries?: string[],
+  logRetentionHours: number = DEFAULT_USAGE_LOG_RETENTION_HOURS,
+): Promise<Map<string, number>> {
+  const totals = new Map<string, number>()
+  if (!projectId || metrics.length === 0) {
+    return totals
+  }
+
+  const { from, to } = resolveOverviewUsagePeriod(
+    dateRange,
+    DEFAULT_USAGE_CHART_INTERVAL,
+    logRetentionHours,
+  )
+
+  if (isScreenshotModeActive()) {
+    for (const metric of metrics) {
+      totals.set(
+        metric,
+        sumUsageChartPoints(
+          buildScreenshotModeChartPoints(from, to, '1h', metric),
+        ),
+      )
+    }
+    return totals
+  }
+
+  const batches: string[][] = []
+  for (
+    let index = 0;
+    index < metrics.length;
+    index += USAGE_EVENTS_METRICS_PER_REQUEST
+  ) {
+    batches.push(
+      metrics.slice(index, index + USAGE_EVENTS_METRICS_PER_REQUEST),
+    )
+  }
+
+  const results = await Promise.all(
+    batches.map((batch) =>
+      listUsageEventGroupsByMetric(projectId, {
+        metrics: batch,
+        startAt: from.toISOString(),
+        endAt: to.toISOString(),
+        queries,
+      }),
+    ),
+  )
+
+  for (const groupsByMetric of results) {
+    for (const [metric, points] of groupsByMetric) {
+      totals.set(
+        metric,
+        points.reduce((sum, point) => sum + point.value, 0),
+      )
+    }
+  }
+
+  return totals
+}
+
+/**
+ * One series per metric over exact bounds, with no comparison window, for a
+ * single event in time such as one message's deliveries. Metrics go out ten
+ * to a request.
+ */
+export async function fetchProjectUsageMetricSeriesInWindow(
+  projectId: string,
+  metrics: readonly string[],
+  from: Date,
+  to: Date,
+  interval: UsageChartInterval,
+  queries?: string[],
+): Promise<Map<string, UsageChartPoint[]>> {
+  const series = new Map<string, UsageChartPoint[]>()
+  if (!projectId || metrics.length === 0) {
+    return series
+  }
+
+  if (isScreenshotModeActive()) {
+    for (const metric of metrics) {
+      series.set(
+        metric,
+        buildScreenshotModeChartPoints(from, to, interval, metric),
+      )
+    }
+    return series
+  }
+
+  const batches: string[][] = []
+  for (
+    let index = 0;
+    index < metrics.length;
+    index += USAGE_EVENTS_METRICS_PER_REQUEST
+  ) {
+    batches.push(
+      metrics.slice(index, index + USAGE_EVENTS_METRICS_PER_REQUEST),
+    )
+  }
+
+  const results = await Promise.all(
+    batches.map((batch) =>
+      listUsageEventGroupsByMetric(projectId, {
+        metrics: batch,
+        interval,
+        startAt: from.toISOString(),
+        endAt: to.toISOString(),
+        queries,
+      }),
+    ),
+  )
+
+  for (const byMetric of results) {
+    for (const [metric, points] of byMetric) {
+      series.set(
+        metric,
+        fillChartPointsGaps(mergeValuesByTime(points), from, to, interval),
+      )
+    }
+  }
+  for (const metric of metrics) {
+    if (!series.has(metric)) {
+      series.set(metric, fillChartPointsGaps(new Map(), from, to, interval))
+    }
+  }
+
+  return series
 }
 
 export interface ProjectUsageChartOverview {
@@ -389,8 +537,8 @@ export function resolveOverviewUsagePeriod(
         applyApiBuffer: true,
       })
     : rawBounds
-  let effectiveFrom = bounded.from
-  let to = bounded.to
+  const effectiveFrom = bounded.from
+  const to = bounded.to
   const calendarRange = isFullCalendarDayRange(effectiveFrom, to)
 
   let previousFrom: Date
@@ -500,6 +648,11 @@ function advanceIntervalCursor(date: Date, interval: UsageChartInterval): Date {
 
 export interface FetchUsageOverviewOptions {
   includeBreakdown?: boolean
+  /**
+   * Fetch the chart series. Set false to fetch only the top-N breakdown, so a
+   * slow breakdown (e.g. by path over a large window) never holds the chart.
+   */
+  includeChart?: boolean
   queries?: string[]
   /** Scope event/gauge metrics to a single resource (e.g. database id). */
   resourceId?: string
@@ -519,7 +672,7 @@ interface ListUsageEventGroupsParams {
   interval?: UsageChartInterval
   startAt: string
   endAt: string
-  dimensions?: UsageEventApiDimension[]
+  dimensions?: UsageEventDimension[]
   queries?: string[]
   resourceId?: string
   resourceType?: string
@@ -649,7 +802,7 @@ interface UsageMetricSeriesResult {
 
 export type { UsageMetricSeriesResult }
 
-const TOP_ENDPOINTS_DIMENSIONS = ['path'] as const
+export const TOP_ENDPOINTS_DIMENSIONS = [UsageEventDimension.Path] as const
 
 function mapBreakdownGroupsToEndpoints(
   groups: Models.UsageDataPoint[],
@@ -869,7 +1022,7 @@ export async function fetchUsageMetricsBreakdownByMetric(
   projectId: string,
   metrics: readonly string[],
   dateRange: DateRange | undefined,
-  dimensions: readonly UsageEventApiDimension[],
+  dimensions: readonly UsageEventDimension[],
   breakdownLimit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   queries?: string[],
   resourceId?: string,
@@ -945,7 +1098,7 @@ async function fetchUsageMetricBreakdown(
   projectId: string,
   metric: string,
   dateRange: DateRange | undefined,
-  dimensions: readonly UsageEventApiDimension[],
+  dimensions: readonly UsageEventDimension[],
   breakdownLimit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   queries?: string[],
   resourceId?: string,
@@ -970,7 +1123,7 @@ async function fetchUsageMetricSeries(
   metric: string,
   dateRange: DateRange | undefined,
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
-  dimensions: readonly UsageEventApiDimension[] = TOP_ENDPOINTS_DIMENSIONS,
+  dimensions: readonly UsageEventDimension[] = TOP_ENDPOINTS_DIMENSIONS,
   breakdownLimit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   options?: FetchUsageOverviewOptions,
 ): Promise<UsageMetricSeriesResult> {
@@ -1019,7 +1172,7 @@ export async function fetchProjectUsageMetricsOverview(
   dateRange: DateRange | undefined,
   metrics: readonly string[],
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
-  dimensions: readonly UsageEventApiDimension[] = TOP_ENDPOINTS_DIMENSIONS,
+  dimensions: readonly UsageEventDimension[] = TOP_ENDPOINTS_DIMENSIONS,
   breakdownLimit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   options?: FetchUsageOverviewOptions,
 ): Promise<ProjectUsageMetricOverview> {
@@ -1028,6 +1181,7 @@ export async function fetchProjectUsageMetricsOverview(
   }
 
   const includeBreakdown = options?.includeBreakdown !== false
+  const includeChart = options?.includeChart !== false
   const queries = options?.queries
   const resourceId = options?.resourceId
   const resourceType = options?.resourceType
@@ -1040,16 +1194,23 @@ export async function fetchProjectUsageMetricsOverview(
   )
 
   const [chartSeriesByMetric, breakdownByMetric] = await Promise.all([
-    fetchUsageMetricsChartSeriesByMetric(
-      projectId,
-      metrics,
-      dateRange,
-      interval,
-      queries,
-      logRetentionHours,
-      resourceId,
-      resourceType,
-    ),
+    includeChart
+      ? fetchUsageMetricsChartSeriesByMetric(
+          projectId,
+          metrics,
+          dateRange,
+          interval,
+          queries,
+          logRetentionHours,
+          resourceId,
+          resourceType,
+        )
+      : Promise.resolve(
+          new Map<
+            string,
+            Pick<UsageMetricSeriesResult, 'chartPoints' | 'previousChartPoints'>
+          >(),
+        ),
     includeBreakdown && dimensions.length > 0
       ? fetchUsageMetricsBreakdownByMetric(
           projectId,
@@ -1081,15 +1242,20 @@ export async function fetchProjectUsageMetricSeriesOverview(
   metric: string,
   dateRange: DateRange | undefined,
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
-  dimensions: readonly UsageEventApiDimension[] = TOP_ENDPOINTS_DIMENSIONS,
+  dimensions: readonly UsageEventDimension[] = TOP_ENDPOINTS_DIMENSIONS,
   breakdownLimit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   options?: FetchUsageOverviewOptions,
-): Promise<UsageMetricSeriesResult> {
+): Promise<UsageMetricSeriesResult & { changePercent: number }> {
   if (!projectId) {
-    return { chartPoints: [], previousChartPoints: [], topEndpoints: [] }
+    return {
+      chartPoints: [],
+      previousChartPoints: [],
+      topEndpoints: [],
+      changePercent: 0,
+    }
   }
 
-  return fetchUsageMetricSeries(
+  const series = await fetchUsageMetricSeries(
     projectId,
     metric,
     dateRange,
@@ -1098,6 +1264,20 @@ export async function fetchProjectUsageMetricSeriesOverview(
     breakdownLimit,
     options,
   )
+
+  const { comparisonMode } = resolveOverviewUsagePeriod(
+    dateRange,
+    interval,
+    options?.logRetentionHours ?? DEFAULT_USAGE_LOG_RETENTION_HOURS,
+  )
+
+  return {
+    ...series,
+    changePercent: computeChangePercent(
+      sumUsageChartPointsForComparison(series.chartPoints, comparisonMode),
+      sumUsageChartPoints(series.previousChartPoints),
+    ),
+  }
 }
 
 /** Fill missing interval buckets with zero so the chart spans the full date range. */
@@ -1272,6 +1452,7 @@ async function listUsageEventGroupsByMetric(
   if (params.metrics.length === 0) {
     return new Map()
   }
+  assertProjectUsageReadable(projectId)
 
   const projectSdk = sdk.forProject(projectId)
   const queries = buildUsageResourceFilterQueries({
@@ -1284,36 +1465,17 @@ async function listUsageEventGroupsByMetric(
     hasDimensions: (params.dimensions?.length ?? 0) > 0,
     limit: params.limit,
   })
-  const request: {
-    metrics: string[]
-    interval?: UsageChartInterval
-    startAt: string
-    endAt: string
-    dimensions?: UsageEventApiDimension[]
-    queries?: string[]
-    orderBy?: 'time' | 'value'
-    orderDir?: 'asc' | 'desc'
-    limit?: number
-  } = {
+  const response = await projectSdk.usage.listEvents({
     metrics: [...params.metrics],
     startAt: params.startAt,
     endAt: params.endAt,
     orderBy,
     orderDir,
     limit,
-  }
-
-  if (params.interval) {
-    request.interval = params.interval
-  }
-  if (params.dimensions?.length) {
-    request.dimensions = params.dimensions
-  }
-  if (queries?.length) {
-    request.queries = queries
-  }
-
-  const response = await projectSdk.usage.listEvents(request)
+    interval: params.interval && toUsageInterval(params.interval),
+    dimensions: params.dimensions?.length ? params.dimensions : undefined,
+    queries: queries?.length ? queries : undefined,
+  })
   const result = new Map<string, Models.UsageDataPoint[]>()
 
   for (const metric of params.metrics) {
@@ -1416,26 +1578,23 @@ export async function fetchProjectUsageChartOverview(
     }
   }
 
-  const currentGroups = await listUsageEventGroupsForMetrics(
-    projectId,
-    metrics,
-    {
+  // Both windows at once: a far region would otherwise cost two round trips.
+  const [currentGroups, previousGroups] = await Promise.all([
+    listUsageEventGroupsForMetrics(projectId, metrics, {
       interval: resolvedInterval,
       startAt: from.toISOString(),
       endAt: to.toISOString(),
       queries,
-    },
-  )
-
-  const previousGroups =
+    }),
     comparisonMode === 'prior_window'
-      ? await listUsageEventGroupsForMetrics(projectId, metrics, {
+      ? listUsageEventGroupsForMetrics(projectId, metrics, {
           interval: resolvedInterval,
           startAt: previousFrom.toISOString(),
           endAt: previousTo.toISOString(),
           queries,
         })
-      : []
+      : Promise.resolve([]),
+  ])
 
   const chartPoints = fillChartPointsGaps(
     mergeValuesByTime(currentGroups),

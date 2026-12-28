@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\GitHub\Events;
 
+use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Publisher\Review as ReviewPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -48,7 +49,6 @@ class Create extends Action
             ->desc('Create event')
             ->groups(['api', 'vcs'])
             ->label('scope', 'public')
-            ->inject('vcsWebhookSecret')
             ->inject('vcsFactory')
             ->inject('request')
             ->inject('response')
@@ -56,7 +56,7 @@ class Create extends Action
             ->inject('authorization')
             ->inject('bus')
             ->inject('getProjectDB')
-            ->inject('deploymentsFactory')
+            ->inject('deployments')
             ->inject('platform')
             ->inject('publisherForReviews')
             ->inject('installationTokens')
@@ -64,7 +64,6 @@ class Create extends Action
     }
 
     public function action(
-        callable $vcsWebhookSecret,
         VcsFactory $vcsFactory,
         Request $request,
         Response $response,
@@ -72,7 +71,7 @@ class Create extends Action
         Authorization $authorization,
         Bus $bus,
         callable $getProjectDB,
-        callable $deploymentsFactory,
+        Deployments $deployments,
         array $platform,
         ReviewPublisher $publisherForReviews,
         InstallationTokens $installationTokens,
@@ -84,7 +83,7 @@ class Create extends Action
 
         $payload = $request->getRawPayload();
         $signature = $request->getHeaderLine('x-hub-signature-256', '');
-        $secretKey = $vcsWebhookSecret('github');
+        $secretKey = $vcsFactory->getWebhookSecret('github');
 
         $valid = !empty($secretKey) && $vcs->validateWebhookEvent($payload, $signature, $secretKey);
         Span::add('vcs.github.event.signature.valid', $valid);
@@ -114,8 +113,8 @@ class Create extends Action
 
             match ($event) {
                 GitHub::EVENT_INSTALLATION => $this->handleInstallationEvent($parsedPayload, $dbForPlatform, $authorization, $getProjectDB),
-                GitHub::EVENT_PUSH => $this->handlePushEvent($parsedPayload, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
-                GitHub::EVENT_PULL_REQUEST => $this->handlePullRequestEvent($parsedPayload, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
+                GitHub::EVENT_PUSH => $this->handlePushEvent($parsedPayload, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments),
+                GitHub::EVENT_PULL_REQUEST => $this->handlePullRequestEvent($parsedPayload, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments),
                 default => null,
             };
         }
@@ -315,7 +314,7 @@ class Create extends Action
         return $limit === null ? $found : \array_slice($found, 0, $limit);
     }
 
-    private function isProjectInCurrentRegion(Document $project): bool
+    protected function isProjectInCurrentRegion(Document $project): bool
     {
         try {
             $dsn = new DSN($project->getAttribute('database'));
@@ -341,7 +340,7 @@ class Create extends Action
         Bus $bus,
         callable $getProjectDB,
         array $platform,
-        callable $deploymentsFactory,
+        Deployments $deployments,
     ) {
         $providerBranchDeleted = $parsedPayload["branchDeleted"] ?? false;
         $providerBranch = $parsedPayload["branch"] ?? '';
@@ -363,6 +362,11 @@ class Create extends Action
         Span::add('vcs.github.event.branch', $providerBranch);
         Span::add('vcs.github.event.installation.id', $providerInstallationId);
 
+        // Create new deployment only on push (not committed by us) and not when branch is deleted
+        if ($providerBranchDeleted || $providerCommitAuthorEmail === APP_VCS_GITHUB_EMAIL) {
+            return;
+        }
+
         // Find associated repositories; code review has its own path, see queueReviews()
         $repositories = $this->findRepositories($providerRepositoryId, $providerInstallationId, [Query::equal('resourceType', ['function', 'site'])], $dbForPlatform, $authorization);
 
@@ -381,11 +385,8 @@ class Create extends Action
             'providerInstallationId' => $providerInstallationId,
         ]));
 
-        // Create new deployment only on push (not committed by us) and not when branch is deleted
-        if ($providerCommitAuthorEmail !== APP_VCS_GITHUB_EMAIL && !$providerBranchDeleted) {
-            $providerAffectedFiles = $parsedPayload['affectedFiles'] ?? [];
-            $this->createGitDeployments($vcs, $providerInstallationId, $repositories, $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory);
-        }
+        $providerAffectedFiles = $parsedPayload['affectedFiles'] ?? [];
+        $this->createGitDeployments($vcs, $providerInstallationId, $repositories, $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments);
     }
 
     private function handlePullRequestEvent(
@@ -396,7 +397,7 @@ class Create extends Action
         Bus $bus,
         callable $getProjectDB,
         array $platform,
-        callable $deploymentsFactory,
+        Deployments $deployments,
     ) {
         $action = $parsedPayload["action"] ?? '';
 
@@ -463,7 +464,7 @@ class Create extends Action
                 ...array_filter(array_column($prFiles, 'previous_filename'))
             ];
 
-            $this->createGitDeployments($vcs, $providerInstallationId, $repositories, $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthor, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, $providerPullRequestId, $providerAffectedFiles, $external, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory);
+            $this->createGitDeployments($vcs, $providerInstallationId, $repositories, $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthor, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, $providerPullRequestId, $providerAffectedFiles, $external, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments);
         } elseif ($action == "closed") {
             // Allowed external contributions cleanup
 
@@ -502,17 +503,20 @@ class Create extends Action
     }
 
     /**
-     * GitHub sends the author's association with each comment, but not always the one the author
-     * has: review comments from organization members arrive without MEMBER, while their
-     * conversation comments carry it. A human author the delivery does not trust is looked up
-     * instead, by their permission on the repository: admin counts as an owner, write as a
-     * collaborator. A failed read leaves the author untrusted.
+     * GitHub sends the author's association with each comment, but it does not say whether their
+     * approval would count: review comments from organization members arrive without MEMBER,
+     * while their conversation comments carry it, and MEMBER or COLLABORATOR is given to people
+     * with read or triage access too. Only OWNER, the account that owns the repository, settles
+     * it. Every other human author is looked up by their permission on the repository, as GitHub
+     * counts an approval from write access up: admin counts as an owner, write (maintain
+     * included) as a collaborator, anything less as neither. A failed read keeps the delivery's
+     * association, so an outage neither locks out the people it trusts nor trusts anyone new.
      */
     protected function getCommentAuthorAssociation(array $parsedPayload, Document $installation, VcsFactory $vcsFactory, InstallationTokens $installationTokens, Database $dbForPlatform): string
     {
         $association = \strval($parsedPayload['commentAuthorAssociation'] ?? '');
         $author = \strval($parsedPayload['commentAuthor'] ?? '');
-        if (\in_array($association, ['OWNER', 'MEMBER', 'COLLABORATOR'], true) || ($parsedPayload['commentAuthorType'] ?? '') !== 'User' || $author === '') {
+        if ($association === 'OWNER' || ($parsedPayload['commentAuthorType'] ?? '') !== 'User' || $author === '') {
             return $association;
         }
 
@@ -529,6 +533,6 @@ class Create extends Action
             return $association;
         }
 
-        return $this->getAssociationFromPermission($permission) ?: $association;
+        return $this->getAssociationFromPermission($permission);
     }
 }

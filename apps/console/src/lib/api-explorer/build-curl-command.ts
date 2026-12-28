@@ -120,13 +120,13 @@ export function buildCurlCommand(input: BuildCurlCommandInput): string {
   }
 
   if (formData) {
-    for (const [key, value] of formData.entries()) {
+    formData.forEach((value, key) => {
       if (value instanceof File) {
         lines.push(`  -F ${shellQuote(`${key}=@${value.name}`)} \\`)
       } else {
         lines.push(`  -F ${shellQuote(`${key}=${String(value)}`)} \\`)
       }
-    }
+    })
   } else if (hasJsonBody) {
     lines.push(`  -d ${shellQuote(body!)} \\`)
   }

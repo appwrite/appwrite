@@ -41,43 +41,31 @@ describe('account menu section', () => {
 })
 
 describe('account menu links', () => {
-  const marketing = { showMarketingNav: true }
+  test('the marketing home offers docs and the changelog, not itself', () => {
+    expect(getAccountMenuLinks('/home')).toEqual(['docs', 'changelog'])
+  })
 
-  test('the marketing home offers the console and docs, not itself', () => {
-    expect(getAccountMenuLinks({ pathname: '/home', ...marketing })).toEqual([
-      'console',
-      'docs',
+  test('docs offers home and the changelog, not itself', () => {
+    expect(getAccountMenuLinks('/docs/quick-starts/react')).toEqual([
+      'home',
       'changelog',
     ])
   })
 
-  test('docs offers home and the console, not itself', () => {
-    expect(
-      getAccountMenuLinks({
-        pathname: '/docs/quick-starts/react',
-        ...marketing,
-      }),
-    ).toEqual(['home', 'console', 'changelog'])
+  test('the changelog offers home and docs, not itself', () => {
+    expect(getAccountMenuLinks('/changelog')).toEqual(['home', 'docs'])
   })
 
-  test('the changelog offers home, the console and docs, not itself', () => {
-    expect(
-      getAccountMenuLinks({ pathname: '/changelog', ...marketing }),
-    ).toEqual(['home', 'console', 'docs'])
-  })
-
-  test('other marketing pages keep every destination', () => {
-    expect(getAccountMenuLinks({ pathname: '/pricing', ...marketing })).toEqual(
-      ['home', 'console', 'docs', 'changelog'],
-    )
-  })
-
-  test('console pages drop the console entry, as before', () => {
-    expect(
-      getAccountMenuLinks({
-        pathname: '/organizations/abc',
-        showMarketingNav: false,
-      }),
-    ).toEqual(['home', 'docs', 'changelog'])
+  test('console and other pages keep every destination', () => {
+    expect(getAccountMenuLinks('/organizations/abc')).toEqual([
+      'home',
+      'docs',
+      'changelog',
+    ])
+    expect(getAccountMenuLinks('/pricing')).toEqual([
+      'home',
+      'docs',
+      'changelog',
+    ])
   })
 })

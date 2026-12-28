@@ -38,6 +38,13 @@ export type DebugDemoEntry =
       category: DebugDemoCategory
       type: 'community-share-examples'
     }
+  | {
+      id: string
+      label: string
+      category: DebugDemoCategory
+      /** Real `/onboarding` screens with a simulated new account. */
+      type: 'onboarding'
+    }
 
 function buildCatalog(): DebugDemoEntry[] {
   const authRoutes: DebugDemoEntry[] = [
@@ -113,6 +120,12 @@ function buildCatalog(): DebugDemoEntry[] {
       category: 'Console',
       type: 'route',
       href: '/debug/error-preview',
+    },
+    {
+      id: 'console-onboarding',
+      label: 'Onboarding flow (new account)',
+      category: 'Console',
+      type: 'onboarding',
     },
     {
       id: 'console-org-setup',

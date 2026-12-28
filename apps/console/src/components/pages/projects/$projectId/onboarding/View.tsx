@@ -66,7 +66,7 @@ type OnboardingNavStepRow =
 const CONNECT_SECTION = {
   title: 'Connect',
   description:
-    'Register where your app runs, add API credentials, and install the CLI or MCP when you are ready.',
+    'Connect a coding agent with MCP, add API credentials, and install the CLI when you are ready.',
 }
 
 const CARD_SHELL =
@@ -195,7 +195,7 @@ function OnboardingProgressPanel({
   const encouragementBand = getEncouragementBand(displayProgress)
   const headline = useMemo(
     () => pickEncouragementForBand(encouragementBand),
-    [encouragementBand, projectId],
+    [encouragementBand],
   )
 
   const ringInline =

@@ -18,5 +18,5 @@ android {
 }
 
 dependencies {
-  implementation("io.appwrite:sdk-for-android:26.0.0")
+  implementation("io.appwrite:sdk-for-android:32.0.0")
 }

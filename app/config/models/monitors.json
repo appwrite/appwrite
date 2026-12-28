@@ -1,0 +1,193 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "monitor": {
+            "title": "Monitor",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Monitor ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Monitor creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Monitor update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Monitor name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Bandwidth spike"]
+                },
+                "projectId": {
+                    "description": "Project ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "rules": {
+                    "description": "Rules that must all hold for the monitor to fire, as query strings. A usage monitor has one comparing a metric with a threshold, optionally scoped with `equal('resourceType')` and `equal('resourceId')`.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["{\"method\":\"greaterThan\",\"attribute\":\"network.outbound\",\"values\":[5000000]}"]
+                    ]
+                },
+                "type": {
+                    "description": "What the monitor checks: `usage` compares a usage metric with a threshold.",
+                    "type": "string",
+                    "enum": ["usage"],
+                    "title": "MonitorType",
+                    "default": "usage",
+                    "examples": ["usage"]
+                },
+                "resourceType": {
+                    "description": "Type of the resource the monitor watches, from its rules: the project, or one database, bucket, function or site.",
+                    "type": "string",
+                    "enum": ["project", "database", "bucket", "function", "site"],
+                    "title": "MonitorResourceType",
+                    "default": "project",
+                    "examples": ["database"]
+                },
+                "resourceId": {
+                    "description": "ID of the resource the monitor watches, from its rules. The project ID for a project-wide monitor.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["main"]
+                },
+                "window": {
+                    "description": "Seconds a counter metric is summed over, and a growth metric is measured across. Gauges compare their latest value. Usage is read a short lag behind the evaluation (`_APP_ALERTS_USAGE_LAG`, 120 seconds by default) so events still being written are counted by the next evaluation.",
+                    "type": "integer",
+                    "default": 3600,
+                    "examples": [3600]
+                },
+                "cooldown": {
+                    "description": "Minimum seconds between two team notifications of this monitor firing. Events fire on every change regardless.",
+                    "type": "integer",
+                    "default": 3600,
+                    "examples": [3600]
+                },
+                "enabled": {
+                    "description": "Whether the monitor is evaluated.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "notify": {
+                    "description": "Organization roles whose confirmed members get an email and a console notification when the monitor fires and resolves. Empty when the alert events are the only delivery. Not used while `escalationId` is set.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": ["owner"],
+                    "examples": [
+                        ["owner"]
+                    ]
+                },
+                "escalationId": {
+                    "description": "ID of the organization's escalation that notifies the team of this monitor's alerts, step by step until one is acknowledged. When set, `notify` is not used. Empty to notify the `notify` roles once.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "severity": {
+                    "description": "How urgent the monitor's alerts are: `info`, `warning`, `error` or `critical`. Critical alerts may be delivered with higher urgency by the notification channels that support it.",
+                    "type": "string",
+                    "enum": ["info", "warning", "error", "critical"],
+                    "title": "MonitorSeverity",
+                    "default": "warning",
+                    "examples": ["warning"]
+                },
+                "status": {
+                    "description": "Whether the monitor is firing, as of its last evaluation.",
+                    "type": "string",
+                    "enum": ["ok", "firing"],
+                    "title": "MonitorStatus",
+                    "default": "ok",
+                    "examples": ["ok"]
+                },
+                "value": {
+                    "description": "Metric value at the last evaluation. Null before the first evaluation, and when the last evaluation (`evaluatedAt`) found no usage recorded to read: without data a monitor is not compared, so it keeps its status and open alert.",
+                    "type": ["number", "null"],
+                    "default": null,
+                    "examples": [1250000]
+                },
+                "evaluatedAt": {
+                    "description": "Last evaluation date in ISO 8601 format.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "alertId": {
+                    "description": "ID of the alert the monitor is firing for. Empty while it is not firing.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "triggeredAt": {
+                    "description": "Date the monitor last announced an alert, in ISO 8601 format.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "name",
+                "projectId",
+                "rules",
+                "type",
+                "resourceType",
+                "resourceId",
+                "window",
+                "cooldown",
+                "enabled",
+                "notify",
+                "escalationId",
+                "severity",
+                "status",
+                "alertId"
+            ]
+        },
+        "monitorList": {
+            "title": "Monitors List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of monitors that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "monitors": {
+                    "description": "List of monitors.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/monitor"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "monitors"]
+        }
+    }
+}

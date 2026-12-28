@@ -173,7 +173,6 @@ const FENCE_PLATFORM_LABELS: Record<string, string> = {
   hcl: 'Terraform',
   terraform: 'Terraform',
   tf: 'Terraform',
-  toml: 'TOML',
   txt: 'Text',
   node: 'Node.js',
   bun: 'Bun',

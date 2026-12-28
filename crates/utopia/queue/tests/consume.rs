@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use async_nats::jetstream::{self, Context, consumer, stream};
 use futures_util::StreamExt;
-use utopia_queue::{Batch, Batches, Consume, Delivery, Failure, Flushed, Provision, Worker};
+use utopia_queue::{Batch, Batches, Consume, Delivery, Failure, Flushed, Provision, Publisher, Worker};
 
 /// A fresh queue, provisioned by its worker: each delivery gets `ack_wait`, three attempts, and
 /// retries on the same backoff.
@@ -50,6 +50,11 @@ async fn until(done: impl Fn() -> bool) {
     }
 }
 
+/// The queue's waiting and failed counts, as the publisher reads them.
+async fn sizes(publisher: &Publisher, queue: &str) -> (u64, u64) {
+    (publisher.size(queue, false).await.unwrap(), publisher.size(queue, true).await.unwrap())
+}
+
 /// Messages still to deliver or awaiting an acknowledgement, and those dead-lettered.
 async fn left(js: &Context, queue: &str) -> (u64, u64) {
     let stream = format!("Q_{}", queue.to_uppercase());
@@ -77,10 +82,7 @@ async fn a_task_queue_fills_each_slot_as_it_frees() {
         ended.lock().unwrap().push(number(delivery));
         Ok(())
     };
-    worker
-        .consume(Consume { concurrency: 2, prefetch: 0 }, until(|| started.lock().unwrap().len() == 3), handler)
-        .await
-        .unwrap();
+    worker.consume(Consume::fixed(2, 0), until(|| started.lock().unwrap().len() == 3), handler).await.unwrap();
 
     assert_eq!(most.load(Ordering::SeqCst), 2, "two calls at once, no more");
     assert_eq!(ended.into_inner().unwrap(), [1, 2, 0], "2 did not wait for 0");
@@ -93,6 +95,8 @@ async fn a_task_queue_fills_each_slot_as_it_frees() {
 async fn each_message_is_settled_by_its_result() {
     let (js, queue, stream, worker) = queue("results", Duration::from_secs(1)).await;
     publish(&js, &queue, 3).await;
+    let publisher = Publisher::nats(js.clone(), Provision::default());
+    assert_eq!(sizes(&publisher, &queue).await, (3, 0), "all three wait");
     let calls = Mutex::new(Vec::new());
 
     // 0 is committed, 1 given up on, and 2 retried once.
@@ -104,15 +108,13 @@ async fn each_message_is_settled_by_its_result() {
             _ => Ok(()),
         }
     };
-    worker
-        .consume(Consume { concurrency: 3, prefetch: 0 }, until(|| calls.lock().unwrap().len() == 4), handler)
-        .await
-        .unwrap();
+    worker.consume(Consume::fixed(3, 0), until(|| calls.lock().unwrap().len() == 4), handler).await.unwrap();
 
     let mut calls = calls.into_inner().unwrap();
     calls.sort();
     assert_eq!(calls, [0, 1, 2, 2], "only 2 comes back");
     assert_eq!(left(&js, &queue).await, (0, 1), "1 is dead-lettered, the rest committed");
+    assert_eq!(sizes(&publisher, &queue).await, (0, 1), "the publisher counts the same");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
@@ -129,10 +131,7 @@ async fn a_lone_message_is_handed_over_at_once() {
         *called.lock().unwrap() = Some(started.elapsed());
         Ok(())
     };
-    worker
-        .consume(Consume { concurrency: 10, prefetch: 0 }, until(|| called.lock().unwrap().is_some()), handler)
-        .await
-        .unwrap();
+    worker.consume(Consume::fixed(10, 0), until(|| called.lock().unwrap().is_some()), handler).await.unwrap();
 
     let called = called.into_inner().unwrap().unwrap();
     assert!(called < Duration::from_millis(100), "called after {called:?}");
@@ -151,14 +150,30 @@ async fn a_stop_lets_the_running_calls_finish_and_settles_them() {
         tokio::time::sleep(Duration::from_millis(1_500)).await;
         Ok(())
     };
-    worker
-        .consume(Consume { concurrency: 1, prefetch: 0 }, until(|| started.lock().unwrap().is_some()), handler)
-        .await
-        .unwrap();
+    worker.consume(Consume::fixed(1, 0), until(|| started.lock().unwrap().is_some()), handler).await.unwrap();
 
     let ran = started.into_inner().unwrap().unwrap().elapsed();
     assert!(ran >= Duration::from_millis(1_500), "consume returned after {ran:?}, before the call ended");
     assert_eq!(left(&js, &queue).await, (0, 0), "the call's message is committed");
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn a_queue_consumed_until_empty_returns() {
+    let (js, queue, stream, worker) = queue("empty", Duration::from_secs(30)).await;
+    publish(&js, &queue, 2).await;
+    let calls = AtomicUsize::new(0);
+
+    let handler = async |_: &Delivery| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    };
+    let consume = worker.consume(Consume::fixed(1, 0).until_empty(), std::future::pending::<()>(), handler);
+    tokio::time::timeout(Duration::from_secs(20), consume).await.expect("the queue is empty").unwrap();
+
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(left(&js, &queue).await, (0, 0), "every message is committed");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
@@ -175,10 +190,7 @@ async fn a_call_longer_than_the_ack_wait_keeps_its_message() {
         Ok(())
     };
     // A second slot free to take the message, were it redelivered.
-    worker
-        .consume(Consume { concurrency: 2, prefetch: 0 }, tokio::time::sleep(Duration::from_millis(500)), handler)
-        .await
-        .unwrap();
+    worker.consume(Consume::fixed(2, 0), tokio::time::sleep(Duration::from_millis(500)), handler).await.unwrap();
 
     assert_eq!(calls.load(Ordering::SeqCst), 1, "the message was not redelivered while its call ran");
     let mut consumer: consumer::PullConsumer = stream.get_consumer("worker").await.unwrap();
@@ -202,7 +214,7 @@ async fn a_quiet_queue_is_served_by_one_open_request() {
         calls.fetch_add(1, Ordering::SeqCst);
         Ok(())
     };
-    let consume = Consume { concurrency: 10, prefetch: 0 };
+    let consume = Consume::fixed(10, 0);
     let (consumed, ()) =
         tokio::join!(worker.consume(consume, until(|| calls.load(Ordering::SeqCst) == 5), handler), async {
             // Five messages, each alone on the queue when it arrives.
@@ -242,7 +254,7 @@ async fn a_prefetched_message_is_held_while_it_waits() {
         Ok(())
     };
     // Stopped with two still waiting, which the stop runs before consume returns.
-    let consume = Consume { concurrency: 1, prefetch: 2 };
+    let consume = Consume::fixed(1, 2);
     worker.consume(consume, until(|| calls.lock().unwrap().len() == 1), handler).await.unwrap();
 
     assert_eq!(waiting.into_inner().unwrap(), Some(3), "the two behind the first were taken ahead");
@@ -267,7 +279,7 @@ async fn no_prefetch_takes_no_more_than_the_slots() {
         calls.fetch_add(1, Ordering::SeqCst);
         Ok(())
     };
-    let consume = Consume { concurrency: 1, prefetch: 0 };
+    let consume = Consume::fixed(1, 0);
     worker.consume(consume, until(|| calls.load(Ordering::SeqCst) == 3), handler).await.unwrap();
 
     assert_eq!(held.into_inner().unwrap(), [1, 1, 1], "one message held at a time");
@@ -275,7 +287,7 @@ async fn no_prefetch_takes_no_more_than_the_slots() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-/// One write: its messages, how long after the batch's first message it began, and when it began
+/// One write: its messages, how long after the batch opened it began, and when it began
 /// and ended.
 type Write = (Vec<i64>, Duration, Instant, Instant);
 
@@ -283,7 +295,7 @@ type Write = (Vec<i64>, Duration, Instant, Instant);
 struct Recorder<'a> {
     written: &'a Mutex<Vec<Write>>,
     held: Vec<(i64, u64)>,
-    opened: Option<Instant>,
+    opened: Instant,
     /// Full at this many messages; 0 never.
     full_at: usize,
     /// How long a write takes.
@@ -292,7 +304,9 @@ struct Recorder<'a> {
 
 impl<'a> Recorder<'a> {
     fn new(written: &'a Mutex<Vec<Write>>, full_at: usize, takes: Duration) -> Self {
-        Self { written, held: Vec::new(), opened: None, full_at, takes }
+        // The worker sets the deadline just after constructing the batch. Rejecting
+        // delivery 0 takes time and does not restart the linger for delivery 1.
+        Self { written, held: Vec::new(), opened: Instant::now(), full_at, takes }
     }
 }
 
@@ -302,7 +316,6 @@ impl Batch for Recorder<'_> {
         if number(delivery) == 0 {
             return Err(Failure::Permanent);
         }
-        self.opened.get_or_insert_with(Instant::now);
         self.held.push((number(delivery), delivery.attempts));
         Ok(())
     }
@@ -316,7 +329,7 @@ impl Batch for Recorder<'_> {
         let began = Instant::now();
         tokio::time::sleep(self.takes).await;
         let numbers = self.held.iter().map(|(n, _)| *n).collect();
-        let after = began - self.opened.unwrap();
+        let after = began - self.opened;
         self.written.lock().unwrap().push((numbers, after, began, Instant::now()));
         Ok(self
             .held
@@ -344,7 +357,7 @@ async fn a_batch_is_written_once_its_linger_ends() {
     let mut first = written[0].0.clone();
     first.sort();
     assert_eq!(first, [1, 2, 3], "one write for the messages that arrived together, 0 refused by add");
-    assert!(written[0].1 >= Duration::from_millis(500), "written {:?} after its first message", written[0].1);
+    assert!(written[0].1 >= batches.linger, "written {:?} after the batch opened", written[0].1);
     assert_eq!(written[1].0, [2], "only the message its write failed comes back");
     assert_eq!(left(&js, &queue).await, (0, 1), "0 is dead-lettered, the rest committed");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
@@ -416,5 +429,54 @@ async fn a_linger_longer_than_the_ack_wait_keeps_its_messages() {
     let written = written.into_inner().unwrap();
     assert_eq!(written[0].0, [1], "1 was not redelivered into its own batch while it waited");
     assert_eq!(left(&js, &queue).await, (0, 1), "nothing comes back after the write");
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn adaptive_persists_hint_in_jetstream_kv_and_warm_starts_replacement_worker() {
+    let (js, queue, stream, pod1) = queue("adaptive-hint", Duration::from_secs(30)).await;
+    publish(&js, &queue, 100).await;
+
+    let count1 = AtomicUsize::new(0);
+    pod1.consume(Consume::adaptive(1, 16), until(|| count1.load(Ordering::SeqCst) >= 60), async |_: &Delivery| {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        count1.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let hints = js.get_key_value("utopia_queue_adaptive_r1").await.expect("pod 1 should create the hint bucket");
+    let hint = hints.get(queue.to_lowercase()).await.unwrap().expect("pod 1 should write the NATS KV adaptive hint");
+    let limit = serde_json::from_slice::<serde_json::Value>(&hint).unwrap()["limit"].as_f64().expect("hint limit");
+
+    // Publish a fresh batch so `pod1` draining early cannot starve `pod2`.
+    publish(&js, &queue, 40).await;
+
+    // Replacement worker joins the same queue and should start warm from the JetStream KV hint.
+    let pod2 = Worker::join(js.clone(), &queue, &Provision::default()).await.unwrap();
+    let in_flight = AtomicUsize::new(0);
+    let peak = AtomicUsize::new(0);
+    let count2 = AtomicUsize::new(0);
+    pod2.consume(Consume::adaptive(1, 16), until(|| count2.load(Ordering::SeqCst) >= 12), async |_: &Delivery| {
+        let cur = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        if count2.load(Ordering::SeqCst) == 0 {
+            peak.fetch_max(cur, Ordering::SeqCst);
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        in_flight.fetch_sub(1, Ordering::SeqCst);
+        count2.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let peak = peak.load(Ordering::SeqCst);
+    let warm = (limit * 0.5).floor().max(1.0) as usize;
+    assert!(
+        peak >= warm,
+        "replacement worker should start warm from the NATS KV hint: limit {limit}, so at least {warm} handlers before the first finishes, saw {peak}"
+    );
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }

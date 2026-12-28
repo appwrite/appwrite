@@ -4,9 +4,9 @@ import {
   getRelatedThreads,
   getThread,
   getThreadMessages,
-  getThreadPublicId,
   resolveThreadMentionLookup,
 } from '@/lib/threads/content'
+import { getThreadPublicId } from '@/lib/threads/format'
 import { getThreadsThreadRouteHead } from '@/lib/threads/route-meta'
 import {
   getDiscussionForumPageSchema,
@@ -25,7 +25,7 @@ export const Route = createFileRoute('/_marketing/threads/$threadId')({
   ...marketingRouteLifetime,
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
-  loader: async ({ context, params }) => {
+  loader: async ({ params }) => {
 
     let thread
     try {

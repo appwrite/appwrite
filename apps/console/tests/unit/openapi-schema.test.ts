@@ -6,6 +6,7 @@ import {
   inferResumableUploadIdPropertyName,
 } from '@/lib/api-explorer/openapi-schema'
 import { parameterToFormField } from '@/lib/api-explorer/request-form'
+import { parseModelPropertiesFromSchema } from '@/lib/docs/references/parse-model'
 import { formatSchemaType } from '@/lib/docs/references/schema-utils'
 import type { OpenApiSchema, OpenApiSpec } from '@/lib/api-explorer/types'
 
@@ -209,5 +210,14 @@ describe('UI mapping', () => {
         spec,
       ),
     ).toBe('Legacy')
+  })
+
+  test('parseModelPropertiesFromSchema keeps enum values containing the label separator', () => {
+    const spec = { components: { schemas: {} } } as OpenApiSpec
+    const [property] = parseModelPropertiesFromSchema(
+      { properties: { mode: { type: 'string', enum: ['a | b', 'c'] } } },
+      spec,
+    )
+    expect(property?.enumValues).toEqual(['a | b', 'c'])
   })
 })

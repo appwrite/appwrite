@@ -117,8 +117,9 @@ class OpenSRS extends Adapter
             'action' => 'ADVANCED_UPDATE_NAMESERVERS',
             'domain' => $domain,
             'attributes' => [
-                'add_ns' => $nameservers,
-                'op_type' => 'add_remove',
+                // Assign replaces the whole set; add_remove would keep the previous registrar's nameservers.
+                'assign_ns' => $nameservers,
+                'op_type' => 'assign',
             ],
         ];
 
@@ -140,6 +141,32 @@ class OpenSRS extends Adapter
             'successful' => $successful,
             'nameservers' => $nameservers,
         ];
+    }
+
+    /**
+     * Turn off DNSSEC by removing every DS record of a domain from the registry
+     *
+     * @see https://domains.opensrs.guide/docs/set_dnssec_info
+     */
+    public function removeDnssec(string $domain): void
+    {
+        try {
+            $result = $this->sanitizeResponse($this->send([
+                'object' => 'DOMAIN',
+                'action' => 'SET_DNSSEC_INFO',
+                'attributes' => [
+                    'domain' => $domain,
+                    'dnssec' => [],
+                ],
+            ]));
+        } catch (Exception $e) {
+            throw new DomainsException('Failed to remove DNSSEC: ' . $e->getMessage(), $e->getCode(), $e);
+        }
+
+        $elements = $result->xpath('//body/data_block/dt_assoc/item[@key="is_success"]') ?: [];
+        if ((string) ($elements[0] ?? '') !== '1') {
+            throw new DomainsException('Failed to remove DNSSEC: not confirmed by OpenSRS');
+        }
     }
 
     private function register(string $domain, string $regType, array $user, array $contacts, array $nameservers = [], int $periodYears = 1, ?string $authCode = null, ?float $purchasePrice = null, bool $autorenewEnabled = false): string
@@ -585,6 +612,10 @@ class OpenSRS extends Adapter
      */
     public function updateDomain(string $domain, UpdateDetails $details): bool
     {
+        if ($details->privacy !== null) {
+            throw new DomainsException('Updating privacy is not supported', 400);
+        }
+
         if ($details->autoRenew === null) {
             throw new DomainsException('Details must include autoRenew', 400);
         }
@@ -1046,10 +1077,10 @@ class OpenSRS extends Adapter
         return implode(PHP_EOL, $result);
     }
 
-    private function createNamespaceAssign(array $nameservers): string
+    private function createNamespaceAssign(array $nameservers, string $key): string
     {
         $result = [
-            '<item key="add_ns">',
+            "<item key=\"{$key}\">",
             '<dt_array>',
         ];
         $counter = \count($nameservers);
@@ -1092,7 +1123,7 @@ class OpenSRS extends Adapter
             $result[] = match ($key) {
                 'contact_set' => $this->createContactSet($value),
                 'nameserver_list' => $this->createNameserverList($value),
-                'assign_ns', 'add_ns', 'remove_ns' => $this->createNamespaceAssign($value),
+                'assign_ns', 'add_ns', 'remove_ns' => $this->createNamespaceAssign($value, $key),
                 'service_override' => $this->createServiceOverride($value),
                 default => \is_array($value)
                 ? $this->createArray($key, $value)

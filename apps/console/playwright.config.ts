@@ -1,7 +1,10 @@
 import 'dotenv/config'
+import os from 'node:os'
 import { devices, type PlaywrightTestConfig } from '@playwright/test'
 import { env } from './e2e/config/env'
+import { SERVER_ENV } from './e2e/config/server'
 import { E2E_VIEWPORT } from './e2e/config/viewport'
+import type { Options } from './e2e/fixtures'
 
 const isCI = env.CI
 const storageState = 'e2e/.auth/auth.json'
@@ -15,6 +18,7 @@ const desktopChrome = {
 const consoleDatabaseUse = {
   ...desktopChrome,
   storageState,
+  liveApi: true,
   video: {
     mode: 'retain-on-failure' as const,
     size: E2E_VIEWPORT,
@@ -25,29 +29,29 @@ const consoleDatabaseUse = {
   navigationTimeout: 45_000,
 }
 
-const config: PlaywrightTestConfig = {
+const config: PlaywrightTestConfig<Options> = {
   timeout: 90_000,
   expect: {
     timeout: 15_000,
   },
   reportSlowTests: null,
+  // CI prints failures to the log and uploads no report.
   reporter: isCI
-    ? [
-        ['list'],
-        ['github'],
-        ['html', { open: 'never', outputFolder: 'playwright-report' }],
-      ]
+    ? [['list'], ['github']]
     : [['html', { open: 'never', outputFolder: 'playwright-report' }]],
   retries: isCI ? 2 : 0,
   forbidOnly: isCI,
-  workers: isCI ? 2 : undefined,
+  // Scale CI workers with available vCPUs (respects cgroup/affinity limits: 4 on 4-vCPU, 6 on 8-vCPU, 2 on 2-vCPU).
+  workers: isCI
+    ? Math.min(6, Math.max(2, os.availableParallelism()))
+    : undefined,
   testDir: 'e2e',
   outputDir: 'test-results',
   globalTeardown: './e2e/global-teardown.ts',
   use: {
     baseURL: 'http://localhost:4173/',
     viewport: E2E_VIEWPORT,
-    screen: E2E_VIEWPORT,
+    contextOptions: { screen: E2E_VIEWPORT },
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
@@ -58,11 +62,14 @@ const config: PlaywrightTestConfig = {
       timeout: 20 * 60_000,
       use: {
         ...desktopChrome,
+        liveApi: true,
       },
     },
     {
       name: 'website',
       testMatch: /website\..*\.spec\.ts/,
+      // Independent page checks: spread them over workers and CI shards.
+      fullyParallel: true,
       use: {
         ...desktopChrome,
       },
@@ -73,9 +80,12 @@ const config: PlaywrightTestConfig = {
       // Smoke / read-only console specs only (exclude write database suites).
       testMatch:
         /console\.(?!mysql\.|postgres\.|tablesdb\.|documentsdb\.|vectorsdb\.|usage\.|mocked\.).*\.spec\.ts/,
+      // Read-only checks; each worker runs a file's beforeAll discovery itself.
+      fullyParallel: true,
       use: {
         ...desktopChrome,
         storageState,
+        liveApi: true,
       },
     },
     {
@@ -83,6 +93,8 @@ const config: PlaywrightTestConfig = {
       // setup: the specs fulfil `account.get` themselves.
       name: 'console-mocked',
       testMatch: /console\.mocked\..*\.spec\.ts/,
+      // Each test mocks its own API, so tests spread over workers and CI shards.
+      fullyParallel: true,
       use: {
         ...desktopChrome,
       },
@@ -91,9 +103,12 @@ const config: PlaywrightTestConfig = {
       name: 'console-usage',
       dependencies: ['setup'],
       testMatch: /console\.usage\.spec\.ts/,
+      // The usage API is mocked; each worker discovers the project itself.
+      fullyParallel: true,
       use: {
         ...desktopChrome,
         storageState,
+        liveApi: true,
       },
     },
     {
@@ -107,6 +122,7 @@ const config: PlaywrightTestConfig = {
       use: {
         ...desktopChrome,
         storageState,
+        liveApi: true,
       },
     },
     {
@@ -119,6 +135,7 @@ const config: PlaywrightTestConfig = {
       use: {
         ...desktopChrome,
         storageState,
+        liveApi: true,
       },
     },
     {
@@ -186,24 +203,9 @@ const config: PlaywrightTestConfig = {
   webServer: {
     reuseExistingServer: !isCI,
     timeout: 180_000,
-    env: {
-      VITE_APPWRITE_ENDPOINT: env.VITE_APPWRITE_ENDPOINT,
-      PUBLIC_CONSOLE_MODE: process.env.PUBLIC_CONSOLE_MODE || '',
-      PUBLIC_APPWRITE_MULTI_REGION:
-        process.env.PUBLIC_APPWRITE_MULTI_REGION || '',
-      VITE_STRIPE_PUBLISHABLE_KEY:
-        process.env.VITE_STRIPE_PUBLISHABLE_KEY || '',
-      // Cloud profile enables native / dedicated database feature flags.
-      VITE_CONSOLE_PROFILE: process.env.VITE_CONSOLE_PROFILE || 'cloud',
-      VITE_CONSOLE_FINGERPRINT_KEY:
-        process.env.VITE_CONSOLE_FINGERPRINT_KEY || '',
-      // Left empty so the backend's `_APP_USAGE_STATS` decides, which is what
-      // the self-hosted lane asserts against.
-      VITE_CONSOLE_USAGE_STATS: process.env.VITE_CONSOLE_USAGE_STATS || '',
-      // Pre-launch locks the app to /init; e2e must keep the full console/site reachable.
-      VITE_CONSOLE_PRE_LAUNCH: process.env.VITE_CONSOLE_PRE_LAUNCH || 'false',
-    },
-    // Set E2E_SKIP_BUILD=1 to reuse an existing `dist/` (faster local iteration).
+    env: SERVER_ENV,
+    // Set E2E_SKIP_BUILD=1 to reuse an existing `dist/`, such as one from
+    // `bun run e2e:build` (faster local iteration).
     command:
       process.env.E2E_SKIP_BUILD === '1'
         ? 'PORT=4173 bun run start'

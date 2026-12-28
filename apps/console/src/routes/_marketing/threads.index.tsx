@@ -15,7 +15,7 @@ export const Route = createFileRoute('/_marketing/threads/')({
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
   validateSearch: threadsSearchSchema,
-  loader: async ({ context, location }) => {
+  loader: async ({ location }) => {
 
     const search = threadsSearchSchema.parse(location.search)
     const tags = parseThreadsTags(search.tags)

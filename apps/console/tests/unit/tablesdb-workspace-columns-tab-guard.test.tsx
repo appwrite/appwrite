@@ -17,7 +17,6 @@ import * as actualRequireAuth from '../../src/components/global/auth/RequireAuth
 import * as actualOperationsLock from '../../src/components/pages/projects/$projectId/databases/_components/DatabaseOperationsLockContext.tsx'
 import * as actualConsoleProfile from '../../src/hooks/use-console-profile.ts'
 import * as actualMediaMinWidth from '../../src/hooks/use-media-min-width.ts'
-import * as actualMonitorFilters from '../../src/hooks/use-database-monitor-chart-filters.ts'
 import * as actualHooks from '../../src/lib/react-query/hooks/index.ts'
 import * as actualStripe from '@stripe/stripe-js'
 
@@ -42,10 +41,6 @@ const requireAuthPath = join(
 )
 const consoleProfilePath = join(consoleRoot, 'src/hooks/use-console-profile.ts')
 const mediaMinWidthPath = join(consoleRoot, 'src/hooks/use-media-min-width.ts')
-const monitorFiltersPath = join(
-  consoleRoot,
-  'src/hooks/use-database-monitor-chart-filters.ts',
-)
 const workspacePath = join(
   consoleRoot,
   'src/components/pages/projects/$projectId/databases/tablesdb/Workspace.tsx',
@@ -168,20 +163,6 @@ function installMocks() {
   mock.module(mediaMinWidthPath, () => ({
     ...actualMediaMinWidth,
     useMediaMinWidth: () => false,
-  }))
-
-  mock.module(monitorFiltersPath, () => ({
-    ...actualMonitorFilters,
-    useDatabaseMonitorChartFilters: () => ({
-      dateRange: { from: new Date(), to: new Date() },
-      chartInterval: '1h',
-      dateRangePresetId: '1h',
-      planChartIntervals: ['1h'],
-      setDateRange: () => {},
-      setChartInterval: () => {},
-      refreshRollingDateRange: () => {},
-      reset: () => {},
-    }),
   }))
 
   mock.module('@stripe/stripe-js', () => ({

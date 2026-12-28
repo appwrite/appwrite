@@ -26,7 +26,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { ApiExplorerPlatformToggle } from './ApiExplorerPlatformToggle'
 import {
   Tooltip,
   TooltipContent,
@@ -173,46 +173,7 @@ export type ApiExplorerProps = {
   className?: string
 }
 
-type ApiExplorerPlatformToggleProps = {
-  value: ApiExplorerProjectPlatform
-  onChange: (platform: ApiExplorerProjectPlatform) => void
-  className?: string
-}
-
-export function ApiExplorerPlatformToggle({
-  value,
-  onChange,
-  className,
-}: ApiExplorerPlatformToggleProps) {
-  const t = useT()
-  return (
-    <ToggleGroup
-      type="single"
-      variant="outline"
-      size="sm"
-      value={value}
-      onValueChange={(next: string) => {
-        if (next !== 'server' && next !== 'client') return
-        onChange(next)
-      }}
-      className={cn('shrink-0', className)}
-      aria-label={t('API platform')}
-    >
-      <ToggleGroupItem
-        value="client"
-        className="h-9 px-3 text-[13px] font-medium data-[state=on]:bg-muted data-[state=on]:text-foreground"
-      >
-        {t('Client API')}
-      </ToggleGroupItem>
-      <ToggleGroupItem
-        value="server"
-        className="h-9 px-3 text-[13px] font-medium data-[state=on]:bg-muted data-[state=on]:text-foreground"
-      >
-        {t('Server API')}
-      </ToggleGroupItem>
-    </ToggleGroup>
-  )
-}
+export { ApiExplorerPlatformToggle } from './ApiExplorerPlatformToggle'
 
 type ApiExplorerDownloadSpecButtonProps = {
   className?: string
@@ -399,12 +360,12 @@ export function ApiExplorer({
     ? getErrorMessage(specQueryError) || t('Failed to load API specification')
     : null
   const selectedOperationRef = useRef<string | undefined>(initialOperationId)
-  const { features, isCloud } = useConsoleProfile()
+  const { features } = useConsoleProfile()
 
   const allowedServices = useMemo(
     () =>
       config.allowedServices ?? getProjectApiExplorerAllowedServices(features),
-    [config.allowedServices, features.nativeDbsMongo, isCloud],
+    [config.allowedServices, features],
   )
 
   const visibleServices = useMemo(
@@ -421,7 +382,7 @@ export function ApiExplorer({
       if (methodScopes.length === 0) return previous
       return { ...previous, ephemeralDraftScopes: methodScopes }
     })
-  }, [activePlatform, selectedMethod?.id])
+  }, [activePlatform, selectedMethod, setServerAuth])
 
   const serviceProductGroups = useMemo(
     () => groupServicesByProduct(visibleServices),
@@ -1239,7 +1200,9 @@ function MethodListPanel({
   // Expand all groups only when the service or search filter changes - not when
   // selecting a method (parent re-renders must not reset manual collapse state).
   useEffect(() => {
-    setExpandedGroupIds(collapsibleGroupIds)
+    setExpandedGroupIds(
+      collapsibleGroupIdsKey ? collapsibleGroupIdsKey.split('\0') : [],
+    )
   }, [service?.id, searchValue, collapsibleGroupIdsKey])
 
   useEffect(() => {

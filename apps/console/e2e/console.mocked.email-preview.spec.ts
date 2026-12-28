@@ -413,24 +413,23 @@ test.describe('email body preview (mocked API)', () => {
     await mockAppwriteApi(page, emailMessage('sent'))
     await openMessage(page)
 
-    // Gap between the subject field and the row under the body, so neither the
-    // page nor an inner container scrolling can be read as a layout shift.
-    const gapUnderSubject = () =>
-      page.evaluate(() => {
-        const subject = document.querySelector('#email-subject')
-        const row = document.querySelector('#email-html')
-        if (!subject || !row) throw new Error('layout probes missing')
-        return Math.round(
-          row.getBoundingClientRect().top -
-            subject.getBoundingClientRect().bottom,
-        )
-      })
+    // Gap between the content card's heading and the card under it, so neither
+    // the page nor an inner container scrolling can be read as a layout shift.
+    const content = page.getByRole('heading', { name: 'Content', exact: true })
+    const below = page.getByRole('heading', { name: 'Recipients', exact: true })
+    await expect(below).toBeVisible()
+    const gapUnderContent = async () => {
+      const top = await content.boundingBox()
+      const bottom = await below.boundingBox()
+      if (!top || !bottom) throw new Error('layout probes missing')
+      return Math.round(bottom.y - (top.y + top.height))
+    }
 
-    const before = await gapUnderSubject()
+    const before = await gapUnderContent()
     await viewOption(page, 'Source').click()
     await expect(sourceEditor(page, 'Body')).toBeVisible()
 
-    expect(await gapUnderSubject()).toBe(before)
+    expect(await gapUnderContent()).toBe(before)
   })
 
   test('a draft opens on the source and previews unsaved edits', async ({
@@ -525,6 +524,89 @@ test.describe('email template preview (mocked API)', () => {
     // Any bold weight counts; the exact number is the stylesheet's business.
     await expect(project).toHaveCSS('font-weight', /^(bold|[6-9]00)$/)
     await expect(previewFrame(page).getByText('{{b}}')).toHaveCount(0)
+  })
+})
+
+test.describe('email template variables (mocked API)', () => {
+  test('a variable goes in at the subject caret', async ({ page }) => {
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: true })
+    await openTemplates(page)
+
+    const subject = page.getByLabel('Subject')
+    await expect(subject).toHaveValue('Verify your email')
+    await subject.click()
+    await subject.evaluate((el: HTMLInputElement) => el.setSelectionRange(6, 6))
+    await page.getByRole('button', { name: '{{user}}' }).click()
+
+    await expect(subject).toHaveValue('Verify{{user}} your email')
+    // Typing carries on after the variable, so the caret stayed in the field.
+    await page.keyboard.type('!')
+    await expect(subject).toHaveValue('Verify{{user}}! your email')
+  })
+
+  test('a variable replaces the selected subject text', async ({ page }) => {
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: true })
+    await openTemplates(page)
+
+    const subject = page.getByLabel('Subject')
+    await subject.click()
+    await subject.evaluate((el: HTMLInputElement) =>
+      el.setSelectionRange(12, 17),
+    )
+    await page.getByRole('button', { name: '{{project}}' }).click()
+
+    await expect(subject).toHaveValue('Verify your {{project}}')
+  })
+
+  test('a variable goes in at the message cursor', async ({ page }) => {
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: true })
+    await openTemplates(page)
+
+    const source = sourceEditor(page, 'Message')
+    await expect(source).toContainText('{{user}}')
+    await source.click()
+    await page.keyboard.press('ControlOrMeta+A')
+    await page.keyboard.type('Hi')
+    await page.getByRole('button', { name: '{{project}}' }).click()
+    await page.keyboard.type('!')
+
+    await viewOption(page, 'Preview').click()
+    await expect(previewFrame(page).getByText('Hi{{project}}!')).toBeVisible()
+  })
+
+  test('a variable is copied when no field was focused', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: true })
+    await openTemplates(page)
+
+    await page.getByRole('button', { name: '{{user}}' }).click()
+
+    await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      '{{user}}',
+    )
+    await expect(page.getByLabel('Subject')).toHaveValue('Verify your email')
+  })
+
+  test('a variable is copied when the message is read-only', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: false })
+    await openTemplates(page)
+
+    await viewOption(page, 'Source').click()
+    await sourceEditor(page, 'Message').click()
+    await page.getByRole('button', { name: '{{user}}' }).click()
+
+    await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      '{{user}}',
+    )
   })
 })
 

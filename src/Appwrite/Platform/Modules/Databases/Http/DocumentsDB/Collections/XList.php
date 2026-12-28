@@ -57,6 +57,7 @@ class XList extends CollectionXList
             ->inject('response')
             ->inject('dbForProject')
             ->inject('authorization')
+            ->inject('searches')
             ->callback($this->action(...));
     }
 }

@@ -2,12 +2,14 @@ import type { Models } from '@appwrite.io/console'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 
+const PASSWORD = 'verify-test-password'
+
 /**
  * An unverified account on the verify-email page, with every verification
- * email the page requests counted.
+ * email the page requests counted and the address it went to recorded.
  */
 async function mockUnverifiedAccount(page: Page) {
-  const sent = { count: 0 }
+  const sent = { count: 0, to: [] as string[] }
   const now = '2026-11-17T00:00:00.000Z'
   const account: Models.User<Models.Preferences> = {
     $id: 'verify-test-user',
@@ -60,6 +62,7 @@ async function mockUnverifiedAccount(page: Page) {
       request.method() === 'POST'
     ) {
       sent.count += 1
+      sent.to.push(account.email)
       const token: Models.Token = {
         $id: `token-${sent.count}`,
         $createdAt: now,
@@ -69,6 +72,18 @@ async function mockUnverifiedAccount(page: Page) {
         phrase: '',
       }
       return json(201, token)
+    }
+    if (apiPath === '/account/email' && request.method() === 'PATCH') {
+      const body = request.postDataJSON() as { email: string; password: string }
+      if (body.password !== PASSWORD) {
+        return json(401, {
+          code: 401,
+          type: 'user_invalid_credentials',
+          message: 'Invalid credentials. Please check the email and password.',
+        })
+      }
+      account.email = body.email
+      return json(200, account)
     }
     return json(404, {
       code: 404,
@@ -116,5 +131,55 @@ test.describe('verify email', () => {
     await resend.click()
     await expect.poll(() => sent.count).toBe(2)
     await expect(waiting).toBeDisabled()
+  })
+
+  test('keeps the change email form open when the password is wrong', async ({
+    page,
+  }) => {
+    const sent = await mockUnverifiedAccount(page)
+    await page.goto('/verify-email')
+    await expect.poll(() => sent.count).toBe(1)
+
+    // The lazy notification region must mount before the mock responds.
+    await expect(
+      page.getByRole('region', { name: 'Notifications' }),
+    ).toBeAttached()
+
+    // Act: try to move the account with the wrong password.
+    await page.getByRole('button', { name: 'Change email' }).click()
+    await page.getByLabel('Email').fill('right@example.com')
+    await page.getByLabel('Password').fill('wrong-password')
+    await page.getByRole('button', { name: 'Update email' }).click()
+
+    // Assert: the error shows, the form stays, and no link is sent.
+    await expect(page.getByText('Invalid credentials')).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Change your email' }),
+    ).toBeVisible()
+    expect(sent.count).toBe(1)
+  })
+
+  test('moves the account to a new email and mails the link there', async ({
+    page,
+  }) => {
+    const sent = await mockUnverifiedAccount(page)
+    await page.goto('/verify-email')
+    await expect.poll(() => sent.count).toBe(1)
+
+    // Act: fix the address with the right password.
+    await page.getByRole('button', { name: 'Change email' }).click()
+    await page.getByLabel('Email').fill('right@example.com')
+    await page.getByLabel('Password').fill(PASSWORD)
+    await page.getByRole('button', { name: 'Update email' }).click()
+
+    // Assert: back on the verify card, signed in as the new address, with a
+    // fresh link sent there even though the first one went out moments ago.
+    await expect(
+      page.getByRole('heading', { name: 'Verify your email' }),
+    ).toBeVisible()
+    await expect(page.getByText('right@example.com')).toBeVisible()
+    await expect
+      .poll(() => sent.to)
+      .toEqual(['verify@example.com', 'right@example.com'])
   })
 })

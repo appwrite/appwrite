@@ -2,16 +2,16 @@
  * Code for signing an app's users in through a project team's identity
  * providers, per platform, and the same setup phrased for an AI coding agent.
  *
- * No SDK has methods for single sign-on yet, so every platform calls the two
- * Cloud endpoints directly and only uses its SDK for the last step:
+ * Every SDK platform uses its Account service, as the docs do for OAuth2; the
+ * HTTP platform shows the requests underneath:
  *
  *   GET  /v1/account/sessions/sso/providers?email=   listSSOProviders (public, X-Appwrite-Project)
  *   GET  /v1/account/tokens/sso?project=&providerId=&success=&failure=&state=
- *                                                    createSSOToken (browser navigation)
- *   POST /v1/account/sessions/token                  createSession (every SDK has it)
+ *                                                    createSSOToken (the URL to open)
+ *   POST /v1/account/sessions/token                  createSession
  *
  * The token flow is used everywhere, as the OAuth2 sign-in prompts do: the
- * success URL gets `userId`, `secret` and `state`, and the app trades them for
+ * success URL gets `tokenId`, `secret` and `state`, and the app trades them for
  * a session in its own context (browser, server or device). Nothing relies on
  * the API's own cookie, so it works on another site than the API and on a
  * server. The app binds the sign-in to the browser with `state`.
@@ -136,15 +136,26 @@ export type SSOSignInGuide = {
 export type SSOSignInInput = {
   endpoint: string
   projectId: string
+  /** The environment the Console is in, if any; every request selects it too. */
+  environmentId?: string | null
   /** An email on one of the team's verified domains, for the HTTP example. */
   exampleEmail: string
   /** A real identity provider, for the HTTP example. */
   exampleProvider?: { $id: string; name: string }
 }
 
-/** The scheme every native app of the project may return to. */
-export function ssoCallbackScheme(projectId: string): string {
-  return `appwrite-callback-${projectId}`
+/**
+ * The scheme every native app of the project may return to. An environment's
+ * apps return to `appwrite-callback-<project>.<environment>`: a URL scheme
+ * cannot hold a `/`, and may hold a `.`.
+ */
+export function ssoCallbackScheme(
+  projectId: string,
+  environmentId?: string | null,
+): string {
+  return environmentId
+    ? `appwrite-callback-${projectId}.${environmentId}`
+    : `appwrite-callback-${projectId}`
 }
 
 const FIND_TITLE = 'Find the identity providers for an email'
@@ -155,7 +166,7 @@ const SEND_DESCRIPTION =
   'With a fresh random state, so your app only accepts sign-ins it started.'
 const FINISH_TITLE = 'Create the session when it comes back'
 const FINISH_DESCRIPTION =
-  'The success URL gets userId, secret and state. Check the state, then trade the rest for the session.'
+  'The success URL gets tokenId, secret and state. Check the state, then trade the rest for the session.'
 const MANIFEST_TITLE = 'Handle the callback scheme'
 
 function webGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
@@ -168,23 +179,20 @@ function webGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
         description: FIND_DESCRIPTION,
         file: 'src/lib/sso.ts',
         language: 'typescript',
-        code: `export const ENDPOINT = '${endpoint}'
+        code: `import { Account, Client } from 'appwrite'
+
+export const ENDPOINT = '${endpoint}'
 export const PROJECT_ID = '${projectId}'
 
-export type IdentityProvider = { $id: string; name: string }
+const client = new Client()
+  .setEndpoint(ENDPOINT)
+  .setProject(PROJECT_ID)
 
-// No SDK method yet: call the endpoint directly.
-export async function findIdentityProviders(
-  email: string,
-): Promise<IdentityProvider[]> {
-  const url = new URL(\`\${ENDPOINT}/account/sessions/sso/providers\`)
-  url.searchParams.set('email', email)
-  const response = await fetch(url, {
-    headers: { 'X-Appwrite-Project': PROJECT_ID },
-  })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.message)
-  return body.providers
+export const account = new Account(client)
+
+export async function findIdentityProviders(email: string) {
+  const { providers } = await account.listSSOProviders({ email })
+  return providers // [{ $id, name }]
 }`,
       },
       {
@@ -197,13 +205,13 @@ export async function findIdentityProviders(
   const state = crypto.randomUUID()
   sessionStorage.setItem('sso-state', state)
 
-  const url = new URL(\`\${ENDPOINT}/account/tokens/sso\`)
-  url.searchParams.set('project', PROJECT_ID)
-  url.searchParams.set('providerId', providerId)
-  url.searchParams.set('success', \`\${location.origin}/auth/sso/success\`)
-  url.searchParams.set('failure', \`\${location.origin}/auth/sso/failure\`)
-  url.searchParams.set('state', state)
-  location.assign(url)
+  // Sends the browser to the identity provider
+  account.createSSOToken({
+    providerId,
+    success: \`\${location.origin}/auth/sso/success\`,
+    failure: \`\${location.origin}/auth/sso/failure\`,
+    state,
+  })
 }`,
       },
       {
@@ -212,12 +220,7 @@ export async function findIdentityProviders(
         description: FINISH_DESCRIPTION,
         file: 'src/pages/sso-callback.ts',
         language: 'typescript',
-        code: `import { Account, Client } from 'appwrite'
-import { ENDPOINT, PROJECT_ID } from '../lib/sso'
-
-const account = new Account(
-  new Client().setEndpoint(ENDPOINT).setProject(PROJECT_ID),
-)
+        code: `import { account } from '../lib/sso'
 
 // Runs on /auth/sso/success
 export async function finishSSOSignIn() {
@@ -229,7 +232,7 @@ export async function finishSSOSignIn() {
   }
 
   await account.createSession({
-    userId: params.get('userId')!,
+    tokenId: params.get('tokenId')!,
     secret: params.get('secret')!,
   })
   location.replace('/')
@@ -245,25 +248,23 @@ export function ssoFailure() {
   }
 }
 
-/** The lookup as server code (Next.js, SvelteKit): the same fetch. */
+/** The lookup and sign-in URL as server code (Next.js, SvelteKit). */
 function serverLookup(endpoint: string, projectId: string): string {
-  return `export const ENDPOINT = '${endpoint}'
+  return `import { Account, Client } from 'node-appwrite'
+
+export const ENDPOINT = '${endpoint}'
 export const PROJECT_ID = '${projectId}'
 
-export type IdentityProvider = { $id: string; name: string }
+const client = new Client()
+  .setEndpoint(ENDPOINT)
+  .setProject(PROJECT_ID)
 
-// Call it from your sign-in form's action. No SDK method yet.
-export async function findIdentityProviders(
-  email: string,
-): Promise<IdentityProvider[]> {
-  const url = new URL(\`\${ENDPOINT}/account/sessions/sso/providers\`)
-  url.searchParams.set('email', email)
-  const response = await fetch(url, {
-    headers: { 'X-Appwrite-Project': PROJECT_ID },
-  })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.message)
-  return body.providers
+export const account = new Account(client)
+
+// Call it from your sign-in form's action.
+export async function findIdentityProviders(email: string) {
+  const { providers } = await account.listSSOProviders({ email })
+  return providers // [{ $id, name }]
 }`
 }
 
@@ -287,7 +288,7 @@ function nextjsGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
         language: 'typescript',
         code: `import { cookies } from 'next/headers'
 import { NextResponse, type NextRequest } from 'next/server'
-import { ENDPOINT, PROJECT_ID } from '@/lib/sso'
+import { account } from '@/lib/sso'
 
 // GET /auth/sso?providerId=...
 export async function GET(request: NextRequest) {
@@ -304,12 +305,12 @@ export async function GET(request: NextRequest) {
     path: '/',
   })
 
-  const url = new URL(\`\${ENDPOINT}/account/tokens/sso\`)
-  url.searchParams.set('project', PROJECT_ID)
-  url.searchParams.set('providerId', providerId)
-  url.searchParams.set('success', new URL('/auth/sso/callback', request.url).href)
-  url.searchParams.set('failure', new URL('/sign-in', request.url).href)
-  url.searchParams.set('state', state)
+  const url = await account.createSSOToken({
+    providerId,
+    success: new URL('/auth/sso/callback', request.url).href,
+    failure: new URL('/sign-in', request.url).href,
+    state,
+  })
   return NextResponse.redirect(url)
 }`,
       },
@@ -339,7 +340,7 @@ export async function GET(request: NextRequest) {
     .setProject(PROJECT_ID)
     .setKey(process.env.APPWRITE_API_KEY!)
   const session = await new Account(admin).createSession({
-    userId: params.get('userId')!,
+    tokenId: params.get('tokenId')!,
     secret: params.get('secret')!,
   })
 
@@ -380,11 +381,11 @@ function sveltekitGuide({
         file: 'src/routes/auth/sso/+server.ts',
         language: 'typescript',
         code: `import { redirect } from '@sveltejs/kit'
-import { ENDPOINT, PROJECT_ID } from '#lib/server/sso.js' // SvelteKit 2: '$lib/server/sso'
+import { account } from '#lib/server/sso.js' // SvelteKit 2: '$lib/server/sso'
 import type { RequestHandler } from './$types'
 
 // GET /auth/sso?providerId=...
-export const GET: RequestHandler = ({ url, cookies }) => {
+export const GET: RequestHandler = async ({ url, cookies }) => {
   const providerId = url.searchParams.get('providerId')
   if (!providerId) redirect(303, '/sign-in')
 
@@ -396,14 +397,14 @@ export const GET: RequestHandler = ({ url, cookies }) => {
     maxAge: 600,
   })
 
-  const target = new URL(\`\${ENDPOINT}/account/tokens/sso\`)
-  target.searchParams.set('project', PROJECT_ID)
-  target.searchParams.set('providerId', providerId)
-  target.searchParams.set('success', new URL('/auth/sso/callback', url).href)
-  target.searchParams.set('failure', new URL('/sign-in', url).href)
-  target.searchParams.set('state', state)
+  const target = await account.createSSOToken({
+    providerId,
+    success: new URL('/auth/sso/callback', url).href,
+    failure: new URL('/sign-in', url).href,
+    state,
+  })
   // Another site: a plain redirect, which redirect() refuses without options
-  return new Response(null, { status: 303, headers: { location: target.href } })
+  return new Response(null, { status: 303, headers: { location: target } })
 }`,
       },
       {
@@ -431,7 +432,7 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
     .setProject(PROJECT_ID)
     .setKey(APPWRITE_API_KEY)
   const session = await new Account(admin).createSession({
-    userId: url.searchParams.get('userId')!,
+    tokenId: url.searchParams.get('tokenId')!,
     secret: url.searchParams.get('secret')!,
   })
 
@@ -464,13 +465,17 @@ export const variables = defineEnvVars({
   }
 }
 
-function flutterGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
-  const scheme = ssoCallbackScheme(projectId)
+function flutterGuide({
+  endpoint,
+  projectId,
+  environmentId,
+}: SSOSignInInput): SSOSignInGuide {
+  const scheme = ssoCallbackScheme(projectId, environmentId)
   return {
     install: {
       language: 'bash',
       // One command picks an old appwrite to fit the newest flutter_web_auth_2.
-      code: 'flutter pub add appwrite && flutter pub add flutter_web_auth_2 http',
+      code: 'flutter pub add appwrite && flutter pub add flutter_web_auth_2',
     },
     steps: [
       {
@@ -483,26 +488,21 @@ function flutterGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
 import 'dart:convert';
 import 'dart:math';
 import 'package:appwrite/appwrite.dart';
+import 'package:appwrite/models.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
-import 'package:http/http.dart' as http;
 
 const endpoint = '${endpoint}';
 const projectId = '${projectId}';
 
-typedef IdentityProvider = ({String id, String name});
+final client = Client()
+    .setEndpoint(endpoint)
+    .setProject(projectId);
 
-// No SDK method yet: call the endpoint directly.
-Future<List<IdentityProvider>> findIdentityProviders(String email) async {
-  final uri = Uri.parse('$endpoint/account/sessions/sso/providers')
-      .replace(queryParameters: {'email': email});
-  final response =
-      await http.get(uri, headers: {'X-Appwrite-Project': projectId});
-  final body = jsonDecode(response.body) as Map<String, dynamic>;
-  if (response.statusCode != 200) throw Exception(body['message']);
-  return [
-    for (final p in body['providers'] as List)
-      (id: p[r'$id'] as String, name: p['name'] as String),
-  ];
+final account = Account(client);
+
+Future<List<SSOProvider>> findIdentityProviders(String email) async {
+  final result = await account.listSSOProviders(email: email);
+  return result.providers; // each has $id and name
 }`,
       },
       {
@@ -518,17 +518,14 @@ Future<Uri> openSSOSignIn(String providerId) async {
   final state = base64UrlEncode(
     List.generate(24, (_) => Random.secure().nextInt(256)),
   );
-  final uri = Uri.parse('$endpoint/account/tokens/sso').replace(
-    queryParameters: {
-      'project': projectId,
-      'providerId': providerId,
-      'success': '$callbackScheme://sso/success',
-      'failure': '$callbackScheme://sso/failure',
-      'state': state,
-    },
+  final url = await account.createSSOToken(
+    providerId: providerId,
+    success: '$callbackScheme://sso/success',
+    failure: '$callbackScheme://sso/failure',
+    state: state,
   );
   final result = Uri.parse(await FlutterWebAuth2.authenticate(
-    url: uri.toString(),
+    url: url,
     callbackUrlScheme: callbackScheme,
   ));
   if (result.queryParameters['state'] != state) {
@@ -543,11 +540,7 @@ Future<Uri> openSSOSignIn(String providerId) async {
         description: FINISH_DESCRIPTION,
         file: 'lib/sso.dart',
         language: 'dart',
-        code: `final account = Account(
-  Client().setEndpoint(endpoint).setProject(projectId),
-);
-
-Future<void> signInWithSSO(String providerId) async {
+        code: `Future<void> signInWithSSO(String providerId) async {
   final result = await openSSOSignIn(providerId);
   final error = result.queryParameters['error'];
   if (error != null) {
@@ -555,7 +548,7 @@ Future<void> signInWithSSO(String providerId) async {
     throw Exception(jsonDecode(error)['message']);
   }
   await account.createSession(
-    userId: result.queryParameters['userId']!,
+    tokenId: result.queryParameters['tokenId']!,
     secret: result.queryParameters['secret']!,
   );
 }`,
@@ -603,8 +596,9 @@ dependencies {
 function reactNativeGuide({
   endpoint,
   projectId,
+  environmentId,
 }: SSOSignInInput): SSOSignInGuide {
-  const scheme = ssoCallbackScheme(projectId)
+  const scheme = ssoCallbackScheme(projectId, environmentId)
   return {
     install: {
       language: 'bash',
@@ -626,20 +620,16 @@ import { Account, Client } from 'react-native-appwrite'
 export const ENDPOINT = '${endpoint}'
 export const PROJECT_ID = '${projectId}'
 
-export type IdentityProvider = { $id: string; name: string }
+const client = new Client()
+  .setEndpoint(ENDPOINT)
+  .setProject(PROJECT_ID)
+  .setPlatform('com.example.app') // your bundle ID / package name
 
-// No SDK method yet: call the endpoint directly.
-export async function findIdentityProviders(
-  email: string,
-): Promise<IdentityProvider[]> {
-  const url = new URL(\`\${ENDPOINT}/account/sessions/sso/providers\`)
-  url.searchParams.set('email', email)
-  const response = await fetch(url.href, {
-    headers: { 'X-Appwrite-Project': PROJECT_ID },
-  })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.message)
-  return body.providers
+const account = new Account(client)
+
+export async function findIdentityProviders(email: string) {
+  const { providers } = await account.listSSOProviders({ email })
+  return providers // [{ $id, name }]
 }`,
       },
       {
@@ -653,14 +643,14 @@ export async function findIdentityProviders(
 /** Opens the identity provider; null when the person cancels. */
 export async function openSSOSignIn(providerId: string) {
   const state = Crypto.randomUUID()
-  const url = new URL(\`\${ENDPOINT}/account/tokens/sso\`)
-  url.searchParams.set('project', PROJECT_ID)
-  url.searchParams.set('providerId', providerId)
-  url.searchParams.set('success', \`\${CALLBACK}/success\`)
-  url.searchParams.set('failure', \`\${CALLBACK}/failure\`)
-  url.searchParams.set('state', state)
+  const url = await account.createSSOToken({
+    providerId,
+    success: \`\${CALLBACK}/success\`,
+    failure: \`\${CALLBACK}/failure\`,
+    state,
+  })
 
-  const result = await WebBrowser.openAuthSessionAsync(url.href, CALLBACK)
+  const result = await WebBrowser.openAuthSessionAsync(url, CALLBACK)
   if (result.type !== 'success') return null
   const params = new URL(result.url).searchParams
   if (params.get('state') !== state) {
@@ -675,21 +665,14 @@ export async function openSSOSignIn(providerId: string) {
         description: FINISH_DESCRIPTION,
         file: 'lib/sso.ts',
         language: 'typescript',
-        code: `const account = new Account(
-  new Client()
-    .setEndpoint(ENDPOINT)
-    .setProject(PROJECT_ID)
-    .setPlatform('com.example.app'), // your bundle ID / package name
-)
-
-export async function signInWithSSO(providerId: string) {
+        code: `export async function signInWithSSO(providerId: string) {
   const params = await openSSOSignIn(providerId)
   if (!params) return
   const error = params.get('error')
   if (error) throw new Error(JSON.parse(error).message)
 
   await account.createSession({
-    userId: params.get('userId')!,
+    tokenId: params.get('tokenId')!,
     secret: params.get('secret')!,
   })
 }`,
@@ -710,7 +693,11 @@ export async function signInWithSSO(providerId: string) {
   }
 }
 
-function appleGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
+function appleGuide({
+  endpoint,
+  projectId,
+  environmentId,
+}: SSOSignInInput): SSOSignInGuide {
   return {
     install: {
       language: 'plaintext',
@@ -723,29 +710,21 @@ function appleGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
         description: FIND_DESCRIPTION,
         file: 'SSO.swift',
         language: 'swift',
-        code: `import Foundation
+        code: `import Appwrite
+import AppwriteModels
 
 let endpoint = "${endpoint}"
 let projectId = "${projectId}"
 
-struct IdentityProvider: Decodable, Identifiable {
-    let id: String
-    let name: String
-    enum CodingKeys: String, CodingKey { case id = "$id", name }
-}
+let client = Client()
+    .setEndpoint(endpoint)
+    .setProject(projectId)
 
-// No SDK method yet: call the endpoint directly.
-func findIdentityProviders(email: String) async throws -> [IdentityProvider] {
-    var components = URLComponents(string: "\\(endpoint)/account/sessions/sso/providers")!
-    components.queryItems = [URLQueryItem(name: "email", value: email)]
-    var request = URLRequest(url: components.url!)
-    request.setValue(projectId, forHTTPHeaderField: "X-Appwrite-Project")
-    let (data, response) = try await URLSession.shared.data(for: request)
-    guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-        throw URLError(.badServerResponse)
-    }
-    struct List: Decodable { let providers: [IdentityProvider] }
-    return try JSONDecoder().decode(List.self, from: data).providers
+let account = Account(client)
+
+func findIdentityProviders(email: String) async throws -> [SSOProvider] {
+    let result = try await account.listSSOProviders(email: email)
+    return result.providers // each has id and name
 }`,
       },
       {
@@ -754,18 +733,16 @@ func findIdentityProviders(email: String) async throws -> [IdentityProvider] {
         description: SEND_DESCRIPTION,
         file: 'SSO.swift',
         language: 'swift',
-        code: `let callbackScheme = "appwrite-callback-\\(projectId)"
+        code: `let callbackScheme = "appwrite-callback-\\(projectId)${environmentId ? '.\\(environmentId)' : ''}"
 
-func ssoSignInURL(providerId: String, state: String) -> URL {
-    var components = URLComponents(string: "\\(endpoint)/account/tokens/sso")!
-    components.queryItems = [
-        URLQueryItem(name: "project", value: projectId),
-        URLQueryItem(name: "providerId", value: providerId),
-        URLQueryItem(name: "success", value: "\\(callbackScheme)://sso/success"),
-        URLQueryItem(name: "failure", value: "\\(callbackScheme)://sso/failure"),
-        URLQueryItem(name: "state", value: state),
-    ]
-    return components.url!
+func ssoSignInURL(providerId: String, state: String) async throws -> URL {
+    let url = try await account.createSSOToken(
+        providerId: providerId,
+        success: "\\(callbackScheme)://sso/success",
+        failure: "\\(callbackScheme)://sso/failure",
+        state: state
+    )
+    return URL(string: url)!
 }`,
       },
       {
@@ -775,13 +752,12 @@ func ssoSignInURL(providerId: String, state: String) -> URL {
         file: 'SSOButton.swift',
         language: 'swift',
         code: `import Appwrite
+import AppwriteModels
 import AuthenticationServices
 import SwiftUI
 
-let account = Account(Client().setEndpoint(endpoint).setProject(projectId))
-
 struct SSOButton: View {
-    let provider: IdentityProvider
+    let provider: SSOProvider
     @Environment(\\.webAuthenticationSession) private var webAuthenticationSession
 
     var body: some View {
@@ -795,20 +771,20 @@ struct SSOButton: View {
     func signIn() async throws {
         let state = UUID().uuidString
         let callback = try await webAuthenticationSession.authenticate(
-            using: ssoSignInURL(providerId: provider.id, state: state),
+            using: try await ssoSignInURL(providerId: provider.id, state: state),
             callbackURLScheme: callbackScheme
         )
         let query = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
 
         guard value("state") == state else { throw SSOError("This sign-in was not started here.") }
-        guard let userId = value("userId"), let secret = value("secret") else {
+        guard let tokenId = value("tokenId"), let secret = value("secret") else {
             // On failure, "error" holds JSON with message, type and code, "+" for spaces.
             let error = value("error")?.replacingOccurrences(of: "+", with: " ") ?? "{}"
             let json = try? JSONSerialization.jsonObject(with: Data(error.utf8)) as? [String: Any]
             throw SSOError(json?["message"] as? String ?? "Sign-in failed.")
         }
-        _ = try await account.createSession(userId: userId, secret: secret)
+        _ = try await account.createSession(tokenId: tokenId, secret: secret)
     }
 }
 
@@ -821,8 +797,12 @@ struct SSOError: LocalizedError {
   }
 }
 
-function androidGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
-  const scheme = ssoCallbackScheme(projectId)
+function androidGuide({
+  endpoint,
+  projectId,
+  environmentId,
+}: SSOSignInInput): SSOSignInGuide {
+  const scheme = ssoCallbackScheme(projectId, environmentId)
   return {
     install: {
       language: 'kotlin',
@@ -843,34 +823,23 @@ dependencies {
 import android.content.Context
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
+import io.appwrite.Client
+import io.appwrite.models.SSOProvider
+import io.appwrite.services.Account
 import java.util.UUID
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 const val ENDPOINT = "${endpoint}"
 const val PROJECT_ID = "${projectId}"
 const val CALLBACK_SCHEME = "${scheme}"
 
-data class IdentityProvider(val id: String, val name: String)
+fun account(context: Context) = Account(
+    Client(context.applicationContext)
+        .setEndpoint(ENDPOINT)
+        .setProject(PROJECT_ID)
+)
 
-// No SDK method yet: call the endpoint directly.
-suspend fun findIdentityProviders(email: String): List<IdentityProvider> =
-    withContext(Dispatchers.IO) {
-        val query = URLEncoder.encode(email, "UTF-8")
-        val connection = URL("$ENDPOINT/account/sessions/sso/providers?email=$query")
-            .openConnection() as HttpURLConnection
-        connection.setRequestProperty("X-Appwrite-Project", PROJECT_ID)
-        val body = JSONObject(connection.inputStream.bufferedReader().readText())
-        val providers = body.getJSONArray("providers")
-        List(providers.length()) { i ->
-            val p = providers.getJSONObject(i)
-            IdentityProvider(p.getString("\\$id"), p.getString("name"))
-        }
-    }`,
+suspend fun findIdentityProviders(context: Context, email: String): List<SSOProvider> =
+    account(context).listSSOProviders(email = email).providers // each has id and name`,
       },
       {
         id: 'send',
@@ -878,19 +847,18 @@ suspend fun findIdentityProviders(email: String): List<IdentityProvider> =
         description: SEND_DESCRIPTION,
         file: 'SSO.kt',
         language: 'kotlin',
-        code: `fun openSSOSignIn(context: Context, providerId: String) {
+        code: `suspend fun openSSOSignIn(context: Context, providerId: String) {
     val state = UUID.randomUUID().toString()
     context.getSharedPreferences("sso", Context.MODE_PRIVATE)
         .edit().putString("state", state).apply()
 
-    val uri = Uri.parse("$ENDPOINT/account/tokens/sso").buildUpon()
-        .appendQueryParameter("project", PROJECT_ID)
-        .appendQueryParameter("providerId", providerId)
-        .appendQueryParameter("success", "$CALLBACK_SCHEME://sso/success")
-        .appendQueryParameter("failure", "$CALLBACK_SCHEME://sso/failure")
-        .appendQueryParameter("state", state)
-        .build()
-    CustomTabsIntent.Builder().build().launchUrl(context, uri)
+    val url = account(context).createSSOToken(
+        providerId = providerId,
+        success = "$CALLBACK_SCHEME://sso/success",
+        failure = "$CALLBACK_SCHEME://sso/failure",
+        state = state,
+    )
+    CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
 }`,
       },
       {
@@ -903,8 +871,6 @@ suspend fun findIdentityProviders(email: String): List<IdentityProvider> =
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
-import io.appwrite.Client
-import io.appwrite.services.Account
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -919,15 +885,12 @@ class SSOCallbackActivity : ComponentActivity() {
         lifecycleScope.launch {
             // On failure, "error" holds JSON with message, type and code.
             var error = data.getQueryParameter("error")?.let { JSONObject(it).optString("message") }
-            val userId = data.getQueryParameter("userId")
+            val tokenId = data.getQueryParameter("tokenId")
             val secret = data.getQueryParameter("secret")
             if (state == null || data.getQueryParameter("state") != state) {
                 error = "This sign-in was not started here."
-            } else if (userId != null && secret != null) {
-                val client = Client(applicationContext)
-                    .setEndpoint(ENDPOINT)
-                    .setProject(PROJECT_ID)
-                runCatching { Account(client).createSession(userId = userId, secret = secret) }
+            } else if (tokenId != null && secret != null) {
+                runCatching { account(this@SSOCallbackActivity).createSession(tokenId = tokenId, secret = secret) }
                     .onFailure { error = it.message }
             }
             // Show ssoError, when set, on your sign-in screen.
@@ -966,7 +929,7 @@ class SSOCallbackActivity : ComponentActivity() {
 
 function pythonGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
   return {
-    install: { language: 'bash', code: 'pip install appwrite flask requests' },
+    install: { language: 'bash', code: 'pip install appwrite flask' },
     steps: [
       {
         id: 'find',
@@ -978,9 +941,7 @@ function pythonGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
 import os
 import secrets
 from datetime import datetime
-from urllib.parse import urlencode
 
-import requests
 from appwrite.client import Client
 from appwrite.services.account import Account
 from flask import Flask, redirect, request, session, url_for
@@ -991,16 +952,14 @@ PROJECT_ID = '${projectId}'
 app = Flask(__name__)
 app.secret_key = os.environ['FLASK_SECRET_KEY']
 
+client = Client()
+client.set_endpoint(ENDPOINT).set_project(PROJECT_ID)
+account = Account(client)
 
-# No SDK method yet: call the endpoint directly.
+
 def find_identity_providers(email):
-    response = requests.get(
-        f'{ENDPOINT}/account/sessions/sso/providers',
-        params={'email': email},
-        headers={'X-Appwrite-Project': PROJECT_ID},
-    )
-    response.raise_for_status()
-    return response.json()['providers']  # [{'$id': ..., 'name': ...}]`,
+    result = account.list_sso_providers(email=email)
+    return result.providers  # each has id and name`,
       },
       {
         id: 'send',
@@ -1012,14 +971,13 @@ def find_identity_providers(email):
 def start_sso():
     state = secrets.token_urlsafe(24)
     session['sso_state'] = state
-    params = {
-        'project': PROJECT_ID,
-        'providerId': request.args['providerId'],
-        'success': url_for('sso_callback', _external=True),
-        'failure': url_for('sign_in', _external=True),  # your sign-in page
-        'state': state,
-    }
-    return redirect(f'{ENDPOINT}/account/tokens/sso?{urlencode(params)}')`,
+    url = account.create_sso_token(
+        provider_id=request.args['providerId'],
+        success=url_for('sso_callback', _external=True),
+        failure=url_for('sign_in', _external=True),  # your sign-in page
+        state=state,
+    )
+    return redirect(url)`,
       },
       {
         id: 'finish',
@@ -1039,7 +997,7 @@ def sso_callback():
         os.environ['APPWRITE_API_KEY']
     )
     created = Account(admin).create_session(
-        user_id=request.args['userId'], secret=request.args['secret']
+        token_id=request.args['tokenId'], secret=request.args['secret']
     )
 
     # Later requests: Client()...set_session(cookie)
@@ -1112,7 +1070,7 @@ GET ${endpoint}/account/tokens/sso
 ${query}
 
 # It signs in at the identity provider, then comes back to one of:
-https://example.com/auth/sso/callback?userId=USER_ID&secret=SECRET&state=RANDOM_STATE
+https://example.com/auth/sso/callback?userId=USER_ID&tokenId=TOKEN_ID&secret=SECRET&state=RANDOM_STATE
 https://example.com/sign-in?error={"message":"…","type":"…","code":…}&state=RANDOM_STATE`,
       },
       {
@@ -1127,7 +1085,7 @@ X-Appwrite-Project: ${projectId}
 X-Appwrite-Key: API_KEY_WITH_SESSIONS_WRITE
 Content-Type: application/json
 
-{ "userId": "USER_ID", "secret": "SECRET" }
+{ "tokenId": "TOKEN_ID", "secret": "SECRET" }
 
 HTTP/1.1 201 Created
 Content-Type: application/json
@@ -1141,7 +1099,104 @@ Content-Type: application/json
   }
 }
 
+/**
+ * One line of a guide pointed at an environment: a line that declares, sends
+ * or sets the project gains its environment twin (a constant, a header, a
+ * query parameter, `setEnvironment`), and imports pick up the new constant.
+ * Session cookies stay named after the project.
+ */
+function environmentLines(
+  line: string,
+  projectId: string,
+  environmentId: string,
+): string[] {
+  const twin = (text: string) =>
+    text
+      .replaceAll('X-Appwrite-Project', 'X-Appwrite-Environment')
+      .replaceAll("'project'", "'environment'")
+      .replaceAll('"project"', '"environment"')
+      .replaceAll('PROJECT_ID', 'ENVIRONMENT_ID')
+      .replaceAll('projectId', 'environmentId')
+      .replaceAll('setProject', 'setEnvironment')
+      .replaceAll(`'${projectId}'`, `'${environmentId}'`)
+      .replaceAll(`"${projectId}"`, `"${environmentId}"`)
+  const trimmed = line.trimStart()
+
+  if (trimmed.startsWith('import {') && line.includes(' PROJECT_ID }')) {
+    return [line.replace(' PROJECT_ID }', ' PROJECT_ID, ENVIRONMENT_ID }')]
+  }
+  if (trimmed.startsWith('X-Appwrite-Project: ')) {
+    return [line, `X-Appwrite-Environment: ${environmentId}`]
+  }
+  if (trimmed.startsWith('?project=') || trimmed.startsWith('&project=')) {
+    return [line, `  &environment=${encodeURIComponent(environmentId)}`]
+  }
+  for (const name of ['PROJECT_ID', 'projectId']) {
+    if (line.includes(`'X-Appwrite-Project': ${name}`)) {
+      const other = name === 'PROJECT_ID' ? 'ENVIRONMENT_ID' : 'environmentId'
+      return [
+        line.replace(
+          `'X-Appwrite-Project': ${name}`,
+          `'X-Appwrite-Project': ${name}, 'X-Appwrite-Environment': ${other}`,
+        ),
+      ]
+    }
+  }
+  const declares =
+    (line.includes('PROJECT_ID = ') || line.includes('projectId = ')) &&
+    (line.includes(`'${projectId}'`) || line.includes(`"${projectId}"`))
+  const sends = [
+    'X-Appwrite-Project")',
+    'setRequestProperty("X-Appwrite-Project"',
+    "searchParams.set('project'",
+    "'project': ",
+    'URLQueryItem(name: "project"',
+    '.appendQueryParameter("project"',
+  ].some((token) => line.includes(token))
+  const chained = trimmed.startsWith('.setProject(')
+  if (declares || sends) return [line, twin(line)]
+  // The chain ends after the environment, as in Dart's `.setProject(projectId);`
+  if (chained && line.trimEnd().endsWith(';')) {
+    return [line.trimEnd().slice(0, -1), twin(line)]
+  }
+  if (chained) return [line, twin(line)]
+
+  for (const [setter, environmentSetter] of [
+    ['setProject', 'setEnvironment'],
+    ['set_project', 'set_environment'],
+  ]) {
+    for (const name of ['PROJECT_ID', 'projectId']) {
+      const call = `.${setter}(${name})`
+      if (line.includes(call)) {
+        return [
+          line.replace(call, `${call}.${environmentSetter}(${twin(name)})`),
+        ]
+      }
+    }
+  }
+  return [line]
+}
+
 export function buildSSOSignInGuide(
+  platform: SSOSignInPlatform,
+  input: SSOSignInInput,
+): SSOSignInGuide {
+  const guide = buildProjectGuide(platform, input)
+  const { projectId, environmentId } = input
+  if (!environmentId) return guide
+  return {
+    ...guide,
+    steps: guide.steps.map((step) => ({
+      ...step,
+      code: step.code
+        .split('\n')
+        .flatMap((line) => environmentLines(line, projectId, environmentId))
+        .join('\n'),
+    })),
+  }
+}
+
+function buildProjectGuide(
   platform: SSOSignInPlatform,
   input: SSOSignInInput,
 ): SSOSignInGuide {
@@ -1208,6 +1263,11 @@ export function buildSSOSignInPrompt(
     'Context:',
     `- Appwrite endpoint: ${input.endpoint}`,
     `- Project ID: ${input.projectId}`,
+    ...(input.environmentId
+      ? [
+          `- Environment ID: ${input.environmentId}. Send it with every request (the X-Appwrite-Environment header, or the environment query parameter on browser redirects).`,
+        ]
+      : []),
     `- Team: ${team}. People who sign in this way join it with their identity provider's roles.`,
     ...(input.domains.length
       ? [`- Email domains that use SSO: ${input.domains.join(', ')}`]
@@ -1221,10 +1281,10 @@ export function buildSSOSignInPrompt(
       : []),
     '',
     'How it works:',
-    '1. GET /account/sessions/sso/providers?email=… with the X-Appwrite-Project header answers { total, providers: [{ $id, name }] }.',
-    '2. The browser goes to /account/tokens/sso with project, providerId, success, failure and state query parameters.',
-    '3. It comes back to the success URL with userId, secret and state (or to the failure URL with error and state); userId + secret become a session with Account.createSession.',
-    'No Appwrite SDK has methods for steps 1 and 2 yet. Call those endpoints exactly as below and do not invent SDK methods such as listSSOProviders or createSSOToken. Use the SDK for createSession only.',
+    '1. Account.listSSOProviders({ email }) answers { total, providers: [{ $id, name }] } (GET /account/sessions/sso/providers).',
+    '2. Account.createSSOToken({ providerId, success, failure, state }) gives the URL to open (GET /account/tokens/sso); in a browser the web SDK goes there itself.',
+    '3. It comes back to the success URL with tokenId, secret and state (or to the failure URL with error and state); tokenId + secret become a session with Account.createSession.',
+    'Use the Appwrite SDK for every step, as below. Only an app without an SDK calls the HTTP routes directly.',
     '',
   ]
 
@@ -1263,12 +1323,12 @@ export function buildSSOSignInPrompt(
   }
   if (NATIVE_PLATFORMS.includes(platform)) {
     lines.push(
-      `- Return to the ${ssoCallbackScheme(input.projectId)} scheme; Appwrite accepts it for every app of this project. Add the app itself as a platform of the project (bundle ID / package name) if it is not there yet.`,
+      `- Return to the ${ssoCallbackScheme(input.projectId, input.environmentId)} scheme; Appwrite accepts it for every app of this project. Add the app itself as a platform of the project (bundle ID / package name) if it is not there yet.`,
     )
   }
   if (platform === 'android' || platform === 'flutter') {
     lines.push(
-      `- If the app already registers an activity for the ${ssoCallbackScheme(input.projectId)} scheme (for example for OAuth2), make sure only one activity handles the sso host so Android does not show a chooser.`,
+      `- If the app already registers an activity for the ${ssoCallbackScheme(input.projectId, input.environmentId)} scheme (for example for OAuth2), make sure only one activity handles the sso host so Android does not show a chooser.`,
     )
   }
   lines.push(

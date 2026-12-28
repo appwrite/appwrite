@@ -41,15 +41,13 @@ export function startAppwriteAnalytics() {
   } = getRuntimeConfig()
   if (!endpoint || !projectId || !propertyId) return
 
-  const pending = import('@appwrite.io/console')
-    .then(({ Analytics, Client, Tracking }) => {
-      // Omitted credentials keep the Console session (cookies and the
-      // localStorage cookieFallback) from being sent to the analytics project.
-      const client = new Client()
-        .setEndpoint(endpoint)
-        .setProject(projectId)
-        .setCredentials('omit')
-      const tracker = new Tracking(new Analytics(client), propertyId)
+  const pending = import('./appwrite-analytics-tracker')
+    .then(({ createAppwriteAnalyticsTracker }) => {
+      const tracker = createAppwriteAnalyticsTracker(
+        endpoint,
+        projectId,
+        propertyId,
+      )
       // The route's pageview can land before the SDK chunk loads
       if (pendingPageview) {
         tracker.track('pageview', pendingPageview)

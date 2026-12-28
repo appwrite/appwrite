@@ -727,8 +727,8 @@ export function Browser({}: BrowserProps) {
       // Double click to navigate
       const route = getResourceRoute(resource.type)
       navigate({
-        to: route as unknown,
-        params: { projectId } as unknown,
+        to: route,
+        params: { projectId },
       })
     } else {
       // Single click to select
@@ -1033,8 +1033,8 @@ export function Browser({}: BrowserProps) {
                         onClick={() => {
                           const route = getResourceRoute(resource.type)
                           navigate({
-                            to: route as unknown,
-                            params: { projectId } as unknown,
+                            to: route,
+                            params: { projectId },
                           })
                         }}
                         title={`Open ${resource.type} page`}

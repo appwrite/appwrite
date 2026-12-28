@@ -6,7 +6,6 @@ import {
   CreditCard,
   Gift,
   LogOut,
-  MapPin,
   Monitor,
   Package,
   Settings,
@@ -170,13 +169,6 @@ export function View() {
               to: '/account/payment-methods',
               icon: CreditCard,
               keywords: ['card', 'credit card', 'stripe', 'payment method'],
-            },
-            {
-              id: 'billing-addresses',
-              label: t('Billing addresses'),
-              to: '/account/billing-addresses',
-              icon: MapPin,
-              keywords: ['address', 'country', 'city', 'postal', 'zip'],
             },
           ]
         : []),

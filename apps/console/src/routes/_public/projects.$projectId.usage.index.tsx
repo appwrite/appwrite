@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { getDefaultUsageCategoryId } from '@/components/pages/projects/$projectId/usage/usage-nav'
+import { getDefaultUsageCategoryId } from '@/components/pages/projects/$projectId/usage/usage-nav-config'
 
 export const Route = createFileRoute('/_public/projects/$projectId/usage/')({
   beforeLoad: ({ params }) => {

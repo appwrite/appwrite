@@ -38,6 +38,7 @@ type ConnectCodePanelProps = {
   headless?: boolean
   className?: string
   wrapLines?: boolean
+  highlight?: readonly string[]
 }
 
 /** Syntax-highlighted block - framed or headless inside a parent wrapper. */
@@ -48,6 +49,7 @@ export function ConnectCodePanel({
   headless = false,
   className,
   wrapLines = false,
+  highlight,
 }: ConnectCodePanelProps) {
   return (
     <div className={cn('flex min-h-0 min-w-0 w-full flex-1 flex-col', className)}>
@@ -58,6 +60,7 @@ export function ConnectCodePanel({
         showCopy={false}
         fixedHeight={fixedHeight}
         wrapLines={wrapLines}
+        highlight={highlight}
         className={cn(
           'flex min-h-0 w-full flex-1 flex-col [&>div:last-child]:flex-1 [&>div:last-child]:min-h-0',
           headless && '[&>div:last-child]:border-0',
@@ -83,6 +86,17 @@ type ConnectCodeExampleProps = {
   actions?: ReactNode
   /** Omit outer border when nested inside another framed container. */
   headless?: boolean
+  /** Wrap long lines (prose prompts) instead of scrolling sideways. */
+  wrapLines?: boolean
+  /**
+   * Shown in place of the highlighted code, such as a prompt with inline
+   * controls. Copy still copies `code`.
+   */
+  children?: ReactNode
+  /** Called after the copy button copies `code`, for analytics. */
+  onCopy?: () => void
+  /** Lines holding any of these are tinted purple (see `CodeBlock`). */
+  highlight?: readonly string[]
 }
 
 /** Toolbar (optional language selector + copy) and code - connect modal SDK code panel. */
@@ -98,6 +112,10 @@ export function ConnectCodeExample({
   className,
   actions,
   headless = false,
+  wrapLines = false,
+  children,
+  onCopy,
+  highlight,
 }: ConnectCodeExampleProps) {
   const t = useT()
   const displayCode = normalizeCodeBlockContent(code)
@@ -212,17 +230,24 @@ export function ConnectCodeExample({
           {actions}
           <CodeSnippetCopyButton
             content={displayCode}
-            onCopied={markActiveTabCopied}
+            onCopied={() => {
+              markActiveTabCopied()
+              onCopy?.()
+            }}
           />
         </div>
       </div>
-      <ConnectCodePanel
-        code={displayCode}
-        language={language}
-        headless
-        fixedHeight={fixedHeight ? '100%' : undefined}
-        className="min-h-0 flex-1"
-      />
+      {children ?? (
+        <ConnectCodePanel
+          code={displayCode}
+          language={language}
+          highlight={highlight}
+          headless
+          fixedHeight={fixedHeight ? '100%' : undefined}
+          className="min-h-0 flex-1"
+          wrapLines={wrapLines}
+        />
+      )}
     </div>
   )
 }

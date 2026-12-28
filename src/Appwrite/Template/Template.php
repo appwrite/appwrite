@@ -144,32 +144,27 @@ class Template extends View
     }
 
     /**
-     * From Camel Case
+     * Merge URL.
      *
-     * @param string $input
+     * Merge array of params to the query string of a URL
+     *
+     * @param string $url
+     * @param array $params
      *
      * @return string
      */
-    public static function fromCamelCaseToSnake($input): string
+    public static function mergeURL(string $url, array $params): string
     {
-        \preg_match_all('!([A-Z][A-Z0-9]*(?=$|[A-Z][a-z0-9])|[A-Za-z][a-z0-9]+)!', $input, $matches);
-        $ret = $matches[0];
-        foreach ($ret as &$match) {
-            $match = $match == \strtoupper($match) ? \strtolower($match) : \lcfirst($match);
+        $parsed = self::parseURL($url) ?: [];
+        $parsed['query'] = self::mergeQuery($parsed['query'] ?? '', $params);
+
+        // Hash routers (https://example.com/#/recovery) read params from the fragment's own query
+        $fragment = $parsed['fragment'] ?? '';
+        if (\str_starts_with($fragment, '/')) {
+            [$route, $query] = \array_pad(\explode('?', $fragment, 2), 2, '');
+            $parsed['fragment'] = $route . '?' . self::mergeQuery($query, $params);
         }
 
-        return \implode('_', $ret);
-    }
-
-    /**
-     * From Camel Case to Dash Case
-     *
-     * @param string $input
-     *
-     * @return string
-     */
-    public static function fromCamelCaseToDash($input): string
-    {
-        return \str_replace([' ', '_'], '', \strtolower(\preg_replace('/(?<!^)([A-Z][a-z]|(?<=[a-z])[^a-z\s]|(?<=[A-Z])[0-9_])/', '-$1', $input)));
+        return self::unParseURL($parsed);
     }
 }

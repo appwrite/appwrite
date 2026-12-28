@@ -34,7 +34,7 @@ export function SiteBuildSpecificationCard({
 }: SiteBuildSpecificationCardProps) {
   const t = useT()
   const queryClient = useQueryClient()
-  const { project } = useProject(projectId)
+  const { project } = useProject(projectId ?? undefined)
   const { data: specificationsData } = useSiteSpecifications(
     projectId,
     SpecificationType.Builds,
@@ -85,7 +85,10 @@ export function SiteBuildSpecificationCard({
   }
 
   const footerNote = hasUnavailableSpecifications(specifications) ? (
-    <SpecificationsUpgradeNote orgId={project?.teamId} />
+    <SpecificationsUpgradeNote
+      orgId={project?.teamId}
+      analytics="site-build-spec-upgrade"
+    />
   ) : undefined
 
   return (

@@ -106,11 +106,10 @@ export function DatabaseSettingsShell() {
     dedicated,
   )
 
-  const params = {
-    projectId: projectId!,
-    dbKind: dbKind!,
-    databaseId: databaseId!,
-  }
+  const params = useMemo(
+    () => ({ projectId: projectId!, dbKind: dbKind!, databaseId: databaseId! }),
+    [projectId, dbKind, databaseId],
+  )
 
   const { features } = useConsoleProfile()
   const showSpecification = features.databaseSpecifications
@@ -145,7 +144,7 @@ export function DatabaseSettingsShell() {
         to: toForItem(item.pathSuffix),
         params,
       })),
-    [projectId, dbKind, databaseId, t, visibleNav],
+    [params, t, visibleNav],
   )
 
   return (

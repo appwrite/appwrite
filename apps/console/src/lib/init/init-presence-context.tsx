@@ -6,7 +6,7 @@ import {
 } from 'react'
 import { useInitOnlinePresence } from '@/lib/init/use-init-online-presence'
 import type { InitOnlinePresenceState, InitParticipantStatus } from '@/lib/init/use-init-online-presence'
-import type { LaunchEvent } from '@/lib/init/types'
+import type { LaunchEventDayView, LaunchEvent } from '@/lib/init/types'
 
 export type { InitParticipantStatus }
 
@@ -39,7 +39,7 @@ export function InitPresenceProvider({
   enabled,
   children,
 }: {
-  event: LaunchEvent
+  event: LaunchEvent<LaunchEventDayView>
   enabled: boolean
   children: ReactNode
 }) {

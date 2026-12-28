@@ -2,9 +2,9 @@ import { PUBLIC_ICON_MUTED_CLASSES } from '@/lib/public-icon-classes'
 import { cn } from '@/lib/utils'
 
 export const AGENT_BRANDS = [
-  { src: '/icons/cursor-ai.svg', label: 'Cursor' },
   { src: '/icons/claude.svg', label: 'Claude Code' },
   { src: '/icons/codex.svg', label: 'Codex' },
+  { src: '/icons/grok-build.svg', label: 'Grok Build' },
   { src: '/icons/vscode.svg', label: 'VS Code' },
 ] as const
 

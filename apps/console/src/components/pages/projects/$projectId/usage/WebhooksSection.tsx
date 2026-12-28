@@ -107,6 +107,7 @@ export function WebhooksSection({
         description={WEBHOOKS_EVENTS_SENT_DESCRIPTION}
         unitLabel="events"
         chartGradientId="usage-webhooks-events-sent-gradient"
+        monitorMetric="webhooks.events.sent"
         total={sumUsageChartPoints(eventsSentPoints)}
         changePercent={eventsSentQuery.data?.changePercent ?? 0}
         chartPoints={eventsSentPoints}
@@ -127,6 +128,7 @@ export function WebhooksSection({
         description={WEBHOOKS_EVENTS_FAILED_DESCRIPTION}
         unitLabel="events"
         chartGradientId="usage-webhooks-events-failed-gradient"
+        monitorMetric="webhooks.events.failed"
         total={sumUsageChartPoints(eventsFailedPoints)}
         changePercent={eventsFailedQuery.data?.changePercent ?? 0}
         chartPoints={eventsFailedPoints}
@@ -144,6 +146,7 @@ export function WebhooksSection({
 
       <UsageTimeSeriesChartCard
         title="Webhooks"
+        monitorMetric="webhooks"
         description={WEBHOOKS_COUNT_DESCRIPTION}
         unitLabel="webhooks"
         chartGradientId="usage-webhooks-count-gradient"

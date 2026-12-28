@@ -79,17 +79,12 @@ export function ProjectResourceSettingsShell({
   const { projectId, functionId, siteId } = useParams({ strict: false })
   const activeSection = useActiveSettingsSection(location.pathname)
 
-  const functionParams = { projectId: projectId!, functionId: functionId! }
-  const siteParams = { projectId: projectId!, siteId: siteId! }
-  const paramsForNavigate =
-    kind === 'function' ? functionParams : siteParams
-
-  const toForItem = (
-    pathSuffix: ResourceSettingsNavItem['pathSuffix'],
-  ): FunctionSettingsPath | SiteSettingsPath =>
-    kind === 'function'
-      ? FUNCTION_SETTINGS_TO[pathSuffix]
-      : SITE_SETTINGS_TO[pathSuffix]
+  const paramsForNavigate = useMemo(() => {
+    const functionParams = { projectId: projectId!, functionId: functionId! }
+    const siteParams = { projectId: projectId!, siteId: siteId! }
+    return kind === 'function' ? functionParams : siteParams
+  }, [kind, projectId, functionId, siteId])
+  const paths = kind === 'function' ? FUNCTION_SETTINGS_TO : SITE_SETTINGS_TO
 
   const cardIndex =
     kind === 'function'
@@ -103,10 +98,10 @@ export function ProjectResourceSettingsShell({
         label: t(item.label),
         icon: item.icon,
         keywords: item.keywords,
-        to: toForItem(item.pathSuffix),
+        to: paths[item.pathSuffix],
         params: paramsForNavigate,
       })),
-    [navItems, kind, projectId, functionId, siteId, t],
+    [navItems, paths, paramsForNavigate, t],
   )
 
   return (
@@ -118,7 +113,7 @@ export function ProjectResourceSettingsShell({
         const item = navItems.find((n) => n.id === sectionId)
         if (!item) return
         navigate({
-          to: toForItem(item.pathSuffix),
+          to: paths[item.pathSuffix],
           params: paramsForNavigate,
         })
       }}

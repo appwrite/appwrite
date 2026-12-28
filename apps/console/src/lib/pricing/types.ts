@@ -28,7 +28,6 @@ export type PricingPlan = {
   pricePrefix?: string
   priceSuffix?: string
   description: string
-  featuresIntro?: string
   features: readonly string[]
   footnote?: string
   /** Short highlight shown under the price (above the fold). */

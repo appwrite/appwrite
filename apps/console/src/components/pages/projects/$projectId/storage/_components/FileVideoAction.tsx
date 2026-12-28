@@ -41,10 +41,7 @@ export function FileVideoAction({
   const [createOpen, setCreateOpen] = useState(false)
 
   const isMedia = /^(video|audio)\//.test(file.mimeType.toLowerCase())
-  const enabled =
-    isMedia &&
-    Boolean(features.videos) &&
-    canSeeProjectNavItem(access, features, 'videos')
+  const enabled = isMedia && canSeeProjectNavItem(access, features, 'videos')
 
   const { data: existing } = useQuery({
     ...videosQueryOptions(projectId, 0, 1, undefined, [

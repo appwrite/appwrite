@@ -144,7 +144,7 @@ class Linkedin extends OAuth2
     public function isEmailVerified(string $accessToken): bool
     {
         $user = $this->getUser($accessToken);
-        return $user['email_verified'] ?? false;
+        return $this->isTrue($user['email_verified'] ?? null);
     }
 
     /**

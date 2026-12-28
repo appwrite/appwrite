@@ -150,7 +150,7 @@ function CustomerLogoGrid({ logos }: { logos: HomeCustomerLogo[] }) {
       key={pageIndex}
       className={cn(
         'relative z-[1] col-span-6 mt-3 grid min-h-[2.75rem] grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:mt-4 lg:min-h-[3.5rem] lg:grid-cols-subgrid lg:gap-x-8 lg:gap-y-5',
-        !prefersReducedMotion && 'motion-reduce:animate-none animate-in fade-in duration-500',
+        !prefersReducedMotion && 'animate-gpu-fade-in motion-reduce:animate-none',
       )}
       aria-label={t('More customers')}
       aria-live="polite"

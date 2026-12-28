@@ -4,6 +4,7 @@
 //!
 //! Dates are [`php_std::datetime::DateTime`], a port of PHP's own date
 //! library, so parsing, timezone conversion and formatting are PHP's.
+//! [`Timestamp`] is a date as a typed, ordered value in the same formats.
 //!
 //! PHP: `Utopia\Database\DateTime`. PHP's default timezone
 //! (`date_default_timezone_get()`) is UTC, as Appwrite sets it; here it is
@@ -16,9 +17,15 @@
 //! assert_eq!(datetime::format_tz(Some("2024-01-02 01:04:05.678")).as_deref(), Some("2024-01-02T01:04:05.678+00:00"));
 //! ```
 
+#[cfg(feature = "engine")]
+mod timestamp;
+
 use php_std::datetime::{DateTime, Interval, TimeZone, TzInfo};
 
 use crate::error::{Error, Kind, Result};
+
+#[cfg(feature = "engine")]
+pub use timestamp::Timestamp;
 
 /// How the database stores dates (`DateTime::$formatDb`).
 pub const FORMAT_DB: &str = "Y-m-d H:i:s.v";

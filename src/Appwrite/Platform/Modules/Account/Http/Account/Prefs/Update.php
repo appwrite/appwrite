@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Account\Http\Account\Prefs;
 
+use Appwrite\Console\Receipts;
 use Appwrite\Event\Event;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
@@ -53,6 +54,7 @@ class Update extends Action
             ->inject('response')
             ->inject('user')
             ->inject('dbForProject')
+            ->inject('project')
             ->inject('queueForEvents')
             ->callback($this->action(...));
     }
@@ -63,11 +65,12 @@ class Update extends Action
         Response $response,
         Document $user,
         Database $dbForProject,
+        Document $project,
         Event $queueForEvents,
     ): void {
-        $user->setAttribute('prefs', $prefs);
-
-        $user = $dbForProject->updateDocument('users', $user->getId(), $user);
+        $user = $project->getId() === 'console'
+            ? Receipts::replacePrefs($dbForProject, $user->getId(), $prefs)
+            : $dbForProject->updateDocument('users', $user->getId(), new Document(['prefs' => $prefs]));
 
         $queueForEvents->setParam('userId', $user->getId());
 

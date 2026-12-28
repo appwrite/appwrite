@@ -7,8 +7,8 @@ cover: /images/blog/introducing-appwrite-beep/cover.avif
 timeToRead: 4
 author: chirag-aggarwal
 category: announcements
-featured: false
-draft: true
+featured: true
+draft: false
 faqs:
   - question: "What is Appwrite Beep?"
     answer: "Appwrite Beep is the Appwrite Cloud app for iOS and Android. It sends a push when one of your monitors fires, lists firing and resolved alerts across your organizations, charts project usage, and shows the Appwrite changelog and ongoing Cloud incidents."

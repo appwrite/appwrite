@@ -39,7 +39,6 @@ class Factory implements Provisioner
         $database = $this->newDatabase($this->adapter('console'));
 
         $database
-            ->setDatabase($this->database)
             ->setAuthorization($this->authorization)
             ->setDropUnknownAttributes(true)
             ->setNamespace($this->platformNamespace);
@@ -64,7 +63,6 @@ class Factory implements Provisioner
         );
 
         $database
-            ->setDatabase($this->database)
             ->setAuthorization($this->authorization)
             ->setDropUnknownAttributes(true);
 
@@ -88,7 +86,6 @@ class Factory implements Provisioner
 
         return $this->applyHooks(
             $this->newDatabase($this->adapter($dsn->getHost()))
-                ->setDatabase($this->database)
                 ->setSharedTables(false)
                 ->setTenant(null)
                 ->setNamespace('_' . $project->getSequence())
@@ -99,7 +96,6 @@ class Factory implements Provisioner
     {
         return $this->applyHooks(
             $this->newDatabase($this->adapter($hostname))
-                ->setDatabase($this->database)
                 ->setSharedTables(true)
                 ->setTenant(null)
                 ->setNamespace(System::getEnv('_APP_DATABASE_SHARED_NAMESPACE', ''))
@@ -135,7 +131,6 @@ class Factory implements Provisioner
         $database = $this->newDatabase($this->adapter($databaseDsn->getHost()));
 
         $database
-            ->setDatabase($this->database)
             ->setAuthorization($this->authorization)
             ->setCheckGrants(true);
 
@@ -205,9 +200,16 @@ class Factory implements Provisioner
         return new Database($adapter, $this->cache);
     }
 
+    /**
+     * A MongoDB pool keeps its data in the database its DSN names, every other pool in {@see self::$database}.
+     */
     protected function adapter(string $name): DatabasePool
     {
-        return (new DatabasePool($this->pools->get($name)))->setHostname($name);
+        $database = Config::getParam('mongodb-databases', [])[$name] ?? '';
+
+        return (new DatabasePool($this->pools->get($name)))
+            ->setHostname($name)
+            ->setDatabase($database !== '' ? $database : $this->database);
     }
 
     protected function configureDocumentTypes(Database $database): Database

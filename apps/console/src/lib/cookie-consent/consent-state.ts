@@ -1,6 +1,6 @@
 /**
  * Synchronous consent gate for cookie-based diagnostics (Sentry) and
- * advertising (OpenAI Ads pixel) outside React.
+ * advertising (OpenAI Ads and X pixels) outside React.
  * Updated by CookieConsentProvider when locale and stored prefs are resolved.
  * Plausible is cookieless and is not gated here.
  */

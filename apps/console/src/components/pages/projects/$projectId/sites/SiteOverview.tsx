@@ -83,7 +83,7 @@ export function SiteOverviewView() {
   const [activateDialogOpen, setActivateDialogOpen] = useState(false)
 
   // Fetch recent deployments (first 4)
-  const { data: recentDeploymentsData } = useSiteDeployments(
+  const { deployments: recentDeployments } = useSiteDeployments(
     projectId,
     siteId,
     0,
@@ -107,7 +107,7 @@ export function SiteOverviewView() {
   )
 
   // Fetch production-ready deployments
-  const { data: productionDeploymentsData } = useSiteDeployments(
+  const { deployments: productionDeployments } = useSiteDeployments(
     projectId,
     siteId,
     0,
@@ -134,15 +134,13 @@ export function SiteOverviewView() {
     site?.deploymentId || undefined,
   )
 
-  const recentDeployments = recentDeploymentsData?.deployments || []
-  const productionDeployment = productionDeploymentsData?.deployments?.[0]
+  const productionDeployment = productionDeployments[0]
 
   const activeDeploymentResolved = useMemo(() => {
     if (!site?.deploymentId) return activeDeployment ?? undefined
-    const list = recentDeploymentsData?.deployments ?? []
-    const fromList = list.find((d) => d.$id === site.deploymentId)
+    const fromList = recentDeployments.find((d) => d.$id === site.deploymentId)
     return fromList ?? activeDeployment ?? undefined
-  }, [recentDeploymentsData?.deployments, site?.deploymentId, activeDeployment])
+  }, [recentDeployments, site?.deploymentId, activeDeployment])
 
   const activeDeploymentForCard = useMemo(
     () => mergeActiveDeploymentForCard(activeDeployment, activeDeploymentResolved),

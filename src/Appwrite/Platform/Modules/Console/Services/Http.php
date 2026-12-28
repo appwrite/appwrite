@@ -8,6 +8,7 @@ use Appwrite\Platform\Modules\Console\Http\Alerts\Unsubscribe\Get as GetAlertsUn
 use Appwrite\Platform\Modules\Console\Http\Init\API;
 use Appwrite\Platform\Modules\Console\Http\Init\Web;
 use Appwrite\Platform\Modules\Console\Http\OAuth2Providers\XList as ListOAuth2Providers;
+use Appwrite\Platform\Modules\Console\Http\Receipts\Update as UpdateReceipts;
 use Appwrite\Platform\Modules\Console\Http\Redirects\Auth\Get as RedirectAuth;
 use Appwrite\Platform\Modules\Console\Http\Redirects\Invite\Get as RedirectInvite;
 use Appwrite\Platform\Modules\Console\Http\Redirects\Login\Get as RedirectLogin;
@@ -40,6 +41,8 @@ class Http extends Service
         $this->addAction('listConsoleOrganizationScopes', ListOrganizationScopes::class);
         $this->addAction('getResource', GetResourceAvailability::class);
         $this->addAction('getVersions', GetVersions::class);
+
+        $this->addAction('updateReceipts', UpdateReceipts::class);
 
         // Alert email unsubscribe links, which carry a signed token instead of a session
         $this->addAction('getAlertsUnsubscribe', GetAlertsUnsubscribe::class);

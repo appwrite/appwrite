@@ -69,10 +69,7 @@ function ToolCallCard({
   const isError = status === 'error' || status === 'failed' || !!tool.errorMessage
   const inputText = formatToolPayload(tool.input)
   const outputText = formatToolPayload(tool.output ?? tool.errorMessage)
-  const visualSites = useMemo(
-    () => getToolVisualSites(tool),
-    [tool.input, tool.name, tool.output],
-  )
+  const visualSites = useMemo(() => getToolVisualSites(tool), [tool])
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>

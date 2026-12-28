@@ -38,6 +38,13 @@ final class ProjectIdTest extends TestCase
         $this->assertSame($this->object->isValid($input), $expected);
     }
 
+    public function testRejectsNonStrings(): void
+    {
+        $this->assertFalse($this->object->isValid(true));
+        $this->assertFalse($this->object->isValid(1));
+        $this->assertFalse($this->object->isValid(null));
+    }
+
     public function testCustomMaxLength(): void
     {
         // Test with MongoDB max length (255)

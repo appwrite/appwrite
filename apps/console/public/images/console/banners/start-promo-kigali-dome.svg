@@ -1,0 +1,33 @@
+<svg width="482" height="340" viewBox="0 0 482 340" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="kigaliDomeGrad" x1="241" y1="26" x2="241" y2="381" gradientUnits="userSpaceOnUse">
+<stop stop-color="#19191C"/>
+<stop offset="0.17" stop-color="#2F1820"/>
+<stop offset="0.34" stop-color="#531A2C"/>
+<stop offset="0.51" stop-color="#9F1D42"/>
+<stop offset="0.68" stop-color="#FD366E"/>
+<stop offset="0.85" stop-color="#FEAFC5"/>
+<stop offset="1" stop-color="#EDEDF0"/>
+</linearGradient>
+<g id="kigaliDomeBack">
+<path d="M320 296V170C320 165 323 162 328 162H372C377 162 380 165 380 170V296Z"/>
+<path d="M104 296V222H156V296Z"/>
+</g>
+<g id="kigaliDome">
+<path d="M173 226C173 160 199 94 241 66C283 94 309 160 309 226Z"/>
+<path d="M239.5 67L241 52L242.5 67Z"/>
+<path d="M168 226H314V234H168Z"/>
+<path d="M118 296V246C168 236 314 236 364 246V296Z"/>
+<path d="M96 296H386V310H96Z"/>
+</g>
+</defs>
+<use href="#kigaliDomeBack" fill="#19191C"/>
+<use href="#kigaliDomeBack" fill="url(#kigaliDomeGrad)"/>
+<use href="#kigaliDomeBack" stroke="#FD366E" stroke-width="1.36239"/>
+<g stroke="#FD366E" stroke-width="1.36239" stroke-linecap="round" fill="none"><path d="M320 176H380"/><path d="M320 187H380"/><path d="M320 198H380"/><path d="M320 209H380"/><path d="M320 220H380"/><path d="M320 231H380"/><path d="M320 242H380"/><path d="M320 253H380"/><path d="M320 264H380"/><path d="M320 275H380"/><path d="M320 286H380"/><path d="M104 230H156"/><path d="M104 244H156"/><path d="M104 258H156"/><path d="M104 272H156"/><path d="M104 286H156"/></g>
+<use href="#kigaliDome" fill="#19191C"/>
+<use href="#kigaliDome" fill="url(#kigaliDomeGrad)"/>
+<use href="#kigaliDome" stroke="#FD366E" stroke-width="1.36239"/>
+<g fill="#19191C" stroke="#FD366E" stroke-width="1.36239"><path d="M226 296V270H256V296Z"/></g>
+<g stroke="#FD366E" stroke-width="1.36239" stroke-linecap="round" fill="none"><path d="M296 226C304.4 224 309 222 308.9 220"/><path d="M190.5 226C203.2 223.3 222 220.7 241 218C276.5 213 308.4 208 308 203"/><path d="M173.2 216C173.4 211 206 206 241 201C276 196 306.6 191 305.8 186"/><path d="M174.4 199C175 194 207.2 189 241 184C274.8 179 303.7 174 302.6 169"/><path d="M176.8 182C177.7 177 209 172 241 167C273 162 299.6 157 298 152"/><path d="M180.4 165C181.6 160 211.5 155 241 150C270.5 145 294.1 140 292.1 135"/><path d="M185.2 148C186.9 143 214.7 138 241 133C267.3 128 287 123 284.4 118"/><path d="M191.6 131C193.7 126 218.8 121 241 116C263.2 111 277.9 106 274.6 101"/><path d="M199.7 114C202.4 109 224.1 104 241 99C257.9 94 266 89 261.5 84"/><path d="M132 256V296"/><path d="M146 256V296"/><path d="M160 256V296"/><path d="M174 256V296"/><path d="M188 256V296"/><path d="M202 256V296"/><path d="M216 256V296"/><path d="M272 256V296"/><path d="M286 256V296"/><path d="M300 256V296"/><path d="M314 256V296"/><path d="M328 256V296"/><path d="M342 256V296"/><path d="M122 256H222"/><path d="M260 256H360"/></g>
+</svg>

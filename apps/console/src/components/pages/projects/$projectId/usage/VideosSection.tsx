@@ -347,6 +347,7 @@ export function VideosSection({
       <div className="grid items-stretch gap-6 lg:grid-cols-2">
         <UsageTimeSeriesChartCard
           title="Renditions encoded"
+          monitorMetric="renditions.success"
           description={RENDITIONS_SUCCESS_DESCRIPTION}
           unitLabel="renditions"
           chartGradientId="usage-videos-renditions-gradient"
@@ -367,6 +368,7 @@ export function VideosSection({
 
         <UsageTimeSeriesChartCard
           title="Failed renditions"
+          monitorMetric="renditions.failed"
           description={RENDITIONS_FAILED_DESCRIPTION}
           unitLabel="renditions"
           chartGradientId="usage-videos-renditions-failed-gradient"
@@ -389,6 +391,7 @@ export function VideosSection({
       <ComputeMetricBentoCard
         projectId={projectId}
         title="Encoding GB-hours"
+        monitorMetric="videos.mbSeconds"
         description={COMPUTE_VIDEO_GB_HOURS_DESCRIPTION}
         unitLabel="GBH"
         chartGradientId="usage-videos-gb-hours-gradient"
@@ -415,6 +418,7 @@ export function VideosSection({
       <StorageMetricBentoCard
         projectId={projectId}
         title="Video storage"
+        monitorMetric="videos.storage"
         description={VIDEOS_STORAGE_BREAKDOWN_OPTION.description}
         unitLabel="bytes"
         chartGradientId="usage-videos-storage-gradient"
@@ -437,6 +441,7 @@ export function VideosSection({
 
       <UsageTimeSeriesChartCard
         title="Videos"
+        monitorMetric="videos"
         description={VIDEOS_COUNT_DESCRIPTION}
         unitLabel="videos"
         chartGradientId="usage-videos-count-gradient"

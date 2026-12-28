@@ -27,23 +27,10 @@ return [
         'queueEnv' => '_APP_STATS_RESOURCES_QUEUE_NAME',
         'coroutines' => 1,
     ],
-    'webhooks' => [
-        'queue' => Event::WEBHOOK_QUEUE_NAME,
-        'queueEnv' => '_APP_WEBHOOK_QUEUE_NAME',
-        'coroutines' => 8,
-    ],
     'deletes' => [
         'queue' => Event::DELETE_QUEUE_NAME,
         'queueEnv' => '_APP_DELETE_QUEUE_NAME',
         'coroutines' => 8,
-    ],
-    // One slot at a time: each job defers behind the deletes backlog, so a
-    // second one would only add to it. A dedicated container sets
-    // _APP_WORKER_MAX_COROUTINES=1 to keep it there.
-    'maintenance' => [
-        'queue' => Event::MAINTENANCE_QUEUE_NAME,
-        'queueEnv' => '_APP_MAINTENANCE_QUEUE_NAME',
-        'coroutines' => 1,
     ],
     'databases' => [
         'queue' => 'database_db_main',
@@ -62,26 +49,10 @@ return [
         'queueEnv' => '_APP_JOBS_QUEUE_NAME',
         'coroutines' => 8,
     ],
-    // Each job captures light and dark together, so 4 jobs keep the browser at 8 captures.
-    'screenshots' => [
-        'queue' => Event::SCREENSHOTS_QUEUE_NAME,
-        'queueEnv' => '_APP_SCREENSHOTS_QUEUE_NAME',
-        'coroutines' => 4,
-    ],
     'certificates' => [
         'queue' => Event::CERTIFICATES_QUEUE_NAME,
         'queueEnv' => '_APP_CERTIFICATES_QUEUE_NAME',
         'coroutines' => 8,
-    ],
-    'functions' => [
-        'queue' => Event::FUNCTIONS_QUEUE_NAME,
-        'queueEnv' => '_APP_FUNCTIONS_QUEUE_NAME',
-        'coroutines' => 8,
-    ],
-    'mails' => [
-        'queue' => Event::MAILS_QUEUE_NAME,
-        'queueEnv' => '_APP_MAILS_QUEUE_NAME',
-        'coroutines' => 1,
     ],
     'notifications' => [
         'queue' => Event::NOTIFICATIONS_QUEUE_NAME,
@@ -102,11 +73,6 @@ return [
     'migrations' => [
         'queue' => Event::MIGRATIONS_QUEUE_NAME,
         'queueEnv' => '_APP_MIGRATIONS_QUEUE_NAME',
-        'coroutines' => 1,
-    ],
-    'videos' => [
-        'queue' => Event::VIDEOS_QUEUE_NAME,
-        'queueEnv' => '_APP_VIDEOS_QUEUE_NAME',
         'coroutines' => 1,
     ],
 ];

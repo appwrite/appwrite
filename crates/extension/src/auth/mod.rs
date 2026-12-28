@@ -28,6 +28,12 @@ use crate::classes::engine::{
     self, Key, KeyRef, Literal, MAY_BE_ANY, MAY_BE_ARRAY, MAY_BE_STRING, Property, string, too_few,
 };
 use crate::classes::leaf::{self, Method, PUBLIC, this};
+use crate::ffi::zend_type_to_string;
+use crate::libraries::Library;
+use crate::panic::guarded;
+
+/// `auth`: `Utopia\Auth\Hash` and the hashes.
+pub const LIBRARY: Library = Library { name: "auth", startup: register, ..Library::NONE };
 
 /// The base class's name, which the hashes extend.
 pub const BASE: &str = "Utopia\\Auth\\Hash";
@@ -48,26 +54,26 @@ pub fn base_class() -> &'static ClassEntry {
 const BASE_METHODS: &[Method] = &[
     Method {
         name: "setOption",
-        handler: set_option,
+        handler: guarded!(set_option),
         flags: PUBLIC,
         params: &[("key", MAY_BE_STRING, None), ("value", MAY_BE_ANY, None)],
         returns: STATIC,
     },
     Method {
         name: "setOptions",
-        handler: set_options,
+        handler: guarded!(set_options),
         flags: PUBLIC,
         params: &[("options", MAY_BE_ARRAY, None)],
         returns: STATIC,
     },
     Method {
         name: "getOption",
-        handler: get_option,
+        handler: guarded!(get_option),
         flags: PUBLIC,
         params: &[("key", MAY_BE_STRING, None), ("default", MAY_BE_ANY, Some("null"))],
         returns: MAY_BE_ANY,
     },
-    Method { name: "getOptions", handler: get_options, flags: PUBLIC, params: &[], returns: MAY_BE_ARRAY },
+    Method { name: "getOptions", handler: guarded!(get_options), flags: PUBLIC, params: &[], returns: MAY_BE_ARRAY },
 ];
 
 /// An abstract public method of the base, taking `args` and returning `returns`.
@@ -101,8 +107,6 @@ pub fn register() -> ext_php_rs::error::Result<()> {
     hashes::register()
 }
 
-// What the methods share --------------------------------------------------------------
-
 /// Throws a new `class` (looked up by name; `Exception` if missing) with `message`.
 pub fn fail(class: &str, message: &str) {
     let class = ClassEntry::try_find(class).unwrap_or_else(ext_php_rs::zend::ce::exception);
@@ -115,15 +119,12 @@ pub fn exact(this: &ZendObject, class: &ClassEntry) -> bool {
     std::ptr::eq(this.ce, class)
 }
 
-/// `ZEND_INTERNAL_CLASS`: a class an extension registered.
-const INTERNAL_CLASS: std::ffi::c_char = 1;
-
 /// The `$options` slot of an object of this module's classes, holding an array: none of them
 /// redeclares the property, so it sits where `Hash` declared it. A PHP subclass may redeclare
 /// it (with hooks) and goes through the engine, as does a slot unset or holding a reference.
 fn options_slot(this: &mut ZendObject) -> Option<&mut Zval> {
-    // SAFETY: an object's class lives as long as the object.
-    if unsafe { (*this.ce).type_ } != INTERNAL_CLASS {
+    // SAFETY: an object's class lives as long as the object. 1 is `ZEND_INTERNAL_CLASS`.
+    if unsafe { (*this.ce).type_ } != 1 {
         return None;
     }
     engine::private_slot(this, &OPTIONS).filter(|slot| slot.is_array())
@@ -226,9 +227,7 @@ pub fn args<'a>(ex: &mut ExecuteData, function: &str, required: usize, total: us
     Some((0..passed.min(total)).filter_map(|i| engine::arg(ex, i)).collect())
 }
 
-// The base's methods ----------------------------------------------------------------
-
-extern "C" fn set_option(ex: &mut ExecuteData, retval: &mut Zval) {
+fn set_option(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(mut args) = args(ex, "Utopia\\Auth\\Hash::setOption", 2, 2) else { return };
     let (first, rest) = args.split_at_mut(1);
     let Some(key) = engine::str_arg(ex, 1, first[0]) else { return };
@@ -239,7 +238,7 @@ extern "C" fn set_option(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn set_options(ex: &mut ExecuteData, retval: &mut Zval) {
+fn set_options(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = args(ex, "Utopia\\Auth\\Hash::setOptions", 1, 1) else { return };
     let Some(list) = engine::array_arg(ex, 1, args[0]) else { return };
     let Some(this) = this(ex) else { return };
@@ -306,10 +305,6 @@ fn overrides_set_option(this: &ZendObject) -> bool {
 /// `_ZEND_TYPE_LIST_BIT`: a union or intersection of class types.
 const TYPE_LIST_BIT: u32 = 1 << 22;
 
-unsafe extern "C" {
-    fn zend_type_to_string(type_: ext_php_rs::ffi::zend_type) -> *mut ext_php_rs::ffi::zend_string;
-}
-
 /// The `TypeError` of `Hash.php`'s call (under `strict_types`) of `this`'s own `setOption()`
 /// with an integer key, unless its first parameter takes one (untyped, or typed with `int` or
 /// `float`). PHP adds where the call was made.
@@ -350,7 +345,7 @@ fn strict_key_error(this: &ZendObject) -> Option<String> {
     }
 }
 
-extern "C" fn get_option(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_option(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = args(ex, "Utopia\\Auth\\Hash::getOption", 1, 2) else { return };
     let mut args = args.into_iter();
     let Some(key) = args.next().and_then(|arg| engine::str_arg(ex, 1, arg)) else { return };
@@ -361,7 +356,7 @@ extern "C" fn get_option(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn get_options(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_options(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     if let Some(value) = options(this) {
         *retval = value;

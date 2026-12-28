@@ -18,26 +18,6 @@ const TABLES_PER_PAGE = 100
 export const Route = createFileRoute(
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/collections/$collectionId/settings',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(
-          (
-            loaderData as
-              | {
-                  database?: { name?: string }
-                  collection?: { name?: string }
-                }
-              | undefined
-          )?.collection?.name ??
-            (loaderData as { database?: { name?: string } } | undefined)
-              ?.database?.name ??
-            'Database',
-          'Databases',
-        ),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     // Only run on client side (SDK requires browser environment)
     if (typeof window === 'undefined') {
@@ -128,6 +108,18 @@ export const Route = createFileRoute(
     )
     return { database, collection }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(
+          loaderData?.collection?.name ??
+            loaderData?.database?.name ??
+            'Database',
+          'Databases',
+        ),
+      },
+    ],
+  }),
   component: SettingsPage,
 })
 

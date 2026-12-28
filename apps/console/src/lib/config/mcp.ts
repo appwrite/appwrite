@@ -12,12 +12,12 @@ export const MCP_API_KEY_PLACEHOLDER = 'YOUR_API_KEY'
 export const MCP_SELF_HOSTED_DOCS_URL =
   'https://github.com/appwrite/mcp/blob/main/docs/self-hosted.md'
 
-/** Server entry shared by Cursor / VS Code config snippets and install deeplinks. */
+/** Server entry shared by Grok Build / VS Code config snippets and install deeplinks. */
 export const MCP_SERVER_CONFIG = {
   url: MCP_SERVER_URL,
 } as const
 
-/** Full mcp.json snippet shown for Cursor and VS Code. */
+/** Full mcp.json snippet shown for Grok Build and VS Code. */
 export const MCP_EDITOR_CONFIG_SNIPPET = {
   mcpServers: {
     [MCP_SERVER_NAME]: MCP_SERVER_CONFIG,
@@ -77,7 +77,7 @@ function getSelfHostedUvxServer(projectId: string, endpoint: string) {
   }
 }
 
-/** Cursor / VS Code / Claude Desktop mcp.json for self-hosted (stdio via uvx). */
+/** Grok Build / VS Code / Claude Desktop mcp.json for self-hosted (stdio via uvx). */
 export function getSelfHostedMcpEditorConfig(
   projectId: string,
   endpoint: string,
@@ -136,10 +136,11 @@ function toBase64(value: string): string {
 }
 
 /**
- * Cursor one-click install deeplink.
- * @see https://cursor.com/docs/mcp/install-links
+ * Grok Build one-click install deeplink. Grok Build (Cursor until
+ * Nov 30, 2026) kept Cursor's `cursor://` scheme.
+ * @see https://docs.grok.com/build/agents-window/mcp/install-links
  */
-export function getCursorMcpInstallUrl(
+export function getGrokBuildMcpInstallUrl(
   name: string = MCP_SERVER_NAME,
   config: Record<string, unknown> = MCP_SERVER_CONFIG,
 ): string {

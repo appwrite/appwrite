@@ -1,4 +1,5 @@
-import { View, marketplaceSearchSchema } from '@/components/pages/organizations/$orgId/marketplace/View'
+import { View } from '@/components/pages/organizations/$orgId/marketplace/View'
+import { marketplaceSearchSchema } from '@/components/pages/organizations/$orgId/marketplace/marketplace-search-schema'
 import { createFileRoute } from '@tanstack/react-router'
 import { pageTitle } from '@/lib/utils/page-title'
 import {

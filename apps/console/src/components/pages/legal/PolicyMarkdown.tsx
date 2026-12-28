@@ -32,6 +32,20 @@ const policyTableCellClassName = 'px-4 py-3 align-top whitespace-normal text-[13
 
 const PolicyTableSectionContext = createContext<'header' | 'body'>('body')
 
+function PolicyTableRow({ children }: { children?: ReactNode }) {
+  const section = useContext(PolicyTableSectionContext)
+  return (
+    <TableRow
+      className={cn(
+        'border-b border-border',
+        section === 'header' ? 'hover:bg-transparent' : 'hover:bg-muted/30',
+      )}
+    >
+      {children}
+    </TableRow>
+  )
+}
+
 function isExternalLink(href?: string): boolean {
   if (!href) return false
   if (href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('#')) {
@@ -159,21 +173,7 @@ export function PolicyMarkdown({ content, className }: PolicyMarkdownProps) {
               </PolicyTableSectionContext.Provider>
             )
           },
-          tr({ children }) {
-            const section = useContext(PolicyTableSectionContext)
-            return (
-              <TableRow
-                className={cn(
-                  'border-b border-border',
-                  section === 'header'
-                    ? 'hover:bg-transparent'
-                    : 'hover:bg-muted/30',
-                )}
-              >
-                {children}
-              </TableRow>
-            )
-          },
+          tr: PolicyTableRow,
           th({ children }) {
             return (
               <TableHead className={cn(policyTableHeadClassName, 'bg-card')}>

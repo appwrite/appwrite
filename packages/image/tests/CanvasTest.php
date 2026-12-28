@@ -1447,4 +1447,49 @@ final class CanvasTest extends TestCase
         $this->assertSame([10, 20], [imagesx($output), imagesy($output)]);
         $this->assertSame(1, (new Canvas($blob))->orientation);
     }
+
+    public function testStripMetadataRemovesMetadataWhilePreservingOrientationAndPixels(): void
+    {
+        $jpeg = $this->jpegWithExifOrientation(6);
+        $comment = 'GPS 37.7749, -122.4194';
+        $comSegment = "\xFF\xFE" . pack('n', strlen($comment) + 2) . $comment;
+        $tagged = substr($jpeg, 0, 2) . $comSegment . substr($jpeg, 2);
+
+        $stripped = Canvas::stripMetadata($tagged);
+
+        $this->assertStringNotContainsString($comment, $stripped);
+        $this->assertSame(6, (new Canvas($stripped))->orientation);
+        $this->assertSame(Canvas::stripMetadata($stripped), $stripped);
+        $output = $this->decode($stripped);
+        $this->assertSame([20, 10], [imagesx($output), imagesy($output)]);
+    }
+
+    public function testStripMetadataRemovesPngTextChunksLosslessly(): void
+    {
+        $png = $this->encode($this->picture(8, 6), 'png');
+        $textData = "Author\0Secret Photographer";
+        $textChunk = pack('N', strlen($textData)) . 'tEXt' . $textData . pack('N', crc32('tEXt' . $textData));
+        // Insert before IEND (last 12 bytes).
+        $tagged = substr($png, 0, -12) . $textChunk . substr($png, -12);
+
+        $stripped = Canvas::stripMetadata($tagged);
+
+        $this->assertStringNotContainsString('Secret Photographer', $stripped);
+        $this->assertSame(Canvas::stripMetadata($stripped), $stripped);
+        $output = $this->decode($stripped);
+        $this->assertSame([8, 6], [imagesx($output), imagesy($output)]);
+    }
+
+    public function testStripMetadataRejectsUnsupportedAndCorruptInputs(): void
+    {
+        try {
+            Canvas::stripMetadata('plain text, not an image');
+            $this->fail('Expected UnsupportedFormatException');
+        } catch (UnsupportedFormatException) {
+            $this->addToAssertionCount(1);
+        }
+
+        $this->expectException(CorruptImageException::class);
+        Canvas::stripMetadata("\xFF\xD8\xFF\xE1\x00\x20truncated");
+    }
 }

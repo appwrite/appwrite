@@ -10,6 +10,7 @@ import {
 import {
   isMultiRelationship,
   relatedRowLabel,
+  storesRelatedRowId,
   toRelatedRowId,
   toRelationshipPayloadValue,
 } from '@/lib/database-relationship-values'
@@ -245,5 +246,33 @@ describe('relatedRowLabel', () => {
   test('falls back to the id when there is nothing to show', () => {
     expect(relatedRowLabel({ $id: 'r1', total: 3 })).toBe('r1')
     expect(relatedRowLabel('r1')).toBe('r1')
+  })
+})
+
+describe('storesRelatedRowId', () => {
+  test.each([
+    ['oneToOne', 'parent', false, true],
+    ['oneToOne', 'child', false, false],
+    ['oneToOne', 'child', true, true],
+    ['oneToMany', 'parent', true, false],
+    ['oneToMany', 'child', true, true],
+    ['manyToOne', 'parent', false, true],
+    ['manyToOne', 'child', true, false],
+    ['manyToMany', 'parent', true, false],
+    ['manyToMany', 'child', true, false],
+  ])(
+    '%s %s side (twoWay %p) stores an id: %p',
+    (relationType, side, twoWay, expected) => {
+      expect(
+        storesRelatedRowId(
+          relationshipColumn('related', { relationType, side, twoWay }),
+        ),
+      ).toBe(expected)
+    },
+  )
+
+  test('a column without relationship metadata stores no id', () => {
+    expect(storesRelatedRowId({ key: 'name', type: 'string' })).toBe(false)
+    expect(storesRelatedRowId(undefined)).toBe(false)
   })
 })

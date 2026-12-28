@@ -1,0 +1,23 @@
+---
+layout: changelog
+title: Announcing Appwrite 2.8.2 for self-hosted deployments
+date: 2026-12-24
+cover: /images/changelog/2026-12-24-1.avif
+tags: security, infrastructure
+---
+
+Appwrite 2.8.2 is now available for self-hosting. It is a security patch for the 2.8 line, and we recommend every 2.8 install upgrades.
+
+This release includes:
+
+- **Upserts can't overwrite another document.** On MariaDB, an upsert whose unique value belonged to a different document replaced that document and its permissions. It now fails with a 409 and writes nothing. This matters if users can create documents in a collection with a unique index.
+- **Unreadable cursors are refused.** Listing documents or rows from a cursor the caller can't read could reveal that the document exists, and its values.
+- **Secrets are masked in build logs.** Function and site build logs now mask secret variables and the build's API key. Logs stored before the upgrade are not changed.
+- Smaller access fixes in accounts, webhooks, Git integrations and alerts.
+- Base image `appwrite/base` 2.7.4, with an updated `busybox`.
+
+There are no schema changes, and the Console stays at 1.2.401.
+
+{% arrow_link href="https://github.com/appwrite/appwrite/releases/tag/2.8.2" %}
+View the release notes on GitHub
+{% /arrow_link %}

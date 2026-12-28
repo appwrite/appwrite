@@ -106,7 +106,7 @@ class XList extends Base
             if ($isAPIKey || $isPrivilegedUser) {
                 $videos = $authorization->skip(fn () => $dbForProject->skipFilters(
                     fn () => $dbForProject->find('videos', $queries),
-                    APP_VIDEOS_SUBQUERIES,
+                    ['subQueryCaptions'],
                 ));
                 $total = $includeTotal
                     ? $authorization->skip(fn () => $dbForProject->count('videos', $filterQueries, APP_LIMIT_COUNT))
@@ -114,7 +114,7 @@ class XList extends Base
             } else {
                 $videos = $dbForProject->skipFilters(
                     fn () => $dbForProject->find('videos', $queries),
-                    APP_VIDEOS_SUBQUERIES,
+                    ['subQueryCaptions'],
                 );
                 $total = $includeTotal
                     ? $dbForProject->count('videos', $filterQueries, APP_LIMIT_COUNT)

@@ -6,7 +6,7 @@ import { slug } from '@/lib/docs'
 import { share } from '@/lib/share'
 import guide from '../../content/contributing.md?raw'
 
-const DESCRIPTION = 'How to build and test the Utopia crates, serve them to PHP through the extension, and work on this site.'
+const DESCRIPTION = 'How to build and test the Utopia crates, and work on this site.'
 
 /** The guide's sections, one per `## ` heading. */
 const SECTIONS = guide

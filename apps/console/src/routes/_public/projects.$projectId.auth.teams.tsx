@@ -1,7 +1,8 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router'
 import { z } from 'zod'
 import { projectQueryOptions, teamsQueryOptions } from '@/lib/react-query/hooks'
-import { listSearchSchema, queryParamToMap } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { queryParamToMap } from '@/lib/table-filters/url'
 import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { pageTitle } from '@/lib/utils/page-title'
 

@@ -17,9 +17,12 @@ Install using composer:
 composer require utopia-php/emails
 ```
 
-`Email` comes from the `utopia` PHP extension (`ext-utopia`, built from `crates/extension` in
-appwrite/appwrite); this package holds the validators, the canonical providers and the free and
-disposable lists (`data/`) the extension embeds. 0.8.x is the last release with the class in PHP.
+`Email` and the validators (`Utopia\Emails\Validator\*`) come from the `utopia` PHP extension
+(`ext-utopia`, built from `crates/extension` in appwrite/appwrite); this package holds their
+signatures for static analysis and editors (`stubs/`), the canonical providers, and the manual
+overrides and importer (`data/*-manual.php`, `import.php`) that maintain the free and disposable
+lists (`crates/utopia/emails/data/{free,disposable}-domains.txt`) the extension embeds. 0.8.x is
+the last release with these classes in PHP.
 
 ```php
 <?php
@@ -191,10 +194,10 @@ The library supports various email formats including:
 
 ## Data Management & Import System
 
-The library uses external data files to classify email domains as free or disposable. These files are located in the `data/` directory:
+The embedded free and disposable domain lists live in `crates/utopia/emails/data/` and are maintained alongside the manual override files in `data/`:
 
-- `data/free-domains.php` - List of known free email service providers
-- `data/disposable-domains.php` - List of known disposable/temporary email services
+- `crates/utopia/emails/data/free-domains.txt` - List of known free email service providers (one per line)
+- `crates/utopia/emails/data/disposable-domains.txt` - List of known disposable/temporary email services (one per line)
 - `data/free-domains-manual.php` - Manually managed free email domains
 - `data/disposable-domains-manual.php` - Manually managed disposable email domains
 
@@ -327,7 +330,8 @@ Sources are defined in `import.php`. You can:
 
 ## System Requirements
 
-Utopia Emails requires PHP 8.5 or later. We recommend using the latest PHP version whenever possible.
+Utopia Emails requires PHP 8.5 or later and the `utopia` extension (`ext-utopia`), which provides
+`Email` and the validators.
 
 ## Authors
 

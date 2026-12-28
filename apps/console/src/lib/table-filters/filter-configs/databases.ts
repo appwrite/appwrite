@@ -2,6 +2,7 @@
  * Predefined filter columns for project databases list.
  */
 
+import { Query } from '@appwrite.io/console'
 import { DatabaseType } from '@/lib/databases/database-type'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { formatDatabaseServiceLabel } from '@/lib/databases/database-service-icons'
@@ -130,4 +131,37 @@ export function setSelectedDatabaseTypesInFilterMap(
     buildFilterQueryString('equal', DATABASE_TYPE_FILTER_COLUMN_ID, value),
   )
   return next
+}
+
+/**
+ * Databases created through the old `/databases` API, or migrated from before
+ * TablesDB, store `type: legacy` but list as TablesDB.
+ */
+function withLegacyType(values: string[]): string[] {
+  return [
+    ...new Set(
+      values.flatMap((value) =>
+        value === DatabaseType.Tablesdb ? [value, DatabaseType.Legacy] : [value],
+      ),
+    ),
+  ]
+}
+
+/** API queries for the databases list; a TablesDB type filter also matches `legacy`. */
+export function getDatabasesFilterQueries(
+  filterMap: FilterMap,
+): string[] | undefined {
+  if (filterMap.size === 0) return undefined
+  return Array.from(filterMap, ([key, query]) => {
+    if (key.c !== DATABASE_TYPE_FILTER_COLUMN_ID || key.v == null) return query
+    const values = withLegacyType(
+      (Array.isArray(key.v) ? key.v : [key.v]).map(String),
+    )
+    if (key.o === 'equal') return Query.equal(key.c, values)
+    // `notEqual` takes exactly one value, so exclude each one in turn
+    if (key.o === 'notEqual' && values.length > 1) {
+      return Query.and(values.map((value) => Query.notEqual(key.c, value)))
+    }
+    return query
+  })
 }

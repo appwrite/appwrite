@@ -3,7 +3,7 @@
  * dropdown or from empty states in the Deployments view.
  */
 
-import { createContext, useContext, useCallback, useState } from 'react'
+import { createContext, useContext } from 'react'
 
 export interface CreateDeploymentContextValue {
   openGitModal: () => void

@@ -48,6 +48,8 @@ function ResetPage() {
   const resetMutation = useMutation({
     mutationFn: async (data: { password: string }) => {
       try {
+        if (!search.userId || !search.secret)
+          throw new Error(t('Invalid reset link'))
         await sdk.forConsole.account.updateRecovery({
           userId: search.userId,
           secret: search.secret,

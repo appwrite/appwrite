@@ -51,9 +51,8 @@ export function usePostgresRowsColumnResize(
   columnKeysRef.current = columnKeys
 
   const widthsFromPrefs = useMemo(() => {
-    const prefs = (account as { prefs?: UserPrefs } | undefined)?.prefs
     const raw = getDatabaseTableRowColumnWidthsFromPrefs(
-      prefs,
+      account?.prefs,
       databaseId,
       tableId,
     )

@@ -13,7 +13,6 @@ import {
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
-import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 
 const assetCardClassName =
   'overflow-hidden rounded-xl border border-border bg-card/50'

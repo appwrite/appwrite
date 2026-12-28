@@ -318,12 +318,11 @@ export const LAUNCH_EVENTS: LaunchEvent[] = [
     recap: {
       headline: 'Init recap',
       description:
-        'Five days of Init 5 launches are in the books. Explore every announcement from November 30 - December 4.',
-      bannerMessage:
-        'Init November 30 - December 4 has ended. Browse the full recap below.',
+        'Five days of Init 5 launches and one more thing are in the books. Explore every announcement.',
+      bannerMessage: 'Init 5 has ended. Browse the full recap below.',
       introTitle: 'Everything we shipped',
       introDescription:
-        'From Appwrite Analytics and Videos to Appwrite Zero, Monitors, Beep, and Reviews. Explore the full launch timeline.',
+        'From Appwrite Analytics and Videos to Appwrite Zero, Monitors, Beep, Reviews, and what is next for TablesDB. Explore the full launch timeline.',
       getInvolvedSectionTitle: 'Keep exploring',
       getInvolved: [
         {

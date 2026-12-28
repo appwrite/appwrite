@@ -8,7 +8,6 @@ timeToRead: 5
 author: atharva
 category: ai, products
 featured: false
-draft: true
 faqs:
   - question: "What is the difference between an AI crawler, an AI assistant, and an AI referral?"
     answer: "An AI crawler scans pages in the background to train models or build search indexes (like GPTBot). An AI assistant fetches a page live while answering someone's prompt (like ChatGPT User). An AI referral is a real person who clicked a link inside an AI answer."

@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Origin\Events;
 
+use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Publisher\Review as ReviewPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -11,8 +12,10 @@ use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Appwrite\Vcs\DeliveryClaim;
 use Appwrite\Vcs\DeliveryClaims;
+use Appwrite\Vcs\DeliveryRepositories;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationTokens;
+use Appwrite\Vcs\SigningKeys;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -35,11 +38,10 @@ class Create extends Action
 
     /**
      * Origin's active signing keys, cached for the worker's lifetime. The set
-     * rotates rarely and a delivery that fails on a stale set refetches once.
-     *
-     * @var array<string>|null
+     * rotates rarely and a delivery that fails on a stale set refetches, at
+     * most once per cooldown so forged deliveries cannot drive the fetches.
      */
-    protected static ?array $signingKeys = null;
+    protected static ?SigningKeys $signingKeys = null;
 
     public static function getName()
     {
@@ -61,7 +63,7 @@ class Create extends Action
             ->inject('authorization')
             ->inject('bus')
             ->inject('getProjectDB')
-            ->inject('deploymentsFactory')
+            ->inject('deployments')
             ->inject('platform')
             ->inject('publisherForReviews')
             ->inject('installationTokens')
@@ -76,7 +78,7 @@ class Create extends Action
         Authorization $authorization,
         Bus $bus,
         callable $getProjectDB,
-        callable $deploymentsFactory,
+        Deployments $deployments,
         array $platform,
         ReviewPublisher $publisherForReviews,
         InstallationTokens $installationTokens,
@@ -151,8 +153,8 @@ class Create extends Action
             try {
                 match (true) {
                     $event === Origin::EVENT_PULL_REQUEST_COMMENT => null,
-                    $event === Origin::EVENT_PUSH => $this->handlePushEvent($parsedPayload, $deliveryId, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
-                    \str_starts_with($event, Origin::EVENT_PULL_REQUEST . '.') => $this->handlePullRequestEvent($parsedPayload, $deliveryId, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
+                    $event === Origin::EVENT_PUSH => $this->handlePushEvent($parsedPayload, $deliveryId, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments),
+                    \str_starts_with($event, Origin::EVENT_PULL_REQUEST . '.') => $this->handlePullRequestEvent($parsedPayload, $deliveryId, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments),
                     \str_starts_with($event, Origin::EVENT_INSTALLATION . '.') => $this->handleInstallationEvent($parsedPayload, $dbForPlatform, $authorization, $getProjectDB),
                     default => null,
                 };
@@ -286,25 +288,17 @@ class Create extends Action
      */
     protected function signingKeys(Origin $vcs, bool $refresh = false): array
     {
-        if (!$refresh && self::$signingKeys !== null) {
-            return self::$signingKeys;
-        }
+        self::$signingKeys ??= new SigningKeys();
 
-        $keys = [];
+        return self::$signingKeys->get(function (bool $refresh) use ($vcs): array {
+            try {
+                return $vcs->getSigningKeys($refresh);
+            } catch (\Throwable $e) {
+                Console::warning('Failed to fetch Origin signing keys: ' . $e->getMessage());
 
-        try {
-            $keys = $vcs->getSigningKeys($refresh);
-        } catch (\Throwable $e) {
-            Console::warning('Failed to fetch Origin signing keys: ' . $e->getMessage());
-        }
-
-        // Never cache an empty set - a fetch hiccup would reject deliveries
-        // until the worker restarts.
-        if (!empty($keys)) {
-            self::$signingKeys = $keys;
-        }
-
-        return self::$signingKeys ?? [];
+                return [];
+            }
+        }, $refresh);
     }
 
     protected function handleInstallationEvent(
@@ -401,45 +395,6 @@ class Create extends Action
         } while ($installationCursor !== null);
     }
 
-    /**
-     * Repositories with this provider repository id that are connected through an installation of this provider.
-     *
-     * @param array<Query> $queries
-     * @return array<Document>
-     */
-    private function findRepositories(string $providerRepositoryId, array $queries, Database $dbForPlatform, Authorization $authorization): array
-    {
-        $found = [];
-        $cursor = null;
-
-        do {
-            $page = $authorization->skip(fn () => $dbForPlatform->find('repositories', [
-                Query::equal('providerRepositoryId', [$providerRepositoryId]),
-                ...$queries,
-                Query::limit(100),
-                ...($cursor === null ? [] : [Query::cursorAfter($cursor)]),
-            ]));
-
-            $installationIds = \array_values(\array_unique(\array_filter(\array_map(fn (Document $repository) => $repository->getAttribute('installationId', ''), $page))));
-            $installations = empty($installationIds) ? [] : $authorization->skip(fn () => $dbForPlatform->find('installations', [
-                Query::equal('$id', $installationIds),
-                Query::equal('provider', ['origin']),
-                Query::limit(\count($installationIds)),
-            ]));
-            $installationIds = \array_map(fn (Document $installation) => $installation->getId(), $installations);
-
-            foreach ($page as $repository) {
-                if (\in_array($repository->getAttribute('installationId', ''), $installationIds, true)) {
-                    $found[] = $repository;
-                }
-            }
-
-            $cursor = \count($page) === 100 ? $page[\array_key_last($page)] : null;
-        } while ($cursor !== null && \count($found) < 100);
-
-        return \array_slice($found, 0, 100);
-    }
-
     private function isProjectInCurrentRegion(Document $project): bool
     {
         try {
@@ -467,7 +422,7 @@ class Create extends Action
         Bus $bus,
         callable $getProjectDB,
         array $platform,
-        callable $deploymentsFactory,
+        Deployments $deployments,
     ) {
         $providerBranchDeleted = $parsedPayload['branchDeleted'] ?? false;
         $providerBranch = $parsedPayload['branch'] ?? '';
@@ -495,7 +450,7 @@ class Create extends Action
         }
 
         // Find associated repositories
-        $repositories = $this->findRepositories($providerRepositoryId, [], $dbForPlatform, $authorization);
+        $repositories = (new DeliveryRepositories($dbForPlatform, $authorization, 'origin'))->connected($providerRepositoryId, $providerInstallationId);
 
         // A delivery for a repository nothing deploys from needs no token
         if (empty($repositories)) {
@@ -560,7 +515,7 @@ class Create extends Action
         }
 
         // One delivery can update several branches, so each claim names its branch
-        $this->deployOnce($repositories, $deliveryId, 'push:' . $providerBranch, $providerCommitHash, $providerBranch, $dbForPlatform, $authorization, $getProjectDB, fn (Document $repository) => $this->createGitDeployments($vcs, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory));
+        $this->deployOnce($repositories, $deliveryId, 'push:' . $providerBranch, $providerCommitHash, $providerBranch, $dbForPlatform, $authorization, $getProjectDB, fn (Document $repository) => $this->createGitDeployments($vcs, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments));
     }
 
     private function handlePullRequestEvent(
@@ -572,7 +527,7 @@ class Create extends Action
         Bus $bus,
         callable $getProjectDB,
         array $platform,
-        callable $deploymentsFactory,
+        Deployments $deployments,
     ) {
         $action = $parsedPayload['action'] ?? '';
 
@@ -601,7 +556,7 @@ class Create extends Action
                 return;
             }
 
-            $repositories = $this->findRepositories($providerRepositoryId, [Query::orderDesc('$createdAt')], $dbForPlatform, $authorization);
+            $repositories = (new DeliveryRepositories($dbForPlatform, $authorization, 'origin'))->connected($providerRepositoryId, $providerInstallationId, [Query::orderDesc('$createdAt')]);
 
             // A delivery for a repository nothing deploys from needs no token
             if (empty($repositories)) {
@@ -629,7 +584,7 @@ class Create extends Action
                 ...array_filter(array_column($prFiles, 'previousFilename'))
             ];
 
-            $this->deployOnce($repositories, $deliveryId, 'pull:' . $providerPullRequestId, $providerCommitHash, $providerBranch, $dbForPlatform, $authorization, $getProjectDB, fn (Document $repository) => $this->createGitDeployments($vcs, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthor, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, \strval($providerPullRequestId), $providerAffectedFiles, $external, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory));
+            $this->deployOnce($repositories, $deliveryId, 'pull:' . $providerPullRequestId, $providerCommitHash, $providerBranch, $dbForPlatform, $authorization, $getProjectDB, fn (Document $repository) => $this->createGitDeployments($vcs, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthor, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, \strval($providerPullRequestId), $providerAffectedFiles, $external, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments));
         }
 
         // No cleanup on close: Origin pull requests are never external, so no

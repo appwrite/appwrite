@@ -72,9 +72,9 @@ export function resolveFallbackOrganizationIdFromList(
   account: Pick<Models.User, 'prefs'> | null | undefined,
 ): string | undefined {
   if (organizations.length === 0) return undefined
-  const preferredId = preferredOrganizationIdFromAccount(
-    account ?? { prefs: {} },
-  )
+  const preferredId = account
+    ? preferredOrganizationIdFromAccount(account)
+    : undefined
   if (
     preferredId &&
     organizations.some((organization) => organization.$id === preferredId)

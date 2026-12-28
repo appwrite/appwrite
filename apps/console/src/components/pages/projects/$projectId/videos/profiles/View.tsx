@@ -1,5 +1,12 @@
 import type { Models } from '@appwrite.io/console'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { sdk } from '@/lib/appwrite/sdk'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
@@ -131,46 +138,54 @@ export function View() {
     },
   })
 
-  const buildProfilesRouteSearch = (
-    overrides: {
-      search?: string | null
-      query?: string | null
-      sort?: string | null
-    } = {},
-  ) => {
-    const searchParams: {
-      search?: string
-      query?: string
-      sort?: string
-    } = {}
-    const search =
-      overrides.search === null ? undefined : (overrides.search ?? urlSearch)
-    const query =
-      overrides.query === null
-        ? undefined
-        : (overrides.query ?? routeSearch.query)
-    const sort =
-      overrides.sort === null ? undefined : (overrides.sort ?? routeSearch.sort)
-    if (search) searchParams.search = search
-    if (query) searchParams.query = query
-    if (sort) searchParams.sort = sort
-    return searchParams
-  }
+  const buildProfilesRouteSearch = useCallback(
+    (
+      overrides: {
+        search?: string | null
+        query?: string | null
+        sort?: string | null
+      } = {},
+    ) => {
+      const searchParams: {
+        search?: string
+        query?: string
+        sort?: string
+      } = {}
+      const search =
+        overrides.search === null ? undefined : (overrides.search ?? urlSearch)
+      const query =
+        overrides.query === null
+          ? undefined
+          : (overrides.query ?? routeSearch.query)
+      const sort =
+        overrides.sort === null
+          ? undefined
+          : (overrides.sort ?? routeSearch.sort)
+      if (search) searchParams.search = search
+      if (query) searchParams.query = query
+      if (sort) searchParams.sort = sort
+      return searchParams
+    },
+    [urlSearch, routeSearch.query, routeSearch.sort],
+  )
 
-  const navigateProfilesList = (
-    overrides: {
-      search?: string | null
-      query?: string | null
-      sort?: string | null
-    } = {},
-  ) => {
-    navigate({
-      to: '/projects/$projectId/videos/profiles',
-      params: { projectId },
-      search: buildProfilesRouteSearch(overrides),
-      replace: true,
-    })
-  }
+  const navigateProfilesList = useCallback(
+    (
+      overrides: {
+        search?: string | null
+        query?: string | null
+        sort?: string | null
+      } = {},
+    ) => {
+      navigate({
+        to: '/projects/$projectId/videos/profiles',
+        params: { projectId },
+        search: buildProfilesRouteSearch(overrides),
+        replace: true,
+      })
+    },
+    [navigate, projectId, buildProfilesRouteSearch],
+  )
 
   useEffect(() => {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
@@ -185,14 +200,7 @@ export function View() {
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
     }
-  }, [
-    searchInput,
-    urlSearch,
-    routeSearch.query,
-    routeSearch.sort,
-    projectId,
-    navigate,
-  ])
+  }, [searchInput, urlSearch, navigateProfilesList])
 
   const allProfiles = useMemo(
     () => [...(data?.profiles ?? [])],
@@ -217,7 +225,7 @@ export function View() {
     return [...list].sort((a, b) =>
       compareVideoProfiles(a, b, sortBy, sortOrder),
     )
-  }, [allProfiles, filterMap, searchInput, urlSearch, sortBy, sortOrder])
+  }, [allProfiles, filterMap, searchInput, sortBy, sortOrder])
 
   const toggleProfileSelected = (profileId: string) => {
     setSelectedProfileIds((prev) => {

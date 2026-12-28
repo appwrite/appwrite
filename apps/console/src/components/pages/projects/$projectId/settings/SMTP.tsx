@@ -5,6 +5,7 @@ import {
   useUpdateSMTP,
   useOrganizationPlan,
 } from '@/lib/react-query/hooks'
+import type { SmtpUpdateData } from '@/lib/react-query/hooks/smtp'
 import { SendSMTPTestDialog } from './_components/SendSMTPTestDialog'
 import { SmtpQuickSetupCard } from './_components/SmtpQuickSetupCard'
 import { isCloudProfile } from '@/lib/console-profiles'
@@ -105,7 +106,7 @@ export function SMTP({ projectId }: SMTPProps) {
     project,
   ])
 
-  const smtpFormPayload = useMemo(
+  const smtpFormPayload = useMemo<SmtpUpdateData>(
     () => ({
       enabled,
       senderName: enabled ? senderName : undefined,
@@ -200,6 +201,7 @@ export function SMTP({ projectId }: SMTPProps) {
         <UpgradeCurtain
           isLocked={!supportsCustomSmtp}
           orgId={orgId}
+          analytics="smtp-upgrade"
           message={t('Custom SMTP is available on Appwrite Cloud Pro and higher plans.') /* pragma: allowlist secret */}
         >
           <div>

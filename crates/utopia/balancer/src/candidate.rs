@@ -1,4 +1,7 @@
 //! [`Candidate`]: one option a balancer can choose, described by its state.
+//! Deprecated: balance your own option type.
+
+#![allow(deprecated)]
 
 use php_std::types::KeyRef;
 use php_std::{Array, Value};
@@ -33,6 +36,7 @@ use php_std::{Array, Value};
 /// var_dump($worker->getState('memory', 0));   // int(0)
 /// var_dump(\count($worker->getStates()));     // int(2)
 /// ```
+#[deprecated(since = "0.1.0", note = "balance your own option type: a struct with typed fields")]
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Candidate {
     state: Array,

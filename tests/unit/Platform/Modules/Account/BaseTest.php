@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Modules\Account;
 
 use Appwrite\Platform\Modules\Account\Base;
+use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Request;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -71,6 +72,18 @@ final class OwnRouteFlow extends StockFlow
 }
 
 /**
+ * A project that names a callback route of its own.
+ */
+final class OwnCallbackProject extends Project
+{
+    #[\Override]
+    public function getOAuth2CallbackPath(string $provider): string
+    {
+        return '/v1/own/' . $provider . '/' . $this->getId();
+    }
+}
+
+/**
  * The start and the end of an OAuth2 flow read the callback URL and the provider
  * from here, so a flow on a route of its own changes the path and the provider in
  * one place and both ends still agree.
@@ -115,6 +128,15 @@ final class BaseTest extends TestCase
 
         $this->assertSame($origin . '/v1/account/sessions/oauth2/callback/github/shop', (new StockFlow())->callbackFor('github', $project, $request));
         $this->assertSame($origin . '/v1/own/callback', (new OwnRouteFlow())->callbackFor('own', $project, $request), 'A flow on a route of its own changes the path, not the host.');
+    }
+
+    public function testOAuth2CallbackPathIsTheProjects(): void
+    {
+        \putenv('_APP_OPTIONS_FORCE_HTTPS=enabled');
+        $request = new FakeRequest('cloud.example.com', '443');
+
+        $this->assertSame('https://cloud.example.com/v1/account/sessions/oauth2/callback/github/shop', (new StockFlow())->callbackFor('github', new Project(['$id' => 'shop']), $request));
+        $this->assertSame('https://cloud.example.com/v1/own/github/shop', (new StockFlow())->callbackFor('github', new OwnCallbackProject(['$id' => 'shop']), $request));
     }
 
     public function testOAuth2ProviderIsWhatTheConfigListsForIt(): void

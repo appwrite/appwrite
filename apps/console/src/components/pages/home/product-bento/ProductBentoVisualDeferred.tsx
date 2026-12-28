@@ -2,17 +2,7 @@
 
 import { useRef } from 'react'
 import { useIntersectionVisible } from '@/hooks/use-intersection-visible'
-import { ProductBentoVisual } from './ProductBentoVisual'
-
-type ProductBentoVisualId =
-  | 'auth'
-  | 'databases'
-  | 'storage'
-  | 'functions'
-  | 'sites'
-  | 'messaging'
-  | 'firewall'
-  | 'realtime'
+import { ProductBentoVisual, type ProductBentoVisualId } from './ProductBentoVisual'
 
 /** Mounts the interactive mock only when the tile is near the viewport. */
 export function ProductBentoVisualDeferred({

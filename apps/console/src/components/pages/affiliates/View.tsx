@@ -59,7 +59,6 @@ export function View() {
         eyebrow={affiliatesHero.eyebrow}
         title={affiliatesHero.title}
         description={affiliatesHero.description}
-        gradientTitle
         wideFooter
         footer={
           <MarketingFeatureGrid

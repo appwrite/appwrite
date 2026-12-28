@@ -24,12 +24,7 @@ export function isIndexedDBMutationError(error: unknown): boolean {
   return false
 }
 
-export function isUploadPersistenceAvailable(): boolean {
-  return !persistenceDisabled
-}
-
-function disablePersistence(error: unknown): void {
-  if (!isIndexedDBMutationError(error)) return
+function disablePersistence(): void {
   persistenceDisabled = true
   dbPromise = null
 }
@@ -39,8 +34,8 @@ async function runWrite<T>(operation: () => Promise<T>): Promise<T | undefined> 
   try {
     return await operation()
   } catch (error) {
-    if (isIndexedDBMutationError(error)) {
-      disablePersistence(error)
+    if (persistenceDisabled || isIndexedDBMutationError(error)) {
+      disablePersistence()
       return undefined
     }
     throw error
@@ -53,9 +48,20 @@ function openDatabase(): Promise<IDBDatabase> {
   }
 
   dbPromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION)
+    // A database that cannot be opened holds nothing to read, so the queue runs in memory
+    let request: IDBOpenDBRequest
+    try {
+      request = indexedDB.open(DB_NAME, DB_VERSION)
+    } catch (error) {
+      disablePersistence()
+      reject(error)
+      return
+    }
 
-    request.onerror = () => reject(request.error)
+    request.onerror = () => {
+      disablePersistence()
+      reject(request.error)
+    }
     request.onsuccess = () => resolve(request.result)
 
     request.onupgradeneeded = (event) => {
@@ -83,17 +89,24 @@ async function getStore(
 }
 
 /**
- * Add or update an upload item in the queue
+ * Add or update an upload item in the queue, returning whether it was stored
  */
-export async function saveUploadItem(item: UploadItem): Promise<void> {
-  await runWrite(async () => {
-    const store = await getStore('readwrite')
-    await new Promise<void>((resolve, reject) => {
-      const request = store.put(item)
-      request.onsuccess = () => resolve()
-      request.onerror = () => reject(request.error)
+export async function saveUploadItem(item: UploadItem): Promise<boolean> {
+  try {
+    const stored = await runWrite(async () => {
+      const store = await getStore('readwrite')
+      await new Promise<void>((resolve, reject) => {
+        const request = store.put(item)
+        request.onsuccess = () => resolve()
+        request.onerror = () => reject(request.error)
+      })
+      return true
     })
-  })
+    return stored ?? false
+  } catch {
+    // Safari private browsing refuses Blob/File values, so this item stays in memory
+    return false
+  }
 }
 
 /**
@@ -109,8 +122,8 @@ export async function getUploadItem(id: string): Promise<UploadItem | null> {
       request.onerror = () => reject(request.error)
     })
   } catch (error) {
-    if (isIndexedDBMutationError(error)) {
-      disablePersistence(error)
+    if (persistenceDisabled || isIndexedDBMutationError(error)) {
+      disablePersistence()
       return null
     }
     throw error
@@ -158,8 +171,8 @@ export async function getUploadItems(
     request.onerror = () => reject(request.error)
     })
   } catch (error) {
-    if (isIndexedDBMutationError(error)) {
-      disablePersistence(error)
+    if (persistenceDisabled || isIndexedDBMutationError(error)) {
+      disablePersistence()
       return []
     }
     throw error

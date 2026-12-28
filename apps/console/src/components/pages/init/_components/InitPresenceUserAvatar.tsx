@@ -1,8 +1,8 @@
 import {
   InitialsAvatar,
   PhotoAvatar,
-  type InitialsAvatarProps,
 } from '@/components/global/shared/Avatar'
+import type { AvatarSize } from '@/components/global/shared/InitialsAvatar'
 import type { LaunchEventOnlineUser } from '@/lib/init/types'
 
 type InitPresenceUserAvatarProps = {
@@ -10,7 +10,7 @@ type InitPresenceUserAvatarProps = {
   displayName: string
   isSelf?: boolean
   identityVisible?: boolean
-  size?: InitialsAvatarProps['size']
+  size?: AvatarSize
   className?: string
 }
 

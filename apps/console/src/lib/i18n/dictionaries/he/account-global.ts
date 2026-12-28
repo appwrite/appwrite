@@ -402,11 +402,12 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Failed to send verification email': 'שליחת אימייל האימות נכשלה',
   'Forgot your password?': 'שכחתם את הסיסמה?',
   'Go to console': 'מעבר לקונסולה',
-  'Login to your account': 'התחברות לחשבון שלכם',
-  'Login with Bitbucket': 'התחברות עם Bitbucket',
-  'Login with GitHub': 'התחברות עם GitHub',
-  'Login with GitLab': 'התחברות עם GitLab',
+  'Sign in to your account': 'התחברו לחשבון שלכם',
+  'Sign in with Bitbucket': 'התחברות עם Bitbucket',
+  'Sign in with GitHub': 'התחברות עם GitHub',
+  'Sign in with GitLab': 'התחברות עם GitLab',
   'Sign in with Google': 'התחברות עם Google',
+  'Sign in with ChatGPT': 'התחברות עם ChatGPT',
   Login: 'התחברות',
   'New Password': 'סיסמה חדשה',
   'No verification methods are available for this account. Contact support if you need help signing in.':
@@ -434,6 +435,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Sign in': 'התחברות',
   'Sign up': 'הירשמו',
   'Sign up with Bitbucket': 'הרשמה עם Bitbucket',
+  'Sign up with ChatGPT': 'הרשמה עם ChatGPT',
   'Sign up with GitHub': 'הרשמה עם GitHub',
   'Sign up with GitLab': 'הרשמה עם GitLab',
   'Sign up with Google': 'הרשמה עם Google',
@@ -447,6 +449,16 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Verified but could not open the console':
     'האימות הצליח אך לא ניתן היה לפתוח את הקונסולה',
   Verify: 'אימות',
+  'Change email': 'שינוי אימייל',
+  'Change your email': 'שנו את האימייל שלכם',
+  'Enter the right address and your password. We will send a new verification link there.':
+    'הזינו את הכתובת הנכונה ואת הסיסמה שלכם. נשלח אליה קישור אימות חדש.',
+  'Wrong email?': 'האימייל שגוי?',
+  'This account has no email address yet.': 'לחשבון הזה עדיין אין כתובת אימייל.',
+  'Add your email': 'הוסיפו את האימייל שלכם',
+  'Add email': 'הוספת אימייל',
+  'Your account has no email address yet. Enter one and choose a password. We will send a verification link there.':
+    'לחשבון שלכם עדיין אין כתובת אימייל. הזינו כתובת ובחרו סיסמה. נשלח אליה קישור אימות.',
   'Verify your email': 'אמתו את האימייל שלכם',
   'Verifying your email': 'מאמת את האימייל שלכם',
   // pragma: allowlist secret
@@ -465,6 +477,8 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   // Account access blocked screen
   'Account access blocked': 'הגישה לחשבון חסומה',
   // pragma: allowlist secret
+  'This account cannot use the Appwrite Console - access is blocked or restricted. Contact the administrator of this Appwrite instance to restore access.':
+    'חשבון זה אינו יכול להשתמש בקונסולת Appwrite. הגישה חסומה או מוגבלת. פנו למנהל של מופע Appwrite זה כדי לשחזר את הגישה.',
   'This account cannot use the Appwrite Console - access is blocked or restricted, which may include a Terms of Service violation. For questions about this restriction or to request a review of your account, contact support@appwrite.io.':
     'חשבון זה אינו יכול להשתמש בקונסולת Appwrite. הגישה חסומה או מוגבלת, ייתכן שבשל הפרת תנאי השימוש. לשאלות על ההגבלה או לבקשת בדיקה מחודשת של החשבון, פנו אל support@appwrite.io.', // pragma: allowlist secret
 
@@ -1018,6 +1032,10 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'בחרו מתודה כדי לבדוק ולשלוח בקשה.',
   'Select a project user': 'בחרו משתמש בפרויקט',
   'Select a service': 'בחרו שירות',
+  'The {service} API is not available in client SDKs.':
+    'ה-API של {service} אינו זמין ב-SDK של לקוח.',
+  'Use a server SDK instead.': 'השתמשו ב-SDK של שרת במקום.',
+  'View server reference': 'צפייה בתיעוד לשרת',
   'Select a user to act as, or choose Guest.':
     'בחרו משתמש לפעול בשמו, או בחרו אורח.',
   'Select at least one scope for the ephemeral key.':
@@ -1136,6 +1154,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'By clicking continue, you agree to our': 'בלחיצה על המשך, אתם מקבלים את',
   'By continuing, you agree to our': 'בהמשך התהליך, אתם מקבלים את',
   'Failed to initiate Bitbucket login': 'התחלת ההתחברות עם Bitbucket נכשלה',
+  'Failed to initiate ChatGPT login': 'התחלת ההתחברות עם ChatGPT נכשלה',
   'Failed to initiate GitHub login': 'התחלת ההתחברות עם GitHub נכשלה',
   'Failed to initiate GitLab login': 'התחלת ההתחברות עם GitLab נכשלה',
   'Failed to initiate Google login': 'התחלת ההתחברות עם Google נכשלה',
@@ -1221,6 +1240,13 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'שדרגו את התוכנית כדי להימנע מהשהיה, או שחזרו את הפרויקט כדי להמשיך להשתמש בו כעת.',
   'Resuming…': 'מפעיל מחדש…',
   'Restore project': 'שחזור הפרויקט',
+  'Restoring project': 'משחזרים את הפרויקט',
+  'Project restored': 'הפרויקט שוחזר',
+  'Opening your project.': 'פותחים את הפרויקט שלכם.',
+  'Verifying access': 'אימות הרשאות',
+  'Lifting the pause': 'הסרת ההשהיה',
+  'Reopening API access': 'פתיחה מחדש של הגישה ל-API',
+  'Loading project data': 'טעינת נתוני הפרויקט',
   'Budget limit reached': 'מגבלת התקציב הושגה',
   'Back to organization': 'חזרה לארגון',
   'Back to console': 'חזרה לקונסול',
@@ -1370,7 +1396,6 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'תוקף ההתחברות עם מפתח הגישה פג. נסו שוב.',
   'Passkey sign-in is not available right now.':
     'התחברות עם מפתח גישה אינה זמינה כרגע.',
-  'This account has been blocked.': 'החשבון הזה נחסם.',
   'Your browser could not use a passkey. Please try again.':
     'הדפדפן שלכם לא הצליח להשתמש במפתח גישה. נסו שוב.',
   'For your security, sign in again before changing your passkeys.':
@@ -1499,4 +1524,49 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'ספק הזהויות שלכם החזיר אימייל שאינו בדומיין שהארגון שלכם אימת. התחברו עם חשבון האימייל שלכם בעבודה.',
   "Your identity provider didn't share your email address. Ask your administrator to release the email to Appwrite.":
     'ספק הזהויות שלכם לא שיתף את כתובת האימייל שלכם. בקשו ממנהל המערכת לאפשר את שיתוף האימייל עם Appwrite.',
+  'Why are you deleting your account?':
+    'למה אתם מוחקים את החשבון?',
+  'This permanently deletes your account. It cannot be undone.':
+    'פעולה זו מוחקת את החשבון שלכם לצמיתות. לא ניתן לבטל אותה.',
+  'Your profile, sessions, and sign-in methods are deleted.':
+    'הפרופיל, הסשנים ושיטות ההתחברות שלכם יימחקו.',
+  'You lose access to your organization.':
+    'תאבדו את הגישה לארגון שלכם.',
+  'You lose access to {count} organizations.':
+    'תאבדו את הגישה ל-{count} ארגונים.',
+  'Deleted accounts cannot be recovered.':
+    'לא ניתן לשחזר חשבונות שנמחקו.',
+  'Checking your organizations...':
+    'בודקים את הארגונים שלכם...',
+  'Organizations you\'re the only owner of':
+    'ארגונים שאתם הבעלים היחידים שלהם',
+  'Deleting your account does not delete them. They stay behind without an owner, and no one can manage them or their billing. Delete them first, or make another member an owner.':
+    'מחיקת החשבון לא מוחקת אותם. הם יישארו ללא בעלים, ואף אחד לא יוכל לנהל אותם או את החיוב שלהם. מחקו אותם קודם, או הפכו חבר אחר לבעלים.',
+  'Keeps billing after your account is deleted.':
+    'החיוב ימשיך גם אחרי מחיקת החשבון.',
+  'Downgrade':
+    'שנמוך',
+  'Downgrade or delete paid organizations first':
+    'שנמכו או מחקו קודם את הארגונים בתשלום',
+  'You\'re the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.':
+    'אתם הבעלים היחידים של ארגונים בתוכנית בתשלום. אחרי מחיקת החשבון החיוב שלהם ימשיך, ואף אחד לא יוכל להתחבר ולעצור אותו.',
+  "Couldn't check your organizations":
+    'לא הצלחנו לבדוק את הארגונים שלכם',
+  'Your account can only be deleted once we know no paid organization is left without an owner.':
+    'אפשר למחוק את החשבון רק אחרי שנוודא שאף ארגון בתשלום לא נשאר בלי בעלים.',
+  // Appwrite Beep header phone
+  'Get alerts on your phone': 'קבלו התראות לטלפון',
+  'The free Appwrite Cloud app for iPhone, iPad and Android.':
+    'האפליקציה החינמית של Appwrite Cloud ל-iPhone, ל-iPad ול-Android.',
+  'A push when a monitor fires': 'התראת push כשמוניטור מופעל',
+  'Usage and budget monitors, plus HTTP, DNS, TCP and SMTP checks. Acknowledge, snooze or mute right from the push.':
+    'מוניטורים של שימוש ותקציב, וגם בדיקות HTTP, DNS, TCP ו-SMTP. אשרו טיפול, השתיקו זמנית או השתיקו לגמרי ישר מההתראה.',
+  'Every project at a glance': 'כל פרויקט במבט אחד',
+  'Requests, bandwidth, storage, executions and compute over 24 hours, 7 or 30 days.':
+    'בקשות, רוחב פס, אחסון, הרצות ומשאבי מחשוב לאורך 24 שעות, 7 ימים או 30 ימים.',
+  'Snooze during an incident': 'השתקה זמנית בזמן תקרית',
+  "Quiet an organization's pushes while you fix things, from a push or the app icon.":
+    'השתיקו את התראות ה-push של ארגון בזמן שאתם מתקנים, מתוך התראה או מאייקון האפליקציה.',
+  'Scan to install': 'סרקו להתקנה',
+  'Sign in with your Console account.': 'התחברו עם חשבון Console שלכם.',
 }

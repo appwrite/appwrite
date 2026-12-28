@@ -9,6 +9,10 @@ import {
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { formatMs } from '@/lib/review-trace'
+import {
+  GITHUB_BOT_SUFFIX,
+  type ProviderProfileUrls,
+} from '@/lib/vcs/providers'
 import type {
   Review,
   ReviewFindingSeverity,
@@ -57,7 +61,7 @@ const VERDICT_VARIANTS = {
   comment: 'info',
 } as const satisfies Record<ReviewVerdict, string>
 
-/** The verdict the review posted on GitHub; nothing until it completes. */
+/** The verdict the review posted on the provider; nothing until it completes. */
 export function ReviewVerdictBadge({
   verdict,
 }: {
@@ -201,22 +205,19 @@ export function ReviewFindingsCount({
   )
 }
 
-/** GitHub suffixes an app's login, such as `renovate[bot]`. */
-const BOT_SUFFIX = '[bot]'
-
-/** Where an author's GitHub profile lives: an app's page for a bot. */
-export function authorUrl(author: string): string {
-  return author.endsWith(BOT_SUFFIX)
-    ? `https://github.com/apps/${encodeURIComponent(author.slice(0, -BOT_SUFFIX.length))}`
-    : `https://github.com/${encodeURIComponent(author)}`
-}
-
 /**
- * Who opened the pull request, with their GitHub avatar, linking to their
- * profile. A bot shows its app name and a bot mark; a review queued before
- * authors were kept has none, and says so.
+ * Who opened the pull request, with their avatar, linking to their profile
+ * on the repository's provider where it has one. A bot shows its app name and
+ * a bot mark; a review queued before authors were kept has none, and says so.
  */
-export function ReviewAuthorLink({ author }: { author: string }) {
+export function ReviewAuthorLink({
+  author,
+  profiles,
+}: {
+  author: string
+  /** The provider's profile links; none until the installation is known. */
+  profiles: ProviderProfileUrls | null
+}) {
   const t = useT()
   if (!author) {
     return (
@@ -237,22 +238,14 @@ export function ReviewAuthorLink({ author }: { author: string }) {
       </Tooltip>
     )
   }
-  const bot = author.endsWith(BOT_SUFFIX)
-  const name = bot ? author.slice(0, -BOT_SUFFIX.length) : author
-  return (
-    <a
-      href={authorUrl(author)}
-      target="_blank"
-      rel="noreferrer"
-      className="group flex min-w-0 items-center gap-2"
-    >
+  const bot = author.endsWith(GITHUB_BOT_SUFFIX)
+  const name = bot ? author.slice(0, -GITHUB_BOT_SUFFIX.length) : author
+  const href = profiles?.profile(author)
+  const avatar = profiles?.avatar(author)
+  const content = (
+    <>
       <Avatar className="h-6 w-6 shrink-0">
-        {!bot && (
-          <AvatarImage
-            src={`https://github.com/${encodeURIComponent(author)}.png?size=48`}
-            alt=""
-          />
-        )}
+        {avatar && <AvatarImage src={avatar} alt="" />}
         <AvatarFallback className="text-[10px]">
           {bot ? (
             <Bot className="h-3.5 w-3.5 text-muted-foreground" />
@@ -261,7 +254,12 @@ export function ReviewAuthorLink({ author }: { author: string }) {
           )}
         </AvatarFallback>
       </Avatar>
-      <span className="truncate text-[13px] font-medium text-foreground group-hover:underline">
+      <span
+        className={cn(
+          'truncate text-[13px] font-medium text-foreground',
+          href && 'group-hover:underline',
+        )}
+      >
         {bot ? name : `@${name}`}
       </span>
       {bot && (
@@ -269,7 +267,19 @@ export function ReviewAuthorLink({ author }: { author: string }) {
           {t('Bot')}
         </Badge>
       )}
+    </>
+  )
+  return href ? (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="group flex min-w-0 items-center gap-2"
+    >
+      {content}
     </a>
+  ) : (
+    <span className="flex min-w-0 items-center gap-2">{content}</span>
   )
 }
 

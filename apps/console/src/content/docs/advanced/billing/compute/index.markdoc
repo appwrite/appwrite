@@ -22,7 +22,7 @@ Appwrite Cloud offers the following specification tiers. The same tiers are avai
 | 4GB    | 4         | 16           |
 
 {% info title="Note" %}
-On Appwrite Cloud, **Pro** plan organizations can change build and runtime specifications from the default 512MB and 0.5 CPU. The Free plan uses the default. For custom compute options, contact our [sales team](https://appwrite.io/contact-us/enterprise).
+On Appwrite Cloud, the Free plan runs executions and site traffic on 512MB and 0.5 CPU, and builds deployments on 2GB and 2 CPU. Organizations on paid plans can change both: runtime specifications can use any tier above, and build specifications start at 2GB and 2 CPU. For custom compute options, contact our [sales team](https://appwrite.io/contact-us/enterprise).
 {% /info %}
 
 # Build timeouts {% #build-timeouts %}

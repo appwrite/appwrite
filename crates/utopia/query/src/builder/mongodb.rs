@@ -768,7 +768,10 @@ impl Builder<MongoDbDialect> {
     /// A `$graphLookup` stage: a recursive lookup in `from`.
     ///
     /// PHP: `graphLookup()` (`Feature\MongoDB\PipelineStages`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub fn graph_lookup(
         &mut self,
         from: &str,

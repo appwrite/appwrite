@@ -1,3 +1,4 @@
+import { createCompactCountAxisTickFormatter } from '@/lib/usage/format-metric'
 import { useMemo, useEffect, useRef } from 'react'
 import {
   Area,
@@ -150,11 +151,11 @@ export function RealtimeMessagesChart({
     const timeoutId = setTimeout(addSvgListeners, 100)
 
     return () => {
-      card.removeEventListener('wheel', handleWheel, options)
+      card.removeEventListener('wheel', handleWheel)
       clearTimeout(timeoutId)
       const svgElements = card.querySelectorAll('svg')
       svgElements.forEach((svg) => {
-        svg.removeEventListener('wheel', handleWheel, options)
+        svg.removeEventListener('wheel', handleWheel)
       })
     }
   }, [])

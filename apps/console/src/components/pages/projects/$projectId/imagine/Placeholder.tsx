@@ -6,7 +6,7 @@ import { useT } from '@/lib/i18n/translate'
 
 export function ImaginePlaceholder() {
   const t = useT()
-  const { currentUser, signOut } = useAuth()
+  const { account, signOut } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const { theme } = useTheme()
@@ -23,11 +23,11 @@ export function ImaginePlaceholder() {
         className="size-14"
       />
 
-      {currentUser ? (
+      {account ? (
         <>
           <p className="text-foreground/70">
             {t('You are signed in as')}{' '}
-            <span className="font-medium">{currentUser.email}</span>
+            <span className="font-medium">{account.email}</span>
           </p>
           <Button
             size="sm"

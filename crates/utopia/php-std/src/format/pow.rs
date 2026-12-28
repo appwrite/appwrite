@@ -7,7 +7,7 @@
 
 // The tables and constants are musl's, bit for bit, and so is the order of
 // every floating-point operation.
-#![allow(clippy::unreadable_literal, clippy::excessive_precision, clippy::assign_op_pattern)]
+#![expect(clippy::assign_op_pattern, reason = "musl's order of floating-point operations")]
 
 const LN2HI: f64 = f64::from_bits(0x3fe62e42fefa3800);
 const LN2LO: f64 = f64::from_bits(0x3d2ef35793c76730);

@@ -3,6 +3,8 @@
 use Appwrite\Database\Factory as DatabaseFactory;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Retention;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\ProjectContext;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
@@ -51,7 +53,10 @@ return function (Container $container): void {
         $authorization
     ), ['register', 'pools', 'cache', 'authorization']);
 
-    $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(), ['databaseFactory']);
+    $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory, Message $message) => $databaseFactory->platform(metadata: ['scope' => 'worker.' . $message->getQueue()]), ['databaseFactory', 'message']);
+
+    // Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
+    $container->set('projectKeys', fn (Database $dbForPlatform) => new Keys($dbForPlatform, new Env()), ['dbForPlatform']);
 
     $container->set('projectContext', function (Message $message): ProjectContext {
         $payload = $message->getPayload();
@@ -83,15 +88,16 @@ return function (Container $container): void {
         return $project;
     }, ['message', 'projectContext', 'console', 'dbForPlatform']);
 
-    $container->set('dbForProject', fn (DatabaseFactory $databaseFactory, Document $project, Database $dbForPlatform) => $project->isEmpty() || $project->getId() === 'console'
+    $container->set('dbForProject', fn (DatabaseFactory $databaseFactory, Document $project, Database $dbForPlatform, Message $message) => $project->isEmpty() || $project->getId() === 'console'
         ? $dbForPlatform
         : $databaseFactory->project(
             $project,
             APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER,
-        ), ['databaseFactory', 'project', 'dbForPlatform']);
+            metadata: ['scope' => 'worker.' . $message->getQueue()],
+        ), ['databaseFactory', 'project', 'dbForPlatform', 'message']);
 
-    $container->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform) {
-        return function (Document $project) use ($databaseFactory, $dbForPlatform): Database {
+    $container->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform, Message $message) {
+        return function (Document $project) use ($databaseFactory, $dbForPlatform, $message): Database {
             if ($project->getId() === 'console') {
                 return $dbForPlatform;
             }
@@ -103,13 +109,14 @@ return function (Container $container): void {
 
             return $databaseFactory->project(
                 $project,
-                APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER
+                APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER,
+                metadata: ['scope' => 'worker.' . $message->getQueue()],
             );
         };
-    }, ['databaseFactory', 'dbForPlatform']);
+    }, ['databaseFactory', 'dbForPlatform', 'message']);
 
-    $container->set('getDatabasesDB', function (DatabaseFactory $databaseFactory, Document $messageProject) {
-        return function (Document $database, ?Document $project = null) use ($databaseFactory, $messageProject): Database {
+    $container->set('getDatabasesDB', function (DatabaseFactory $databaseFactory, Document $messageProject, Message $message) {
+        return function (Document $database, ?Document $project = null) use ($databaseFactory, $messageProject, $message): Database {
             $project ??= $messageProject;
 
             // Backwards-compatibility: older or seeded legacy databases may not have a DSN stored
@@ -122,9 +129,10 @@ return function (Container $container): void {
                 $databaseConfig,
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER,
+                metadata: ['scope' => 'worker.' . $message->getQueue()],
             );
         };
-    }, ['databaseFactory', 'project']);
+    }, ['databaseFactory', 'project', 'message']);
 
     $container->set('abuseRetention', function () {
         return \time() - (int) System::getEnv('_APP_MAINTENANCE_RETENTION_ABUSE', 86400); // 1 day
@@ -180,12 +188,12 @@ return function (Container $container): void {
         return new TelemetryDevice($telemetry, getDevice(APP_STORAGE_UPLOADS . '/app-' . $project->getId()));
     }, ['project', 'telemetry']);
 
+    $container->set('deviceForPlatformFiles', function (Telemetry $telemetry) {
+        return new TelemetryDevice($telemetry, getDevice(APP_STORAGE_UPLOADS . '/app-console'));
+    }, ['telemetry']);
+
     $container->set('deviceForBuilds', function (Document $project, Telemetry $telemetry) {
         return new TelemetryDevice($telemetry, getDevice(APP_STORAGE_BUILDS . '/app-' . $project->getId()));
-    }, ['project', 'telemetry']);
-
-    $container->set('deviceForCache', function (Document $project, Telemetry $telemetry) {
-        return new TelemetryDevice($telemetry, getDevice(APP_STORAGE_CACHE . '/app-' . $project->getId()));
     }, ['project', 'telemetry']);
 
     $container->set('deviceForVideos', function (Document $project, Telemetry $telemetry) {

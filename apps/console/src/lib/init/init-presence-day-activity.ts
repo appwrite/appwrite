@@ -17,11 +17,13 @@ export function buildInitDayPreviewActivity(
     return buildInitWaitingForDayActivity(day.day, {
       currentDay,
       seed: seed ?? `preview:${day.day}`,
+      label: day.label,
     })
   }
   return buildInitPreviewingDayActivity(day.day, {
     locked: false,
     title: day.title,
+    label: day.label,
   })
 }
 
@@ -34,9 +36,13 @@ export function buildInitDayReadingActivity(
     return buildInitWaitingForDayActivity(day.day, {
       currentDay,
       seed: seed ?? `reading:${day.day}`,
+      label: day.label,
     })
   }
-  return buildInitReadingDayActivity(day.day, { title: day.title })
+  return buildInitReadingDayActivity(day.day, {
+    title: day.title,
+    label: day.label,
+  })
 }
 
 export function findInitDayView(

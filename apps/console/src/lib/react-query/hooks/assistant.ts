@@ -422,7 +422,7 @@ export function useScoreAssistantMessage() {
 
       return { previous }
     },
-    onError: (_error, params, context) => {
+    onError: (_error, _params, context) => {
       if (!context?.previous) return
       for (const [queryKey, data] of context.previous) {
         queryClient.setQueryData(queryKey, data)

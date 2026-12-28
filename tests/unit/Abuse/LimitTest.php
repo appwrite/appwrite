@@ -113,6 +113,16 @@ final class LimitTest extends TestCase
             'projectId:project,url:/v1/account/sessions/email,param.email:someone@example.com,param.userId:from-path,ip:203.0.113.10,param.phone:',
             Limit::failures(['projectId', 'url', 'param.email', 'param.userId', 'ip', 'param.phone'], 10)->key($values),
         );
+        // A part naming several params counts a value once, whichever of them carries it.
+        $either = Limit::failures(['projectId', 'param.tokenId|userId'], 10);
+        $this->assertSame(
+            $either->key(['projectId' => 'project', 'param.tokenId' => 'challenge']),
+            $either->key(['projectId' => 'project', 'param.userId' => 'challenge']),
+        );
+        $this->assertNotSame(
+            $either->key(['projectId' => 'project', 'param.tokenId' => 'challenge']),
+            $either->key(['projectId' => 'project', 'param.tokenId' => 'other']),
+        );
     }
 
     public function testDirectoryUsernameVariantsShareOneKey(): void
@@ -131,5 +141,29 @@ final class LimitTest extends TestCase
 
         // A directory finds the same entry for every spelling, so they share one failure budget.
         $this->assertSame(['projectId:project,url:/v1/account/sessions/ldap,param.username:alice'], \array_values(\array_unique($keys)));
+    }
+
+    public function testConsoleInboxAliasesShareOneKey(): void
+    {
+        $route = new Route('POST', '/v1/account/sessions/email');
+        $limit = Limit::failures(['projectId', 'url', 'param.email'], 10);
+        $key = function (string $email, string $projectId) use ($route, $limit): string {
+            $swoole = new SwooleRequest();
+            $swoole->server = ['remote_addr' => '203.0.113.10', 'request_method' => 'POST'];
+            $swoole->post = ['email' => $email];
+
+            return $limit->key(Limit::values($route, new Request($swoole), new Document(['$id' => $projectId]), new Document(['$id' => 'user']), []));
+        };
+
+        $keys = \array_map(fn (string $email): string => $key($email, 'console'), ['alexcarter@gmail.com', 'Alex.Carter@gmail.com', 'a.l.e.x.c.a.r.t.e.r+1@googlemail.com', 'jordanmiller@gmail.com']);
+
+        // Gmail delivers every alias to one inbox, so on the console they share one count, and another inbox keeps its own.
+        $this->assertSame([
+            'projectId:console,url:/v1/account/sessions/email,param.email:alexcarter@gmail.com',
+            'projectId:console,url:/v1/account/sessions/email,param.email:jordanmiller@gmail.com',
+        ], \array_values(\array_unique($keys)));
+
+        // Other projects keep the address as written, lowercased.
+        $this->assertSame('projectId:project,url:/v1/account/sessions/email,param.email:alex.carter+1@gmail.com', $key('Alex.Carter+1@gmail.com', 'project'));
     }
 }

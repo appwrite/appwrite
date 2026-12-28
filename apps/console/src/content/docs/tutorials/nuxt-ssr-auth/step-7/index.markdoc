@@ -55,7 +55,7 @@ export default defineEventHandler(async (event) => {
 });
 ```
 
-The `createOAuth2Token` method redirects the user to the OAuth provider, and then the OAuth provider redirects the user back to the `/oauth` route with the `userId`, `secret` and `state` URL query parameters. The `state` is the value stored in the `oauth-state` cookie, which lets the callback check that this browser started the sign-in.
+The `createOAuth2Token` method redirects the user to the OAuth provider, and then the OAuth provider redirects the user back to the `/oauth` route with the `tokenId`, `secret` and `state` URL query parameters. The `state` is the value stored in the `oauth-state` cookie, which lets the callback check that this browser started the sign-in.
 
 Handle the callback and create a session for the user. Create a new server route at `server/routes/api/oauth.get.js`.
 
@@ -64,9 +64,9 @@ Handle the callback and create a session for the user. Create a new server route
 import { SESSION_COOKIE, createAdminClient } from "~/server/lib/appwrite";
 
 export default defineEventHandler(async (event) => {
-  // Extract the userId and secret from the URL query parameters
-  const { userId, secret, state } = getQuery(event);
-  if (!userId || !secret) {
+  // Extract the tokenId and secret from the URL query parameters
+  const { tokenId, secret, state } = getQuery(event);
+  if (!tokenId || !secret) {
     return sendRedirect(event, "/signup");
   }
 
@@ -80,9 +80,9 @@ export default defineEventHandler(async (event) => {
   // Create the Appwrite client
   const { account } = createAdminClient();
 
-  // Exchange the token userId and secret for a session
+  // Exchange the token ID and secret for a session
   const session = await account.createSession({
-    userId,
+    tokenId,
     secret
   });
 

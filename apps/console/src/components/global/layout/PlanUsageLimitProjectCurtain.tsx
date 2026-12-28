@@ -7,11 +7,14 @@ import {
   getSingleRecognizedPlanUsageLimitLabel,
 } from '@/lib/billing/billing-limits'
 import { useT } from '@/lib/i18n/translate'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type PlanUsageLimitProjectCurtainProps = {
   /** Organization id for upgrade / billing CTAs */
   teamId?: string | null
   billingLimits?: Record<string, number | string | null | undefined> | null
+  /** Organization `billingPlan`; feature-only limits suspend Free only. */
+  billingPlan?: string | null
 }
 
 /**
@@ -24,11 +27,15 @@ type PlanUsageLimitProjectCurtainProps = {
 export function PlanUsageLimitProjectCurtain({
   teamId,
   billingLimits,
+  billingPlan,
 }: PlanUsageLimitProjectCurtainProps) {
   const t = useT()
   const navigate = useNavigate()
   const hasTeamId = !!teamId
-  const resourceLabel = getSingleRecognizedPlanUsageLimitLabel(billingLimits)
+  const resourceLabel = getSingleRecognizedPlanUsageLimitLabel(
+    billingLimits,
+    billingPlan,
+  )
 
   return (
     <FullScreenCurtain
@@ -39,7 +46,7 @@ export function PlanUsageLimitProjectCurtain({
           <>
             {t('This organization has reached its plan limit for')}{' '}
             {t(resourceLabel)}
-            {t(getPlanUsageLimitRecoveryCopy(billingLimits))}
+            {t(getPlanUsageLimitRecoveryCopy(billingLimits, billingPlan))}
           </>
         ) : (
           t(
@@ -51,7 +58,11 @@ export function PlanUsageLimitProjectCurtain({
         <>
           {hasTeamId ? (
             <Button asChild variant="brandCta" className="gap-1.5">
-              <Link to="/upgrade" search={{ orgId: teamId }}>
+              <Link
+                to="/upgrade"
+                search={{ orgId: teamId }}
+                {...analyticsAttrs('usage-limit-project-upgrade')}
+              >
                 <ArrowUpCircle className="size-4" />
                 {t('Upgrade plan')}
               </Link>

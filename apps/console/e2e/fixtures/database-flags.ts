@@ -6,9 +6,9 @@ import { seedDatabaseFeatureFlags } from '../helpers/feature-flags'
  * on, before the first navigation. Canonical cloud profile leaves those off.
  */
 export const test = base.extend({
-  page: async ({ page }, use) => {
+  page: async ({ page }, provide) => {
     await seedDatabaseFeatureFlags(page.context())
-    await use(page)
+    await provide(page)
   },
 })
 

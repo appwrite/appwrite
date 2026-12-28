@@ -31,7 +31,7 @@ echo $dsn->getUser(), "\n";   // appwrite
 
 ## Use credentials with special characters
 
-Passwords often contain `@`, `/` or `:`, which have a meaning in a DSN. Percent-encode them in the string; the parser decodes them. Credentials are bytes in Rust, because a decoded password can be any bytes.
+Passwords often contain `@`, `/` or `:`, which have a meaning in a DSN. Percent-encode them in the string; the parser decodes them. Credentials are bytes, because a decoded password can be any bytes.
 
 ```
 use utopia_dsn::Dsn;

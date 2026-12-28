@@ -51,6 +51,7 @@ class Exception extends \Exception
     public const string GENERAL_PHONE_DISABLED = 'general_phone_disabled';
     public const string GENERAL_PWNED_PASSWORDS_UNAVAILABLE = 'general_pwned_passwords_unavailable';
     public const string GENERAL_CACHE_UNAVAILABLE = 'general_cache_unavailable';
+    public const string GENERAL_SERVICE_UNAVAILABLE = 'general_service_unavailable';
     public const string GENERAL_EMBEDDING_UNAVAILABLE = 'general_embedding_unavailable';
     public const string GENERAL_EMBEDDING_TEXT_TOO_LONG = 'general_embedding_text_too_long';
     public const string GENERAL_ARGUMENT_INVALID = 'general_argument_invalid';
@@ -124,7 +125,6 @@ class Exception extends \Exception
     public const string USER_OAUTH2_TOKEN_INVALID = 'user_oauth2_token_invalid';
     public const string USER_OAUTH2_STATE_INVALID = 'user_oauth2_state_invalid';
     public const string USER_OAUTH2_PROVIDER_ERROR = 'user_oauth2_provider_error';
-    public const string USER_LDAP_DIRECTORY_ERROR = 'user_ldap_directory_error';
     public const string USER_OAUTH2_PROVIDER_FAILURE = 'user_oauth2_provider_failure';
     public const string USER_EMAIL_ALREADY_VERIFIED = 'user_email_already_verified';
     public const string USER_PHONE_ALREADY_VERIFIED = 'user_phone_already_verified';
@@ -201,6 +201,8 @@ class Exception extends \Exception
     public const string FUNCTION_NOT_FOUND = 'function_not_found';
     public const string FUNCTION_ALREADY_EXISTS = 'function_already_exists';
     public const string FUNCTION_RUNTIME_UNSUPPORTED = 'function_runtime_unsupported';
+    public const string FUNCTION_RUNTIME_DEPRECATED = 'function_runtime_deprecated';
+    public const string FUNCTION_RUNTIME_FROZEN = 'function_runtime_frozen';
     public const string FUNCTION_ENTRYPOINT_MISSING = 'function_entrypoint_missing';
     public const string FUNCTION_SYNCHRONOUS_TIMEOUT = 'function_synchronous_timeout';
     public const string FUNCTION_ASYNCHRONOUS_TIMEOUT = 'function_asynchronous_timeout';
@@ -338,10 +340,10 @@ class Exception extends \Exception
     public const string TRANSFER_EXPIRED = 'transfer_expired';
     public const string TRANSFER_RECIPIENT_MISMATCH = 'transfer_recipient_mismatch';
     public const string TRANSFER_ALREADY_OWNED = 'transfer_already_owned';
+    public const string TRANSFER_ALREADY_ACCEPTED = 'transfer_already_accepted';
     public const string ACCOUNT_KEY_EXPIRED = 'account_key_expired';
 
     public const string PROJECT_SMTP_CONFIG_INVALID = 'project_smtp_config_invalid';
-    public const string PROJECT_LDAP_CONFIG_INVALID = 'project_ldap_config_invalid';
 
     public const string PROJECT_TEMPLATE_DEFAULT_DELETION = 'project_template_default_deletion';
 
@@ -377,6 +379,7 @@ class Exception extends \Exception
     public const string RULE_RESOURCE_NOT_FOUND = 'rule_resource_not_found';
     public const string RULE_NOT_FOUND = 'rule_not_found';
     public const string RULE_ALREADY_EXISTS = 'rule_already_exists';
+    public const string RULE_CLAIM_REQUIRED = 'rule_claim_required';
     public const string RULE_VERIFICATION_FAILED = 'rule_verification_failed';
 
     /** Keys */
@@ -435,6 +438,7 @@ class Exception extends \Exception
     /** Realtime */
     public const string REALTIME_MESSAGE_FORMAT_INVALID = 'realtime_message_format_invalid';
     public const string REALTIME_TOO_MANY_MESSAGES = 'realtime_too_many_messages';
+    public const string REALTIME_TOO_MANY_CONNECTIONS = 'realtime_too_many_connections';
     public const string REALTIME_POLICY_VIOLATION = 'realtime_policy_violation';
 
     /** Health */

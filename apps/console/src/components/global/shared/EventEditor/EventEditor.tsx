@@ -30,7 +30,6 @@ import { EventResourceIdSelector } from './EventResourceIdSelector'
 import type { EventEditorModalProps } from './types'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 
 export function EventEditor({
   open,
@@ -45,7 +44,6 @@ export function EventEditor({
   title,
 }: EventEditorModalProps) {
   const t = useT()
-  const { features } = useConsoleProfile()
   const builder = useEventBuilder(initialValue)
   const [copied, setCopied] = useState(false)
 
@@ -170,10 +168,7 @@ export function EventEditor({
               <PillRow
                 label="Service"
                 value={builder.selection.service}
-                options={EVENT_SERVICES.map((s) => s.name).filter(
-                  // Alert events ship behind the alerts preview.
-                  (name) => name !== 'monitors' || features.alerts,
-                )}
+                options={EVENT_SERVICES.map((s) => s.name)}
                 onSelect={builder.setService}
               />
               {builder.selection.service === 'databases' && projectId && (

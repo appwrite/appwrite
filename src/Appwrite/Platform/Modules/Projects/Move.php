@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\Projects;
 
 use Appwrite\Event\Realtime;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 
@@ -29,6 +30,17 @@ trait Move
             'teamId' => $team->getId(),
             'teamInternalId' => $team->getSequence(),
             '$permissions' => $permissions,
+        ]));
+
+        // Links to claim it from the organization it left stop working. What survives is addressed to this team
+        // and expired: a claim's record of being accepted into it, or a link that can't be used anyway.
+        $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->deleteDocuments('transfers', [
+            Query::equal('resourceType', ['projects']),
+            Query::equal('resourceInternalId', [$project->getSequence()]),
+            Query::or([
+                Query::notEqual('recipientInternalId', (string) $team->getSequence()),
+                Query::greaterThan('expire', DateTime::now()),
+            ]),
         ]));
 
         foreach (['installations', 'repositories', 'vcsComments'] as $collection) {

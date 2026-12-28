@@ -9,6 +9,9 @@ use Appwrite\Platform\Modules\Reviews\Base;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
+use Utopia\Database\Document;
+use Utopia\Database\Exception\Duplicate;
+use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
@@ -16,6 +19,7 @@ use Utopia\Platform\Scope\HTTP;
 use Utopia\Validator\AnyOf;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
+use Utopia\Validator\Boolean;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
 
@@ -49,6 +53,7 @@ class Create extends Base
             ->param('pullNumber', 0, new Range(1, PHP_INT_MAX), 'Pull request number.')
             ->param('commentId', 0, new AnyOf([new Range(1, PHP_INT_MAX), new Text(64)]), 'Provider ID of the comment that was answered: a number, or a string on providers whose IDs are strings.')
             ->param('usage', [], new ArrayList(new Assoc(), APP_LIMIT_ARRAY_PARAMS_SIZE), 'Model calls, each with role, provider, model, inputTokens, outputTokens, durationMs and optional cachedInputTokens and reasoningTokens.')
+            ->param('settled', false, new Boolean(true), 'Whether the answer resolved or dismissed a finding. Such a chat is not counted, so it costs no review credit.', true)
             ->inject('request')
             ->inject('response')
             ->inject('dbForPlatform')
@@ -64,6 +69,7 @@ class Create extends Base
         int $pullNumber,
         int|string $commentId,
         array $usage,
+        bool $settled,
         Request $request,
         Response $response,
         Database $dbForPlatform,
@@ -91,8 +97,34 @@ class Create extends Base
         if (!empty($documents)) {
             // A chat is counted once, with its first usage: the service reports it only once a
             // model ran, so a comment it chose not to answer without asking one costs nothing.
-            // The chat row is locked so concurrent reports for it cannot both count it.
-            $answered = $authorization->skip(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $chat, $documents) {
+            // An answer that resolved or dismissed a finding is not counted either: settling a
+            // finding is part of the review it came from, and each settles only once. The first
+            // report decides, so a retry that settles nothing does not count it later.
+            // The chat row is locked so concurrent reports for it cannot both count it, and its
+            // first usage has a fixed ID, so a second first usage is refused.
+            $answered = $authorization->skip(fn () => $this->createUsage($dbForProject, $chat, $documents));
+
+            $this->publishTokens($project, $chat, $documents, $publisherForUsage);
+
+            if (!$answered && !$settled) {
+                $this->publishUsage($project, $this->getRepositoryUsage($chat)->addMetric(METRIC_REVIEWS_CHATS, 1), $publisherForUsage);
+            }
+        }
+
+        $response->noContent();
+    }
+
+    /**
+     * Stores the usage of a chat, and returns whether the chat had usage before.
+     *
+     * @param array<Document> $documents
+     */
+    private function createUsage(Database $dbForProject, Document $chat, array $documents): bool
+    {
+        $first = 'first-' . \substr(\hash('sha256', (string) $chat->getSequence()), 0, 36 - \strlen('first-'));
+
+        try {
+            return $dbForProject->withTransaction(function () use ($dbForProject, $chat, $documents, $first) {
                 $dbForProject->getDocument('reviewChats', $chat->getId(), forUpdate: true);
 
                 $answered = !$dbForProject->findOne('reviewUsage', [
@@ -100,19 +132,25 @@ class Create extends Base
                     Query::equal('resourceInternalId', [(string) $chat->getSequence()]),
                 ])->isEmpty();
 
+                if (!$answered) {
+                    $documents[0]->setAttribute('$id', $first);
+                }
+
                 $dbForProject->createDocuments('reviewUsage', $documents);
 
                 return $answered;
-            }));
-
-            $this->publishTokens($project, $chat, $documents, $publisherForUsage);
-
-            if (!$answered) {
-                $this->publishUsage($project, $this->getRepositoryUsage($chat)->addMetric(METRIC_REVIEWS_CHATS, 1), $publisherForUsage);
+            });
+        } catch (Duplicate $error) {
+            // The check can read a view from before the lock, and miss the report that held it.
+            if ($documents[0]->getId() !== $first || $dbForProject->getDocument('reviewUsage', $first)->isEmpty()) {
+                throw $error;
             }
-        }
 
-        $response->noContent();
+            $documents[0]->setAttribute('$id', Id::unique());
+            $dbForProject->createDocuments('reviewUsage', $documents);
+
+            return true;
+        }
     }
 
     /**

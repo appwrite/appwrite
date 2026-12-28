@@ -7,6 +7,8 @@ use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\Runtimes;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Platform\Modules\Compute\Validator\Specification;
 use Appwrite\SDK\AuthType;
@@ -189,12 +191,6 @@ class Update extends Base
             }
         }
 
-        $allowList = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_SITES_RUNTIMES', ''))));
-
-        if (!empty($allowList) && !empty($buildRuntime) && !\in_array($buildRuntime, $allowList, true)) {
-            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Runtime "' . $buildRuntime . '" is not supported');
-        }
-
         // TODO: If only branch changes, re-deploy
         $site = $dbForProject->getDocument('sites', $siteId);
 
@@ -225,6 +221,17 @@ class Update extends Base
             $buildRuntime = $site->getAttribute('buildRuntime');
         }
 
+        // Clients resend the build runtime on every save, so only a switch is checked:
+        // a site stays editable on a runtime that is no longer enabled or is deprecated.
+        if ($buildRuntime !== $site->getAttribute('buildRuntime')) {
+            $allowList = Runtimes::allowList(System::getEnv('_APP_SITES_RUNTIMES', ''));
+            if (!empty($allowList) && !\in_array($buildRuntime, $allowList, true)) {
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Runtime "' . $buildRuntime . '" is not supported');
+            }
+
+            RuntimeStages::current()->assertSelectable($buildRuntime, new \DateTimeImmutable(), 'sites');
+        }
+
         $description ??= $site->getAttribute('description', '');
         $buildSpecification ??= $site->getAttribute('buildSpecification', APP_SITES_BUILD_SPECIFICATION_DEFAULT);
         $runtimeSpecification ??= $site->getAttribute('runtimeSpecification', APP_COMPUTE_SPECIFICATION_DEFAULT);
@@ -235,9 +242,17 @@ class Update extends Base
         $buildCommand ??= $site->getAttribute('buildCommand', '');
         $startCommand ??= $site->getAttribute('startCommand', '');
         $outputDirectory ??= $site->getAttribute('outputDirectory', '');
-        $adapter ??= $site->getAttribute('adapter', '');
         $fallbackFile ??= $site->getAttribute('fallbackFile', '');
         $deploymentRetention ??= $site->getAttribute('deploymentRetention', 0);
+
+        if ($adapter === null) {
+            $adapter = $site->getAttribute('adapter', '');
+            // A kept adapter the new framework does not support is cleared, so the next build detects it again
+            $adapters = \array_keys(Config::getParam('frameworks')[$framework]['adapters'] ?? []);
+            if (!empty($adapter) && !\in_array($adapter, $adapters, true)) {
+                $adapter = '';
+            }
+        }
 
         $repositoryId = $site->getAttribute('repositoryId', '');
         $repositoryInternalId = $site->getAttribute('repositoryInternalId', '');
@@ -263,7 +278,7 @@ class Update extends Base
         }
 
         // Git disconnect logic. Disconnecting only when providerRepositoryId is empty, allowing for continue updates without disconnecting git
-        if ($isConnected && ($providerRepositoryId !== null && empty($providerRepositoryId))) {
+        if ($isConnected && empty($providerRepositoryId)) {
             $repositories = $dbForPlatform->find('repositories', [
                 Query::equal('projectInternalId', [$project->getSequence()]),
                 Query::equal('resourceInternalId', [$site->getSequence()]),

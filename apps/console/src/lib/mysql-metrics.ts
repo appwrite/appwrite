@@ -310,7 +310,7 @@ export const MYSQL_CLIENT_BACKEND_TYPE = 'client backend'
 export type MysqlConnectionBackendScope = 'clients' | 'backends'
 
 export function isMysqlClientBackend(
-  connection: Pick<MysqlActiveConnectionRow, 'isClientBackend'> &
+  connection: Partial<Pick<MysqlActiveConnectionRow, 'isClientBackend'>> &
     Partial<
       Pick<
         MysqlActiveConnectionRow,

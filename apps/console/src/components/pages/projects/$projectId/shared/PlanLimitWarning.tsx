@@ -6,6 +6,7 @@ import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
 import type { SalesSource } from '@/lib/sales/contact-sales'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 interface PlanLimitWarningProps {
   /** The current count of resources */
@@ -75,6 +76,11 @@ export function PlanLimitWarning({
         to="/upgrade"
         search={{ orgId }}
         className="font-medium underline hover:no-underline"
+        {...analyticsAttrs(
+          isAtLimit
+            ? 'resource-limit-reached-link-upgrade'
+            : 'resource-limit-approaching-link-upgrade',
+        )}
       >
         {t('Upgrade')}
       </Link>
@@ -123,7 +129,11 @@ export function PlanLimitWarning({
                 size="sm"
                 className="h-8 shrink-0 bg-amber-500 px-3 text-[12px] font-medium text-amber-950 hover:bg-amber-400 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
               >
-                <Link to="/upgrade" search={{ orgId }}>
+                <Link
+                  to="/upgrade"
+                  search={{ orgId }}
+                  {...analyticsAttrs('resource-limit-upgrade')}
+                >
                   {t('Upgrade')}
                 </Link>
               </Button>

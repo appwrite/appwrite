@@ -3,7 +3,11 @@
 // typed into the create form therefore must never surface as rowId.
 
 import { describe, expect, test } from 'bun:test'
-import { resolveRowSaveTarget } from '@/lib/database-row-save'
+import {
+  buildSparseRowUpdatePayload,
+  payloadForRowSave,
+  resolveRowSaveTarget,
+} from '@/lib/database-row-save'
 
 describe('resolveRowSaveTarget', () => {
   test('create without a custom ID leaves both IDs unset', () => {
@@ -48,5 +52,46 @@ describe('resolveRowSaveTarget', () => {
     expect(
       resolveRowSaveTarget({ isCreateMode: false, existingRowId: '' }),
     ).toEqual({ rowId: null, customId: undefined })
+  })
+})
+
+describe('sparse row update payloads', () => {
+  test('sends only changed fields and strips $-prefixed system keys', () => {
+    expect(
+      payloadForRowSave(
+        false,
+        {
+          $id: 'r2',
+          $createdAt: '2026-12-17T21:52:45.000Z',
+          $updatedAt: '2026-12-17T21:52:45.000Z',
+          $permissions: ['read("any")'],
+          name: 'after',
+          score: 25,
+        },
+        { name: 'before', score: 25 },
+      ),
+    ).toEqual({ name: 'after' })
+  })
+
+  test('keeps an explicit Null edit, including on a blank field', () => {
+    expect(
+      buildSparseRowUpdatePayload({
+        converted: { note: null },
+        current: { note: null },
+        initial: { note: '' },
+        original: { note: '' },
+      }),
+    ).toEqual({ note: null })
+  })
+
+  test('omits an untouched whitespace-only string rewritten to null', () => {
+    expect(
+      buildSparseRowUpdatePayload({
+        converted: { note: null, name: 'Ada' },
+        current: { note: '   ', name: 'Ada' },
+        initial: { note: '   ', name: 'Ada' },
+        original: { note: '   ', name: 'Ada' },
+      }),
+    ).toEqual({})
   })
 })

@@ -198,12 +198,12 @@ export function View() {
         </div>
 
         {/* CTA Buttons */}
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        <div className="mt-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center sm:gap-3">
           <a
             href="https://imagine.dev"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-lg bg-foreground px-4 py-2 text-[13px] font-medium text-background transition-colors hover:bg-foreground/90"
+            className="col-span-2 inline-flex items-center justify-center gap-2 rounded-lg bg-foreground px-4 py-2 text-[13px] font-medium text-background transition-colors hover:bg-foreground/90"
           >
             {t('Visit Imagine.dev')}
             <ExternalLink className="h-3.5 w-3.5" />
@@ -212,7 +212,7 @@ export function View() {
             href="https://imagine.dev/sign-in"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-lg border border-border bg-card/50 px-4 py-2 text-[13px] font-medium text-foreground transition-colors hover:bg-accent"
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card/50 px-4 py-2 text-[13px] font-medium text-foreground transition-colors hover:bg-accent"
           >
             {t('Sign in')}
             <ExternalLink className="h-3.5 w-3.5" />
@@ -221,7 +221,7 @@ export function View() {
             href="https://imagine.dev/sign-up"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 rounded-lg border border-border bg-card/50 px-4 py-2 text-[13px] font-medium text-foreground transition-colors hover:bg-accent"
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card/50 px-4 py-2 text-[13px] font-medium text-foreground transition-colors hover:bg-accent"
           >
             {t('Sign up')}
             <ExternalLink className="h-3.5 w-3.5" />

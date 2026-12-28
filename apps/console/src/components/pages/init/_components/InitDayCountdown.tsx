@@ -1,24 +1,27 @@
 import { useMemo } from 'react'
-import { resolveInitDayUnlockDate } from '@/lib/init/dates'
+import {
+  resolveInitDayRevealDate,
+  type InitRevealSource,
+} from '@/lib/init/dates'
 import { useInitDayCountdown } from '@/lib/init/use-init-day-countdown'
 import { cn } from '@/lib/utils'
 
 interface InitDayCountdownProps {
-  eventStartDate: string
+  event: InitRevealSource
   dayNumber: number
   className?: string
   size?: 'sm' | 'md'
 }
 
 export function InitDayCountdown({
-  eventStartDate,
+  event,
   dayNumber,
   className,
   size = 'md',
 }: InitDayCountdownProps) {
   const unlockAt = useMemo(
-    () => resolveInitDayUnlockDate(eventStartDate, dayNumber),
-    [eventStartDate, dayNumber],
+    () => resolveInitDayRevealDate(event, dayNumber),
+    [event, dayNumber],
   )
   const { label } = useInitDayCountdown(unlockAt)
 

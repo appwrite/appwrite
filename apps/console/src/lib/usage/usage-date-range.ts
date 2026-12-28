@@ -148,7 +148,7 @@ export function normalizeUsageDateRangeSelection(
 }
 
 /** Default overview chart range: rolling last 24 hours. */
-export function getDefaultUsageChartDateRange(): DateRange {
+export function getDefaultUsageChartDateRange() {
   const now = new Date()
   return {
     from: subHours(now, 24),
@@ -157,7 +157,7 @@ export function getDefaultUsageChartDateRange(): DateRange {
 }
 
 /** Default database monitor chart range: rolling last hour. */
-export function getDefaultMonitorChartDateRange(): DateRange {
+export function getDefaultMonitorChartDateRange() {
   const now = new Date()
   return {
     from: subHours(now, 1),
@@ -165,7 +165,9 @@ export function getDefaultMonitorChartDateRange(): DateRange {
   }
 }
 
-let stableDefaultMonitorChartDateRange: DateRange | null = null
+let stableDefaultMonitorChartDateRange: ReturnType<
+  typeof getDefaultMonitorChartDateRange
+> | null = null
 
 /** Session-stable default for database monitor when no preset is active. */
 export function getStableMonitorChartDateRange(): DateRange {
@@ -180,7 +182,9 @@ export function resetStableMonitorChartDateRange() {
   stableDefaultMonitorChartDateRange = null
 }
 
-let stableDefaultUsageChartDateRange: DateRange | null = null
+let stableDefaultUsageChartDateRange: ReturnType<
+  typeof getDefaultUsageChartDateRange
+> | null = null
 
 /**
  * Session-stable default when account prefs have no saved range.
@@ -252,7 +256,7 @@ export function parseUsageChartDateRange(
   }
 
   if (serialized.from && serialized.to) {
-    const storedRange: DateRange = {
+    const storedRange = {
       from: new Date(serialized.from),
       to: new Date(serialized.to),
     }

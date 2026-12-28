@@ -59,11 +59,11 @@ import {
 } from '../../shared/OverviewStatTiles'
 import { ActivityChart } from './ActivityChart'
 import {
-  authorUrl,
   formatReviewTime,
   ReviewAuthorLink,
   ReviewTierBadge,
 } from './ReviewBadges'
+import { useAuthorProfiles } from './ReviewActions'
 import {
   RepositorySelect,
   useRepositoryOptions,
@@ -705,7 +705,12 @@ export function Performance({
 
           {summary.days.length > 0 && <ActivityChart days={summary.days} />}
 
-          <Authors authors={authors} onShowReviews={showReviews} />
+          <Authors
+            projectId={projectId}
+            repositoryId={repositoryId}
+            authors={authors}
+            onShowReviews={showReviews}
+          />
 
           {!repositoryId && summary.repositories.length > 1 && (
             <Repositories
@@ -751,14 +756,36 @@ export function Performance({
  * Selecting one opens their reviews.
  */
 function Authors({
+  projectId,
+  repositoryId,
   authors,
   onShowReviews,
 }: {
+  projectId: string
+  /** The repository the tab is filtered to; empty for all of them. */
+  repositoryId: string
   authors: ReviewAuthor[]
   onShowReviews: (login: string) => void
 }) {
   const t = useT()
+  const profiles = useAuthorProfiles(projectId, repositoryId)
   const view = useBreakdown(authors, authorName)
+
+  const profileLinks = (login: string): RowActions['links'] => {
+    const url = profiles?.profile(login)
+    return url && profiles
+      ? [
+          {
+            icon: ExternalLink,
+            label: t('Open profile on {provider}').replace(
+              '{provider}',
+              profiles.label,
+            ),
+            onSelect: () => openInNewTab(url),
+          },
+        ]
+      : []
+  }
 
   const actions = (login: string): RowActions =>
     login
@@ -777,13 +804,7 @@ function Authors({
               onSelect: () => void copyToClipboard('Name', login),
             },
           ],
-          links: [
-            {
-              icon: ExternalLink,
-              label: t('Open profile on GitHub'),
-              onSelect: () => openInNewTab(authorUrl(login)),
-            },
-          ],
+          links: profileLinks(login),
         }
       : { copy: [], links: [] }
 
@@ -865,7 +886,10 @@ function Authors({
                   }}
                 >
                   <TableCell className="max-w-0 min-w-[180px] py-2.5 ps-6 pe-3">
-                    <ReviewAuthorLink author={author.author} />
+                    <ReviewAuthorLink
+                      author={author.author}
+                      profiles={profiles}
+                    />
                   </TableCell>
                   <FigureCells row={author} />
                   <TableCell className={AUTHOR_CELL_CLASS}>

@@ -296,7 +296,10 @@ abstract class Base extends Action
         }
     }
 
-    /** Videos one project may create within ENCODE_PERIOD. */
+    /**
+     * Videos one caller may create within ENCODE_PERIOD: the project's API keys and console admins share one
+     * budget, and each signed-in user has a budget of their own.
+     */
     public const VIDEO_LIMIT = 10;
 
     /**
@@ -326,31 +329,6 @@ abstract class Base extends Action
         'audio/x-mpegurl',
         'audio/x-scpls',
     ];
-
-    /**
-     * Demuxers ffmpeg may read a source with. Playlist and reference formats
-     * (hls, dash, concat, ...) are left out so a source cannot open other
-     * files or URLs.
-     */
-    public const SOURCE_FORMATS = [
-        'aac', 'ac3', 'aiff', 'amr', 'asf', 'avi', 'caf', 'dv', 'eac3', 'flac', 'flv',
-        'h264', 'hevc', 'm4v', 'matroska', 'mov', 'mp3', 'mpeg', 'mpegts', 'mpegvideo',
-        'mxf', 'ogg', 'w64', 'wav', 'wv',
-    ];
-
-    /** Protocols ffmpeg may open a source with: a local path or a URL. */
-    public const SOURCE_PROTOCOLS = ['file', 'http', 'https', 'tls', 'tcp'];
-
-    /**
-     * How ffmpeg asks a URL for a source: in ranges of 1 MiB over one
-     * connection. Left alone it asks for everything up to the end of the file,
-     * which the Storage download endpoint answers with its first 10 MiB. A
-     * range has to stay under Response::CHUNK_SIZE as well: the endpoint sends
-     * a longer one chunked, without a length, and ffmpeg takes the end of that
-     * for the end of the file. It stops there and still exits cleanly, leaving
-     * a rendition cut short.
-     */
-    public const SOURCE_OPTIONS = ['request_size' => 1024 * 1024, 'multiple_requests' => 1];
 
     /** Mime types accepted as a caption source. */
     public const CAPTION_MIME_TYPES = ['text/vtt', 'text/plain', 'application/x-subrip'];
@@ -717,14 +695,26 @@ abstract class Base extends Action
      * `Modules/Storage/Http/Buckets/Files/View/Get.php` — the legacy version
      * gated bucket access on `$mode !== APP_MODE_ADMIN` rather than on roles,
      * which let any admin-mode request through.
+     *
+     * The video routes only require videos scopes, and keys run with document
+     * authorization disabled, so the caller must also hold files.read: the
+     * file's bytes are served back through the video. Email attachments
+     * require the same scope.
+     *
+     * @param array<string> $scopes Scopes of the calling request
      */
     public static function assertFileAccess(
         Database $dbForProject,
         Authorization $authorization,
         User $user,
+        array $scopes,
         string $bucketId,
         string $fileId
     ): Document {
+        if (!\in_array('files.read', $scopes, true)) {
+            throw new Exception(Exception::GENERAL_UNAUTHORIZED_SCOPE, 'Video and caption source files require the files.read scope.');
+        }
+
         $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
 
         $isAPIKey = $user->isKey($authorization->getRoles());

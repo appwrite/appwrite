@@ -23,8 +23,14 @@ import {
   useProjectTableIndexes,
 } from '@/lib/react-query/hooks'
 import { COLUMNS_INDEXES_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
-import { IndexDrawer, type IndexFormData } from './Index'
+import {
+  IndexDrawer,
+  indexOrder,
+  type TableIndex,
+  type IndexFormData,
+} from './Index'
 import { sdk } from '@/lib/appwrite/sdk'
+import { storesRelatedRowId } from '@/lib/database-relationship-values'
 import type { DatabaseRouteKind } from '@/lib/database-routes'
 import { getLocalizedDatabaseConsoleLabels } from '@/lib/database-console-labels'
 import { Pagination } from '@/components/global/shared/Pagination'
@@ -128,17 +134,18 @@ export function IndexesSpreadsheet({
 }: IndexesSpreadsheetProps) {
   const t = useT()
   const dbLabels = getLocalizedDatabaseConsoleLabels(t, DB_KIND)
-  const params = useParams({
-    strict: false,
+  const { projectId, databaseId } = useParams({
+    from: '/_public/projects/$projectId/databases/$dbKind/$databaseId',
   })
-  const projectId = params.projectId as string
-  const databaseId = params.databaseId as string
   const tableId = table.$id
-  const navigate = useNavigate()
+  const navigate = useNavigate({
+    from: '/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/indexes',
+  })
   const location = useLocation()
-  const search = useSearch({ strict: false }) as
-    | { query?: string; page?: number; limit?: number }
-    | undefined
+  const search = useSearch({
+    from: '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/indexes',
+    shouldThrow: false,
+  })
   const indexesFilterMapFromUrl = useMemo(
     () => queryParamToMap(search?.query ?? null),
     [search?.query],
@@ -173,17 +180,17 @@ export function IndexesSpreadsheet({
         ? limitFromSearch!
         : getLimit(url, COLUMNS_INDEXES_DEFAULT_PAGE_SIZE)
     return { page, limit }
-  }, [location.pathname, location.search, search?.page, search?.limit])
+  }, [location, search?.page, search?.limit])
   const indexesPage = indexesListParams.page
   const indexesLimit = indexesListParams.limit
   const indexesPageIndexed = Math.max(0, indexesPage - 1)
 
   const [indexDialogOpen, setIndexDialogOpen] = useState(false)
-  const [selectedIndex, setSelectedIndex] = useState<unknown>(null)
+  const [selectedIndex, setSelectedIndex] = useState<TableIndex | null>(null)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [indexToDelete, setIndexToDelete] = useState<string | null>(null)
   const [contextDialogOpen, setContextDialogOpen] = useState(false)
-  const [suggestedIndexes, setSuggestedIndexes] = useState<unknown[]>([])
+  const [suggestedIndexes, setSuggestedIndexes] = useState<TableIndex[]>([])
   const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false)
 
   const queryClient = useQueryClient()
@@ -206,14 +213,10 @@ export function IndexesSpreadsheet({
 
   const navigateIndexesList = (updates: { page?: number; limit?: number }) => {
     navigate({
-      search: ((prev: Record<string, unknown>) => {
-        const next = {
-          ...(typeof prev === 'object' && prev !== null ? prev : {}),
-          ...(updates.page != null && { page: updates.page }),
-          ...(updates.limit != null && { limit: updates.limit }),
-        }
-        return next
-      }) as never,
+      search: (prev) => ({
+        ...prev,
+        ...updates,
+      }),
       replace: true,
     })
   }
@@ -222,21 +225,22 @@ export function IndexesSpreadsheet({
   const { columns: availableColumns, isLoading: columnsLoading } =
     useProjectTableColumns(projectId, databaseId, DB_KIND, tableId)
 
-  // TablesDB only: notify parent when the table has no non-relationship columns.
   useEffect(() => {
     if (!onIndexesAbilityChange || columnsLoading) return
-    const nonRelationshipColumns =
-      availableColumns?.filter(
-        (c: { type?: string }) => c.type !== 'relationship',
-      ) ?? []
-    onIndexesAbilityChange(nonRelationshipColumns.length > 0)
+    onIndexesAbilityChange(
+      availableColumns?.some(
+        (column) =>
+          column.type !== 'relationship' || storesRelatedRowId(column),
+      ) ?? false,
+    )
   }, [availableColumns, columnsLoading, onIndexesAbilityChange])
 
   // Create index mutation
   const createIndexMutation = useMutation({
     mutationFn: async (data: IndexFormData) => {
       // Transform form data to API format - arrays must correspond to columns
-      const apiData: unknown = {
+      const apiData: Pick<TableIndex, 'key' | 'type' | 'columns'> &
+        Partial<Pick<TableIndex, 'orders' | 'lengths'>> = {
         key: data.key,
         type: data.type,
         columns: data.columns.map((c: IndexColumnEntry) => c.column),
@@ -337,14 +341,14 @@ export function IndexesSpreadsheet({
       })
 
       // Map API suggestions to display format with suggestion flag
-      const mapped = result.indexes.map((idx: unknown) => ({
+      const mapped = result.indexes.map((idx) => ({
         key: idx.key || 'unnamed',
         type: idx.type || 'key',
         columns: idx.columns || [],
         orders: idx.orders || [],
         lengths: idx.lengths || [],
         isSuggestion: true,
-        originalData: idx,
+        status: idx.status,
       }))
 
       setSuggestedIndexes(mapped)
@@ -425,11 +429,11 @@ export function IndexesSpreadsheet({
 
           return {
             column: col,
-            order: suggestion.orders?.[idx] || null,
+            order: indexOrder(suggestion.orders[idx]),
             length: supportsLength ? length : null,
           }
         })
-        .filter(Boolean) // Remove null entries (array columns)
+        .filter((column) => column !== null) // Remove null entries (array columns)
 
       // Validate that we still have columns after filtering
       if (validColumns.length === 0) {
@@ -437,6 +441,15 @@ export function IndexesSpreadsheet({
           'Cannot create index: Array columns are not supported for indexes',
         )
         return
+      }
+
+      if (
+        suggestion.type !== 'key' &&
+        suggestion.type !== 'unique' &&
+        suggestion.type !== 'fulltext' &&
+        suggestion.type !== 'spatial'
+      ) {
+        throw new Error(t('Unsupported index type'))
       }
 
       const indexData: IndexFormData = {
@@ -462,7 +475,7 @@ export function IndexesSpreadsheet({
     setSuggestedIndexes((prev) => prev.filter((s) => s.key !== suggestionKey))
   }
 
-  const handleEditSuggestion = (suggestion: unknown) => {
+  const handleEditSuggestion = (suggestion: TableIndex) => {
     // Pass suggestion as-is with isSuggestion flag
     // IndexDrawer will handle the conversion from columns array to IndexColumnEntry objects
     setSelectedIndex({
@@ -533,7 +546,7 @@ export function IndexesSpreadsheet({
   }
 
   // Map API indexes to ensure all fields are present
-  const mappedIndexes = apiIndexes.map((idx: unknown) => ({
+  const mappedIndexes = apiIndexes.map((idx) => ({
     key: idx.key,
     type: idx.type,
     columns: idx.columns || [],
@@ -560,7 +573,7 @@ export function IndexesSpreadsheet({
       : displayIndexes
 
   // Combine regular indexes with suggestions
-  const allIndexes = [...indexesToShow, ...suggestedIndexes]
+  const allIndexes: TableIndex[] = [...indexesToShow, ...suggestedIndexes]
 
   const showInitialLoading =
     indexesLoading && lastDisplayIndexesRef.current.length === 0
@@ -678,7 +691,7 @@ export function IndexesSpreadsheet({
                 </tr>
               </thead>
               <tbody>
-                {allIndexes.map((index: unknown) => {
+                {allIndexes.map((index) => {
                   const isSystem = index.key?.startsWith('_key_')
                   const isSuggestion = index.isSuggestion === true
                   return (
@@ -947,9 +960,7 @@ export function IndexesSpreadsheet({
             <form
               onSubmit={(e) => {
                 e.preventDefault()
-                const formData = new FormData(e.currentTarget)
-                const context = formData.get('context') as string
-                handleGenerateSuggestions(context)
+                handleGenerateSuggestions()
               }}
             >
               <DialogHeader className="px-6 pt-6 pb-4 text-start">

@@ -237,7 +237,9 @@ export function View() {
                   </Button>
                 ) : error?.recovery === 'upgrade' ? (
                   <Button asChild variant="brandCta" className="w-full">
-                    <Link to="/upgrade">{t('Choose a plan')}</Link>
+                    <Link to="/upgrade" {...analyticsAttrs('education-join-upgrade')}>
+                      {t('Choose a plan')}
+                    </Link>
                   </Button>
                 ) : error?.recovery === 'retry' || identitiesQuery.isError ? (
                   <Button

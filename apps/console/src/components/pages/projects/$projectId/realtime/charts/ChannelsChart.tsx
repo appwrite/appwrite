@@ -148,11 +148,11 @@ export function RealtimeChannelsChart({
     const timeoutId = setTimeout(addSvgListeners, 100)
 
     return () => {
-      card.removeEventListener('wheel', handleWheel, options)
+      card.removeEventListener('wheel', handleWheel)
       clearTimeout(timeoutId)
       const svgElements = card.querySelectorAll('svg')
       svgElements.forEach((svg) => {
-        svg.removeEventListener('wheel', handleWheel, options)
+        svg.removeEventListener('wheel', handleWheel)
       })
     }
   }, [])

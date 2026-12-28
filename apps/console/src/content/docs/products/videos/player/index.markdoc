@@ -19,7 +19,7 @@ To build playback into your own app with hls.js, Shaka Player, AVPlayer, ExoPlay
 
 # Before you start {% #before-you-start %}
 
-1. Make sure the video has a `ready` [rendition](/docs/products/videos/renditions) for the **HLS** output. Until a rendition is ready, the player shows **Not ready to play**. Signed-in members can also play DASH and CMAF, but visitors play HLS only.
+1. Make sure the video has a `ready` [rendition](/docs/products/videos/renditions). Until a rendition is ready, the player shows **Not ready to play**.
 2. To let anyone watch, turn on **Public playback** in the video's **Settings**. See [Who can watch](#who-can-watch).
 
 # Embed a video {% #embed-a-video %}
@@ -64,6 +64,7 @@ Add options to the player URL as query parameters. The player ignores a value it
 | Parameter | Default | What it does |
 |-----------|---------|--------------|
 | `project` | Required | Your project ID |
+| `jwt` | None | A [JWT](/docs/products/auth/jwt) for your app's signed-in user. The player watches as that user. See [Your app's users](#your-apps-users) |
 | `start` | `0` | Where playback begins. Takes seconds (`90`), units (`90s`, `1m30s`, `1h2m3s`), or a clock (`1:30`, `1:02:03`) |
 | `autoplay` | Off | Plays as soon as the player loads. See [Autoplay](#autoplay) |
 | `muted` | Off | Starts with the sound off |
@@ -143,10 +144,30 @@ On phones and tablets:
 
 The player follows the video's [permissions](/docs/products/videos/permissions):
 
-- **Public videos** play for anyone. Turn on **Public playback** in the video's **Settings**, or grant **Read** to `Role.any()`. Visitors who are not signed in play the HLS output, so the video needs a ready HLS rendition. They get the stream without scrubbing thumbnails, because they cannot read the video's [timeline](/docs/products/videos/timeline).
-- **Private videos** play only for viewers signed in to the Console with an account that can read the video, such as members of your project. Everyone else sees **This video is private** and a **Sign in** button.
+- **Public videos** play for anyone. Turn on **Public playback** in the video's **Settings**, or grant **Read** to `Role.any()`.
+- **Private videos** play for your app's users who can read the video, when your app passes the player a JWT for them. See [Your app's users](#your-apps-users). Everyone else sees **This video is private**.
 
-The player signs viewers in with an Appwrite Console account, not as users of your app. To show a private video to your app's users, build playback into your app as described in [Private playback](/docs/products/videos/permissions#private-playback).
+## Your app's users {% #your-apps-users %}
+
+To play a private video for a user of your app, create a [JWT](/docs/products/auth/jwt) for them in your app and add it to the player URL as `jwt`. The player reads the video and requests every part of the stream as that user, so the video plays when the user can read it.
+
+```js
+import { Client, Account } from 'appwrite'
+
+const client = new Client()
+  .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+  .setProject('<PROJECT_ID>')
+const account = new Account(client)
+
+const { jwt } = await account.createJWT({ duration: 3600 })
+
+document.getElementById('player').src =
+  `https://appwrite.io/player/<VIDEO_ID>?project=<PROJECT_ID>&jwt=${jwt}`
+```
+
+The player sends the JWT with every request, so it must stay valid until the video ends. A JWT lasts 15 minutes by default, and up to an hour with `duration`. Create a new one each time you show the player.
+
+Browsers that play HLS on their own, without Media Source Extensions, cannot send the JWT, so private videos do not play there. To build playback into your app yourself, see [Private playback](/docs/products/videos/permissions#private-playback).
 
 # Troubleshooting {% #troubleshooting %}
 
@@ -154,7 +175,7 @@ The player signs viewers in with an Appwrite Console account, not as users of yo
 |---------|-------|
 | **Missing project** | The URL needs a `project` parameter, such as `?project=<PROJECT_ID>` |
 | **Not ready to play** | No rendition is ready yet. Wait for encoding to finish, or [create a rendition](/docs/products/videos/renditions) |
-| **This video is private** | Turn on **Public playback**, or sign in with an account that can read the video. For a public video, check that it has a ready HLS rendition: visitors cannot play DASH or CMAF |
+| **This video is private** | Turn on **Public playback**, or pass a [JWT](#your-apps-users) for a user who can read the video. Check that the JWT has not expired |
 | **Access denied** | The signed-in account cannot read the video. Check the video's [permissions](/docs/products/videos/permissions) |
 | **Video not found** | The video ID in the URL, and whether the video was deleted |
 | Autoplay starts muted | The browser blocked sound. Viewers click **Unmute**. See [Autoplay](#autoplay) |

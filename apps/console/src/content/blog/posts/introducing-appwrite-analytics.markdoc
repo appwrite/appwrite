@@ -7,8 +7,7 @@ cover: /images/blog/introducing-appwrite-analytics/cover.avif
 timeToRead: 8
 author: damodar-lohani
 category: announcements
-featured: false
-draft: true
+featured: true
 callToAction: true
 faqs:
   - question: "What is Appwrite Analytics?"
@@ -28,6 +27,8 @@ faqs:
 Your websites and apps get two kinds of visitors: people, and the bots and AI agents that read your pages. Appwrite Analytics shows you both. It counts the people who visit, where they come from, and what they do, and it names the crawlers and assistants that fetch your pages, from GPTBot to ChatGPT User.
 
 Appwrite Analytics is built into Appwrite Cloud, next to the rest of your backend. It works without cookies, records the actions that matter to your product next to pageviews and screen views, and connects to Auth, Sites, and Firewall in the same project.
+
+{% video project="659868b10fff07726b85" id="6b0aab0d22ef06964aaa" title="Introducing Appwrite Analytics" thumbnail="/images/blog/introducing-appwrite-analytics/poster.avif" /%}
 
 # Why we built Appwrite Analytics
 

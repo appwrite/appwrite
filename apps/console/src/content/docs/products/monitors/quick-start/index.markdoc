@@ -1,0 +1,66 @@
+---
+layout: article
+title: Start with Monitors
+description: Create your first Appwrite usage monitor, get alerted when outbound bandwidth spikes, and check its first reading in the Console.
+difficulty: beginner
+readtime: 5
+---
+
+In this quick start you create a monitor that alerts your team when your project sends more than 1 GB of data in an hour.
+
+# Open Monitors {% #open-monitors %}
+
+{% only_dark %}
+![Monitors tab with no monitors yet, and Create monitor and Read the docs buttons](/images/docs/monitors/dark/open-monitors.avif)
+{% /only_dark %}
+{% only_light %}
+![Monitors tab with no monitors yet, and Create monitor and Read the docs buttons](/images/docs/monitors/open-monitors.avif)
+{% /only_light %}
+
+Sign in to the Appwrite Console and open a project. Open **Monitors** under **Observe** in the sidebar and click **Create monitor**. If the dialog asks for a type, choose **Usage**.
+
+# Set the condition {% #set-the-condition %}
+
+{% only_dark %}
+![Usage condition of outbound bandwidth greater than 1 GB counted over 1 hour, above a chart of the last 24 hours that crosses the threshold once](/images/docs/monitors/dark/quick-start-condition.avif)
+{% /only_dark %}
+{% only_light %}
+![Usage condition of outbound bandwidth greater than 1 GB counted over 1 hour, above a chart of the last 24 hours that crosses the threshold once](/images/docs/monitors/quick-start-condition.avif)
+{% /only_light %}
+
+1. Under **Condition**, set the **Metric** to **Outbound bandwidth** and leave **Applies to** on **The whole project**.
+2. Set **Alert when the value is** to **greater than**, enter `1`, and select **GB**. Leave **Counted over** set to **1 hour**.
+
+The Console fills in a starting threshold from your recent usage, so check that it reads `1`. The chart under the condition plots your recent outbound bandwidth against the threshold and tells you how often the monitor would have fired.
+
+# Choose who to notify {% #choose-who-to-notify %}
+
+{% only_dark %}
+![Notify with Owners selected, Warning severity, and Name, cooldown expanded with the name Outbound bandwidth spike and a 1 hour cooldown](/images/docs/monitors/dark/quick-start-notify.avif)
+{% /only_dark %}
+{% only_light %}
+![Notify with Owners selected, Warning severity, and Name, cooldown expanded with the name Outbound bandwidth spike and a 1 hour cooldown](/images/docs/monitors/quick-start-notify.avif)
+{% /only_light %}
+
+1. Under **Notify**, keep **Owners** selected, and leave **Severity** on **Warning**.
+2. Expand **Name, cooldown** and enter a name such as `Outbound bandwidth spike`. If you leave it blank, the Console names the monitor after its condition.
+3. Click **Create**.
+
+# Check the result {% #check-the-result %}
+
+{% only_dark %}
+![Outbound bandwidth spike monitor firing with a last value of 1.32 GB against a 1 GB threshold, and its open alert with an Acknowledge button](/images/docs/monitors/dark/monitor-status.avif)
+{% /only_dark %}
+{% only_light %}
+![Outbound bandwidth spike monitor firing with a last value of 1.32 GB against a 1 GB threshold, and its open alert with an Acknowledge button](/images/docs/monitors/monitor-status.avif)
+{% /only_light %}
+
+Until Appwrite evaluates the new monitor, the **Monitors** list shows it as **Pending**. Open it to see its **Status** and **Last value**. If the monitor fires, its alert appears on the **Alerts** tab.
+
+To stop evaluating the monitor, turn off its switch in the **Monitors** list, or open it, go to **Settings**, switch **Status** to **Paused**, and click **Update**. Turn it back on to resume.
+
+# Next steps {% #next-steps %}
+
+- [Usage monitors](/docs/products/monitors/usage) covers every metric and scope, and creating monitors with a server SDK.
+- [Endpoint checks](/docs/products/monitors/endpoint-checks) watch HTTP, DNS, TCP, and SMTP endpoints on paid Appwrite Cloud plans.
+- [Alerts and notifications](/docs/products/monitors/alerts) covers acknowledging alerts, escalations, and project events.

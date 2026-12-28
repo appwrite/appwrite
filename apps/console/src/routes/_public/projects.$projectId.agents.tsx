@@ -1,7 +1,6 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { View } from '@/components/pages/projects/$projectId/agents/View'
 import { canAccessProjectAgentConnect } from '@/lib/console-rbac-loader'
-import { loadDebugOverrides } from '@/lib/debug-overrides'
 import {
   accountConsentsQueryOptions,
   projectQueryOptions,
@@ -9,6 +8,9 @@ import {
 import { pageTitle } from '@/lib/utils/page-title'
 
 export const Route = createFileRoute('/_public/projects/$projectId/agents')({
+  validateSearch: (search: Record<string, unknown>) => ({
+    agent: typeof search.agent === 'string' ? search.agent : undefined,
+  }),
   head: () => ({ meta: [{ title: pageTitle('Agents') }] }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return undefined
@@ -17,10 +19,7 @@ export const Route = createFileRoute('/_public/projects/$projectId/agents')({
     const { queryClient } = context
     if (!projectId) return undefined
 
-    const canAccess =
-      loadDebugOverrides().showProjectAgents &&
-      (await canAccessProjectAgentConnect(queryClient, projectId))
-    if (!canAccess) {
+    if (!(await canAccessProjectAgentConnect(queryClient, projectId))) {
       throw redirect({
         to: '/projects/$projectId/overview',
         params: { projectId },

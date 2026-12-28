@@ -8,8 +8,11 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Tests\E2E\Traits\WithoutHandover;
+use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
+use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\System\System;
 
@@ -18,6 +21,7 @@ final class FunctionsCustomClientTest extends Scope
     use FunctionsBase;
     use ProjectCustom;
     use SideClient;
+    use WithoutHandover;
 
     public function testCreateFunction()
     {
@@ -93,6 +97,8 @@ final class FunctionsCustomClientTest extends Scope
             'code' => $this->packageFunction('basic'),
             'activate' => true
         ]);
+
+        $this->assertSyncExecutionStatus($functionId);
 
         // Deny create async execution as guest
         $execution = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions', [
@@ -230,6 +236,29 @@ final class FunctionsCustomClientTest extends Scope
             'async' => true,
         ]);
         $this->assertEquals(202, $execution['headers']['status-code']);
+
+        // Only the body describes the execution, and a queued one is answered in JSON.
+        // Rust's create_execution.rs holds the same.
+        foreach ([
+            '' => 'application/json, text/plain, */*',
+            '?body=other&path=/other&method=GET&headers[x-other]=1&functionId=other' => 'application/json',
+            '?project[]=other' => 'multipart/form-data',
+        ] as $query => $accept) {
+            $execution = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions' . $query, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'accept' => $accept,
+            ], [
+                'async' => true,
+                'path' => '/sent',
+                'method' => 'PUT',
+            ]);
+            $this->assertSame(202, $execution['headers']['status-code'], $query);
+            $this->assertStringStartsWith('application/json', $execution['headers']['content-type']);
+            $this->assertSame($functionId, $execution['body']['resourceId']);
+            $this->assertSame('/sent', $execution['body']['requestPath']);
+            $this->assertSame('PUT', $execution['body']['requestMethod']);
+        }
     }
 
     public function testCreateExecutionReservedHeaderSpoof()
@@ -388,8 +417,35 @@ final class FunctionsCustomClientTest extends Scope
                 'x-appwrite-project' => $this->getProject()['$id'],
                 'x-appwrite-key' => $this->getProject()['apiKey'],
             ]);
-            $this->assertStringContainsString('user-jwt-is-' . $jwt, (string) $execution['body']['logs']);
+            $this->assertStringContainsString('user-jwt-is-' . $jwt, (string) ($execution['body']['logs'] ?? ''));
         }, 60000, 500);
+
+        // A key beside the session or the JWT leaves the execution with the session's user
+        $userId = $this->getUser()['$id'];
+        foreach ([['x-appwrite-session' => $this->getUser()['session']], ['x-appwrite-jwt' => $jwt]] as $caller) {
+            $execution = $this->clientWithoutHandover()->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ], $caller), [
+                'async' => true,
+            ]);
+            $this->assertEquals(202, $execution['headers']['status-code']);
+            $this->assertEquals([Permission::read(Role::user($userId))], $execution['body']['$permissions']);
+            $executionId = $execution['body']['$id'];
+
+            $this->assertEventually(function () use ($functionId, $executionId, $userId) {
+                $execution = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/executions/' . $executionId, [
+                    'content-type' => 'application/json',
+                    'x-appwrite-project' => $this->getProject()['$id'],
+                    'x-appwrite-key' => $this->getProject()['apiKey'],
+                ]);
+                $logs = (string) ($execution['body']['logs'] ?? '');
+                $this->assertStringContainsString('user-is-' . $userId, $logs);
+                $token = \explode('.', \explode('user-jwt-is-', $logs, 2)[1] ?? '')[1] ?? '';
+                $this->assertEquals($userId, \json_decode(\base64_decode(\strtr($token, '-_', '+/')), true)['userId'] ?? '');
+            }, 60000, 500);
+        }
 
         $this->cleanupFunction($functionId);
     }
@@ -431,6 +487,8 @@ final class FunctionsCustomClientTest extends Scope
 
     public function testListTemplates()
     {
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */
@@ -477,8 +535,10 @@ final class FunctionsCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'limit' => 1,
-            'offset' => 2
+            'queries' => [
+                Query::limit(1)->toString(),
+                Query::offset(2)->toString(),
+            ],
         ]);
         $this->assertEquals(200, $templatesOffset['headers']['status-code']);
         $this->addToAssertionCount(1);
@@ -489,8 +549,10 @@ final class FunctionsCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'useCases' => ['starter', 'ai'],
-            'runtimes' => ['node-22']
+            'queries' => [
+                Query::containsAny('useCases', ['starter', 'ai'])->toString(),
+                Query::containsAny('runtimes', ['node-22'])->toString(),
+            ],
         ]);
         $this->assertEquals(200, $templates['headers']['status-code']);
         $this->assertGreaterThanOrEqual(3, $templates['body']['total']);
@@ -514,10 +576,12 @@ final class FunctionsCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'limit' => 5,
-            'offset' => 2,
-            'useCases' => ['databases'],
-            'runtimes' => ['node-22']
+            'queries' => [
+                Query::containsAny('useCases', ['databases'])->toString(),
+                Query::containsAny('runtimes', ['node-22'])->toString(),
+                Query::limit(5)->toString(),
+                Query::offset(2)->toString(),
+            ],
         ]);
 
         $this->assertEquals(200, $templates['headers']['status-code']);
@@ -536,7 +600,9 @@ final class FunctionsCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'useCases' => ['monitoring'],
+            'queries' => [
+                Query::containsAny('useCases', ['monitoring'])->toString(),
+            ],
         ]);
         $this->assertSame(200, $templates['headers']['status-code']);
         $alertTemplates = \array_column($templates['body']['templates'], null, 'id');
@@ -554,29 +620,65 @@ final class FunctionsCustomClientTest extends Scope
         /**
          * Test for FAILURE
          */
-        // List templates with invalid limit
+        // List templates with a field that is not queryable
         $templates = $this->client->call(Client::METHOD_GET, '/functions/templates', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'limit' => 5001,
-            'offset' => 10,
+            'queries' => [
+                Query::equal('score', [1])->toString(),
+            ],
         ]);
         $this->assertEquals(400, $templates['headers']['status-code']);
 
-        // List templates with invalid offset
+        // List templates after an unknown cursor
         $templates = $this->client->call(Client::METHOD_GET, '/functions/templates', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'limit' => 5,
-            'offset' => 5001,
+            'queries' => [
+                Query::cursorAfter(new Document(['$id' => 'unknown']))->toString(),
+            ],
         ]);
         $this->assertEquals(400, $templates['headers']['status-code']);
     }
 
+    public function testListTemplatesWithOldParams(): void
+    {
+        $this->useRust();
+
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-response-format' => '2.8.0',
+        ], $this->getHeaders());
+
+        $all = $this->client->call(Client::METHOD_GET, '/functions/templates', $headers, [
+            'useCases' => ['starter'],
+            'runtimes' => ['node-22'],
+        ]);
+        $this->assertSame(200, $all['headers']['status-code']);
+        $this->assertGreaterThan(0, $all['body']['total']);
+        foreach ($all['body']['templates'] as $template) {
+            $this->assertContains('starter', $template['useCases']);
+            $this->assertContains('node-22', \array_column($template['runtimes'], 'name'));
+        }
+
+        $page = $this->client->call(Client::METHOD_GET, '/functions/templates', $headers, [
+            'limit' => 1,
+            'offset' => 1,
+        ]);
+        $this->assertSame(200, $page['headers']['status-code']);
+        $this->assertCount(1, $page['body']['templates']);
+
+        $first = $this->client->call(Client::METHOD_GET, '/functions/templates', $headers, ['limit' => 2]);
+        $this->assertSame($first['body']['templates'][1]['id'], $page['body']['templates'][0]['id']);
+    }
+
     public function testGetTemplate()
     {
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */

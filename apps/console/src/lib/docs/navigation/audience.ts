@@ -4,11 +4,6 @@ import {
   isAnalyticsDocsEnabled,
   isAnalyticsDocsHref,
 } from '../analytics-docs-feature'
-import {
-  isReviewsDocsEnabled,
-  isReviewsDocsHref,
-} from '../reviews-docs-feature'
-import { isVideosDocsEnabled, isVideosDocsHref } from '../videos-docs-feature'
 import { isBeepDocsEnabled, isBeepDocsHref } from '../beep-docs-feature'
 import { isZeroDocsEnabled, isZeroDocsHref } from '../zero-docs-feature'
 import { DOCS_GLOBAL_NAV } from './global'
@@ -41,7 +36,7 @@ function withoutHref(
   navigation: DocsNavTree,
   isHiddenHref: (href: string) => boolean,
 ): DocsNavTree {
-  return navigation.flatMap((entry) => {
+  return navigation.flatMap<DocsNavTree[number]>((entry) => {
     if (isNavGroup(entry)) {
       const items = entry.items.filter((item) => !isHiddenHref(item.href))
       const footerLink =
@@ -65,12 +60,6 @@ export function getDocsGlobalNav(audience: DocsAudience): DocsNavTree {
   }
   if (!isAnalyticsDocsEnabled()) {
     navigation = withoutHref(navigation, isAnalyticsDocsHref)
-  }
-  if (!isVideosDocsEnabled()) {
-    navigation = withoutHref(navigation, isVideosDocsHref)
-  }
-  if (!isReviewsDocsEnabled()) {
-    navigation = withoutHref(navigation, isReviewsDocsHref)
   }
   if (!isBeepDocsEnabled()) {
     navigation = withoutHref(navigation, isBeepDocsHref)

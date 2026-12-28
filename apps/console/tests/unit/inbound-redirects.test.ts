@@ -26,10 +26,18 @@ describe('legacy redirects that already existed', () => {
     )
   })
 
+  test('sends the old coupon page to the main page', () => {
+    expect(target('/apply-credit')).toBe('/')
+    expect(target('/apply-credit/', '?campaign=jsmastery')).toBe('/')
+  })
+
   test('does not redirect live pages', () => {
     expect(target('/pricing')).toBeNull()
     expect(target('/docs/products/auth')).toBeNull()
     expect(target('/docs/products/databases/tablesdb/pagination')).toBeNull()
+    expect(target('/docs/products/databases/mysql.md')).toBeNull()
+    expect(target('/docs/products/databases/postgresql.md')).toBeNull()
+    expect(target('/docs/products/databases/tablesdb.md')).toBeNull()
     expect(target('/docs/references/cloud/client-web/account')).toBeNull()
     expect(target('/blog/post/what-is-mcp')).toBeNull()
     expect(target('/sign-in')).toBeNull()
@@ -47,6 +55,7 @@ describe('legacy redirects that already existed', () => {
     expect(target('/docs/tooling/command-line/installation')).toBeNull()
     expect(target('/docs/partners/project/key-rotation.md')).toBeNull()
     expect(target('/docs/llms.txt')).toBeNull()
+    expect(target('/pricing.md')).toBeNull()
   })
 })
 

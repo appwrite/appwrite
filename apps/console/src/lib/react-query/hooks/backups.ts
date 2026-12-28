@@ -443,13 +443,13 @@ export function enrichRestorationTargetOptions(
   }
   return {
     ...restoration,
-    options: JSON.stringify({
+    options: {
       ...options,
       databases: {
         ...databases,
         database: [nextMapping, ...existing.slice(1)],
       },
-    }) as unknown as string,
+    },
   }
 }
 

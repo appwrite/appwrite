@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Deployment;
 
+use Appwrite\Auth\Key;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use OpenRuntimes\Orchestrator\Model\Artifact\Artifact;
 use OpenRuntimes\Orchestrator\Model\Artifact\DownloadArtifact;
 use OpenRuntimes\Orchestrator\Model\Volume;
@@ -52,6 +54,76 @@ final class DeploymentsTest extends TestCase
         $deployment = new Document(['buildCommands' => 'npm install']);
 
         $this->assertSame('npm install', Deployments::command($resource, $deployment));
+    }
+
+    /**
+     * @return \Iterator<string, array{string, array<string, mixed>, array<string, mixed>, string}>
+     */
+    public static function defaultStartCommands(): \Iterator
+    {
+        $runtime = 'bash helpers/server.sh';
+        yield 'function with a framework' => ['functions', ['framework' => 'express'], [], 'bash helpers/express/server.sh'];
+        yield 'classic function' => ['functions', ['framework' => ''], [], $runtime];
+        yield 'function from before frameworks' => ['functions', [], [], $runtime];
+        yield 'function with a framework no longer offered' => ['functions', ['framework' => 'retired'], [], $runtime];
+        yield 'site adapter' => ['sites', ['framework' => 'nuxt'], ['adapter' => 'ssr'], 'bash helpers/nuxt/server.sh'];
+        yield 'site adapter without a start command' => ['sites', ['framework' => 'nuxt'], ['adapter' => 'static'], $runtime];
+        yield 'site with an unknown framework' => ['sites', ['framework' => 'retired'], ['adapter' => 'ssr'], $runtime];
+        // Sites and functions keep separate framework lists.
+        yield 'site named like a function framework' => ['sites', ['framework' => 'express'], ['adapter' => 'ssr'], $runtime];
+    }
+
+    /**
+     * @param array<string, mixed> $resource
+     * @param array<string, mixed> $deployment
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('defaultStartCommands')]
+    public function testDefaultStartCommand(string $collection, array $resource, array $deployment, string $expected): void
+    {
+        $frameworks = Config::getParam('frameworks');
+        $functionFrameworks = Config::getParam('functionFrameworks');
+        Config::setParam('frameworks', [
+            'nuxt' => ['adapters' => [
+                'ssr' => ['startCommand' => 'bash helpers/nuxt/server.sh'],
+                'static' => [],
+            ]],
+        ]);
+        Config::setParam('functionFrameworks', [
+            'express' => ['startCommand' => 'bash helpers/express/server.sh'],
+        ]);
+
+        try {
+            $this->assertSame($expected, Deployments::defaultStartCommand(
+                new Document(['$collection' => $collection, ...$resource]),
+                new Document($deployment),
+                ['startCommand' => 'bash helpers/server.sh'],
+            ));
+        } finally {
+            Config::setParam('frameworks', $frameworks);
+            Config::setParam('functionFrameworks', $functionFrameworks);
+        }
+    }
+
+    public function testFunctionFrameworkStartCommandIsNotRunFromTheSource(): void
+    {
+        $functionFrameworks = Config::getParam('functionFrameworks');
+        Config::setParam('functionFrameworks', [
+            'express' => ['startCommand' => 'bash helpers/express/server.sh'],
+        ]);
+
+        try {
+            $default = Deployments::defaultStartCommand(
+                new Document(['$collection' => 'functions', 'framework' => 'express']),
+                new Document(),
+                ['startCommand' => 'bash helpers/server.sh'],
+            );
+
+            // The helper path is relative to /usr/local/server: a function deployment
+            // carries no start command of its own, so it runs as is.
+            $this->assertSame('bash helpers/express/server.sh', Deployments::startCommand(new Document(['startCommand' => '']), $default));
+        } finally {
+            Config::setParam('functionFrameworks', $functionFrameworks);
+        }
     }
 
     public function testEmptyStartCommandUsesDefault(): void
@@ -139,6 +211,12 @@ final class DeploymentsTest extends TestCase
         $this->assertSame(['users.read'], Deployments::scopes($site));
     }
 
+    public function testClaimsNameTheFunctionOrSite(): void
+    {
+        $this->assertSame(['functionId' => 'function1'], Deployments::claims(new Document(['$id' => 'function1', '$collection' => 'functions'])));
+        $this->assertSame(['siteId' => 'site1'], Deployments::claims(new Document(['$id' => 'site1', '$collection' => 'sites'])));
+    }
+
     private function buildPayload(array $vars, string $projectId = 'project1'): array
     {
         // Presigned-URL and ephemeral-key signing both run before the
@@ -174,6 +252,35 @@ final class DeploymentsTest extends TestCase
             $this->assertStringContainsString(\json_encode("A\x00C\x00M\x00E_KEY"), $error->getMessage());
             $this->assertStringNotContainsString('secret', $error->getMessage());
         }
+    }
+
+    public function testPayloadWarnsBeforeBuildingOnADeprecatedRuntime(): void
+    {
+        $command = $this->buildPayload([])['command'];
+        $this->assertStringNotContainsString('Warning', (string) $command);
+        $this->assertStringStartsWith("'/usr/local/server/helpers/build.sh'", $command);
+
+        $previous = Config::getParam('runtime-stages');
+        $runtime = \array_key_first(Config::getParam('runtimes-v2'));
+        Config::setParam('runtime-stages', RuntimeStages::fromJson(\json_encode([$runtime => ['deprecatedAt' => '2020-01-01', 'frozenAt' => '2099-01-31']])));
+        try {
+            $command = $this->buildPayload([])['command'];
+        } finally {
+            Config::setParam('runtime-stages', $previous);
+        }
+
+        $this->assertStringStartsWith("'echo' 'Warning: runtime ", $command);
+        $this->assertStringContainsString('From January 31, 2099, new builds on it will be refused.', $command);
+        $this->assertLessThan(\strpos($command, '/usr/local/server/helpers/build.sh'), \strpos($command, 'Warning'));
+    }
+
+    public function testPayloadKeyNamesTheFunctionItBuilds(): void
+    {
+        $payload = $this->buildPayload([]);
+
+        $key = Key::decode(new Document(['$id' => 'project1']), new Document(), new Document(), $payload['environment']['APPWRITE_FUNCTION_API_KEY']);
+        $this->assertSame('function1', $key->getFunctionId());
+        $this->assertSame('', $key->getSiteId());
     }
 
     public function testPayloadKeepsLegacyKeysTheClusterAccepts(): void

@@ -34,10 +34,13 @@ import type { ProviderReviewUrls } from '@/lib/vcs/providers'
 import { ServiceHeader } from '../../shared/ServiceHeader'
 import { RowContextMenu } from '../_components/RowMenus'
 import { Trace } from '../_components/Trace'
-import { ReviewActionsMenu, useReviewUrls } from '../_components/ReviewActions'
+import {
+  RepositoryAuthorLink,
+  ReviewActionsMenu,
+  useReviewUrls,
+} from '../_components/ReviewActions'
 import {
   FindingSeverityBadge,
-  ReviewAuthorLink,
   ReviewStatusBadge,
   ReviewTierBadge,
   ReviewVerdictBadge,
@@ -239,7 +242,11 @@ export function View({ initialReview }: ViewProps = {}) {
                 <ReviewTierBadge tier={review.tier} />
               </Detail>
               <Detail label={t('Author')}>
-                <ReviewAuthorLink author={review.providerPullRequestAuthor} />
+                <RepositoryAuthorLink
+                  projectId={projectId}
+                  repositoryId={review.repositoryId}
+                  author={review.providerPullRequestAuthor}
+                />
               </Detail>
               <Detail label={t('Trigger')}>
                 <span className="text-[13px] text-foreground">

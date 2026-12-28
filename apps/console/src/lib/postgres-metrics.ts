@@ -310,7 +310,7 @@ export const POSTGRES_CLIENT_BACKEND_TYPE = 'client backend'
 export type PostgresConnectionBackendScope = 'clients' | 'backends'
 
 export function isPostgresClientBackend(
-  connection: Pick<PostgresActiveConnectionRow, 'isClientBackend'> &
+  connection: Partial<Pick<PostgresActiveConnectionRow, 'isClientBackend'>> &
     Partial<
       Pick<
         PostgresActiveConnectionRow,

@@ -307,13 +307,15 @@ export function ProjectSettingsOverview({
     if (alert === 'installation-created') {
       toast.success(t('Git installation has imported to your project'))
       navigate({
-        search: removeAlertSearchParam as never,
+        from: '/projects/$projectId/settings',
+        search: removeAlertSearchParam,
         replace: true,
       })
     } else if (alert === 'installation-updated') {
       toast.success(t('Git installation has been successfully updated'))
       navigate({
-        search: removeAlertSearchParam as never,
+        from: '/projects/$projectId/settings',
+        search: removeAlertSearchParam,
         replace: true,
       })
     }
@@ -1373,7 +1375,7 @@ function DeleteProjectSection({
           {/* Project Info Summary */}
           {project && (
             <div className="flex items-center gap-3 mt-4">
-              <InitialsAvatar name={project.name} size="md" />
+              <InitialsAvatar name={project.name} size="md" shape="square" />
               <div className="flex-1 min-w-0">
                 <p
                   className="text-[14px] font-medium text-foreground truncate"
@@ -1431,7 +1433,7 @@ function DeleteProjectSection({
                 <div className="rounded-lg border border-border bg-muted/50 p-3 mb-4 mt-2">
                   {project && (
                     <div className="flex items-center gap-3">
-                      <InitialsAvatar name={project.name} size="sm" />
+                      <InitialsAvatar name={project.name} size="sm" shape="square" />
                       <div>
                         <p
                           className="text-[13px] font-medium text-foreground truncate"

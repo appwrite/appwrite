@@ -163,17 +163,15 @@ function SectionPreviewMenu({
   scrollContainerRef?: RefObject<HTMLElement | null>
 }) {
   const config = getAllDocsSectionNavs().find((entry) => entry.prefix === slug)
-  if (!config) return null
-
-  const meta = getDocsPreviewMenuMeta(slug)
-
   const { data: overviewPage } = useQuery({
     queryKey: ['docs', 'page', slug],
     queryFn: () => getDocsPage(slug),
-    enabled: isClientQueryEnabled && slug === config.prefix,
+    enabled: isClientQueryEnabled && !!config,
     staleTime: 5 * 60 * 1000,
     retry: false,
   })
+
+  if (!config) return null
 
   if (overviewPage) {
     return (
@@ -195,6 +193,7 @@ function SectionPreviewMenu({
     )
   }
 
+  const meta = getDocsPreviewMenuMeta(slug)
   return (
     <article className="min-w-0">
       <PreviewMenuHeader

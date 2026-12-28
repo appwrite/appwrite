@@ -3,10 +3,13 @@ import { EnterpriseBadge } from '@/components/global/shared/EnterpriseBadge'
 import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
 import { useOrganizationPlan } from '@/lib/react-query/hooks'
 import { isSelfServiceProPlan } from '@/lib/utils/plan-filter'
+import type { AnalyticsActionId } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
 
 type SpecificationsUpgradeNoteProps = {
   orgId?: string | null
+  /** Distinct upgrade action for the link, e.g. `site-build-spec-upgrade`. */
+  analytics: AnalyticsActionId
 }
 
 /**
@@ -15,6 +18,7 @@ type SpecificationsUpgradeNoteProps = {
  */
 export function SpecificationsUpgradeNote({
   orgId,
+  analytics,
 }: SpecificationsUpgradeNoteProps) {
   const t = useT()
   const { plan } = useOrganizationPlan(orgId ?? undefined)
@@ -38,7 +42,7 @@ export function SpecificationsUpgradeNote({
           </>
         ) : (
           <>
-            <UpgradePlanLink orgId={orgId} />{' '}
+            <UpgradePlanLink orgId={orgId} analytics={analytics} />{' '}
             {t('to unlock additional specifications.')}
           </>
         )}

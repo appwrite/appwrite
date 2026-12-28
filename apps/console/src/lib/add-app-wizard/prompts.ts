@@ -44,36 +44,41 @@ export function buildWebPromptConfig(params: {
   projectId: string
   projectName: string
   endpoint: string
+  /** The environment the Console is in, if any. */
+  environmentId?: string | null
 }): LlmPromptConfig {
-  const { framework, projectId, projectName, endpoint } = params
+  const { framework, projectId, projectName, endpoint, environmentId } = params
+  const setEnvironment = environmentId
+    ? `.setEnvironment("${environmentId}")`
+    : ''
   const meta = WEB_FRAMEWORK_META[framework]
   const starterRepo = getWebStarterRepoName(framework)
 
   const alreadyExists =
     framework === 'angular'
-      ? `Install the Appwrite web SDK. Create or update the Angular environment file with the project endpoint and project ID.
+      ? `Install the Appwrite web SDK. Create or update the Angular environment file with the project endpoint and project ID${environmentId ? ' and environment ID' : ''}.
 
-Use \`appwrite\` package and wire the client in a shared module. On app launch, call \`client.ping()\` once to verify connectivity.`
+Use \`appwrite\` package and wire the client in a shared module${environmentId ? `, calling \`.setEnvironment(environment.appwriteEnvironmentId)\` after \`.setProject(...)\` so it reaches this environment, not production` : ''}. On app launch, call \`client.ping()\` once to verify connectivity.`
       : `Install the Appwrite web SDK. Create an \`appwrite\` client module (TypeScript or JavaScript to match the project) and set endpoint + project.
 
 Example:
 
 \`\`\`js
 import { Client } from "appwrite";
-const client = new Client().setEndpoint("${endpoint}").setProject("${projectId}");
+const client = new Client().setEndpoint("${endpoint}").setProject("${projectId}")${setEnvironment};
 export { client };
 client.ping();
 \`\`\`
 
 Ensure \`client.ping()\` runs once when the app starts so the user can confirm the setup.`
 
-  const dotenvBlock = `APPWRITE_PROJECT_ID="${projectId}"
+  const dotenvBlock = `APPWRITE_PROJECT_ID="${projectId}"${environmentId ? `\nAPPWRITE_ENVIRONMENT_ID="${environmentId}"` : ''}
 APPWRITE_PROJECT_NAME="${projectName}"
 APPWRITE_ENDPOINT="${endpoint}"`
 
   const angularBlock = `export const environment = {
   appwriteEndpoint: '${endpoint}',
-  appwriteProjectId: '${projectId}',
+  appwriteProjectId: '${projectId}',${environmentId ? `\n  appwriteEnvironmentId: '${environmentId}',` : ''}
   appwriteProjectName: '${projectName}',
 };`
 

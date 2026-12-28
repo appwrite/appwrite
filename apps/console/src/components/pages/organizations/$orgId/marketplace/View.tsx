@@ -35,11 +35,9 @@ import { toast } from 'sonner'
 import { Loader2, Store } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
-import { z } from 'zod'
 import { useT } from '@/lib/i18n/translate'
 import { analyticsAttrs } from '@/lib/analytics-actions'
-
-export const marketplaceSearchSchema = z.object({}).passthrough()
+export { marketplaceSearchSchema } from './marketplace-search-schema'
 
 function filterApps(apps: MarketplaceApp[], query: string): MarketplaceApp[] {
   const q = query.trim().toLowerCase()

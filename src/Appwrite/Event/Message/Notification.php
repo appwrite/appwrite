@@ -2,6 +2,7 @@
 
 namespace Appwrite\Event\Message;
 
+use Appwrite\Alert\Severity;
 use Appwrite\Event\Event;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
@@ -20,6 +21,8 @@ final class Notification extends Base
      * @param array<string, mixed> $platform
      * @param array<string, string> $headers extra email headers, such as List-Unsubscribe
      * @param array{title?: string, body?: string, tag?: string, critical?: bool, data?: array<string, string>} $push what a push recipient's devices show
+     * @param array{id?: string, subject?: string, reply?: bool} $thread the email thread the email belongs to: every email of a thread references `id`, and a reply goes out as "Re: `subject`"
+     * @param ?Severity $type the console notification's severity; null falls back to a monitor alert's severity, then info
      */
     public function __construct(
         public readonly ?Document $project = null,
@@ -43,6 +46,8 @@ final class Notification extends Base
         public readonly array $platform = [],
         public readonly array $headers = [],
         public readonly array $push = [],
+        public readonly array $thread = [],
+        public readonly ?Severity $type = null,
     ) {
     }
 
@@ -83,6 +88,8 @@ final class Notification extends Base
             'platform' => $platform,
             'headers' => $this->headers,
             'push' => $this->push,
+            'thread' => $this->thread,
+            'type' => $this->type?->value,
         ];
     }
 
@@ -109,6 +116,8 @@ final class Notification extends Base
             platform: $data['platform'] ?? [],
             headers: $data['headers'] ?? [],
             push: $data['push'] ?? [],
+            thread: $data['thread'] ?? [],
+            type: Severity::tryFrom($data['type'] ?? ''),
         );
     }
 

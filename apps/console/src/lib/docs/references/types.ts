@@ -1,4 +1,4 @@
-import type { ApiExplorerMethod } from '@/lib/api-explorer/types'
+import type { ApiExplorerMethod, JsonValue } from '@/lib/api-explorer/types'
 
 export type ApiReferenceParameter = {
   name: string
@@ -38,6 +38,8 @@ export type ApiReferenceModelProperty = {
   typeKind: ApiReferencePropertyTypeKind
   /** Scalar type label, or `array` / `object` for container fields. */
   type: string
+  /** Allowed values of an unnamed, closed enum, shown one per chip. */
+  enumValues?: string[]
   /** When array items resolve to a single model. */
   itemType?: string
   variantCount?: number
@@ -51,5 +53,5 @@ export type ApiReferenceModelData = {
   id: string
   title: string
   properties: ApiReferenceModelProperty[]
-  examples: Array<{ type: string; example: unknown }>
+  examples: Array<{ type: string; example: JsonValue }>
 }

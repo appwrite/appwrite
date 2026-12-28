@@ -23,6 +23,9 @@ export type SpecOption = {
 
 export const SERVERLESS_DATABASE_SPEC_ID = 'shared' as const
 
+/** Standard Plus: 2 cores, 4 GB. The create wizard selects it first. */
+export const STANDARD_PLUS_SPEC_ID = 's-2vcpu-4gb'
+
 /** Compute tiers for native databases (PostgreSQL, MySQL) and marketing pricing tables. */
 export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
   {
@@ -526,9 +529,15 @@ export function parseDatabaseMaxConnections(
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null
 }
 
-/** First enabled spec slug, if any. */
-export function getDefaultEnabledSpecId(specs: SpecOption[]): string | null {
-  return specs.find((spec) => !spec.comingSoon)?.id ?? null
+/** The preferred spec slug when it is enabled, else the first enabled one. */
+export function getDefaultEnabledSpecId(
+  specs: SpecOption[],
+  preferredId?: string,
+): string | null {
+  const enabled = specs.filter((spec) => !spec.comingSoon)
+  return (
+    (enabled.find((spec) => spec.id === preferredId) ?? enabled[0])?.id ?? null
+  )
 }
 
 /** True when at least one dedicated (non-serverless) spec can be selected. */

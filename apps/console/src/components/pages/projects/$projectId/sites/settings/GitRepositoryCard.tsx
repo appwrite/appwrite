@@ -131,9 +131,10 @@ export function GitRepositoryCard({
 
   // Keep form in sync when saved repo fields change (not on every site refetch)
   useEffect(() => {
-    if (!site) return
+    if (!site?.$id) return
     setSelectedDir(site.providerRootDirectory || '')
   }, [
+    site?.$id,
     site?.providerRootDirectory,
     site?.installationId,
     site?.providerRepositoryId,

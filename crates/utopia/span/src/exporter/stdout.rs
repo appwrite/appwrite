@@ -6,13 +6,14 @@ use php_std::json::{self, Flags};
 use php_std::{Array, ArrayKey, Value as Php};
 
 use super::{Exporter, Sampler, Streams, kept};
-use crate::Span;
+use crate::{Failure, Span};
 
 /// Writes each span as one line of JSON (NDJSON): `level` and `action`
 /// first, then every attribute, then the error (`error.type`,
-/// `error.message`, `error.code`, `error.file`, `error.line`, `error.trace`
-/// with at most `max_trace_frames` frames, `error.trace_truncated`). Spans
-/// with an error go to standard error, the others to standard output.
+/// `error.message` with any chained causes joined by `": "`, `error.code`,
+/// `error.file`, `error.line`, `error.trace` with at most `max_trace_frames`
+/// frames, `error.trace_truncated`). Spans with an error go to standard error,
+/// the others to standard output.
 ///
 /// Invalid UTF-8 is replaced with U+FFFD and a value that cannot be encoded
 /// becomes `null`, so one bad attribute cannot drop the whole record; when
@@ -128,7 +129,7 @@ impl Stdout {
                 data.set(ArrayKey::from(key), value);
             };
             set(&mut data, "error.type", Php::from(error.class()));
-            set(&mut data, "error.message", Php::Str(error.message_bytes().into()));
+            set(&mut data, "error.message", Php::Str(chained_message(&error).into()));
             set(&mut data, "error.code", Php::Int(error.code_value()));
             set(&mut data, "error.file", Php::from(error.file()));
             set(&mut data, "error.line", Php::Int(i64::from(error.line())));
@@ -183,5 +184,81 @@ impl Exporter for Stdout {
         };
         line.push('\n');
         self.streams.write(span.error().is_some(), line.as_bytes());
+    }
+}
+
+/// The error's message followed by each non-empty cause message, separated by `": "`.
+fn chained_message(error: &Failure) -> Vec<u8> {
+    let mut message = error.message_bytes().to_vec();
+    let mut cause = error.cause();
+    while let Some(inner) = cause {
+        let bytes = inner.message_bytes();
+        if !bytes.is_empty() {
+            if !message.is_empty() {
+                message.extend_from_slice(b": ");
+            }
+            message.extend_from_slice(bytes);
+        }
+        cause = inner.cause();
+    }
+    message
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt;
+
+    use super::*;
+
+    #[derive(Debug)]
+    struct Nested {
+        message: &'static str,
+        source: Option<Box<Nested>>,
+    }
+
+    impl fmt::Display for Nested {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.message)
+        }
+    }
+
+    impl std::error::Error for Nested {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.source.as_deref().map(|source| source as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    #[test]
+    fn error_message_includes_chained_causes_from_error() {
+        let root = Nested { message: "connection refused", source: None };
+        let middle = Nested { message: "failed to connect", source: Some(Box::new(root)) };
+        let outer = Nested { message: "NATS", source: Some(Box::new(middle)) };
+
+        let span = Span::new("worker.queue");
+        span.set_error(Failure::from_error(&outer));
+        let line = Stdout::new().line(&span).unwrap();
+
+        assert!(line.contains("\"error.message\":\"NATS: failed to connect: connection refused\""), "{line}");
+    }
+
+    #[test]
+    fn error_message_skips_empty_causes() {
+        let error = Failure::new("Outer", "failed")
+            .previous(Failure::new("Empty", "").previous(Failure::new("Root", "timed out")));
+
+        let span = Span::new("worker.queue");
+        span.set_error(error);
+        let line = Stdout::new().line(&span).unwrap();
+
+        assert!(line.contains("\"error.message\":\"failed: timed out\""), "{line}");
+    }
+
+    #[test]
+    fn error_without_cause_keeps_exact_message() {
+        let span = Span::new("worker.queue");
+        span.set_error(Failure::new("RuntimeException", "boom"));
+        let line = Stdout::new().line(&span).unwrap();
+
+        assert!(line.contains("\"error.message\":\"boom\""), "{line}");
     }
 }

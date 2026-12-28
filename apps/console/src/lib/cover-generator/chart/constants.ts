@@ -86,8 +86,7 @@ function buildChartPointFields(
   data: CoverRenderData,
   pointCount: number,
 ): Record<CoverChartLabelKey | CoverChartValueKey, string | number> {
-  const values =
-    data.template === template ? (data as Record<string, string | number | undefined>) : null
+  const values = data.template === template ? data : null
   const defaults = buildCoverChartDefaultFieldParams()
 
   const fields = {} as Record<CoverChartLabelKey | CoverChartValueKey, string | number>

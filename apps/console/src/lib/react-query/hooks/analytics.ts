@@ -15,7 +15,7 @@ import {
   keepPreviousData,
   type Query as CachedQuery,
 } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { endOfDay, startOfDay, subDays, subHours, subYears } from 'date-fns'
 import type { DateRange } from 'react-day-picker'
 import { normalizeUsageDateRangeSelection } from '@/lib/usage/usage-date-range'
@@ -1179,6 +1179,55 @@ export function useAnalyticsBreakdown(
       dimension,
     }),
   }
+}
+
+// ─── Releases ───────────────────────────────────────────────────────────────
+
+/** The prop the mobile SDKs send the app version in. */
+export const ANALYTICS_APP_VERSION_PROP = 'appVersion'
+
+/** The API's largest breakdown, so a long release history isn't cut by visitors. */
+const ANALYTICS_RELEASES_LIMIT = 500
+
+/**
+ * An `appVersion` breakdown row. `firstSeen` and `lastSeen` are in the API
+ * response but not yet in the Console SDK's `AnalyticsMetric` model.
+ */
+export type AnalyticsRelease = Models.AnalyticsMetric & {
+  value: string
+  firstSeen?: string | null
+  lastSeen?: string | null
+}
+
+/** App versions seen in the range, oldest first by when each was first seen. */
+export function useAnalyticsReleases(
+  projectId: string | null | undefined,
+  propertyId: string | null | undefined,
+  range: AnalyticsRange,
+  filters: readonly AnalyticsFilter[],
+  enabled: boolean,
+) {
+  const { breakdown, isLoading, error } = useAnalyticsBreakdown(
+    projectId,
+    propertyId,
+    AnalyticsDimension.Props,
+    range,
+    ANALYTICS_RELEASES_LIMIT,
+    enabled,
+    filters,
+    ANALYTICS_APP_VERSION_PROP,
+  )
+  const releases = useMemo(
+    () =>
+      (breakdown as AnalyticsRelease[])
+        .filter((row) => !!row.value)
+        // Rows without `firstSeen` (an API older than it) keep the visitor order, last.
+        .sort((a, b) =>
+          (a.firstSeen ?? '\uffff').localeCompare(b.firstSeen ?? '\uffff'),
+        ),
+    [breakdown],
+  )
+  return { releases, isLoading, error }
 }
 
 // ─── Mutations ──────────────────────────────────────────────────────────────

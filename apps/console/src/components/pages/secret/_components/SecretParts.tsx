@@ -1,3 +1,4 @@
+import '@/styles/secret.css'
 import { Link } from '@tanstack/react-router'
 import type { CSSProperties, ReactNode } from 'react'
 import { Fragment } from 'react'

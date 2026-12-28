@@ -28,13 +28,6 @@ import { getStableUsageChartDateRange } from '@/lib/usage/usage-date-range'
 export const Route = createFileRoute(
   '/_public/projects/$projectId/functions/$functionId/',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.function?.name ?? 'Function', 'Functions'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') {
       return
@@ -137,5 +130,12 @@ export const Route = createFileRoute(
 
     return { function: func }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.function?.name ?? 'Function', 'Functions'),
+      },
+    ],
+  }),
   component: View,
 })

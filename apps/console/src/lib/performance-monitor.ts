@@ -1,3 +1,20 @@
+import type { QueryClient } from '@tanstack/react-query'
+
+declare global {
+  interface Performance {
+    memory?: {
+      usedJSHeapSize: number
+      totalJSHeapSize: number
+      jsHeapSizeLimit: number
+    }
+  }
+  interface Window {
+    performanceMonitor?: PerformanceMonitor
+    __REACT_QUERY_CLIENT__?: QueryClient
+    __REACT_QUERY_DEVTOOLS_GLOBAL_HOOK__?: { getClient?: () => QueryClient }
+  }
+}
+
 /**
  * Performance monitoring utility
  * Use this to identify CPU-intensive operations
@@ -122,16 +139,17 @@ class PerformanceMonitor {
   monitorIntervals(): void {
     if (typeof window === 'undefined') return
 
-    const originalSetInterval = window.setInterval
-    const originalClearInterval = window.clearInterval
+    const timers: Window = window
+    const originalSetInterval = timers.setInterval
+    const originalClearInterval = timers.clearInterval
 
     const activeIntervals = new Map<
       number,
       { callback: string; delay: number; startTime: number }
     >()
 
-    window.setInterval = function (
-      callback: (...args: unknown[]) => void,
+    timers.setInterval = function (
+      callback: TimerHandler,
       delay?: number,
       ...args: unknown[]
     ): number {
@@ -144,9 +162,8 @@ class PerformanceMonitor {
       return id
     }
 
-    window.clearInterval = function (id: number): void {
-      const interval = activeIntervals.get(id)
-      if (interval) {
+    timers.clearInterval = function (id?: number): void {
+      if (id !== undefined) {
         activeIntervals.delete(id)
       }
       originalClearInterval(id)
@@ -160,22 +177,13 @@ class PerformanceMonitor {
    * Monitor React Query queries
    * Automatically finds queryClient from React Query context
    */
-  monitorReactQueryQueries(queryClient?: unknown): void {
+  monitorReactQueryQueries(queryClient?: QueryClient): void {
     if (typeof window === 'undefined') return
 
-    // Try to get queryClient from window if not provided
-    let client = queryClient
-    if (!client && (window as unknown).__REACT_QUERY_CLIENT__) {
-      client = (window as unknown).__REACT_QUERY_CLIENT__
-    }
-
-    // Try to get from React Query DevTools if available
-    if (!client && (window as unknown).__REACT_QUERY_DEVTOOLS_GLOBAL_HOOK__) {
-      const devtools = (window as unknown).__REACT_QUERY_DEVTOOLS_GLOBAL_HOOK__
-      if (devtools.getClient) {
-        client = devtools.getClient()
-      }
-    }
+    const client =
+      queryClient ??
+      window.__REACT_QUERY_CLIENT__ ??
+      window.__REACT_QUERY_DEVTOOLS_GLOBAL_HOOK__?.getClient?.()
 
     if (!client) {
       // Silently fail - queryClient not available
@@ -186,11 +194,11 @@ class PerformanceMonitor {
       try {
         const queries = client.getQueryCache().getAll()
         const activeQueries = queries.filter(
-          (q: unknown) => q.state.status === 'pending',
+          (q) => q.state.status === 'pending',
         )
-        const staleQueries = queries.filter((q: unknown) => q.state.isStale)
+        const staleQueries = queries.filter((q) => q.isStale())
         const refetchingQueries = queries.filter(
-          (q: unknown) => q.state.isFetching,
+          (q) => q.state.fetchStatus === 'fetching',
         )
 
         console.group('📊 React Query Status')
@@ -201,7 +209,7 @@ class PerformanceMonitor {
 
         if (activeQueries.length > 0) {
           console.group('Active Queries')
-          activeQueries.forEach((q: unknown) => {
+          activeQueries.forEach((q) => {
             console.log(q.queryKey, q.state)
           })
           console.groupEnd()
@@ -209,9 +217,9 @@ class PerformanceMonitor {
 
         if (refetchingQueries.length > 0) {
           console.group('Refetching Queries')
-          refetchingQueries.slice(0, 10).forEach((q: unknown) => {
+          refetchingQueries.slice(0, 10).forEach((q) => {
             console.log(q.queryKey, {
-              isFetching: q.state.isFetching,
+              isFetching: q.state.fetchStatus === 'fetching',
               fetchStatus: q.state.fetchStatus,
             })
           })
@@ -220,9 +228,9 @@ class PerformanceMonitor {
 
         if (staleQueries.length > 0) {
           console.group('Stale Queries (first 10)')
-          staleQueries.slice(0, 10).forEach((q: unknown) => {
+          staleQueries.slice(0, 10).forEach((q) => {
             console.log(q.queryKey, {
-              isStale: q.state.isStale,
+              isStale: q.isStale(),
               dataUpdatedAt: new Date(
                 q.state.dataUpdatedAt,
               ).toLocaleTimeString(),
@@ -290,8 +298,8 @@ class PerformanceMonitor {
     this.getCPUUsage()
 
     // Log memory usage if available
-    if ('memory' in performance) {
-      const memory = (performance as unknown).memory
+    if (performance.memory) {
+      const memory = performance.memory
       console.log('💾 Memory Usage:', {
         used: `${(memory.usedJSHeapSize / 1048576).toFixed(2)} MB`,
         total: `${(memory.totalJSHeapSize / 1048576).toFixed(2)} MB`,
@@ -311,5 +319,5 @@ export const performanceMonitor = new PerformanceMonitor()
 // Or import and expose manually in console when needed
 if (typeof window !== 'undefined' && import.meta.env.DEV) {
   // Only expose, don't auto-start or log
-  ;(window as unknown).performanceMonitor = performanceMonitor
+  window.performanceMonitor = performanceMonitor
 }

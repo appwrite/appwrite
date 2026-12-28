@@ -65,7 +65,7 @@ function isShortUserMessage(message: string | undefined): boolean {
 export const VIDEO_EMBED_UNAUTHORIZED: VideoEmbedError = {
   kind: 'unauthorized',
   title: 'This video is private',
-  message: 'Sign in to watch it, or ask the owner to make it public.',
+  message: 'Its owner has not made it public.',
 }
 
 /** Native playback could not load the stream (the status is known). */

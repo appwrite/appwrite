@@ -26,11 +26,14 @@ import { getCoverFontFaceCss } from '@/lib/cover-generator/font-embed'
 import { getScreenshotCropRect } from '@/lib/cover-generator/screenshot-crop'
 import { coverSvgTextBaseline } from '@/lib/cover-generator/cover-svg-text'
 import { escapeXml } from '@/lib/cover-generator/text-utils'
-import type { CoverRenderData, CoverScreenshotData } from '@/lib/cover-generator/types'
+import type {
+  CoverRenderData,
+  CoverScreenshotFields,
+} from '@/lib/cover-generator/types'
 
 async function cropScreenshotToFrame(
   source: string,
-  data: CoverScreenshotData,
+  data: CoverScreenshotFields,
   outputWidth: number,
   outputHeight: number,
 ): Promise<Buffer | null> {

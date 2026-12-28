@@ -15,6 +15,8 @@ const todayHoursAgo = (hours: number) =>
 const PROJECT_ID = 'notificationsproj001'
 const ORGANIZATION_ID = 'orgacme00000000001'
 const ALERT_ID = 'alertfiring000000001'
+/** The most rows one bulk read change touches on the server. */
+const BULK_UPDATE_LIMIT = 100
 const PHONE_SNOOZE = new Date(NOW.getTime() + 3 * 3_600_000).toISOString()
 
 const ACCOUNT: Models.User<Models.Preferences> = {
@@ -40,10 +42,11 @@ function notification(
   id: string,
   fields: Partial<Models.Notification>,
 ): Models.Notification {
+  const createdAt = fields.$createdAt ?? todayHoursAgo(1)
   return {
     $id: id,
-    $createdAt: todayHoursAgo(1),
-    $updatedAt: todayHoursAgo(1),
+    $createdAt: createdAt,
+    $updatedAt: createdAt,
     type: 'info',
     channel: 'console',
     resourceType: 'users',
@@ -100,7 +103,9 @@ const NOTIFICATIONS = [
   notification('alertresolved0000001', {
     type: 'warning',
     title: 'Executions are back under 1,000 on Production',
-    $createdAt: todayHoursAgo(2),
+    // Fired days ago and resolved today: the resolution updated the notification.
+    $createdAt: daysAgo(5),
+    $updatedAt: todayHoursAgo(2),
     read: true,
     teamId: ORGANIZATION_ID,
     subjectType: 'alerts',
@@ -154,15 +159,17 @@ function corsHeaders(route: Route) {
 }
 
 type Writes = {
+  seenSlugs: Set<string>
+  seenBatches: string[][]
   prefs: Record<string, unknown>[]
   reads: { id: string; read: boolean }[]
+  /** Bulk read changes, each with the queries it matched. */
+  bulkReads: { read: boolean; queries: string[] }[]
   acknowledgements: {
     projectId: string | undefined
     alertId: string
     acknowledged: boolean
   }[]
-  /** Alerts fetched one at a time, as a deep link opens one. */
-  alerts: string[]
   /** Changes the server's prefs, as Beep does from a phone. */
   fromPhone: (beep: Record<string, unknown>) => void
   /**
@@ -194,10 +201,12 @@ async function mockApi(
   let hold: Promise<void> | null = null
   let readSinceArmed = false
   const writes: Writes = {
+    seenSlugs: new Set(),
+    seenBatches: [],
     prefs: [],
     reads: [],
+    bulkReads: [],
     acknowledgements: [],
-    alerts: [],
     held: false,
     readsWhileHeld: 0,
     fromPhone: (next) => {
@@ -217,10 +226,7 @@ async function mockApi(
   await page.addInitScript(() => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({
-        id: 'cloud',
-        features: { notifications: true, alerts: true },
-      }),
+      JSON.stringify({ id: 'cloud', features: {} }),
     )
   })
 
@@ -242,7 +248,20 @@ async function mockApi(
       return route.fulfill({ status: 204, headers })
     }
     if (apiPath === '/account') {
-      return json(200, { ...ACCOUNT, prefs: serverPrefs, targets })
+      return json(200, {
+        ...ACCOUNT,
+        prefs: { ...serverPrefs, 'console.receipts': { changelog: [...writes.seenSlugs] } },
+        targets,
+      })
+    }
+    if (apiPath === '/account/receipts/changelog') {
+      if (request.method() === 'PATCH') {
+        const { accountId, ids } = request.postDataJSON()
+        if (accountId !== ACCOUNT.$id) return json(401, {})
+        writes.seenBatches.push(ids)
+        for (const slug of ids) writes.seenSlugs.add(slug)
+      }
+      return json(200, { type: 'changelog', ids: [...writes.seenSlugs] })
     }
     if (apiPath === '/account/prefs') {
       if (request.method() === 'PATCH') {
@@ -262,8 +281,47 @@ async function mockApi(
       if (writes.held) writes.readsWhileHeld += 1
       return json(200, serverPrefs)
     }
+    if (apiPath === '/notifications' && request.method() === 'PATCH') {
+      const { read, queries } = request.postDataJSON() as {
+        read: boolean
+        queries: string[]
+      }
+      writes.bulkReads.push({ read, queries })
+      const subjectId = queries
+        .map(
+          (query) =>
+            JSON.parse(query) as { attribute: string; values: string[] },
+        )
+        .find((query) => query.attribute === 'subjectId')?.values[0]
+      const changed = notifications.filter(
+        (item) =>
+          item.read !== read && (!subjectId || item.subjectId === subjectId),
+      )
+      for (const item of changed) item.read = read
+      // The first mark-all reports a full page, so the Console asks again.
+      const total =
+        !subjectId && writes.bulkReads.length === 1
+          ? BULK_UPDATE_LIMIT
+          : changed.length
+      return json(200, { total, notifications: changed })
+    }
     if (apiPath === '/notifications') {
-      return json(200, { total: notifications.length, notifications })
+      const queries = [...url.searchParams]
+        .filter(([key]) => key.startsWith('queries'))
+        .map(([, value]) => JSON.parse(value) as Record<string, unknown>)
+      const order = queries.find((query) => query.method === 'orderDesc')
+        ?.attribute as keyof Models.Notification | undefined
+      const read = queries.find((query) => query.attribute === 'read')
+        ?.values as boolean[] | undefined
+      const matched = read
+        ? notifications.filter((item) => item.read === read[0])
+        : notifications
+      const listed = order
+        ? [...matched].sort((a, b) =>
+            String(b[order]).localeCompare(String(a[order])),
+          )
+        : matched
+      return json(200, { total: matched.length, notifications: listed })
     }
     const notificationId = apiPath.match(/^\/notifications\/([^/]+)$/)?.[1]
     if (notificationId && request.method() === 'PATCH') {
@@ -278,7 +336,6 @@ async function mockApi(
     }
     const alertId = apiPath.match(/^\/alerts\/([^/]+)$/)?.[1]
     if (alertId && request.method() === 'GET') {
-      writes.alerts.push(alertId)
       return json(200, { ...ALERT, $id: alertId })
     }
     if (alertId && request.method() === 'PATCH') {
@@ -313,6 +370,9 @@ async function mockApi(
         })
       }
       setStatus('acknowledged')
+      for (const item of notifications) {
+        if (item.subjectId === alertId && item.resourceId === ACCOUNT.$id) item.read = true
+      }
       return json(200, {
         ...ALERT,
         $id: alertId,
@@ -383,18 +443,6 @@ async function settledBox(locator: Locator) {
   return locator.boundingBox()
 }
 
-async function enableAlertCtas(page: Page) {
-  await page.addInitScript(() => {
-    window.localStorage.setItem(
-      'debug:consoleProfile',
-      JSON.stringify({
-        id: 'cloud',
-        features: { notifications: true, alerts: true, alertCtas: true },
-      }),
-    )
-  })
-}
-
 async function openNotifications(page: Page) {
   await page.goto('/account')
   await page.getByRole('button', { name: 'Notifications', exact: true }).click()
@@ -418,6 +466,34 @@ test.describe('Notification center (mocked API)', () => {
     await page.getByRole('menuitemradio', { name: 'Unread' }).click()
     await expect(popover.getByText('Build failed for checkout')).toBeHidden()
     await expect(popover.getByText('Bandwidth is over 80%')).toBeVisible()
+  })
+
+  test('lists an alert under the day it last changed', async ({ page }) => {
+    await mockApi(page)
+    const popover = await openNotifications(page)
+
+    const today = popover
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'Today' }) })
+    await expect(
+      today.getByText('Executions are back under 1,000 on Production'),
+    ).toBeVisible()
+    await expect(today.getByText('Build failed for checkout')).toBeHidden()
+  })
+
+  test('marks all as read in one call', async ({ page }) => {
+    const writes = await mockApi(page)
+    const popover = await openNotifications(page)
+
+    await popover.getByRole('button', { name: 'Mark all as read' }).click()
+
+    await expect
+      .poll(() => writes.bulkReads)
+      .toEqual([
+        { read: true, queries: [] },
+        { read: true, queries: [] },
+      ])
+    expect(writes.reads).toEqual([])
   })
 
   test('marks a read notification unread from its menu', async ({ page }) => {
@@ -577,30 +653,23 @@ test.describe('Notification center (mocked API)', () => {
       .getByRole('button', { name: 'Bandwidth is over 80% on Production' })
       .click()
 
+    // The link names the open alert; the feed already lists it, so its drawer
+    // opens without fetching it on its own.
     await expect(page).toHaveURL(
-      new RegExp(`/projects/${PROJECT_ID}/monitors/alerts`),
+      new RegExp(`/projects/${PROJECT_ID}/monitors/alerts\\?alert=${ALERT_ID}`),
     )
-    await expect.poll(() => writes.alerts).toContain(ALERT_ID)
     await expect(
       page.getByRole('dialog').getByText(ALERT.name).first(),
     ).toBeVisible()
     expect(writes.reads).toEqual([{ id: 'alertwarning00000001', read: true }])
-  })
-
-  test('shows no CTA buttons while the alert CTAs flag is off', async ({
-    page,
-  }) => {
-    await mockApi(page)
-    const popover = await openNotifications(page)
-
-    await expect(
-      popover.getByRole('button', { name: 'View alert' }),
-    ).toHaveCount(0)
+    // Opening the alert reads every notification about it, as Beep does.
+    await expect
+      .poll(() => writes.bulkReads.map((write) => write.queries.join()))
+      .toContainEqual(expect.stringContaining(ALERT_ID))
   })
 
   test('opens the alert from its View alert button', async ({ page }) => {
     await mockApi(page)
-    await enableAlertCtas(page)
     const popover = await openNotifications(page)
 
     await popover
@@ -616,7 +685,6 @@ test.describe('Notification center (mocked API)', () => {
 
   test('opens webhook settings from a paused webhook', async ({ page }) => {
     await mockApi(page)
-    await enableAlertCtas(page)
     const popover = await openNotifications(page)
 
     await popover.getByRole('button', { name: 'Open webhooks' }).click()
@@ -630,7 +698,6 @@ test.describe('Notification center (mocked API)', () => {
     page,
   }) => {
     await mockApi(page)
-    await enableAlertCtas(page)
     const popover = await openNotifications(page)
 
     await popover.getByRole('button', { name: 'Edit budget cap' }).click()
@@ -646,7 +713,6 @@ test.describe('Notification center (mocked API)', () => {
     page,
   }) => {
     await mockApi(page)
-    await enableAlertCtas(page)
     const popover = await openNotifications(page)
 
     await expect(
@@ -681,10 +747,8 @@ test.describe('Notification center (mocked API)', () => {
       ])
     await expect(page.getByText('Alert acknowledged')).toBeVisible()
     await expect(row.getByText('Acknowledged', { exact: true })).toBeVisible()
-    // Acknowledging is seeing it, so the notification is read.
-    await expect
-      .poll(() => writes.reads)
-      .toEqual([{ id: 'alertwarning00000001', read: true }])
+    await expect(row.locator('.bg-primary.rounded-full')).toHaveCount(0)
+    expect(writes.reads).toEqual([])
 
     await openRowMenu(popover, 'Bandwidth is over 80%')
     await expect(
@@ -738,9 +802,28 @@ test.describe('Notification center (mocked API)', () => {
       ),
     ).toBeVisible()
   })
+  test('opening a changelog detail records one slug and the inbox only sends the remaining reads', async ({ page }) => {
+    const writes = await mockApi(page)
+    const feed = await page.request.get('/changelog.json')
+    const { entries } = await feed.json()
+    const [slug, phoneSlug] = entries.slice(0, 2).map((entry: { slug: string }) => entry.slug)
+    await page.goto(`/changelog/entry/${slug}`)
+    await expect.poll(() => writes.seenBatches).toEqual([[slug]])
+    // A second entry has already been opened from a phone.
+    writes.seenSlugs.add(phoneSlug)
+    const popover = await openNotifications(page)
+    await popover.getByRole('tab', { name: 'Updates' }).click()
+    await expect.poll(() => writes.seenBatches.length).toBe(2)
+    expect(writes.seenBatches[1]).not.toContain(slug)
+    expect(writes.seenBatches[1]).not.toContain(phoneSlug)
+    expect(writes.seenBatches[1].length).toBeGreaterThan(0)
+  })
+
   test('keeps its size and header in place when switching tabs', async ({
     page,
   }) => {
+    // The Beep promotion shakes the bell that anchors the popover.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await mockApi(page)
     const popover = await openNotifications(page)
     const settings = popover.getByRole('button', {

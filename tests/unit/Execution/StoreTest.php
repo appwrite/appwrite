@@ -265,7 +265,7 @@ final class StoreTest extends TestCase
         $this->assertCount(4, $client->requests);
         $lookup = (string) $client->requests[0]->getBody();
         $this->assertStringContainsString('row_number() OVER (ORDER BY id) AS position', $lookup);
-        $this->assertStringContainsString('WHERE position % 1000 = 0 OR position = executions', $lookup);
+        $this->assertStringContainsString('WHERE position % 1000 = 0 OR position = total', $lookup);
         $this->assertStringNotContainsString('document', $lookup);
         $this->assertStringNotContainsString('INSERT', $lookup);
 
@@ -386,14 +386,14 @@ final class StoreTest extends TestCase
 
         $this->store($client)->setup();
 
-        $this->assertCount(4, $client->requests);
+        $this->assertCount(5, $client->requests);
         $requests = \implode("\n", \array_map(
             fn (RequestInterface $request) => (string) $request->getBody(),
             $client->requests
         ));
         $this->assertStringContainsString('ReplacingMergeTree(version)', $requests);
         $this->assertStringContainsString('ORDER BY (projectId, resourceType, resourceInternalId, id)', $requests);
-        $this->assertStringContainsString('MODIFY TTL expiresAt DELETE', $requests);
+        $this->assertStringContainsString('MODIFY TTL if(expiresAt', $requests);
     }
 
     public function testHealthChecksExecutionSchema(): void

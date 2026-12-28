@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { Client } from '@appwrite.io/console'
+import { Client } from '@appwrite.io/console'
 import { ssoCallbackURL, ssoRedirectURL } from '@/lib/appwrite/team-sso'
 import {
   getSSODomainRecord,
@@ -22,7 +22,7 @@ const team: SSOTarget = {
 }
 
 function clientFor(project: string): Client {
-  return { config: { endpoint: ENDPOINT, project } } as unknown as Client
+  return new Client().setEndpoint(ENDPOINT).setProject(project)
 }
 
 describe('the single sign-on redirect URL', () => {

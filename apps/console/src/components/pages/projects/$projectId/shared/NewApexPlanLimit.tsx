@@ -81,7 +81,7 @@ export function DomainPlanLimitNotice({
   return (
     <p className="mt-2 text-[12px] text-amber-600 dark:text-amber-400">
       {t('Your current plan includes up to')} {limit} {t('domains')}.{' '}
-      <UpgradePlanLink orgId={orgId} /> {t('to register another domain.')}
+      <UpgradePlanLink orgId={orgId} analytics="apex-domain-limit-upgrade" /> {t('to register another domain.')}
     </p>
   )
 }

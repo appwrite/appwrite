@@ -29,7 +29,7 @@ export function getIntegrationsIndexMetaTags(siteOrigin?: string): MetaTag[] {
           'Explore the Appwrite catalog: a marketplace to find integrations for your projects.',
       },
       siteOrigin: resolvedOrigin,
-    }) as unknown as MetaTag[],
+    }),
   )
 }
 
@@ -69,7 +69,7 @@ export function getIntegrationDetailMetaTags(
           },
       ogType: 'article',
       siteOrigin: resolvedOrigin,
-    }) as unknown as MetaTag[],
+    }),
   )
 }
 

@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
+import type { UseNavigateResult } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import {
   CONSOLE_REFRESH_SCOPE_KEYS,
@@ -25,13 +26,6 @@ export type ConsoleProtocolHandlers = {
   toggleTerminal: () => void
   refreshScopes: (scopes: string[]) => void | Promise<unknown>
 }
-
-type NavigateFn = (opts: {
-  to: string
-  params?: Record<string, string>
-  search?: Record<string, unknown>
-  replace?: boolean
-}) => unknown
 
 export function createConsoleRefreshHandler(
   queryClient: QueryClient,
@@ -64,7 +58,7 @@ export function createConsoleRefreshHandler(
 }
 
 export function createOpenCreateHandler(
-  navigate: NavigateFn,
+  navigate: UseNavigateResult<string>,
   defaultProjectId?: string | null,
 ): (resource: CreateResourceType, projectId?: string) => void {
   return (resource, projectId) => {

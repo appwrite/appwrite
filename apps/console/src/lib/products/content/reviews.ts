@@ -4,7 +4,7 @@ import type { ProductPageContent } from '@/lib/products/types'
  * Reviews product page copy. Facts follow the Reviews module, the review
  * service, and Cloud's review credits (November 2026): providers GitHub,
  * GitLab, and Bitbucket (Gitea and Origin exist in code but are not offered yet); strengths Basic 10, Normal 50, and
- * Expert 500 credits per review; chat answers free; failed and skipped
+ * Expert 500 credits per review; 1 credit per answer to a question; failed and skipped
  * reviews not billed. Confirm credit allowances against the pricing page
  * before launch.
  */
@@ -54,12 +54,12 @@ export const reviewsProductContent: ProductPageContent = {
     {
       question: 'Can I talk to the reviewer?',
       answer:
-        'Yes. Reply to any of its findings or mention the app with a question. It reads the code to answer, can resolve or dismiss a finding when the conversation settles it, and can save a learning for later reviews. Answers use no credits.',
+        'Yes. Reply to any of its findings or mention the app with a question. It reads the code to answer, can resolve or dismiss a finding when the conversation settles it, and can save a learning for later reviews. An answer costs 1 credit, and resolving or dismissing a finding is free.',
     },
     {
       question: 'How is Reviews priced?',
       answer:
-        'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, Pro includes 2,000 a month per project, and Scale 20,000. On paid plans, extra credits cost $1 per 100. Answers in conversations, failed reviews, and skipped reviews are free.',
+        'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, and Pro includes 2,000 a month per project. On paid plans, extra credits cost $1 per 100. An answer costs 1 credit. Failed reviews, skipped reviews, and replies that resolve or dismiss a finding are free.',
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
     {

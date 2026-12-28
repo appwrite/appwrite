@@ -1,10 +1,34 @@
 ---
 layout: article
 title: Grok Build
-description: Learn how you can add the Appwrite MCP server to Grok Build to interact with both the Appwrite API and documentation.
+description: Learn how to use Grok Build, formerly Cursor, with Appwrite through the Appwrite plugin, quick start prompts, and the Appwrite MCP server.
 ---
 
-{% section #quick-start-prompts step=1 title="Quick start prompts" %}
+Grok Build was called Cursor until November 30, 2026. These steps cover the Grok Build app and the `grok` terminal. Grok Build still reads Cursor's MCP configuration, so an Appwrite setup you made in Cursor keeps working.
+
+{% section #install-plugin step=1 title="Install the Appwrite plugin" %}
+
+The fastest way to get started with Appwrite in Grok Build is to install the **Appwrite plugin** from the Marketplace. The plugin includes agent skills and commands, giving Grok Build's agents the context they need to work with your Appwrite projects.
+
+To install the plugin:
+
+1. Visit the [Appwrite plugin](https://cursor.com/marketplace/appwrite) page in the Marketplace.
+2. Sign in with your Grok Build account.
+3. Click **Add to Grok Build**.
+
+You can also open **Customize** in the Grok Build sidebar, find the Appwrite plugin, and select **Install**.
+
+Once installed, add the remote Appwrite MCP server in [Step 3](#step-3) so Grok Build can call Appwrite APIs and search the documentation.
+
+{% info title="Prefer manual setup?" %}
+
+If you'd rather configure the MCP server individually, skip to [Step 3](#step-3).
+
+{% /info %}
+
+{% /section %}
+
+{% section #quick-start-prompts step=2 title="Quick start prompts" %}
 
 Get started quickly with these pre-built prompts for common Appwrite integrations:
 
@@ -21,25 +45,57 @@ Browse all quick start prompts
 
 {% /section %}
 
-{% section #step-2 step=2 title="Add the MCP server" %}
+{% section #step-3 step=3 title="Add the MCP server" %}
 
 Connect the Appwrite MCP server to Grok Build for deeper integration with the Appwrite API and documentation. It is a remote HTTP server, so there are no additional pre-requisites to install.
 
-Run the following command in your terminal to add the MCP server:
+You can **directly add the MCP server to Grok Build** using the following link:
+
+{% only_light %}
+{% cards %}
+
+{% cards_item href="https://cursor.com/install-mcp?name=appwrite&config=eyJ1cmwiOiJodHRwczovL21jcC5hcHB3cml0ZS5pby8ifQ==" title="Add to Grok Build" icon="grok-build" %}
+{% /cards_item %}
+
+{% /cards %}
+{% /only_light %}
+
+{% only_dark %}
+{% cards %}
+
+{% cards_item href="https://cursor.com/install-mcp?name=appwrite&config=eyJ1cmwiOiJodHRwczovL21jcC5hcHB3cml0ZS5pby8ifQ==" title="Add to Grok Build" icon="grok-build" %}
+{% /cards_item %}
+
+{% /cards %}
+{% /only_dark %}
+
+Or add the server to `~/.cursor/mcp.json` in your home directory. Both the Grok Build app and the `grok` terminal read this file:
+
+```json
+{
+    "mcpServers": {
+        "appwrite": {
+            "url": "https://mcp.appwrite.io/"
+        }
+    }
+}
+```
+
+If you only use the `grok` terminal, you can add the server from the command line instead:
 
 ```bash
 grok mcp add --transport http appwrite https://mcp.appwrite.io/
 ```
 
-The server uses OAuth for authentication. When Grok Build first connects to the server, your browser opens so you can sign in to your Appwrite account and authorize access. In case you are not prompted automatically, run `/mcps` in Grok Build, select **appwrite**, and press `i` to authenticate.
+The server uses OAuth for authentication. In the Grok Build app, open **Customize** in the sidebar and sign in to **appwrite**. In the `grok` terminal, run `/mcps`, select **appwrite**, and press `i`. Your browser opens so you can sign in to your Appwrite account and authorize access.
 
-You can verify the server is configured by running `grok mcp list` in your terminal or `/mcps` in a Grok Build session.
+You can verify the server is configured by running `grok mcp list` in your terminal or `/mcps` in a Grok Build session. You may need to restart Grok Build if it is unable to start the MCP server.
 
 {% /section %}
 
-{% section #step-3 step=3 title="Test the integration" %}
+{% section #step-4 step=4 title="Test the integration" %}
 
-Open a Grok Build session by running `grok` in your terminal and test your MCP integration. You can try out the following example prompts:
+Open the Agents Window in Grok Build, or run `grok` in your terminal, and test your MCP integration. You can try out the following example prompts:
 
 **Example prompts:**
 
@@ -49,5 +105,7 @@ Open a Grok Build session by running `grok` in your terminal and test your MCP i
 - `How do I set up real-time subscriptions in Appwrite?`
 - `Show me how to authenticate users with OAuth`
 - `How do I implement file uploads with Appwrite Storage?`
+
+![Create a new user in Appwrite project](/images/docs/mcp/cursor/cursor-create-user.avif)
 
 {% /section %}

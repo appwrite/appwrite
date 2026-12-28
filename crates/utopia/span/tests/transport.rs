@@ -33,8 +33,8 @@ fn server() -> (String, mpsc::Receiver<(String, Vec<u8>)>) {
         }
         let mut body = vec![0; length];
         reader.read_exact(&mut body).unwrap();
-        (&stream).write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").unwrap();
         sent.send((head, body)).unwrap();
+        (&stream).write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").unwrap();
     });
     (url, received)
 }
@@ -68,7 +68,23 @@ fn sends_on_the_current_runtime() {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
         HttpTransport::new().send(request(url));
-        // The send is spawned on this runtime, so keep it running until the server has the envelope.
+        // The send runs on the transport's background thread, so wait until the server has the envelope.
         tokio::task::spawn_blocking(move || arrives(received)).await.unwrap();
     });
+}
+
+#[test]
+fn flush_waits_for_in_flight_envelopes_after_runtime_drops() {
+    let (url, received) = server();
+    let transport = HttpTransport::new();
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        transport.send(request(url));
+    });
+    drop(runtime);
+    transport.flush(Duration::from_secs(5));
+    // By the time flush returns, the server has already received and answered the envelope.
+    let (head, body) = received.try_recv().expect("flush returned before the envelope was delivered");
+    assert!(head.starts_with("POST /api/1/envelope/ HTTP/1.1\r\n"), "{head}");
+    assert_eq!(body, b"{\"event_id\":\"1\"}\n");
 }

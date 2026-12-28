@@ -39,8 +39,8 @@ export default tseslint.config(
     ignores: [
       'dist/**',
       'node_modules/**',
-      'scripts/**',
-      'src/components/ui/**',
+      // Static files: the .ts files here are MPEG transport stream video segments.
+      'public/**',
       'src/components/pages/projects/$projectId/shared/connect-snippets/**',
       '.output',
       '.nitro',
@@ -48,14 +48,28 @@ export default tseslint.config(
   },
   ...tseslint.configs.recommended,
   {
+    // The router generator emits its own file-wide ESLint directive.
+    ignores: ['src/routeTree.gen.ts'],
+    linterOptions: { noInlineConfig: true },
+  },
+  {
     plugins: {
       'react-hooks': reactHooks,
       'unused-imports': unusedImports,
     },
     rules: {
-      '@typescript-eslint/no-unused-vars': 'error',
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+          destructuredArrayIgnorePattern: '^_',
+        },
+      ],
       'unused-imports/no-unused-imports': 'error',
-      'react-hooks/exhaustive-deps': 'warn',
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'error',
       'no-irregular-whitespace': [
         'error',
         { skipStrings: false, skipTemplates: false, skipJSXText: false },

@@ -2,11 +2,13 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Entire\Events;
 
+use Appwrite\Deployment\Deployments;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Modules\VCS\Http\GitHub\Deployment;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
+use Appwrite\Vcs\DeliveryRepositories;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
@@ -57,7 +59,7 @@ class Create extends Action
             ->inject('authorization')
             ->inject('bus')
             ->inject('getProjectDB')
-            ->inject('deploymentsFactory')
+            ->inject('deployments')
             ->inject('platform')
             ->callback($this->action(...));
     }
@@ -70,7 +72,7 @@ class Create extends Action
         Authorization $authorization,
         Bus $bus,
         callable $getProjectDB,
-        callable $deploymentsFactory,
+        Deployments $deployments,
         array $platform
     ) {
         /** @var Entire $vcs */
@@ -148,7 +150,7 @@ class Create extends Action
         try {
             foreach ($parsedPayloads as $parsedPayload) {
                 match (true) {
-                    \str_starts_with($event, 'ref.') => $this->handlePushEvent($parsedPayload, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
+                    \str_starts_with($event, 'ref.') => $this->handlePushEvent($parsedPayload, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments),
                     \str_starts_with($event, Entire::EVENT_INSTALLATION . '.') => $this->handleInstallationEvent($parsedPayload, $dbForPlatform, $authorization, $getProjectDB),
                     default => null,
                 };
@@ -350,45 +352,6 @@ class Create extends Action
     }
 
     /**
-     * Repositories with this provider repository id that are connected through an installation of this provider.
-     *
-     * @param array<Query> $queries
-     * @return array<Document>
-     */
-    private function findRepositories(string $providerRepositoryId, array $queries, Database $dbForPlatform, Authorization $authorization): array
-    {
-        $found = [];
-        $cursor = null;
-
-        do {
-            $page = $authorization->skip(fn () => $dbForPlatform->find('repositories', [
-                Query::equal('providerRepositoryId', [$providerRepositoryId]),
-                ...$queries,
-                Query::limit(100),
-                ...($cursor === null ? [] : [Query::cursorAfter($cursor)]),
-            ]));
-
-            $installationIds = \array_values(\array_unique(\array_filter(\array_map(fn (Document $repository) => $repository->getAttribute('installationId', ''), $page))));
-            $installations = empty($installationIds) ? [] : $authorization->skip(fn () => $dbForPlatform->find('installations', [
-                Query::equal('$id', $installationIds),
-                Query::equal('provider', ['entire']),
-                Query::limit(\count($installationIds)),
-            ]));
-            $installationIds = \array_map(fn (Document $installation) => $installation->getId(), $installations);
-
-            foreach ($page as $repository) {
-                if (\in_array($repository->getAttribute('installationId', ''), $installationIds, true)) {
-                    $found[] = $repository;
-                }
-            }
-
-            $cursor = \count($page) === 100 ? $page[\array_key_last($page)] : null;
-        } while ($cursor !== null && \count($found) < 100);
-
-        return \array_slice($found, 0, 100);
-    }
-
-    /**
      * Moves a repository's connection to the installation that delivered its
      * push. An Entire repository keeps its id when it moves to another
      * project, as when a GitHub mirror is detached, and only the installation
@@ -400,19 +363,9 @@ class Create extends Action
      * The site or function moves before the repository record, so a delivery
      * retried after a partial move still finds the record to move.
      */
-    private function moveRepository(Document $repository, Document $project, string $providerInstallationId, Database $dbForPlatform, Authorization $authorization, callable $getProjectDB): Document
+    private function moveRepository(Document $repository, Document $installation, Document $project, Database $dbForPlatform, Authorization $authorization, callable $getProjectDB): Document
     {
-        $current = $authorization->skip(fn () => $dbForPlatform->getDocument('installations', $repository->getAttribute('installationId', '')));
-        if ($providerInstallationId === '' || $current->getAttribute('providerInstallationId', '') === $providerInstallationId) {
-            return $repository;
-        }
-
-        $installation = $authorization->skip(fn () => $dbForPlatform->findOne('installations', [
-            Query::equal('provider', ['entire']),
-            Query::equal('providerInstallationId', [$providerInstallationId]),
-            Query::equal('projectInternalId', [$project->getSequence()]),
-        ]));
-        if ($installation->isEmpty()) {
+        if ($repository->getAttribute('installationId', '') === $installation->getId()) {
             return $repository;
         }
 
@@ -462,7 +415,7 @@ class Create extends Action
         Bus $bus,
         callable $getProjectDB,
         array $platform,
-        callable $deploymentsFactory,
+        Deployments $deployments,
     ) {
         $providerBranchDeleted = $parsedPayload['branchDeleted'] ?? false;
         $providerBranchCreated = $parsedPayload['branchCreated'] ?? false;
@@ -489,7 +442,8 @@ class Create extends Action
         }
 
         // Find associated repositories
-        $repositories = $this->findRepositories($providerRepositoryId, [], $dbForPlatform, $authorization);
+        $deliveryRepositories = new DeliveryRepositories($dbForPlatform, $authorization, 'entire');
+        $repositories = $deliveryRepositories->movable($providerRepositoryId, $providerInstallationId);
 
         // A delivery for a repository nothing deploys from needs no token
         if (empty($repositories)) {
@@ -579,8 +533,12 @@ class Create extends Action
 
             $attemptedAt = DateTime::now();
             try {
-                $repository = $this->moveRepository($repository, $project, $providerInstallationId, $dbForPlatform, $authorization, $getProjectDB);
-                $this->createGitDeployments($vcs, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, '', $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory);
+                $installation = $deliveryRepositories->receiving($repository, $project, $providerInstallationId);
+                if ($installation->isEmpty()) {
+                    continue;
+                }
+                $repository = $this->moveRepository($repository, $installation, $project, $dbForPlatform, $authorization, $getProjectDB);
+                $this->createGitDeployments($vcs, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, '', $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments);
             } catch (\Throwable $error) {
                 if ($deliveryId !== '' && !$this->hasDeployed($repository, $providerCommitHash, $providerBranch, $attemptedAt, $dbForPlatform, $authorization, $getProjectDB)) {
                     $authorization->skip(fn () => $dbForPlatform->deleteDocument('vcsCommentLocks', $claim));

@@ -16,6 +16,7 @@ use Utopia\Auth\Hashes\Sha;
 use Utopia\Auth\Proofs\Token;
 use Utopia\Auth\Store;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
@@ -125,7 +126,7 @@ class Authentication extends Action
         }
         // Counted before any state changes, so a rejected switch leaves the connection as it was.
         if (!empty($projectId) && !$realtime->addConnection($connectionId, $projectId, $user->getId(), APP_LIMIT_REALTIME_CONNECTIONS)) {
-            throw new Exception(Exception::REALTIME_POLICY_VIOLATION, 'Too many open connections. Close an existing connection and try again.');
+            throw new Exception(Exception::REALTIME_TOO_MANY_CONNECTIONS, 'Too many open connections. Close an existing connection and try again.');
         }
         // Capture the pre-auth userId and presence hold before unsubscribe() clears the
         // connection entry, so we can rebind account channels and carry or release the hold.
@@ -189,7 +190,7 @@ class Authentication extends Action
                 unset($realtime->connections[$connectionId]['presence']);
                 $sequence = (string) ($presenceHold['sequence'] ?? '');
                 if ($project !== null && !$project->isEmpty() && $previousUserId !== '' && $sequence !== '') {
-                    $deleted = $presenceState->releaseConnectionForUser($database, (string) $previousUserId, $sequence);
+                    $deleted = $presenceState->releaseConnectionForUser($database, (string) $previousUserId, $sequence, DateTime::now());
                     if ($deleted !== null) {
                         $presenceState->triggerPresenceDeleted($database, $project, (string) $previousUserId, $deleted, $publisherForUsage, $queueForEvents, $queueForRealtime);
                     }

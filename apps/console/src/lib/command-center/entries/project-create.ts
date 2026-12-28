@@ -144,7 +144,6 @@ const PROJECT_CREATE: CommandEntry[] = [
     permissionMessage: "You don't have permission to create videos.",
     keywords: ['streaming', 'upload', 'hls', 'dash'],
     available: (ctx) =>
-      Boolean(ctx.features.videos) &&
       canSeeProjectNavItem(ctx.access, ctx.features, 'videos'),
   }),
 ]

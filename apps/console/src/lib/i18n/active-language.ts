@@ -1,4 +1,7 @@
-import { loadDebugOverrides } from '@/lib/debug-overrides'
+import {
+  loadDebugOverrides,
+  type DebugLanguageOverride,
+} from '@/lib/debug-overrides'
 
 export type SupportedLanguage = 'en' | 'he' | 'ja'
 

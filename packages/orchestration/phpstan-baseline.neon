@@ -13,7 +13,7 @@ parameters:
 			path: src/Adapter/DockerAPI.php
 
 		-
-			message: '#^Binary operation "\*" between \(float\|int\<1, max\>\) and mixed results in an error\.$#'
+			message: '#^Binary operation "\*" between \(NAN\|float\<0\.0, max\>\|int\<1, max\>\) and mixed results in an error\.$#'
 			identifier: binaryOp.invalid
 			count: 1
 			path: src/Adapter/DockerAPI.php

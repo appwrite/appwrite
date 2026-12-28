@@ -84,7 +84,6 @@ export function HomeHashScroll() {
 
     if (root instanceof HTMLElement) {
       root.addEventListener('scroll', lockRootScroll, { passive: true })
-      lockRootScroll()
     }
 
     const onHashChange = () => {

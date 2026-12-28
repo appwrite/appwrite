@@ -1,16 +1,24 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Loader2, UserCheck } from 'lucide-react'
+import { Link2, Loader2, UserCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { Button } from '@/components/ui/button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import { buildConsoleUrl, copyToClipboard } from '@/lib/utils/context-menu'
 import type { Alert } from '@/lib/appwrite/monitors'
 import { RESOURCE_TYPES, formatLength } from '@/lib/alerts/metrics'
-import { PROBE_TYPES } from '@/lib/alerts/probes'
+import { PROBE_TYPES, probeFinding, probeNextStep } from '@/lib/alerts/probes'
 import { useT } from '@/lib/i18n/translate'
 import {
   useEscalations,
+  useMarkAlertNotificationsRead,
   useProject,
   useUpdateAlert,
 } from '@/lib/react-query/hooks'
@@ -47,6 +55,31 @@ function Stat({
         <p className="truncate text-[12px] text-muted-foreground">{note}</p>
       )}
     </div>
+  )
+}
+
+/** What the check that opened a probe monitor's alert found, when, and what to look at. */
+function Finding({ alert, scope }: { alert: Alert; scope: string }) {
+  const t = useT()
+  const nextStep = probeNextStep(alert)
+  return (
+    <section>
+      <h3 className="text-[17px] font-semibold leading-snug text-foreground">
+        {probeFinding(alert, t)}
+      </h3>
+      <p className="mt-1 text-[13px] text-muted-foreground">
+        {scope}
+        {' · '}
+        <DateTooltip
+          date={alert.checkedAt ?? alert.$createdAt}
+          showFormattedDate
+          showSeconds
+        />
+      </p>
+      {nextStep && (
+        <p className="mt-3 text-[13px] text-foreground">{t(nextStep)}</p>
+      )}
+    </section>
   )
 }
 
@@ -256,7 +289,7 @@ interface AlertDrawerProps {
   onAlertChange: (alert: Alert) => void
 }
 
-/** One alert: how far over its threshold it went, and its timeline. */
+/** One alert: what its check found or how far over its threshold it went, and its timeline. */
 export function AlertDrawer({
   projectId,
   open,
@@ -265,6 +298,7 @@ export function AlertDrawer({
   onAlertChange,
 }: AlertDrawerProps) {
   const t = useT()
+  useMarkAlertNotificationsRead(open ? alert?.$id : undefined)
   const firing = alert?.status === 'firing'
   const ratio = alert ? alertRatio(alert) : null
   const probe = PROBE_TYPES.find((entry) => entry.value === alert?.type)
@@ -280,12 +314,45 @@ export function AlertDrawer({
       onOpenChange={onOpenChange}
       title={alert?.name ?? t('Alert')}
       maxWidth="sm:max-w-2xl"
-      headerActions={alert ? <StatusPill status={alert.status} /> : null}
+      headerActions={
+        alert ? (
+          <div className="flex items-center gap-2">
+            <TooltipProvider delayDuration={0}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 w-8 shrink-0 p-0"
+                    // The feed's link opens this alert from anywhere, as alert emails do.
+                    onClick={() =>
+                      void copyToClipboard(
+                        'Link',
+                        buildConsoleUrl(
+                          `/projects/${projectId}/monitors/alerts?alert=${alert.$id}`,
+                        ),
+                      )
+                    }
+                  >
+                    <Link2 className="h-4 w-4" />
+                    <span className="sr-only">{t('Copy link')}</span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{t('Copy link')}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+            <StatusPill status={alert.status} />
+          </div>
+        ) : null
+      }
     >
       <>
         <div className="border-t border-border shrink-0" />
         {alert && (
           <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6">
+            {probe && <Finding alert={alert} scope={scope} />}
+
             <div className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-3">
               <Stat
                 label={
@@ -302,11 +369,13 @@ export function AlertDrawer({
                   firing ? alert.value : alert.peak,
                 )}
                 note={
-                  ratio
-                    ? `${ratio} ${t('the threshold')}`
-                    : alertCondition(alert, t)
+                  probe
+                    ? undefined
+                    : ratio
+                      ? `${ratio} ${t('the threshold')}`
+                      : alertCondition(alert, t)
                 }
-                hot={firing}
+                hot={firing && !probe}
               />
               <Stat
                 label={firing ? t('Firing for') : t('Fired for')}
@@ -330,20 +399,18 @@ export function AlertDrawer({
 
             <Escalation projectId={projectId} alert={alert} />
 
-            <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-y-2 text-[13px]">
-              <dt className="text-muted-foreground">
-                {probe ? t('Result') : t('Condition')}
-              </dt>
-              <dd className="text-foreground">{alertCondition(alert, t)}</dd>
-              <dt className="text-muted-foreground">{t('Watches')}</dt>
-              <dd className="truncate text-foreground">{scope}</dd>
-              <dt className="text-muted-foreground">
-                {probe ? t('Peak latency') : t('Peak')}
-              </dt>
-              <dd className="text-foreground">
-                {formatAlertValue(alert, alert.peak)}
-              </dd>
-            </dl>
+            {!probe && (
+              <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-y-2 text-[13px]">
+                <dt className="text-muted-foreground">{t('Condition')}</dt>
+                <dd className="text-foreground">{alertCondition(alert, t)}</dd>
+                <dt className="text-muted-foreground">{t('Watches')}</dt>
+                <dd className="truncate text-foreground">{scope}</dd>
+                <dt className="text-muted-foreground">{t('Peak')}</dt>
+                <dd className="text-foreground">
+                  {formatAlertValue(alert, alert.peak)}
+                </dd>
+              </dl>
+            )}
 
             <section>
               <h3 className="mb-3 text-[13px] font-semibold text-foreground">
@@ -351,7 +418,11 @@ export function AlertDrawer({
               </h3>
               <ol className="space-y-4 border-s border-border ps-0 [&>li]:-ms-[5px]">
                 <Step tone="firing" title={t('Started firing')}>
-                  <DateTooltip date={alert.$createdAt} />
+                  <DateTooltip
+                    date={alert.$createdAt}
+                    showFormattedDate
+                    showSeconds
+                  />
                 </Step>
                 {alert.notifications > 1 && (
                   <Step tone="muted" title={t('Still firing')}>
@@ -363,12 +434,20 @@ export function AlertDrawer({
                 )}
                 {alert.acknowledgedAt && (
                   <Step tone="muted" title={acknowledgedBy(alert, t)}>
-                    <DateTooltip date={alert.acknowledgedAt} />
+                    <DateTooltip
+                      date={alert.acknowledgedAt}
+                      showFormattedDate
+                      showSeconds
+                    />
                   </Step>
                 )}
                 {alert.resolvedAt ? (
                   <Step tone="resolved" title={t('Resolved')}>
-                    <DateTooltip date={alert.resolvedAt} />
+                    <DateTooltip
+                      date={alert.resolvedAt}
+                      showFormattedDate
+                      showSeconds
+                    />
                   </Step>
                 ) : (
                   <Step tone="muted" title={t('Waiting for recovery')}>

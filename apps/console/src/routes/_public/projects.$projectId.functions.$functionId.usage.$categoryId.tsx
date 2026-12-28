@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { resourceUsageCategories } from '@/components/pages/projects/$projectId/shared/ResourceUsage'
+import { resourceUsageCategories } from '@/components/pages/projects/$projectId/shared/resource-usage-categories'
 
 /** Names the open category; the parent Usage route renders it. */
 export const Route = createFileRoute(

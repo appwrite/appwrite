@@ -1,3 +1,4 @@
+import { toRowCellValue } from '@/lib/database-row-inline-edits'
 import { cn } from '@/lib/utils'
 import { getColumnIcon } from '@/lib/utils/column-icons'
 import type { MysqlTableColumnRow } from '@/lib/mysql-sql'
@@ -22,7 +23,6 @@ import {
   computeMysqlRowsTableWidthPx,
   getMysqlRowsDataColumnColStyle,
   getMysqlRowsDataColumnHeaderStyle,
-  MYSQL_BODY_CELL_BORDER_CLASS,
   MYSQL_DATA_COLUMN_RESIZE_RAIL_HANDLE_CLASS,
   MYSQL_HEADER_CELL_BORDER_CLASS,
   MYSQL_ROWS_TABLE_EDGE_COL_PX,
@@ -410,7 +410,7 @@ export function MysqlRowsSpreadsheet({
                             rowKey={rowKey}
                             column={column}
                             identity={identity}
-                            originalValue={rawValue as never}
+                            originalValue={toRowCellValue(rawValue)}
                             canWrite={canWrite}
                             className={
                               isLastColumn ? 'border-e-0' : undefined

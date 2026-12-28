@@ -169,11 +169,7 @@ class Paypal extends OAuth2
     {
         $user = $this->getUser($accessToken);
 
-        if ($user['verified_account'] ?? false) {
-            return true;
-        }
-
-        return false;
+        return $this->isTrue($user['verified_account'] ?? null);
     }
 
     /**

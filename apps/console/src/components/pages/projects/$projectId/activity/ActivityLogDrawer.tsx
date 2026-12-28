@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react'
-import { Browser, Flag, type Models } from '@appwrite.io/console'
+import { Browser, Flag } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
@@ -9,6 +9,7 @@ import { HostnameFaviconIcon } from '@/components/global/shared/HostnameFaviconI
 import { cn } from '@/lib/utils'
 import { formatIpForDisplay } from '@/lib/format-ip'
 import {
+  type ActivityEvent,
   formatActivityEventJson,
   getActivityCountryCode,
   getActivityCountryDisplayName,
@@ -65,7 +66,7 @@ export interface ActivityDrawerDisplay {
 interface ActivityLogDrawerProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  event: Models.ActivityEvent | null
+  event: ActivityEvent | null
   display: ActivityDrawerDisplay | null
   /** Resolves the actor photo for regular project users. */
   projectId?: string

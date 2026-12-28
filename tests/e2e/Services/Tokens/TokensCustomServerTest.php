@@ -9,8 +9,10 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
+use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
 
@@ -19,6 +21,7 @@ final class TokensCustomServerTest extends Scope
     use TokensBase;
     use ProjectCustom;
     use SideServer;
+    use WithoutHandover;
 
     private static array $tokenData = [];
 
@@ -63,7 +66,7 @@ final class TokensCustomServerTest extends Scope
 
         $fileId = $file['body']['$id'];
 
-        $token = $this->client->call(Client::METHOD_POST, '/tokens/buckets/' . $bucketId . '/files/' . $fileId, array_merge([
+        $token = $this->clientWithoutHandover()->call(Client::METHOD_POST, '/tokens/buckets/' . $bucketId . '/files/' . $fileId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id']
         ], $this->getHeaders()));
@@ -120,7 +123,7 @@ final class TokensCustomServerTest extends Scope
         $fileId = $file['body']['$id'];
 
         // Failure case: Expire date is in the past
-        $token = $this->client->call(Client::METHOD_POST, '/tokens/buckets/' . $bucketId . '/files/' . $fileId, array_merge([
+        $token = $this->clientWithoutHandover()->call(Client::METHOD_POST, '/tokens/buckets/' . $bucketId . '/files/' . $fileId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id']
         ], $this->getHeaders()), [
@@ -130,7 +133,7 @@ final class TokensCustomServerTest extends Scope
         $this->assertStringContainsString('Value must be valid date in the future', (string) $token['body']['message']);
 
         // Success case: No expire date
-        $token = $this->client->call(Client::METHOD_POST, '/tokens/buckets/' . $bucketId . '/files/' . $fileId, array_merge([
+        $token = $this->clientWithoutHandover()->call(Client::METHOD_POST, '/tokens/buckets/' . $bucketId . '/files/' . $fileId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id']
         ], $this->getHeaders()));
@@ -145,7 +148,7 @@ final class TokensCustomServerTest extends Scope
         $tokenId = $data['tokenId'];
 
         // Failure case: Expire date is in the past
-        $token = $this->client->call(Client::METHOD_PATCH, '/tokens/' . $tokenId, [
+        $token = $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/tokens/' . $tokenId, [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getProject()['apiKey'],
@@ -157,7 +160,7 @@ final class TokensCustomServerTest extends Scope
 
         // Success case: Finite expiry
         $expiry = date('Y-m-d', strtotime("tomorrow"));
-        $token = $this->client->call(Client::METHOD_PATCH, '/tokens/' . $tokenId, [
+        $token = $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/tokens/' . $tokenId, [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getProject()['apiKey'],
@@ -170,7 +173,7 @@ final class TokensCustomServerTest extends Scope
         $this->assertTrue($dateValidator->isValid($token['body']['expire']));
 
         // Success case: Infinite expiry
-        $token = $this->client->call(Client::METHOD_PATCH, '/tokens/' . $tokenId, array_merge([
+        $token = $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/tokens/' . $tokenId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
@@ -183,18 +186,22 @@ final class TokensCustomServerTest extends Scope
     public function testListTokens(): void
     {
         $data = $this->setupToken();
-        $res = $this->client->call(
-            Client::METHOD_GET,
-            '/tokens/buckets/' . $data['bucketId'] . '/files/' . $data['fileId'],
-            [
-                'content-type' => 'application/json',
-                'x-appwrite-project' => $this->getProject()['$id'],
-                'x-appwrite-key' => $this->getProject()['apiKey'],
-            ]
-        );
-
+        $client = $this->clientWithoutHandover();
+        $path = '/tokens/buckets/' . $data['bucketId'] . '/files/' . $data['fileId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $res = $client->call(Client::METHOD_GET, $path, $headers);
         $this->assertIsArray($res['body']);
         $this->assertEquals(200, $res['headers']['status-code']);
+
+        $filtered = $client->call(Client::METHOD_GET, $path, $headers, [
+            'queries' => [Query::isNull('expire')->toString()],
+        ]);
+        $this->assertSame(200, $filtered['headers']['status-code']);
+        $this->assertContains($data['tokenId'], \array_column($filtered['body']['tokens'], '$id'));
     }
 
     public function testDeleteToken(): void
@@ -205,7 +212,7 @@ final class TokensCustomServerTest extends Scope
         $fileId = $data['fileId'];
 
         // Create a new token to delete
-        $token = $this->client->call(Client::METHOD_POST, '/tokens/buckets/' . $bucketId . '/files/' . $fileId, array_merge([
+        $token = $this->clientWithoutHandover()->call(Client::METHOD_POST, '/tokens/buckets/' . $bucketId . '/files/' . $fileId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id']
         ], $this->getHeaders()));
@@ -213,12 +220,24 @@ final class TokensCustomServerTest extends Scope
         $this->assertEquals(201, $token['headers']['status-code']);
         $tokenId = $token['body']['$id'];
 
-        $res = $this->client->call(Client::METHOD_DELETE, '/tokens/' . $tokenId, [
+        $client = $this->clientWithoutHandover();
+        $headers = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getProject()['apiKey'],
-        ]);
+        ];
+        $path = '/tokens/' . $tokenId;
+        $read = $client->call(Client::METHOD_GET, $path, $headers);
+        $this->assertSame(200, $read['headers']['status-code']);
+        $this->assertSame($tokenId, $read['body']['$id']);
+        $this->assertSame($bucketId . ':' . $fileId, $read['body']['resourceId']);
 
-        $this->assertEquals(204, $res['headers']['status-code']);
+        $deleted = $client->call(Client::METHOD_DELETE, $path, $headers);
+        $this->assertSame(204, $deleted['headers']['status-code']);
+        foreach ([Client::METHOD_GET, Client::METHOD_DELETE] as $method) {
+            $missing = $client->call($method, $path, $headers);
+            $this->assertSame(404, $missing['headers']['status-code']);
+            $this->assertSame('token_not_found', $missing['body']['type']);
+        }
     }
 }

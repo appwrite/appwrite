@@ -48,7 +48,22 @@ describe('zero docs', () => {
     globals.localStorage = originalLocalStorage
   })
 
-  test('stay hidden while the zero flag is off', () => {
+  test('are open on Cloud, where Zero is generally available', () => {
+    expect(isFeatureGatedDocsSlugHidden('zero')).toBe(false)
+    expect(isFeatureGatedDocsSlugHidden('tooling/command-line/zero')).toBe(false)
+    expect(
+      isFeatureGatedDocsSlugHidden('zero', { deferZeroOnServer: true }),
+    ).toBe(false)
+    expect(hrefs(getDocsGlobalNav('developers'))).toContain('/docs/zero')
+    expect(sectionNavHrefs()).toContain('/docs/tooling/command-line/zero')
+    expect(getDocsSitemapEntries().some((entry) => isZeroPath(entry.path))).toBe(
+      true,
+    )
+  })
+
+  test('hide once the zero flag is turned off', () => {
+    setDebugProfileFeatureOverride('zero', false)
+
     expect(isFeatureGatedDocsSlugHidden('zero')).toBe(true)
     expect(isFeatureGatedDocsSlugHidden('tooling/command-line/zero')).toBe(true)
     expect(
@@ -65,25 +80,16 @@ describe('zero docs', () => {
     expect(getDocsSitemapEntries().some((entry) => isZeroPath(entry.path))).toBe(
       false,
     )
-  })
 
-  test('open once the zero flag is on', () => {
     setDebugProfileFeatureOverride('zero', true)
-
     expect(isFeatureGatedDocsSlugHidden('zero')).toBe(false)
-    expect(isFeatureGatedDocsSlugHidden('tooling/command-line/zero')).toBe(false)
-    expect(hrefs(getDocsGlobalNav('developers'))).toContain('/docs/zero')
-    expect(sectionNavHrefs()).toContain('/docs/tooling/command-line/zero')
-
-    setDebugProfileFeatureOverride('zero', false)
-    expect(isFeatureGatedDocsSlugHidden('zero')).toBe(true)
   })
 
-  test('the server does not block a reload before the browser applies the flag', () => {
+  test('the server serves them on Cloud, Markdown exports included', () => {
     globals.window = undefined
     expect(
       isFeatureGatedDocsSlugHidden('zero', { deferZeroOnServer: true }),
     ).toBe(false)
-    expect(isFeatureGatedDocsSlugHidden('zero')).toBe(true)
+    expect(isFeatureGatedDocsSlugHidden('zero')).toBe(false)
   })
 })

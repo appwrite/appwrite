@@ -1,9 +1,9 @@
 <?php
 
-use Appwrite\Autogravity\Client as AutogravityClient;
-use Appwrite\Autogravity\Detector as AutogravityDetector;
 use Appwrite\Certificates\Certificates;
 use Appwrite\Database\Factory as DatabaseFactory;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Alert as AlertPublisher;
 use Appwrite\Event\Publisher\Audit as AuditPublisher;
@@ -15,7 +15,6 @@ use Appwrite\Event\Publisher\Execution as ExecutionPublisher;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Publisher\Jobs as JobsPublisher;
 use Appwrite\Event\Publisher\Mail as MailPublisher;
-use Appwrite\Event\Publisher\Maintenance as MaintenancePublisher;
 use Appwrite\Event\Publisher\Messaging as MessagingPublisher;
 use Appwrite\Event\Publisher\Migration as MigrationPublisher;
 use Appwrite\Event\Publisher\Notification as NotificationPublisher;
@@ -25,8 +24,6 @@ use Appwrite\Event\Publisher\StatsResources as StatsResourcesPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Publisher\Video as VideoPublisher;
 use Appwrite\Execution\Store as ExecutionStore;
-use Appwrite\Exiftool\Client as ExiftoolClient;
-use Appwrite\Geo\Client as GeoClient;
 use Appwrite\Locking\Locks;
 use Appwrite\Logs\Adapter\ClickHouse as LogsClickHouse;
 use Appwrite\Logs\Logs;
@@ -36,10 +33,8 @@ use Appwrite\Messaging\PushService;
 use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Network\Validator\PublicURL;
-use Appwrite\Platform\Modules\Storage\Config\StorageCacheControl;
 use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\PubSub\Adapter\Pool as PubSubPool;
-use Appwrite\Screenshots\Client as ScreenshotsClient;
 use Appwrite\Storage\Uploads;
 use Appwrite\Usage\Connection as UsageConnection;
 use Appwrite\Utopia\Database\Documents\Project;
@@ -61,6 +56,7 @@ use Utopia\Client\Pool as HttpClientPool;
 use Utopia\Client\Psr18\StreamingClientInterface;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
+use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
@@ -128,14 +124,6 @@ $container->set('clientForWebhooks', fn () => new Client(new CurlAdapter(options
         \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_ALLOWED_INTERNAL_ADDRESSES', '')))),
     )
 )), []);
-$container->set('clientForAvatars', fn () => (new Client(new CurlAdapter(options: [
-    \CURLOPT_MAXFILESIZE_LARGE => APP_STORAGE_READ_BUFFER,
-]), new PublicInternet(
-    ...\array_map(
-        fn (string $range) => new IPRange($range),
-        \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_ALLOWED_INTERNAL_ADDRESSES', '')))),
-    )
-)))->withConnectTimeout(5)->withTimeout(15), []);
 
 // Checked before connecting, for hosts a request accepts. Resolves through _APP_DNS_EXTERNAL,
 // falling back to _APP_DNS, never the container's own resolver.
@@ -170,36 +158,6 @@ $container->set('jobs', function () {
     }
 
     return new Jobs($client);
-}, []);
-
-$container->set('screenshots', function () {
-    $client = (new Client(new CurlAdapter()))
-        ->withBaseUri(System::getEnv('_APP_BROWSER_HOST', 'http://appwrite-browser:3000/v1'))
-        ->withTimeout((int) System::getEnv('_APP_SITES_TIMEOUT', 60));
-
-    return new ScreenshotsClient($client);
-}, []);
-
-$container->set('autogravity', function (Cache $cache) {
-    $host = System::getEnv('_APP_AUTOGRAVITY_HOST', '');
-    $client = $host === ''
-        ? null
-        : (new Client(new SwooleClientAdapter()))
-            ->withBaseUri($host)
-            ->withTimeout(30);
-
-    return new AutogravityDetector($client === null ? null : new AutogravityClient($client), $cache);
-}, ['cache']);
-
-$container->set('exiftool', function () {
-    $host = System::getEnv('_APP_EXIFTOOL_HOST', '');
-    $client = $host === ''
-        ? null
-        : (new Client(new SwooleClientAdapter()))
-            ->withBaseUri($host)
-            ->withTimeout(30);
-
-    return new ExiftoolClient($client);
 }, []);
 
 $container->set('telemetry', fn () => new NoTelemetry(), []);
@@ -299,9 +257,10 @@ $container->set('usageConnection', function () {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
 
     $connection = System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection);
     if ($connection === '') {
@@ -325,9 +284,10 @@ $container->set('executionStore', function (): ExecutionStore {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
     $connection = System::getEnv(
         '_APP_CONNECTIONS_DB_EXECUTIONS',
         System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection)
@@ -352,9 +312,10 @@ $container->set('logs', function () {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
     $connection = System::getEnv(
         '_APP_CONNECTIONS_DB_EXECUTIONS',
         System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection)
@@ -397,11 +358,6 @@ $container->set('publisherForDeletes', fn (Publisher $publisher) => new DeletePu
     new Queue(System::getEnv('_APP_DELETE_QUEUE_NAME', Event::DELETE_QUEUE_NAME))
 ), ['publisher']);
 
-$container->set('publisherForMaintenance', fn (Publisher $publisher) => new MaintenancePublisher(
-    $publisher,
-    new Queue(System::getEnv('_APP_MAINTENANCE_QUEUE_NAME', Event::MAINTENANCE_QUEUE_NAME))
-), ['publisher']);
-
 $container->set('publisherForMails', fn (Publisher $publisher) => new MailPublisher(
     $publisher,
     new Queue(System::getEnv('_APP_MAILS_QUEUE_NAME', Event::MAILS_QUEUE_NAME))
@@ -431,8 +387,11 @@ $container->set('databaseFactory', fn (Registry $register, Group $pools, Cache $
 $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(
     APP_DATABASE_TIMEOUT_MILLISECONDS_API,
     APP_DATABASE_QUERY_MAX_VALUES,
-    ['host' => \gethostname(), 'project' => 'console']
+    ['host' => \gethostname(), 'project' => 'console', 'scope' => 'boot']
 ), ['databaseFactory']);
+
+// Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
+$container->set('projectKeys', fn (Database $dbForPlatform) => new Keys($dbForPlatform, new Env()), ['dbForPlatform']);
 
 $container->set('cache', function (Registry $register, Telemetry $telemetry) {
     $cache = $register->get('cache', fresh: true);
@@ -441,14 +400,12 @@ $container->set('cache', function (Registry $register, Telemetry $telemetry) {
     return $cache;
 }, ['register', 'telemetry']);
 
-$container->set('cacheControlForStorage', fn () => fn (StorageCacheControl $config): string => \sprintf('private, max-age=%d', $config->maxAge));
-
 // Cloud replaces this with a Fastly purge of the video Surrogate-Key.
 // Self-hosted has no CDN in front of playback, so the default does nothing.
 $container->set('purgeVideoSegmentCache', fn () => new SegmentCache());
 
 
-$container->set('locks', fn (Group $pools) => Locks::using($pools), ['pools']);
+$container->set('locks', fn (Group $pools) => new Locks($pools), ['pools']);
 
 $container->set('uploads', fn (Group $pools) => new Uploads(fn (callable $callback): mixed => $pools->get('lock')->use($callback)), ['pools']);
 
@@ -467,6 +424,11 @@ function getDevice(string $root, string $connection = '', (ClientInterface&Strea
     $s3Region = System::getEnv('_APP_STORAGE_S3_REGION', '');
     $s3Bucket = System::getEnv('_APP_STORAGE_S3_BUCKET', '');
     $hasS3Configuration = $s3AccessKey !== '' && $s3AccessSecret !== '' && $s3Bucket !== '';
+
+    // Function and site code can have a connection of its own, apart from every other file.
+    if ($connection === '' && \array_any([APP_STORAGE_FUNCTIONS, APP_STORAGE_SITES, APP_STORAGE_BUILDS], fn (string $folder): bool => \str_starts_with($root . '/', $folder . '/'))) {
+        $connection = System::getEnv('_APP_CONNECTIONS_STORAGE_CODE', '');
+    }
 
     // An explicit connection remains authoritative. Otherwise the generic S3
     // configuration takes precedence and the legacy internal DSN is a fallback.
@@ -571,13 +533,6 @@ $container->set('cacheClient', fn () => new HttpClientPool(new Connections(
     timeout: 1.0,
 )), []);
 
-$container->set('geoClient', function () {
-    $endpoint = System::getEnv('_APP_GEO_ENDPOINT', '');
-    $secret = System::getEnv('_APP_GEO_SECRET', '');
-
-    return empty($endpoint) || empty($secret) ? null : GeoClient::pooled($endpoint, $secret);
-}, []);
-
 $container->set('passwordsDictionary', fn ($register) => $register->get('passwordsDictionary'), ['register']);
 
 $container->set('servers', function () {
@@ -595,12 +550,6 @@ $container->set('promiseAdapter', fn ($register) => $register->get('promiseAdapt
 $container->set('vcsFactory', fn (Cache $cache) => new VcsFactory($cache, new Client(new CurlAdapter())), ['cache']);
 $container->set('installationTokens', fn () => new InstallationTokens(), []);
 $container->set('repositoryWebhooks', fn (VcsFactory $vcsFactory) => new RepositoryWebhooks($vcsFactory), ['vcsFactory']);
-
-$container->set('vcsProviders', fn (VcsFactory $vcsFactory) => fn () => $vcsFactory->getProviders(), ['vcsFactory']);
-
-$container->set('vcsConfigured', fn (VcsFactory $vcsFactory) => fn (string $provider) => $vcsFactory->isConfigured($provider), ['vcsFactory']);
-
-$container->set('vcsWebhookSecret', fn (VcsFactory $vcsFactory) => fn (string $provider) => $vcsFactory->getWebhookSecret($provider), ['vcsFactory']);
 
 $container->set('plan', fn () => []);
 

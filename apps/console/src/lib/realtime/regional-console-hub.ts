@@ -60,7 +60,6 @@ function anchorProjectId(hub: HubState): string | null {
 }
 
 async function attachListener(
-  endpointKey: string,
   hub: HubState,
   id: symbol,
 ): Promise<void> {
@@ -131,7 +130,7 @@ export async function registerRegionalConsoleRealtimeListener(
       handler,
       subscription: null,
     })
-    await attachListener(endpointKey, hub, id)
+    await attachListener(hub, id)
   })
 
   return async () => {

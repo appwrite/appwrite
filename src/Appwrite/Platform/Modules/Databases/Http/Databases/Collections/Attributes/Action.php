@@ -493,11 +493,14 @@ abstract class Action extends DatabasesAction
                 ]), $this->getPendingAttributes($dbForProject->getDocument('database_' . $db->getSequence(), $relatedCollection->getId())));
                 $dbForProject->createDocument('attributes', $twoWayAttribute);
             } catch (DuplicateException) {
+                $dbForProject->deleteDocument('attributes', $attribute->getId());
                 throw new Exception($this->getDuplicateException(), params: [$twoWayKey]);
             } catch (LimitException) {
+                $dbForProject->deleteDocument('attributes', $attribute->getId());
                 throw new Exception($this->getLimitException(), params: [$relatedCollection->getId()]);
-            } catch (StructureException) {
-                throw new Exception($this->getStructureException());
+            } catch (StructureException $e) {
+                $dbForProject->deleteDocument('attributes', $attribute->getId());
+                throw new Exception($this->getStructureException(), $e->getMessage());
             } catch (Throwable $e) {
                 $dbForProject->deleteDocument('attributes', $attribute->getId());
                 throw $e;
@@ -536,6 +539,14 @@ abstract class Action extends DatabasesAction
         return $attribute;
     }
 
+    /**
+     * Bytes an integer column needs to hold every value in [min, max].
+     */
+    protected function getIntegerSize(int $min, int $max): int
+    {
+        return $min >= -2147483648 && $max <= 2147483647 ? 4 : 8;
+    }
+
     protected function updateAttribute(string $databaseId, string $collectionId, string $key, Database $dbForProject, callable $getDatabasesDB, Event $queueForEvents, Authorization $authorization, string $type, ?int $size = null, ?string $filter = null, string|bool|int|float|array|null $default = null, ?bool $required = null, int|float|null $min = null, int|float|null $max = null, ?array $elements = null, array $options = [], ?string $newKey = null, ?string $description = null): Document
     {
         $db = $authorization->skip(fn () => $dbForProject->getDocument('databases', $databaseId));
@@ -557,18 +568,18 @@ abstract class Action extends DatabasesAction
         }
 
         if ($attribute->getAttribute('status') !== 'available') {
-            throw new Exception($this->getNotAvailableException());
+            throw new Exception($this->getNotAvailableException(), params: [$key]);
         }
 
         if (!AttributeDefinition::sameType($attribute->getAttribute('type', ''), $type)) {
-            throw new Exception($this->getTypeInvalidException());
+            throw new Exception($this->getTypeInvalidException(), params: [$key]);
         }
 
         // The discriminator for a formatted string is persisted as 'format', and is
         // the empty string for a plain one, while the plain string endpoint passes
         // no filter at all.
         if ($attribute->getAttribute('type') === ColumnType::String->value && $attribute->getAttribute('format', '') !== ($filter ?? '')) {
-            throw new Exception($this->getTypeInvalidException());
+            throw new Exception($this->getTypeInvalidException(), params: [$key]);
         }
 
         if ($required && isset($default)) {
@@ -623,6 +634,18 @@ abstract class Action extends DatabasesAction
                     }
                 } else {
                     $validator = new Range($min, $max, ColumnType::Integer->value);
+
+                    // Widen, never narrow: narrowing would truncate stored values.
+                    if (
+                        $attribute->getAttribute('format') === APP_DATABASE_ATTRIBUTE_INT_RANGE
+                        && !$attribute->getAttribute('array', false)
+                    ) {
+                        $intSize = $this->getIntegerSize((int) $min, (int) $max);
+                        if ($intSize > (int) ($attribute->getAttribute('size', 4))) {
+                            $size = $intSize;
+                            $attribute->setAttribute('size', $intSize);
+                        }
+                    }
                 }
 
                 if (!is_null($default) && !$validator->isValid($default)) {
@@ -648,7 +671,7 @@ abstract class Action extends DatabasesAction
                     }
                 }
 
-                if (!is_null($default) && !in_array($default, $elements)) {
+                if (!is_null($default) && !in_array($default, $elements, true)) {
                     throw new Exception($this->getInvalidValueException(), 'Default value not found in elements');
                 }
 
@@ -675,10 +698,12 @@ abstract class Action extends DatabasesAction
                         onDelete: isset($options['onDelete']) ? RelationshipDeleteAction::from($options['onDelete']) : null,
                     ),
                 );
+            } catch (DuplicateException) {
+                throw new Exception($this->getDuplicateException(), params: [$newKey ?: $key]);
             } catch (IndexException) {
                 throw new Exception(Exception::INDEX_INVALID);
             } catch (LimitException) {
-                throw new Exception($this->getLimitException(), params: [$collectionId]);
+                throw new Exception($this->getLimitException(), params: [$collection->getId()]);
             } catch (RelationshipException $e) {
                 throw new Exception(Exception::RELATIONSHIP_VALUE_INVALID, $e->getMessage());
             } catch (StructureException $e) {
@@ -714,11 +739,11 @@ abstract class Action extends DatabasesAction
                     ),
                 );
             } catch (DuplicateException) {
-                throw new Exception($this->getDuplicateException(), params: [$key]);
+                throw new Exception($this->getDuplicateException(), params: [$newKey ?: $key]);
             } catch (IndexException $e) {
                 throw new Exception($this->getInvalidIndexException(), $e->getMessage());
             } catch (LimitException) {
-                throw new Exception($this->getLimitException(), params: [$collectionId]);
+                throw new Exception($this->getLimitException(), params: [$collection->getId()]);
             } catch (TruncateException) {
                 throw new Exception($this->getInvalidResizeException());
             }
@@ -758,6 +783,10 @@ abstract class Action extends DatabasesAction
         }
 
         $dbForProject->purgeCachedDocument('database_' . $db->getSequence(), $collection->getId());
+
+        if (\in_array($type, [ColumnType::String->value, ColumnType::Varchar->value, ColumnType::Text->value, ColumnType::MediumText->value, ColumnType::LongText->value], true)) {
+            $attribute->setAttribute('encrypt', \in_array('encrypt', $attribute->getAttribute('filters', []), true));
+        }
 
         $queueForEvents
             ->setContext('database', $db)

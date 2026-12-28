@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Alerts\Http\Escalations;
 
 use Appwrite\Alert\Escalation;
+use Appwrite\Alert\Escalations;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -83,8 +84,9 @@ class Create extends Base
 
         try {
             $document = $authorization->skip(fn () => $dbForPlatform->createDocument('escalations', new Document([
-                '$id' => $escalationId,
+                '$id' => Escalations::id((string) $team->getSequence(), $escalationId),
                 '$permissions' => [],
+                'escalationId' => $escalationId,
                 'name' => $name,
                 'teamId' => $team->getId(),
                 'teamInternalId' => (string) $team->getSequence(),

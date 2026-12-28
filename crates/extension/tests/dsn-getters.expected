@@ -75,8 +75,8 @@ two extra args !! ArgumentCountError: Utopia\DSN\DSN::getPort() expects exactly 
 reflection invoke => "user"
 first-class callable => "mysql"
 array_map => ["mysql","user","pa@ss","db.example.com","3306","app","charset=utf8&x=1"]
-no constructor !! Exception: Failed to retrieve reference to `$this`
-sub no constructor !! Exception: Failed to retrieve reference to `$this`
+no constructor !! Error: Object of class Utopia\DSN\DSN is not initialized
+sub no constructor !! Error: Object of class Utopia\DSN\DSN is not initialized
 static call !! Error: Non-static method Utopia\DSN\DSN::getHost() cannot be called statically
 held => [2000,"db.example.com","pa@ss"]
 after free => "cache"

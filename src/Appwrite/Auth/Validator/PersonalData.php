@@ -50,11 +50,11 @@ class PersonalData extends Password
         $phone = $this->phone ?? '';
 
         if (!$this->strict) {
-            $password = strtolower($password);
-            $userId = strtolower($userId);
-            $email = strtolower($email);
-            $name = strtolower($name);
-            $phone = strtolower($phone);
+            $password = \mb_strtolower($password);
+            $userId = \mb_strtolower($userId);
+            $email = \mb_strtolower($email);
+            $name = \mb_strtolower($name);
+            $phone = \mb_strtolower($phone);
         }
 
         if ($userId && strpos($password, $userId) !== false) {
@@ -83,7 +83,7 @@ class PersonalData extends Password
 
         foreach ($this->denyList as $term) {
             if (!$this->strict) {
-                $term = strtolower($term);
+                $term = \mb_strtolower($term);
             }
 
             if ($term !== '' && str_contains($password, $term)) {

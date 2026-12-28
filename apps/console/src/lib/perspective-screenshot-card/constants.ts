@@ -1,4 +1,4 @@
-import { COVER_WIDTH } from '@/lib/cover-generator/constants'
+
 
 /** Default 3D card transform for perspective product mockups. */
 export const PERSPECTIVE_SCREENSHOT_CARD_TRANSFORM = {
@@ -25,35 +25,6 @@ export const COVER_SCREENSHOT_ANGLED_DEFAULTS = {
   /** Scales from the bottom-right corner to fill the right edge and bottom strip. */
   displayScale: 1.65,
 } as const
-
-export const PERSPECTIVE_SCREENSHOT_CARD_SURFACE = {
-  borderRadius: 24,
-  background: '#17171c',
-  border: '1px solid rgba(255, 255, 255, 0.08)',
-  boxShadow: '0 40px 100px rgba(0, 0, 0, 0.55)',
-} as const
-
-export function buildPerspectiveScreenshotCardTransform(options?: {
-  rotateX?: number
-  rotateY?: number
-  rotateZ?: number
-  translateX?: number
-  translateY?: number
-}): string {
-  const rotateX = options?.rotateX ?? PERSPECTIVE_SCREENSHOT_CARD_TRANSFORM.rotateX
-  const rotateY = options?.rotateY ?? PERSPECTIVE_SCREENSHOT_CARD_TRANSFORM.rotateY
-  const rotateZ = options?.rotateZ ?? PERSPECTIVE_SCREENSHOT_CARD_TRANSFORM.rotateZ
-  const translateX =
-    options?.translateX ?? PERSPECTIVE_SCREENSHOT_CARD_TRANSFORM.translateX
-  const translateY =
-    options?.translateY ?? PERSPECTIVE_SCREENSHOT_CARD_TRANSFORM.translateY
-
-  const rotateYPart = rotateY !== 0 ? ` rotateY(${rotateY}deg)` : ''
-  const translateXPart = translateX !== 0 ? ` translateX(${translateX}px)` : ''
-  const translateYPart = translateY !== 0 ? ` translateY(${translateY}px)` : ''
-
-  return `rotateX(${rotateX}deg) rotateZ(${rotateZ}deg)${rotateYPart}${translateXPart}${translateYPart}`
-}
 
 /**
  * Flat 2D transform for @vercel/og/Satori (translate, rotate, skew, scale only).
@@ -141,32 +112,6 @@ export function getCoverScreenshotAngledCardTransform(fields: {
     translateX: fields.translateX,
     translateY: fields.translateY,
   }
-}
-
-/** Scale factor from cover reference width (1200) to the active canvas width. */
-export function getCoverScreenshotAngledCanvasScale(canvasWidth: number): number {
-  return canvasWidth / COVER_WIDTH
-}
-
-/** Pixel offsets and perspective scale with canvas size; angles stay in degrees. */
-export function scaleCoverScreenshotAngledCardTransform(
-  transform: ReturnType<typeof getCoverScreenshotAngledCardTransform>,
-  canvasScale: number,
-) {
-  if (canvasScale === 1) return transform
-
-  return {
-    ...transform,
-    translateX: transform.translateX * canvasScale,
-    translateY: transform.translateY * canvasScale,
-  }
-}
-
-export function scaleCoverScreenshotAngledPerspective(
-  perspective: number,
-  canvasScale: number,
-): number {
-  return perspective * canvasScale
 }
 
 /** @deprecated Use computeCoverScreenshotAngledLayoutOffset */

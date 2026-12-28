@@ -1,9 +1,5 @@
 import type { CoverApiEndpointMethod } from '@/lib/cover-generator/types'
-import {
-  COVER_BADGE_COLOR_IDS,
-  COVER_BADGE_COLORS,
-  DEFAULT_COVER_BADGE_COLOR,
-} from '@/lib/cover-generator/themes'
+import { DEFAULT_COVER_BADGE_COLOR } from '@/lib/cover-generator/themes'
 
 /** Default content and limits for the extra cover templates. */
 
@@ -227,14 +223,6 @@ export const COVER_DONUT_CHART_DEFAULTS = {
   centerLabel: 'coverage',
   color: DEFAULT_COVER_BADGE_COLOR,
 } as const
-
-export const COVER_BADGE_COLOR_OPTIONS = COVER_BADGE_COLOR_IDS.map(
-  (id) => ({
-    value: id,
-    label: COVER_BADGE_COLORS[id].label,
-    swatchClass: COVER_BADGE_COLORS[id].swatchClass,
-  }),
-)
 
 export const COVER_PROGRESS_BAR_DEFAULTS = {
   title: 'Migration progress',

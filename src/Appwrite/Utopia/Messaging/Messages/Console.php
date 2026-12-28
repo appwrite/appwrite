@@ -23,6 +23,7 @@ class Console implements Message
         protected string $subjectType = '',
         protected string $subjectId = '',
         protected string $status = '',
+        protected ?string $teamInternalId = null,
     ) {
     }
 
@@ -78,6 +79,11 @@ class Console implements Message
     public function getTeamId(): ?string
     {
         return $this->teamId;
+    }
+
+    public function getTeamInternalId(): ?string
+    {
+        return $this->teamInternalId;
     }
 
     /**

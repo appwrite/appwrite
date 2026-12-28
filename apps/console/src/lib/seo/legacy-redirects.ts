@@ -25,6 +25,8 @@ import { getInboundRedirect } from '@/lib/seo/inbound-redirects'
 const LEGACY_REDIRECTS: Record<string, string> = {
   '/docs/getting-started-for-web': '/docs/quick-starts',
   '/contact': '/enterprise',
+  // Coupon page of the pre-2.0 Console, still linked from partner videos.
+  '/apply-credit': '/',
   '/docs/server/database': '/docs/references/cloud/server-nodejs/databases',
   '/docs/getting-started-for-flutter': '/docs/quick-starts/flutter',
   '/docs/getting-started-for-apple': '/docs/quick-starts/apple',
@@ -207,7 +209,7 @@ const LEGACY_REDIRECTS: Record<string, string> = {
   '/docs/products/auth/preferences-storage': '/docs/products/auth/preferences',
   '/docs/products/analytics/flutter': '/docs/products/analytics/mobile',
   '/docs/tooling/mcp': '/docs/tooling/ai/mcp-servers',
-  '/docs/tooling/mcp/cursor': '/docs/tooling/ai/agents/cursor',
+  '/docs/tooling/mcp/cursor': '/docs/tooling/ai/agents/grok-build',
   '/docs/tooling/mcp/vscode': '/docs/tooling/ai/agents/vscode',
   '/docs/tooling/mcp/windsurf': '/docs/tooling/ai/agents/windsurf',
   '/docs/tooling/mcp/opencode': '/docs/tooling/ai/agents/opencode',
@@ -223,7 +225,10 @@ const LEGACY_REDIRECTS: Record<string, string> = {
   '/docs/tooling/ai/ai-dev-tools': '/docs/tooling',
   '/docs/tooling/ai/ai-dev-tools/claude-code': '/docs/tooling/ai/agents/claude-code',
   '/docs/tooling/ai/ai-dev-tools/codex': '/docs/tooling/ai/agents/codex',
-  '/docs/tooling/ai/ai-dev-tools/cursor': '/docs/tooling/ai/agents/cursor',
+  '/docs/tooling/ai/ai-dev-tools/cursor': '/docs/tooling/ai/agents/grok-build',
+  '/docs/tooling/ai/agents/cursor': '/docs/tooling/ai/agents/grok-build',
+  '/docs/tooling/ai/agents/cursor.md': '/docs/tooling/ai/agents/grok-build.md',
+  '/integrations/mcp-cursor': '/integrations/mcp-grok-build',
   '/docs/tooling/ai/ai-dev-tools/vscode': '/docs/tooling/ai/agents/vscode',
   '/docs/tooling/ai/ai-dev-tools/opencode': '/docs/tooling/ai/agents/opencode',
   '/docs/tooling/ai/ai-dev-tools/antigravity': '/docs/tooling/ai/agents/antigravity',
@@ -311,7 +316,11 @@ function getLegacyDatabasesDocsRedirect(pathname: string): string | null {
   }
 
   const firstSegment = rest.split('/')[0]
-  if (DATABASES_ENGINE_SEGMENTS.has(firstSegment)) {
+  // `mysql.md` is the Markdown twin of the live MySQL page, not a legacy slug.
+  const engine = firstSegment.endsWith('.md')
+    ? firstSegment.slice(0, -'.md'.length)
+    : firstSegment
+  if (DATABASES_ENGINE_SEGMENTS.has(engine)) {
     return null
   }
 

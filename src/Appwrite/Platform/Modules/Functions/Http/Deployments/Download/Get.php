@@ -137,9 +137,14 @@ class Get extends Action
             throw new Exception(Exception::DEPLOYMENT_NOT_FOUND);
         }
 
-        $contentType = $type === 'source' ? 'application/gzip' : 'application/octet-stream';
+        $tar = $type === 'source' && \str_ends_with(\strtolower($path), '.tar');
+        $contentType = match (true) {
+            $tar => 'application/x-tar',
+            $type === 'source' => 'application/gzip',
+            default => 'application/octet-stream',
+        };
         $filename = $type === 'source'
-            ? $deploymentId . '-source.tar.gz'
+            ? $deploymentId . '-source.tar' . ($tar ? '' : '.gz')
             : $deploymentId . '-output-' . \basename($path);
 
         $response

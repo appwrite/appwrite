@@ -81,14 +81,6 @@ export function AddressModal({
 
   const countries = countriesData?.countries || []
 
-  const resolveLocaleCountryCode = () => {
-    const raw = localeData?.countryCode?.trim()
-    if (!raw || raw === '--') return ''
-    const normalized = raw.toUpperCase()
-    const match = countries.find((c) => c.code.toUpperCase() === normalized)
-    return match?.code ?? normalized
-  }
-
   // Reset / populate form when the modal opens or switches between create and edit
   useEffect(() => {
     if (!open) {
@@ -120,22 +112,19 @@ export function AddressModal({
     setState('')
     setPostalCode('')
 
-    const localeCountry = resolveLocaleCountryCode()
-    setCountry(localeCountry)
-    if (localeCountry) {
-      didPrefillCountryRef.current = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- initialize once per open/address change
+    setCountry('')
   }, [open, address])
 
   // Prefill country from locale once it (and countries) are available in create mode
   useEffect(() => {
     if (!open || address || didPrefillCountryRef.current) return
-    const localeCountry = resolveLocaleCountryCode()
-    if (!localeCountry) return
-    setCountry(localeCountry)
+    const code = localeData?.countryCode?.trim().toUpperCase()
+    if (!code || code === '--') return
+    const match = countriesData?.countries.find(
+      (c) => c.code.toUpperCase() === code,
+    )
+    setCountry(match?.code ?? code)
     didPrefillCountryRef.current = true
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- prefill only until applied
   }, [open, address, localeData?.countryCode, countriesData?.countries])
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -198,7 +187,10 @@ export function AddressModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className={cn('sm:max-w-md p-0', elevatedForWizard && 'z-[9999]')}
+        className={cn(
+          'sm:max-w-md p-0 max-h-[calc(100dvh-2rem)] overflow-auto overscroll-contain',
+          elevatedForWizard && 'z-[9999]',
+        )}
         overlayClassName={elevatedForWizard ? 'z-[9999]' : undefined}
       >
         <DialogHeader className="px-6 pt-6 text-start">
@@ -258,6 +250,7 @@ export function AddressModal({
                             key={c.code}
                             value={`${c.name} ${c.code}`}
                             onSelect={() => {
+                              didPrefillCountryRef.current = true
                               setCountry(c.code)
                               setCountryPopoverOpen(false)
                             }}
@@ -354,7 +347,7 @@ export function AddressModal({
             </div>
           </div>
 
-          <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <div className="sticky bottom-0 z-10 px-6 py-4 border-t border-border bg-[color-mix(in_oklch,var(--muted)_30%,var(--background))] flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button
               type="button"
               variant="outline"

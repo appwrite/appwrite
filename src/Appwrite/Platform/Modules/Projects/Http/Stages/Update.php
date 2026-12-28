@@ -13,6 +13,7 @@ use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Conflict as ConflictException;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
@@ -79,24 +80,41 @@ class Update extends Action
 
         $row = \is_array($byMethod[$stageId] ?? null) ? $byMethod[$stageId] : null;
 
-        if ($skip) {
-            $prev = \is_array($row) ? ($row['status'] ?? '') : '';
-            if ($prev !== ONBOARDING_STATUS_COMPLETED) {
-                $byMethod[$stageId] = [
-                    'status' => ONBOARDING_STATUS_SKIPPED,
-                    'at' => DateTime::now(),
-                    'actorType' => $this->resolveActorType($apiKey, $user, $mode),
-                ];
+        // The api shutdown hook writes the whole map when a request completes a stage, such as the
+        // app's first request (`app.request`). Write only if the project is unchanged since it was
+        // read, so a stage completed meanwhile is never turned back into skipped. Not under the
+        // hook's lock: the hook never waits for it and would drop its write while a skip held it.
+        for ($attempt = 0; $skip && $attempt < 3 && ($row['status'] ?? '') !== ONBOARDING_STATUS_COMPLETED; $attempt++) {
+            $byMethod[$stageId] = [
+                'status' => ONBOARDING_STATUS_SKIPPED,
+                'at' => DateTime::now(),
+                'actorType' => $this->resolveActorType($apiKey, $user, $mode),
+            ];
 
-                $project = $dbForPlatform->skipFilters(
-                    fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-                        'onboarding' => $byMethod,
-                    ])),
-                    APP_PROJECTS_SUBQUERIES
+            try {
+                $project = $dbForPlatform->withRequestTimestamp(
+                    new \DateTime($project->getUpdatedAt()),
+                    fn () => $dbForPlatform->skipFilters(
+                        fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                            'onboarding' => $byMethod,
+                        ])),
+                        APP_PROJECTS_SUBQUERIES
+                    )
                 );
+                $written = true;
+            } catch (ConflictException) {
+                $project = $dbForPlatform->getDocument('projects', $projectId);
+                $written = false;
+            }
 
-                $byMethod = $project->getAttribute('onboarding', []);
-                $row = \is_array($byMethod[$stageId] ?? null) ? $byMethod[$stageId] : null;
+            $byMethod = $project->getAttribute('onboarding', []);
+            if (! \is_array($byMethod)) {
+                $byMethod = [];
+            }
+            $row = \is_array($byMethod[$stageId] ?? null) ? $byMethod[$stageId] : null;
+
+            if ($written) {
+                break;
             }
         }
 

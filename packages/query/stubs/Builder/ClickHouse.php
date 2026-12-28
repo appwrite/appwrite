@@ -894,6 +894,21 @@ class ClickHouse extends \Utopia\Query\Builder implements \Utopia\Query\Builder\
     public function bulkInsert(\Utopia\Query\Builder\ClickHouse\Format $format, iterable $rows, array $columns = []): \Utopia\Query\Builder\ClickHouse\FormattedInsertStatement
     {
     }
+    /**
+     * Sparse/columnless bulk-ingest entry point. Emits `INSERT INTO <table>
+     * FORMAT <name>` with no column list and serializes each row independently
+     * with only the keys that row carries, so heterogeneous rows do not have
+     * omitted keys filled with `null` or extra keys dropped, and ClickHouse
+     * applies column defaults.
+     *
+     * Requires a self-describing format (`Format::JSONEachRow`); positional
+     * formats such as `Format::TabSeparated` throw `ValidationException`.
+     *
+     * @param  iterable<array<string, mixed>>  $rows
+     */
+    public function bulkInsertSparse(\Utopia\Query\Builder\ClickHouse\Format $format, iterable $rows): \Utopia\Query\Builder\ClickHouse\FormattedInsertStatement
+    {
+    }
     public function toAst(): \Utopia\Query\AST\Statement\Select
     {
     }

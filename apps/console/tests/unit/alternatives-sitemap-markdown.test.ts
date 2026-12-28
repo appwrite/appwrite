@@ -9,11 +9,19 @@ import {
   buildAlternativeMarkdownExport,
   getAllAlternativeLlmsMeta,
 } from '@/lib/alternatives/markdown-export'
+import { UNLAUNCHED_MARKETING_PATHS } from '@/lib/marketing/marketing-page-paths'
 import { getMarketingSitemapEntries } from '@/lib/sitemap/providers/marketing'
 import { buildAlternativesMarkdownIndex } from '@/lib/seo/llms'
 
-/** Comparisons waiting for a product launch (Appwrite Reviews). */
-const UNLAUNCHED_IDS = ALTERNATIVE_IDS.filter((id) => ALTERNATIVE_REGISTRY[id].launchesWith)
+/** Comparisons waiting for a product launch. */
+const UNLAUNCHED_IDS = ALTERNATIVE_IDS.filter((id) =>
+  UNLAUNCHED_MARKETING_PATHS.includes(getAlternativePath(id)),
+)
+
+/** Comparisons that launched with Appwrite Reviews. */
+const REVIEWS_IDS = ALTERNATIVE_IDS.filter(
+  (id) => ALTERNATIVE_REGISTRY[id].launchesWith === 'reviews',
+)
 
 describe('comparison pages sitemap', () => {
   test('includes every launched alternative', () => {
@@ -23,9 +31,16 @@ describe('comparison pages sitemap', () => {
     }
   })
 
+  test('lists the comparisons that launched with Reviews', () => {
+    const paths = new Set(getMarketingSitemapEntries().map((entry) => entry.path))
+    expect(REVIEWS_IDS.length).toBeGreaterThan(0)
+    for (const id of REVIEWS_IDS) {
+      expect(paths.has(getAlternativePath(id))).toBe(true)
+    }
+  })
+
   test('leaves out comparisons that wait for a launch', () => {
     const paths = new Set(getMarketingSitemapEntries().map((entry) => entry.path))
-    expect(UNLAUNCHED_IDS.length).toBeGreaterThan(0)
     for (const id of UNLAUNCHED_IDS) {
       expect(paths.has(getAlternativePath(id))).toBe(false)
     }

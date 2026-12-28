@@ -29,12 +29,19 @@ interface DateTooltipProps {
   className?: string
   /** If true, shows formatted date instead of relative time */
   showFormattedDate?: boolean
+  /** If true, formatted dates include seconds, for matching against logs */
+  showSeconds?: boolean
   /** If true, keeps relative time labels updated on an interval */
   live?: boolean
   /** Refresh interval for live mode (default: 30s) */
   liveUpdateMs?: number
   /** If true, shows the time label without the detail popover */
   disableTooltip?: boolean
+  /**
+   * Finest unit for the trigger label. Day shows "today" instead of
+   * hours, minutes, or "just now". The popover still shows a precise breakdown.
+   */
+  minUnit?: 'day'
 }
 
 type DateTooltipContentProps = Omit<DateTooltipProps, 'date'> & {
@@ -49,9 +56,11 @@ export function DateTooltip({
   date,
   className,
   showFormattedDate = false,
+  showSeconds = false,
   live = false,
   liveUpdateMs = 30_000,
   disableTooltip = false,
+  minUnit,
 }: DateTooltipProps) {
   const t = useT()
   const dateObj = parseTooltipDate(date)
@@ -69,9 +78,11 @@ export function DateTooltip({
       dateObj={dateObj}
       className={className}
       showFormattedDate={showFormattedDate}
+      showSeconds={showSeconds}
       live={live}
       liveUpdateMs={liveUpdateMs}
       disableTooltip={disableTooltip}
+      minUnit={minUnit}
     />
   )
 }
@@ -80,9 +91,11 @@ function DateTooltipContent({
   dateObj,
   className,
   showFormattedDate = false,
+  showSeconds = false,
   live = false,
   liveUpdateMs = 30_000,
   disableTooltip = false,
+  minUnit,
 }: DateTooltipContentProps) {
   const t = useT()
   const { formatDateTime: formatLocalizedDateTimeForLanguage } =
@@ -114,6 +127,7 @@ function DateTooltipContent({
 
   // Simple relative time for display
   const getSimpleRelativeTime = (): string => {
+    if (minUnit === 'day' && diffDays < 1) return t('today')
     if (diffSeconds < 60) return t('Just now')
 
     const { count, unit } = pickPrimaryRelativeUnit({
@@ -187,6 +201,7 @@ function DateTooltipContent({
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
+      second: showSeconds ? '2-digit' : undefined,
       hour12: false,
       timeZone,
     })

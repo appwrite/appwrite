@@ -36,8 +36,6 @@ const CONSOLE_ONLY_PATH_PREFIXES = [
   '/projects',
   '/organizations',
   '/account',
-  '/blocks',
-  '/generator',
   '/assistant',
   '/agent',
 ] as const

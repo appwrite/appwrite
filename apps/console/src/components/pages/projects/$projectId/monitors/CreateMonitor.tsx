@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
@@ -45,6 +46,9 @@ import {
   monitorInputFromForm,
   type RuleForm,
 } from './RuleFields'
+import { rememberAnalyticsAction } from '@/lib/analytics'
+import { ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
+import { useAnalytics } from '@/hooks/use-analytics'
 
 interface CreateAlertProps {
   open: boolean
@@ -54,6 +58,8 @@ interface CreateAlertProps {
   initial?: Partial<RuleForm>
   /** What the new monitor checks when the form opens; usage by default. */
   initialType?: 'usage' | ProbeType
+  /** Fields a shortcut fills in when the form opens on a synthetic check. */
+  initialProbe?: Partial<ProbeForm>
 }
 
 export function CreateMonitor({
@@ -62,10 +68,12 @@ export function CreateMonitor({
   projectId,
   initial,
   initialType = 'usage',
+  initialProbe,
 }: CreateAlertProps) {
   const t = useT()
   const { isCloud } = useConsoleProfile()
   const navigate = useNavigate()
+  const { track } = useAnalytics()
   const { project } = useProject(projectId)
   const createMutation = useCreateMonitor(projectId)
   const organizationId = project?.teamId
@@ -85,8 +93,7 @@ export function CreateMonitor({
   const [form, setForm] = useState<RuleForm>(emptyRuleForm)
   const [probe, setProbe] = useState<ProbeForm>(() => emptyProbeForm('http'))
 
-  useEffect(() => {
-    if (!open) return
+  const initializeForm = useEventCallback(() => {
     // With no usage monitor left on the plan, a blank form starts on a synthetic check.
     const start = probesLocked
       ? 'usage'
@@ -95,10 +102,17 @@ export function CreateMonitor({
         : initialType
     setType(start)
     setForm({ ...emptyRuleForm(), ...initial })
-    setProbe(emptyProbeForm(start === 'usage' ? 'http' : start))
-    // Only when the form opens; the cap may load later without resetting typed fields.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initial, initialType])
+    setProbe(
+      start === 'usage'
+        ? emptyProbeForm('http')
+        : { ...emptyProbeForm(start), ...initialProbe },
+    )
+  })
+
+  // Late plan data must not replace the fields the user has started editing.
+  useEffect(() => {
+    if (open) initializeForm()
+  }, [open, initial, initialType, initialProbe, initializeForm])
 
   useEffect(() => {
     // A plan that loads after the form opened can still take synthetic checks away.
@@ -177,9 +191,13 @@ export function CreateMonitor({
         ? monitorInputFromForm(form, t)
         : probeInputFromForm(probe)
     createMutation.mutate(input, {
-      onSuccess: () => {
+      onSuccess: (monitor) => {
         toast.success(t('Monitor has been created'))
         onOpenChange(false)
+        void navigate({
+          to: '/projects/$projectId/monitors/$monitorId',
+          params: { projectId, monitorId: monitor.$id },
+        })
       },
       onError: (err: Error) => {
         const message = getErrorMessage(err, t('Failed to create monitor'))
@@ -188,8 +206,14 @@ export function CreateMonitor({
           toast.error(message, {
             action: {
               label: t('Upgrade'),
-              onClick: () =>
-                void navigate({ to: '/upgrade', search: { orgId } }),
+              onClick: () => {
+                track(ANALYTICS_ACTIONS['monitor-limit-toast-upgrade'], {
+                  action: 'monitor-limit-toast-upgrade',
+                })
+                // The toast's button has no tag: say what opens the page.
+                rememberAnalyticsAction('monitor-limit-toast-upgrade')
+                void navigate({ to: '/upgrade', search: { orgId } })
+              },
             },
           })
           return

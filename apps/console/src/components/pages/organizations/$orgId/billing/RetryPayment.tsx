@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useMemo, useEffect, useState } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -58,7 +58,10 @@ export function RetryPayment({
   const [error, setError] = useState<string | null>(null)
 
   const orgRefs = organization ? asOrganizationPaymentRefs(organization) : null
-  const completedMethods = paymentMethods.filter((method) => !!method.last4)
+  const completedMethods = useMemo(
+    () => paymentMethods.filter((method) => !!method.last4),
+    [paymentMethods],
+  )
 
   useEffect(() => {
     if (!open) {
@@ -91,7 +94,7 @@ export function RetryPayment({
     paymentMethodId,
     orgRefs?.paymentMethodId,
     orgRefs?.backupPaymentMethodId,
-    paymentMethods,
+    completedMethods,
   ])
 
   const amount = invoice?.amount

@@ -30,6 +30,7 @@ function isClientDisconnectError(error: unknown): boolean {
 export function silenceAbortedSsrPlugin(): Plugin {
   return {
     name: 'silence-aborted-ssr',
+    apply: 'serve',
     configureServer() {
       const originalError = console.error.bind(console)
       console.error = (...args: Parameters<typeof console.error>) => {

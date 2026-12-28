@@ -30,7 +30,7 @@
         "test": "phpunit --configuration phpunit.xml"
     },
     "require": {
-        "php": ">=8.3",
+        "php": ">=8.5",
         "ext-utopia": "*",
         "ext-hash": "*",
         "ext-openssl": "*",

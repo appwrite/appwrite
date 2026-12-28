@@ -1,3 +1,4 @@
+import type { Models } from '@appwrite.io/console'
 import { useMemo } from 'react'
 import type { BillingPlanTier } from '@/lib/constants/billing-plan'
 import { Label } from '@/components/ui/label'
@@ -15,8 +16,8 @@ import { useT } from '@/lib/i18n/translate'
 
 interface PlanSummaryCardProps {
   selectedPlan: BillingPlanTier | null
-  billingPlans: Record<string, unknown>
-  estimation: unknown | null
+  billingPlans: Record<string, Models.BillingPlan>
+  estimation: Models.Estimation | null
   isLoading: boolean
   budgetEnabled: boolean
   onBudgetToggle: (enabled: boolean) => void
@@ -34,36 +35,15 @@ export function PlanSummaryCard({
   // Calculate billing cycle days (default to 30)
   const billingCycleDays = 30
 
-  // Get plan price
-  const planPrice = useMemo(() => {
-    if (!selectedPlan || !billingPlans[selectedPlan]) return 0
-    return billingPlans[selectedPlan].price || 0
-  }, [selectedPlan, billingPlans])
-
-  // Get additional charges from estimation
-  const additionalCharges = useMemo(() => {
-    if (!estimation || !estimation.lineItems) return []
-
-    // Filter out the base plan charge and get additional charges
-    return estimation.lineItems.filter((item: unknown) => {
-      // Exclude the base plan charge
-      const itemName = (item.name || item.description || '').toLowerCase()
-      return !itemName.includes('plan') && item.amount > 0
-    })
-  }, [estimation])
-
-  // Calculate total
-  const totalDue = useMemo(() => {
-    if (estimation && estimation.totalDue !== undefined) {
-      return estimation.totalDue
-    }
-    // Fallback calculation
-    const additionalTotal = additionalCharges.reduce(
-      (sum: number, charge: unknown) => sum + (charge.amount || 0),
-      0,
-    )
-    return planPrice + additionalTotal
-  }, [estimation, planPrice, additionalCharges])
+  const planPrice = selectedPlan ? (billingPlans[selectedPlan]?.price ?? 0) : 0
+  const additionalCharges = useMemo(
+    () =>
+      estimation?.items.filter(
+        (item) => !item.label.toLowerCase().includes('plan') && item.value > 0,
+      ) ?? [],
+    [estimation],
+  )
+  const totalDue = estimation?.amount ?? planPrice
 
   if (isLoading) {
     return (
@@ -90,7 +70,7 @@ export function PlanSummaryCard({
   }
 
   const planName = getBillingPlanDisplayLabel(selectedPlan)
-  const currency = estimation?.currency || 'USD'
+  const currency = 'USD'
 
   return (
     <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
@@ -112,16 +92,14 @@ export function PlanSummaryCard({
         {/* Additional Charges */}
         {additionalCharges.length > 0 && (
           <div className="space-y-2 pt-2 border-t border-border">
-            {additionalCharges.map((charge: unknown, index: number) => (
+            {additionalCharges.map((charge, index: number) => (
               <div
                 key={index}
                 className="flex items-center justify-between text-[13px]"
               >
-                <span className="text-muted-foreground">
-                  {charge.name || charge.description}
-                </span>
+                <span className="text-muted-foreground">{charge.label}</span>
                 <span className="font-medium text-foreground">
-                  {formatCurrency(charge.amount || 0, currency)}
+                  {formatCurrency(charge.value, currency)}
                 </span>
               </div>
             ))}

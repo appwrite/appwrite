@@ -20,8 +20,8 @@ const COVER_TITLE_MAX_LINES = 3
 const COVER_TITLE_SUBTITLE_GAP = 16
 const COVER_SUBTITLE_FONT_SIZE = 32
 const COVER_SUBTITLE_LINE_STEP = COVER_SUBTITLE_FONT_SIZE + 10
-/** Inter regular advance at subtitle size; keep a matching right inset. */
-const COVER_SUBTITLE_CHAR_ADVANCE = 0.44
+/** Inter regular prose averages ~0.47em; round up so capitals still fit. */
+const COVER_SUBTITLE_CHAR_ADVANCE = 0.5
 const COVER_SUBTITLE_MAX_CHARS_PER_LINE = Math.max(
   40,
   Math.floor(

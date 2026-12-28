@@ -144,6 +144,7 @@ export function View() {
         {site ? (
           <SiteAnalyticsCard
             projectId={projectId}
+            siteId={site.$id}
             siteName={site.name}
             siteDomains={siteDomainNames}
             domainsLoading={domainsLoading}

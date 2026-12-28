@@ -1,7 +1,4 @@
-import {
-  fetchConsoleAccount,
-  getConsoleAccountFromSingleton,
-} from '@/lib/console-account-get'
+import { getConsoleAccountFromSingleton } from '@/lib/console-account-get'
 
 let originalFetch: typeof globalThis.fetch | null = null
 let activeEndpointPrefixes: string[] = []
@@ -41,15 +38,6 @@ function isConsoleAccountGetRequest(url: string, method?: string): boolean {
   } catch {
     return /\/v1\/account\/?(?:\?|$)/.test(url)
   }
-}
-
-async function resolveBridgedConsoleAccountResponse(): Promise<Response> {
-  const cached = getConsoleAccountFromSingleton()
-  const account = cached ?? (await fetchConsoleAccount())
-  return new Response(JSON.stringify(account), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  })
 }
 
 function buildBridgedHeaders(init?: RequestInit): Headers {
@@ -97,12 +85,16 @@ export function installCliFetchBridge(endpointPrefixes: string[]): void {
         return originalFetch!(input, init)
       }
 
-      if (isConsoleAccountGetRequest(url, init?.method)) {
-        try {
-          return await resolveBridgedConsoleAccountResponse()
-        } catch {
-          /* fall through to network fetch for auth errors */
-        }
+      // Cached account only: the Console's own account.get also runs through
+      // this wrapper, so fetching the account here would call itself forever.
+      const account = isConsoleAccountGetRequest(url, init?.method)
+        ? getConsoleAccountFromSingleton()
+        : undefined
+      if (account) {
+        return new Response(JSON.stringify(account), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
       }
 
       const headers = buildBridgedHeaders(init)

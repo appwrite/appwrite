@@ -5,19 +5,12 @@ import {
   projectFunctionQueryOptions,
 } from '@/lib/react-query/hooks'
 import { pageTitle } from '@/lib/utils/page-title'
-import { listSearchSchema } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
 
 export const Route = createFileRoute(
   '/_public/projects/$projectId/functions/$functionId',
 )({
   validateSearch: listSearchSchema,
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.function?.name ?? 'Function', 'Functions'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     // Only run on client side (SDK requires browser environment)
     if (typeof window === 'undefined') {
@@ -38,6 +31,13 @@ export const Route = createFileRoute(
     )
     return { function: fn }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.function?.name ?? 'Function', 'Functions'),
+      },
+    ],
+  }),
   component: LayoutWrapper,
 })
 
@@ -47,9 +47,6 @@ function LayoutWrapper() {
   // Check if we're on a deployment detail route (should not have function tabs)
   const isDeploymentDetailRoute = matches.some(
     (match) =>
-      match.routeId.includes('/deployments/$deploymentId') ||
-      match.routeId ===
-        '/_public/projects/$projectId/functions/$functionId/deployments/$deploymentId' ||
       match.routeId.startsWith(
         '/_public/projects/$projectId/functions/$functionId/deployments/$deploymentId',
       ),

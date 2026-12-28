@@ -15,7 +15,7 @@ function asRouteMetaTags(tags: readonly MetaTag[]): MetaTag[] {
 }
 
 export function getBlogIndexRouteMetaTags(options?: BlogSeoOptions) {
-  return asRouteMetaTags(buildBlogIndexMetaTags(options) as unknown as MetaTag[])
+  return asRouteMetaTags(buildBlogIndexMetaTags(options))
 }
 
 export function getBlogPostRouteMetaTags(
@@ -23,20 +23,18 @@ export function getBlogPostRouteMetaTags(
   authors: BlogAuthor[] = [],
   options?: BlogSeoOptions,
 ) {
-  return asRouteMetaTags(
-    buildBlogPostMetaTags(post, authors, options) as unknown as MetaTag[],
-  )
+  return asRouteMetaTags(buildBlogPostMetaTags(post, authors, options))
 }
 
 export function getBlogCategoryRouteMetaTags(
   category: BlogCategory,
   options?: BlogSeoOptions,
 ) {
-  return asRouteMetaTags(buildBlogCategoryMetaTags(category, options) as unknown as MetaTag[])
+  return asRouteMetaTags(buildBlogCategoryMetaTags(category, options))
 }
 
 export function getBlogAuthorRouteMetaTags(author: BlogAuthor, options?: BlogSeoOptions) {
-  return asRouteMetaTags(buildBlogAuthorMetaTags(author, options) as unknown as MetaTag[])
+  return asRouteMetaTags(buildBlogAuthorMetaTags(author, options))
 }
 
 export function getBlogIndexRouteHead(options?: BlogSeoOptions) {

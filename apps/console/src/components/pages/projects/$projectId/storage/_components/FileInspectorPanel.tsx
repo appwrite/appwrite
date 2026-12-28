@@ -194,15 +194,14 @@ export function FileInspectorPanel({
         reveal()
       }
 
-      let seekFallbackId: ReturnType<typeof setTimeout> | undefined
       const onSeeked = () => {
         v.removeEventListener('seeked', onSeeked)
-        if (seekFallbackId !== undefined) window.clearTimeout(seekFallbackId)
+        window.clearTimeout(seekFallbackId)
         safeReveal()
       }
 
       v.addEventListener('seeked', onSeeked, { once: true })
-      seekFallbackId = window.setTimeout(() => {
+      const seekFallbackId = window.setTimeout(() => {
         v.removeEventListener('seeked', onSeeked)
         safeReveal()
       }, 1500)
@@ -210,7 +209,7 @@ export function FileInspectorPanel({
       try {
         v.currentTime = t
       } catch {
-        if (seekFallbackId !== undefined) window.clearTimeout(seekFallbackId)
+        window.clearTimeout(seekFallbackId)
         safeReveal()
       }
     },

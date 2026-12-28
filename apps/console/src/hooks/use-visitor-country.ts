@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  loadDebugOverrides,
+  readMockLocaleCountryOverride,
   subscribeToDebugOverrides,
 } from '@/lib/debug-overrides'
 import {
@@ -34,24 +34,26 @@ export function readRequestVisitorCountry(): string | null {
 }
 
 function useMockVisitorCountry(): string | null {
-  const [allowDomStorage, setAllowDomStorage] = useState(false)
+  const [mockCountry, setMockCountry] = useState<string | null>(() =>
+    readMockLocaleCountryCookie(),
+  )
 
   useEffect(() => {
-    setAllowDomStorage(true)
-    const bumpAllow = () => setAllowDomStorage(true)
-    const unsubStore = subscribeStoredVisitorCountry(bumpAllow)
-    const unsubDebug = subscribeToDebugOverrides(() => {
-      setAllowDomStorage(true)
-    })
+    const sync = () => {
+      const next =
+        readMockLocaleCountryOverride() ?? readMockLocaleCountryCookie()
+      setMockCountry((prev) => (prev === next ? prev : next))
+    }
+    sync()
+    const unsubStore = subscribeStoredVisitorCountry(sync)
+    const unsubDebug = subscribeToDebugOverrides(sync)
     return () => {
       unsubStore()
       unsubDebug()
     }
   }, [])
 
-  return allowDomStorage
-    ? (loadDebugOverrides().mockLocaleCountry ?? readMockLocaleCountryCookie())
-    : readMockLocaleCountryCookie()
+  return mockCountry
 }
 
 /** False on SSR and the hydrating client paint so we never mismatch the empty grid. */
@@ -63,13 +65,21 @@ function useHasClientPainted(): boolean {
   return painted
 }
 
-function useVisitorCountryQueries() {
-  const localeQuery = useQuery(localeQueryOptions())
+type VisitorCountryQueryOptions = {
+  enabled?: boolean
+}
+
+function useVisitorCountryQueries(options?: VisitorCountryQueryOptions) {
+  const queryEnabled = options?.enabled ?? true
+  const localeQuery = useQuery({
+    ...localeQueryOptions(),
+    enabled: queryEnabled && typeof window !== 'undefined',
+  })
   const localeFailed =
     localeQuery.isError && !localeQuery.isFetching && !localeQuery.isSuccess
   const visitorQuery = useQuery({
     ...visitorCountryQueryOptions(),
-    enabled: typeof window !== 'undefined' && localeFailed,
+    enabled: queryEnabled && typeof window !== 'undefined' && localeFailed,
   })
 
   return { localeQuery, visitorQuery, localeFailed }
@@ -82,15 +92,19 @@ function useVisitorCountryQueries() {
  * CDN/cookie geo is applied only after locale.get() has failed, so we never paint
  * the 3-plan grid from Cloudflare and then swap to the Indian 4-plan grid.
  */
-export function useVisitorCountryCode(): string | null {
+export function useVisitorCountryCode(
+  options?: VisitorCountryQueryOptions,
+): string | null {
   const [allowDomStorage, setAllowDomStorage] = useState(false)
-  const { localeQuery, visitorQuery, localeFailed } = useVisitorCountryQueries()
+  const { localeQuery, visitorQuery, localeFailed } =
+    useVisitorCountryQueries(options)
   const mockCountry = useMockVisitorCountry()
   const prefetchedLocale = usePrefetchedLocale()
 
   useEffect(() => {
+    if (!localeFailed) return
     setAllowDomStorage(true)
-  }, [])
+  }, [localeFailed])
 
   const visitorCountry =
     typeof visitorQuery.data === 'string' ? visitorQuery.data : null
@@ -108,8 +122,10 @@ export function useVisitorCountryCode(): string | null {
   })
 }
 
-export function useVisitorCountryQueryState() {
-  const { localeQuery, visitorQuery } = useVisitorCountryQueries()
+export function useVisitorCountryQueryState(
+  options?: VisitorCountryQueryOptions,
+) {
+  const { localeQuery, visitorQuery } = useVisitorCountryQueries(options)
   const prefetchedLocale = usePrefetchedLocale()
 
   return {
@@ -122,11 +138,13 @@ export function useVisitorCountryQueryState() {
   }
 }
 
-export function useVisitorCountryResolutionComplete(): boolean {
+export function useVisitorCountryResolutionComplete(
+  options?: VisitorCountryQueryOptions,
+): boolean {
   const clientPainted = useHasClientPainted()
-  const countryCode = useVisitorCountryCode()
+  const countryCode = useVisitorCountryCode(options)
   const requestCountry = readRequestVisitorCountry()
-  const queries = useVisitorCountryQueryState()
+  const queries = useVisitorCountryQueryState(options)
   const mockCountry = useMockVisitorCountry()
 
   if (!clientPainted) return false

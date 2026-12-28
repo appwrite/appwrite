@@ -73,13 +73,7 @@ class RedirectUris
             return false;
         }
 
-        foreach ($this->uris as $registered) {
-            if ($presentedParts === $this->loopbackParts($registered)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any($this->uris, fn (string $registered): bool => $presentedParts === $this->loopbackParts($registered));
     }
 
     /**

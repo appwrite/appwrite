@@ -2,12 +2,13 @@
 
 namespace Appwrite\Platform\Workers;
 
-use Ahc\Jwt\JWT;
 use Appwrite\Alert\Acknowledgements;
 use Appwrite\Alert\Change;
 use Appwrite\Alert\Unsubscribe;
+use Appwrite\Event\Realtime;
 use Appwrite\Messaging\PushService;
 use Appwrite\Network\Validator\PublicHostname;
+use Appwrite\Notification\Events;
 use Appwrite\SMTP\Validator\Host;
 use Appwrite\Template\Template;
 use Appwrite\Utopia\Messaging\Adapter\Console as ConsoleAdapter;
@@ -62,6 +63,8 @@ class Notifications extends Action
     /** @var array<string, PushAdapter> by push service */
     private array $adaptersForPush = [];
 
+    private ?Realtime $queueForRealtime = null;
+
     public static function getName(): string
     {
         return 'notifications';
@@ -80,14 +83,16 @@ class Notifications extends Action
             ->inject('publicHostname')
             ->inject('telemetry')
             ->inject('adaptersForPush')
+            ->inject('queueForRealtime')
             ->callback($this->action(...));
     }
 
-    public function action(Message $message, Document $project, Registry $register, Database $dbForPlatform, array $platform, Client $clientForWebhooks, PublicHostname $publicHostname, Telemetry $telemetry, array $adaptersForPush = []): void
+    public function action(Message $message, Document $project, Registry $register, Database $dbForPlatform, array $platform, Client $clientForWebhooks, PublicHostname $publicHostname, Telemetry $telemetry, array $adaptersForPush = [], ?Realtime $queueForRealtime = null): void
     {
         $this->publicHostname = $publicHostname;
         $this->telemetry = $telemetry;
         $this->adaptersForPush = $adaptersForPush;
+        $this->queueForRealtime = $queueForRealtime;
 
         $payload = $message->getPayload();
 
@@ -250,6 +255,11 @@ class Notifications extends Action
         Span::add('type', $type);
 
         $subject = $payload['subject'] ?? '';
+        $thread = \is_array($payload['thread'] ?? null) ? $payload['thread'] : [];
+        // A reply keeps its thread's subject: mail clients only file a reply under a subject they already hold.
+        if (($thread['reply'] ?? false) === true && ($thread['subject'] ?? '') !== '') {
+            $subject = 'Re: ' . $thread['subject'];
+        }
         $variables = $payload['variables'] ?? [];
         $variables = \array_merge($variables, $payload['templateParams'] ?? []);
         $variables['host'] = $platform['consoleUrl'] ?? '';
@@ -327,12 +337,6 @@ class Notifications extends Action
 
         $body = $bodyTemplate->render();
 
-        $recipientHash = self::buildRecipientHash($recipient);
-        $trackingSecret = System::getEnv('_APP_NOTIFICATIONS_TRACKING_SECRET');
-        if ($messageId !== '' && !empty($trackingSecret)) {
-            $body = $this->injectTrackingLogo($body, $messageId, $recipient['channel'], $recipientHash, $project, $trackingSecret);
-        }
-
         $defaultFromEmail = System::getEnv('_APP_SYSTEM_EMAIL_ADDRESS', APP_EMAIL_TEAM);
         $defaultFromName = \urldecode(System::getEnv('_APP_SYSTEM_EMAIL_NAME', APP_NAME . ' Server'));
 
@@ -374,6 +378,18 @@ class Notifications extends Action
             ];
         }
 
+        $headers = \is_array($payload['headers'] ?? null) ? $payload['headers'] : [];
+        // Every email of a thread references the same ID, which mail clients group by. No email
+        // carries it as its own Message-ID, which providers such as SES overwrite; the platform's
+        // domain keeps it the same when a project's SMTP changes mid-thread.
+        if (($thread['id'] ?? '') !== '') {
+            $reference = '<' . $thread['id'] . '@' . \substr($defaultFromEmail, (int) \strrpos($defaultFromEmail, '@') + 1) . '>';
+            $headers['References'] = $reference;
+            if (($thread['reply'] ?? false) === true) {
+                $headers['In-Reply-To'] = $reference;
+            }
+        }
+
         try {
             $emailMessage = new EmailMessage(
                 to: [['email' => $address, 'name' => $name]],
@@ -385,7 +401,7 @@ class Notifications extends Action
                 replyToEmail: $replyTo,
                 attachments: $attachments,
                 html: true,
-                headers: \is_array($payload['headers'] ?? null) ? $payload['headers'] : [],
+                headers: $headers,
             );
             $emailMessage
                 ->setOrigin(MESSAGE_SEND_TYPE_INTERNAL)
@@ -482,25 +498,31 @@ class Notifications extends Action
         }
 
         // A monitor alert's push names the alert, so the bell keeps one notification per alert that it
-        // can open and acknowledge. Its severity is the notification's type, as the bell draws one icon per type.
+        // can open and acknowledge. Unless the message names a type, its severity is the notification's type, as the
+        // bell draws one icon per type. A notification about an organization, such as billing, names it as its team.
         $data = \array_map('strval', $payload['push']['data'] ?? []);
         $alert = ($data['type'] ?? '') === 'alert' ? $data : [];
+        $team = $recipient['parentResourceType'] === RESOURCE_TYPE_TEAMS ? $recipient['parentResourceId'] : null;
+        $teamId = ($alert['organizationId'] ?? '') ?: $team;
 
         $consoleMessage = new ConsoleMessage(
             recipients: [$consoleRecipient],
             title: $title,
             body: $body,
-            type: ($alert['severity'] ?? '') !== '' ? $alert['severity'] : ($payload['type'] ?? 'info'),
+            type: ($payload['type'] ?? '') ?: (($alert['severity'] ?? '') ?: 'info'),
             messageId: $messageId !== '' ? $messageId : null,
             projectId: $project->getId(),
-            projectInternalId: $project->getSequence(),
-            teamId: ($alert['organizationId'] ?? '') !== '' ? $alert['organizationId'] : null,
+            projectInternalId: self::internalId($project),
+            teamId: $teamId,
             subjectType: ($alert['alertId'] ?? '') !== '' ? RESOURCE_TYPE_ALERTS : '',
             subjectId: $alert['alertId'] ?? '',
             status: $alert['status'] ?? '',
+            teamInternalId: $team !== null && $teamId === $team ? $recipient['parentResourceInternalId'] : null,
         );
 
-        $adapter = new ConsoleAdapter($dbForPlatform);
+        // A notification read here was read before its push went out, so no device has it to clear.
+        $events = $this->queueForRealtime === null ? null : new Events($this->queueForRealtime);
+        $adapter = new ConsoleAdapter($dbForPlatform, $events);
         $result = $adapter->send($consoleMessage);
 
         if (($result['deliveredTo'] ?? 0) === 0) {
@@ -514,7 +536,9 @@ class Notifications extends Action
         if (($alert['status'] ?? '') === Change::Firing->value) {
             $firing = $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->getDocument('monitorAlerts', $alert['alertId'] ?? ''));
             if ($firing->getAttribute('acknowledgedAt') !== null) {
-                (new Acknowledgements($dbForPlatform))->updateNotifications($firing);
+                // A late delivery can mark only its own recipient's row read.
+                $readerId = $recipient['resourceId'] === $firing->getAttribute('acknowledgedBy') ? $recipient['resourceId'] : '';
+                (new Acknowledgements($dbForPlatform, $events))->updateNotifications($firing, $readerId);
             }
         }
 
@@ -571,7 +595,9 @@ class Notifications extends Action
      * Each device is pushed through the service its token belongs to; a device whose service is
      * not configured is skipped. A critical monitor's firing goes out with APNs' critical sound on
      * iOS and on the `critical` notification channel on Android, which the app lets ring through
-     * Do Not Disturb. A token the push service reports expired marks its target expired.
+     * Do Not Disturb. A token the push service reports expired marks its target expired. A `read`
+     * push, naming the alerts the user read, goes to every device as data only, ignoring mutes and
+     * snoozes, so the app clears those alerts from the tray.
      *
      * @param array{address: string, channel: string, signatureKey?: string, resourceType: string, resourceId: string, resourceInternalId: string, parentResourceType: string, parentResourceId: string, parentResourceInternalId: string} $recipient
      */
@@ -592,16 +618,18 @@ class Notifications extends Action
         $beep = \is_array($prefs['beep'] ?? null) ? $prefs['beep'] : [];
         // Written by the user, so anything that is not a list of strings or a boolean reads as unset.
         $muted = fn (string $key): array => \is_array($beep[$key] ?? null) ? \array_filter($beep[$key], 'is_string') : [];
-        if (
+        // Clearing what the user read is never held back.
+        $read = ($data['type'] ?? '') === Events::READ;
+        if (!$read && (
             \in_array($data['organizationId'] ?? '', $muted('mutedOrganizationIds'), true)
             || \in_array($data['projectId'] ?? '', $muted('mutedProjectIds'), true)
             || ($status === 'resolved' && ($beep['resolved'] ?? true) === false)
-        ) {
+        )) {
             Span::add('push.skipped', 'muted');
             return null;
         }
 
-        if (self::isSnoozed($beep, $data['organizationId'] ?? '', new \DateTimeImmutable())) {
+        if (!$read && self::isSnoozed($beep, $data['organizationId'] ?? '', new \DateTimeImmutable())) {
             Span::add('push.skipped', 'snoozed');
             return null;
         }
@@ -646,12 +674,18 @@ class Notifications extends Action
             $body = (string) ($push['body'] ?? '');
             $tag = ($push['tag'] ?? '') === '' ? null : (string) $push['tag'];
 
-            $message = $service === PushService::FCM
+            $message = match (true) {
+                // Data only, which APNs delivers as a background push and FCM wakes the app with.
+                $read => new PushMessage(
+                    to: [$token],
+                    data: $data,
+                    priority: $service === PushService::FCM ? Priority::HIGH : Priority::NORMAL,
+                ),
                 // Data-only: a notification block makes Android draw a background push itself, so the
                 // app never sees it. These are the keys Expo's notification builder reads, so an app
                 // that draws nothing of its own still shows the same title, body, channel (the one
                 // that rings through Do Not Disturb, for critical) and replacing tag.
-                ? new PushMessage(
+                $service === PushService::FCM => new PushMessage(
                     to: [$token],
                     data: [
                         ...$data,
@@ -661,10 +695,10 @@ class Notifications extends Action
                         ...($tag === null ? [] : ['tag' => $tag]),
                     ],
                     priority: Priority::HIGH,
-                )
+                ),
                 // Mutable content runs the app's notification service extension, which can add to the
                 // alert before iOS shows it; without one, iOS shows it unchanged.
-                : new PushMessage(
+                default => new PushMessage(
                     to: [$token],
                     title: $title,
                     body: $body,
@@ -674,7 +708,8 @@ class Notifications extends Action
                     critical: $critical ? true : null,
                     priority: Priority::HIGH,
                     mutableContent: true,
-                );
+                ),
+            };
 
             try {
                 $result = $adapter->send($message);
@@ -818,7 +853,7 @@ class Notifications extends Action
             '$permissions' => $permissions,
             'messageId' => $messageId,
             'recipientHash' => $recipientHash,
-            'type' => $payload['type'] ?? 'info',
+            'type' => ($payload['type'] ?? '') ?: 'info',
             'channel' => $channel,
             'projectId' => $project->getId(),
             'projectInternalId' => self::internalId($project),
@@ -976,38 +1011,5 @@ class Notifications extends Action
     private static function internalId(Document $project): string
     {
         return $project->getId() === 'console' ? '0' : (string) $project->getSequence();
-    }
-
-    /**
-     * Splice a visible tracking logo before the last `</body>` tag (or
-     * append at the end if the body has no closing tag). The logo URL
-     * carries a signed JWT identifying the notification recipient, which the
-     * `/v1/notifications/logos/appwrite` endpoint verifies before marking
-     * the notification as read and recording view timestamps.
-     */
-    private function injectTrackingLogo(string $body, string $messageId, string $channel, string $recipientHash, Document $project, string $trackingSecret): string
-    {
-        $jwt = (new JWT($trackingSecret, 'HS256', NOTIFICATION_TRACKING_JWT_TTL, 0))
-            ->encode([
-                'messageId' => $messageId,
-                'channel' => $channel,
-                'recipientHash' => $recipientHash,
-                'projectId' => $project->getId(),
-                'projectInternalId' => self::internalId($project),
-                'purpose' => 'notification_track',
-            ]);
-
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS', 'disabled') === 'disabled' ? 'http' : 'https';
-        $hostname = System::getEnv('_APP_DOMAIN', 'localhost');
-
-        $logoUrl = $protocol . '://' . $hostname . '/v1/notifications/logos/appwrite?jwt=' . \urlencode($jwt);
-        $logo = '<img src="' . \htmlspecialchars($logoUrl, ENT_QUOTES, 'UTF-8') . '" width="120" height="28" alt="Appwrite logo" style="display:block;border:0;margin-top:24px" />';
-
-        // Case-insensitive splice before the LAST </body>.
-        if (\preg_match('/<\/body\s*>(?!.*<\/body\s*>)/is', $body)) {
-            return \preg_replace('/<\/body\s*>(?!.*<\/body\s*>)/is', $logo . '$0', $body, 1) ?? ($body . $logo);
-        }
-
-        return $body . $logo;
     }
 }

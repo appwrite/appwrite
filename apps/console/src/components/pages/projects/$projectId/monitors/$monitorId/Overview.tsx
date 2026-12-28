@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import {
   alertsInfiniteQueryOptions,
+  fetchAlert,
   monitorQueryOptions,
   useUpdateAlert,
 } from '@/lib/react-query/hooks'
@@ -53,9 +54,15 @@ const RECENT = 10
 export function MonitorOverview({
   projectId,
   monitorId,
+  openAlertId,
+  onOpenAlertChange,
 }: {
   projectId: string
   monitorId: string
+  /** The alert whose drawer is open, as the page link names it. */
+  openAlertId?: string
+  /** Opens an alert's drawer, or closes it with `undefined`. */
+  onOpenAlertChange: (alertId: string | undefined) => void
 }) {
   const t = useT()
   const { data: monitor } = useQuery(monitorQueryOptions(projectId, monitorId))
@@ -66,8 +73,34 @@ export function MonitorOverview({
     () => data?.pages.flatMap((page) => page.alerts) ?? [],
     [data],
   )
+  // The link names the open alert, so it can be shared; the drawer shows it once
+  // its document is here, and keeps it on screen while it closes.
   const [selected, setSelected] = useState<Alert | null>(null)
-  const [drawerOpen, setDrawerOpen] = useState(false)
+  const drawerOpen = !!openAlertId && selected?.$id === openAlertId
+
+  useEffect(() => {
+    if (!openAlertId || selected?.$id === openAlertId) return
+    const listed = alerts.find((alert) => alert.$id === openAlertId)
+    if (listed) {
+      setSelected(listed)
+      return
+    }
+    // Fetched on its own: a linked alert can be older than the page lists.
+    let current = true
+    fetchAlert(projectId, openAlertId).then(
+      (alert) => {
+        if (current) setSelected(alert)
+      },
+      (err: Error) => {
+        if (!current) return
+        toast.error(getErrorMessage(err, t('Alert not found')))
+        onOpenAlertChange(undefined)
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [openAlertId, selected, alerts, onOpenAlertChange, projectId, t])
 
   if (!monitor) return null
 
@@ -77,7 +110,7 @@ export function MonitorOverview({
   const recent = alerts.slice(0, RECENT)
   const openAlert = (alert: Alert) => {
     setSelected(alert)
-    setDrawerOpen(true)
+    onOpenAlertChange(alert.$id)
   }
 
   return (
@@ -227,7 +260,9 @@ export function MonitorOverview({
       <AlertDrawer
         projectId={projectId}
         open={drawerOpen}
-        onOpenChange={setDrawerOpen}
+        onOpenChange={(open) => {
+          if (!open) onOpenAlertChange(undefined)
+        }}
         alert={selected}
         onAlertChange={setSelected}
       />

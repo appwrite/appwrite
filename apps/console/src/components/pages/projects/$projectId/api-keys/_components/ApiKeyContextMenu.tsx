@@ -35,6 +35,7 @@ import { ContextMenuIcon } from '@/components/global/shared/ContextMenuIcon'
 import { useDeleteApiKey } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
+import { ApiKeyGenerationsMenuItem } from './ApiKeyGenerationsMenuItem'
 
 export type ApiKeyContextMenuKey = {
   id: string
@@ -95,6 +96,11 @@ export function ApiKeyContextMenu({
                 <ContextMenuIcon icon={Pencil} />
                 {t('Update')}
               </ContextMenuItem>
+              <ApiKeyGenerationsMenuItem
+                projectId={projectId}
+                apiKey={apiKey}
+                menu="context"
+              />
               <ContextMenuSeparator />
             </>
           )}

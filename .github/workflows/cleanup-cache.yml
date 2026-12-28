@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   cleanup:
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-cleanup/runner=standard
     steps:
       - name: Cleanup
         env:

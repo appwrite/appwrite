@@ -1,11 +1,12 @@
 <?php
 
+$hydrate = require __DIR__ . '/collections/hydrate.php';
 
-$common = include __DIR__ . '/collections/common.php';
-$projects = include __DIR__ . '/collections/projects.php';
-$databases = include __DIR__ . '/collections/databases.php';
-$vectorsdb = include __DIR__ . '/collections/vectorsdb.php';
-$platform = include __DIR__ . '/collections/platform.php';
+$common = $hydrate(__DIR__ . '/collections/common.json');
+$projects = $hydrate(__DIR__ . '/collections/projects.json');
+$databases = $hydrate(__DIR__ . '/collections/databases.json');
+$vectorsdb = $hydrate(__DIR__ . '/collections/vectorsdb.json');
+$platform = $hydrate(__DIR__ . '/collections/platform.json');
 
 // see - http.php#245
 // $collections['buckets']['files'];
@@ -27,8 +28,8 @@ $collections = [
     'buckets' => $buckets,
     'databases' => $databases,
     'vectorsdb' => $vectorsdb,
-    'projects' => array_merge_recursive($projects, $common),
-    'console' => array_merge_recursive($platform, $common),
+    'projects' => \array_merge_recursive($projects, $common),
+    'console' => \array_merge_recursive($platform, $common),
 ];
 
 return $collections;

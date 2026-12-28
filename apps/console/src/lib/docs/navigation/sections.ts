@@ -395,6 +395,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/advanced/self-hosting/configuration/functions',
           },
           {
+            label: 'Code reviews',
+            href: '/docs/advanced/self-hosting/configuration/reviews',
+          },
+          {
             label: 'Sites',
             href: '/docs/advanced/self-hosting/configuration/sites',
           },
@@ -1800,6 +1804,14 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/products/databases/tablesdb/geo-queries',
           },
           {
+            label: 'Joins',
+            href: '/docs/products/databases/tablesdb/joins',
+          },
+          {
+            label: 'Aggregations',
+            href: '/docs/products/databases/tablesdb/aggregations',
+          },
+          {
             label: 'Backups',
             href: '/docs/products/databases/tablesdb/backups',
           },
@@ -1993,6 +2005,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/products/functions/executions',
           },
           {
+            label: 'Logs',
+            href: '/docs/products/functions/logs',
+          },
+          {
             label: 'Domains',
             href: '/docs/products/functions/domains',
           },
@@ -2003,6 +2019,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Runtimes',
             href: '/docs/products/functions/runtimes',
+          },
+          {
+            label: 'Runtime lifecycle',
+            href: '/docs/products/functions/runtimes/lifecycle',
           },
         ],
       },
@@ -2302,6 +2322,14 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Frameworks',
             href: '/docs/products/sites/frameworks',
+          },
+          {
+            label: 'Runtimes',
+            href: '/docs/products/sites/runtimes',
+          },
+          {
+            label: 'Runtime lifecycle',
+            href: '/docs/products/sites/runtime-lifecycle',
           },
         ],
       },
@@ -2636,8 +2664,8 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/tooling/ai/agents/codex',
           },
           {
-            label: 'Cursor',
-            href: '/docs/tooling/ai/agents/cursor',
+            label: 'Grok Build',
+            href: '/docs/tooling/ai/agents/grok-build',
           },
           {
             label: 'VS Code',
@@ -2654,10 +2682,6 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Google Antigravity',
             href: '/docs/tooling/ai/agents/antigravity',
-          },
-          {
-            label: 'Grok Build',
-            href: '/docs/tooling/ai/agents/grok-build',
           },
           {
             label: 'Pi',
@@ -2687,6 +2711,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Zenflow',
             href: '/docs/tooling/ai/vibe-coding/zenflow',
+          },
+          {
+            label: 'Autohive',
+            href: '/docs/tooling/ai/vibe-coding/autohive',
           },
         ],
       },

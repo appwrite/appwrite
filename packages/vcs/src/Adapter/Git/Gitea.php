@@ -266,19 +266,26 @@ class Gitea extends Git
     }
 
     /**
-     * Get a short-lived presigned URL to download the repository archive.
+     * @return array<string, string>
+     */
+    #[\Override]
+    public function getRepositoryPresignedUrlHeaders(): array
+    {
+        return ['Authorization' => "token $this->accessToken"];
+    }
+
+    /**
+     * Get a URL to download the repository archive.
      *
-     * Gitea has no signing service for local storage, so we build a directly
-     * downloadable archive URL with the access token embedded as a query
-     * parameter. Since the adapter's tokens are short-lived, the URL is
-     * effectively time-limited. Note the URL carries the token; treat it as a
-     * secret.
+     * Gitea has no signing service for local storage, so this is the plain
+     * archive endpoint; the access token travels in the headers from
+     * getRepositoryPresignedUrlHeaders(), never in the URL.
      *
      * @param  string  $owner Owner name of the repository
      * @param  string  $repositoryName Name of the repository
      * @param  string  $ref Branch, tag or commit to download (defaults to the default branch)
      * @param  string  $format Archive format: 'tarball' or 'zipball'
-     * @return string Presigned download URL
+     * @return string Archive download URL
      */
     public function getRepositoryPresignedUrl(string $owner, string $repositoryName, string $ref = '', string $format = 'tarball'): string
     {
@@ -298,12 +305,12 @@ class Gitea extends Git
         // Encode the ref but keep slashes so nested branch names (e.g. feature/foo) still resolve
         $encodedRef = str_replace('%2F', '/', rawurlencode((string) $ref));
 
-        return "{$this->endpoint}/repos/{$owner}/{$repositoryName}/archive/{$encodedRef}.{$extension}?token=" . urlencode($this->accessToken);
+        return "{$this->endpoint}/repos/{$owner}/{$repositoryName}/archive/{$encodedRef}.{$extension}";
     }
 
     public function getRepositoryName(string $repositoryId): string
     {
-        $url = "/repositories/{$repositoryId}";
+        $url = '/repositories/' . $this->encodeRepositoryId($repositoryId);
 
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "token $this->accessToken"]);
 
@@ -422,7 +429,7 @@ class Gitea extends Git
 
     public function getRepositoryContent(string $owner, string $repositoryName, string $path, string $ref = ''): array
     {
-        $path = $this->normalizeRepositoryPath($path);
+        $path = $this->encodeRepositoryPath($path);
         $url = "/repos/{$owner}/{$repositoryName}/contents/{$path}";
         if ($ref !== '' && $ref !== '0') {
             $url .= '?ref=' . urlencode($ref);
@@ -456,7 +463,12 @@ class Gitea extends Git
 
     public function listRepositoryContents(string $owner, string $repositoryName, string $path = '', string $ref = ''): array
     {
-        $path = $this->normalizeRepositoryPath($path);
+        try {
+            $path = $this->encodeRepositoryPath($path);
+        } catch (FileNotFound) {
+            return [];
+        }
+
         $url = "/repos/{$owner}/{$repositoryName}/contents";
         if ($path !== '' && $path !== '0') {
             $url .= "/{$path}";
@@ -946,7 +958,7 @@ class Gitea extends Git
      */
     public function getCommit(string $owner, string $repositoryName, string $commitHash): array
     {
-        $url = "/repos/{$owner}/{$repositoryName}/git/commits/{$commitHash}";
+        $url = "/repos/{$owner}/{$repositoryName}/git/commits/" . $this->encodeReference($commitHash);
 
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "token $this->accessToken"]);
 
@@ -996,8 +1008,7 @@ class Gitea extends Git
         }
         if ($responseHeadersStatusCode >= 500) {
             // Some versions answer a missing branch with a server error, so the branch itself is checked.
-            $path = \implode('/', \array_map(\rawurlencode(...), \explode('/', $branch)));
-            $lookup = $this->call(self::METHOD_GET, "/repos/{$owner}/{$repositoryName}/branches/{$path}", ['Authorization' => "token $this->accessToken"]);
+            $lookup = $this->call(self::METHOD_GET, "/repos/{$owner}/{$repositoryName}/branches/" . $this->encodeReference($branch), ['Authorization' => "token $this->accessToken"]);
             $lookupHeaders = $lookup['headers'] ?? [];
             if (\is_array($lookupHeaders) && ($lookupHeaders['status-code'] ?? 0) === 404) {
                 throw new RepositoryNotFound("Branch not found: {$branch}");
@@ -1041,7 +1052,7 @@ class Gitea extends Git
      */
     public function updateCommitStatus(string $repositoryName, string $commitHash, string $owner, string $state, string $description = '', string $target_url = '', string $context = ''): void
     {
-        $url = "/repos/{$owner}/{$repositoryName}/statuses/{$commitHash}";
+        $url = "/repos/{$owner}/{$repositoryName}/statuses/" . $this->encodeReference($commitHash);
 
         $body = [
             // A commit status knows no queue or cancellation
@@ -1435,7 +1446,7 @@ class Gitea extends Git
      */
     public function getCommitStatuses(string $owner, string $repositoryName, string $commitHash): array
     {
-        $url = "/repos/{$owner}/{$repositoryName}/commits/{$commitHash}/statuses";
+        $url = "/repos/{$owner}/{$repositoryName}/commits/" . $this->encodeReference($commitHash) . '/statuses';
 
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "token $this->accessToken"]);
 

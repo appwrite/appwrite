@@ -12,6 +12,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import { cn } from '@/lib/utils'
 import { RuntimeIcon } from '@/components/global/shared/RuntimeIcon'
+import { FrameworkCornerBadge, useFrameworkName } from './FunctionFramework'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import {
@@ -127,6 +128,7 @@ export function FunctionsListTable({
 }: FunctionsListTableProps) {
   const t = useT()
   const navigate = useNavigate()
+  const frameworkName = useFrameworkName(projectId)
 
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card">
@@ -210,8 +212,15 @@ export function FunctionsListTable({
                       className="group block min-w-0"
                     >
                       <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                        <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
                           <RuntimeIcon runtime={func.runtime || ''} size="sm" />
+                          <FrameworkCornerBadge
+                            framework={
+                              frameworkName(func.framework)
+                                ? func.framework
+                                : undefined
+                            }
+                          />
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[13px] font-medium text-foreground">

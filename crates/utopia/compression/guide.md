@@ -1,4 +1,4 @@
-This library compresses and decompresses data with seven algorithms behind one `Algorithm` trait: Brotli, Deflate, Gzip, LZ4, Snappy, XZ and Zstd. It also picks the algorithm to answer an HTTP request with, from the client's `Accept-Encoding` header. The output matches what PHP's extensions write, so either runtime reads what the other wrote. This guide covers the common tasks.
+This library compresses and decompresses data with seven algorithms behind one `Algorithm` trait: Brotli, Deflate, Gzip, LZ4, Snappy, XZ and Zstd. It also picks the algorithm to answer an HTTP request with, from the client's `Accept-Encoding` header. This guide covers the common tasks.
 
 ## Compress a response for the client
 
@@ -86,7 +86,7 @@ try {
 
 ## Write into your own buffer
 
-Each algorithm's `compress_into` and `decompress_into` append to a `Sink`: a `Vec<u8>`, or a buffer type of your own that implements it, so the output is written once, where it ends up. The PHP extension writes straight into the PHP string it returns this way.
+Each algorithm's `compress_into` and `decompress_into` append to a `Sink`: a `Vec<u8>`, or a buffer type of your own that implements it, so the output is written once, where it ends up.
 
 ```
 use utopia_compression::{Algorithm, Zstd};
@@ -99,7 +99,7 @@ assert_eq!(Zstd::new().decompress(&out[7..])?, b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
 ## Handle data that is not compressed
 
-Decompressing data that is not a valid stream fails with `Error::Codec`, whose message is the warning PHP's extension emits. PHP returns an empty string in that case.
+Decompressing data that is not a valid stream fails with `Error::Codec` and the codec's message.
 
 ```
 use utopia_compression::{Algorithm, Error, Gzip};

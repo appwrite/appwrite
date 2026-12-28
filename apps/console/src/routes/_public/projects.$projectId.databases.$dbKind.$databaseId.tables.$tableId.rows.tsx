@@ -16,10 +16,8 @@ import {
 import { getConsoleAccountFromCache } from '@/lib/react-query/hooks/auth'
 import { parseTablesDbRowsListColumnsFromPrefs } from '@/lib/user-prefs-keys'
 import { ROWS_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
-import {
-  listSearchSchema,
-  parseListSearch,
-} from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { parseListSearch } from '@/lib/table-filters/url'
 import { pageTitle } from '@/lib/utils/page-title'
 import { isHttpNotFoundError } from '@/lib/utils/error-formatting'
 import { throwRedirectCollectionsDbFromTablesChild, throwRedirectPostgresDbKind, throwRedirectMysqlDbKind } from '@/lib/database-route-redirects'
@@ -30,31 +28,12 @@ const DEFAULT_PAGE = 1
 export const Route = createFileRoute(
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables/$tableId/rows',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(
-          (
-            loaderData as
-              | {
-                  database?: { name?: string }
-                  table?: { name?: string }
-                }
-              | undefined
-          )?.table?.name ??
-            (loaderData as { database?: { name?: string } } | undefined)
-              ?.database?.name ??
-            'Database',
-          'Databases',
-        ),
-      },
-    ],
-  }),
   // No pendingComponent: keep the previous page visible until the loader's
   // prefetch is done, then transition with data already in cache. See
   // AGENTS.md → "Loading & Navigation" / "List & tab pages: never use pendingComponent".
   validateSearch: listSearchSchema,
-  loader: async ({ params, context, search: routeSearch }) => {
+  loaderDeps: ({ search }) => search,
+  loader: async ({ params, context, deps: routeSearch }) => {
     if (typeof window === 'undefined') return
 
     const { projectId, dbKind, databaseId, tableId } = params
@@ -297,6 +276,16 @@ export const Route = createFileRoute(
       await tablesPromise
     }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(
+          loaderData?.table?.name ?? loaderData?.database?.name ?? 'Database',
+          'Databases',
+        ),
+      },
+    ],
+  }),
   component: RowsPage,
 })
 

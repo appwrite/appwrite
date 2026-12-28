@@ -1,0 +1,85 @@
+pub mod argon2;
+pub mod bcrypt;
+pub mod create;
+pub mod delete;
+pub mod email;
+pub mod get;
+pub mod identities;
+pub mod impersonator;
+mod inputs;
+pub mod jwts;
+pub mod labels;
+pub mod list;
+pub mod md5;
+pub mod memberships;
+pub mod mfa;
+pub mod name;
+pub mod passkeys;
+pub mod password;
+pub mod phone;
+pub mod phpass;
+pub mod prefs;
+pub mod scrypt;
+pub mod sessions;
+pub mod sha;
+pub mod status;
+pub mod targets;
+pub mod tokens;
+pub mod verification;
+
+use utopia_auth::Hash;
+use utopia_database::{Document, Value as DbValue};
+use utopia_http::Response;
+
+use appwrite_core::Result;
+use appwrite_core::database::documents::User;
+use appwrite_core::platform::ActionContext;
+use appwrite_core::response::UserModel;
+
+use crate::base::{self, NewUser};
+
+fn respond(context: &mut ActionContext<'_>, user: &User) -> Result<Response> {
+    context.event_param("userId", user.id.clone());
+    Ok(context.ok(&UserModel { user, render: context.render() }))
+}
+
+/// `getDocument('users', $userId)` then `updateDocument` with one attribute.
+async fn update_attribute(context: &mut ActionContext<'_>, user_id: &str, key: &str, value: DbValue) -> Result<User> {
+    let db = context.db()?;
+    let user = base::load_for_change(&db, user_id, &[]).await?;
+    let mut updates = Document::default();
+    updates.put(key, value);
+    context.commit();
+    let updated = base::store_user(&db, &user.id, updates, &[base::TARGETS]).await?;
+    context.event_param("userId", updated.id.clone());
+    Ok(updated)
+}
+
+async fn update_one(context: &mut ActionContext<'_>, user_id: &str, key: &str, value: DbValue) -> Result<Response> {
+    let user = update_attribute(context, user_id, key, value).await?;
+    Ok(context.ok(&UserModel { user: &user, render: context.render() }))
+}
+
+async fn import_user(
+    context: &mut ActionContext<'_>,
+    user_id: String,
+    email: String,
+    password: String,
+    name: String,
+    hash: Box<dyn Hash>,
+) -> Result<Response> {
+    let user = base::create_user(
+        context,
+        NewUser {
+            hash,
+            user_id,
+            email: Some(email),
+            password: Some(password),
+            phone: None,
+            name: Some(name),
+            password_pwned: None,
+        },
+    )
+    .await?;
+    Ok(context.created(&UserModel { user: &user, render: context.render() }))
+}

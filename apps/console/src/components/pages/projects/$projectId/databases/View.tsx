@@ -71,6 +71,7 @@ import {
   getDatabasesFilterColumns,
   getDatabaseTypeFilterOptions,
   getSelectedDatabaseTypesFromFilterMap,
+  getDatabasesFilterQueries,
   omitDatabaseTypeFilters,
   setSelectedDatabaseTypesInFilterMap,
 } from '@/lib/table-filters'
@@ -78,6 +79,7 @@ import type { CompactFilterKey } from '@/lib/table-filters'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
 import { DatabaseTypeFilterDropdown } from './_components/DatabaseTypeFilterDropdown'
 import { PlanLimitWarning } from '../shared/PlanLimitWarning'
+import { ProjectDedicatedDatabaseSafeguardsBanner } from './_components/ProjectDedicatedDatabaseSafeguardsBanner'
 
 import { useT } from '@/lib/i18n/translate'
 
@@ -130,20 +132,16 @@ export function View() {
       limit: parsed.limit,
       filterMap: parsed.filterMap,
     }
-  }, [
-    isDatabasesIndex,
-    search?.search,
-    search?.query,
-    search?.page,
-    search?.limit,
-  ])
+  }, [isDatabasesIndex, search])
 
   const urlPage = databaseListParams?.page ?? 1
   const urlLimit = databaseListParams?.limit ?? GRID_DEFAULT_PAGE_SIZE
   const urlSearch = databaseListParams?.search
-  const filterMap = databaseListParams?.filterMap ?? new Map()
-  const filterQueries =
-    filterMap.size > 0 ? Array.from(filterMap.values()) : undefined
+  const filterMap = useMemo(
+    () => databaseListParams?.filterMap ?? new Map(),
+    [databaseListParams],
+  )
+  const filterQueries = getDatabasesFilterQueries(filterMap)
   const filterQueryString = filterMap.size > 0 ? mapToQueryParam(filterMap) : ''
   const databasesFilterColumns = useMemo(
     () => getDatabasesFilterColumns(),
@@ -155,7 +153,7 @@ export function View() {
   )
   const selectedDatabaseTypes = useMemo(
     () => getSelectedDatabaseTypesFromFilterMap(filterMap),
-    [filterQueryString],
+    [filterMap],
   )
   const [searchInput, setSearchInput] = useState('')
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -223,7 +221,7 @@ export function View() {
       if (trimmed === (urlSearch ?? '')) return
       if (trimmed.length > 0 && trimmed.length < MIN_SEARCH_LENGTH) return
       navigate({
-        to: '/projects/$projectId/databases/',
+        to: '/projects/$projectId/databases',
         params: { projectId: projectId! },
         search: (prev: Record<string, unknown>) => {
           const next = {
@@ -259,7 +257,7 @@ export function View() {
   ) => {
     const newMap = setSelectedDatabaseTypesInFilterMap(filterMap, types)
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => {
         const next = {
@@ -345,7 +343,7 @@ export function View() {
     }
     newMap.set(compactKey, queryStr)
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => ({
         ...prev,
@@ -364,7 +362,7 @@ export function View() {
     const newMap = new Map(filterMap)
     newMap.delete(key)
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => {
         const next = {
@@ -385,7 +383,7 @@ export function View() {
 
   const clearAllFilters = () => {
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => {
         const next = {
@@ -428,7 +426,7 @@ export function View() {
 
   const handlePageChange = (page: number) => {
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => ({
         ...prev,
@@ -445,7 +443,7 @@ export function View() {
 
   const handlePageSizeChange = (newPageSize: number) => {
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => {
         const next = {
@@ -520,7 +518,7 @@ export function View() {
                 filterScope="databases"
                 onApplyQuery={(queryParam) => {
                   navigate({
-                    to: '/projects/$projectId/databases/',
+                    to: '/projects/$projectId/databases',
                     params: { projectId: projectId! },
                     search: (prev: Record<string, unknown>) => ({
                       ...prev,
@@ -549,24 +547,29 @@ export function View() {
         fullWidthBorder
         rightContent={hasNoDatabases ? undefined : <ViewToggle />}
         contentAfterBorder={
-          // Data is prefetched in route loader, only render if data exists
-          // PlanLimitWarning handles its own visibility logic
-          project &&
-          organizationPlan !== undefined &&
-          totalDatabasesData !== undefined ? (
-            <PlanLimitWarning
-              currentCount={totalDatabasesCount}
-              limit={databasesLimit}
-              planName={resolveOrganizationPlanDisplayLabel({
-                planName: organizationPlan?.name ?? null,
-                planId: organizationPlan?.$id,
-              })}
-              resourceName="databases"
-              resourceNameSingular="database"
-              orgId={project?.teamId}
-              fullWidth={false}
-            />
-          ) : undefined
+          <>
+            {/* Data is prefetched in route loader, only render if data exists.
+                PlanLimitWarning handles its own visibility logic. */}
+            {project &&
+            organizationPlan !== undefined &&
+            totalDatabasesData !== undefined ? (
+              <PlanLimitWarning
+                currentCount={totalDatabasesCount}
+                limit={databasesLimit}
+                planName={resolveOrganizationPlanDisplayLabel({
+                  planName: organizationPlan?.name ?? null,
+                  planId: organizationPlan?.$id,
+                })}
+                resourceName="databases"
+                resourceNameSingular="database"
+                orgId={project?.teamId}
+                fullWidth={false}
+              />
+            ) : null}
+            {projectId && isCloudDedicatedDatabasesEnabled() ? (
+              <ProjectDedicatedDatabaseSafeguardsBanner projectId={projectId} />
+            ) : null}
+          </>
         }
       />
 

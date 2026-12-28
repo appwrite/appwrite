@@ -19,7 +19,6 @@ interface Library {
   category: string
   description: string
   rust: { crate: string } | null
-  php: { package: string } | null
   counts: { items: number; examples: number }
   size: { rust?: { total: number } } | null
 }
@@ -105,22 +104,24 @@ async function render(path: string, card: ReactNode) {
 
 mkdirSync(root('public/og/categories'), { recursive: true })
 const categories = new Map(index.categories.map((c) => [c.id, c]))
-for (const lib of index.libraries) {
+// A card per crate: libraries still only in PHP have no page to share.
+const published = index.libraries.filter((l) => l.rust)
+for (const lib of published) {
   const lines = lib.size?.rust?.total
   await render(
     `public/og/${lib.slug}.png`,
     <Card
       eyebrow={categories.get(lib.category)?.title ?? 'Library'}
       title={lib.title}
-      mono={lib.rust?.crate ?? lib.php?.package}
+      mono={lib.rust?.crate}
       description={lib.description}
-      meta={lib.rust ? [`${lib.counts.items} items`, `${lib.counts.examples} examples`, lines ? `${shortLines(lines)} lines` : ''].filter(Boolean).join(' · ') : 'PHP · not in Rust yet'}
+      meta={[`${lib.counts.items} items`, `${lib.counts.examples} examples`, lines ? `${shortLines(lines)} lines` : ''].filter(Boolean).join(' · ')}
     />,
   )
 }
-const rust = new Set(index.libraries.filter((l) => l.rust).map((l) => l.slug))
+const rust = new Set(published.map((l) => l.slug))
 for (const c of index.categories) {
   const crates = c.libraries.filter((s) => rust.has(s)).length
   await render(`public/og/categories/${c.id}.png`, <Card eyebrow="Category" title={c.title} description={c.description} meta={`${crates} ${crates === 1 ? 'crate' : 'crates'}`} />)
 }
-console.log(`og: ${index.libraries.length} library and ${index.categories.length} category cards in public/og`)
+console.log(`og: ${published.length} library and ${index.categories.length} category cards in public/og`)

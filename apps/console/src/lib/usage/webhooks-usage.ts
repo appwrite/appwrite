@@ -8,7 +8,6 @@ import {
 } from '@/lib/usage/usage-events-common'
 import { fetchProjectUsageGaugesChartOverview } from '@/lib/usage/usage-gauges-common'
 import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
-import { getUsageChartLatestValue } from '@/lib/usage/database-usage'
 import { DEFAULT_USAGE_LOG_RETENTION_HOURS } from '@/lib/usage/usage-log-retention'
 
 /** Webhook events successfully delivered (event counter). */

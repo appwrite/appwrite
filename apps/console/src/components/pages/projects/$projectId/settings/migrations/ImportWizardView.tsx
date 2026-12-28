@@ -25,7 +25,6 @@ import {
   AppwriteMigrationResource,
   SupabaseMigrationResource,
   FirebaseMigrationResource,
-  NHostMigrationResource,
   OnDuplicate,
   type Models,
 } from '@appwrite.io/console'
@@ -397,10 +396,10 @@ export function ImportWizardView() {
           serviceAccount,
         })
       } else if (provider === 'NHost') {
-        const nhostAllowed = new Set<string>(NHOST_RESOURCES)
-        const nhostResources = selectedResourcesList.filter((r) =>
-          nhostAllowed.has(r),
-        ) as unknown as NHostMigrationResource[]
+        const selected = new Set<string>(selectedResourcesList)
+        const nhostResources = NHOST_RESOURCES.filter((resource) =>
+          selected.has(resource),
+        )
         await createNHost.mutateAsync({
           resources: nhostResources,
           subdomain: nhostSubdomain.trim(),

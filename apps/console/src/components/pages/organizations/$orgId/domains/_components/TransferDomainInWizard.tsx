@@ -7,9 +7,14 @@ import { WizardLayout } from '@/components/global/shared/WizardLayout'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { PaymentMethodDropdown } from '@/components/pages/organizations/$orgId/billing/change-plan/PaymentMethodDropdown'
 import { PaymentModal } from '@/components/pages/organizations/$orgId/billing/Payment'
 import { useOrganizationById, usePaymentMethods } from '@/lib/react-query/hooks'
+import {
+  updateDomainDelegation,
+  type DnsProviderChoice,
+} from '@/lib/domains/delegation'
 import {
   createDomainTransferIn,
   domainTransferPriceQueryOptions,
@@ -32,6 +37,25 @@ import { useT } from '@/lib/i18n/translate'
 
 const PRICE_DEBOUNCE_MS = 500
 
+const DNS_OPTIONS: {
+  value: DnsProviderChoice
+  title: string
+  description: string
+}[] = [
+  {
+    value: 'appwrite',
+    title: 'Move DNS to Appwrite',
+    description:
+      'We copy your DNS records and switch nameservers when the transfer completes. You can review the records first.',
+  },
+  {
+    value: 'external',
+    title: 'Keep my current DNS provider',
+    description:
+      'Only the registration moves. Your nameservers and records stay as they are. If your current registrar also hosts your DNS, move it to another provider first, as it may stop when the domain leaves.',
+  },
+]
+
 export function TransferDomainInWizard({
   search,
 }: {
@@ -52,6 +76,7 @@ export function TransferDomainInWizard({
   const [paymentMethodId, setPaymentMethodId] = useState('')
   const [paymentModalOpen, setPaymentModalOpen] = useState(false)
   const [debouncedPriceDomain, setDebouncedPriceDomain] = useState('')
+  const [dnsProvider, setDnsProvider] = useState<DnsProviderChoice>('appwrite')
   const paymentReturnHandled = useRef(false)
 
   const fallbackPath = `/organizations/${orgId}/domains/`
@@ -193,6 +218,21 @@ export function TransferDomainInWizard({
     [paymentMethods],
   )
 
+  // The transfer is paid for and running, so a failure here must not look like
+  // the transfer failed. The domain page offers the same choice.
+  const keepDnsProvider = async (domainId: string) => {
+    if (dnsProvider !== 'external') return
+    try {
+      await updateDomainDelegation(domainId, 'external')
+    } catch {
+      toast.error(
+        t(
+          "The transfer started, but we couldn't save your DNS choice. Set it on the domain page.",
+        ),
+      )
+    }
+  }
+
   const transferMutation = useMutation({
     mutationFn: async () => {
       if (!orgId) throw new Error(t('Organization is required'))
@@ -223,6 +263,7 @@ export function TransferDomainInWizard({
       })
 
       if (purchase.status === DomainPurchaseStatus.Succeeded) {
+        await keepDnsProvider(purchase.domainId)
         return { kind: 'done' as const, domainId: purchase.domainId }
       }
 
@@ -237,10 +278,9 @@ export function TransferDomainInWizard({
         organizationId: orgId,
       })
       if (finalized.status !== DomainPurchaseStatus.Succeeded) {
-        throw new Error(
-          t('Transfer could not be completed. Please try again.'),
-        )
+        throw new Error(t('Transfer could not be completed. Please try again.'))
       }
+      await keepDnsProvider(finalized.domainId)
       return { kind: 'done' as const, domainId: finalized.domainId }
     },
     onSuccess: async (result) => {
@@ -335,7 +375,11 @@ export function TransferDomainInWizard({
           {isDomainLimitReached ? (
             <p className="mt-2 text-[12px] text-amber-600 dark:text-amber-400">
               {t('Your current plan includes up to')} {domainsLimit}{' '}
-              {t('domains')}. <UpgradePlanLink orgId={orgId} />{' '}
+              {t('domains')}.{' '}
+              <UpgradePlanLink
+                orgId={orgId}
+                analytics="transfer-domain-upgrade"
+              />{' '}
               {t('to transfer another domain.')}
             </p>
           ) : null}
@@ -415,6 +459,45 @@ export function TransferDomainInWizard({
                 </Button>
               </div>
             </div>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
+          <div className="px-6 py-4">
+            <h3 className="text-[15px] font-semibold text-foreground">
+              {t('DNS after transfer')}
+            </h3>
+            <p className="text-[13px] text-muted-foreground mt-2">
+              {t(
+                'Where your records are served from once the transfer completes.',
+              )}
+            </p>
+          </div>
+          <div className="border-t border-border" />
+          <div className="px-6 py-4">
+            <RadioGroup
+              value={dnsProvider}
+              onValueChange={(value) =>
+                setDnsProvider(value as DnsProviderChoice)
+              }
+              aria-label={t('DNS after transfer')}
+              className="space-y-2"
+            >
+              {DNS_OPTIONS.map((option) => (
+                <label
+                  key={option.value}
+                  className="flex items-start gap-3 rounded-lg border border-border p-3 cursor-pointer transition-colors hover:bg-muted/30"
+                >
+                  <RadioGroupItem value={option.value} className="mt-0.5" />
+                  <span className="flex-1 text-[13px]">
+                    <span className="block font-medium">{t(option.title)}</span>
+                    <span className="block text-muted-foreground">
+                      {t(option.description)}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </RadioGroup>
           </div>
         </div>
 

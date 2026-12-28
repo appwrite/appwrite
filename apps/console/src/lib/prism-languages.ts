@@ -1,5 +1,3 @@
-/// <reference path="../prismjs-components.d.ts" />
-
 /**
  * The one Prism instance shared by CodeBlock and blog fence highlighting.
  *
@@ -12,10 +10,8 @@
 
 import { Prism } from 'prism-react-renderer'
 
-type PrismGlobal = { Prism: typeof Prism }
-
 function exposePrism() {
-  ;(globalThis as unknown as PrismGlobal).Prism = Prism
+  Object.assign(globalThis, { Prism })
 }
 
 exposePrism()
@@ -80,7 +76,7 @@ export function loadPrismLanguage(lang: string): Promise<void> {
   if (loadedLanguages.has(lang)) return Promise.resolve()
   const loader = PRISM_LOADERS[lang]
   if (!loader) return Promise.resolve()
-  // Other Prism setups (e.g. the cover generator) may have replaced the global.
+  // Other Prism setups (e.g. the cover renderer) may have replaced the global.
   exposePrism()
   return loader().then(() => {
     loadedLanguages.add(lang)

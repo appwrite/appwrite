@@ -74,7 +74,7 @@ export function MysqlTableRowsView({
 
   const rowsListUrl = useMemo(
     () => urlFromRouterLocation(location, window.location.origin),
-    [location.pathname, location.search],
+    [location],
   )
 
   const urlSearch =

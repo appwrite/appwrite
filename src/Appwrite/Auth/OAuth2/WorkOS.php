@@ -139,7 +139,7 @@ class WorkOS extends OAuth2
      */
     public function isEmailVerified(string $accessToken): bool
     {
-        return ($this->user['email_verified'] ?? false) === true;
+        return $this->isTrue($this->user['email_verified'] ?? null);
     }
 
     /**

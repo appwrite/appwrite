@@ -111,6 +111,7 @@ final class AccountCustomServerTest extends Scope
 
         $email = \time() . 'user@appwrite.io';
 
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', array_merge(
             [
                 'content-type' => 'application/json',
@@ -118,11 +119,9 @@ final class AccountCustomServerTest extends Scope
             ],
             $this->getHeaders()
         ), [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'email' => $email,
         ]);
-
-        $userId = $response['body']['userId'];
 
         $lastEmail = $this->getLastEmailByAddress($email);
         $token = substr($lastEmail['text'], strpos($lastEmail['text'], '&secret=', 0) + 8, 64);
@@ -406,7 +405,7 @@ final class AccountCustomServerTest extends Scope
          * Test for FAILURE
          */
         $session = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, [
-            'userId' => $otp['body']['userId'],
+            'tokenId' => $otp['body']['userId'],
             'secret' => $otp['body']['secret'],
         ]);
 

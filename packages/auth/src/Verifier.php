@@ -193,13 +193,7 @@ abstract class Verifier
     {
         $tokenAudiences = \is_array($aud) ? $aud : [$aud];
 
-        foreach ($this->audience ?? [] as $expected) {
-            if (\in_array($expected, $tokenAudiences, true)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any($this->audience ?? [], fn (string $expected): bool => \in_array($expected, $tokenAudiences, true));
     }
 
     /**

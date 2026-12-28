@@ -72,7 +72,7 @@ export function DocsPromptBanner({
           Quick start agent prompt
         </h3>
         <p className="mt-2 text-[13px] text-muted-foreground">
-          Use this pre-built prompt with Cursor, Claude, or another coding agent to set up
+          Use this pre-built prompt with Claude, Grok Build, or another coding agent to set up
           Appwrite for this guide. Copy it, preview it below, or open it directly in a
           supported tool.
         </p>

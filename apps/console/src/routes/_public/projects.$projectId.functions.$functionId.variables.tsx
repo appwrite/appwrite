@@ -5,6 +5,7 @@ import {
   projectFunctionQueryOptions,
   functionVariablesQueryOptions,
   projectVariablesQueryOptions,
+  projectVariablesInfiniteQueryOptions,
 } from '@/lib/react-query/hooks'
 import { canAccessFunctionSecuritySettings } from '@/lib/console-rbac-loader'
 import { pageTitle } from '@/lib/utils/page-title'
@@ -12,13 +13,6 @@ import { pageTitle } from '@/lib/utils/page-title'
 export const Route = createFileRoute(
   '/_public/projects/$projectId/functions/$functionId/variables',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.function?.name ?? 'Function', 'Functions'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     // Only run on client side (SDK requires browser environment)
     if (typeof window === 'undefined') {
@@ -52,11 +46,24 @@ export const Route = createFileRoute(
         functionVariablesQueryOptions(projectId, functionId),
       ),
       queryClient.ensureQueryData(projectVariablesQueryOptions(projectId)),
+      // The inherited tags hide on their own when this fails.
+      queryClient
+        .ensureInfiniteQueryData(
+          projectVariablesInfiniteQueryOptions(projectId),
+        )
+        .catch(() => undefined),
     ])
     const fn = queryClient.getQueryData<{ name?: string }>(
       projectFunctionQueryOptions(projectId, functionId).queryKey,
     )
     return { function: fn }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.function?.name ?? 'Function', 'Functions'),
+      },
+    ],
+  }),
   component: View,
 })

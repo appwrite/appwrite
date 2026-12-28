@@ -20,7 +20,9 @@ import { cn } from '@/lib/utils'
 import { useI18n } from '@/lib/i18n'
 
 type ProductExploreSectionProps = {
-  currentProductId: ProductId
+  /** The product page showing the grid, highlighted in it. Omit outside product pages. */
+  currentProductId?: ProductId
+  className?: string
 }
 
 type ProductNamesCopy = {
@@ -171,6 +173,7 @@ function ProductExploreCard({
 
 export function ProductExploreSection({
   currentProductId,
+  className,
 }: ProductExploreSectionProps) {
   const { catalog } = useI18n()
   const { features } = useConsoleProfile()
@@ -193,7 +196,9 @@ export function ProductExploreSection({
   })).filter((category) => category.productIds.length > 0)
 
   return (
-    <section className="border-t border-border bg-muted/20 py-16 sm:py-20">
+    <section
+      className={cn('border-t border-border bg-muted/20 py-16 sm:py-20', className)}
+    >
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
         <MarketingSectionHeading
           title={exploreCopy.title}

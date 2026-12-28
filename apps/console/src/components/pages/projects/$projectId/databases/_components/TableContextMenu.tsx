@@ -12,14 +12,6 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-import {
   Copy,
   FileJson,
   CopyPlus,
@@ -48,6 +40,7 @@ import {
 } from '@/lib/database-routes'
 import { CreateTableSimilar } from './CreateTableSimilar'
 import { useT } from '@/lib/i18n/translate'
+import { ConfirmNameDialog } from '@/components/global/shared/ConfirmNameDialog'
 
 interface TableContextMenuProps {
   projectId: string
@@ -294,34 +287,18 @@ export function TableContextMenu({
         </ContextMenuContent>
       </ContextMenu>
 
-      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent className="sm:max-w-md p-0">
-          <DialogHeader className="px-6 pt-6 pb-4 text-start">
-            <DialogTitle>{t('Delete table')}</DialogTitle>
-            <DialogDescription className="text-[13px] mt-2">
-              {t('Are you sure you want to delete')}{' '}
-              <strong>{table.name ?? table.$id}</strong>?{' '}
-              {t('All rows and data will be permanently removed. This action cannot be undone.')}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button
-              variant="outline"
-              onClick={() => setDeleteDialogOpen(false)}
-              disabled={deleteTableMutation.isPending}
-            >
-              {t('Cancel')}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDelete}
-              disabled={deleteTableMutation.isPending}
-            >
-              {t('Delete')}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ConfirmNameDialog
+        open={deleteDialogOpen}
+        onOpenChange={setDeleteDialogOpen}
+        title="Delete table"
+        description={t(
+          'All rows and data will be permanently removed. This action cannot be undone.',
+        )}
+        confirmValue={table.name?.trim() || table.$id}
+        confirmPlaceholder="Enter table name"
+        onConfirm={handleDelete}
+        isConfirming={deleteTableMutation.isPending}
+      />
 
       <CreateTableSimilar
         open={createSimilarOpen}

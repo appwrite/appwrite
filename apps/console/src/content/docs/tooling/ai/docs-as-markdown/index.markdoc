@@ -26,7 +26,7 @@ This is useful when you want to:
 
 # AI-ready prompts
 
-Some pages, like the quick start guides, include prompts designed for AI agents. These pages have options to open the prompt directly in AI tools like Cursor or copy it to your clipboard.
+Some pages, like the quick start guides, include prompts designed for AI agents. These pages have options to open the prompt directly in AI tools like Grok Build or copy it to your clipboard.
 
 {% only_dark %}
 ![AI-ready prompts in quick start guides](/images/docs/ai/docs-as-markdown/quickstart-dark.avif)

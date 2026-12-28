@@ -1,0 +1,11 @@
+<?php
+
+// Classes the compat database driver declares at run time with eval(), for
+// static analysis only (phpstan.neon's scanFiles).
+
+// ops/core.php's unreachable Redis client, which Fixture\UnreachableRedisCommands::declare() declares.
+namespace Tests\Compat\Database\Fixture;
+
+class UnreachableRedis extends \Redis
+{
+}

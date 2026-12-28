@@ -7,9 +7,13 @@ import {
   type CodeBlockLanguage,
 } from '@/components/global/shared/CodeBlock'
 import { ConnectCodeExample } from '@/components/global/shared/ConnectCodeExample'
-import { ApiKeyDrawer } from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
+import {
+  ApiKeyDrawer,
+  type ApiKeyFormData,
+} from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
 import { cn } from '@/lib/utils'
 import { TerraformIcon } from '@/components/global/shared/TerraformIcon'
+import { trackEvent } from '@/lib/analytics'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { canCreateKey } from '@/lib/console-access-checks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
@@ -19,12 +23,13 @@ import {
   useProject,
 } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
+import { environmentCodeMarkers } from '@/lib/active-environment'
 import { useT } from '@/lib/i18n/translate'
 
 const TERRAFORM_PROVIDER_REPO =
   'https://github.com/appwrite/terraform-provider-appwrite'
 
-/** Provider docs on the public Terraform Registry (pinned line matches published 0.0.x) */
+/** Provider docs on the public Terraform Registry */
 const TERRAFORM_REGISTRY_PROVIDER_DOCS =
   'https://registry.terraform.io/providers/appwrite/appwrite/latest/docs'
 
@@ -54,6 +59,7 @@ type TerraformExampleFile = {
 function buildTerraformExampleFiles(
   endpoint: string,
   projectId: string,
+  environmentId: string | null,
 ): TerraformExampleFile[] {
   const ep = endpoint || 'https://cloud.appwrite.io/v1'
   const pid = projectId || 'YOUR_PROJECT_ID'
@@ -62,7 +68,7 @@ function buildTerraformExampleFiles(
   required_providers {
     appwrite = {
       source  = "appwrite/appwrite"
-      version = "~> 0.0.4"
+      version = "~> 2.9"
     }
   }
 }
@@ -72,10 +78,19 @@ variable "appwrite_api_key" {
   sensitive   = true
 }
 
-provider "appwrite" {
+${
+  environmentId
+    ? `provider "appwrite" {
+  endpoint       = "${ep}"
+  project_id     = "${pid}"
+  environment_id = "${environmentId}"
+  api_key        = var.appwrite_api_key
+}`
+    : `provider "appwrite" {
   endpoint   = "${ep}"
   project_id = "${pid}"
   api_key    = var.appwrite_api_key
+}`
 }`
 
   const providersTf = `variable "appwrite_api_key" {
@@ -83,15 +98,25 @@ provider "appwrite" {
   sensitive = true
 }
 
-provider "appwrite" {
+${
+  environmentId
+    ? `provider "appwrite" {
+  endpoint       = "https://appwrite-instance.com/v1"
+  project_id     = "${pid}"
+  environment_id = "${environmentId}"
+  api_key        = var.appwrite_api_key
+  self_signed    = true
+}`
+    : `provider "appwrite" {
   endpoint    = "https://appwrite-instance.com/v1"
   project_id  = "${pid}"
   api_key     = var.appwrite_api_key
   self_signed = true
 }`
+}`
 
   const exportsSh = `export APPWRITE_ENDPOINT="${ep}"
-export APPWRITE_PROJECT_ID="${pid}"
+export APPWRITE_PROJECT_ID="${pid}"${environmentId ? `\nexport APPWRITE_ENVIRONMENT_ID="${environmentId}"` : ''}
 export APPWRITE_API_KEY="your-api-key"`
 
   const databaseTf = `resource "appwrite_tablesdb" "main" {
@@ -193,6 +218,8 @@ appwrite_api_key = "your-api-key"`
 export type TerraformConnectSectionProps = {
   endpoint: string
   projectId: string
+  /** The environment the Console is in, if any; the provider block selects it. */
+  environmentId?: string | null
   onViewApiKeys: () => void
 }
 
@@ -203,6 +230,7 @@ export type TerraformConnectSectionProps = {
 export function TerraformConnectSection({
   endpoint,
   projectId,
+  environmentId,
   onViewApiKeys,
 }: TerraformConnectSectionProps) {
   const t = useT()
@@ -218,8 +246,9 @@ export function TerraformConnectSection({
   const [copiedField, setCopiedField] = useState<string | null>(null)
 
   const codeFiles = useMemo(
-    () => buildTerraformExampleFiles(endpoint, projectId),
-    [endpoint, projectId],
+    () =>
+      buildTerraformExampleFiles(endpoint, projectId, environmentId ?? null),
+    [endpoint, projectId, environmentId],
   )
 
   const codeFileTabs = useMemo(
@@ -243,13 +272,13 @@ export function TerraformConnectSection({
     setTimeout(() => setCopiedField(null), 2000)
   }
 
-  const handleCreateApiKey = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreateApiKey = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: (createdKey) => {
+        trackEvent('Resource Created', {
+          surface: 'connect_terraform',
+          resource: 'api_key',
+        })
         toast.success(t('API key created successfully'))
         if (createdKey?.secret) {
           setCreatedKeySecret(createdKey.secret)
@@ -408,9 +437,19 @@ export function TerraformConnectSection({
           <ConnectCodeExample
             code={selectedFile.code}
             language={selectedFile.language}
+            highlight={
+              environmentId
+                ? environmentCodeMarkers(environmentId)
+                : undefined
+            }
             tabs={codeFileTabs}
             activeTabId={String(selectedFileIndex)}
             onTabChange={(id) => setSelectedFileIndex(Number(id))}
+            onCopy={() =>
+              trackEvent('Terraform Config Copied', {
+                file: selectedFile.label,
+              })
+            }
             selectorAriaLabel={t('Select file')}
             fixedHeight="100%"
             className="flex-1 min-h-0"
@@ -449,6 +488,7 @@ export function TerraformConnectSection({
       createdKeySecret={createdKeySecret}
       onCopy={handleCopyKey}
       copiedField={copiedField}
+      projectId={projectId}
       initialName={t(TERRAFORM_API_KEY_DEFAULT_NAME)}
     />
     </div>

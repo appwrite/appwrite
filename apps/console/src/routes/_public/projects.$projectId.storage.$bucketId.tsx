@@ -10,13 +10,6 @@ import {
 export const Route = createFileRoute(
   '/_public/projects/$projectId/storage/$bucketId',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.bucket?.name ?? 'Bucket', 'Storage'),
-      },
-    ],
-  }),
   loader: async ({ params, context, cause, preload }) => {
     if (typeof window === 'undefined') return
     const { projectId, bucketId } = params
@@ -48,6 +41,13 @@ export const Route = createFileRoute(
     >(['bucket', 'project', projectId, bucketId])
     return { bucket }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.bucket?.name ?? 'Bucket', 'Storage'),
+      },
+    ],
+  }),
   component: BucketLayout,
 })
 

@@ -1,5 +1,12 @@
 import { useMemo } from 'react'
-import { startOfYear, endOfYear, eachDayOfInterval, getDay, getMonth } from 'date-fns'
+import {
+  format,
+  startOfYear,
+  endOfYear,
+  eachDayOfInterval,
+  getDay,
+  getMonth,
+} from 'date-fns'
 import { formatLocalizedDate } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
@@ -31,7 +38,7 @@ export function ActivityPunchcard({
 
     sessions.forEach((session) => {
       // Use $createdAt which is standard in Appwrite models
-      const dateString = (session as unknown).$createdAt
+      const dateString = session.$createdAt
       if (dateString) {
         try {
           const date = new Date(dateString)

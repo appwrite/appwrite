@@ -42,7 +42,7 @@ Users should understand when they are interacting with AI-generated content or A
 
 # AI-assisted development {% #ai-assisted-development %}
 
-When using AI development tools like [Cursor, VS Code, or Claude Code](/docs/tooling/ai/) to build with Appwrite, keep the following in mind.
+When using AI development tools like [Claude Code, Grok Build, or VS Code](/docs/tooling/ai/) to build with Appwrite, keep the following in mind.
 
 - **Review generated code** before committing. AI-generated code may contain security vulnerabilities, incorrect API usage, or outdated patterns.
 - **Keep API keys out of prompts** when chatting with AI assistants. Avoid pasting secrets, credentials, or sensitive configuration into AI chat interfaces.

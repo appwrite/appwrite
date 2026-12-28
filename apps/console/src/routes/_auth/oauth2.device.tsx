@@ -129,8 +129,7 @@ function OAuth2DevicePage() {
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [navigate])
 
   // Keep the shown code in sync with the URL's `user_code` while this route
   // stays mounted (e.g. the user follows a fresh `verification_uri_complete`
@@ -138,7 +137,11 @@ function OAuth2DevicePage() {
   // different request, so drop the loaded grant and return to confirmation
   // rather than showing or approving the previous code - including when the
   // code is removed entirely.
+  const previousUrlCode = useRef(search.user_code)
+  const { reset: resetSubmission } = submitMutation
   useEffect(() => {
+    if (previousUrlCode.current === search.user_code) return
+    previousUrlCode.current = search.user_code
     const next = normalizeUserCode(search.user_code ?? '')
     if (next === code) return
     // Update the gate synchronously (not via the passive ref-sync effect on the
@@ -151,10 +154,9 @@ function OAuth2DevicePage() {
     setError(null)
     // Clear any in-flight submission for the previous code; its result is also
     // gated by activeCodeRef in case it resolves after this.
-    submitMutation.reset()
+    resetSubmission()
     setPhase((current) => (current === 'loading' ? current : 'enter-code'))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.user_code])
+  }, [search.user_code, code, resetSubmission])
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()

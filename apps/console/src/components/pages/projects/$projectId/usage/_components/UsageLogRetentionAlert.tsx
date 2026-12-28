@@ -4,6 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/lib/i18n/translate'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type UsageLogRetentionAlertProps = {
   retentionDays: number
@@ -55,7 +56,11 @@ export function UsageLogRetentionAlert({
                   size="sm"
                   className="h-8 shrink-0 bg-amber-500 px-3 text-[12px] font-medium text-amber-950 hover:bg-amber-400 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
                 >
-                  <Link to="/upgrade" search={{ orgId: organizationId! }}>
+                  <Link
+                    to="/upgrade"
+                    search={{ orgId: organizationId! }}
+                    {...analyticsAttrs('log-retention-upgrade')}
+                  >
                     {t('Upgrade plan')}
                   </Link>
                 </Button>

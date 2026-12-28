@@ -1,6 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
+import type { AlertMetric } from '@/lib/appwrite/monitors'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 import type { CountryLookups } from '@/lib/locale/country-lookups'
@@ -46,6 +47,8 @@ type UsageResourceBreakdownCardProps = {
   titleAddon?: ReactNode
   embedded?: boolean
   className?: string
+  /** The card's monitor metric; a resource row offers a monitor on itself for it. */
+  monitorMetric?: AlertMetric
 }
 
 export function UsageResourceBreakdownCard({
@@ -70,6 +73,7 @@ export function UsageResourceBreakdownCard({
   titleAddon,
   embedded = false,
   className,
+  monitorMetric,
 }: UsageResourceBreakdownCardProps) {
   const t = useT()
 
@@ -130,6 +134,7 @@ export function UsageResourceBreakdownCard({
             <UsageBreakdownRowsList
               items={items}
               dimension="resource"
+              monitorMetric={monitorMetric}
               labelVariant="default"
               countryLookups={countryLookups}
               databaseLookup={databaseLookup}

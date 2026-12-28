@@ -26,7 +26,6 @@ import {
 } from '@/components/global/shared/RuntimeLogsToolbar'
 import { RuntimeLogsVolumeChart } from '@/components/global/shared/RuntimeLogsVolumeChart'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   RUNTIME_LOGS_TAIL_INTERVAL_MS,
   useRuntimeLogsFeed,
@@ -36,8 +35,10 @@ import { useLocalizedDateFormat } from '@/lib/i18n/use-localized-date-format'
 import { useT } from '@/lib/i18n/translate'
 import {
   RUNTIME_LOG_RANGES,
+  runtimeLogSourceIds,
   runtimeLogSourceKey,
   runtimeLogSourcesQueryOptions,
+  runtimeLogsDayFilter,
   runtimeLogsUsageQueryOptions,
   type RuntimeLogRange,
   type RuntimeLogScope,
@@ -50,6 +51,8 @@ import {
 } from '@/lib/runtime-log-entry'
 import {
   DEFAULT_RUNTIME_LOG_FILTERS,
+  isDefaultRuntimeLogFilters,
+  runtimeLogsFilter,
   type RuntimeLogFilters,
 } from '@/lib/runtime-log-filters'
 import { useDisplayTimeZone } from '@/lib/timezones'
@@ -106,9 +109,9 @@ export interface RuntimeLogsViewProps {
    */
   insetClassName?: string
   /**
-   * Shown instead of the list, chart and footer while nothing is filtered and
-   * the default range holds no lines, like the other Observe pages' first
-   * view. Without it, the list's own empty state shows.
+   * Shown instead of the toolbar, list, chart and footer while nothing is
+   * filtered and the whole day holds no lines, like the other Observe pages'
+   * first view. Without it, the list's own empty state shows.
    */
   emptyState?: ReactNode
   className?: string
@@ -177,25 +180,40 @@ export function RuntimeLogsView({
     setWrap(readWrap())
   }, [])
 
+  // Built from primitives, so a new search object with the same filters
+  // keeps the same request and the live tail runs on
+  const {
+    resource: { type: filterType, id: filterId },
+    stream,
+    range,
+  } = filters
+  const windowFrom = filters.window?.from
+  const windowTo = filters.window?.to
   const apiFilter: RuntimeLogsFilter = useMemo(
-    () => ({
-      deploymentId,
-      resourceType: isProject
-        ? (filters.resource.type ?? undefined)
-        : undefined,
-      resourceId: isProject ? filters.resource.id : undefined,
-      stream: filters.stream,
-      range: filters.range,
-      window: filters.window,
-    }),
+    () =>
+      runtimeLogsFilter(
+        resourceType,
+        {
+          ...DEFAULT_RUNTIME_LOG_FILTERS,
+          resource: { type: filterType, id: filterId },
+          stream,
+          range,
+          window:
+            windowFrom && windowTo
+              ? { from: windowFrom, to: windowTo }
+              : undefined,
+        },
+        deploymentId,
+      ),
     [
+      resourceType,
+      filterType,
+      filterId,
+      stream,
+      range,
+      windowFrom,
+      windowTo,
       deploymentId,
-      isProject,
-      filters.resource.type,
-      filters.resource.id,
-      filters.stream,
-      filters.range,
-      filters.window,
     ],
   )
 
@@ -221,23 +239,10 @@ export function RuntimeLogsView({
   })
 
   // Names for the resources on a project-wide list
-  const sourceIds = useMemo(() => {
-    const functions = new Set<string>()
-    const sites = new Set<string>()
-    let databases = false
-    if (isProject) {
-      for (const { log } of entries) {
-        if (log.resourceType === 'functions') functions.add(log.resourceId)
-        else if (log.resourceType === 'sites') sites.add(log.resourceId)
-        else if (log.resourceType === 'databases') databases = true
-      }
-    }
-    return {
-      functions: [...functions].sort(),
-      sites: [...sites].sort(),
-      databases,
-    }
-  }, [entries, isProject])
+  const sourceIds = useMemo(
+    () => runtimeLogSourceIds(isProject ? entries.map(({ log }) => log) : []),
+    [entries, isProject],
+  )
   const sourcesQuery = useQuery({
     ...runtimeLogSourcesQueryOptions(
       projectId,
@@ -491,27 +496,51 @@ export function RuntimeLogsView({
         ? t('Lines your site writes to stdout and stderr show up here.')
         : t('Lines your database writes show up here.')
 
-  // Nothing narrowed and nothing in the default range: the page's first view
-  const pristine =
-    filters.resource.type === null &&
-    filters.stream === 'all' &&
-    filters.levels.length === 0 &&
-    searchDraft.trim() === '' &&
-    filters.window === undefined &&
-    filters.range === DEFAULT_RUNTIME_LOG_FILTERS.range
   // An empty range says so once, in the list; a window picked on the chart
   // keeps the chart, so it can be reset from there
-  const emptyRange =
-    usage.data?.total === 0 &&
-    !usage.isPlaceholderData &&
-    filters.window === undefined
-  const firstView =
-    !!emptyState &&
+  const quietRange = usage.data?.total === 0 && !usage.isPlaceholderData
+  const emptyRange = quietRange && filters.window === undefined
+
+  // Nothing narrowed and a quiet default range: the whole day, which every
+  // plan keeps, tells a resource that hasn't logged yet from a quiet hour
+  const pristine = isDefaultRuntimeLogFilters({
+    ...filters,
+    search: searchDraft,
+  })
+  const checkDay = ready && pristine && quietRange && apiFilter.range !== '24h'
+  const dayFilter = useMemo(() => runtimeLogsDayFilter(apiFilter), [apiFilter])
+  const day = useQuery({
+    ...runtimeLogsUsageQueryOptions(
+      projectId,
+      resourceType,
+      resourceId,
+      dayFilter,
+    ),
+    enabled: checkDay,
+  })
+
+  // The route loader reads all of it ahead, so the view usually opens
+  // complete. When it hasn't, the list, chart and footer wait and arrive
+  // together, once, instead of one at a time.
+  const [opened, setOpened] = useState(false)
+  const settled =
     ready &&
     !feed.isLoading &&
-    !feed.error &&
-    entries.length === 0 &&
-    pristine
+    !usage.isLoading &&
+    !(checkDay && day.isLoading && !opened)
+  useEffect(() => {
+    if (settled) setOpened(true)
+  }, [settled])
+
+  const neverLogged =
+    !ready ||
+    (settled &&
+      !feed.error &&
+      entries.length === 0 &&
+      pristine &&
+      quietRange &&
+      (apiFilter.range === '24h' || day.data?.total === 0))
+  const firstView = !!emptyState && ready && neverLogged
   const widenRange =
     filters.window !== undefined || filters.range !== '24h' ? (
       <Button
@@ -542,39 +571,32 @@ export function RuntimeLogsView({
     ? RUNTIME_LOG_COLUMNS.timeWithDate
     : RUNTIME_LOG_COLUMNS.time
 
+  // A resource with nothing to show yet: no deployment, or no line all day.
+  // Worded and drawn like the Requests and Executions tabs' empty lists.
+  const noLogsYet = (
+    <EmptyState
+      icon={FileText}
+      variant="centered"
+      iconSize="md"
+      title={t('No logs yet')}
+      description={emptyDescription}
+    />
+  )
+
   let body: ReactNode
   if (!ready) {
+    body = noLogsYet
+  } else if (!settled) {
+    // Only the frame while the first answers arrive. A spinner fades in if
+    // they are slow, so a quick load never flashes one.
     body = (
-      <EmptyState
-        icon={FileText}
-        variant="centered"
-        iconSize="md"
-        title={t('No deployment selected')}
-        description={t('Pick a deployment to see its logs.')}
-      />
-    )
-  } else if (feed.isLoading) {
-    body = (
-      <div aria-hidden>
-        {Array.from({ length: 14 }).map((_, i) => (
-          <div
-            key={i}
-            className={cn(
-              'flex h-8 items-center gap-3 overflow-hidden border-b border-border/50',
-              insetClassName,
-            )}
-          >
-            <Skeleton className={cn('h-3.5 shrink-0', timeColumn)} />
-            <Skeleton className="h-[18px] w-[44px] shrink-0 rounded" />
-            {isProject && (
-              <Skeleton className={cn('h-3.5', RUNTIME_LOG_COLUMNS.source)} />
-            )}
-            <Skeleton
-              className="h-3.5 min-w-0 flex-1"
-              style={{ maxWidth: `${45 + ((i * 37) % 50)}%` }}
-            />
-          </div>
-        ))}
+      <div className="flex h-full min-h-40 items-center justify-center">
+        <div className="animate-in fade-in fill-mode-backwards delay-500 duration-300">
+          <Loader2
+            className="h-5 w-5 animate-spin text-muted-foreground"
+            aria-label={t('Loading logs')}
+          />
+        </div>
       </div>
     )
   } else if (isHistoryLimit(feed.error)) {
@@ -644,19 +666,27 @@ export function RuntimeLogsView({
       />
     ) : firstView ? (
       emptyState
+    ) : neverLogged ? (
+      noLogsYet
     ) : (
       <EmptyState
         icon={FileText}
         variant="centered"
         iconSize="md"
         title={t('No logs in this time range')}
-        description={emptyDescription}
+        description={t(
+          'Nothing was written in this range. Pick a longer one to look further back.',
+        )}
         action={widenRange}
       />
     )
   } else {
     body = (
-      <div role="log" aria-live={live ? 'polite' : 'off'}>
+      <div
+        role="log"
+        aria-live={live ? 'polite' : 'off'}
+        className="animate-in fade-in duration-200"
+      >
         {visible.map((entry) => (
           <RuntimeLogRow
             key={entry.log.$id}
@@ -679,7 +709,8 @@ export function RuntimeLogsView({
             formatTime={formatTime}
             insetClassName={insetClassName}
             onOpen={openEntry}
-            onShowSource={isProject ? showSource : undefined}
+            filters={filters}
+            onFilter={updateFilters}
             onOpenSource={isProject ? openSource : undefined}
           />
         ))}
@@ -689,7 +720,7 @@ export function RuntimeLogsView({
 
   const loaded = entries.length
   const status =
-    !ready || feed.isLoading || feed.error || firstView || loaded === 0
+    !settled || feed.error || firstView || loaded === 0
       ? null
       : filtering
         ? t('{shown} of {loaded} loaded lines')
@@ -704,50 +735,53 @@ export function RuntimeLogsView({
 
   return (
     <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', className)}>
-      <RuntimeLogsToolbar
-        start={
-          <>
-            {toolbarStart}
-            {isProject && (
-              <RuntimeLogResourcePicker
-                projectId={projectId}
-                value={filters.resource}
-                onValueChange={(resource) => updateFilters({ resource })}
-              />
-            )}
-          </>
-        }
-        search={searchDraft}
-        onSearchChange={setSearchDraft}
-        levels={filters.levels}
-        levelCounts={levelCounts}
-        onLevelsChange={(levels) => updateFilters({ levels })}
-        stream={filters.stream}
-        onStreamChange={(stream) => updateFilters({ stream })}
-        dateRange={pickerRange}
-        presetId={filters.window ? null : filters.range}
-        onDateRangeChange={handleDateRangeChange}
-        live={live}
-        onLiveChange={(next) => {
-          // Live follows new lines, so it leaves a window picked on the chart
-          if (next && filters.window) updateFilters({ window: undefined })
-          setLive(next)
-        }}
-        wrap={wrap}
-        onWrapChange={(next) => {
-          writeWrap(next)
-          setWrap(next)
-        }}
-        ready={ready}
-        refreshing={feed.isFetching && !feed.isFetchingNextPage}
-        onRefresh={() => {
-          void feed.refetch()
-          void usage.refetch()
-        }}
-        canDownload={visible.length > 0}
-        onDownload={handleDownload}
-        insetClassName={insetClassName}
-      />
+      {/* The first view stands alone, like the other Observe pages' */}
+      {!firstView && (
+        <RuntimeLogsToolbar
+          start={
+            <>
+              {toolbarStart}
+              {isProject && (
+                <RuntimeLogResourcePicker
+                  projectId={projectId}
+                  value={filters.resource}
+                  onValueChange={(resource) => updateFilters({ resource })}
+                />
+              )}
+            </>
+          }
+          search={searchDraft}
+          onSearchChange={setSearchDraft}
+          levels={filters.levels}
+          levelCounts={levelCounts}
+          onLevelsChange={(levels) => updateFilters({ levels })}
+          stream={filters.stream}
+          onStreamChange={(stream) => updateFilters({ stream })}
+          dateRange={pickerRange}
+          presetId={filters.window ? null : filters.range}
+          onDateRangeChange={handleDateRangeChange}
+          live={live}
+          onLiveChange={(next) => {
+            // Live follows new lines, so it leaves a window picked on the chart
+            if (next && filters.window) updateFilters({ window: undefined })
+            setLive(next)
+          }}
+          wrap={wrap}
+          onWrapChange={(next) => {
+            writeWrap(next)
+            setWrap(next)
+          }}
+          ready={ready}
+          refreshing={feed.isFetching && !feed.isFetchingNextPage}
+          onRefresh={() => {
+            void feed.refetch()
+            void usage.refetch()
+          }}
+          canDownload={visible.length > 0}
+          onDownload={handleDownload}
+          insetClassName={insetClassName}
+        />
+      )}
       <RuntimeLogFilterChips
         levels={filters.levels}
         onLevelsChange={(levels) => updateFilters({ levels })}
@@ -765,7 +799,7 @@ export function RuntimeLogsView({
           {t('Live tail paused on an error and will retry:')} {feed.tailError}
         </p>
       )}
-      {ready && !usage.error && !firstView && !emptyRange && (
+      {settled && !usage.error && !firstView && !emptyRange && (
         <RuntimeLogsVolumeChart
           points={usage.data?.points}
           interval={usage.data?.interval}
@@ -789,7 +823,7 @@ export function RuntimeLogsView({
         ref={listRef}
         className="@container/logs relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
       >
-        {ready && !feed.error && (feed.isLoading || visible.length > 0) && (
+        {settled && !feed.error && visible.length > 0 && (
           <div
             className={cn(
               'sticky top-0 z-10 hidden h-9 items-center gap-3 bg-background text-[12px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[inset_0_-1px_0_var(--border)] @[640px]/logs:flex',

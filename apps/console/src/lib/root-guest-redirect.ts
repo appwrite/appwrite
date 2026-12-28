@@ -2,11 +2,15 @@ import {
   getActiveProfileFeatures,
   getActiveProfileWithoutDebugOverride,
 } from '@/lib/console-profiles'
+import { isOnConsoleHost } from '@/lib/console-host-redirect'
+import { isConsoleHost, readHostSplit } from '@/lib/console-host-split'
 import { hasConsoleSessionCookieFromHeader } from '@/lib/console-session-cookie'
 import {
   isPreLaunchDocumentRequest,
   isPreLaunchModeEnabled,
 } from '@/lib/pre-launch'
+import { getRuntimeConfig } from '@/lib/runtime-config'
+import { getRequestHostFromHeaders } from '@/lib/seo/indexing'
 import { isLocalDevelopmentHost } from '@/lib/sentry/environment-shared'
 
 export type RootGuestRedirectPath = '/init' | '/sign-in'
@@ -17,7 +21,13 @@ export const CONSOLE_ENTRY_PATH = '/' as const
 /** Route id of `/`: the marketing homepage for guests, a console hop otherwise. */
 export const ROOT_HOME_ROUTE_ID = '/_marketing/'
 
-export type RootHomeLoaderData = { view: 'home' | 'console' }
+export type RootHomeLoaderData = {
+  view: 'home' | 'console'
+  /** The guest's homepage hero test variant (`HOME_HERO_TEST`). */
+  hero?: string
+  /** The guest's homepage products section test variant (`HOME_PRODUCTS_TEST`). */
+  products?: string
+}
 
 export type RootDocumentRedirectPath = RootGuestRedirectPath
 
@@ -62,6 +72,14 @@ function isLocalSiteRequest(request: Request): boolean {
   } catch {
     return false
   }
+}
+
+/** The Console host of a split serves no homepage: `/` is sign-in or the Console. */
+function isConsoleHostRequest(request: Request): boolean {
+  return isConsoleHost(
+    readHostSplit(getRuntimeConfig()),
+    getRequestHostFromHeaders(request.headers, request.url),
+  )
 }
 
 function guestRedirectUrl(
@@ -113,7 +131,8 @@ export function isRootConsoleHopRequest(request: Request): boolean {
  * Where `/` document requests should go before the SPA boots.
  *
  * Guests: no redirect; `/` server-renders the marketing homepage. Pre-launch
- * guests go to `/init`, and `/sign-in` when marketing is off. Session cookie:
+ * guests go to `/init`, and `/sign-in` when marketing is off or the host is the
+ * Console host of a split (src/lib/console-host-split.ts). Session cookie:
  * no redirect; the client loader on `/` calls `account.get` (HttpOnly cookies
  * are invisible to JS) and routes to the console.
  *
@@ -152,7 +171,8 @@ export function resolveRootGuestRedirect(
 
   const dest: RootGuestRedirectPath | null = isPreLaunchModeEnabled(cookieHeader)
     ? '/init'
-    : getActiveProfileWithoutDebugOverride().features.marketing
+    : getActiveProfileWithoutDebugOverride().features.marketing &&
+        !isConsoleHostRequest(request)
       ? null
       : '/sign-in'
   if (!dest) return null
@@ -172,7 +192,7 @@ export function resolveRootGuestRedirectPathname(): RootGuestRedirectPath | null
     return '/init'
   }
   const { marketing } = getActiveProfileFeatures()
-  if (!marketing) {
+  if (!marketing || isOnConsoleHost()) {
     return '/sign-in'
   }
   return null

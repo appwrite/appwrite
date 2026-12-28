@@ -55,7 +55,10 @@ export function AnalyticsToggle({
           <p className="text-[12px] text-amber-600 dark:text-amber-400 mt-1">
             {t('Your current plan includes up to')} {limit}{' '}
             {limit === 1 ? t('analytics property') : t('analytics properties')}{' '}
-            {t('per project.')} <UpgradePlanLink orgId={orgId} />{' '}
+            {t('per project.')} <UpgradePlanLink
+              orgId={orgId}
+              analytics="site-create-analytics-upgrade"
+            />{' '}
             {t('to enable analytics on this site.')}
           </p>
         )}
