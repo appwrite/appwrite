@@ -900,11 +900,14 @@ impl appwrite_core::platform::Hooks for Slowed {
     }
 }
 
+/// A timeout `Hooks::query_timeout` was given: database, collection, stage, limit and number of queries.
+type Timeout = (String, String, &'static str, i64, usize);
+
 /// Times out the first list of `table` as [`TimesOut`] does, and records what
 /// `Hooks::query_timeout` and `Hooks::after_query` are given.
 struct Stopped {
     times_out: std::sync::Arc<TimesOut>,
-    timeouts: std::sync::Mutex<Vec<(String, String, &'static str, i64, usize)>>,
+    timeouts: std::sync::Mutex<Vec<Timeout>>,
     listed: std::sync::atomic::AtomicUsize,
 }
 
