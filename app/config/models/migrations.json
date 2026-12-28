@@ -465,6 +465,30 @@
                     "type": "integer",
                     "default": 0,
                     "examples": [180]
+                },
+                "analytics-hostnames": {
+                    "description": "Number of days of analytics hostname breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-channels": {
+                    "description": "Number of days of analytics channel breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-utm-contents": {
+                    "description": "Number of days of analytics UTM content breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
+                },
+                "analytics-utm-terms": {
+                    "description": "Number of days of analytics UTM term breakdowns to be imported.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [180]
                 }
             },
             "required": [
@@ -512,7 +536,11 @@
                 "analytics-devices",
                 "analytics-browsers",
                 "analytics-operating-systems",
-                "analytics-event-names"
+                "analytics-event-names",
+                "analytics-hostnames",
+                "analytics-channels",
+                "analytics-utm-contents",
+                "analytics-utm-terms"
             ]
         },
         "firebaseProject": {

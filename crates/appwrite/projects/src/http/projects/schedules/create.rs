@@ -3,11 +3,11 @@ use crate::model::Schedule;
 use appwrite_core::database::{Project, documents::Attributes};
 use appwrite_core::platform::params::{Input, Parameter, Uid};
 use appwrite_core::platform::{ActionContext, Audit, Context, Labels, Reply, Route};
-use appwrite_core::{Error, ErrorType, Result, params, route};
+use appwrite_core::{Error, ErrorType, Result, params, route, validators};
 use serde_json::Value;
 use utopia_database::{Document, Kind, datetime};
 use utopia_http::Method;
-use utopia_validators::object::{Boolean, Json, Range, Type, Validator, WhiteList};
+use utopia_validators::object::{Boolean, Json, Range, Validator, WhiteList};
 
 /// The lookup of an execution has not been compared with PHP on ClickHouse.
 #[derive(Clone, Copy)]
@@ -59,27 +59,6 @@ impl Input for ResourceType {
     }
 }
 
-impl Validator for Cron {
-    fn kind(&self) -> Type {
-        Type::String
-    }
-    fn description(&self) -> String {
-        "String must be a valid cron expression".into()
-    }
-    fn is_valid(&self, value: &Value) -> bool {
-        let Some(expression) = value.as_str() else { return false };
-        if matches!(expression, "" | "0") {
-            return true;
-        }
-        // PHP checks CronExpression before the scheduler. Only one day field may be unspecified.
-        let mut fields = expression.split_ascii_whitespace();
-        if fields.nth(2) == Some("?") && fields.nth(1) == Some("?") {
-            return false;
-        }
-        utopia_schedule::Cron::new(expression).is_ok()
-    }
-}
-
 impl Parameter for Cron {
     fn metadata(&self) -> Value {
         Field::Schedule.metadata()
@@ -89,7 +68,7 @@ impl Parameter for Cron {
 impl Input for Cron {
     type Output = String;
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
-        Ok(context.optional_str(name, "", self)?.unwrap_or_default())
+        Ok(context.optional_str(name, "", &validators::Cron)?.unwrap_or_default())
     }
 }
 
@@ -120,7 +99,7 @@ impl Input for Data {
             Value::String(raw) => {
                 serde_json::from_str(&raw).map(Some).map_err(|_| Error::invalid_param(name, &Json.description()))
             }
-            data => Ok(Some(data)),
+            _ => Err(Error::invalid_param(name, &Json.description())),
         }
     }
 }

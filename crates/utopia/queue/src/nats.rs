@@ -332,14 +332,20 @@ pub(crate) fn token(name: &str) -> String {
     name.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' { b as char } else { '_' }).collect()
 }
 
+/// Whether the stream and subject keep `name` as it is, so that no other such name shares them.
+pub(crate) fn distinct(name: &str) -> bool {
+    name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{delivery_progress, token};
+    use super::{delivery_progress, distinct, token};
 
     #[test]
     fn names_the_stream_and_subject_as_broker_nats_does() {
         assert_eq!(format!("Q_{}", token("v1-analytics").to_uppercase()), "Q_V1-ANALYTICS");
         assert_eq!(format!("q.{}.dead", token("v1.mails").to_lowercase()), "q.v1_mails.dead");
+        assert!(distinct("v1-mails") && !distinct("v1.mails") && !distinct("v1-Mails"));
         assert_eq!(token("café"), "caf__", "one underscore per byte, as preg_replace() without /u");
     }
 

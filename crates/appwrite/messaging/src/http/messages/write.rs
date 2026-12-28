@@ -373,8 +373,8 @@ async fn schedule(context: &ActionContext<'_>, message: &Document, date: Option<
 }
 
 /// Hands the message to the messaging worker. The publisher repeats a job under the same job ID.
-/// After that the queue may still hold it, so the message stays: sent again under its ID it is a
-/// 409, never a second delivery.
+/// The job is not kept for the next connection, but the queue may have taken it without an answer, so
+/// the message stays: sent again under its ID it is a 409, never a second delivery.
 async fn enqueue(context: &ActionContext<'_>, message_id: &str) -> Result<()> {
     let job = json!({
         "type": "external",
@@ -385,7 +385,7 @@ async fn enqueue(context: &ActionContext<'_>, message_id: &str) -> Result<()> {
         "providerType": null,
     });
     let queue = &context.config().queue_messaging;
-    context.publisher().publish_value(queue, job).await.map_err(|error| {
+    context.publisher().publish_required(queue, &job).await.map_err(|error| {
         tracing::error!(%error, project = context.project().id, message = message_id, "Message not queued");
         error.into()
     })

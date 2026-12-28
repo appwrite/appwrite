@@ -16,7 +16,9 @@
 //! write and cache purge land as the request completes; at the end of the
 //! background task they waited behind every other step and could land after
 //! the next request began. It writes only the first time a stage completes,
-//! and nothing else here orders against it.
+//! and nothing else here orders against it. On a console route, where it
+//! completes a stage of the project in the path, it is a background task of
+//! its own: the answer does not wait for it.
 
 mod abuse_reset;
 mod audits;
@@ -81,6 +83,8 @@ pub(in crate::platform) struct Job {
     has_user: bool,
     privileged: bool,
     params: Vec<(String, String)>,
+    /// The project a console route names in its path.
+    managed_project: Option<String>,
     /// The event an action set (`setEvent()`), over the route's.
     event: Option<String>,
     payload: Bytes,
@@ -142,7 +146,7 @@ pub(in crate::platform) fn prepare(
     action: bool,
 ) -> Job {
     let info = RequestInfo::of(&context);
-    let runs_hooks = status.as_u16() < 400 && !context.state.is_shadow();
+    let runs_hooks = status.as_u16() < 400 && !context.failed && !context.state.is_shadow();
     let kept = runs_hooks.then(|| context.state.hooks.finishing(&context)).flatten();
     let user_agent = context.user_agent("");
     // The event's user is the one the action names (`setUser()`), else the one the
@@ -215,6 +219,13 @@ pub(in crate::platform) fn prepare(
             (user.id.clone(), Bytes::from(payload))
         })
         .collect();
+    let managed_project = context
+        .path_params
+        .iter()
+        .filter(|_| context.project.is_console())
+        .find(|(name, _)| name == "projectId")
+        .and_then(|(_, id)| id.as_str())
+        .map(str::to_owned);
     let privileged = context.is_privileged();
     let abuse_trusted = context.is_key() || privileged;
     let abuse_multiplier =
@@ -240,6 +251,7 @@ pub(in crate::platform) fn prepare(
         has_user: context.user.is_some(),
         privileged,
         params: context.events.params,
+        managed_project,
         event: context.events.event,
         payload,
         sensitive: context.events.sensitive,
@@ -267,15 +279,14 @@ pub(in crate::platform) fn prepare(
     }
 }
 
-/// Shutdown work for a failed multi-item request that already committed earlier items: flushes only
-/// the explicitly queued `deletes`, `queued` messages and `batch` emissions.
+/// Shutdown work for a failed request that already stored something: flushes only the explicitly
+/// queued `deletes`, `queued` messages and `batch` emissions, and the events of the users it created.
 pub(in crate::platform) fn prepare_committed(context: Context, status: StatusCode) -> Job {
     let mut job = prepare(context, status, String::new(), Bytes::new(), false);
     job.committed_only = true;
     job.cache = None;
     job.session_user = None;
     job.event = None;
-    job.created_users.clear();
     job.functions_changed = false;
     job.usage_resource = None;
     job.metrics.clear();
@@ -361,7 +372,13 @@ impl Job {
         }
         self.response_size = response_size;
         if !self.committed_only {
-            self.onboarding().await;
+            let stages = self.stages();
+            if !self.project.is_console() {
+                self.onboarding(stages).await;
+            } else if !stages.is_empty() {
+                let job = self.clone();
+                self.state.jobs.spawn(async move { job.onboarding(stages).await });
+            }
             // The response cache is written before the response goes out, as PHP's
             // shutdown writes it in the request: a purge that follows the response
             // (an overwrite's) must not be undone by a write still pending.
@@ -458,15 +475,36 @@ impl Job {
         self.state.hooks.shutdown(&finished).await;
     }
 
-    /// Flushes only side effects explicitly queued by committed items (`deletes`, `queued`, `batch`).
+    /// Flushes only the side effects of what is already stored (`deletes`, `created_users`, `queued`, `batch`).
     async fn dispatch_committed(&self, project_payload: &Value, trimmed: &Value, batch: Vec<Emission>) {
         for delete in &self.deletes {
             self.publish(&self.state.config.queue_deletes, delete).await;
         }
+        self.dispatch_created_users(project_payload, trimmed).await;
         for (queue, message) in &self.queued {
             self.publish(queue, message).await;
         }
         self.dispatch_batch(project_payload, trimmed, batch, |_| {}).await;
+    }
+
+    /// Database listener: `users.[userId].create`.
+    async fn dispatch_created_users(&self, project_payload: &Value, trimmed: &Value) {
+        for (user_id, payload) in &self.created_users {
+            let params = vec![("userId".to_owned(), user_id.clone())];
+            let pattern = "users.[userId].create";
+            let Ok(events) = event::generate_events(pattern, &params) else { continue };
+            let payload = raw(payload);
+            let message =
+                FunctionMessage::new(project_payload, &self.actor, &payload, &events, &self.state.config.platform);
+            self.publish(&self.state.config.queue_functions, &message).await;
+            if !self.project.webhooks.is_empty() {
+                let message = WebhookMessage::new(trimmed, &self.actor, &payload, &events);
+                self.publish(&self.state.config.queue_webhooks, &message).await;
+            }
+            if !self.project.is_console() {
+                self.realtime(&events, pattern, &params, &payload).await;
+            }
+        }
     }
 
     /// `ended` is told after each event whether all its messages were sent.
@@ -513,23 +551,7 @@ impl Job {
             self.publish(&self.state.config.queue_deletes, delete).await;
         }
 
-        // Database listener: `users.[userId].create`.
-        for (user_id, payload) in &self.created_users {
-            let params = vec![("userId".to_owned(), user_id.clone())];
-            let pattern = "users.[userId].create";
-            let Ok(events) = event::generate_events(pattern, &params) else { continue };
-            let payload = raw(payload);
-            let message =
-                FunctionMessage::new(&project_payload, &self.actor, &payload, &events, &self.state.config.platform);
-            self.publish(&self.state.config.queue_functions, &message).await;
-            if !self.project.webhooks.is_empty() {
-                let message = WebhookMessage::new(&trimmed, &self.actor, &payload, &events);
-                self.publish(&self.state.config.queue_webhooks, &message).await;
-            }
-            if !self.project.is_console() {
-                self.realtime(&events, pattern, &params, &payload).await;
-            }
-        }
+        self.dispatch_created_users(&project_payload, &trimmed).await;
 
         for (queue, message) in &self.queued {
             self.publish(queue, message).await;

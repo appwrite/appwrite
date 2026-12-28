@@ -381,7 +381,10 @@ pub(crate) async fn store_user(context: &mut ActionContext<'_>, user: Document) 
     let unchecked = db.authorization();
     context.commit();
     match unchecked.skip(db.skip_filters(Some(skipped.as_slice()), db.create_document("users", user))).await {
-        Ok(created) => Ok(created),
+        Ok(created) => {
+            context.user_created(&db, &created).await?;
+            Ok(created)
+        }
         Err(e) if e.is_a(Kind::Duplicate) => Err(Error::new(ErrorType::UserAlreadyExists)),
         Err(e) => Err(e.into()),
     }

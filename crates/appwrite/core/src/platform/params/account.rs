@@ -4,7 +4,6 @@ use crate::Result;
 use crate::database::documents::{Device, User};
 use crate::platform::{Mode, Store};
 use crate::template::Template;
-use serde::Serialize;
 use serde_json::{Map, Value};
 use utopia_database::{Authorization, Document};
 use utopia_http::Response;
@@ -158,12 +157,12 @@ impl ActionContext<'_> {
         crate::auth::device::refresh_cookie(self.0, response, device);
     }
 
-    pub async fn enqueue<T: Serialize>(&self, queue: &str, message: &T) {
-        self.0.enqueue(queue, message).await;
-    }
-
     pub async fn enqueue_mail(&self, mail: &crate::mail::Mail) {
         mail.enqueue(self.0).await;
+    }
+
+    pub async fn enqueue_mail_required(&self, mail: &crate::mail::Mail) -> Result<()> {
+        mail.enqueue_required(self.0).await
     }
 
     pub fn template_file(&self, name: &str) -> Result<Template> {
