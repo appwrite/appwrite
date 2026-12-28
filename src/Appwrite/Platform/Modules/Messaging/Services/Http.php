@@ -26,6 +26,8 @@ use Appwrite\Platform\Modules\Messaging\Http\Providers\Fcm\Update as UpdateFcmPr
 use Appwrite\Platform\Modules\Messaging\Http\Providers\Get as GetProvider;
 use Appwrite\Platform\Modules\Messaging\Http\Providers\Mailgun\Create as CreateMailgunProvider;
 use Appwrite\Platform\Modules\Messaging\Http\Providers\Mailgun\Update as UpdateMailgunProvider;
+use Appwrite\Platform\Modules\Messaging\Http\Providers\Mailtrap\Create as CreateMailtrapProvider;
+use Appwrite\Platform\Modules\Messaging\Http\Providers\Mailtrap\Update as UpdateMailtrapProvider;
 use Appwrite\Platform\Modules\Messaging\Http\Providers\Msg91\Create as CreateMsg91Provider;
 use Appwrite\Platform\Modules\Messaging\Http\Providers\Msg91\Update as UpdateMsg91Provider;
 use Appwrite\Platform\Modules\Messaging\Http\Providers\Resend\Create as CreateResendProvider;
@@ -77,6 +79,8 @@ class Http extends Service
         $this->addAction('updateSmtpProvider', UpdateSmtpProvider::class);
         $this->addAction('createBirdEmailProvider', CreateBirdEmailProvider::class);
         $this->addAction('updateBirdEmailProvider', UpdateBirdEmailProvider::class);
+        $this->addAction('createMailtrapProvider', CreateMailtrapProvider::class);
+        $this->addAction('updateMailtrapProvider', UpdateMailtrapProvider::class);
         $this->addAction('createMsg91Provider', CreateMsg91Provider::class);
         $this->addAction('updateMsg91Provider', UpdateMsg91Provider::class);
         $this->addAction('createTelesignProvider', CreateTelesignProvider::class);
