@@ -1,0 +1,20 @@
+name: Local registry
+description: >-
+  Serve RUNNER_TEMP/registry as GCRUNNER_REGISTRY on a GitHub-hosted runner, which fork pull requests get.
+  The build jobs push to it and upload the directory; the test jobs download the directory and pull from it.
+
+runs:
+  using: composite
+  steps:
+    - name: Start the registry
+      shell: bash
+      run: |
+        mkdir -p "${RUNNER_TEMP}/registry"
+        docker run -d --name ci-registry --user "$(id -u):$(id -g)" --publish 127.0.0.1:5000:5000 \
+          --volume "${RUNNER_TEMP}/registry:/var/lib/registry" \
+          registry:3@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
+        curl --silent --show-error --fail --retry 30 --retry-delay 1 --retry-all-errors http://localhost:5000/v2/
+        {
+          echo "GCRUNNER_REGISTRY=localhost:5000"
+          echo "GCRUNNER_REGISTRY_PULL=localhost:5000"
+        } >> "${GITHUB_ENV}"

@@ -25,6 +25,19 @@ runs:
         username: ${{ inputs.username }}
         password: ${{ inputs.token }}
 
+    # The build jobs upload their local registry on GitHub-hosted runners.
+    - name: Download the images
+      if: runner.environment == 'github-hosted'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: images-*
+        path: ${{ runner.temp }}/registry
+        merge-multiple: true
+
+    - name: Start a local registry
+      if: runner.environment == 'github-hosted'
+      uses: $/.github/actions/registry
+
     - name: Pull images
       shell: bash
       env:

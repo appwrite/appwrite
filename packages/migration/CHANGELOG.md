@@ -13,6 +13,8 @@
 
 ### Added
 
+- `Sources\Appwrite::report()` takes a `timeout`. A report that runs out of time returns the counts it finished and names
+  the other requested resources under `incomplete`.
 - `NHost::getDatabaseHost()` returns the Postgres host the source connects to (Supabase returns its configured host),
   so a caller can check where it resolves before connecting.
 - `NHost::setDatabaseAddress()` connects to the database host on a given address (libpq `hostaddr`), so the
