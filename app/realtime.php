@@ -22,6 +22,7 @@ use Appwrite\Realtime\Message\Handlers\Unsubscribe as UnsubscribeHandler;
 use Appwrite\Realtime\Usage;
 use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Utopia\Database\Documents\User;
+use Appwrite\Utopia\Database\WorkerPurges;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Appwrite\Utopia\WebSocket\Adapter\Swoole as SwooleAdapter;
@@ -801,6 +802,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
 
 $server->onWorkerStop(function (int $workerId) use ($register) {
     Console::warning('Worker ' . $workerId . ' stopping');
+    WorkerPurges::stop();
 
     try {
         $register->get('telemetry.workerCounter')->add(-1);
@@ -814,6 +816,8 @@ $server->onWorkerStop(function (int $workerId) use ($register) {
 $exitSwept = false;
 
 $adapter->onWorkerExit(function (int $workerId) use ($server, $realtime, $usage, &$exitSwept) {
+    WorkerPurges::drain();
+
     if ($exitSwept) {
         return;
     }
