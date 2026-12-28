@@ -48,7 +48,21 @@ async fn registration_lifecycle() {
     assert_eq!(registrar.check_transfer_status("example.org").await.unwrap().status, Status::PendingRegistry);
     mock.add_unverified_contact(Verification { id: "42".into(), ..Default::default() });
     assert!(registrar.resend_verification("42").await.unwrap());
+
+    // Replacing a key needs both its record and the next one at the registry, then only the next
+    let current = DelegationSigner::new(12345, 13, 2, &"AB".repeat(32));
+    let next = DelegationSigner::new(54321, 13, 2, &"CD".repeat(32));
+    registrar.add_delegation_signer(domain, &current).await.unwrap();
+    registrar.add_delegation_signer(domain, &next).await.unwrap();
+    assert_eq!(registrar.get_delegation_signers(domain).await.unwrap(), [current.clone(), next.clone()]);
+    registrar.remove_delegation_signer(domain, &current).await.unwrap();
+    assert_eq!(registrar.get_delegation_signers(domain).await.unwrap(), [next]);
+    registrar.remove_dnssec(domain).await.unwrap();
+    assert!(registrar.get_delegation_signers(domain).await.unwrap().is_empty());
+    registrar.add_delegation_signer(domain, &current).await.unwrap();
+
     mock.reset();
+    assert!(registrar.get_delegation_signers(domain).await.unwrap().is_empty());
     assert!(!registrar.resend_verification("42").await.unwrap());
     assert!(mock.purchased_domains().is_empty());
     assert!(mock.transferred_domains().is_empty());

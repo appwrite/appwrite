@@ -8,6 +8,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Utopia\System\System;
 
 final class PingTest extends Scope
 {
@@ -16,6 +17,25 @@ final class PingTest extends Scope
 
     public function testPing()
     {
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust !== '') {
+            $headers = ['x-appwrite-project' => $this->getProject()['$id']];
+            $this->client->addHeader('host', (string) \parse_url($this->endpoint, PHP_URL_HOST));
+            // A declined request must fail here instead of being served by the PHP fallback.
+            $this->client->addHeader('x-appwrite-fallback', '1');
+
+            $this->client->setEndpoint($rust);
+            $first = $this->client->call(Client::METHOD_GET, '/ping', $headers);
+            $this->assertSame(405, $first['headers']['status-code']);
+            $this->assertSame('general_not_implemented', $first['body']['type']);
+
+            // PHP records the first ping. Rust serves the rest.
+            $this->client->setEndpoint($this->endpoint);
+            $recorded = $this->client->call(Client::METHOD_GET, '/ping', $headers);
+            $this->assertSame(200, $recorded['headers']['status-code']);
+            $this->client->setEndpoint($rust);
+        }
+
         /**
          * Test for SUCCESS
          */

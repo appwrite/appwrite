@@ -7,7 +7,7 @@ mod write;
 
 use appwrite_core::platform::Route;
 
-/// The service order includes both PHP writes and Rust reads.
+/// The service order is shared with PHP and SDK generation.
 pub const ROUTES: &[Route] = &[
     teams::create::ROUTE,
     teams::get::ROUTE,

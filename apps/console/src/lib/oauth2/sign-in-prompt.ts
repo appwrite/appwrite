@@ -75,6 +75,12 @@ export const DEFAULT_OAUTH2_SIGN_IN_PROMPT_SDK: OAuth2SignInPromptSdkId = 'web'
 
 type PromptBuildContext = {
   projectId: string
+  /** The environment the Console is in, if any. */
+  environmentId?: string | null
+  /** The scheme native apps return to: `appwrite-callback-<project>[.<environment>]`. */
+  callbackScheme: string
+  /** `.setEnvironment(...)` after `.setProject(...)` in an environment, else empty. */
+  setEnvironment: string
   endpoint: string
   providerId: string
   providerName: string
@@ -107,6 +113,7 @@ function sharedProjectDetails(ctx: PromptBuildContext, sdkEnumNote: string): str
     '',
     'Project details:',
     `- Project ID: ${ctx.projectId}`,
+    ...(ctx.environmentId ? [`- Environment ID: ${ctx.environmentId}`] : []),
     `- API endpoint: ${ctx.endpoint}`,
     `- OAuth provider ID: ${ctx.providerId}`,
     `- Provider display name: ${ctx.providerName}`,
@@ -148,7 +155,7 @@ function buildWebPrompt(ctx: PromptBuildContext): string {
     '',
     'const client = new Client()',
     `  .setEndpoint("${endpoint}")`,
-    `  .setProject("${projectId}");`,
+    `  .setProject("${projectId}")${ctx.setEnvironment};`,
     '',
     'const account = new Account(client);',
     '',
@@ -215,7 +222,7 @@ function buildReactNativePrompt(ctx: PromptBuildContext): string {
     '# or: bun add react-native-appwrite@latest expo-auth-session expo-web-browser',
     '```',
     '',
-    `In app.json / app.config, set the URL scheme to appwrite-callback-${projectId}.`,
+    `In app.json / app.config, set the URL scheme to ${ctx.callbackScheme}.`,
     '',
     ...sharedTokenRules(),
     '',
@@ -232,7 +239,7 @@ function buildReactNativePrompt(ctx: PromptBuildContext): string {
     '',
     'const client = new Client()',
     `  .setEndpoint("${endpoint}")`,
-    `  .setProject("${projectId}");`,
+    `  .setProject("${projectId}")${ctx.setEnvironment};`,
     '',
     'const account = new Account(client);',
     '',
@@ -298,14 +305,14 @@ function buildFlutterPrompt(ctx: PromptBuildContext): string {
     'flutter pub add appwrite',
     '```',
     '',
-    `Configure the OAuth callback scheme appwrite-callback-${projectId}:`,
+    `Configure the OAuth callback scheme ${ctx.callbackScheme}:`,
     '- Android: add CallbackActivity / intent-filter in AndroidManifest.xml (see OAuth2 docs)',
     '- iOS: no extra plist scheme is required beyond Flutter defaults for this flow',
     '',
     ...sharedTokenRules(),
     '',
     'Deep links / success + failure URLs:',
-    `- Use a first-party deep link such as appwrite-callback-${projectId}://auth/success and appwrite-callback-${projectId}://auth/failure (or one shared callback URL).`,
+    `- Use a first-party deep link such as ${ctx.callbackScheme}://auth/success and ${ctx.callbackScheme}://auth/failure (or one shared callback URL).`,
     '- Implement the success path: parse tokenId + secret from the redirect URI, await account.createSession(...), then go to the dashboard.',
     '- Implement the failure path: show an error and return to the login screen.',
     '',
@@ -319,13 +326,13 @@ function buildFlutterPrompt(ctx: PromptBuildContext): string {
     '',
     'final client = Client()',
     `  .setEndpoint('${endpoint}')`,
-    `  .setProject('${projectId}');`,
+    `  .setProject('${projectId}')${ctx.setEnvironment.replaceAll('"', "'")};`,
     '',
     'final account = Account(client);',
     '',
     'Future<void> signInWithProvider() async {',
-    `  final success = 'appwrite-callback-${projectId}://auth/success';`,
-    `  final failure = 'appwrite-callback-${projectId}://auth/failure';`,
+    `  final success = '${ctx.callbackScheme}://auth/success';`,
+    `  final failure = '${ctx.callbackScheme}://auth/failure';`,
     '',
     '  final loginUrl = await account.createOAuth2Token(',
     `    provider: OAuthProvider.${flutterEnum},`,
@@ -379,13 +386,13 @@ function buildApplePrompt(ctx: PromptBuildContext): string {
     'https://github.com/appwrite/sdk-for-apple',
     '```',
     '',
-    `Register the URL scheme appwrite-callback-${projectId} in Info.plist (CFBundleURLSchemes).`,
+    `Register the URL scheme ${ctx.callbackScheme} in Info.plist (CFBundleURLSchemes).`,
     'If using UIKit scenes, forward appwrite-callback URLs through WebAuthComponent.handleIncomingCookie when applicable.',
     '',
     ...sharedTokenRules(),
     '',
     'Deep links / success + failure URLs:',
-    `- Use appwrite-callback-${projectId}://auth/success and appwrite-callback-${projectId}://auth/failure (or one shared callback URL).`,
+    `- Use ${ctx.callbackScheme}://auth/success and ${ctx.callbackScheme}://auth/failure (or one shared callback URL).`,
     '- Implement success: parse tokenId + secret from the callback URL, await account.createSession(...), then show the dashboard.',
     '- Implement failure: show an error and return to login.',
     '',
@@ -399,13 +406,13 @@ function buildApplePrompt(ctx: PromptBuildContext): string {
     '',
     'let client = Client()',
     `    .setEndpoint("${endpoint}")`,
-    `    .setProject("${projectId}")`,
+    `    .setProject("${projectId}")${ctx.setEnvironment}`,
     '',
     'let account = Account(client)',
     '',
     'func signInWithProvider() async throws {',
-    `    let success = "appwrite-callback-${projectId}://auth/success"`,
-    `    let failure = "appwrite-callback-${projectId}://auth/failure"`,
+    `    let success = "${ctx.callbackScheme}://auth/success"`,
+    `    let failure = "${ctx.callbackScheme}://auth/failure"`,
     '',
     '    let loginUrl = try await account.createOAuth2Token(',
     `        provider: .${providerId},`,
@@ -461,12 +468,12 @@ function buildAndroidPrompt(ctx: PromptBuildContext): string {
     '}',
     '```',
     '',
-    `In AndroidManifest.xml, register CallbackActivity with scheme appwrite-callback-${projectId} (see OAuth2 docs).`,
+    `In AndroidManifest.xml, register CallbackActivity with scheme ${ctx.callbackScheme} (see OAuth2 docs).`,
     '',
     ...sharedTokenRules(),
     '',
     'Deep links / success + failure URLs:',
-    `- Use appwrite-callback-${projectId}://auth/success and appwrite-callback-${projectId}://auth/failure (or one shared callback URL).`,
+    `- Use ${ctx.callbackScheme}://auth/success and ${ctx.callbackScheme}://auth/failure (or one shared callback URL).`,
     '- Implement success: parse tokenId + secret from the intent data URI, await account.createSession(...), then open the dashboard.',
     '- Implement failure: show an error and return to login.',
     '',
@@ -481,13 +488,13 @@ function buildAndroidPrompt(ctx: PromptBuildContext): string {
     '',
     'val client = Client(context)',
     `    .setEndpoint("${endpoint}")`,
-    `    .setProject("${projectId}")`,
+    `    .setProject("${projectId}")${ctx.setEnvironment}`,
     '',
     'val account = Account(client)',
     '',
     'suspend fun signInWithProvider() {',
-    `    val success = "appwrite-callback-${projectId}://auth/success"`,
-    `    val failure = "appwrite-callback-${projectId}://auth/failure"`,
+    `    val success = "${ctx.callbackScheme}://auth/success"`,
+    `    val failure = "${ctx.callbackScheme}://auth/failure"`,
     '',
     '    val loginUrl = account.createOAuth2Token(',
     `        provider = OAuthProvider.${androidEnum},`,
@@ -529,6 +536,7 @@ function buildAndroidPrompt(ctx: PromptBuildContext): string {
 
 export function buildOAuth2SignInPrompt(options: {
   projectId: string
+  environmentId?: string | null
   endpoint: string
   providerId: string
   providerName?: string
@@ -542,6 +550,13 @@ export function buildOAuth2SignInPrompt(options: {
 
   const ctx: PromptBuildContext = {
     projectId: options.projectId,
+    environmentId: options.environmentId,
+    callbackScheme: options.environmentId
+      ? `appwrite-callback-${options.projectId}.${options.environmentId}`
+      : `appwrite-callback-${options.projectId}`,
+    setEnvironment: options.environmentId
+      ? `.setEnvironment("${options.environmentId}")`
+      : '',
     endpoint: options.endpoint,
     providerId: options.providerId,
     providerName,

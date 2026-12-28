@@ -82,6 +82,7 @@ export function OrganizationBillingHeaderBanners({
         organizationId={organizationId}
         show={showPlanUsageLimit}
         billingLimits={organization?.billingLimits}
+        billingPlan={organization?.billingPlan}
       />
     </>
   )

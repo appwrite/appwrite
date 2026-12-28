@@ -6,12 +6,21 @@
  */
 
 import type { CodeBlockLanguage } from '@/components/global/shared/CodeBlock'
+import {
+  getAITextGenerationSamples,
+  type AISDKSample,
+} from '@/lib/ai/sdk-snippets'
+import { AI_CONNECT_API_KEY_PLACEHOLDER } from '@/lib/ai/snippet-placeholders'
+import { PACKAGE_MANAGER_OPTIONS } from '@/components/pages/projects/$projectId/shared/connect-sdks'
+import {
+  buildConnectSdkPrompt,
+  getInstallInstructions,
+} from '@/components/pages/projects/$projectId/shared/connect-install'
 
-/** Stands for the API key in every snippet. A key is shown once, so it is never filled in. */
-export const AI_CONNECT_API_KEY_PLACEHOLDER = '<API_KEY>'
-
-/** The model the snippets name until the project's models load. */
-export const AI_CONNECT_DEFAULT_MODEL = 'appwrite/gpt-5.2'
+export {
+  AI_CONNECT_API_KEY_PLACEHOLDER,
+  AI_CONNECT_MODEL_PLACEHOLDER,
+} from '@/lib/ai/snippet-placeholders'
 
 /** Scopes of the key the "Create AI API key" button offers. */
 export const AI_CONNECT_API_KEY_SCOPES = [
@@ -29,7 +38,12 @@ export type AIConnectContext = {
   baseUrl: string
   /** Model to call, as `<providerId>/<model>`. */
   model: string
+  /** The model's context window, in tokens, when the model says. */
+  contextTokens?: number | null
 }
+
+/** Context window a tool is told of when the model doesn't say. */
+export const AI_CONNECT_FALLBACK_CONTEXT_TOKENS = 128000
 
 export type AIConnectFile = {
   label: string
@@ -46,8 +60,34 @@ export type AIConnectEntry = {
   category: AIConnectCategory
   /** Whether it is set up with the OpenAI-compatible base URL. */
   openaiCompatible: boolean
+  /**
+   * Whether it sends tools with every request, as coding agents do. Only a
+   * model that takes the `tools` param works with it.
+   */
+  sendsTools?: boolean
   docsUrl?: string
   files: (ctx: AIConnectContext) => AIConnectFile[]
+  /**
+   * The samples of each server SDK, for an entry that is picked per
+   * language. Its `files` are those of the first language.
+   */
+  sdks?: (ctx: AIConnectContext) => AISDKSample[]
+}
+
+/** The files of one server SDK: streaming first, as most apps show the answer while it is written. */
+export function getAISDKFiles(sample: AISDKSample): AIConnectFile[] {
+  return [
+    {
+      label: 'Streaming',
+      language: sample.streaming.language,
+      code: sample.streaming.code,
+    },
+    {
+      label: 'Non-streaming',
+      language: sample.nonStreaming.language,
+      code: sample.nonStreaming.code,
+    },
+  ]
 }
 
 /** Base URL an OpenAI-compatible SDK or tool is given for a project. */
@@ -58,6 +98,30 @@ export function getAIOpenAICompatibleBaseUrl(
   return `${endpoint.replace(/\/+$/, '')}/ai/projects/${projectId}/openai`
 }
 
+/** A model the dialog can suggest: its ID and the params it takes. */
+export type AIConnectModel = {
+  /** As `<providerId>/<model>`. */
+  id: string
+  supportedParameters: string[]
+  contextTokens?: number | null
+}
+
+/**
+ * The models to suggest for an entry, in the order given. An entry that sends
+ * tools gets the models that take them, when there are any: the others refuse
+ * its requests.
+ */
+export function getAIConnectModels(
+  models: AIConnectModel[],
+  entry: Pick<AIConnectEntry, 'sendsTools'>,
+): AIConnectModel[] {
+  if (!entry.sendsTools) return models
+  const withTools = models.filter((model) =>
+    model.supportedParameters.includes('tools'),
+  )
+  return withTools.length > 0 ? withTools : models
+}
+
 const KEY = AI_CONNECT_API_KEY_PLACEHOLDER
 
 const SDK_ENTRIES: AIConnectEntry[] = [
@@ -66,50 +130,8 @@ const SDK_ENTRIES: AIConnectEntry[] = [
     name: 'Appwrite SDK',
     category: 'sdk',
     openaiCompatible: false,
-    files: ({ endpoint, projectId, model }) => [
-      {
-        label: 'Node.js',
-        language: 'javascript',
-        code: `import { Client, Ai } from 'node-appwrite';
-
-const client = new Client()
-  .setEndpoint('${endpoint}')
-  .setProject('${projectId}')
-  .setKey('${KEY}');
-
-const ai = new Ai(client);
-
-const generation = await ai.createTextGeneration({
-  model: '${model}',
-  messages: [{ role: 'user', content: 'Hello!' }],
-});
-
-console.log(generation.content);`,
-      },
-      {
-        label: 'Streaming',
-        language: 'javascript',
-        code: `import { Client, Ai } from 'node-appwrite';
-
-const client = new Client()
-  .setEndpoint('${endpoint}')
-  .setProject('${projectId}')
-  .setKey('${KEY}');
-
-const ai = new Ai(client);
-
-const stream = ai.createTextGenerationStream({
-  model: '${model}',
-  messages: [{ role: 'user', content: 'Hello!' }],
-});
-
-for await (const event of stream) {
-  if (event.name === 'delta') {
-    process.stdout.write(event.data.content);
-  }
-}`,
-      },
-    ],
+    sdks: getAITextGenerationSamples,
+    files: (ctx) => getAISDKFiles(getAITextGenerationSamples(ctx)[0]),
   },
   {
     id: 'openai',
@@ -175,7 +197,9 @@ const appwrite = createOpenAICompatible({
 const { text } = await generateText({
   model: appwrite('${model}'),
   prompt: 'Hello!',
-});`,
+});
+
+console.log(text);`,
       },
     ],
   },
@@ -199,7 +223,10 @@ const model = new ChatOpenAI({
     baseURL: '${baseUrl}',
   },
   useResponsesApi: false,
-});`,
+});
+
+const response = await model.invoke('Hello!');
+console.log(response.content);`,
       },
       {
         label: 'Python',
@@ -211,7 +238,10 @@ model = ChatOpenAI(
     api_key="${KEY}",
     base_url="${baseUrl}",
     use_responses_api=False,
-)`,
+)
+
+response = model.invoke("Hello!")
+print(response.content)`,
       },
     ],
   },
@@ -235,7 +265,9 @@ llm = OpenAILike(
     api_key="${KEY}",
     is_chat_model=True,
     is_function_calling_model=True,
-)`,
+)
+
+print(llm.complete("Hello!"))`,
       },
     ],
   },
@@ -266,6 +298,7 @@ const TOOL_ENTRIES: AIConnectEntry[] = [
     name: 'OpenCode',
     category: 'tool',
     openaiCompatible: true,
+    sendsTools: true,
     docsUrl: 'https://opencode.ai/docs/providers/',
     files: ({ baseUrl, model }) => [
       {
@@ -274,20 +307,28 @@ const TOOL_ENTRIES: AIConnectEntry[] = [
         path: 'opencode.json',
         code: `{
   "$schema": "https://opencode.ai/config.json",
-  "provider": {
+  "providers": {
     "appwrite": {
-      "npm": "@ai-sdk/openai-compatible",
       "name": "Appwrite",
-      "options": {
-        "baseURL": "${baseUrl}",
-        "apiKey": "${KEY}"
+      "env": ["APPWRITE_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "${baseUrl}"
       },
       "models": {
         "${model}": { "name": "${model}" }
       }
     }
-  }
+  },
+  "model": "appwrite/${model}"
 }`,
+      },
+      {
+        label: 'Terminal',
+        language: 'bash',
+        code: `# OpenCode reads the key from this variable, named in "env".
+export APPWRITE_API_KEY=${KEY}
+opencode`,
       },
     ],
   },
@@ -296,6 +337,7 @@ const TOOL_ENTRIES: AIConnectEntry[] = [
     name: 'Continue',
     category: 'tool',
     openaiCompatible: true,
+    sendsTools: true,
     docsUrl:
       'https://docs.continue.dev/customize/model-providers/top-level/openai',
     files: ({ baseUrl, model }) => [
@@ -315,7 +357,10 @@ models:
     useResponsesApi: false
     roles:
       - chat
-      - edit`,
+      - edit
+      - apply
+    capabilities:
+      - tool_use`,
       },
     ],
   },
@@ -324,6 +369,7 @@ models:
     name: 'Cline',
     category: 'tool',
     openaiCompatible: true,
+    sendsTools: true,
     docsUrl: 'https://docs.cline.bot/provider-config/openai-compatible',
     files: ({ baseUrl, model }) => [
       {
@@ -342,8 +388,9 @@ models:
     name: 'Zed',
     category: 'tool',
     openaiCompatible: true,
-    docsUrl: 'https://zed.dev/docs/ai/llm-providers#openai-api-compatible',
-    files: ({ baseUrl, model }) => [
+    sendsTools: true,
+    docsUrl: 'https://zed.dev/docs/ai/use-api-access#openai-compatible',
+    files: ({ baseUrl, model, contextTokens }) => [
       {
         label: 'settings.json',
         language: 'json',
@@ -357,7 +404,7 @@ models:
           {
             "name": "${model}",
             "display_name": "${model}",
-            "max_tokens": 128000
+            "max_tokens": ${contextTokens ?? AI_CONNECT_FALLBACK_CONTEXT_TOKENS}
           }
         ]
       }
@@ -400,7 +447,8 @@ aider --model openai/${model}`,
       {
         label: 'librechat.yaml',
         language: 'yaml',
-        code: `endpoints:
+        code: `version: 1.3.19
+endpoints:
   custom:
     - name: 'Appwrite'
       apiKey: '\${APPWRITE_API_KEY}'
@@ -458,7 +506,7 @@ aider --model openai/${model}`,
    Model: By ID = ${model}
    API Format: Chat Completions
 
-Both need n8n 2.50.0 or 3.4.0 and later.`,
+The credential needs n8n 2.47.0 or 3.1.0 and later.`,
       },
     ],
   },
@@ -467,8 +515,9 @@ Both need n8n 2.50.0 or 3.4.0 and later.`,
     name: 'Goose',
     category: 'tool',
     openaiCompatible: true,
+    sendsTools: true,
     docsUrl: 'https://goose-docs.ai/docs/getting-started/providers/',
-    files: ({ baseUrl, model }) => [
+    files: ({ baseUrl, model, contextTokens }) => [
       {
         label: 'appwrite.json',
         language: 'json',
@@ -480,7 +529,12 @@ Both need n8n 2.50.0 or 3.4.0 and later.`,
   "description": "Appwrite AI",
   "api_key_env": "APPWRITE_API_KEY",
   "base_url": "${baseUrl}/chat/completions",
-  "models": [{ "name": "${model}", "context_limit": 128000 }],
+  "models": [
+    {
+      "name": "${model}",
+      "context_limit": ${contextTokens ?? AI_CONNECT_FALLBACK_CONTEXT_TOKENS}
+    }
+  ],
   "supports_streaming": true,
   "requires_auth": true
 }`,
@@ -489,7 +543,7 @@ Both need n8n 2.50.0 or 3.4.0 and later.`,
         label: 'Terminal',
         language: 'bash',
         code: `export APPWRITE_API_KEY="${KEY}"
-goose session start --provider appwrite`,
+goose session --provider appwrite --model ${model}`,
       },
     ],
   },
@@ -531,4 +585,94 @@ export function getAIConnectEntry(
   id: string | null | undefined,
 ): AIConnectEntry | undefined {
   return AI_CONNECT_ENTRIES.find((entry) => entry.id === id)
+}
+
+/** The package manager a language starts on, as the SDK tab picks it. */
+export function getAIConnectDefaultPackageManager(languageId: string): string {
+  return PACKAGE_MANAGER_OPTIONS[languageId]?.[0]?.id ?? ''
+}
+
+export type AIConnectPromptInput = {
+  projectId: string
+  projectName?: string
+  endpoint: string
+  /** The SDK or tool, such as `appwrite`. */
+  entryId: string
+  /** The language of an entry picked per language, such as `node`. */
+  languageId?: string
+  /** Defaults to the language's first package manager. */
+  packageManagerId?: string
+  /** Model to call, as `<providerId>/<model>`. */
+  model: string
+  /** The model's context window, in tokens, when the model says. */
+  contextTokens?: number | null
+}
+
+/**
+ * The prompt "Copy prompt" hands to a coding agent, built as the SDK tab's.
+ * The Connect dialog's AI tab and a model's drawer both copy it, so the same
+ * choices give the same text.
+ */
+export function buildAIConnectPrompt(input: AIConnectPromptInput): string {
+  const entry = getAIConnectEntry(input.entryId) ?? AI_CONNECT_ENTRIES[0]
+  const baseUrl = getAIOpenAICompatibleBaseUrl(input.endpoint, input.projectId)
+  const ctx: AIConnectContext = {
+    endpoint: input.endpoint,
+    projectId: input.projectId,
+    baseUrl,
+    model: input.model,
+    contextTokens: input.contextTokens,
+  }
+  const samples = entry.sdks?.(ctx) ?? []
+  const sample =
+    samples.find((item) => item.id === input.languageId) ?? samples[0]
+  const packageManagers = sample ? PACKAGE_MANAGER_OPTIONS[sample.id] : null
+  const packageManagerId =
+    sample &&
+    (input.packageManagerId ?? getAIConnectDefaultPackageManager(sample.id))
+  const install = sample
+    ? getInstallInstructions(sample.id, packageManagerId || '')
+    : null
+  const files = sample ? getAISDKFiles(sample) : entry.files(ctx)
+
+  return buildConnectSdkPrompt({
+    projectId: input.projectId,
+    projectName: input.projectName,
+    endpoint: input.endpoint,
+    sdkLabel: sample ? `${entry.name}, ${sample.label}` : entry.name,
+    packageManagerLabel: packageManagers?.find(
+      (pm) => pm.id === packageManagerId,
+    )?.label,
+    installTitle: install?.title,
+    installOptions: install?.options ?? [],
+    codeFiles: files.map((file) => ({
+      label: file.path ?? file.label,
+      code: file.code,
+      language: file.language,
+    })),
+    intro:
+      entry.category === 'sdk'
+        ? [
+            'Call AI models from this app through Appwrite, using the setup below.',
+            install
+              ? 'Apply the install step and use the code with the exact contents shown.'
+              : 'Use the code with the exact contents shown.',
+          ]
+        : [
+            `Set up ${entry.name} to call AI models through Appwrite, using the steps below.`,
+            'Apply each step with the exact contents shown.',
+          ],
+    details: [
+      `- Model: \`${input.model}\``,
+      ...(entry.openaiCompatible ? [`- Base URL: \`${baseUrl}\``] : []),
+    ],
+    filesTitle: entry.category === 'sdk' ? 'Code' : 'Setup',
+    notes: [
+      `- Replace \`${AI_CONNECT_API_KEY_PLACEHOLDER}\` with an Appwrite API key that has the \`ai.generations.write\` scope. Keep it secret (do not commit it).`,
+      entry.openaiCompatible
+        ? '- The key is sent as `Authorization: Bearer`.'
+        : '- Models of your own providers are named with the provider ID in front: `<providerId>/<model>`.',
+      ...(entry.docsUrl ? [`- ${entry.name} docs: ${entry.docsUrl}`] : []),
+    ],
+  })
 }

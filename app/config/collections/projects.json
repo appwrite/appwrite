@@ -1,0 +1,3238 @@
+{
+    "databases": {
+        "$collection": "_metadata",
+        "$id": "databases",
+        "name": "Databases",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 256,
+                "required": true
+            },
+            {
+                "key": "description",
+                "type": "string",
+                "size": 1024,
+                "default": ""
+            },
+            {
+                "key": "enabled",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "originalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 128,
+                "default": "tablesdb"
+            },
+            {
+                "key": "database",
+                "type": "string",
+                "size": 2000
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_fulltext_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            },
+            {
+                "key": "_key_name",
+                "type": "key",
+                "attributes": [
+                    "name"
+                ],
+                "lengths": [
+                    256
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "attributes": {
+        "$collection": "_metadata",
+        "$id": "attributes",
+        "name": "Attributes",
+        "attributes": [
+            {
+                "key": "databaseInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "databaseId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "collectionInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "collectionId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "key",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "description",
+                "type": "string",
+                "size": 1024,
+                "default": ""
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16
+            },
+            {
+                "key": "error",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "size",
+                "type": "integer"
+            },
+            {
+                "key": "required",
+                "type": "boolean"
+            },
+            {
+                "key": "default",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "casting"
+                ]
+            },
+            {
+                "key": "signed",
+                "type": "boolean"
+            },
+            {
+                "key": "array",
+                "type": "boolean"
+            },
+            {
+                "key": "format",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "formatOptions",
+                "type": "string",
+                "size": 16384,
+                "default": {
+                    "$type": "object"
+                },
+                "filters": [
+                    "json",
+                    "range",
+                    "enum"
+                ]
+            },
+            {
+                "key": "filters",
+                "type": "string",
+                "size": 64,
+                "array": true
+            },
+            {
+                "key": "options",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "json"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_db_collection",
+                "type": "key",
+                "attributes": [
+                    "databaseInternalId",
+                    "collectionInternalId"
+                ],
+                "lengths": [
+                    255,
+                    255
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "indexes": {
+        "$collection": "_metadata",
+        "$id": "indexes",
+        "name": "Indexes",
+        "attributes": [
+            {
+                "key": "databaseInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "databaseId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "collectionInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "collectionId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "key",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "description",
+                "type": "string",
+                "size": 1024,
+                "default": ""
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 16
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16
+            },
+            {
+                "key": "error",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "attributes",
+                "type": "string",
+                "size": 255,
+                "array": true
+            },
+            {
+                "key": "lengths",
+                "type": "integer",
+                "array": true
+            },
+            {
+                "key": "orders",
+                "type": "string",
+                "size": 4,
+                "array": true
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_db_collection",
+                "type": "key",
+                "attributes": [
+                    "databaseInternalId",
+                    "collectionInternalId"
+                ],
+                "lengths": [
+                    255,
+                    255
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "functions": {
+        "$collection": "_metadata",
+        "$id": "functions",
+        "name": "Functions",
+        "attributes": [
+            {
+                "key": "execute",
+                "type": "string",
+                "size": 128,
+                "array": true
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "description",
+                "type": "string",
+                "size": 1024,
+                "default": ""
+            },
+            {
+                "key": "enabled",
+                "type": "boolean",
+                "required": true
+            },
+            {
+                "key": "live",
+                "type": "boolean",
+                "required": true
+            },
+            {
+                "key": "installationId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "installationInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRepositoryId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "repositoryId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "repositoryInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerBranch",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRootDirectory",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerSilentMode",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "providerComments",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "providerDeployments",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "providerStatuses",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "logging",
+                "type": "boolean",
+                "required": true
+            },
+            {
+                "key": "runtime",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "deploymentRetention",
+                "type": "integer",
+                "default": 0
+            },
+            {
+                "key": "deploymentInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "deploymentId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "deploymentCreatedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "latestDeploymentId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "latestDeploymentInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "latestDeploymentCreatedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "latestDeploymentStatus",
+                "type": "string",
+                "size": 16,
+                "default": ""
+            },
+            {
+                "key": "vars",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryVariables"
+                ]
+            },
+            {
+                "key": "varsProject",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryProjectVariables"
+                ]
+            },
+            {
+                "key": "events",
+                "type": "string",
+                "size": 256,
+                "array": true
+            },
+            {
+                "key": "scheduleInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "scheduleId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "schedule",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "interval",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "timeout",
+                "type": "integer"
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "version",
+                "type": "string",
+                "size": 8,
+                "default": "v5"
+            },
+            {
+                "key": "entrypoint",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "commands",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "framework",
+                "type": "string",
+                "size": 2048,
+                "default": ""
+            },
+            {
+                "key": "startCommand",
+                "type": "string",
+                "size": 20000
+            },
+            {
+                "key": "specification",
+                "type": "string",
+                "size": 128,
+                "default": "s-1vcpu-512mb"
+            },
+            {
+                "key": "buildSpecification",
+                "type": "string",
+                "size": 128,
+                "default": "s-1vcpu-512mb"
+            },
+            {
+                "key": "runtimeSpecification",
+                "type": "string",
+                "size": 128,
+                "default": "s-1vcpu-512mb"
+            },
+            {
+                "key": "scopes",
+                "type": "string",
+                "size": 255,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "providerBranches",
+                "type": "string",
+                "size": 128,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "providerPaths",
+                "type": "string",
+                "size": 128,
+                "default": [],
+                "array": true
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            },
+            {
+                "key": "_key_name",
+                "type": "key",
+                "attributes": [
+                    "name"
+                ],
+                "lengths": [
+                    256
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_enabled",
+                "type": "key",
+                "attributes": [
+                    "enabled"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_installationId",
+                "type": "key",
+                "attributes": [
+                    "installationId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_installationInternalId",
+                "type": "key",
+                "attributes": [
+                    "installationInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_providerRepositoryId",
+                "type": "key",
+                "attributes": [
+                    "providerRepositoryId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_repositoryId",
+                "type": "key",
+                "attributes": [
+                    "repositoryId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_repositoryInternalId",
+                "type": "key",
+                "attributes": [
+                    "repositoryInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_runtime",
+                "type": "key",
+                "attributes": [
+                    "runtime"
+                ],
+                "lengths": [
+                    64
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_deploymentId",
+                "type": "key",
+                "attributes": [
+                    "deploymentId"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "sites": {
+        "$collection": "_metadata",
+        "$id": "sites",
+        "name": "Sites",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "description",
+                "type": "string",
+                "size": 1024,
+                "default": ""
+            },
+            {
+                "key": "enabled",
+                "type": "boolean",
+                "required": true
+            },
+            {
+                "key": "live",
+                "type": "boolean",
+                "required": true
+            },
+            {
+                "key": "installationId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "installationInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRepositoryId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "repositoryId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "repositoryInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerBranch",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRootDirectory",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerSilentMode",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "providerComments",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "providerDeployments",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "providerStatuses",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "logging",
+                "type": "boolean",
+                "required": true
+            },
+            {
+                "key": "framework",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "outputDirectory",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "buildCommand",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "installCommand",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "startCommand",
+                "type": "string",
+                "size": 20000
+            },
+            {
+                "key": "fallbackFile",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "deploymentRetention",
+                "type": "integer",
+                "default": 0
+            },
+            {
+                "key": "deploymentInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "deploymentId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "deploymentCreatedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "deploymentScreenshotLight",
+                "type": "string",
+                "size": 32
+            },
+            {
+                "key": "deploymentScreenshotDark",
+                "type": "string",
+                "size": 32
+            },
+            {
+                "key": "latestDeploymentId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "latestDeploymentInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "latestDeploymentCreatedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "latestDeploymentStatus",
+                "type": "string",
+                "size": 16,
+                "default": ""
+            },
+            {
+                "key": "vars",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryVariables"
+                ]
+            },
+            {
+                "key": "varsProject",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryProjectVariables"
+                ]
+            },
+            {
+                "key": "timeout",
+                "type": "integer"
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "specification",
+                "type": "string",
+                "size": 128,
+                "default": "s-1vcpu-512mb"
+            },
+            {
+                "key": "buildSpecification",
+                "type": "string",
+                "size": 128,
+                "default": "s-2vcpu-2gb"
+            },
+            {
+                "key": "runtimeSpecification",
+                "type": "string",
+                "size": 128,
+                "default": "s-1vcpu-512mb"
+            },
+            {
+                "key": "buildRuntime",
+                "type": "string",
+                "size": 2048,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "adapter",
+                "type": "string",
+                "size": 16,
+                "default": ""
+            },
+            {
+                "key": "scopes",
+                "type": "string",
+                "size": 255,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "providerBranches",
+                "type": "string",
+                "size": 128,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "providerPaths",
+                "type": "string",
+                "size": 128,
+                "default": [],
+                "array": true
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            },
+            {
+                "key": "_key_name",
+                "type": "key",
+                "attributes": [
+                    "name"
+                ],
+                "lengths": [
+                    256
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_enabled",
+                "type": "key",
+                "attributes": [
+                    "enabled"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_installationId",
+                "type": "key",
+                "attributes": [
+                    "installationId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_installationInternalId",
+                "type": "key",
+                "attributes": [
+                    "installationInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_providerRepositoryId",
+                "type": "key",
+                "attributes": [
+                    "providerRepositoryId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_repositoryId",
+                "type": "key",
+                "attributes": [
+                    "repositoryId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_repositoryInternalId",
+                "type": "key",
+                "attributes": [
+                    "repositoryInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_framework",
+                "type": "key",
+                "attributes": [
+                    "framework"
+                ],
+                "lengths": [
+                    64
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_deploymentId",
+                "type": "key",
+                "attributes": [
+                    "deploymentId"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "deployments": {
+        "$collection": "_metadata",
+        "$id": "deployments",
+        "name": "Deployments",
+        "attributes": [
+            {
+                "key": "resourceInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "entrypoint",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "buildCommands",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "startCommand",
+                "type": "string",
+                "size": 20000
+            },
+            {
+                "key": "buildOutput",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "sourcePath",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 2048,
+                "required": true
+            },
+            {
+                "key": "installationId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "installationInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRepositoryId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "repositoryId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "repositoryInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRepositoryName",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRepositoryOwner",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRepositoryUrl",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerCommitHash",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerCommitAuthorUrl",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerCommitAuthor",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerCommitMessage",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerCommitUrl",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerBranch",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerBranchUrl",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRootDirectory",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerCommentId",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "sourceSize",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "sourceMetadata",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "sourceChunksTotal",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "sourceChunksUploaded",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "activate",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "screenshotLight",
+                "type": "string",
+                "size": 32
+            },
+            {
+                "key": "screenshotDark",
+                "type": "string",
+                "size": 32
+            },
+            {
+                "key": "buildStartedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "buildEndedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "buildDuration",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "buildSize",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "totalSize",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "waiting"
+            },
+            {
+                "key": "buildPath",
+                "type": "string",
+                "size": 16384,
+                "default": ""
+            },
+            {
+                "key": "buildLogs",
+                "type": "string",
+                "size": 1000000,
+                "default": ""
+            },
+            {
+                "key": "adapter",
+                "type": "string",
+                "size": 16,
+                "default": ""
+            },
+            {
+                "key": "fallbackFile",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_resource",
+                "type": "key",
+                "attributes": [
+                    "resourceId"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_resource_type",
+                "type": "key",
+                "attributes": [
+                    "resourceType"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_sourceSize",
+                "type": "key",
+                "attributes": [
+                    "sourceSize"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_buildSize",
+                "type": "key",
+                "attributes": [
+                    "buildSize"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_totalSize",
+                "type": "key",
+                "attributes": [
+                    "totalSize"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_buildDuration",
+                "type": "key",
+                "attributes": [
+                    "buildDuration"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_activate",
+                "type": "key",
+                "attributes": [
+                    "activate"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_type",
+                "type": "key",
+                "attributes": [
+                    "type"
+                ],
+                "lengths": [
+                    32
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_status",
+                "type": "key",
+                "attributes": [
+                    "status"
+                ],
+                "lengths": [
+                    16
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_resourceId_resourceType",
+                "type": "key",
+                "attributes": [
+                    "resourceId",
+                    "resourceType"
+                ]
+            },
+            {
+                "key": "_key_resource_internal_id",
+                "type": "key",
+                "attributes": [
+                    "resourceInternalId"
+                ]
+            },
+            {
+                "key": "_key_commitHash_branch",
+                "type": "key",
+                "attributes": [
+                    "providerCommitHash",
+                    "providerBranch",
+                    "$sequence"
+                ]
+            }
+        ]
+    },
+    "variables": {
+        "$collection": "_metadata",
+        "$id": "variables",
+        "name": "variables",
+        "attributes": [
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 100,
+                "required": true
+            },
+            {
+                "key": "resourceInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "key",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "description",
+                "type": "string",
+                "size": 1024,
+                "default": ""
+            },
+            {
+                "key": "value",
+                "type": "string",
+                "size": 8192,
+                "required": true,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "secret",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_resourceInternalId",
+                "type": "key",
+                "attributes": [
+                    "resourceInternalId"
+                ],
+                "lengths": [
+                    255
+                ]
+            },
+            {
+                "key": "_key_resourceType",
+                "type": "key",
+                "attributes": [
+                    "resourceType"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_resourceId_resourceType",
+                "type": "key",
+                "attributes": [
+                    "resourceId",
+                    "resourceType"
+                ],
+                "lengths": [
+                    255,
+                    100
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_uniqueKey",
+                "type": "unique",
+                "attributes": [
+                    "resourceId",
+                    "key",
+                    "resourceType"
+                ],
+                "lengths": [
+                    255,
+                    255,
+                    100
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC",
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_key",
+                "type": "key",
+                "attributes": [
+                    "key"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_fulltext_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            },
+            {
+                "key": "_key_resource_internal_id_resource_type",
+                "type": "key",
+                "attributes": [
+                    "resourceInternalId",
+                    "resourceType"
+                ]
+            }
+        ]
+    },
+    "migrations": {
+        "$collection": "_metadata",
+        "$id": "migrations",
+        "name": "Migrations",
+        "attributes": [
+            {
+                "key": "status",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "stage",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "source",
+                "type": "string",
+                "size": 8192,
+                "required": true
+            },
+            {
+                "key": "destination",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "credentials",
+                "type": "string",
+                "size": 65536,
+                "default": [],
+                "filters": [
+                    "json",
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "options",
+                "type": "string",
+                "size": 65536,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "resources",
+                "type": "string",
+                "size": 255,
+                "required": true,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "statusCounters",
+                "type": "string",
+                "size": 3000,
+                "required": true,
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "resourceData",
+                "type": "string",
+                "size": 131070,
+                "required": true,
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "errors",
+                "type": "string",
+                "size": 1000000,
+                "required": true,
+                "array": true
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "resourceInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "parentResourceId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "parentResourceInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "parentResourceType",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "destinationResourceId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "destinationResourceInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "destinationResourceType",
+                "type": "string",
+                "size": 255
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_status",
+                "type": "key",
+                "attributes": [
+                    "status"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_stage",
+                "type": "key",
+                "attributes": [
+                    "stage"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_source",
+                "type": "key",
+                "attributes": [
+                    "source"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_resource_id",
+                "type": "key",
+                "attributes": [
+                    "resourceId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "DESC"
+                ]
+            },
+            {
+                "key": "_key_resourceType",
+                "type": "key",
+                "attributes": [
+                    "resourceType"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_resourceInternalId",
+                "type": "key",
+                "attributes": [
+                    "resourceInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_parentResourceId",
+                "type": "key",
+                "attributes": [
+                    "parentResourceId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_parentResourceType",
+                "type": "key",
+                "attributes": [
+                    "parentResourceType"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_parentResourceInternalId",
+                "type": "key",
+                "attributes": [
+                    "parentResourceInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_destinationResourceId",
+                "type": "key",
+                "attributes": [
+                    "destinationResourceId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_destinationResourceInternalId",
+                "type": "key",
+                "attributes": [
+                    "destinationResourceInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_destinationResourceType",
+                "type": "key",
+                "attributes": [
+                    "destinationResourceType"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_fulltext_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "resourceTokens": {
+        "$collection": "_metadata",
+        "$id": "resourceTokens",
+        "name": "Resource Tokens",
+        "attributes": [
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "resourceInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 100,
+                "required": true
+            },
+            {
+                "key": "secret",
+                "type": "string",
+                "size": 512,
+                "required": true,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "expire",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "accessedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_expiry_date",
+                "type": "key",
+                "attributes": [
+                    "expire"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_accessedAt",
+                "type": "key",
+                "attributes": [
+                    "accessedAt"
+                ]
+            },
+            {
+                "key": "_key_resourceInternalId_resourceType",
+                "type": "key",
+                "attributes": [
+                    "resourceInternalId",
+                    "resourceType"
+                ]
+            }
+        ]
+    },
+    "transactions": {
+        "$collection": "_metadata",
+        "$id": "transactions",
+        "name": "Transactions",
+        "attributes": [
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "pending"
+            },
+            {
+                "key": "operations",
+                "type": "integer",
+                "required": true,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "expiresAt",
+                "type": "datetime",
+                "required": true,
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 32,
+                "default": "legacy"
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_expiresAt",
+                "type": "key",
+                "attributes": [
+                    "expiresAt"
+                ],
+                "orders": [
+                    "DESC"
+                ]
+            },
+            {
+                "key": "_key_type",
+                "type": "key",
+                "attributes": [
+                    "type"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "transactionLogs": {
+        "$collection": "_metadata",
+        "$id": "transactionLogs",
+        "name": "Transaction Logs",
+        "attributes": [
+            {
+                "key": "transactionInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "databaseInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "collectionInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "documentId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "action",
+                "type": "string",
+                "size": 32,
+                "required": true
+            },
+            {
+                "key": "data",
+                "type": "string",
+                "size": 5000000,
+                "required": true,
+                "filters": [
+                    "json"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_transaction",
+                "type": "key",
+                "attributes": [
+                    "transactionInternalId"
+                ]
+            }
+        ]
+    },
+    "videos": {
+        "$collection": "_metadata",
+        "$id": "videos",
+        "name": "Videos",
+        "attributes": [
+            {
+                "key": "bucketId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "bucketInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "fileId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "fileInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "size",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "captionsExtracted",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "timelineStatus",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "timelineError",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "format",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "duration",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "width",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "height",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "aspectRatio",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "videoCodec",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "videoFormat",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "videoFormatProfile",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "videoBitRate",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "videoFrameRateMode",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "videoFrameRate",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "audioCodec",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "audioFormat",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "audioBitRate",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "audioSampleRate",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "renditions",
+                "type": "text",
+                "size": 65535,
+                "filters": [
+                    "subQueryRenditions"
+                ]
+            },
+            {
+                "key": "captions",
+                "type": "text",
+                "size": 65535,
+                "filters": [
+                    "subQueryCaptions"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_bucket_file",
+                "type": "key",
+                "attributes": [
+                    "bucketId",
+                    "fileId"
+                ]
+            },
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "videosTimelines": {
+        "$collection": "_metadata",
+        "$id": "videosTimelines",
+        "name": "Videos Timelines",
+        "attributes": [
+            {
+                "key": "videoId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "videoInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "path",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "size",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_video_name",
+                "type": "unique",
+                "attributes": [
+                    "videoId",
+                    "name"
+                ]
+            },
+            {
+                "key": "_key_videoInternalId",
+                "type": "key",
+                "attributes": [
+                    "videoInternalId"
+                ]
+            }
+        ]
+    },
+    "videosRenditions": {
+        "$collection": "_metadata",
+        "$id": "videosRenditions",
+        "name": "Videos Renditions",
+        "attributes": [
+            {
+                "key": "videoId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "videoInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "profileId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "profileInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "startedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "endedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "path",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "targetDuration",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "width",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "height",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "videoBitRate",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "audioBitRate",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "metadata",
+                "type": "string",
+                "size": 65535,
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "error",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "progress",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "output",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "codec",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "size",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "segments",
+                "type": "text",
+                "size": 65535,
+                "filters": [
+                    "subQueryRenditionSegments"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_video_output_profile",
+                "type": "unique",
+                "attributes": [
+                    "videoId",
+                    "output",
+                    "profileId"
+                ]
+            },
+            {
+                "key": "_key_videoInternalId",
+                "type": "key",
+                "attributes": [
+                    "videoInternalId"
+                ]
+            },
+            {
+                "key": "_key_status",
+                "type": "key",
+                "attributes": [
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_status_updatedAt",
+                "type": "key",
+                "attributes": [
+                    "status",
+                    "$updatedAt"
+                ]
+            }
+        ]
+    },
+    "videosRenditionsSegments": {
+        "$collection": "_metadata",
+        "$id": "videosRenditionsSegments",
+        "name": "Videos Renditions Segments",
+        "attributes": [
+            {
+                "key": "renditionId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "renditionInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "fileName",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "path",
+                "type": "string",
+                "size": 2048,
+                "required": true
+            },
+            {
+                "key": "duration",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "streamId",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "isInit",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "size",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_renditionId",
+                "type": "key",
+                "attributes": [
+                    "renditionId"
+                ]
+            },
+            {
+                "key": "_key_renditionInternalId_stream",
+                "type": "key",
+                "attributes": [
+                    "renditionInternalId",
+                    "streamId"
+                ]
+            }
+        ]
+    },
+    "videosProfiles": {
+        "$collection": "_metadata",
+        "$id": "videosProfiles",
+        "name": "Videos Profiles",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "videoBitRate",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "audioBitRate",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "width",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "height",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "codec",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_profile",
+                "type": "unique",
+                "attributes": [
+                    "width",
+                    "height",
+                    "videoBitRate",
+                    "audioBitRate",
+                    "codec"
+                ]
+            },
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "videosCaptions": {
+        "$collection": "_metadata",
+        "$id": "videosCaptions",
+        "name": "Videos Captions",
+        "attributes": [
+            {
+                "key": "videoId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "videoInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "bucketId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "bucketInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "fileId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "fileInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "path",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "code",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "default",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "targetDuration",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "error",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "size",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "segments",
+                "type": "text",
+                "size": 65535,
+                "filters": [
+                    "subQueryCaptionSegments"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_videoId",
+                "type": "key",
+                "attributes": [
+                    "videoId"
+                ]
+            },
+            {
+                "key": "_key_videoInternalId",
+                "type": "key",
+                "attributes": [
+                    "videoInternalId"
+                ]
+            },
+            {
+                "key": "_key_status",
+                "type": "key",
+                "attributes": [
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_status_updatedAt",
+                "type": "key",
+                "attributes": [
+                    "status",
+                    "$updatedAt"
+                ]
+            }
+        ]
+    },
+    "videosCaptionsSegments": {
+        "$collection": "_metadata",
+        "$id": "videosCaptionsSegments",
+        "name": "Videos Captions Segments",
+        "attributes": [
+            {
+                "key": "captionId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "captionInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "fileName",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "path",
+                "type": "string",
+                "size": 2048,
+                "required": true
+            },
+            {
+                "key": "duration",
+                "type": "string",
+                "size": 255
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_captionId",
+                "type": "key",
+                "attributes": [
+                    "captionId"
+                ]
+            },
+            {
+                "key": "_key_captionInternalId",
+                "type": "key",
+                "attributes": [
+                    "captionInternalId"
+                ]
+            }
+        ]
+    },
+    "reviews": {
+        "$collection": "_metadata",
+        "$id": "reviews",
+        "name": "Reviews",
+        "attributes": [
+            {
+                "key": "repositoryId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "repositoryInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerRepositoryId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerRepositoryOwner",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRepositoryName",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerPullRequestId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerPullRequestAuthor",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerCommitHash",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "providerBaseCommitHash",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "trigger",
+                "type": "string",
+                "size": 32,
+                "required": true
+            },
+            {
+                "key": "providerCommentId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "verdict",
+                "type": "string",
+                "size": 32
+            },
+            {
+                "key": "tier",
+                "type": "string",
+                "size": 8
+            },
+            {
+                "key": "tierReason",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "summary",
+                "type": "text",
+                "size": 65535
+            },
+            {
+                "key": "walkthrough",
+                "type": "string",
+                "size": 65535,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "reason",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "providerReviewId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "strength",
+                "type": "string",
+                "size": 16,
+                "default": "normal"
+            },
+            {
+                "key": "startedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "completedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_repository_pullRequest_status",
+                "type": "key",
+                "attributes": [
+                    "repositoryInternalId",
+                    "providerPullRequestId",
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_repositoryId_pullRequest",
+                "type": "key",
+                "attributes": [
+                    "repositoryId",
+                    "providerPullRequestId"
+                ]
+            },
+            {
+                "key": "_key_status",
+                "type": "key",
+                "attributes": [
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_status_createdAt",
+                "type": "key",
+                "attributes": [
+                    "status",
+                    "$createdAt"
+                ]
+            }
+        ]
+    },
+    "reviewFindings": {
+        "$collection": "_metadata",
+        "$id": "reviewFindings",
+        "name": "Review Findings",
+        "attributes": [
+            {
+                "key": "reviewId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "reviewInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "path",
+                "type": "string",
+                "size": 2048,
+                "required": true
+            },
+            {
+                "key": "startLine",
+                "type": "integer",
+                "required": true,
+                "signed": false
+            },
+            {
+                "key": "endLine",
+                "type": "integer",
+                "required": true,
+                "signed": false
+            },
+            {
+                "key": "severity",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "category",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "title",
+                "type": "string",
+                "size": 1024,
+                "required": true
+            },
+            {
+                "key": "body",
+                "type": "text",
+                "size": 65535,
+                "required": true
+            },
+            {
+                "key": "suggestion",
+                "type": "text",
+                "size": 65535
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "posted"
+            },
+            {
+                "key": "dropReason",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "providerCommentId",
+                "type": "string",
+                "size": 255
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_reviewInternalId",
+                "type": "key",
+                "attributes": [
+                    "reviewInternalId"
+                ]
+            },
+            {
+                "key": "_key_reviewInternalId_status",
+                "type": "key",
+                "attributes": [
+                    "reviewInternalId",
+                    "status"
+                ]
+            }
+        ]
+    },
+    "reviewLearnings": {
+        "$collection": "_metadata",
+        "$id": "reviewLearnings",
+        "name": "Review Learnings",
+        "attributes": [
+            {
+                "key": "repositoryId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "repositoryInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "body",
+                "type": "text",
+                "size": 65535,
+                "required": true
+            },
+            {
+                "key": "author",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "sourceUrl",
+                "type": "string",
+                "size": 2048
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_repositoryInternalId",
+                "type": "key",
+                "attributes": [
+                    "repositoryInternalId"
+                ]
+            }
+        ]
+    },
+    "reviewEvents": {
+        "$collection": "_metadata",
+        "$id": "reviewEvents",
+        "name": "Review Events",
+        "attributes": [
+            {
+                "key": "reviewId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "reviewInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "time",
+                "type": "datetime",
+                "required": true,
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "data",
+                "type": "string",
+                "size": 65535,
+                "default": {
+                    "$type": "object"
+                },
+                "filters": [
+                    "json"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_reviewInternalId",
+                "type": "key",
+                "attributes": [
+                    "reviewInternalId"
+                ]
+            }
+        ]
+    },
+    "reviewChats": {
+        "$collection": "_metadata",
+        "$id": "reviewChats",
+        "name": "Review Chats",
+        "attributes": [
+            {
+                "key": "repositoryId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "repositoryInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerPullRequestId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerCommentId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "kind",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "author",
+                "type": "string",
+                "size": 255,
+                "required": true
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_repositoryInternalId_pullRequest",
+                "type": "key",
+                "attributes": [
+                    "repositoryInternalId",
+                    "providerPullRequestId"
+                ]
+            }
+        ]
+    },
+    "reviewUsage": {
+        "$collection": "_metadata",
+        "$id": "reviewUsage",
+        "name": "Review Usage",
+        "attributes": [
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 32,
+                "required": true
+            },
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "resourceInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "role",
+                "type": "string",
+                "size": 32,
+                "required": true
+            },
+            {
+                "key": "provider",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "model",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "inputTokens",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "outputTokens",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "cachedInputTokens",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "reasoningTokens",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "duration",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_resource",
+                "type": "key",
+                "attributes": [
+                    "resourceType",
+                    "resourceInternalId"
+                ]
+            }
+        ]
+    }
+}

@@ -2,7 +2,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { View } from '@/components/pages/projects/$projectId/logs/View'
 import { projectQueryOptions } from '@/lib/react-query/hooks'
 import { prefetchRuntimeLogs } from '@/lib/react-query/hooks/runtime-logs'
-import { isCloudProfile, isFeatureEnabled } from '@/lib/console-profiles'
+import { isCloudProfile } from '@/lib/console-profiles'
 import {
   isDefaultRuntimeLogFilters,
   runtimeLogFiltersFromSearch,
@@ -16,8 +16,8 @@ export const Route = createFileRoute('/_public/projects/$projectId/logs')({
   validateSearch: runtimeLogsSearchSchema,
   head: () => ({ meta: [{ title: pageTitle('Logs') }] }),
   beforeLoad: ({ params }) => {
-    // Cloud only: self-hosted doesn't serve `/v1/logs`, even with the flag on.
-    if (!isCloudProfile() || !isFeatureEnabled('runtimeLogs')) {
+    // Cloud only: self-hosted doesn't serve `/v1/logs`.
+    if (!isCloudProfile()) {
       throw redirect({
         to: '/projects/$projectId/overview',
         params,

@@ -9,13 +9,13 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, LOCATION, RETRY_AFTER};
-use http::{Request, Response, StatusCode};
+use http::{Method, Request, Response, StatusCode};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::service::service_fn;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use utopia_async::hyper::Io;
 use utopia_client::{Backoff, Client, Error, HyperAdapter, IpRange, PublicInternet, Retry, SendError, Tls};
@@ -112,8 +112,8 @@ where
     (addr, accepts)
 }
 
-async fn serve_tls(require_client_cert: bool, tls12_only: bool) -> SocketAddr {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+async fn serve_tls(require_client_cert: bool, tls12_only: bool, alpn: &[&str]) -> SocketAddr {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(SERVER_CERT).map(|c| c.unwrap()).collect();
     let key = PrivateKeyDer::from_pem_slice(SERVER_KEY).unwrap();
 
@@ -123,7 +123,7 @@ async fn serve_tls(require_client_cert: bool, tls12_only: bool) -> SocketAddr {
     let builder =
         rustls::ServerConfig::builder_with_provider(provider.clone()).with_protocol_versions(versions).unwrap();
 
-    let server_config = if require_client_cert {
+    let mut server_config = if require_client_cert {
         let mut roots = rustls::RootCertStore::empty();
         for cert in CertificateDer::pem_slice_iter(CA_CERT) {
             roots.add(cert.unwrap()).unwrap();
@@ -134,6 +134,10 @@ async fn serve_tls(require_client_cert: bool, tls12_only: bool) -> SocketAddr {
     } else {
         builder.with_no_client_auth().with_single_cert(certs, key).unwrap()
     };
+
+    if cfg!(feature = "http2") {
+        server_config.alpn_protocols = alpn.iter().map(|protocol| protocol.as_bytes().to_vec()).collect();
+    }
 
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server_config));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -153,6 +157,13 @@ async fn serve_tls(require_client_cert: bool, tls12_only: bool) -> SocketAddr {
                     let path = req.uri().path().to_owned();
                     Ok::<_, Infallible>(Response::new(Full::new(Bytes::from(format!("tls:{path}")))))
                 });
+                #[cfg(feature = "http2")]
+                if tls_stream.get_ref().1.alpn_protocol() == Some(b"h2") {
+                    let _ = hyper::server::conn::http2::Builder::new(utopia_async::hyper::Executor)
+                        .serve_connection(Io::new(tls_stream), svc)
+                        .await;
+                    return;
+                }
                 let _ = hyper::server::conn::http1::Builder::new().serve_connection(Io::new(tls_stream), svc).await;
             });
         }
@@ -196,6 +207,39 @@ async fn sends_requests_with_headers_query_auth_and_body() {
     assert_eq!(response.status(), StatusCode::ACCEPTED);
     assert_eq!(response.headers().get(CONTENT_TYPE).unwrap(), "text/plain;charset=UTF-8");
     assert_eq!(response.body().as_ref(), b"POST:/v1/echo?q=a%20b:sent:Bearer tok:hello");
+}
+
+/// Google's token endpoint answers `411 Length Required` to a `POST` that names no length.
+#[utopia_async::test]
+async fn names_the_length_of_an_empty_body_where_the_method_expects_one() {
+    for (method, body, expected) in [
+        (Method::POST, "", Some("0")),
+        (Method::PUT, "", Some("0")),
+        (Method::PATCH, "", Some("0")),
+        (Method::POST, "a=b", Some("3")),
+        (Method::GET, "", None),
+        (Method::DELETE, "", None),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut head = Vec::new();
+            while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+                assert_ne!(socket.read_buf(&mut head).await.unwrap(), 0, "the request ended early");
+            }
+            socket.write_all(b"HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n").await.unwrap();
+            String::from_utf8_lossy(&head).to_ascii_lowercase()
+        });
+
+        let response =
+            Client::new().request(method.clone(), format!("http://{address}/")).body(body).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+        let head = server.await.unwrap();
+        let lengths: Vec<&str> = head.lines().filter_map(|line| line.strip_prefix("content-length: ")).collect();
+        assert_eq!(lengths, expected.into_iter().collect::<Vec<_>>(), "{method} with body {body:?}");
+    }
 }
 
 #[utopia_async::test]
@@ -504,9 +548,25 @@ async fn propagates_w3c_traceparent_when_enabled() {
     span.finish();
 }
 
+#[cfg(feature = "http2")]
+#[utopia_async::test]
+async fn negotiated_speaks_http2_where_the_server_offers_it() {
+    use http::Version;
+
+    let client = Client::with_adapter(HyperAdapter::negotiated()).with_custom_ca_pem(CA_CERT);
+    for (offered, version) in
+        [(&["h2", "http/1.1"][..], Version::HTTP_2), (&["http/1.1"], Version::HTTP_11), (&[], Version::HTTP_11)]
+    {
+        let addr = serve_tls(false, false, offered).await;
+        let answer = client.get(format!("https://{addr}/hello")).send().await.unwrap();
+        assert_eq!(answer.version(), version, "{offered:?}");
+        assert_eq!(answer.body().as_ref(), b"tls:/hello");
+    }
+}
+
 #[utopia_async::test]
 async fn tls_custom_ca_rejection_insecure_override_mtls_and_min_version() {
-    let tls_addr = serve_tls(false, false).await;
+    let tls_addr = serve_tls(false, false, &[]).await;
 
     // Untrusted self-signed CA fails with Error::Tls.
     let err = Client::new().get(format!("https://{tls_addr}/hello")).send().await.unwrap_err();
@@ -527,7 +587,7 @@ async fn tls_custom_ca_rejection_insecure_override_mtls_and_min_version() {
     assert_eq!(ok.body().as_ref(), b"tls:/insecure");
 
     // Mutual TLS: rejected without client cert, accepted with client cert.
-    let mtls_addr = serve_tls(true, false).await;
+    let mtls_addr = serve_tls(true, false, &[]).await;
     let err = trusted.get(format!("https://{mtls_addr}/mtls")).send().await.unwrap_err();
     assert!(matches!(err, Error::Tls(_)), "expected mTLS TLS error, got {err:?}");
 
@@ -536,7 +596,7 @@ async fn tls_custom_ca_rejection_insecure_override_mtls_and_min_version() {
     assert_eq!(ok.body().as_ref(), b"tls:/mtls");
 
     // Minimum TLS 1.3 refuses a TLS 1.2-only server.
-    let tls12_addr = serve_tls(false, true).await;
+    let tls12_addr = serve_tls(false, true, &[]).await;
     let tls13_only = trusted.with_min_tls_version(Tls::V1_3);
     let err = tls13_only.get(format!("https://{tls12_addr}/old")).send().await.unwrap_err();
     assert!(matches!(err, Error::Tls(_)), "expected TLS 1.3 refusal, got {err:?}");

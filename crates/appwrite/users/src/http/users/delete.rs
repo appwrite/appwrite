@@ -44,8 +44,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     context.commit();
     db.skip_filters(Some(skipped.as_slice()), db.delete_document("users", &params.user_id)).await?;
     context.mqtt_revoke(&user.id).await;
-    base::delete_user_identities(&db, user.sequence).await?;
-    base::delete_user_targets(&db, user.sequence).await?;
+    base::delete_user_identities(&db, &user.sequence).await?;
+    base::delete_user_targets(&db, &user.sequence).await?;
     context.delete_presences(&user).await;
 
     context.queue_delete("document", user.delete_payload());

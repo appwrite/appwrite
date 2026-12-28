@@ -319,7 +319,7 @@ parameters:
 			path: src/Destinations/Appwrite.php
 
 		-
-			message: '#^Parameter \#1 \$array of function array_values expects array\<T\>, mixed given\.$#'
+			message: '#^Parameter \#1 \$array of function array_values expects array\<mixed\>, mixed given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Destinations/Appwrite.php
@@ -6727,7 +6727,7 @@ parameters:
 			path: tests/Adapters/MockSource.php
 
 		-
-			message: '#^Parameter \#1 \$array of function array_values expects array\<T\>, mixed given\.$#'
+			message: '#^Parameter \#1 \$array of function array_values expects array\<mixed\>, mixed given\.$#'
 			identifier: argument.type
 			count: 1
 			path: tests/Adapters/MockSource.php
@@ -7450,12 +7450,6 @@ parameters:
 			message: '#^Parameter \#1 \$actual of method PHPUnit\\Framework\\Assert\:\:assertJson\(\) expects string, string\|null given\.$#'
 			identifier: argument.type
 			count: 4
-			path: tests/General/CSVTest.php
-
-		-
-			message: '#^Parameter \#1 \$json of function json_decode expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 2
 			path: tests/General/CSVTest.php
 
 		-

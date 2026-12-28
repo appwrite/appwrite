@@ -1,7 +1,7 @@
 /**
  * Site Variables Card Component
  *
- * Manages environment variables for a site, showing both site-specific and global project variables.
+ * Manages environment variables for a site, and lists the project variables it inherits.
  * Uses shared VariablesSettingsCard with site-specific configuration.
  */
 
@@ -42,7 +42,7 @@ export function SiteVariablesCard({
   const updateMutation = useUpdateSiteVariable(projectId, siteId)
   const deleteMutation = useDeleteSiteVariable(projectId, siteId)
 
-  const globalVariableKeys = useMemo(
+  const projectVariableKeys = useMemo(
     () => new Set(projectVariablesList.map((v) => v.key)),
     [projectVariablesList],
   )
@@ -69,11 +69,7 @@ export function SiteVariablesCard({
         setPage(0)
       }}
       itemLabel={t('variables')}
-      isVariableEditable={(v) => !globalVariableKeys.has(v.key)}
-      getVariableBadge={(v) =>
-        globalVariableKeys.has(v.key) ? t('Global') : undefined
-      }
-      projectVariableKeysForWarning={globalVariableKeys}
+      projectVariableKeys={projectVariableKeys}
       projectVariablesProjectId={projectId}
     />
   )

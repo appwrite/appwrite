@@ -318,7 +318,7 @@ export const enCatalog = {
         },
       },
       heroDescriptionLineOne:
-        'Appwrite is an MCP & agent-first, cloud platform for building and scaling apps at the speed of thought.', // pragma: allowlist secret
+        'Appwrite is an MCP & agent-first, cloud platform for building, deploying and scaling apps at the speed of thought.', // pragma: allowlist secret
       heroDescriptionLineTwo:
         'Give your agents Auth, DBs, Storage, Functions, Messaging, Realtime, and Hosting - all in one place.',
       heroPreviewWorkspace: 'Appwrite', // pragma: allowlist secret
@@ -466,6 +466,7 @@ export const enCatalog = {
           deploy: 'Deploy',
           protect: 'Protect',
           observeAndProtect: 'Observe & protect',
+          observe: 'Observe',
         },
         items: {
           authTagline: 'Email, OAuth, SMS, MFA, teams, and sessions.',

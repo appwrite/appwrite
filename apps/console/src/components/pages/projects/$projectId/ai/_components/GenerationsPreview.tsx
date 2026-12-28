@@ -160,8 +160,6 @@ export function GenerationsPreview({ projectId }: { projectId: string }) {
         onOpenGeneration={noop}
         onDeleteGeneration={noop}
         deleteDisabled
-        // The upgrade curtain around the preview draws the frame.
-        className="rounded-none border-0"
       />
     </div>
   )

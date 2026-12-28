@@ -21,7 +21,7 @@ jobs:
       contents: read
       security-events: write
     name: Analyze
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-analyze-${{ strategy.job-index }}/runner=standard
 
     strategy:
       fail-fast: false

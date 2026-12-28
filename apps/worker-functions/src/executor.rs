@@ -463,7 +463,7 @@ mod tests {
     async fn immediate_job_reaches_the_executor() {
         use crate::events::FunctionMessage;
         let fixture: Value =
-            serde_json::from_str(include_str!("../../../tests/e2e/Services/Functions/async-job.json")).unwrap();
+            serde_json::from_str(include_str!("../../../tests/e2e/Support/Functions/async-job.json")).unwrap();
         let job = FunctionMessage::from_json(&fixture).unwrap();
         let function = job.function.as_ref().unwrap();
         let deployment = job.deployment.as_ref().unwrap();

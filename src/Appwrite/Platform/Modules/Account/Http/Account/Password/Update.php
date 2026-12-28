@@ -18,7 +18,6 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
-use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
 use Utopia\Auth\Proofs\Password as ProofsPassword;
@@ -69,8 +68,8 @@ class Update extends Action
                 contentType: ContentType::JSON
             ))
             ->label('abuse', [Limit::attempts(['url', 'ip'], 10)])
-            ->param('password', '', fn ($project, $passwordsDictionary) => new PasswordFormat(new AllOf([new PasswordStrength($project->getAttribute('auths', [])['passwordStrength'] ?? []), new PasswordDictionary($passwordsDictionary, enabled: $project->getAttribute('auths', [])['passwordDictionary'] ?? false, denyList: $project->getAttribute('auths', [])['passwordDictionaryDenyList'] ?? [])], Validator::TYPE_STRING)), 'New user password. Must be at least 8 chars.', false, ['project', 'passwordsDictionary'])
-            ->param('oldPassword', '', new PasswordFormat(new Text(256, 0)), 'Current user password. Max length: 256 chars.', true)
+            ->param('password', '', fn ($project, $passwordsDictionary) => new AllOf([new PasswordStrength($project->getAttribute('auths', [])['passwordStrength'] ?? []), new PasswordDictionary($passwordsDictionary, enabled: $project->getAttribute('auths', [])['passwordDictionary'] ?? false, denyList: $project->getAttribute('auths', [])['passwordDictionaryDenyList'] ?? [])], Validator::TYPE_STRING), 'New user password. Must be at least 8 chars.', false, ['project', 'passwordsDictionary'])
+            ->param('oldPassword', '', new Text(256, 0), 'Current user password. Max length: 256 chars.', true)
             ->inject('response')
             ->inject('user')
             ->inject('project')
@@ -149,14 +148,14 @@ class Update extends Action
         ]);
 
         $invalidate = $project->getAttribute('auths', default: [])['invalidateSessions'] ?? true;
-        if ($invalidate && $current !== null) {
-            User::invalidateAuthentication($dbForProject, $user, $current->getId());
-        }
 
         // Under the user lock that recovery requests take, so none lands between the delete and the new password
-        $user = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $updates, $oldPassword) {
+        $user = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $updates, $oldPassword, $invalidate, $current) {
             $this->lockUser($dbForProject, $authorization, $user->getId(), $oldPassword, (string) $user->getAttribute('password', ''));
             $authorization->skip(fn () => User::deleteRecoveryTokens($dbForProject, $user));
+            if ($invalidate && $current !== null) {
+                User::invalidateAuthentication($dbForProject, $user, $current->getId());
+            }
 
             return $dbForProject->updateDocument('users', $user->getId(), $updates);
         });

@@ -15,7 +15,8 @@ import { expect, test } from './fixtures'
  * The API is mocked at the network layer.
  */
 
-const NOW = '2026-11-23T13:55:15.000+00:00'
+// Recent, so the Console shows it as "… ago" instead of a date
+const NOW = new Date(Date.now() - 60 * 60_000).toISOString()
 
 const ACCOUNT = {
   $id: 'user000000000000000001',
@@ -319,8 +320,8 @@ function corsHeaders(route: Route): Record<string, string> {
   }
 }
 
-/** Turns the runtime logs flag on the way the debug menu does. */
-async function enableRuntimeLogs(
+/** Pins the console profile the way the debug menu does: runtime logs are Cloud only. */
+async function selectProfile(
   page: Page,
   id: 'cloud' | 'self-hosted' = 'cloud',
 ) {
@@ -328,8 +329,8 @@ async function enableRuntimeLogs(
     const profile = {
       id,
       label: id,
-      description: 'E2E override - runtime logs enabled',
-      features: { runtimeLogs: true },
+      description: 'E2E override',
+      features: {},
     }
     window.localStorage.setItem('debug:consoleProfile', JSON.stringify(profile))
     document.cookie = `debug_console_profile=${encodeURIComponent(
@@ -594,7 +595,7 @@ test.describe('runtime logs', () => {
   test('a function lists its active deployment runtime logs', async ({
     page,
   }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(
@@ -628,7 +629,7 @@ test.describe('runtime logs', () => {
   })
 
   test('structured lines show level, message and fields', async ({ page }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(
@@ -707,7 +708,7 @@ test.describe('runtime logs', () => {
   })
 
   test("a line's menu filters by its level and stream", async ({ page }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(
@@ -750,7 +751,7 @@ test.describe('runtime logs', () => {
   test('the volume chart counts lines and zooms into a dragged window', async ({
     page,
   }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(
@@ -793,7 +794,7 @@ test.describe('runtime logs', () => {
   })
 
   test('a site lists its active deployment runtime logs', async ({ page }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(`/projects/${PROJECT.$id}/sites/${SITE.$id}/runtime-logs`, {
@@ -812,7 +813,7 @@ test.describe('runtime logs', () => {
   test('a deployment page switches from build to runtime logs', async ({
     page,
   }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(
@@ -827,7 +828,7 @@ test.describe('runtime logs', () => {
   })
 
   test('live tail reads every new page', async ({ page }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(
@@ -847,7 +848,7 @@ test.describe('runtime logs', () => {
   })
 
   test('the project Logs page lists every resource', async ({ page }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(`/projects/${PROJECT.$id}/logs`, {
@@ -939,7 +940,7 @@ test.describe('runtime logs', () => {
   test("a line's menu filters the project Logs page by its resource", async ({
     page,
   }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(`/projects/${PROJECT.$id}/logs`, {
@@ -970,7 +971,7 @@ test.describe('runtime logs', () => {
   test('the project Logs page opens on its product empty state', async ({
     page,
   }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
     // A project that hasn't written a line yet
     await page.route(/\/v1\/(logs|usage\/events)/, (route) => {
@@ -1010,7 +1011,7 @@ test.describe('runtime logs', () => {
   test('a quiet hour is told apart from a resource that never logged', async ({
     page,
   }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
     // No line in the last hour; earlier today only the active deployment wrote
     await page.route(/\/v1\/(logs|usage\/events)/, (route) => {
@@ -1082,7 +1083,7 @@ test.describe('runtime logs', () => {
   test('the project Logs page keeps its filters in the URL', async ({
     page,
   }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(`/projects/${PROJECT.$id}/logs?stream=stderr&q=rendered`, {
@@ -1102,7 +1103,8 @@ test.describe('runtime logs', () => {
     await expect(page).toHaveURL(/stream=stderr/)
   })
 
-  test('the tab stays hidden while the flag is off', async ({ page }) => {
+  test('self-hosted keeps runtime logs hidden', async ({ page }) => {
+    await selectProfile(page, 'self-hosted')
     await mockAppwriteApi(page)
 
     await page.goto(`/projects/${PROJECT.$id}/functions/${FUNCTION.$id}`, {
@@ -1118,7 +1120,7 @@ test.describe('runtime logs', () => {
       page.locator(`a[href$="/projects/${PROJECT.$id}/logs"]`),
     ).toHaveCount(0)
 
-    // A direct link falls back to the function
+    // Self-hosted servers have no /v1/logs, so a direct link falls back to the function
     await page.goto(
       `/projects/${PROJECT.$id}/functions/${FUNCTION.$id}/runtime-logs`,
       { waitUntil: 'domcontentloaded' },
@@ -1130,29 +1132,5 @@ test.describe('runtime logs', () => {
       waitUntil: 'domcontentloaded',
     })
     await expect(page).toHaveURL(/\/overview/, { timeout: 30_000 })
-  })
-
-  test('self-hosted keeps runtime logs hidden even with the flag on', async ({
-    page,
-  }) => {
-    await enableRuntimeLogs(page, 'self-hosted')
-    await mockAppwriteApi(page)
-
-    await page.goto(`/projects/${PROJECT.$id}/functions/${FUNCTION.$id}`, {
-      waitUntil: 'domcontentloaded',
-    })
-    await expect(page.getByRole('tab', { name: 'Executions' })).toBeVisible({
-      timeout: 30_000,
-    })
-    await expect(
-      page.getByRole('tab', { name: 'Logs', exact: true }),
-    ).toHaveCount(0)
-
-    // Self-hosted servers have no /v1/logs, so a direct link falls back too
-    await page.goto(
-      `/projects/${PROJECT.$id}/functions/${FUNCTION.$id}/runtime-logs`,
-      { waitUntil: 'domcontentloaded' },
-    )
-    await expect(page).not.toHaveURL(/runtime-logs/, { timeout: 30_000 })
   })
 })

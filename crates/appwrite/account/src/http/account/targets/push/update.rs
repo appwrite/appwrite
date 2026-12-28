@@ -79,10 +79,11 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             && Some(candidate.id()) != target.string("providerId").as_deref()
         {
             changes.put("providerId", Value::from(candidate.id()));
-            changes.put("providerInternalId", documents::internal_id(candidate.sequence_i64()));
+            changes.put("providerInternalId", documents::internal_id(&candidate.sequence_text()));
         }
     }
 
+    context.commit();
     let updated = match db.update_document("targets", target.id(), changes).await {
         Ok(updated) => Target::from(&updated),
         Err(error) if error.is_a(Kind::Duplicate) => return Err(Error::new(ErrorType::UserTargetAlreadyExists)),

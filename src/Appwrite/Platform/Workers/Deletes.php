@@ -9,6 +9,7 @@ use Appwrite\Deletes\Targets;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Retention;
 use Appwrite\Deployment\Retention\Reason;
+use Appwrite\Encryption\Sealed;
 use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Message\Usage;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
@@ -16,6 +17,7 @@ use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Execution\Store;
 use Appwrite\Extend\Exception;
+use Appwrite\Locking\Locks;
 use Appwrite\Logs\Logs;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Modules\Videos\Base as VideosBase;
@@ -140,7 +142,7 @@ class Deletes extends Action
         Bus $bus,
         Store $executionStore,
         Realtime $queueForRealtime,
-        callable $locks,
+        Locks $locks,
         Logs $logs,
         Uploads $uploads,
         UsageConnection $usageConnection,
@@ -240,6 +242,7 @@ class Deletes extends Action
         $projects = $dbForPlatform->find('projects', [
             Query::equal('teamInternalId', [$document->getSequence()]),
             Query::equal('region', [System::getEnv('_APP_REGION', 'default')]),
+            Query::select(['$sequence']),
         ]);
 
         $tenants = [];
@@ -280,7 +283,7 @@ class Deletes extends Action
         Bus $bus,
         Store $executionStore,
         Realtime $queueForRealtime,
-        ?callable $locks = null,
+        ?Locks $locks = null,
         ?Logs $logs = null,
         ?Uploads $uploads = null,
     ): void {
@@ -517,7 +520,8 @@ class Deletes extends Action
      */
     protected function deactivateSchedules(Database $dbForPlatform, string $projectId): void
     {
-        $dbForPlatform->updateDocuments('schedules', new Document([
+        // The project is gone, so its schedules' data can no longer be encrypted
+        Sealed::database($dbForPlatform)->updateDocuments('schedules', new Document([
             'active' => false,
             'resourceUpdatedAt' => DateTime::now(),
         ]), [
@@ -550,7 +554,8 @@ class Deletes extends Action
 
     private function deleteSchedules(Database $dbForPlatform, callable $getProjectDB, string $datetime): void
     {
-        $this->listByGroup(
+        // A deleted project's schedules cannot be decrypted, and the sweep reads no data
+        $dbForPlatform->skipFilters(fn () => $this->listByGroup(
             'schedules',
             [
                 Query::equal('region', [System::getEnv('_APP_REGION', 'default')]),
@@ -613,7 +618,7 @@ class Deletes extends Action
                     Console::success('Deleting schedule for ' . $document->getAttribute('resourceType') . ' ' . $document->getAttribute('resourceId'));
                 }
             }
-        );
+        ), ['encrypt']);
     }
 
     /**
@@ -1320,15 +1325,16 @@ class Deletes extends Action
      */
     protected function deleteProjectsByTeam(Database $dbForPlatform, callable $getProjectDB, callable $getDatabasesDB, Telemetry $telemetry, Provider $certificates, Document $document, Bus $bus, ?Store $executionStore = null, ?Logs $logs = null): void
     {
-
-        $projects = $dbForPlatform->find('projects', [
+        // deleteProject() removes the project's keys, so neither its row nor a retry may decrypt the settings
+        $filters = [...APP_PROJECTS_SUBQUERIES, 'encrypt'];
+        $projects = $dbForPlatform->skipFilters(fn () => $dbForPlatform->find('projects', [
             Query::equal('teamInternalId', [$document->getSequence()]),
             Query::equal('region', [System::getEnv('_APP_REGION', 'default')])
-        ]);
+        ]), $filters);
 
         foreach ($projects as $project) {
             $this->deleteProject($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $project, $bus, $executionStore, $logs);
-            $dbForPlatform->deleteDocument('projects', $project->getId());
+            $dbForPlatform->skipFilters(fn () => $dbForPlatform->deleteDocument('projects', $project->getId()), $filters);
         }
 
         // The organization's escalations go with it.
@@ -1601,6 +1607,13 @@ class Deletes extends Action
         } finally {
             $dbForProject->setValidation(true);
         }
+
+        // Delete the project's data keys, every version, after the data: if the cleanup above throws, the keys stay with the data.
+        // A failed delete fails the job, so its retry removes the keys.
+        $dbForPlatform->deleteDocuments('projectKeys', [
+            Query::equal('projectInternalId', [$projectInternalId]),
+            Query::orderAsc(),
+        ]);
 
         // Last, so an unreachable execution store fails the job without leaving the
         // project's rules, keys and databases behind; a retry deletes the rows.
@@ -2446,12 +2459,14 @@ class Deletes extends Action
          * deleteDocuments uses a cursor, we need to add a unique order by field or use default
          */
         try {
-            $count = $database->deleteDocuments(
+            $delete = fn (): int => $database->deleteDocuments(
                 $collection,
                 $queries,
                 $batchSize,
                 onNext: $callback
             );
+            // Rows nobody reads are not decrypted: a retry finds the project's keys gone
+            $count = $callback === null ? $database->skipFilters($delete, ['encrypt']) : $delete();
         } catch (Throwable $th) {
             $tenant = $database->hasSharedTables() ? 'Tenant:'. $database->getTenant() : '';
             Console::error("Failed to delete documents for {$message} :{$th->getMessage()}");
@@ -2859,7 +2874,7 @@ class Deletes extends Action
         ]);
     }
 
-    private function deleteExpiredUploads(Document $project, callable $getProjectDB, Device $deviceForFiles, ?callable $locks, ?Uploads $uploads): void
+    private function deleteExpiredUploads(Document $project, callable $getProjectDB, Device $deviceForFiles, ?Locks $locks, ?Uploads $uploads): void
     {
         $dbForProject = $getProjectDB($project);
         $expired = DateTime::addSeconds(new \DateTime(), -APP_STORAGE_UPLOAD_RETENTION);
@@ -2940,7 +2955,7 @@ class Deletes extends Action
 
                     try {
                         // Same key as the upload endpoint, so a resuming chunk and the cleanup never interleave.
-                        $locks('storage:file:' . $project->getId() . ':' . $bucket->getId() . ':' . $file->getId(), 600, $deleteUpload);
+                        $locks->withLock('storage:file:' . $project->getId() . ':' . $bucket->getId() . ':' . $file->getId(), 600, $deleteUpload);
                     } catch (LockContention) {
                         Console::info('Upload in progress, skipping cleanup: ' . $file->getId());
                     }

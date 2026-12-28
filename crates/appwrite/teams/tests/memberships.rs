@@ -10,8 +10,8 @@ use std::sync::Arc;
 use appwrite_core::platform::Hooks;
 use serde_json::{Value as Json, json};
 use support::{
-    ADA, BOB, Commands, DEE, EVE, fake_redis, get, key, platform, platform_with, pools, query, remove_databases, seed,
-    serving,
+    ADA, Arguments, BOB, Commands, DEE, EVE, fake_redis, get, key, messages, platform, platform_with, pools, query,
+    recording_redis, remove_databases, seed, serving,
 };
 use utopia_cache::Memory;
 
@@ -364,4 +364,358 @@ async fn an_older_format_leaves_the_newer_fields_out() {
         }
     }
     remove_databases("memberships-format");
+}
+
+#[utopia_async::test]
+async fn role_updates_require_an_owner_and_respect_the_member_privacy_policy() {
+    let platform = serving("membership-update", HIDDEN).await;
+    let path = "/v1/teams/team1/memberships/m2";
+    let json = ("content-type", "application/json");
+    let roles = r#"{"roles":["editor"]}"#;
+    let denied = support::send_body(&platform, "PATCH", path, &[BOB, json], roles.into()).await;
+    assert_eq!(denied.refusal(), (401, "user_unauthorized"));
+    let invalid = support::send_body(&platform, "PATCH", path, &[ADA, json], r#"{"roles":["bad role"]}"#.into()).await;
+    assert_eq!(invalid.status, 400);
+    let unchanged = get(&platform, path, &[ADA]).await;
+    assert_eq!(unchanged.body["roles"], json!(["member"]));
+    let changed = support::send_body(&platform, "PATCH", path, &[ADA, json], roles.into()).await;
+    assert_eq!(changed.status, 200);
+    assert_eq!(changed.body["roles"], json!(["editor"]));
+    assert_eq!(changed.body["userName"], "");
+    assert_eq!(changed.body["userEmail"], "");
+    assert_eq!(get(&platform, path, &[BOB]).await.body["roles"], json!(["editor"]));
+    remove_databases("membership-update");
+}
+
+#[utopia_async::test]
+async fn deleting_a_confirmed_member_decrements_the_total_only_once() {
+    let platform = serving("membership-delete", "{}").await;
+    let target = "/v1/teams/team1/memberships/m2";
+    assert_eq!(support::send(&platform, "DELETE", target, &[ADA]).await.status, 204);
+    let retry = support::send(&platform, "DELETE", target, &[ADA]).await;
+    assert_eq!(retry.refusal(), (404, "team_invite_not_found"));
+    assert_eq!(get(&platform, "/v1/teams/team1", &[ADA]).await.body["total"], 3);
+    remove_databases("membership-delete");
+}
+
+#[utopia_async::test]
+async fn accepting_an_old_invitation_cannot_increment_a_replacement_team() {
+    use appwrite_core::database::{Project, documents::Attributes};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use utopia_database::{Database, Document, Value, database::Hook, event::Domain, hook::Lifecycle};
+
+    // Replace the team after the action reads it, leaving the old invitation
+    // in place as it would be before membership cleanup finishes.
+    #[derive(Clone)]
+    struct ReplaceTeam {
+        db: Database,
+        replaced: Arc<AtomicBool>,
+    }
+
+    #[async_trait::async_trait]
+    impl Lifecycle for ReplaceTeam {
+        async fn handle(&self, event: &Domain) -> utopia_database::Result<()> {
+            if let Domain::DocumentRead { collection, document } = event
+                && collection == "teams"
+                && document.id() == "team1"
+                && !self.replaced.swap(true, Ordering::SeqCst)
+            {
+                self.db.delete_document("teams", "team1").await?;
+                let replacement = support::document("team1", &[], &[("total", Value::Int(0))]);
+                self.db.create_document("teams", replacement).await?;
+            }
+            Ok(())
+        }
+    }
+
+    impl Hooks for ReplaceTeam {
+        fn project_handle(&self, _: &Project, db: &Database) -> appwrite_core::Result<()> {
+            db.add_hook(Hook::lifecycle(Arc::new(self.clone())))?;
+            Ok(())
+        }
+    }
+
+    let pools = pools("invite-team-reuse").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let mut pending = Document::default();
+    pending.put("confirm", Value::Bool(false));
+    pending.put("joined", Value::Null);
+    pending.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("proof").unwrap().as_str()));
+    pending.put("$permissions", support::strings(&[r#"read("any")"#, r#"update("user:u2")"#]));
+    let old = db.update_document("memberships", "m2", pending).await.unwrap();
+    let hooks = Arc::new(ReplaceTeam { db: db.clone(), replaced: Arc::new(AtomicBool::new(false)) });
+    let api =
+        platform_with(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None, hooks.clone()).await;
+    let headers = [BOB, ("content-type", "application/json")];
+    let body = r#"{"userId":"u2","secret":"proof"}"#;
+    let reply = support::send_body(&api, "PATCH", "/v1/teams/team1/memberships/m2/status", &headers, body.into()).await;
+    assert!(hooks.replaced.load(Ordering::SeqCst));
+    assert_eq!(reply.refusal(), (404, "team_not_found"));
+    db.purge_cached_document("teams", "team1").await.unwrap();
+    db.purge_cached_document("memberships", "m2").await.unwrap();
+    let replacement = db.get_document("teams", "team1", Vec::new(), false).await.unwrap();
+    assert!(!replacement.is_empty());
+    assert_ne!(replacement.sequence_text(), old.string_or_empty("teamInternalId"));
+    assert_eq!(replacement.get("total"), Some(&Value::Int(0)));
+    let invite = db.get_document("memberships", "m2", Vec::new(), false).await.unwrap();
+    assert_eq!(invite.boolean("confirm"), Some(false));
+    assert!(invite.get("joined").is_none_or(|value| matches!(value, Value::Null)));
+    remove_databases("invite-team-reuse");
+}
+
+#[utopia_async::test]
+async fn accepting_a_pending_invite_checks_the_proof_and_counts_it_once() {
+    use appwrite_core::database::{Project, documents::Attributes};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use utopia_database::{Database, Document, Value, database::Hook, event::Domain, hook::Lifecycle};
+
+    // Fail the final write after confirmation and the count increment. Keep
+    // rejecting it across transaction retries until the test releases it.
+    #[derive(Clone, Default)]
+    struct Verification {
+        reject: Arc<AtomicBool>,
+        rejected: Arc<AtomicBool>,
+        notifications: support::VerifiedEmails,
+    }
+
+    #[async_trait::async_trait]
+    impl Lifecycle for Verification {
+        fn transactional(&self) -> bool {
+            true
+        }
+
+        async fn handle(&self, event: &Domain) -> utopia_database::Result<()> {
+            if let Domain::DocumentUpdated { collection, document } = event
+                && collection == "users"
+                && document.id() == "u5"
+                && document.boolean("emailVerification") == Some(true)
+                && self.reject.load(Ordering::SeqCst)
+            {
+                self.rejected.store(true, Ordering::SeqCst);
+                return Err(utopia_database::Error::database("verification update rejected"));
+            }
+            Ok(())
+        }
+    }
+
+    impl Hooks for Verification {
+        fn project_handle(&self, _: &Project, db: &Database) -> appwrite_core::Result<()> {
+            db.add_hook(Hook::lifecycle(Arc::new(self.clone())))?;
+            Ok(())
+        }
+
+        fn listeners(&self) -> Vec<Box<dyn appwrite_core::bus::Listener>> {
+            self.notifications.listeners()
+        }
+    }
+
+    let pools = pools("invite-accept").await;
+    let (_, db) = seed(&pools, "{}").await;
+    // One of the four seeded members has an outstanding invitation.
+    let mut team = Document::default();
+    team.put("total", Value::Int(3));
+    db.update_document("teams", "team1", team).await.unwrap();
+    let mut pending = Document::default();
+    pending.put("confirm", Value::Bool(false));
+    pending.put("joined", Value::Null);
+    pending.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("proof").unwrap().as_str()));
+    pending.put("$permissions", support::strings(&[r#"read("any")"#, r#"update("user:u5")"#]));
+    db.update_document("memberships", "m5", pending).await.unwrap();
+    let verification = Arc::new(Verification::default());
+    let notifications = verification.notifications.clone();
+    let api =
+        platform_with(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None, verification.clone())
+            .await;
+    let target = "/v1/teams/team1/memberships/m5/status";
+    let headers = [EVE, ("content-type", "application/json")];
+    let wrong = r#"{"userId":"u5","secret":"invalid"}"#;
+    let refused = support::send_body(&api, "PATCH", target, &headers, wrong.into()).await;
+    assert_eq!(refused.refusal(), (401, "team_invalid_secret"));
+    assert_eq!(notifications.count(), 0);
+    let body = r#"{"userId":"u5","secret":"proof"}"#;
+    let mismatch = r#"{"userId":"u4","secret":"proof"}"#;
+    for (request, email) in [(&headers[..], "eve@example.com"), (&headers[1..], "")] {
+        let reply = support::send_body(&api, "PATCH", target, request, mismatch.into()).await;
+        assert_eq!(reply.refusal(), (401, "team_invite_mismatch"));
+        assert_eq!(reply.body["message"], format!("Invite does not belong to current user ({email})"));
+    }
+    verification.reject.store(true, Ordering::SeqCst);
+    let failed = support::send_body(&api, "PATCH", target, &headers, body.into()).await;
+    assert!(verification.rejected.load(Ordering::SeqCst));
+    assert_eq!(failed.status, 500);
+    assert_eq!(notifications.count(), 0);
+    // The fixture handle has its own cache, independent of the request.
+    db.purge_cached_document("memberships", "m5").await.unwrap();
+    db.purge_cached_document("users", "u5").await.unwrap();
+    let membership = db.get_document("memberships", "m5", Vec::new(), false).await.unwrap();
+    assert_eq!(membership.boolean("confirm"), Some(false));
+    assert!(membership.get("joined").is_none_or(|value| matches!(value, Value::Null)));
+    let user = db.get_document("users", "u5", Vec::new(), false).await.unwrap();
+    assert!(!user.is_empty());
+    assert_ne!(user.boolean("emailVerification"), Some(true));
+    assert_eq!(get(&api, "/v1/teams/team1", &[ADA]).await.body["total"], 3);
+
+    verification.reject.store(false, Ordering::SeqCst);
+    let accepted = support::send_body(&api, "PATCH", target, &headers, body.into()).await;
+    assert_eq!(accepted.status, 200);
+    assert_eq!(accepted.body["confirm"], true);
+    assert_eq!(notifications.count(), 1);
+    let retry = support::send_body(&api, "PATCH", target, &headers, body.into()).await;
+    assert_eq!(retry.refusal(), (409, "membership_already_confirmed"));
+    assert_eq!(get(&api, "/v1/teams/team1", &[ADA]).await.body["total"], 4);
+    assert_eq!(notifications.count(), 1);
+    remove_databases("invite-accept");
+}
+
+#[utopia_async::test]
+async fn server_membership_creation_confirms_immediately_and_rejects_retries() {
+    let platform = serving("membership-create", "{}").await;
+    let writer = key(&["teams.write", "teams.read"]);
+    let headers = [("x-appwrite-key", writer.as_str()), ("content-type", "application/json")];
+    let path = "/v1/teams/team1/memberships";
+    let body = r#"{"membershipId":"added","userId":"u4","roles":["guest"]}"#;
+    let created = support::send_body(&platform, "POST", path, &headers, body.into()).await;
+    assert_eq!(created.status, 201);
+    assert_eq!(created.body["$id"], "added");
+    assert_eq!(created.body["confirm"], true);
+    assert_eq!(created.body["roles"], json!(["guest"]));
+    let retry = support::send_body(&platform, "POST", path, &headers, body.into()).await;
+    assert_eq!(retry.refusal(), (409, "membership_already_confirmed"));
+    assert_eq!(get(&platform, "/v1/teams/team1", &headers).await.body["total"], 5);
+    remove_databases("membership-create");
+}
+
+#[utopia_async::test]
+async fn server_confirmation_keeps_the_pending_invitation_id_and_roles_on_retry() {
+    use utopia_database::{Document, Value};
+
+    let pools = pools("invite-confirm").await;
+    let (_, db) = seed(&pools, "{}").await;
+    // One of the four seeded members has an outstanding invitation.
+    let mut team = Document::default();
+    team.put("total", Value::Int(3));
+    db.update_document("teams", "team1", team).await.unwrap();
+    let mut pending = Document::default();
+    pending.put("confirm", Value::Bool(false));
+    pending.put("joined", Value::Null);
+    db.update_document("memberships", "m2", pending).await.unwrap();
+    let api = platform(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None).await;
+    let writer = key(&["teams.write", "teams.read"]);
+    let headers = [("x-appwrite-key", writer.as_str()), ("content-type", "application/json")];
+    let path = "/v1/teams/team1/memberships";
+    let body = r#"{"membershipId":"replacement","userId":"u2","roles":["editor"]}"#;
+
+    let confirmed = support::send_body(&api, "POST", path, &headers, body.into()).await;
+    assert_eq!(confirmed.status, 201);
+    assert_eq!(confirmed.body["$id"], "m2");
+    assert_eq!(confirmed.body["roles"], json!(["member"]));
+    assert_eq!(confirmed.body["confirm"], true);
+
+    let retry = support::send_body(&api, "POST", path, &headers, body.into()).await;
+    assert_eq!(retry.refusal(), (409, "membership_already_confirmed"));
+    let stored = get(&api, "/v1/teams/team1/memberships/m2", &headers).await;
+    assert_eq!(stored.status, 200);
+    assert_eq!(stored.body["roles"], json!(["member"]));
+    assert_eq!(stored.body["joined"], confirmed.body["joined"]);
+    assert_eq!(get(&api, "/v1/teams/team1/memberships/replacement", &headers).await.status, 404);
+    assert_eq!(get(&api, "/v1/teams/team1", &headers).await.body["total"], 4);
+    remove_databases("invite-confirm");
+}
+
+#[utopia_async::test]
+async fn disabled_invitations_refuse_the_request_before_creating_a_member() {
+    let platform = serving("invites-off", r#"{"invites":false}"#).await;
+    let target = "/v1/teams/team1/memberships";
+    let headers = [ADA, ("content-type", "application/json")];
+    let payload = r#"{"userId":"u4","roles":["guest"],"url":"https://localhost/accept"}"#;
+    let result = support::send_body(&platform, "POST", target, &headers, payload.into()).await;
+    assert_eq!(result.refusal(), (501, "user_auth_method_unsupported"));
+    assert_eq!(get(&platform, "/v1/teams/team1", &[ADA]).await.body["total"], 4);
+    remove_databases("invites-off");
+}
+
+/// `Realtime::hiddenMembershipFields()`: every member of a team receives its membership events, so
+/// they leave out what the policy hides, whatever the team's id looks like.
+#[utopia_async::test]
+async fn a_membership_event_reaches_its_own_team_without_the_hidden_fields() {
+    let pools = pools("membership-event").await;
+    seed(&pools, HIDDEN).await;
+    let arguments = Arguments::default();
+    let redis = recording_redis(Commands::default(), arguments.clone());
+    let api = platform(&pools, Arc::new(Memory::new()), redis, None).await;
+    let writer = key(&["teams.write", "teams.read"]);
+    let headers = [("x-appwrite-key", writer.as_str()), ("content-type", "application/json")];
+    for (index, team) in ["acme", "acme.eu", "acme.membershipId"].into_iter().enumerate() {
+        let body = json!({"teamId": team, "name": "Acme"}).to_string();
+        assert_eq!(support::send_body(&api, "POST", "/v1/teams", &headers, body.into()).await.status, 201);
+        support::settle().await;
+        arguments.lock().unwrap().clear();
+
+        let id = format!("m.{index}");
+        let body = json!({"membershipId": id, "userId": "u2", "roles": ["editor"]}).to_string();
+        let path = format!("/v1/teams/{team}/memberships");
+        let created = support::send_body(&api, "POST", &path, &headers, body.into()).await;
+        assert_eq!(created.status, 201);
+        // The key that writes sees the member's fields.
+        assert_ne!(created.body["userName"], "");
+        assert_ne!(created.body["userEmail"], "");
+        support::settle().await;
+
+        let sent = messages(&arguments, "PUBLISH", "realtime");
+        assert_eq!(sent.len(), 1, "{team}: {sent:?}");
+        assert_eq!(sent[0]["roles"], json!([format!("team:{team}")]));
+        assert_eq!(
+            sent[0]["data"]["channels"],
+            json!([
+                "memberships",
+                format!("memberships.{id}"),
+                "memberships.create",
+                format!("memberships.{id}.create")
+            ])
+        );
+        let payload = &sent[0]["data"]["payload"];
+        assert_eq!(payload["$id"], json!(id));
+        for field in ["userName", "userEmail", "userPhone", "mfa", "userId", "userAccessedAt"] {
+            assert!(payload.get(field).is_none(), "{team}: {field}");
+        }
+    }
+    remove_databases("membership-event");
+}
+
+/// `Memberships/Status/Update.php`: an API key accepts for the user invited, whom the event names.
+#[utopia_async::test]
+async fn the_event_of_an_invitation_a_key_accepts_names_the_invited_user() {
+    use utopia_database::{Attribute, Collection, Document, Value};
+
+    let pools = pools("invite-event").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let events = vec![Attribute::string("events", 256).array(true)];
+    let functions = Collection::create("functions", "functions", events, vec![], None, true, Default::default());
+    db.create_collection(functions.unwrap()).await.unwrap();
+    let subscribed = support::strings(&["teams.*.memberships.*.update.status"]);
+    db.create_document("functions", support::document("f1", &[], &[("events", subscribed)])).await.unwrap();
+    let mut verified = Document::default();
+    verified.put("emailVerification", Value::Bool(true));
+    db.update_document("users", "u4", verified).await.unwrap();
+    let mut pending = Document::default();
+    pending.put("confirm", Value::Bool(false));
+    pending.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("proof").unwrap().as_str()));
+    db.update_document("memberships", "m4", pending).await.unwrap();
+
+    let arguments = Arguments::default();
+    let redis = recording_redis(Commands::default(), arguments.clone());
+    let api = platform(&pools, Arc::new(Memory::new()), redis, None).await;
+    let writer = key(&["teams.write", "teams.read"]);
+    let headers = [("x-appwrite-key", writer.as_str()), ("content-type", "application/json")];
+    let body = r#"{"userId":"u4","secret":"proof"}"#;
+    let target = "/v1/teams/team2/memberships/m4/status";
+    let accepted = support::send_body(&api, "PATCH", target, &headers, body.into()).await;
+    assert_eq!(accepted.status, 200, "{}", accepted.body);
+    support::settle().await;
+
+    let jobs = messages(&arguments, "LPUSH", "utopia-queue.queue.v1-functions");
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(jobs[0]["payload"]["user"]["$id"], "u4");
+    assert_eq!(jobs[0]["payload"]["user"]["email"], "dee@example.com");
+    remove_databases("invite-event");
 }

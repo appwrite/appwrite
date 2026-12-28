@@ -20,7 +20,6 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
-use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
 use Utopia\Auth\Proofs\Code as ProofsCode;
@@ -76,7 +75,7 @@ class Update extends Base
             ->label('abuse', [Limit::attempts(['projectId', 'url', 'param.tokenId'], 10, everyone: true)])
             ->param('tokenId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Token ID: the `$id` of the token createRecoveryOTP returned.', false, ['dbForProject'])
             ->param('secret', '', new Text(256), 'Valid recovery OTP code.')
-            ->param('password', '', fn ($project, $passwordsDictionary) => new PasswordFormat(new AllOf([new PasswordStrength($project->getAttribute('auths', [])['passwordStrength'] ?? []), new PasswordDictionary($passwordsDictionary, enabled: $project->getAttribute('auths', [])['passwordDictionary'] ?? false, denyList: $project->getAttribute('auths', [])['passwordDictionaryDenyList'] ?? [])], Validator::TYPE_STRING)), 'New user password. Must be between 8 and 256 chars.', false, ['project', 'passwordsDictionary'])
+            ->param('password', '', fn ($project, $passwordsDictionary) => new AllOf([new PasswordStrength($project->getAttribute('auths', [])['passwordStrength'] ?? []), new PasswordDictionary($passwordsDictionary, enabled: $project->getAttribute('auths', [])['passwordDictionary'] ?? false, denyList: $project->getAttribute('auths', [])['passwordDictionaryDenyList'] ?? [])], Validator::TYPE_STRING), 'New user password. Must be between 8 and 256 chars.', false, ['project', 'passwordsDictionary'])
             ->inject('response')
             ->inject('user')
             ->inject('dbForProject')
@@ -157,7 +156,8 @@ class Update extends Base
         $sessions = $profile->getAttribute('sessions', []);
 
         $claimed = false;
-        $recoveryDocument = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $verifiedToken, $profile, $project, $newPassword, $history, $passwordPwned, $proofForPassword, &$claimed, $mqtt) {
+        $invalidate = $project->getAttribute('auths', default: [])['invalidateSessions'] ?? true;
+        $recoveryDocument = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $verifiedToken, $profile, $project, $newPassword, $history, $passwordPwned, $proofForPassword, &$claimed, $mqtt, $invalidate) {
             $claimed = false; // A retried attempt starts over
             $document = $dbForProject->getDocument('tokens', $verifiedToken->getId());
             if (!$dbForProject->deleteDocument('tokens', $verifiedToken->getId())) {
@@ -188,6 +188,9 @@ class Update extends Base
             if (!$guarded) {
                 $updates['emailVerification'] = true;
             }
+            if ($invalidate) {
+                User::invalidateAuthentication($dbForProject, $profile);
+            }
             $dbForProject->updateDocument('users', $profile->getId(), new Document($updates));
 
             return $document;
@@ -201,11 +204,6 @@ class Update extends Base
         $profile = $dbForProject->getDocument('users', $profile->getId());
         $profile->setAttribute('sessions', $sessions);
         $user->setAttributes($profile->getArrayCopy());
-
-        $invalidate = $project->getAttribute('auths', default: [])['invalidateSessions'] ?? true;
-        if ($invalidate) {
-            User::invalidateAuthentication($dbForProject, $profile);
-        }
 
         $dbForProject->purgeCachedDocument('users', $profile->getId());
 

@@ -82,7 +82,7 @@ describe('isOpenAiAdsLead', () => {
     expect(isOpenAiAdsLead([project], registration)).toBe(false)
   })
 
-  it('ignores the web platform the Console adds to a new project', () => {
+  it('ignores the web platform the Console used to add to a new project', () => {
     const stages = {
       'tablesDB.create': completed(),
       'storage.createBucket': completed(),
@@ -115,6 +115,19 @@ describe('isOpenAiAdsLead', () => {
     expect(isOpenAiAdsLead([withDefault], registration)).toBe(false)
     expect(isOpenAiAdsLead([addedLater], registration)).toBe(true)
     expect(isOpenAiAdsLead([fromKey], registration)).toBe(true)
+  })
+
+  it('counts a web platform added right after a project the Console no longer seeds', () => {
+    const project = {
+      $createdAt: '2026-12-20T11:59:59.000+00:00',
+      onboarding: {
+        'tablesDB.create': completed('2026-12-20 12:00:00.000'),
+        'storage.createBucket': completed('2026-12-20 12:00:00.000'),
+        'project.createWebPlatform': completed('2026-12-20 12:00:00.000'),
+      },
+    }
+
+    expect(isOpenAiAdsLead([project], registration)).toBe(true)
   })
 
   it('reads stage times as UTC in any browser time zone', () => {

@@ -35,7 +35,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let mut queries = params.queries;
     queries.search(&params.search);
     db.authorization().skip(queries.resolve_cursor::<Topic>(&db, "topics", "Topic", |_| true)).await?;
-    let (topics, total) =
-        db.skip_filters(Some(TOPICS_SUBQUERIES), queries.find_page::<Topic>(&db, "topics", params.total)).await?;
+    let (topics, total) = db
+        .skip_filters(Some(TOPICS_SUBQUERIES), context.search_page::<Topic>(&db, "topics", queries, params.total))
+        .await?;
     Ok(context.ok(&TopicList { total, topics }))
 }

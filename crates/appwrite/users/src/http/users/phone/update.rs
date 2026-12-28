@@ -43,7 +43,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let db = context.db()?;
     let number = params.number;
     let user = base::load_for_change(&db, &params.user_id, &[]).await?;
-    if !number.is_empty() && base::target_by_identifier(&db, &number, Some(user.sequence)).await?.is_some() {
+    if !number.is_empty() && base::target_by_identifier(&db, &number, Some(&user.sequence)).await?.is_some() {
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));
     }
     // Null rather than empty, so the unique index allows many users without one.
@@ -91,7 +91,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
                 None => {}
             }
             if locked_phone.as_deref() != value_of(&number) {
-                User::void_address_proofs(&db, user.sequence, "phone").await?;
+                User::void_address_proofs(&db, &user.sequence, "phone").await?;
             }
             Ok(Some(user))
         })

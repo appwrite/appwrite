@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { AITextToolChoice } from '@appwrite.io/console'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -8,22 +9,27 @@ import {
   AI_GENERATION_TYPE_ICONS,
   AI_GENERATION_TYPE_LABELS,
   AI_GENERATION_TYPES,
-  AI_MEDIA_MODEL_SUGGESTIONS,
   type AIGeneration,
   type AIGenerationType,
 } from '@/lib/ai/generations'
+import type { ToolDraft } from '@/lib/ai/message-drafts'
 import { readStorageImageAsDataUrl } from '@/lib/ai/message-image'
 import { formatParamError } from '@/lib/ai/param-validation'
 import type { AITextParamKey, AITextParamValue } from '@/lib/ai/text-params'
 import { readTextGenerationStream } from '@/lib/ai/text-stream'
 import { splitModel } from '@/lib/ai/providers'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
-import { aiKeys, useAIModel } from '@/lib/react-query/hooks'
+import {
+  aiKeys,
+  mergeAIGenerationIntoCache,
+  useAIModel,
+} from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { AdvancedParams } from './AdvancedParams'
 import {
   buildCreateGenerationRequest,
   getInitialFormState,
+  getStorageImages,
   isFormComplete,
   isStreamed,
   type CreateGenerationErrors,
@@ -42,11 +48,15 @@ import {
 } from './MediaGenerationFields'
 import { ModelField } from './ModelField'
 import { TextGenerationFields } from './TextGenerationFields'
+import { ToolsEditor } from './ToolsEditor'
 import { useAIAccess } from './use-ai-access'
 import { getModelWarning, useGenerationModels } from './use-generation-models'
 
 /** How long typing a model rests before the Console asks the API about it. */
 const MODEL_LOOKUP_DELAY_MS = 400
+
+/** How long after it answers the API has logged a generation. */
+const LOG_DELAY_MS = 2000
 
 // A streamed answer updates the response many times a second: the form
 // around it renders again only when what it shows changes.
@@ -130,7 +140,7 @@ function CreateGenerationForm({
 }: Omit<CreateGenerationDrawerProps, 'open'>) {
   const t = useT()
   const queryClient = useQueryClient()
-  const { canSeeProviders } = useAIAccess(projectId)
+  const { canSeeProviders, canWriteProviders } = useAIAccess(projectId)
   // Models and their terms come from the providers: without access to them,
   // the model is typed with no suggestions and no warnings.
   const aiProjectId = canSeeProviders ? projectId : null
@@ -148,7 +158,7 @@ function CreateGenerationForm({
   const update = useCallback((patch: Partial<CreateGenerationFormState>) => {
     setState((previous) => ({ ...previous, ...patch }))
     setErrors((previous) => {
-      const cleared = (['speed', 'seconds'] as const).filter(
+      const cleared = (['speed', 'seconds', 'messages'] as const).filter(
         (key) => key in patch && key in previous,
       )
       if (cleared.length === 0) return previous
@@ -163,6 +173,13 @@ function CreateGenerationForm({
       setState((previous) => ({
         ...previous,
         textParams: { ...previous.textParams, [key]: value },
+        // A tool the model must call needs the choice "required".
+        tools:
+          key === 'toolChoice' && value !== AITextToolChoice.Required
+            ? previous.tools.map((tool) =>
+                tool.required ? { ...tool, required: false } : tool,
+              )
+            : previous.tools,
       }))
       setErrors((previous) => {
         if (!(key in previous)) return previous
@@ -174,6 +191,21 @@ function CreateGenerationForm({
     [],
   )
 
+  const updateTools = useCallback((tools: ToolDraft[]) => {
+    setState((previous) => ({
+      ...previous,
+      tools,
+      textParams: tools.some((tool) => tool.required)
+        ? { ...previous.textParams, toolChoice: AITextToolChoice.Required }
+        : previous.textParams,
+    }))
+    setErrors((previous) => {
+      if (!('tools' in previous)) return previous
+      const { tools: _tools, ...next } = previous
+      return next
+    })
+  }, [])
+
   const updateModel = useCallback((model: string) => {
     setState((previous) => ({
       ...previous,
@@ -181,23 +213,29 @@ function CreateGenerationForm({
     }))
   }, [])
 
-  // The text model starts as the first one the providers list, once they
-  // have: only once, and never over a model that is already there.
-  const models = useGenerationModels(aiProjectId, initial?.providerId)
-  const { defaultTextModel } = models
-  const defaultTextModelSettled = useRef(false)
+  // The model of each type starts as the first one of that type the
+  // providers list, once they have: only once per type, and never over a
+  // model that is already there.
+  const models = useGenerationModels(
+    aiProjectId,
+    state.type,
+    initial?.providerId,
+  )
+  const { defaultModel } = models
+  const settledDefaults = useRef(new Set<AIGenerationType>())
   useEffect(() => {
-    if (!defaultTextModel || defaultTextModelSettled.current) return
-    defaultTextModelSettled.current = true
+    const type = state.type
+    if (!defaultModel || settledDefaults.current.has(type)) return
+    settledDefaults.current.add(type)
     setState((previous) =>
-      previous.models.text
+      previous.models[type]
         ? previous
         : {
             ...previous,
-            models: { ...previous.models, text: defaultTextModel },
+            models: { ...previous.models, [type]: defaultModel },
           },
     )
-  }, [defaultTextModel])
+  }, [defaultModel, state.type])
 
   // What is known about the model, once typing rests: while it changes, or
   // right after the type does, nothing is asked and nothing is warned about.
@@ -208,7 +246,6 @@ function CreateGenerationForm({
   const settled = splitModel(settledModel)
   const canLookUp =
     isSettled &&
-    state.type === 'text' &&
     settled.modelId !== '' &&
     models.providers.some(
       (provider) => provider.$id === settled.providerId && provider.enabled,
@@ -228,6 +265,33 @@ function CreateGenerationForm({
       })
     : null
 
+  // Made again only when it changes, so the params around it are not drawn
+  // again with each piece of a streamed answer.
+  const toolsError = errors.tools ? formatParamError(errors.tools, t) : null
+  const supportedParameters = listedModel?.supportedParameters
+  const toolsEditor = useMemo(
+    () =>
+      state.type === 'text' ? (
+        <ToolsEditor
+          tools={state.tools}
+          onChange={updateTools}
+          error={toolsError}
+          unsupported={
+            !!supportedParameters && !supportedParameters.includes('tools')
+          }
+          disabled={isRunning}
+        />
+      ) : null,
+    [
+      state.type,
+      state.tools,
+      updateTools,
+      toolsError,
+      supportedParameters,
+      isRunning,
+    ],
+  )
+
   const handleTypeChange = (type: AIGenerationType) => {
     update({ type })
     setErrors({})
@@ -241,8 +305,13 @@ function CreateGenerationForm({
     const built = buildCreateGenerationRequest(state)
     if (built.errors) {
       setErrors(built.errors)
-      // The speed and the length have fields of their own: the rest is under "Advanced".
-      if (Object.keys(built.errors).some((key) => key in state.textParams)) {
+      // The speed, the length and the messages have fields of their own:
+      // the rest is under "Advanced".
+      if (
+        Object.keys(built.errors).some(
+          (key) => key in state.textParams || key === 'tools',
+        )
+      ) {
         setAdvancedOpen(true)
       }
       return
@@ -271,12 +340,17 @@ function CreateGenerationForm({
       frame ??= requestAnimationFrame(draw)
     }
 
+    let created: AIGeneration | null = null
     try {
       let request = built.request
-      if (request.type === 'text' && state.image) {
-        const imageUrl = await readStorageImageAsDataUrl(projectId, state.image)
+      const images = request.type === 'text' ? getStorageImages(state) : []
+      if (images.length > 0) {
+        const imageUrls: Record<string, string> = {}
+        for (const { key, image } of images) {
+          imageUrls[key] = await readStorageImageAsDataUrl(projectId, image)
+        }
         request =
-          buildCreateGenerationRequest(state, imageUrl).request ?? request
+          buildCreateGenerationRequest(state, imageUrls).request ?? request
       }
       // Stopped while the image was read: nothing was sent.
       if (controller.signal.aborted) throw new Error('Stopped')
@@ -294,6 +368,10 @@ function CreateGenerationForm({
         },
         controller.signal,
       )) as AIGeneration
+      // The API logs it a moment after it answers: the list and its details
+      // show what was returned until then, and realtime brings what changes.
+      created = generation
+      mergeAIGenerationIntoCache(queryClient, projectId, generation)
       setResult({
         kind: 'generation',
         generation,
@@ -311,10 +389,15 @@ function CreateGenerationForm({
         abortController.current = null
       }
       setIsRunning(false)
-      // A generation is logged however it ends, so the list is read again.
-      void queryClient.invalidateQueries({
-        queryKey: aiKeys.generations(projectId),
-      })
+      // One that failed or was stopped is logged too, without an answer to
+      // show: the list is read again once it can have it.
+      if (!created) {
+        setTimeout(() => {
+          void queryClient.invalidateQueries({
+            queryKey: aiKeys.generations(projectId),
+          })
+        }, LOG_DELAY_MS)
+      }
     }
   }
 
@@ -361,17 +444,20 @@ function CreateGenerationForm({
               type={state.type}
               value={model}
               onChange={updateModel}
-              suggestions={
-                state.type === 'text'
-                  ? models.textSuggestions
-                  : AI_MEDIA_MODEL_SUGGESTIONS[state.type]
+              suggestions={models.suggestions}
+              noModels={
+                models.providersReady &&
+                models.defaultModel === null &&
+                !models.modelsFailed
               }
+              modelsFailed={models.defaultModel === null && models.modelsFailed}
+              addProviderProjectId={canWriteProviders ? projectId : null}
               warning={warning ? formatParamError(warning, t) : null}
               disabled={isRunning}
             />
 
             {state.type === 'text' ? (
-              <TextFields {...fieldsProps} />
+              <TextFields {...fieldsProps} errors={errors} />
             ) : state.type === 'image' ? (
               <ImageFields {...fieldsProps} errors={errors} />
             ) : state.type === 'speech' ? (
@@ -389,6 +475,7 @@ function CreateGenerationForm({
                 onChange={updateParam}
                 errors={errors}
                 supportedParameters={listedModel?.supportedParameters}
+                tools={toolsEditor}
                 disabled={isRunning}
               />
             </div>

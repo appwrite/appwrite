@@ -10,6 +10,17 @@ import type { Page, Route } from '@playwright/test'
 
 export const NOW = '2026-12-16T12:00:00.000+00:00'
 
+/**
+ * What each AI usage metric adds up to in the last hour. Cached input tokens
+ * are part of the input: 40% of it.
+ */
+const USAGE_TOTALS: Record<string, number> = {
+  'ai.requests': 57,
+  'ai.tokens.input': 18_400,
+  'ai.tokens.input.cached': 7_360,
+  'ai.tokens.output': 4_600,
+}
+
 /** The signed-in account every state starts from. A state holds its own copy. */
 export const ACCOUNT = {
   $id: 'user000000000000000001',
@@ -147,6 +158,7 @@ const TEXT_PARAMETERS = [
 const model = ($id: string, extra: Json = {}): MockModel => ({
   $id,
   providerId: 'appwrite',
+  types: ['text'],
   contextTokens: 400_000,
   maxOutputTokens: 128_000,
   supportedParameters: TEXT_PARAMETERS,
@@ -155,6 +167,18 @@ const model = ($id: string, extra: Json = {}): MockModel => ({
   region: 'us',
   ...extra,
 })
+
+/** A model of one media type: it has no limits or parameters, which are text's. */
+const mediaModel = (
+  $id: string,
+  type: 'image' | 'speech' | 'video',
+): MockModel =>
+  model($id, {
+    types: [type],
+    contextTokens: null,
+    maxOutputTokens: null,
+    supportedParameters: [],
+  })
 
 const ownModel = (providerId: string, $id: string, extra: Json = {}) =>
   model($id, {
@@ -480,6 +504,9 @@ export function sampleModels(): Record<string, MockModel[]> {
         retention: false,
         region: 'eu',
       }),
+      mediaModel('gpt-image-2', 'image'),
+      mediaModel('gpt-4o-mini-tts', 'speech'),
+      mediaModel('sora-2', 'video'),
     ],
     openai: [
       ownModel('openai', 'gpt-6.1-terra', { training: false }),
@@ -820,7 +847,7 @@ export async function mockAIApi(
           points: [
             {
               time: new Date(Date.now() - 3_600_000).toISOString(),
-              value: metric === 'ai.requests' ? 57 : 18_400,
+              value: USAGE_TOTALS[metric] ?? 18_400,
             },
           ],
         })),

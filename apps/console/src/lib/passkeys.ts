@@ -239,8 +239,6 @@ export function passkeySignInErrorMessage(
         return t('The passkey sign-in expired. Please try again.')
       case 'user_auth_method_unsupported':
         return t('Passkey sign-in is not available right now.')
-      case 'user_blocked':
-        return t('This account has been blocked.')
     }
   }
   if (error instanceof DOMException && error.name === 'SecurityError') {

@@ -116,6 +116,30 @@ function getServerSnapshot(): string | null {
 }
 
 /** The environment ID the Console is in for `projectId`, re-rendering on change. */
+/**
+ * Text that marks a line of example code as the environment's: the setter, the
+ * variable, the header, the flag, and the ID where it joins the project's.
+ */
+export function environmentCodeMarkers(environmentId: string): string[] {
+  return [
+    'setEnvironment',
+    'set_environment',
+    'SetEnvironment',
+    'WithEnvironment',
+    'ENVIRONMENT_ID',
+    'environmentId',
+    'EnvironmentId',
+    'environment_id',
+    'X-Appwrite-Environment',
+    '--environment-id',
+    "'environment'",
+    '"environment"',
+    'environment=',
+    `/${environmentId}`,
+    `.${environmentId}`,
+  ]
+}
+
 export function useActiveEnvironmentId(
   projectId: string | undefined,
 ): string | null {

@@ -81,18 +81,6 @@ fn int_bool(value: Value) -> Value {
     }
 }
 
-/// A driver error, or any other, as the `DatabaseException` PHP wraps a
-/// `Throwable` in: same message and code, the error as its previous.
-fn wrap(e: Error) -> Error {
-    let message = e.message().to_owned();
-    let wrapped = Error::new(Kind::Database, message);
-    let wrapped = match e.state() {
-        Some(state) => wrapped.with_string_code(state.as_bytes()),
-        None => wrapped.with_code(e.code()),
-    };
-    wrapped.with_previous(e)
-}
-
 /// The tenant and id `createDocuments()` keys a document by.
 type DocumentKey = (String, String);
 
@@ -266,6 +254,7 @@ impl Sql {
         let name = self.filter(collection.id());
         let run = async {
             let has_sequence = batch_has_sequence(&documents)?;
+            let mut inserted = None;
             let documents = if self.state().ignoring_duplicates().get() {
                 let documents = self.first_copies(documents);
                 if self.engine == Engine::MySql {
@@ -278,6 +267,9 @@ impl Sql {
                 let insert = builder.insert().map_err(crate::query::query_error)?;
                 let mut statement = self.execute_result(&insert, Some(Event::DocumentsCreate), "").await?;
                 self.execute(&mut statement).await?;
+                if !has_sequence && documents.len() == 1 && statement.row_count() == 1 {
+                    inserted = Some(statement.rows.last_insert_id);
+                }
                 documents
             };
             if !documents.is_empty() {
@@ -286,6 +278,7 @@ impl Sql {
                     hook.after_document_create(&name, &documents, &context).await?;
                 }
             }
+            database::readback::inserted(inserted);
             Ok::<_, Error>(documents)
         };
         run.await.map_err(|e| self.process_exception(e))
@@ -523,7 +516,13 @@ impl Sql {
             let uid = self.quote(storage::UID);
             // Include the access grants in the same writer snapshot as the inline permissions.
             let projection;
-            let fields = if database::readback::WRITER_READBACK.try_with(|patch| *patch).unwrap_or(false) {
+            // Only use a verified current read. PostgreSQL can refresh the owner
+            // after a lock wait while the subquery still sees its old snapshot.
+            let pre = for_update
+                && matches!(self.engine, Engine::MySql | Engine::Sqlite)
+                && database::readback::project_grants(collection.id(), id)
+                && self.locks_rows();
+            let fields = if pre || database::readback::WRITER_READBACK.try_with(|patch| *patch).unwrap_or(false) {
                 let grants = self.table(&storage::permissions_table(&name));
                 let aggregate = match self.engine {
                     Engine::Postgres => "json_agg(json_build_array(p._type, p._permission))::text",
@@ -532,8 +531,11 @@ impl Sql {
                 };
                 let tenant =
                     if self.shared_tables() { format!(" AND p._tenant = {alias}._tenant") } else { String::new() };
+                // MySQL locking reads do not propagate to subqueries. Avoid a
+                // stale consistent read after waiting for the owner row.
+                let lock = if pre && self.engine == Engine::MySql { " FOR UPDATE" } else { "" };
                 projection = format!(
-                    "*, (SELECT {aggregate} FROM {grants} AS p WHERE p._document = {alias}.{uid}{tenant}) AS {}",
+                    "*, (SELECT {aggregate} FROM {grants} AS p WHERE p._document = {alias}.{uid}{tenant}{lock}) AS {}",
                     self.quote("$readbackGrants")
                 );
                 &projection
@@ -574,7 +576,11 @@ impl Sql {
                 return Ok(Document::empty());
             };
             self.remap_row(&mut row);
-            return Document::from_row(row);
+            let mut document = Document::from_row(row)?;
+            if pre {
+                database::readback::observe_locked_grants(&mut document);
+            }
+            return Ok(document);
         }
 
         let rows = if joins {
@@ -818,7 +824,7 @@ impl Sql {
             }
             Ok::<_, Error>(deleted)
         };
-        let deleted = run.await.map_err(wrap)?;
+        let deleted = run.await.map_err(|e| self.process_write_exception(e))?;
         Ok(deleted > 0)
     }
 
@@ -864,7 +870,7 @@ impl Sql {
             }
             Ok::<_, Error>(deleted)
         };
-        run.await.map_err(wrap)
+        run.await.map_err(|e| self.process_write_exception(e))
     }
 
     /// The name a statement on the collection's table refers to its columns

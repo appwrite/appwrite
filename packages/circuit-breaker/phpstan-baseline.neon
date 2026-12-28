@@ -61,12 +61,6 @@ parameters:
 			path: tests/CircuitBreakerTest.php
 
 		-
-			message: '#^Possibly invalid array key type int\<0, max\>\|null\.$#'
-			identifier: offsetAccess.invalidOffset
-			count: 1
-			path: tests/CircuitBreakerTest.php
-
-		-
 			message: '#^Possibly invalid array key type mixed\.$#'
 			identifier: offsetAccess.invalidOffset
 			count: 1

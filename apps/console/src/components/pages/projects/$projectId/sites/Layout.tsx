@@ -74,6 +74,7 @@ import {
   useSettingsRedeployPending,
 } from '@/lib/utils/settings-redeploy-alert'
 import { useReviewsAccess } from '../reviews/_components/useReviewsAccess'
+import { RuntimeLifecycleBanner } from '@/components/global/shared/RuntimeLifecycleBanner'
 
 /** When provided, Deployments view renders this below the header (filter + create). */
 export const DeploymentsToolbarContext =
@@ -153,8 +154,8 @@ function SiteLayoutContent() {
   const showUsageTab = features.usageStats && canSeeUsageNav(access, features)
   const showFirewallTab =
     isCloudProfile() && canSeeProjectNavItem(access, features, 'firewall')
-  // Cloud only: self-hosted doesn't serve `/v1/logs`, even with the flag on.
-  const showRuntimeLogsTab = isCloudProfile() && features.runtimeLogs
+  // Cloud only: self-hosted doesn't serve `/v1/logs`.
+  const showRuntimeLogsTab = isCloudProfile()
   const { visible: showReviewsTab } = useReviewsAccess(projectId)
 
   const [cancelBuildDialogOpen, setCancelBuildDialogOpen] = useState(false)
@@ -603,12 +604,18 @@ function SiteLayoutContent() {
                 : undefined
             }
             contentAfterBorder={
-              buildingAlert || configAlert ? (
-                <div>
-                  {buildingAlert}
-                  {configAlert}
-                </div>
-              ) : undefined
+              <div>
+                {buildingAlert}
+                {configAlert}
+                {site ? (
+                  <RuntimeLifecycleBanner
+                    resource="sites"
+                    projectId={projectId!}
+                    siteId={siteId!}
+                    runtime={site.buildRuntime}
+                  />
+                ) : null}
+              </div>
             }
           />
         </div>

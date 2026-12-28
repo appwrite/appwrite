@@ -13,5 +13,5 @@ repositories {
 
 dependencies {
   implementation("org.springframework.boot:spring-boot-starter-web:4.1.0")
-  implementation("io.appwrite:sdk-for-kotlin:19.1.0")
+  implementation("io.appwrite:sdk-for-kotlin:25.0.0")
 }

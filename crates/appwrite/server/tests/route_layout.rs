@@ -4,7 +4,7 @@ use std::path::Path;
 
 use appwrite_server::MODULES;
 
-const VERBS: &[&str] = &["create", "get", "list", "update", "delete", "upsert", "increment", "decrement"];
+const VERBS: &[&str] = &["create", "get", "list", "update", "delete", "upsert", "increment", "decrement", "retry"];
 
 // Exact action and path pairs. Remove each entry when its declaration moves to a verb file.
 const EXCEPTIONS: &[(&str, &str)] = &[
@@ -12,11 +12,6 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     ("createOAuth2Token", "account/src/http/account/tokens/oauth2/get.rs"),
     ("createOAuth2Session", "account/src/http/account/sessions/oauth2/get.rs"),
     ("getOAuth2Redirect", "account/src/http/account/sessions/oauth2/redirect.rs"),
-    // These POSTs share a resource directory with the ordinary create action.
-    ("createRowsQuery", "databases/src/http/tablesdb/tables/rows/query.rs"),
-    ("createDocumentsQuery", "databases/src/http/databases/collections/documents/query.rs"),
-    ("createOperations", "databases/src/http/tablesdb/transactions/operations.rs"),
-    ("createDatabasesTransactionOperations", "databases/src/http/databases/transactions/operations.rs"),
     // Multiple PATCH actions in one resource directory use attribute-specific filenames.
     ("updateTeamMembershipStatus", "teams/src/http/memberships/update_status.rs"),
     ("updateTeamName", "teams/src/http/teams/update_name.rs"),

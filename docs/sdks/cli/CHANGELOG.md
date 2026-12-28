@@ -1,5 +1,9 @@
 # Change Log
 
+## 29.0.1
+
+* Fixed: commands targeting the `console` project are sent as the console, never in admin mode
+
 ## 29.0.0
 
 * Breaking: Replaced `--user-id` with `--token-id` on `account create-session` and `account update-recovery-otp`. Token creation returned the existing account's ID, revealing whether an email or phone was registered; tokens are now redeemed by their own `$id`

@@ -46,6 +46,8 @@
 @source not "../components/global/shared/github-star-wizard";
 
 /* Shared components inside Console dirs imported by marketing/docs routes. */
+@source "../components/pages/organizations/$orgId/domains/_components/DomainSearchResults.tsx";
+@source "../components/pages/organizations/$orgId/domains/_components/DomainSuggestionCard.tsx";
 @source "../components/pages/organizations/$orgId/overview/_components/InitOrgPromoBanner.tsx";
 @source "../components/pages/projects/$projectId/databases/_components/database-mascot-icons.tsx";
 @source "../components/pages/projects/$projectId/firewall/_components/FirewallImpactChart.tsx";

@@ -31,7 +31,7 @@ export function FunctionVariablesCard({
   )
 
   const { variables: projectVariablesList } = useProjectVariables(projectId)
-  const projectVariableKeysForWarning = useMemo(
+  const projectVariableKeys = useMemo(
     () => new Set(projectVariablesList.map((v) => v.key)),
     [projectVariablesList],
   )
@@ -62,7 +62,7 @@ export function FunctionVariablesCard({
         setPage(0)
       }}
       itemLabel="variables"
-      projectVariableKeysForWarning={projectVariableKeysForWarning}
+      projectVariableKeys={projectVariableKeys}
       projectVariablesProjectId={projectId}
     />
   )

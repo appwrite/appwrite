@@ -1,0 +1,68 @@
+{
+  "results": [
+    {
+      "dimensions": [
+        "2024-01-30",
+        "California"
+      ],
+      "metrics": [
+        8,
+        9,
+        18,
+        19,
+        40,
+        50
+      ]
+    },
+    {
+      "dimensions": [
+        "2024-01-30",
+        "Hesse"
+      ],
+      "metrics": [
+        2,
+        2,
+        4,
+        4,
+        50,
+        70
+      ]
+    }
+  ],
+  "meta": {},
+  "query": {
+    "site_id": "example.com",
+    "metrics": [
+      "visitors",
+      "visits",
+      "pageviews",
+      "events",
+      "bounce_rate",
+      "visit_duration"
+    ],
+    "date_range": [
+      "2024-01-30T00:00:00+00:00",
+      "2024-01-31T23:59:59+00:00"
+    ],
+    "dimensions": [
+      "time:day",
+      "visit:region_name"
+    ],
+    "filters": [],
+    "order_by": [
+      [
+        "time:day",
+        "asc"
+      ],
+      [
+        "visitors",
+        "desc"
+      ]
+    ],
+    "include": {},
+    "pagination": {
+      "limit": 10000,
+      "offset": 0
+    }
+  }
+}

@@ -563,6 +563,34 @@ impl Sql {
         statement.query = statement.query.replacen(&from, &format!("{from} IGNORE INDEX FOR ORDER BY (PRIMARY)"), 1);
     }
 
+    /// The index a locking read of `queries` must use on MariaDB and MySQL
+    /// (`lockingIndex()`). InnoDB locks every row it examines, and for many
+    /// ids the optimizer prefers an index on the tenant or a scan of the
+    /// table: the read then locks rows no id asked for, in shared tables
+    /// also those of other tenants.
+    pub(crate) fn locking_index(&self, queries: &[Query]) -> Option<&'static str> {
+        if !matches!(self.engine, Engine::MariaDb | Engine::MySql) {
+            return None;
+        }
+        let equals = |keys: [&str; 2]| {
+            queries.iter().any(|query| query.method() == Method::Equal && keys.contains(&query.attribute()))
+        };
+        if equals([document::SEQUENCE, storage::SEQUENCE]) {
+            Some("PRIMARY")
+        } else if equals([document::ID, storage::UID]) {
+            Some(storage::UID)
+        } else {
+            None
+        }
+    }
+
+    /// Reads `statement`, a read of `name` as `alias`, through `index`
+    /// (`FORCE INDEX`).
+    pub(crate) fn force_index(&self, statement: &mut Statement, name: &str, alias: &str, index: &str) {
+        let from = format!("FROM {} AS {}", self.table(name), self.quote(alias));
+        statement.query = statement.query.replacen(&from, &format!("{from} FORCE INDEX ({})", self.quote(index)), 1);
+    }
+
     /// `boundedPage()`: the main rows a left-joined read ordered by a
     /// unique main prefix can take its page from, or `None` when its rows
     /// are not bounded so.

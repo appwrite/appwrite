@@ -5,17 +5,25 @@
  */
 
 import {
+  AIImageQuality,
   AISpeechFormat,
-  type AIImageQuality,
-  type AIVideoAspectRatio,
-  type AIVideoResolution,
+  AITextToolChoice,
+  AIVideoAspectRatio,
+  AIVideoResolution,
 } from '@appwrite.io/console'
 import {
-  AI_MEDIA_MODEL_SUGGESTIONS,
   AI_PARAM_LIMITS,
   type AIGenerationType,
   type AIMethodParams,
 } from '@/lib/ai/generations'
+import {
+  buildMessages,
+  buildTools,
+  createMessageDraft,
+  createPartDraft,
+  type MessageDraft,
+  type ToolDraft,
+} from '@/lib/ai/message-drafts'
 import { parseNumberParam, type AIParamError } from '@/lib/ai/param-validation'
 import {
   buildTextParams,
@@ -52,9 +60,14 @@ export type CreateGenerationFormState = {
   bucketId: string
 
   // Text
+  /** One message as text, or every message the API takes, one by one. */
+  messageMode: 'simple' | 'advanced'
   system: string
   message: string
   image: AttachedImage | null
+  /** The messages of the advanced mode. */
+  messages: MessageDraft[]
+  tools: ToolDraft[]
   stream: boolean
   /** The optional params, by name. `safetyIdentifier` is every type's. */
   textParams: AITextParamValues
@@ -64,7 +77,7 @@ export type CreateGenerationFormState = {
 
   // Image
   size: string
-  quality: AIImageQuality | ''
+  quality: AIImageQuality
 
   // Speech
   text: string
@@ -75,20 +88,34 @@ export type CreateGenerationFormState = {
 
   // Video
   seconds: string
-  resolution: AIVideoResolution | ''
-  aspectRatio: AIVideoAspectRatio | ''
+  resolution: AIVideoResolution
+  aspectRatio: AIVideoAspectRatio
 }
+
+/**
+ * What the selects of the media types start on: the model's own default, or
+ * the API's. Left there, the param is not sent.
+ */
+const MEDIA_DEFAULTS = {
+  quality: AIImageQuality.Auto,
+  resolution: AIVideoResolution.P720,
+  aspectRatio: AIVideoAspectRatio.Landscape,
+} as const
+
+/** The value of a select, or nothing when it is still on its default. */
+const changed = <T extends string>(value: T, initial: T) =>
+  value === initial ? undefined : value
 
 export function getInitialFormState(
   initial: CreateGenerationInitial = {},
 ): CreateGenerationFormState {
   const type = initial.type ?? 'text'
+  // The first model of each type comes from the providers, once they are listed.
   const models: Record<AIGenerationType, string> = {
-    // The first text model comes from the providers, once they are listed.
     text: '',
-    image: AI_MEDIA_MODEL_SUGGESTIONS.image[0] ?? '',
-    speech: AI_MEDIA_MODEL_SUGGESTIONS.speech[0] ?? '',
-    video: AI_MEDIA_MODEL_SUGGESTIONS.video[0] ?? '',
+    image: '',
+    speech: '',
+    video: '',
   }
   if (initial.model) models[type] = initial.model
 
@@ -97,22 +124,25 @@ export function getInitialFormState(
     models,
     async: false,
     bucketId: '',
+    messageMode: 'simple',
     system: '',
     message: '',
     image: null,
+    messages: [createMessageDraft()],
+    tools: [],
     stream: true,
     textParams: getInitialTextParamValues(),
     prompt: '',
     size: '',
-    quality: '',
+    quality: MEDIA_DEFAULTS.quality,
     text: '',
     voice: '',
     format: AISpeechFormat.Mp3,
     instructions: '',
     speed: '',
     seconds: '',
-    resolution: '',
-    aspectRatio: '',
+    resolution: MEDIA_DEFAULTS.resolution,
+    aspectRatio: MEDIA_DEFAULTS.aspectRatio,
   }
 }
 
@@ -137,7 +167,9 @@ export function isFormComplete(state: CreateGenerationFormState): boolean {
   if (state.models[state.type].trim() === '') return false
   switch (state.type) {
     case 'text':
-      return state.message.trim() !== ''
+      return state.messageMode === 'simple'
+        ? state.message.trim() !== ''
+        : state.messages.length > 0
     case 'image':
     case 'video':
       return state.prompt.trim() !== '' && state.bucketId !== ''
@@ -166,12 +198,65 @@ export type CreateGenerationRequest =
   | { type: 'video'; params: AIMethodParams<'createVideoGeneration'> }
 
 /** The fields a request can be refused for before it is sent. */
-export type CreateGenerationField = AITextParamKey | 'speed' | 'seconds'
+export type CreateGenerationField =
+  | AITextParamKey
+  | 'messages'
+  | 'speed'
+  | 'seconds'
 export type CreateGenerationErrors = Partial<
   Record<CreateGenerationField, AIParamError>
 >
 
-function buildMessages(
+/** The key the image of the simple mode is read under. */
+export const SIMPLE_IMAGE_KEY = 'simple'
+
+/**
+ * The messages of the simple mode as the advanced mode holds them, to go on
+ * from there.
+ */
+export function getMessageDrafts(
+  state: CreateGenerationFormState,
+): MessageDraft[] {
+  const drafts: MessageDraft[] = []
+  if (state.system.trim() !== '') {
+    drafts.push(createMessageDraft('system', state.system))
+  }
+  const user = createMessageDraft('user', state.message)
+  if (state.image) {
+    user.parts = [{ ...createPartDraft('image'), storage: state.image }]
+  }
+  drafts.push(user)
+  return drafts
+}
+
+/** Whether the advanced messages hold nothing that was typed. */
+export function areMessageDraftsEmpty(drafts: MessageDraft[]): boolean {
+  return drafts.every(
+    (draft) =>
+      draft.content.trim() === '' &&
+      draft.parts.length === 0 &&
+      draft.toolCalls.length === 0 &&
+      draft.toolCallId.trim() === '',
+  )
+}
+
+/** The images from Storage the messages hold, to read before sending, by key. */
+export function getStorageImages(
+  state: CreateGenerationFormState,
+): { key: string; image: AttachedImage }[] {
+  if (state.messageMode === 'simple') {
+    return state.image ? [{ key: SIMPLE_IMAGE_KEY, image: state.image }] : []
+  }
+  return state.messages.flatMap((message) =>
+    message.role === 'user'
+      ? message.parts.flatMap((part) =>
+          part.storage ? [{ key: part.key, image: part.storage }] : [],
+        )
+      : [],
+  )
+}
+
+function buildSimpleMessages(
   state: CreateGenerationFormState,
   imageUrl: string | null,
 ): object[] {
@@ -193,11 +278,12 @@ function buildMessages(
 
 /**
  * The request of the picked type, or the fields that can't be sent as they
- * are. `imageUrl` is the attached image as a `data:` URL, once it is read.
+ * are. `imageUrls` are the images from Storage as `data:` URLs, by key
+ * (`getStorageImages`), once they are read.
  */
 export function buildCreateGenerationRequest(
   state: CreateGenerationFormState,
-  imageUrl: string | null = null,
+  imageUrls?: Record<string, string>,
 ):
   | { request: CreateGenerationRequest; errors?: undefined }
   | { request?: undefined; errors: CreateGenerationErrors } {
@@ -206,9 +292,33 @@ export function buildCreateGenerationRequest(
     getTextParamText(state.textParams, 'safetyIdentifier').trim() || undefined
 
   if (state.type === 'text') {
-    const { params, errors } = buildTextParams(state.textParams)
-    if (Object.keys(errors).length > 0) return { errors }
-    const messages = buildMessages(state, imageUrl)
+    const built = buildTextParams(state.textParams)
+    const errors: CreateGenerationErrors = { ...built.errors }
+    let messages: object[] = []
+    if (state.messageMode === 'simple') {
+      messages = buildSimpleMessages(
+        state,
+        imageUrls?.[SIMPLE_IMAGE_KEY] ?? null,
+      )
+    } else {
+      const advanced = buildMessages(state.messages, imageUrls)
+      if (advanced.error) errors.messages = advanced.error
+      else messages = advanced.messages
+    }
+    const tools = buildTools(state.tools)
+    if (tools.error) errors.tools = tools.error
+    if (Object.keys(errors).length > 0 || tools.error) return { errors }
+    const params = {
+      ...built.params,
+      ...(tools.tools.length > 0 ? { tools: tools.tools } : {}),
+      // The tool the model must call makes the choice "required".
+      ...(tools.requiredTool
+        ? {
+            toolChoice: AITextToolChoice.Required,
+            toolName: tools.requiredTool,
+          }
+        : {}),
+    }
     if (isStreamed(state)) {
       const { maxRepairs: _maxRepairs, ...streamParams } = params
       return {
@@ -243,7 +353,7 @@ export function buildCreateGenerationRequest(
           ...media,
           prompt: state.prompt,
           size: state.size.trim() || undefined,
-          quality: state.quality || undefined,
+          quality: changed(state.quality, MEDIA_DEFAULTS.quality),
           ...(state.async ? { async: true } : {}),
         },
       },
@@ -281,8 +391,8 @@ export function buildCreateGenerationRequest(
         ...media,
         prompt: state.prompt,
         seconds: seconds.value,
-        resolution: state.resolution || undefined,
-        aspectRatio: state.aspectRatio || undefined,
+        resolution: changed(state.resolution, MEDIA_DEFAULTS.resolution),
+        aspectRatio: changed(state.aspectRatio, MEDIA_DEFAULTS.aspectRatio),
       },
     },
   }

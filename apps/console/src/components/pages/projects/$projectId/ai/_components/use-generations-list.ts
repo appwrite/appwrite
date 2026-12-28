@@ -110,7 +110,7 @@ export function useGenerationsList(
   const navigateToList = useCallback(
     (params: GenerationsListSearch) => {
       navigate({
-        to: '/projects/$projectId/ai',
+        to: '/projects/$projectId/ai/generations',
         params: { projectId },
         search: (prev: Record<string, unknown>) => {
           const built = buildListSearchParams({
@@ -273,7 +273,7 @@ export function useGenerationsList(
     /** Back to the first page with no filters and the default sort. */
     reset: () =>
       navigate({
-        to: '/projects/$projectId/ai',
+        to: '/projects/$projectId/ai/generations',
         params: { projectId },
         search: { page: 1, limit: urlLimit },
         replace: true,

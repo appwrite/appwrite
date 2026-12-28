@@ -179,11 +179,12 @@ abstract class Store
         $key = \implode(', ', $this->key());
 
         $this->query("CREATE DATABASE IF NOT EXISTS {$database}");
+        $engine = $this->replicated() ? 'ReplicatedReplacingMergeTree' : 'ReplacingMergeTree';
         $this->query(<<<SQL
             CREATE TABLE IF NOT EXISTS {$table} (
                 {$columns}
             )
-            ENGINE = ReplacingMergeTree(version)
+            ENGINE = {$engine}(version)
             {$partition}
             ORDER BY ({$key})
             SQL);
@@ -1065,6 +1066,21 @@ abstract class Store
         $this->secure = \strtolower((string) $dsn->getParam('secure', '')) === 'true';
 
         $this->identifier($this->database);
+    }
+
+    /**
+     * Whether the database replicates its tables. A Replicated database runs
+     * the CREATE on every replica, but a plain MergeTree made there keeps its
+     * rows on the replica that wrote them, so reads miss the others' rows.
+     */
+    private function replicated(): bool
+    {
+        $rows = $this->rows($this->query(
+            'SELECT engine FROM system.databases WHERE name = {database:String} FORMAT JSON',
+            ['database' => $this->database()]
+        ));
+
+        return ($rows[0]['engine'] ?? '') === 'Replicated';
     }
 
     private function hasTtl(): bool

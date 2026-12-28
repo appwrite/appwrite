@@ -58,11 +58,11 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     target.put("providerId", text(provider.as_ref().map(|p| p.id.as_str())));
     target.put(
         "providerInternalId",
-        provider.as_ref().map(|p| documents::internal_id(p.sequence)).unwrap_or(DbValue::Null),
+        provider.as_ref().map(|p| documents::internal_id(&p.sequence)).unwrap_or(DbValue::Null),
     );
     target.put("providerType", DbValue::from(provider_type.as_str()));
     target.put("userId", DbValue::from(user_id.as_str()));
-    target.put("userInternalId", documents::internal_id(user.sequence));
+    target.put("userInternalId", documents::internal_id(&user.sequence));
     target.put("identifier", DbValue::from(identifier.as_str()));
     target.put("name", text(Some(name.as_str()).filter(|n| !n.is_empty())));
     context.commit();

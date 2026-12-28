@@ -199,7 +199,9 @@ impl Relationships {
 
                 self.in_write(
                     collection.id(),
-                    self.update_value(
+                    // Boxed: inline, unoptimized builds copy it into every layer, which overflowed a worker's
+                    // stack with an update inside another transaction
+                    Box::pin(self.update_value(
                         &db,
                         collection,
                         &related_collection,
@@ -208,7 +210,7 @@ impl Relationships {
                         value,
                         old_value,
                         old_id,
-                    ),
+                    )),
                 )
                 .await?;
             }
@@ -519,7 +521,8 @@ impl Relationships {
 
                     if !related.is_empty() && attributes_differ(&related, &value) {
                         let related_id = related.id().to_owned();
-                        db.update_document(rc, &related_id, value.clone()).await?;
+                        let update = db.update_document(rc, &related_id, value.clone());
+                        crate::database::readback::track_link_update(rc, update).await?;
                         db.purge_cached_document(rc, &related_id).await?;
                     }
 

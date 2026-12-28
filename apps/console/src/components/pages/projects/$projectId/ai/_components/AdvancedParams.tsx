@@ -24,9 +24,10 @@ import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import type { CreateGenerationErrors } from './create-generation-form'
 import {
-  BooleanSelect,
+  CheckboxField,
   EnumSelect,
   FormField,
+  JsonSampleChips,
   NumberParamInput,
 } from './GenerationFormFields'
 
@@ -80,11 +81,15 @@ function ParamField({
       />
     )
   } else if (field.kind === 'boolean') {
-    control = (
-      <BooleanSelect
+    // A checkbox carries its own label, so it is the whole field.
+    return (
+      <CheckboxField
         id={id}
-        value={text}
-        onChange={onChange}
+        label={t(field.label)}
+        hint={field.hint ? t(field.hint) : undefined}
+        checked={text === 'true'}
+        onCheckedChange={(checked) => onChange(String(checked))}
+        unsupported={unsupported}
         disabled={disabled}
       />
     )
@@ -119,10 +124,22 @@ function ParamField({
         spellCheck={false}
         dir="ltr"
         aria-invalid={!!error || undefined}
-        className="min-h-[100px] resize-y font-mono text-[13px]"
+        className="max-h-72 min-h-[100px] resize-y font-mono text-[13px]"
         rows={4}
       />
     )
+    if (field.samples) {
+      control = (
+        <>
+          <JsonSampleChips
+            samples={field.samples}
+            onPick={onChange}
+            disabled={disabled}
+          />
+          {control}
+        </>
+      )
+    }
   } else {
     control = (
       <Input
@@ -164,6 +181,7 @@ export function AdvancedParams({
   onChange,
   errors,
   supportedParameters,
+  tools,
   disabled,
 }: {
   type: AIGenerationType
@@ -174,6 +192,8 @@ export function AdvancedParams({
   errors: CreateGenerationErrors
   /** Params the text model is known to accept. Left out while unknown. */
   supportedParameters?: string[]
+  /** The form of the tools, first among the params of tools. */
+  tools?: ReactNode
   disabled: boolean
 }) {
   const t = useT()
@@ -225,6 +245,7 @@ export function AdvancedParams({
                 {t(group.label)}
               </p>
               <div className="grid gap-4 sm:grid-cols-2">
+                {group.id === 'tools' ? tools : null}
                 {AI_TEXT_PARAM_FIELDS.filter(
                   (field) => field.group === group.id,
                 ).map(renderField)}

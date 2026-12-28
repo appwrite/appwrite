@@ -81,9 +81,16 @@ impl Image {
     ///
     /// PHP: `new Image($data)`.
     pub fn new(data: &[u8]) -> Result<Image> {
+        Image::shrunk(data, None)
+    }
+
+    /// [`new`](Image::new) of an image that is only going to be resized to cover `target`, which
+    /// a much larger JPEG is decoded near the size of. [`width`](Image::width) and
+    /// [`height`](Image::height) are the file's.
+    pub(crate) fn shrunk(data: &[u8], target: Option<(u32, u32)>) -> Result<Image> {
         // Only decoders for the detected format ever see the data.
         let format = Format::detect(data)?;
-        let frames = decode::decode(data, format)?;
+        let (frames, size) = decode::decode(data, format, target)?;
         // An AVIF or HEIC decodes already rotated as the file says.
         let oriented = matches!(format, Format::Avif | Format::Heic);
         let orientation = decode::orientation(data).unwrap_or(1);
@@ -94,7 +101,7 @@ impl Image {
             8 => -90,
             _ => 0,
         };
-        let (width, height) = (i64::from(frames[0].width()), i64::from(frames[0].height()));
+        let (width, height) = (i64::from(size.0), i64::from(size.1));
         Ok(Image {
             frames,
             current: 0,

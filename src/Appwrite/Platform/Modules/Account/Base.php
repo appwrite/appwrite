@@ -89,6 +89,17 @@ abstract class Base extends Action
         return Config::getParam('oAuthProviders', [])[$provider] ?? [];
     }
 
+    /**
+     * Console-only providers are listed so Console login can start a flow, but
+     * they are not available on customer projects.
+     */
+    protected function assertOAuth2ProviderAvailable(string $provider, Document $project): void
+    {
+        if (!empty($this->getOAuth2Provider($provider)['console']) && $project->getId() !== 'console') {
+            throw new Exception(Exception::PROJECT_PROVIDER_UNSUPPORTED);
+        }
+    }
+
     protected const OAUTH_DEFAULT_SUCCESS = '/auth/oauth2/success';
     protected const OAUTH_DEFAULT_FAILURE = '/auth/oauth2/failure';
 

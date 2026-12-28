@@ -1,20 +1,22 @@
 /**
  * What the create generation drawer knows about models before a request is
- * sent: the text models to suggest, the one to start with, and the reason a
- * typed model is likely to be refused. All of it is advice. The API takes any
- * `<providerId>/<model>` and decides for itself.
+ * sent: the models of the picked type to suggest, the one to start with, and
+ * the reason a typed model is likely to be refused. All of it is advice. The
+ * API takes any `<providerId>/<model>` and decides for itself.
  */
 
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useQueries, type UseQueryResult } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
-import type { AIGenerationType } from '@/lib/ai/generations'
+import {
+  getModelTypes,
+  modelTypeQuery,
+  type AIGenerationType,
+} from '@/lib/ai/generations'
 import type { AIParamError } from '@/lib/ai/param-validation'
 import {
   APPWRITE_PROVIDER_ID,
-  GENERATION_PROVIDER_TYPES,
   getAIDataPolicyViolation,
-  getAIProviderTypeInfo,
   isModelAllowed,
   joinModel,
   splitModel,
@@ -30,11 +32,15 @@ import {
 /** How many models of each provider are suggested. The field takes any other. */
 const SUGGESTIONS_PER_PROVIDER = 100
 
-type ProviderModels = { models: Models.AiModel[]; isPending: boolean }
+type ProviderModels = {
+  models: Models.AiModel[]
+  isPending: boolean
+  isError: boolean
+}
 
 const NO_PROVIDERS: Models.AiProvider[] = []
 
-// A stable function, so the combined result changes only when a list does.
+// Stable for a type, so the combined result changes only when a list does.
 function combineProviderModels(
   results: UseQueryResult<Models.AiModelList>[],
 ): ProviderModels[] {
@@ -42,6 +48,7 @@ function combineProviderModels(
     // A provider whose list fails contributes nothing.
     models: result.data?.models ?? [],
     isPending: result.isPending,
+    isError: result.isError,
   }))
 }
 
@@ -51,19 +58,25 @@ export type GenerationModels = {
   providersReady: boolean
   /** Unknown while it loads, and when it can't be read. */
   policy: Models.PolicyAiData | undefined
-  /** `<providerId>/<model>` of the text models of every enabled provider. */
-  textSuggestions: string[]
+  /** `<providerId>/<model>` of the models of the type, from every enabled provider. */
+  suggestions: string[]
   /**
-   * The text model to start with: the first one of the preferred provider,
-   * or else the first one the data policy allows. Undefined while the lists
-   * load, null when there is none to suggest.
+   * The model of the type to start with: the first one of the preferred
+   * provider, or else the first one the data policy allows. Undefined while
+   * the lists load, null when there is none to suggest.
    */
-  defaultTextModel: string | null | undefined
+  defaultModel: string | null | undefined
+  /** A provider's models of the type could not be listed. */
+  modelsFailed: boolean
 }
 
-/** Pass `null` as the project to ask for nothing. */
+/**
+ * The models of one type, as the providers list them. Pass `null` as the
+ * project to ask for nothing.
+ */
 export function useGenerationModels(
   projectId: string | null,
+  type: AIGenerationType,
   preferredProviderId?: string,
 ): GenerationModels {
   const {
@@ -81,19 +94,34 @@ export function useGenerationModels(
     () => providers.filter((provider) => provider.enabled),
     [providers],
   )
-  const lists = useQueries({
-    queries: enabledProviders.map((provider) =>
-      aiModelsQueryOptions(
+  // A new function for each type: TanStack Query reuses a combined result
+  // until its function changes, so a stable one would hand the lists of the
+  // type picked before to the first render of the next.
+  const combine = useCallback(
+    (results: UseQueryResult<Models.AiModelList>[]) => ({
+      type,
+      lists: combineProviderModels(results),
+    }),
+    [type],
+  )
+  const combined = useQueries({
+    queries: enabledProviders.map((provider) => ({
+      ...aiModelsQueryOptions(
         projectId,
         provider.$id,
         0,
         SUGGESTIONS_PER_PROVIDER,
+        undefined,
+        { filterQueries: [modelTypeQuery(type)] },
       ),
-    ),
-    combine: combineProviderModels,
+      // The models of the type picked before are not the ones of this type.
+      placeholderData: undefined,
+    })),
+    combine,
   })
+  const lists = combined.lists
 
-  const textSuggestions = useMemo(
+  const suggestions = useMemo(
     () =>
       enabledProviders.flatMap((provider, index) =>
         (lists[index]?.models ?? []).map((model) =>
@@ -103,9 +131,11 @@ export function useGenerationModels(
     [enabledProviders, lists],
   )
 
-  const defaultTextModel = useMemo(() => {
+  const defaultModel = useMemo(() => {
     if (!projectId) return null
-    if (providersLoading || policyPending) return undefined
+    if (providersLoading || policyPending || combined.type !== type) {
+      return undefined
+    }
 
     const preferredIndex = preferredProviderId
       ? enabledProviders.findIndex(
@@ -137,6 +167,8 @@ export function useGenerationModels(
     projectId,
     providersLoading,
     policyPending,
+    combined.type,
+    type,
     preferredProviderId,
     enabledProviders,
     lists,
@@ -147,8 +179,9 @@ export function useGenerationModels(
     providers,
     providersReady: !!projectId && !providersLoading && !providersError,
     policy,
-    textSuggestions,
-    defaultTextModel,
+    suggestions,
+    defaultModel,
+    modelsFailed: combined.type === type && lists.some((list) => list.isError),
   }
 }
 
@@ -161,19 +194,17 @@ const POLICY_WARNINGS: Record<AIDataPolicyViolation, string> = {
     'The AI data policy of this project blocks this model: it may train on the data it is sent.',
 }
 
-const UNSUPPORTED_TYPE_WARNINGS: Record<
-  Exclude<AIGenerationType, 'text'>,
-  string
-> = {
-  image: '{provider} providers cannot generate images.',
-  speech: '{provider} providers cannot generate speech.',
-  video: '{provider} providers cannot generate videos.',
+const WRONG_TYPE_WARNINGS: Record<AIGenerationType, string> = {
+  text: 'This model does not generate text.',
+  image: 'This model does not generate images.',
+  speech: 'This model does not generate speech.',
+  video: 'This model does not generate videos.',
 }
 
 /**
  * The first reason the API is likely to refuse the model, or null when none
  * is known. English source copy with placeholders: see `formatParamError`.
- * `listedModel` is the typed text model, once the API has returned it.
+ * `listedModel` is the typed model, once the API has returned it.
  */
 export function getModelWarning({
   type,
@@ -199,21 +230,13 @@ export function getModelWarning({
   if (!provider.enabled) {
     return { message: 'This provider is disabled.' }
   }
-  if (
-    type !== 'text' &&
-    !GENERATION_PROVIDER_TYPES[type].includes(provider.provider)
-  ) {
-    return {
-      message: UNSUPPORTED_TYPE_WARNINGS[type],
-      replacements: {
-        provider: getAIProviderTypeInfo(provider.provider).name,
-      },
-    }
-  }
   if (modelId && !isModelAllowed(provider.models, modelId)) {
     return {
       message: 'This model is not in the allowed models of the provider.',
     }
+  }
+  if (listedModel && !getModelTypes(listedModel).includes(type)) {
+    return { message: WRONG_TYPE_WARNINGS[type] }
   }
 
   // The models of `appwrite` declare their own terms: without the model, they

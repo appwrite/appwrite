@@ -33,7 +33,7 @@ class SMTP extends EmailAdapter
      * @param int $port The default SMTP server port.
      * @param string $username Authentication username.
      * @param string $password Authentication password.
-     * @param string $smtpSecure SMTP Secure prefix. Can be '', 'ssl' or 'tls'
+     * @param string $smtpSecure SMTP Secure prefix. Can be '', 'ssl', 'tls' or 'none'. 'none' is plaintext whatever $smtpAutoTLS says.
      * @param bool $smtpAutoTLS Enable/disable SMTP AutoTLS feature. Defaults to false.
      * @param string $xMailer The value to use for the X-Mailer header.
      * @param int $timeout SMTP timeout in seconds.
@@ -59,8 +59,8 @@ class SMTP extends EmailAdapter
         private readonly array $addresses = [],
     ) {
         parent::__construct();
-        if (!\in_array($this->smtpSecure, ['', 'ssl', 'tls'])) {
-            throw new \InvalidArgumentException('Invalid SMTP secure prefix. Must be "", "ssl" or "tls"');
+        if (!\in_array($this->smtpSecure, ['', 'ssl', 'tls', 'none'], true)) {
+            throw new \InvalidArgumentException('Invalid SMTP secure prefix. Must be "", "ssl", "tls" or "none"');
         }
     }
 
@@ -353,6 +353,7 @@ class SMTP extends EmailAdapter
         return match ($this->smtpSecure) {
             'ssl' => Encryption::Implicit,
             'tls' => Encryption::StartTls,
+            'none' => Encryption::None,
             default => $this->smtpAutoTLS ? Encryption::Opportunistic : Encryption::None,
         };
     }

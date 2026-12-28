@@ -11,6 +11,7 @@ use utopia_database::{Database, Document, Kind, Query, Value};
 
 use appwrite_core::database::documents::{self, Attributes, User, text};
 use appwrite_core::database::filters;
+use appwrite_core::database::reported;
 use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -73,19 +74,17 @@ pub async fn store_user(db: &Database, id: &str, updates: Document, keep: &[&str
 /// [`update_user`] under the user lock that recovery requests take: the
 /// user's recovery tokens are deleted and the update made in one
 /// transaction, so no recovery lands between the two
-/// (`User::deleteRecoveryTokens`).
-pub async fn update_password(
-    context: &mut ActionContext<'_>,
-    user: &User,
-    updates: Document,
-    keep: &[&str],
-) -> Result<User> {
+/// (`User::deleteRecoveryTokens`). The user's sessions and challenges are
+/// deleted in it too, unless the project keeps them
+/// (`User::invalidateAuthentication`).
+pub async fn update_password(context: &mut ActionContext<'_>, user: &User, updates: Document) -> Result<User> {
     let db = context.db()?;
     let skipped = skipped(&[]);
     let id = user.id.clone();
     let sequence = user.sequence.to_string();
+    let invalidate = context.project().auth_bool("invalidateSessions", true);
     context.commit();
-    let mut updated = Box::pin(db.with_transaction(|| {
+    let updated = Box::pin(reported(db.with_transaction(|| {
         let db = db.clone();
         let id = id.clone();
         let sequence = sequence.clone();
@@ -103,17 +102,35 @@ pub async fn update_password(
                 None,
             )
             .await?;
-            db.skip_filters(Some(skipped.as_slice()), db.update_document("users", &id, updates)).await
+            let mut updated =
+                db.skip_filters(Some(skipped.as_slice()), db.update_document("users", &id, updates)).await?;
+            if updated.is_empty() {
+                return Ok(updated);
+            }
+            for filter in [TARGETS, SESSIONS] {
+                let value = filters::sub_query(&db, filter, &updated).await?;
+                updated.put(sub_query_attribute(filter), value);
+            }
+            if invalidate {
+                db.delete_documents(
+                    "challenges",
+                    vec![utopia_database::Query::equal("userInternalId", [sequence.as_str()])],
+                    utopia_database::database::BATCH_SIZE,
+                    None,
+                )
+                .await?;
+                let user = User::from(&updated);
+                let sessions: Vec<&str> = user.sessions.iter().map(|session| session.id.as_str()).collect();
+                User::end_sessions(&db, &id, &sessions).await?;
+            }
+            Ok(updated)
         }
-    }))
+    })))
     .await?;
     if updated.is_empty() {
         return Err(Error::new(ErrorType::UserNotFound));
     }
-    for filter in keep {
-        let value = filters::sub_query(&db, filter, &updated).await?;
-        updated.put(sub_query_attribute(filter), value);
-    }
+    reported(db.purge_cached_document("users", &user.id)).await?;
     Ok(User::from(&updated))
 }
 
@@ -239,6 +256,8 @@ pub async fn create_user(context: &mut ActionContext<'_>, input: NewUser) -> Res
         Err(e) if e.is_a(Kind::Duplicate) => return Err(Error::new(ErrorType::UserAlreadyExists)),
         Err(e) => return Err(e.into()),
     };
+    // An edition that bounds the users of a project counts them now, and refuses the one past it.
+    context.user_created(&db, &created).await?;
     let mut user = User::from(&created);
 
     if let Some(email) = &email
@@ -257,7 +276,7 @@ pub async fn create_user(context: &mut ActionContext<'_>, input: NewUser) -> Res
 
 /// `Deletes\Targets::delete`: the user's targets, each with its subscribers
 /// (decrementing their topics' totals).
-pub async fn delete_user_targets(db: &Database, user_sequence: i64) -> Result<()> {
+pub async fn delete_user_targets(db: &Database, user_sequence: &str) -> Result<()> {
     db.delete_documents(
         "targets",
         vec![Query::equal("userInternalId", [user_sequence.to_string()]), Query::order_asc("", None)],
@@ -340,7 +359,7 @@ impl Callback<Document> for DecreaseTopic<'_> {
 }
 
 /// `Deletes\Identities::delete`: the user's identities.
-pub async fn delete_user_identities(db: &Database, user_sequence: i64) -> Result<()> {
+pub async fn delete_user_identities(db: &Database, user_sequence: &str) -> Result<()> {
     db.delete_documents(
         "identities",
         vec![Query::equal("userInternalId", [user_sequence.to_string()]), Query::order_asc("", None)],

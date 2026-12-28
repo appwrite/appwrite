@@ -172,7 +172,7 @@ export function ImageGenerationFields({
             id={`${id}-quality`}
             value={state.quality}
             onChange={(quality) =>
-              onChange({ quality: quality as AIImageQuality | '' })
+              onChange({ quality: quality as AIImageQuality })
             }
             options={AI_IMAGE_QUALITIES}
             disabled={disabled}
@@ -233,7 +233,6 @@ export function SpeechGenerationFields({
               onChange({ format: format as AISpeechFormat })
             }
             options={AI_SPEECH_FORMATS}
-            allowDefault={false}
             disabled={disabled}
           />
         </FormField>
@@ -320,7 +319,7 @@ export function VideoGenerationFields({
             id={`${id}-resolution`}
             value={state.resolution}
             onChange={(resolution) =>
-              onChange({ resolution: resolution as AIVideoResolution | '' })
+              onChange({ resolution: resolution as AIVideoResolution })
             }
             options={AI_VIDEO_RESOLUTIONS}
             disabled={disabled}
@@ -331,7 +330,7 @@ export function VideoGenerationFields({
             id={`${id}-aspect-ratio`}
             value={state.aspectRatio}
             onChange={(aspectRatio) =>
-              onChange({ aspectRatio: aspectRatio as AIVideoAspectRatio | '' })
+              onChange({ aspectRatio: aspectRatio as AIVideoAspectRatio })
             }
             options={AI_VIDEO_ASPECT_RATIOS}
             disabled={disabled}

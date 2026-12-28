@@ -142,6 +142,51 @@ abstract class Adapter extends DomainsAdapter
     }
 
     /**
+     * The DS records of a domain at the registry.
+     *
+     * @return list<DelegationSigner>
+     *
+     * @throws \Exception
+     */
+    public function getDelegationSigners(string $domain): array
+    {
+        throw new \Exception('Method not implemented');
+    }
+
+    /**
+     * Add a DS record to a domain at the registry, next to those it has.
+     * Resolvers then reject answers from nameservers that do not sign with its key.
+     *
+     * @throws \Exception
+     */
+    public function addDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        throw new \Exception('Method not implemented');
+    }
+
+    /**
+     * Remove one DS record of a domain from the registry.
+     * Resolvers can keep the removed record until its TTL expires.
+     *
+     * @throws \Exception
+     */
+    public function removeDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        throw new \Exception('Method not implemented');
+    }
+
+    /**
+     * Turn off DNSSEC by removing every DS record of a domain from the registry.
+     * Resolvers can keep the removed records until their TTL expires.
+     *
+     * @throws \Exception
+     */
+    public function removeDnssec(string $domain): void
+    {
+        throw new \Exception('Method not implemented');
+    }
+
+    /**
      * Contacts whose email verification is still pending, across the account.
      * An adapter that cannot report them returns none.
      *

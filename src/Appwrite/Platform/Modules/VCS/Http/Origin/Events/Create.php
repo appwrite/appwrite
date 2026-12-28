@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Origin\Events;
 
+use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Publisher\Review as ReviewPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -62,7 +63,7 @@ class Create extends Action
             ->inject('authorization')
             ->inject('bus')
             ->inject('getProjectDB')
-            ->inject('deploymentsFactory')
+            ->inject('deployments')
             ->inject('platform')
             ->inject('publisherForReviews')
             ->inject('installationTokens')
@@ -77,7 +78,7 @@ class Create extends Action
         Authorization $authorization,
         Bus $bus,
         callable $getProjectDB,
-        callable $deploymentsFactory,
+        Deployments $deployments,
         array $platform,
         ReviewPublisher $publisherForReviews,
         InstallationTokens $installationTokens,
@@ -152,8 +153,8 @@ class Create extends Action
             try {
                 match (true) {
                     $event === Origin::EVENT_PULL_REQUEST_COMMENT => null,
-                    $event === Origin::EVENT_PUSH => $this->handlePushEvent($parsedPayload, $deliveryId, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
-                    \str_starts_with($event, Origin::EVENT_PULL_REQUEST . '.') => $this->handlePullRequestEvent($parsedPayload, $deliveryId, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
+                    $event === Origin::EVENT_PUSH => $this->handlePushEvent($parsedPayload, $deliveryId, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments),
+                    \str_starts_with($event, Origin::EVENT_PULL_REQUEST . '.') => $this->handlePullRequestEvent($parsedPayload, $deliveryId, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments),
                     \str_starts_with($event, Origin::EVENT_INSTALLATION . '.') => $this->handleInstallationEvent($parsedPayload, $dbForPlatform, $authorization, $getProjectDB),
                     default => null,
                 };
@@ -421,7 +422,7 @@ class Create extends Action
         Bus $bus,
         callable $getProjectDB,
         array $platform,
-        callable $deploymentsFactory,
+        Deployments $deployments,
     ) {
         $providerBranchDeleted = $parsedPayload['branchDeleted'] ?? false;
         $providerBranch = $parsedPayload['branch'] ?? '';
@@ -514,7 +515,7 @@ class Create extends Action
         }
 
         // One delivery can update several branches, so each claim names its branch
-        $this->deployOnce($repositories, $deliveryId, 'push:' . $providerBranch, $providerCommitHash, $providerBranch, $dbForPlatform, $authorization, $getProjectDB, fn (Document $repository) => $this->createGitDeployments($vcs, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory));
+        $this->deployOnce($repositories, $deliveryId, 'push:' . $providerBranch, $providerCommitHash, $providerBranch, $dbForPlatform, $authorization, $getProjectDB, fn (Document $repository) => $this->createGitDeployments($vcs, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments));
     }
 
     private function handlePullRequestEvent(
@@ -526,7 +527,7 @@ class Create extends Action
         Bus $bus,
         callable $getProjectDB,
         array $platform,
-        callable $deploymentsFactory,
+        Deployments $deployments,
     ) {
         $action = $parsedPayload['action'] ?? '';
 
@@ -583,7 +584,7 @@ class Create extends Action
                 ...array_filter(array_column($prFiles, 'previousFilename'))
             ];
 
-            $this->deployOnce($repositories, $deliveryId, 'pull:' . $providerPullRequestId, $providerCommitHash, $providerBranch, $dbForPlatform, $authorization, $getProjectDB, fn (Document $repository) => $this->createGitDeployments($vcs, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthor, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, \strval($providerPullRequestId), $providerAffectedFiles, $external, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory));
+            $this->deployOnce($repositories, $deliveryId, 'pull:' . $providerPullRequestId, $providerCommitHash, $providerBranch, $dbForPlatform, $authorization, $getProjectDB, fn (Document $repository) => $this->createGitDeployments($vcs, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthor, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, \strval($providerPullRequestId), $providerAffectedFiles, $external, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments));
         }
 
         // No cleanup on close: Origin pull requests are never external, so no

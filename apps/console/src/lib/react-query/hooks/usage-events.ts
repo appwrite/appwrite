@@ -5151,7 +5151,7 @@ export function refetchProjectVideosUsageQueries(
   })
 }
 
-/** One AI metric over time: requests, input tokens or output tokens. */
+/** One AI metric over time: requests, input, cached input or output tokens. */
 export function useProjectAIUsageChart(
   projectId: string | null | undefined,
   metric: AIUsageEventMetric,

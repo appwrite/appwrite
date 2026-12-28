@@ -1,15 +1,7 @@
-import { resolveOrganizationCanonicalPlan } from '@/lib/utils/plan-filter'
-
 /** How long ago an account must have signed up to be asked about the roadmap. */
 export const ROADMAP_FEEDBACK_MIN_ACCOUNT_AGE_DAYS = 90
 
 const DAY_MS = 24 * 60 * 60 * 1000
-
-type OrganizationBillingFields = {
-  $id: string
-  billingPlan?: string | null
-  billingPlanId?: string | null
-}
 
 /**
  * True when the account signed up at least
@@ -30,24 +22,17 @@ export function isRoadmapFeedbackAccountAge(
 }
 
 /**
- * The Pro organization the feedback is filed under: the one being viewed when
- * it is on Pro, otherwise the account's first Pro organization. Undefined when
- * the account belongs to none, which keeps Free, Start, Education, Scale and
- * Enterprise customers out of the audience.
+ * The organization the feedback is filed under: the one being viewed,
+ * otherwise the account's first organization. Every plan is asked; undefined
+ * only when the account belongs to no organization.
  */
 export function findRoadmapFeedbackOrganizationId(
-  organizations: readonly OrganizationBillingFields[] | null | undefined,
+  organizations: readonly { $id: string }[] | null | undefined,
   viewedOrganizationId?: string | null,
 ): string | undefined {
-  const pro = (organizations ?? []).filter(
-    (organization) =>
-      resolveOrganizationCanonicalPlan({
-        billingPlan: organization.billingPlan,
-        billingPlanId: organization.billingPlanId,
-      }) === 'pro',
-  )
-  const viewed = pro.find(
+  const list = organizations ?? []
+  const viewed = list.find(
     (organization) => organization.$id === viewedOrganizationId,
   )
-  return (viewed ?? pro[0])?.$id
+  return (viewed ?? list[0])?.$id
 }

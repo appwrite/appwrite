@@ -49,11 +49,22 @@ impl FileExt {
     /// `zip`.
     pub const TYPE_ZIP: &'static str = "zip";
 
-    /// A validator accepting the extensions in `allowed` (lowercase).
+    /// A validator accepting the extensions in `allowed` (case-insensitive,
+    /// ignoring surrounding whitespace and leading dots).
     ///
     /// PHP: `new FileExt($allowed)`.
     pub fn new<S: Into<String>>(allowed: impl IntoIterator<Item = S>) -> Self {
-        FileExt { allowed: allowed.into_iter().map(Into::into).collect() }
+        FileExt {
+            allowed: allowed
+                .into_iter()
+                .map(|ext| {
+                    let s = ext.into();
+                    let trimmed = php_std::string::trim(s.as_bytes(), b" \t\n\r\0\x0B");
+                    let without_dots = php_std::string::ltrim(trimmed, b".");
+                    String::from_utf8_lossy(&php_std::string::strtolower(without_dots)).into_owned()
+                })
+                .collect(),
+        }
     }
 }
 
@@ -64,9 +75,8 @@ impl Validator for FileExt {
 
     fn is_valid(&self, value: &Value) -> bool {
         let Some(name) = value.as_str() else { return false };
-        let ext = php_std::string::strtolower(extension(name).as_bytes()).into_owned();
-        // `in_array()` compares loosely, so numeric strings match numerically.
-        self.allowed.iter().any(|a| php_std::value::loose_str_eq(&ext, a.as_bytes()))
+        let ext = php_std::string::strtolower(extension(name).as_bytes());
+        self.allowed.iter().any(|a| a.as_bytes() == ext.as_ref())
     }
 
     fn kind(&self) -> Type {
@@ -320,5 +330,23 @@ impl Validator for Upload {
 
     fn kind(&self) -> Type {
         Type::String
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_ext_normalizes_allowed_list() {
+        let validator = FileExt::new(["PNG", ".jpg", " .Gif "]);
+
+        assert!(validator.is_valid(&"photo.png".into()));
+        assert!(validator.is_valid(&"PHOTO.PNG".into()));
+        assert!(validator.is_valid(&"photo.jpg".into()));
+        assert!(validator.is_valid(&"photo.JPG".into()));
+        assert!(validator.is_valid(&"photo.gif".into()));
+        assert!(!validator.is_valid(&"photo.zip".into()));
+        assert!(!validator.is_valid(&"photo.png.exe".into()));
     }
 }

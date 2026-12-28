@@ -244,8 +244,8 @@ impl<A: Adapter + ?Sized> Cache<A> {
         Arc::as_ptr(&self.adapter).cast::<()>() as usize
     }
 
-    /// Drops the loads of `key` started ahead and not yet served: a write to it.
-    fn forget_ahead(&self, key: &str) {
+    /// Drops pending reads of `key` and its version in the current scope.
+    pub fn forget_ahead(&self, key: &str) {
         if ReadAhead::active() {
             ReadAhead::forget(self.address(), &self.key(key));
         }
@@ -302,6 +302,29 @@ impl<A: Adapter + ?Sized> Cache<A> {
             receiver,
             Box::pin(async move {
                 let _ = sender.send(adapter.load(&key, ttl, &hash).await);
+            }),
+        );
+    }
+
+    /// Starts reading the version of `key` now, for the [`Cache::lease`] of it that the running
+    /// [`ReadAhead`](crate::ReadAhead) scope makes later, as [`Cache::read_ahead`] does for a
+    /// load. Nothing outside a scope, or for adapters without versions.
+    pub fn read_ahead_lease(&self, key: &str)
+    where
+        A: 'static,
+    {
+        if !ReadAhead::active() || !self.supports_versioning() {
+            return;
+        }
+        let key = self.key(key).into_owned();
+        let (sender, receiver) = utopia_async::sync::oneshot::channel();
+        let slot = (self.address(), key.clone());
+        let adapter = self.adapter.clone();
+        ReadAhead::start_lease(
+            slot,
+            receiver,
+            Box::pin(async move {
+                let _ = sender.send(adapter.version(&key).await);
             }),
         );
     }
@@ -452,7 +475,13 @@ impl<A: Adapter + ?Sized> Cache<A> {
         if !self.supports_versioning() {
             return Ok(String::new());
         }
-        self.adapter.version(&self.key(key)).await
+        let key = self.key(key);
+        if let Some(ahead) = ReadAhead::take_lease(&(self.address(), key.to_string()))
+            && let Ok(version) = ahead.await
+        {
+            return version;
+        }
+        self.adapter.version(&key).await
     }
 
     /// The key's version and value in one atomic read. Fails with

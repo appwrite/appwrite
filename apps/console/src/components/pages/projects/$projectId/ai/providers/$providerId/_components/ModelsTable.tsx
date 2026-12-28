@@ -9,7 +9,13 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { formatGenerationCount } from '@/lib/ai/generations'
+import {
+  AI_GENERATION_TYPE_ICONS,
+  AI_GENERATION_TYPE_LABELS,
+  formatGenerationCount,
+  getModelGenerationType,
+  getModelTypes,
+} from '@/lib/ai/generations'
 import { getAIDataPolicyViolation, joinModel } from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
@@ -26,6 +32,32 @@ export function TokenLimit({ tokens }: { tokens?: number | null }) {
   if (tokens == null) return <span className="text-muted-foreground">-</span>
   return (
     <span title={tokens.toLocaleString()}>{formatGenerationCount(tokens)}</span>
+  )
+}
+
+/** The types of generation a model is listed for. */
+export function ModelTypeBadges({
+  model,
+}: {
+  model: Pick<Models.AiModel, 'types'>
+}) {
+  const t = useT()
+  return (
+    <div className="flex flex-wrap gap-1">
+      {getModelTypes(model).map((type) => {
+        const Icon = AI_GENERATION_TYPE_ICONS[type]
+        return (
+          <Badge
+            key={type}
+            variant="outline"
+            className="shrink-0 gap-1 text-[10px]"
+          >
+            <Icon className="h-3 w-3" />
+            {t(AI_GENERATION_TYPE_LABELS[type])}
+          </Badge>
+        )
+      })}
+    </div>
   )
 }
 
@@ -67,7 +99,10 @@ interface ModelsTableProps {
   className?: string
 }
 
-/** The text models a provider offers, with their limits and data terms. */
+/**
+ * The models a provider offers, with the types of generation each makes,
+ * their limits and data terms. Limits and parameters are text's alone.
+ */
 export function ModelsTable({
   projectId,
   providerId,
@@ -92,6 +127,7 @@ export function ModelsTable({
         <TableHeader>
           <TableRow className="border-b border-border hover:bg-transparent">
             <TableHead className={HEAD_CLASS}>{t('Model')}</TableHead>
+            <TableHead className={HEAD_CLASS}>{t('Type')}</TableHead>
             <TableHead className={cn(HEAD_CLASS, 'text-end')}>
               {t('Context')}
             </TableHead>
@@ -110,6 +146,7 @@ export function ModelsTable({
           {models.map((model) => {
             const fullName = joinModel(providerId, model.$id)
             const blocked = getAIDataPolicyViolation(policy, model) !== null
+            const makesText = getModelTypes(model).includes('text')
 
             return (
               <TableRow
@@ -133,6 +170,9 @@ export function ModelsTable({
                     dir="ltr"
                   />
                 </TableCell>
+                <TableCell className="px-4 py-3">
+                  <ModelTypeBadges model={model} />
+                </TableCell>
                 <TableCell className="px-4 py-3 text-end font-mono text-[12px] text-foreground">
                   <TokenLimit tokens={model.contextTokens} />
                 </TableCell>
@@ -140,12 +180,14 @@ export function ModelsTable({
                   <TokenLimit tokens={model.maxOutputTokens} />
                 </TableCell>
                 <TableCell className="px-4 py-3 text-[13px] text-muted-foreground">
-                  {model.supportedParameters.length === 1
-                    ? t('1 parameter supported')
-                    : t('{count} parameters supported').replace(
-                        '{count}',
-                        String(model.supportedParameters.length),
-                      )}
+                  {!makesText
+                    ? '-'
+                    : model.supportedParameters.length === 1
+                      ? t('1 parameter supported')
+                      : t('{count} parameters supported').replace(
+                          '{count}',
+                          String(model.supportedParameters.length),
+                        )}
                 </TableCell>
                 <TableCell className="px-4 py-3">
                   <DataTermsBadges terms={model} />
@@ -165,7 +207,10 @@ export function ModelsTable({
                     >
                       <CreateGenerationButton
                         projectId={projectId}
-                        prefill={{ model: fullName }}
+                        prefill={{
+                          model: fullName,
+                          type: getModelGenerationType(model),
+                        }}
                         disabledTooltip={
                           !canCreateGenerations
                             ? t(

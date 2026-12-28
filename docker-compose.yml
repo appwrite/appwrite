@@ -39,6 +39,8 @@ services:
       - appwrite
   appwrite:
     container_name: appwrite
+    # Running requests get time to finish when the container is stopped.
+    stop_grace_period: 70s
     logging:
       driver: json-file
       options:
@@ -123,6 +125,8 @@ services:
       - _APP_CONSOLE_BITBUCKET_SECRET
       - _APP_CONSOLE_GOOGLE_APP_ID
       - _APP_CONSOLE_GOOGLE_SECRET
+      - _APP_CONSOLE_CHATGPT_APP_ID
+      - _APP_CONSOLE_CHATGPT_SECRET
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_SYSTEM_EMAIL_ADDRESS
       - _APP_SYSTEM_TEAM_EMAIL
@@ -136,6 +140,7 @@ services:
       - _APP_ROUTER_AUTO_CERTIFICATES
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -216,6 +221,7 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
       - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_STORAGE_CACHE_PERCENT
       - _APP_COMPUTE_SIZE_LIMIT
@@ -224,6 +230,8 @@ services:
       - _APP_SITES_TIMEOUT
       - _APP_COMPUTE_STREAMING
       - _APP_COMPUTE_BUILD_TIMEOUT
+      - _APP_COMPUTE_RUNTIME_STAGES
+      - _APP_COMPUTE_RUNTIME_STAGES_OVERRIDES
       - _APP_COMPUTE_CPUS
       - _APP_COMPUTE_MEMORY
       - _APP_FUNCTIONS_RUNTIMES
@@ -255,6 +263,7 @@ services:
       - _APP_GRAPHQL_MAX_COMPLEXITY
       - _APP_GRAPHQL_MAX_DEPTH
       - _APP_RUST_GRAPHQL_ENDPOINT
+      - _APP_RUST_STORAGE_ENDPOINT
       - _APP_VCS_GITHUB_APP_NAME
       - _APP_VCS_GITHUB_PRIVATE_KEY
       - _APP_VCS_GITHUB_APP_ID
@@ -295,6 +304,250 @@ services:
       - _APP_DOCUMENTSDB
       - _APP_VECTORSDB
       - _APP_EMBEDDING
+  # The Rust API. Traefik sends the module prefixes below to it; everything else, and any request
+  # Rust declines before it commits a change, goes to the PHP API (crates/appwrite/core/src/fallback.rs).
+  appwrite-rust:
+    container_name: appwrite-rust
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-api
+    # The PHP API writes uploads and the cache as root. The distroless image
+    # defaults to uid 65532, which cannot write those volumes.
+    user: "0:0"
+    restart: unless-stopped
+    # It waits up to 65 seconds for running requests when it is stopped (crates/appwrite/core/src/process.rs).
+    stop_grace_period: 70s
+    logging:
+      driver: json-file
+      options:
+        max-file: "5"
+        max-size: 10m
+    networks:
+      - appwrite
+      # Avatars take their screenshots with it.
+      - browser
+    volumes:
+      # The response cache's files, shared with the PHP API.
+      - appwrite-cache:/storage/cache:rw
+      # Uploaded files, the same volume the PHP API writes.
+      - appwrite-uploads:/storage/uploads:rw
+      # Renditions, captions and timelines, written by the videos worker.
+      - appwrite-videos:/storage/videos:rw
+    depends_on:
+      - appwrite
+      - redis
+      - ${_APP_DB_HOST:-postgresql}
+    healthcheck:
+      test:
+        - CMD
+        - /usr/local/bin/appwrite-rust
+        - health
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    labels:
+      - traefik.enable=true
+      - traefik.constraint-label-stack=appwrite
+      - traefik.docker.network=appwrite
+      - traefik.http.services.appwrite_rust.loadbalancer.server.port=80
+      # Marks requests routed through Rust, including those Rust forwards to PHP.
+      - traefik.http.middlewares.appwrite_rust_backend.headers.customresponseheaders.X-Appwrite-Backend=rust
+      - traefik.http.routers.appwrite_rust_http.entrypoints=appwrite_web
+      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_http.priority=1000
+      - traefik.http.routers.appwrite_rust_http.service=appwrite_rust
+      - traefik.http.routers.appwrite_rust_http.middlewares=appwrite_rust_backend
+      - traefik.http.routers.appwrite_rust_https.entrypoints=appwrite_websecure
+      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_https.priority=1000
+      - traefik.http.routers.appwrite_rust_https.service=appwrite_rust
+      - traefik.http.routers.appwrite_rust_https.middlewares=appwrite_rust_backend
+      - traefik.http.routers.appwrite_rust_https.tls=true
+    environment:
+      - _APP_ENV
+      - _APP_MEMORY_LIMIT
+      - _APP_DNS
+      - _APP_DNS_EXTERNAL
+      - _APP_ALLOWED_INTERNAL_ADDRESSES
+      - _APP_CONSOLE_WHITELIST_ROOT
+      - _APP_CONSOLE_WHITELIST_EMAILS
+      - _APP_CONSOLE_WHITELIST_IPS
+      - _APP_CONSOLE_INVITES
+      - _APP_CONSOLE_SESSION_ALERTS
+      - _APP_CONSOLE_PASSKEY_ORIGINS
+      - _APP_CONSOLE_COUNTRIES_DENYLIST
+      - _APP_CONSOLE_GITHUB_APP_ID
+      - _APP_CONSOLE_GITHUB_SECRET
+      - _APP_CONSOLE_GITLAB_APP_ID
+      - _APP_CONSOLE_GITLAB_SECRET
+      - _APP_CONSOLE_GITLAB_ENDPOINT
+      - _APP_CONSOLE_GOOGLE_APP_ID
+      - _APP_CONSOLE_GOOGLE_SECRET
+      - _APP_CONSOLE_CHATGPT_APP_ID
+      - _APP_CONSOLE_CHATGPT_SECRET
+      - _APP_CONSOLE_BITBUCKET_APP_ID
+      - _APP_CONSOLE_BITBUCKET_SECRET
+      - _APP_OPTIONS_ABUSE_INCREASED_LIMIT_PROJECTS
+      # No _APP_RULES_FORMAT: the PHP API is not given it either, so both
+      # find custom domain rules by domain (.env's `md5` would make Rust
+      # look them up by ID instead).
+      - _APP_SMS_FROM
+      - _APP_SMTP_PORT
+      - _APP_SMTP_SECURE
+      - _APP_SMTP_USERNAME
+      - _APP_SMTP_PASSWORD
+      # Port 80, so the mock OAuth2 providers reach this process's own mock routes at
+      # http://localhost, as PHP's reach its own.
+      - _APP_RUST_PORT=80
+      - _APP_EXECUTOR_HOST
+      - _APP_EXECUTOR_SECRET
+      - _APP_FUNCTIONS_RUNTIMES
+      - _APP_SITES_RUNTIMES
+      - _APP_COMPUTE_RUNTIME_STAGES
+      - _APP_COMPUTE_RUNTIME_STAGES_OVERRIDES
+      - _APP_COMPUTE_CPUS
+      - _APP_COMPUTE_MEMORY
+      - _APP_MAINTENANCE_RETENTION_EXECUTION
+      - _APP_VCS_GITHUB_WEBHOOK_SECRET
+      - _APP_REVIEWS_SECRET
+      - _APP_LIMIT_DATABASE_BATCH
+      # PHP serves unmatched paths and requests declined before commit. Without this endpoint
+      # the client receives the original Rust refusal (crates/appwrite/core/src/fallback.rs).
+      - _APP_RUST_FALLBACK_ENDPOINT=http://appwrite
+      # Modules and routes Rust declines, comma-separated: `databases,GET /v1/functions/:functionId`.
+      - _APP_RUST_MODULES
+      - _APP_RUST_ROUTES_DISABLED
+      # Modules and routes past their fallback's expiry, same form: what they decline gets Rust's
+      # own refusal, never PHP (fallback.requests outcome="retired"). Empty retires nothing.
+      - _APP_RUST_FALLBACK_RETIRED
+      - _APP_EDITION
+      - _APP_LOCALE
+      - _APP_REGION
+      - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
+      - _APP_STORAGE_LIMIT
+      - _APP_STORAGE_PREVIEW_LIMIT
+      - _APP_STORAGE_ANTIVIRUS
+      - _APP_STORAGE_ANTIVIRUS_HOST
+      - _APP_STORAGE_ANTIVIRUS_PORT
+      - _APP_STORAGE_DEVICE
+      - _APP_STORAGE_S3_ACCESS_KEY
+      - _APP_STORAGE_S3_SECRET
+      - _APP_STORAGE_S3_REGION
+      - _APP_STORAGE_S3_BUCKET
+      - _APP_STORAGE_S3_ENDPOINT
+      - _APP_STORAGE_S3_PATH_STYLE
+      - _APP_STORAGE_DO_SPACES_ACCESS_KEY
+      - _APP_STORAGE_DO_SPACES_SECRET
+      - _APP_STORAGE_DO_SPACES_REGION
+      - _APP_STORAGE_DO_SPACES_BUCKET
+      - _APP_STORAGE_BACKBLAZE_ACCESS_KEY
+      - _APP_STORAGE_BACKBLAZE_SECRET
+      - _APP_STORAGE_BACKBLAZE_REGION
+      - _APP_STORAGE_BACKBLAZE_BUCKET
+      - _APP_STORAGE_LINODE_ACCESS_KEY
+      - _APP_STORAGE_LINODE_SECRET
+      - _APP_STORAGE_LINODE_REGION
+      - _APP_STORAGE_LINODE_BUCKET
+      - _APP_STORAGE_WASABI_ACCESS_KEY
+      - _APP_STORAGE_WASABI_SECRET
+      - _APP_STORAGE_WASABI_REGION
+      - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE
+      - _APP_CONNECTIONS_STORAGE_CACHE
+      - _APP_STORAGE_CACHE_PERCENT
+      - _APP_IMAGES_RESOURCE_LIMIT_MEMORY
+      - _APP_AUTOGRAVITY_HOST
+      # What avatars fetch: the browser that takes screenshots, the resolvers that check a URL's
+      # host, and the contact in the favicon client's user agent.
+      - _APP_BROWSER_HOST
+      - _APP_DNS
+      - _APP_DNS_EXTERNAL
+      - _APP_EMAIL_SECURITY
+      - _APP_SYSTEM_SECURITY_EMAIL_ADDRESS
+      - _APP_DOMAIN
+      - _APP_CONSOLE_DOMAIN
+      - _APP_DOMAIN_SITES
+      - _APP_DOMAIN_FUNCTIONS
+      - _APP_CONSOLE_URL
+      - _APP_CONSOLE_SCHEMA
+      - _APP_CONSOLE_TRUSTED_PROJECTS
+      - _APP_MIGRATION_HOST
+      - _APP_OPTIONS_FORCE_HTTPS
+      - _APP_OPTIONS_ABUSE
+      - _APP_TRUSTED_HEADERS
+      - _APP_TRUSTED_PROXIES
+      - _APP_COMPRESSION_ENABLED
+      - _APP_COMPRESSION_MIN_SIZE_BYTES
+      - _APP_SYSTEM_RESPONSE_FORMAT
+      - _APP_DB_ADAPTER
+      - _APP_DB_HOST
+      - _APP_DB_PORT
+      - _APP_DB_SCHEMA
+      - _APP_DB_USER
+      - _APP_DB_PASS
+      - _APP_CONNECTIONS_DATABASE
+      - _APP_DOCUMENTSDB
+      - _APP_VECTORSDB
+      - _APP_DB_ADAPTER_VECTORSDB
+      - _APP_DB_HOST_VECTORSDB
+      - _APP_DB_PORT_VECTORSDB
+      - _APP_DB_SCHEMA_VECTORSDB
+      - _APP_DB_USER_VECTORSDB
+      - _APP_DB_PASS_VECTORSDB
+      - _APP_DB_ADAPTER_DOCUMENTSDB
+      - _APP_DB_HOST_DOCUMENTSDB
+      - _APP_DB_PORT_DOCUMENTSDB
+      - _APP_DB_SCHEMA_DOCUMENTSDB
+      - _APP_DB_USER_DOCUMENTSDB
+      - _APP_DB_PASS_DOCUMENTSDB
+      - _APP_CONNECTIONS_DATABASE_DOCUMENTSDB
+      - _APP_CONNECTIONS_DATABASE_VECTORSDB
+      - _APP_DATABASE_SHARED_TABLES
+      - _APP_DATABASE_SHARED_NAMESPACE
+      - _APP_REDIS_HOST
+      - _APP_REDIS_PORT
+      - _APP_REDIS_USER
+      - _APP_REDIS_PASS
+      - _APP_LOCKING_ENABLED
+      - _APP_USAGE_STATS
+      - _APP_USAGE_PASS
+      - _APP_CONNECTIONS_DB_USAGE
+      - _APP_PWNED_PASSWORDS_DSN
+      - _APP_FUNCTIONS_QUEUE_NAME
+      - _APP_WEBHOOK_QUEUE_NAME
+      - _APP_DELETE_QUEUE_NAME
+      - _APP_STATS_USAGE_QUEUE_NAME
+      - _APP_AUDITS_QUEUE_NAME
+      - _APP_MAILS_QUEUE_NAME
+      - _APP_MESSAGING_QUEUE_NAME
+      - _APP_NOTIFICATIONS_QUEUE_NAME
+      - _APP_NOTIFICATIONS_TRACKING_SECRET
+      - _APP_SMTP_HOST
+      - _APP_SMS_PROVIDER
+      - _APP_SYSTEM_EMAIL_ADDRESS
+      - _APP_SYSTEM_EMAIL_NAME
+      - _APP_CONSOLE_ROOT_SESSION
+      - _APP_RUST_LOG
+      - _APP_LOGGING_CONFIG
+      - _APP_VERSION
+      # CPU profiles to Pyroscope, off without a URL (crates/appwrite/core/src/profiling.rs).
+      - _APP_RUST_PROFILING_URL
+      - _APP_RUST_PROFILING_APP
+      - _APP_RUST_PROFILING_RATE
+      - _APP_RUST_PROFILING_INTERVAL
+      - _APP_RUST_PROFILING_LABELS
+      - _APP_CPU_NUM
+      - _APP_CONNECTIONS_MAX
+      - _APP_POOL_CLIENTS
+      - _APP_RUST_DB_PROJECT_SHARE_PERCENT
+      - _APP_WORKER_MAX_COROUTINES
   appwrite-console:
     logging:
       driver: json-file
@@ -372,6 +625,7 @@ services:
       - _APP_LIMIT_REALTIME_QUERIES
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -460,6 +714,7 @@ services:
       - _APP_REALTIME_TAIL_RATE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -533,14 +788,14 @@ services:
       - _APP_MAINTENANCE_RETENTION_USAGE_TTL
       - _APP_STATS_USAGE_QUEUE_NAME
       - _APP_STATS_RESOURCES_QUEUE_NAME
-      - _APP_MAINTENANCE_QUEUE_NAME
       - _APP_STATS_RESOURCES_INTERVAL
       - _APP_WORKERS_NUM=1
-      # Pool sizing only (sum of per-queue caps). Each queue keeps its own maxCoroutines in PHP; databases and maintenance stay at 1.
-      - _APP_WORKER_MAX_COROUTINES=84
+      # Pool sizing only (sum of per-queue caps). Each queue keeps its own maxCoroutines in PHP; databases stays at 1.
+      - _APP_WORKER_MAX_COROUTINES=83
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -615,6 +870,7 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
       - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
@@ -623,6 +879,8 @@ services:
       - _APP_FUNCTIONS_TIMEOUT
       - _APP_SITES_TIMEOUT
       - _APP_COMPUTE_BUILD_TIMEOUT
+      - _APP_COMPUTE_RUNTIME_STAGES
+      - _APP_COMPUTE_RUNTIME_STAGES_OVERRIDES
       - _APP_COMPUTE_CPUS
       - _APP_COMPUTE_MEMORY
       - _APP_OPEN_RUNTIMES_NFT
@@ -677,10 +935,6 @@ services:
       - _APP_MAINTENANCE_RETENTION_AUDIT
       - _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE
       - _APP_MAINTENANCE_RETENTION_RENDITION
-      - _APP_VIDEOS_ENCODE_TIMEOUT
-      - _APP_VIDEOS_THREADS
-      - _APP_VIDEOS_PRESET
-      - _APP_VIDEOS_SPECIFICATION
       - _APP_LIMIT_DATABASE_BATCH
       - _APP_DOCUMENTSDB
       - _APP_VECTORSDB
@@ -713,7 +967,6 @@ services:
       - _APP_MAINTENANCE_RETENTION_USAGE_TTL
       - _APP_STATS_USAGE_QUEUE_NAME
       - _APP_STATS_RESOURCES_QUEUE_NAME
-      - _APP_MAINTENANCE_QUEUE_NAME
       - _APP_STATS_RESOURCES_INTERVAL
       - _APP_LOGGING_FORMAT
       # Combined mode runs functions/executions/messages timers + enqueue coroutines
@@ -722,6 +975,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -747,8 +1001,6 @@ services:
       - _APP_DB_PASS
       - _APP_DATABASE_SHARED_TABLES
       - _APP_FUNCTIONS_SCHEDULE_SPREAD
-      - _APP_MAINTENANCE_INTERVAL
-      - _APP_MAINTENANCE_INACTIVE_INTERVAL
       - _APP_ALERTS_INTERVAL
 
   appwrite-worker-stats-usage:
@@ -828,18 +1080,7 @@ services:
       - _APP_CONNECTIONS_DB_CONSOLE
       - _APP_DATABASE_PLATFORM_NAMESPACE
 
-  appwrite-task-scheduler-maintenance:
-    profiles:
-      - separate
-    extends:
-      service: appwrite-task-scheduler
-    entrypoint: schedule-maintenance
-    container_name: appwrite-task-scheduler-maintenance
-
   appwrite-worker-maintenance:
-    profiles:
-      - separate
-    entrypoint: worker-maintenance
     restart: unless-stopped
     logging:
       driver: json-file
@@ -847,7 +1088,7 @@ services:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-worker-maintenance
-    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-worker-maintenance
     networks:
       - appwrite
     depends_on:
@@ -855,19 +1096,18 @@ services:
       - ${_APP_DB_HOST:-postgresql}
     environment:
       - _APP_ENV
+      - _APP_VERSION
+      - _APP_EDITION
+      - _APP_REGION
+      - _APP_LOGGING_CONFIG
+      - _APP_LOGGING_SERVICE_IDENTIFIER
       - _APP_MEMORY_LIMIT
-      - _APP_WORKERS_NUM=1
-      # One slot at a time: each job re-checks the deletes backlog before every block.
-      - _APP_WORKER_MAX_COROUTINES=1
-      - _APP_WORKER_PER_CORE
-      - _APP_OPENSSL_KEY_V1
-      - _APP_OPENSSL_KEY_V2
-      - _APP_OPENSSL_KEY_CURRENT
-      - _APP_OPENSSL_KEY_OLDEST
-      - _APP_SIGNING_KEY_V1
-      - _APP_SIGNING_KEY_V2
-      - _APP_SIGNING_KEY_CURRENT
-      - _APP_SIGNING_KEY_OLDEST
+      - _APP_TELEMETRY_ENDPOINT_METRICS
+      - _APP_MAINTENANCE_QUEUE_NAME
+      - _APP_DELETE_QUEUE_NAME
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_MAINTENANCE
+      - _APP_CONNECTIONS_QUEUE_DELETES
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -878,24 +1118,8 @@ services:
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
-      - _APP_DB_ADAPTER_VECTORSDB
-      - _APP_DB_HOST_VECTORSDB
-      - _APP_DB_PORT_VECTORSDB
-      - _APP_DB_SCHEMA_VECTORSDB
-      - _APP_DB_USER_VECTORSDB
-      - _APP_DB_PASS_VECTORSDB
-      - _APP_DB_ADAPTER_DOCUMENTSDB
-      - _APP_DB_HOST_DOCUMENTSDB
-      - _APP_DB_PORT_DOCUMENTSDB
-      - _APP_DB_SCHEMA_DOCUMENTSDB
-      - _APP_DB_USER_DOCUMENTSDB
-      - _APP_DB_PASS_DOCUMENTSDB
-      - _APP_CONNECTIONS_DATABASE_DOCUMENTSDB
-      - _APP_CONNECTIONS_DATABASE_VECTORSDB
-      - _APP_LOGGING_CONFIG
-      - _APP_LOGGING_FORMAT
-      - _APP_DATABASE_SHARED_TABLES
-      - _APP_MAINTENANCE_QUEUE_NAME
+      - _APP_CONNECTIONS_DB_CONSOLE
+      - _APP_DATABASE_PLATFORM_NAMESPACE
 
   appwrite-worker-webhooks:
     restart: unless-stopped
@@ -921,6 +1145,7 @@ services:
       - _APP_USAGE_STATS
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -997,6 +1222,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1050,6 +1276,7 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
       - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
@@ -1084,6 +1311,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1150,6 +1378,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1195,6 +1424,8 @@ services:
       - _APP_FUNCTIONS_TIMEOUT
       - _APP_SITES_TIMEOUT
       - _APP_COMPUTE_BUILD_TIMEOUT
+      - _APP_COMPUTE_RUNTIME_STAGES
+      - _APP_COMPUTE_RUNTIME_STAGES_OVERRIDES
       - _APP_COMPUTE_CPUS
       - _APP_COMPUTE_MEMORY
       - _APP_OPEN_RUNTIMES_NFT
@@ -1229,6 +1460,7 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
       - _APP_DATABASE_SHARED_TABLES
       - _APP_DOMAIN_SITES
       - _APP_BUILDS_VOLUME
@@ -1266,6 +1498,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1295,6 +1528,7 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
       - _APP_JOBS_HOST
       - _APP_JOBS_SECRET
       - _APP_COMPUTE_BUILD_SIZE_LIMIT
@@ -1350,6 +1584,7 @@ services:
       - _APP_TELEMETRY_ENDPOINT_METRICS
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1403,16 +1638,14 @@ services:
     extra_hosts:
       - host.docker.internal:host-gateway
   appwrite-worker-videos:
-    profiles:
-      - separate
-    entrypoint: worker-videos
+    restart: unless-stopped
     logging:
       driver: json-file
       options:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-worker-videos
-    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-worker-videos
     networks:
       - appwrite
     volumes:
@@ -1424,35 +1657,49 @@ services:
       - ${_APP_DB_HOST:-postgresql}
     environment:
       - _APP_ENV
+      - _APP_EDITION
+      - _APP_REGION
       - _APP_MEMORY_LIMIT
-      - _APP_WORKERS_NUM=1
-      # Transcoding is CPU-bound, so a single coroutine per worker avoids
-      # oversubscribing cores with concurrent ffmpeg processes.
+      # Transcoding is CPU-bound, so one job at a time avoids oversubscribing
+      # cores with concurrent ffmpeg processes.
       - _APP_WORKER_MAX_COROUTINES=1
-      - _APP_WORKER_PER_CORE
       - _APP_LOGGING_CONFIG
+      - _APP_LOGGING_SERVICE_IDENTIFIER
+      - _APP_TELEMETRY_ENDPOINT_METRICS
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
       - _APP_SIGNING_KEY_V2
       - _APP_SIGNING_KEY_CURRENT
       - _APP_SIGNING_KEY_OLDEST
-      - _APP_DOMAIN
-      - _APP_OPTIONS_FORCE_HTTPS
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
       - _APP_REDIS_PASS
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_VIDEOS
+      - _APP_CONNECTIONS_QUEUE_STATS_USAGE
+      - _APP_VIDEOS_QUEUE_NAME
+      - _APP_STATS_USAGE_QUEUE_NAME
+      - _APP_USAGE_STATS
+      - _APP_CONNECTIONS_CACHE
+      - _APP_CONNECTIONS_PUBSUB
       - _APP_DB_ADAPTER
       - _APP_DB_HOST
       - _APP_DB_PORT
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
+      - _APP_CONNECTIONS_DB_CONSOLE
+      - _APP_CONNECTIONS_DB_PROJECT
+      - _APP_DATABASE_PLATFORM_NAMESPACE
       - _APP_DATABASE_SHARED_TABLES
+      - _APP_DATABASE_MIGRATION_MAPPING
       - _APP_STORAGE_DEVICE
+      - _APP_CONNECTIONS_STORAGE
       - _APP_STORAGE_S3_ACCESS_KEY
       - _APP_STORAGE_S3_SECRET
       - _APP_STORAGE_S3_REGION
@@ -1480,6 +1727,8 @@ services:
       - _APP_VIDEOS_PRESET
       - _APP_VIDEOS_SPECIFICATION
       - _APP_MIGRATION_HOST
+    extra_hosts:
+      - host.docker.internal:host-gateway
   appwrite-worker-certificates:
     profiles:
       - separate
@@ -1507,6 +1756,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1536,6 +1786,50 @@ services:
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_DATABASE_SHARED_TABLES
+
+  # The only scheduler of projects' maintenance, active and inactive.
+  appwrite-task-schedule-maintenance:
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-file: "5"
+        max-size: 10m
+    container_name: appwrite-task-schedule-maintenance
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-task-schedule-maintenance
+    networks:
+      - appwrite
+    depends_on:
+      - redis
+      - ${_APP_DB_HOST:-postgresql}
+    environment:
+      - _APP_ENV
+      - _APP_VERSION
+      - _APP_EDITION
+      - _APP_REGION
+      - _APP_LOGGING_CONFIG
+      - _APP_LOGGING_SERVICE_IDENTIFIER
+      - _APP_MEMORY_LIMIT
+      - _APP_TELEMETRY_ENDPOINT_METRICS
+      - _APP_MAINTENANCE_INTERVAL
+      - _APP_MAINTENANCE_INACTIVE_INTERVAL
+      - _APP_MAINTENANCE_QUEUE_NAME
+      - _APP_DELETE_QUEUE_NAME
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_MAINTENANCE
+      - _APP_CONNECTIONS_QUEUE_DELETES
+      - _APP_REDIS_HOST
+      - _APP_REDIS_PORT
+      - _APP_REDIS_USER
+      - _APP_REDIS_PASS
+      - _APP_DB_ADAPTER
+      - _APP_DB_HOST
+      - _APP_DB_PORT
+      - _APP_DB_SCHEMA
+      - _APP_DB_USER
+      - _APP_DB_PASS
+      - _APP_CONNECTIONS_DB_CONSOLE
+      - _APP_DATABASE_PLATFORM_NAMESPACE
 
   appwrite-worker-executions:
     restart: unless-stopped
@@ -1591,6 +1885,7 @@ services:
       - _APP_WORKER_MAX_COROUTINES=8
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_SIGNING_KEY_V1
       - _APP_SIGNING_KEY_V2
@@ -1700,6 +1995,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1762,6 +2058,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1836,6 +2133,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1911,6 +2209,7 @@ services:
       - _APP_ROUTER_AUTO_CERTIFICATES
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1968,6 +2267,7 @@ services:
       - _APP_DOMAIN_SITES
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -2012,6 +2312,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -2061,6 +2362,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -2109,6 +2411,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1

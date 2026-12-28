@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { AIRegion, type Models } from '@appwrite.io/console'
+import { AIGenerationType, AIRegion, type Models } from '@appwrite.io/console'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Button } from '@/components/ui/button'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
@@ -25,6 +25,7 @@ const PREVIEW_MODELS: Models.AiModel[] = [
 ].map((modelId) => ({
   $id: modelId,
   providerId: 'appwrite',
+  types: [AIGenerationType.Text],
   contextTokens: 400000,
   maxOutputTokens: 128000,
   supportedParameters: PREVIEW_PARAMETERS,

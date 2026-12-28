@@ -55,6 +55,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(200, "embeddingList")],
     sdk_options: SdkOptions::Overloads {
+        deprecated: None,
         summary: Some("Create Text Embedding"),
         parameters: &[Required("texts"), Optional("model")],
         additional: &[],

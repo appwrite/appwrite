@@ -6,7 +6,6 @@
  */
 
 import { useState, useEffect, useRef } from 'react'
-import { Link } from '@tanstack/react-router'
 import { cn } from '@/lib/utils'
 import {
   Loader2,
@@ -19,7 +18,6 @@ import {
   Copy,
   Check,
   Key,
-  AlertTriangle,
   Lock,
   Pencil,
   Trash2,
@@ -43,6 +41,10 @@ import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import { VariableRowContextMenu } from '@/components/global/shared/VariableRowContextMenu'
 import { VariableEditor } from '@/components/global/shared/VariableEditor'
 import {
+  InheritedVariables,
+  OverridesProjectBadge,
+} from '@/components/global/shared/InheritedVariables'
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -55,11 +57,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
 import {
   Table,
   TableBody,
@@ -412,15 +409,11 @@ export type VariablesSettingsCardSettingsProps = VariablesCardSharedProps & {
   /** When set with pagination, enables per-page size options (10 / 25 / 50 / 100). */
   onPageSizeChange?: (limit: number) => void
   itemLabel?: string
-  isVariableEditable?: (v: VariableRecord) => boolean
-  getVariableBadge?: (v: VariableRecord) => string | undefined
-  /** When set, rows whose key exists in this set show a warning (e.g. same name as a project variable). */
-  projectVariableKeysForWarning?: Set<string>
-  /** Tooltip for the duplicate project key warning; defaults to a message using `scopeLabel`. */
-  duplicateProjectKeyTooltip?: string
+  /** Keys set on the project. A row with one of them is marked as overriding it. */
+  projectVariableKeys?: Set<string>
   /**
-   * When set (function/site variables), show a left-column shortcut to project-level variables.
-   * Omit on the project variables page itself.
+   * When set (function/site variables), list the project variables this
+   * resource inherits below its own. Omit on the project variables page itself.
    */
   projectVariablesProjectId?: string | null
 }
@@ -467,16 +460,7 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
   const onPageChange = isWizard ? undefined : props.onPageChange
   const onPageSizeChange = isWizard ? undefined : props.onPageSizeChange
   const itemLabel = isWizard ? 'variables' : (props.itemLabel ?? 'variables')
-  const isVariableEditable = isWizard
-    ? () => true
-    : (props.isVariableEditable ?? (() => true))
-  const getVariableBadge = isWizard ? undefined : props.getVariableBadge
-  const projectVariableKeysForWarning = isWizard
-    ? undefined
-    : props.projectVariableKeysForWarning
-  const duplicateProjectKeyTooltip = isWizard
-    ? undefined
-    : props.duplicateProjectKeyTooltip
+  const projectVariableKeys = isWizard ? undefined : props.projectVariableKeys
   const projectVariablesProjectId = isWizard
     ? undefined
     : props.projectVariablesProjectId
@@ -529,7 +513,12 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
   const currentPage = page + 1
   const hasPagination = limit > 0 && !!onPageChange
 
-  const defaultDuplicateProjectKeyTooltip = `This key is also set on the project. The value in this row overwrites the project default for this ${scopeLabel.toLowerCase()}-only the value here is used in this context.`
+  const ownKeys = new Set(loadedVariables.map((v) => v.key))
+
+  const openOverride = (key: string) => {
+    setCreatePairs([{ key, value: '' }])
+    setShowCreateModal(true)
+  }
 
   const envToObject = (content: string) => parseEnvFile(content)
   const jsonToObject = (content: string) => {
@@ -1070,28 +1059,11 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
           <div
             className={cn(!isWizard && 'flex gap-6 @[600px]:flex-row flex-col')}
           >
-            {description || projectVariablesProjectId ? (
+            {description ? (
               <div className="@[600px]:w-64 shrink-0 space-y-4">
-                {description ? (
-                  <p className="text-[13px] text-muted-foreground">
-                    {t(description)}
-                  </p>
-                ) : null}
-                {projectVariablesProjectId ? (
-                  <Button
-                    asChild
-                    variant="outline"
-                    size="sm"
-                    className="h-9 w-full text-[13px]"
-                  >
-                    <Link
-                      to="/projects/$projectId/settings/variables"
-                      params={{ projectId: projectVariablesProjectId }}
-                    >
-                      {t('Manage project variables')}
-                    </Link>
-                  </Button>
-                ) : null}
+                <p className="text-[13px] text-muted-foreground">
+                  {t(description)}
+                </p>
               </div>
             ) : null}
             <div className="flex-1 min-w-0">
@@ -1297,11 +1269,8 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                           }
 
                           const record = variable as VariableRecord
-                          const editable = isVariableEditable(record)
-                          const badge = getVariableBadge?.(record)
-                          const showProjectKeyWarning =
-                            projectVariableKeysForWarning?.has(record.key) ??
-                            false
+                          const overridesProject =
+                            projectVariableKeys?.has(record.key) ?? false
                           return (
                             <VariableRowContextMenu
                               key={record.$id}
@@ -1334,37 +1303,8 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                               <TableCell className="max-w-0 overflow-hidden px-4 py-3">
                                 <div className="flex items-center gap-2 min-w-0">
                                   <CopyableText value={record.key} />
-                                  {showProjectKeyWarning && (
-                                    <Tooltip>
-                                      <TooltipTrigger asChild>
-                                        <button
-                                          type="button"
-                                          className="inline-flex shrink-0 text-amber-600 hover:text-amber-700 cursor-help rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                          aria-label={t(
-                                            'Same name as a project variable',
-                                          )}
-                                        >
-                                          <AlertTriangle className="h-3.5 w-3.5" />
-                                        </button>
-                                      </TooltipTrigger>
-                                      <TooltipContent
-                                        side="top"
-                                        className="max-w-[280px] text-[12px]"
-                                      >
-                                        {t(
-                                          duplicateProjectKeyTooltip ??
-                                            defaultDuplicateProjectKeyTooltip,
-                                        )}
-                                      </TooltipContent>
-                                    </Tooltip>
-                                  )}
-                                  {badge && (
-                                    <Badge
-                                      variant="secondary"
-                                      className="shrink-0 text-[11px]"
-                                    >
-                                      {t(badge)}
-                                    </Badge>
+                                  {overridesProject && (
+                                    <OverridesProjectBadge />
                                   )}
                                 </div>
                               </TableCell>
@@ -1384,8 +1324,7 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                                 )}
                               </TableCell>
                               <TableCell className="px-4 py-3">
-                                {editable && (
-                                  <DropdownMenu>
+                                <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
                                       <RowActionsMenuTrigger
                                         compact
@@ -1433,7 +1372,6 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                                       </DropdownMenuItem>
                                     </DropdownMenuContent>
                                   </DropdownMenu>
-                                )}
                               </TableCell>
                             </TableRow>
                             </VariableRowContextMenu>
@@ -1458,6 +1396,14 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                   )}
                 </>
               )}
+
+              {projectVariablesProjectId ? (
+                <InheritedVariables
+                  projectId={projectVariablesProjectId}
+                  ownKeys={ownKeys}
+                  onOverride={openOverride}
+                />
+              ) : null}
             </div>
           </div>
         </div>

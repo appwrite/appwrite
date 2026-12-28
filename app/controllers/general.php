@@ -16,6 +16,7 @@ use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Publisher\Certificate;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Extend\Exception as AppwriteException;
+use Appwrite\Functions\Logs;
 use Appwrite\Functions\Validator\Headers;
 use Appwrite\Geo\Geo;
 use Appwrite\Locking\Lock;
@@ -110,7 +111,11 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
     }
 
     if ($rule->getAttribute('status') !== RULE_STATUS_VERIFIED && $rule->getAttribute('owner') !== RULE_OWNER_APPWRITE && ProxyAction::isContested($rule)) {
-        $rule = new Document();
+        // A certificate is issued only once the rule's DNS passed, so an issued one keeps serving: a refused claim must not take it offline
+        $certificate = $authorization->skip(fn () => $dbForPlatform->getDocument('certificates', $rule->getAttribute('certificateId') ?? ''));
+        if (empty($certificate->getAttribute('issueDate'))) {
+            $rule = new Document();
+        }
     }
 
     $errorView = __DIR__ . '/../views/general/error.phtml';
@@ -813,25 +818,9 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
                 }
             }
 
-            // Truncate logs if they exceed the limit
-            $maxLogLength = APP_FUNCTION_LOG_LENGTH_LIMIT;
-            $logs = $executionResponse['logs'] ?? '';
+            $logs = Logs::truncate('Logs', $executionResponse['logs'] ?? null, APP_FUNCTION_LOG_LENGTH_LIMIT);
+            $errors = Logs::truncate('Errors', $executionResponse['errors'] ?? null, APP_FUNCTION_ERROR_LENGTH_LIMIT);
 
-            if (\is_string($logs) && \strlen($logs) > $maxLogLength) {
-                $warningMessage = "[WARNING] Logs truncated. The output exceeded {$maxLogLength} characters.\n";
-                $maxContentLength = $maxLogLength - \strlen($warningMessage);
-                $logs = $warningMessage . \substr($logs, -$maxContentLength);
-            }
-
-            // Truncate errors if they exceed the limit
-            $maxErrorLength = APP_FUNCTION_ERROR_LENGTH_LIMIT;
-            $errors = $executionResponse['errors'] ?? '';
-
-            if (\is_string($errors) && \strlen($errors) > $maxErrorLength) {
-                $warningMessage = "[WARNING] Errors truncated. The output exceeded {$maxErrorLength} characters.\n";
-                $maxContentLength = $maxErrorLength - \strlen($warningMessage);
-                $errors = $warningMessage . \substr($errors, -$maxContentLength);
-            }
             /** Update execution status */
             $status = $executionResponse['statusCode'] >= 500 ? 'failed' : 'completed';
             $execution->setAttribute('status', $status);
@@ -859,7 +848,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             }
         } finally {
             $bus->dispatch(new ExecutionCompleted(
-                execution: $execution->getArrayCopy(),
+                execution: Logs::entry($execution),
                 project: $project->getArrayCopy(),
                 spec: $spec,
                 resource: $resource->getArrayCopy(),
@@ -951,22 +940,6 @@ Http::init()
         $geoRecord = $geo->get($request->getIP());
         $country = $geoRecord->isEmpty() ? '' : strtolower($geoRecord->getCountryCode());
 
-        $queryKeys = '';
-        $rawQuery = parse_url($uri, PHP_URL_QUERY);
-        if (is_string($rawQuery) && $rawQuery !== '') {
-            $queryKeySet = [];
-            foreach (explode('&', $rawQuery) as $pair) {
-                if ($pair === '') {
-                    continue;
-                }
-                $key = strtolower(urldecode(explode('=', $pair, 2)[0]));
-                if ($key !== '') {
-                    $queryKeySet[$key] = true;
-                }
-            }
-            $queryKeys = implode(',', array_keys($queryKeySet));
-        }
-
         $usage
             ->setPath($uri)
             ->setMethod($request->getMethod())
@@ -979,7 +952,7 @@ Http::init()
             ->setProtocol(strtolower($request->getProtocol()))
             ->setAccept($request->getHeaderLine('accept', ''))
             ->setAcceptLanguage($request->getHeaderLine('accept-language', ''))
-            ->setQueryKeys($queryKeys)
+            ->setQuery((string) $request->getServer('query_string', ''))
             ->setRegion(System::getEnv('_APP_REGION', 'default'))
             ->setService($parts[1] ?? $parts[0])
             ->setResourceType('')
@@ -1861,5 +1834,5 @@ if (!empty(Method::getErrors())) {
 
 // Modules
 
-$platform = $specPlatform ?? new Appwrite();
+$platform = new Appwrite();
 $platform->init(Service::TYPE_HTTP);

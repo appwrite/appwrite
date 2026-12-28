@@ -4,6 +4,8 @@
 //! `Interleaving\Refresh` is [`Tweaked::refresh_once`], which writes through
 //! the adapter as PHP's `updateDocument()` from inside `find()` does.
 //!
+//! The deadlock that ends an enclosing transaction is 10.5.2's.
+//!
 //! Not ported here: the cases that write right before the delete reaches
 //! the engine (`beforeDelete`: the contention retries, which need a write
 //! detached from the open transaction) and the SQLite, Pool and
@@ -16,9 +18,11 @@ use super::s;
 use crate::adapter::Adapter;
 use crate::attribute::Attribute;
 use crate::database::Database;
+use crate::database::Hook;
 use crate::database::testing::block_on;
-use crate::database::testing_memory::{Tweaked, collection, database_on, doc};
+use crate::database::testing_memory::{Recorder, Tweaked, collection, database_on, doc};
 use crate::document::Document;
+use crate::event::{Domain, Event};
 use crate::permission::{Permission, PermissionType};
 use crate::query::Query;
 use crate::role::Role;
@@ -136,6 +140,33 @@ fn the_limit_counts_the_documents_found_so_a_kept_document_is_not_replaced() {
 
         assert_eq!(count, 3);
         assert_eq!(stored(&db).await, ["b", "e"]);
+    });
+}
+
+// PHP: testADeadlockThatLosesTheEnclosingTransactionReportsOnlyTheRetryThatCommitted,
+// `$this->assertSame([4], $events->counts, ...)`.
+#[test]
+fn a_deadlock_that_loses_the_enclosing_transaction_reports_only_the_retry_that_committed() {
+    block_on(async {
+        let (db, engine) = race().await;
+        seed(&db, &[("a", EXPIRED), ("b", EXPIRED), ("c", EXPIRED), ("d", EXPIRED)]).await;
+        engine.deadlock_on_delete(2);
+        let events = Arc::new(Recorder::default());
+        db.add_hook(Hook::lifecycle(events.clone())).unwrap();
+
+        let count = db.with_transaction(|| db.delete_documents(PRESENCES, vec![expired()], 2, None)).await.unwrap();
+
+        assert_eq!(count, 4);
+        assert!(stored(&db).await.is_empty());
+        let counts: Vec<i64> = events
+            .received(Event::DocumentsDelete)
+            .iter()
+            .filter_map(|event| match event {
+                Domain::DocumentBatchDeleted { count, .. } => Some(*count),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(counts, [4], "the batch the deadlock rolled back is not announced");
     });
 }
 

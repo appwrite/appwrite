@@ -29,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { providerFilter } from '@/lib/ai/generation-links'
+import { providerUsageFilter } from '@/lib/ai/usage-links'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
@@ -41,6 +42,7 @@ import {
   openInNewWindow,
 } from '@/lib/utils/context-menu'
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
+import { ViewAIUsageMenuItem } from '../../../shared/ViewAIUsage'
 import { ViewGenerationsMenuItem } from '../../../shared/ViewGenerations'
 import { getCreateGenerationSearch } from '../../_components/CreateGenerationButton'
 
@@ -105,7 +107,7 @@ export function ProviderRowActions({
           disabled={!provider.enabled || !canCreateGenerations}
         >
           <Link
-            to="/projects/$projectId/ai"
+            to="/projects/$projectId/ai/generations"
             params={{ projectId }}
             search={getCreateGenerationSearch({ provider: provider.$id })}
             className={menuItemRowClassName}
@@ -119,6 +121,10 @@ export function ProviderRowActions({
         <ViewGenerationsMenuItem
           projectId={projectId}
           filters={[providerFilter(provider.$id)]}
+        />
+        <ViewAIUsageMenuItem
+          projectId={projectId}
+          filters={[providerUsageFilter(provider.$id)]}
         />
         <DropdownMenuItem
           disabled={!canWrite || togglePending}

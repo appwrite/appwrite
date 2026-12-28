@@ -88,6 +88,41 @@ async fn orders_and_privacy() {
     assert_eq!(r[2].uri().path(), "/core/v1/domains/example.org:renew");
     assert_eq!(r[3].method(), "PATCH");
     assert_eq!(r[3].body().as_ref(), br#"{"privacyEnabled":false}"#);
+
+    let records = r#"{"dnssec":[{"domainName":"example.org","keyTag":1,"algorithm":13,"digestType":2,"digest":"ab12"},{"domainName":"example.org","keyTag":2,"algorithm":8,"digestType":2,"digest":"CD34"}]}"#;
+    let signer = DelegationSigner::new(1, 13, 2, "ab12");
+    s.reply(200, records);
+    assert_eq!(
+        a.get_delegation_signers(domain).await.unwrap(),
+        [signer.clone(), DelegationSigner::new(2, 8, 2, "CD34")]
+    );
+    s.reply(200, "{}");
+    a.add_delegation_signer(domain, &signer).await.unwrap();
+    let r = s.take();
+    assert_eq!(format!("{} {}", r[1].method(), r[1].uri().path()), "POST /core/v1/domains/example.org/dnssec");
+    assert_eq!(r[1].body().as_ref(), br#"{"keyTag":1,"algorithm":13,"digestType":2,"digest":"AB12"}"#);
+
+    s.reply(200, records);
+    s.reply(204, "");
+    s.reply(204, "");
+    a.remove_dnssec(domain).await.unwrap();
+    let calls: Vec<_> = s.take().iter().map(|r| format!("{} {}", r.method(), r.uri().path())).collect();
+    assert_eq!(
+        calls,
+        [
+            "GET /core/v1/domains/example.org/dnssec",
+            "DELETE /core/v1/domains/example.org/dnssec/AB12",
+            "DELETE /core/v1/domains/example.org/dnssec/CD34",
+        ]
+    );
+    s.timeout();
+    assert!(matches!(
+        a.remove_delegation_signer(domain, &signer).await,
+        Err(Error::Unconfirmed { operation: "removeDelegationSigner", .. })
+    ));
+    s.reply(200, records);
+    s.timeout();
+    assert!(matches!(a.remove_dnssec(domain).await, Err(Error::Unconfirmed { operation: "removeDnssec", .. })));
 }
 #[tokio::test]
 async fn verification_pages_and_resend() {

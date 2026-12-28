@@ -101,6 +101,7 @@ import {
   serializeRowDataForApi,
   type PendingRowCellEdit,
 } from '@/lib/database-row-inline-edits'
+import { stripSystemRowAttributes } from '@/lib/database-row-save'
 import {
   buildIdLookupQueryBatches,
   fetchLookupBatches,
@@ -3531,8 +3532,7 @@ export async function updateProjectTableRow(
   const projectSdk = sdk.forProject(projectId)
   const kind = resolveProjectDatabaseType(dbKind)
 
-  const payload = { ...data } as Record<string, unknown>
-  if (payload.$id) delete payload.$id
+  const payload = stripSystemRowAttributes(data)
 
   if (kind === DatabaseType.Documentsdb) {
     const updated = await projectSdk.documentsDB.updateDocument({

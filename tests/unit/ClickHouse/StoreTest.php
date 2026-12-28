@@ -21,29 +21,47 @@ final class StoreTest extends TestCase
 
         $this->store($client)->setup();
 
-        $create = (string) $client->requests[1]->getBody();
+        $create = (string) $client->requests[2]->getBody();
         $this->assertStringContainsString('CREATE TABLE IF NOT EXISTS `appwrite`.`requests`', $create);
+        $this->assertStringContainsString('ENGINE = ReplacingMergeTree(version)', $create);
         $this->assertStringContainsString("readRoles Array(String),\nmethod LowCardinality(String),\ntags Array(String),\ncached UInt8,\nsize Nullable(UInt64),\ndocument String CODEC(ZSTD(3))", $create);
         $this->assertStringContainsString('ORDER BY (projectId, id)', $create);
         $this->assertStringNotContainsString('PARTITION BY', $create);
-        $alter = (string) $client->requests[2]->getBody();
+        $alter = (string) $client->requests[3]->getBody();
         $this->assertStringContainsString("ADD COLUMN IF NOT EXISTS method LowCardinality(String) AFTER readRoles,\nADD COLUMN IF NOT EXISTS tags Array(String) AFTER method,\nADD COLUMN IF NOT EXISTS cached UInt8 AFTER tags,\nADD COLUMN IF NOT EXISTS size Nullable(UInt64) AFTER cached,\nADD COLUMN IF NOT EXISTS expiresAt DateTime64(6)", $alter);
-        $this->assertStringContainsString("MODIFY TTL if(expiresAt = toDateTime64('2299-12-31 23:59:59', 6), parseDateTime64BestEffort(createdAt) + toIntervalSecond(1209600 * (1 + deleted)), expiresAt) DELETE", (string) $client->requests[3]->getBody());
+        $this->assertStringContainsString("MODIFY TTL if(expiresAt = toDateTime64('2299-12-31 23:59:59', 6), parseDateTime64BestEffort(createdAt) + toIntervalSecond(1209600 * (1 + deleted)), expiresAt) DELETE", (string) $client->requests[4]->getBody());
+    }
+
+    public function testCreatesAReplicatedTableInAReplicatedDatabase(): void
+    {
+        $client = new CapturingClient([new Response(200), $this->jsonResponse([['engine' => 'Replicated']])]);
+
+        $this->store($client)->setup();
+
+        $lookup = (string) $client->requests[1]->getBody();
+        $this->assertStringContainsString('SELECT engine FROM system.databases WHERE name = {database:String}', $lookup);
+        $this->assertStringContainsString('appwrite', $lookup);
+        $this->assertStringContainsString('ENGINE = ReplicatedReplacingMergeTree(version)', (string) $client->requests[2]->getBody());
+
+        // Any other database engine keeps the table on the one server.
+        $client = new CapturingClient([new Response(200), $this->jsonResponse([['engine' => 'Atomic']])]);
+        $this->store($client)->setup();
+        $this->assertStringContainsString('ENGINE = ReplacingMergeTree(version)', (string) $client->requests[2]->getBody());
     }
 
     public function testZeroRetentionRemovesTheTtlATableStillHas(): void
     {
-        $client = new CapturingClient([new Response(200), new Response(200), new Response(200), $this->jsonResponse([['tables' => 1]])]);
+        $client = new CapturingClient([new Response(200), new Response(200), new Response(200), new Response(200), $this->jsonResponse([['tables' => 1]])]);
 
         $this->store($client, retention: 0)->setup();
 
-        $this->assertStringContainsString("DEFAULT toDateTime64('2299-12-31 23:59:59', 6) AFTER document", (string) $client->requests[2]->getBody());
-        $this->assertStringContainsString("engine_full LIKE '% TTL %'", (string) $client->requests[3]->getBody());
-        $this->assertStringContainsString('ALTER TABLE `appwrite`.`requests` REMOVE TTL', (string) $client->requests[4]->getBody());
+        $this->assertStringContainsString("DEFAULT toDateTime64('2299-12-31 23:59:59', 6) AFTER document", (string) $client->requests[3]->getBody());
+        $this->assertStringContainsString("engine_full LIKE '% TTL %'", (string) $client->requests[4]->getBody());
+        $this->assertStringContainsString('ALTER TABLE `appwrite`.`requests` REMOVE TTL', (string) $client->requests[5]->getBody());
 
-        $client = new CapturingClient([new Response(200), new Response(200), new Response(200), $this->jsonResponse([['tables' => 0]])]);
+        $client = new CapturingClient([new Response(200), new Response(200), new Response(200), new Response(200), $this->jsonResponse([['tables' => 0]])]);
         $this->store($client, retention: 0)->setup();
-        $this->assertCount(4, $client->requests);
+        $this->assertCount(5, $client->requests);
     }
 
     public function testZeroRetentionWritesRowsThatNeverExpire(): void
@@ -138,7 +156,7 @@ final class StoreTest extends TestCase
 
         $client = new CapturingClient();
         (new RequestStore(dsn: 'http://appwrite:secret@clickhouse:8123/_app_write2', client: $client))->setup();
-        $this->assertStringContainsString('`_app_write2`.`requests`', (string) $client->requests[1]->getBody());
+        $this->assertStringContainsString('`_app_write2`.`requests`', (string) $client->requests[2]->getBody());
     }
 
     public function testArrayColumnsMatchOnTheirElements(): void

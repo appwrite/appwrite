@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Messaging\Http\Providers;
 
+use Appwrite\Database\Searches;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -57,10 +58,11 @@ class XList extends Action
             ->inject('dbForProject')
             ->inject('authorization')
             ->inject('response')
+            ->inject('searches')
             ->callback($this->action(...));
     }
 
-    public function action(array $queries, string $search, bool $includeTotal, Database $dbForProject, Authorization $authorization, Response $response)
+    public function action(array $queries, string $search, bool $includeTotal, Database $dbForProject, Authorization $authorization, Response $response, Searches $searches)
     {
         try {
             $queries = Query::parseQueries($queries);
@@ -91,8 +93,12 @@ class XList extends Action
             $cursor->setValue($cursorDocument);
         }
         try {
-            $providers = $dbForProject->find('providers', $queries);
-            $total = $includeTotal ? $dbForProject->count('providers', $queries, APP_LIMIT_COUNT) : 0;
+            [$providers, $total] = $searches->run(
+                $dbForProject,
+                $queries,
+                fn (): array => $dbForProject->find('providers', $queries),
+                $includeTotal ? fn (): int => $dbForProject->count('providers', $queries, APP_LIMIT_COUNT) : null,
+            );
         } catch (OrderException $e) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$e->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
         }

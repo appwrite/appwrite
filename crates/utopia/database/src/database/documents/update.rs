@@ -19,9 +19,48 @@ use crate::relationship::{RelationshipSide, RelationshipType};
 use crate::validator::authorization::Input;
 use crate::validator::partial_structure::PartialStructure;
 use crate::validator::structure::Structure;
-use crate::value::{Ext, Str, Value};
+use crate::value::{Array, Ext, Str, Value};
 
 impl Database {
+    /// Unmodified attributes whose decode filters were turned off during this update's internal
+    /// read (`!is_filtering()` or listed in `filter_exclusions()`).
+    ///
+    /// Returns `(skip_encode, restore_stored)`:
+    /// - `skip_encode`: every unmodified attribute with at least one skipped filter, so `encode`
+    ///   does not corrupt raw values or fail on unregistered filters.
+    /// - `restore_stored`: the subset with *partial* exclusions (some filters decoded `old` while
+    ///   others were skipped), which `keep_undecoded` restores from storage so a partially decoded
+    ///   value (such as decrypted plaintext under `skip_filters(["json"])`) is never persisted.
+    fn skipped_unmodified(&self, collection: &Collection, requested: &Document) -> Result<(Vec<String>, Vec<String>)> {
+        let filtering = self.is_filtering();
+        let excluded = self.filter_exclusions();
+        if filtering && excluded.as_ref().is_none_or(|e| e.is_empty()) {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let mut skip_encode = Vec::new();
+        let mut restore_stored = Vec::new();
+        for attribute in collection.attributes()? {
+            if attribute.filters.is_empty() || requested.has(&attribute.key) {
+                continue;
+            }
+            if !filtering {
+                skip_encode.push(attribute.key.clone());
+                continue;
+            }
+            if let Some(off) = excluded.as_ref() {
+                let any_skipped = attribute.filters.iter().any(|f| off.iter().any(|(n, _)| n == f));
+                if any_skipped {
+                    skip_encode.push(attribute.key.clone());
+                    let all_skipped = attribute.filters.iter().all(|f| off.iter().any(|(n, _)| n == f));
+                    if !all_skipped {
+                        restore_stored.push(attribute.key.clone());
+                    }
+                }
+            }
+        }
+        Ok((skip_encode, restore_stored))
+    }
+
     /// Sets the attributes `keys` ([`undecoded`]) of the encoded `document` to what the stored row
     /// of `old` holds: encoding a value that did not decode would lose what is stored. A key whose
     /// stored value is null or absent is left as encoded.
@@ -104,6 +143,7 @@ impl Database {
             }
 
             let collection = self.silent(self.get_collection(collection)).await?;
+            self.check_nesting(&collection, &document).await?;
             let preparation = self.nested_preparation(None, true);
             let new_updated_at = document.updated_at().map(str::to_owned);
             let target = metadata_target(&collection, id);
@@ -113,6 +153,7 @@ impl Database {
                     let (collection, document, preparation, new_updated_at) =
                         (&collection, document.clone(), &preparation, &new_updated_at);
                     async move {
+                        super::super::readback::begin_links(collection);
                         let authorization = self.authorization();
                         let old = authorization
                             .skip(self.silent(self.skip_query_hooks(self.read_document(
@@ -123,6 +164,7 @@ impl Database {
                             ))))
                             .await?
                             .0;
+                        let pre = super::super::readback::take_grants(collection.id(), id);
                         if old.is_empty() {
                             return Ok((Document::empty(), false));
                         }
@@ -194,9 +236,13 @@ impl Database {
                             }
                         }
 
+                        let mut date_sent = false;
                         if should_update && !keep_date {
                             let updated_at = match new_updated_at {
-                                Some(u) if self.is_preserving_dates() => u.clone(),
+                                Some(u) if self.is_preserving_dates() => {
+                                    date_sent = true;
+                                    u.clone()
+                                }
                                 _ => time,
                             };
                             let value = Value::Str(Str::from(updated_at));
@@ -218,8 +264,14 @@ impl Database {
                             }
                         }
 
-                        let undecoded = undecoded(collection, &old, &document)?;
-                        let mut document = self.encode(collection, document, true).await?;
+                        let (skipped, restore_stored) = self.skipped_unmodified(collection, &requested)?;
+                        let mut undecoded = undecoded(collection, &old, &document)?;
+                        for key in restore_stored {
+                            if !undecoded.contains(&key) {
+                                undecoded.push(key);
+                            }
+                        }
+                        let mut document = self.encode_skipping(collection, document, true, &skipped).await?;
                         self.keep_undecoded(collection, &old, &mut document, &undecoded).await?;
 
                         if self.is_validating() {
@@ -251,7 +303,7 @@ impl Database {
                             .await?;
 
                         let mut document = self.cast_after_document(collection, document)?;
-                        super::super::readback::observe_update(self, collection, &old, &requested);
+                        super::super::readback::observe_update(self, collection, &old, &requested, date_sent, pre);
                         self.observe_written(collection.id(), &old);
                         self.join(Event::DocumentUpdate, || Domain::DocumentUpdated {
                             collection: collection.id().to_owned(),
@@ -318,7 +370,7 @@ impl Database {
             if !listeners.is_empty() {
                 let event =
                     Domain::DocumentUpdated { collection: collection.id().to_owned(), document: document.clone() };
-                self.dispatch(&event, &listeners).await?;
+                self.dispatch_update(event, listeners).await?;
             }
 
             Ok(document)
@@ -484,6 +536,7 @@ impl Database {
         if updates.is_empty() {
             return Ok(0);
         }
+        self.check_nesting(&collection, &updates).await?;
 
         if self.checks_grants()
             && self.relationship_hook().is_some_and(|h| h.is_enabled())
@@ -597,8 +650,10 @@ impl Database {
             }
             new.extend(queries.iter().cloned());
 
-            let batch =
-                self.silent(self.skip_query_hooks(self.fetch(&collection, new, PermissionType::Update, false))).await?;
+            // In an enclosing transaction the callback checks the original timestamp.
+            // Keep the entire batch stable from this read through the write.
+            let read = self.fetch_read(&collection, new, PermissionType::Update, false, self.adapter().locks_rows());
+            let batch = self.silent(self.skip_query_hooks(read)).await?.documents;
 
             if batch.is_empty() {
                 break;
@@ -647,7 +702,9 @@ impl Database {
 
                             self.assert_not_updated_after_request(document.updated_at(), true)?;
 
-                            let encoded = self.encode(collection, new, true).await?;
+                            let undecoded = undecoded(collection, document, &new)?;
+                            let mut encoded = self.encode(collection, new, true).await?;
+                            self.keep_undecoded(collection, document, &mut encoded, &undecoded).await?;
                             written.push(self.cast_before(collection, encoded)?);
                         }
 
@@ -744,28 +801,42 @@ pub(crate) fn reject_joins(queries: &[Query], message: &str) -> Result<()> {
 /// with one) and that it leaves as `old` has them. One with both `json` and `encrypt` is also
 /// taken when it is an empty list, which is what `json` decodes any other text to.
 pub(crate) fn undecoded(collection: &Collection, old: &Document, document: &Document) -> Result<Vec<String>> {
-    let failed = |value: &Value| match value {
-        Value::Array(items) => items.values().any(|item| matches!(item, Value::Bool(false))),
-        value => matches!(value, Value::Bool(false)),
-    };
     let filtered = |attribute: &Attribute, name: &str| attribute.filters.iter().any(|filter| filter == name);
     let maybe_failed = |attribute: &Attribute, value: &Value| {
         matches!(value, Value::Array(items) if items.is_empty())
             && filtered(attribute, Filter::Json.as_str())
             && filtered(attribute, "encrypt")
     };
-    let kept = |attribute: &Attribute| {
-        old.raw(&attribute.key).is_some_and(|stored| {
-            (failed(stored) || maybe_failed(attribute, stored))
-                && document.raw(&attribute.key).is_some_and(|v| values_equal(v, stored))
-        })
+    let mut keys = Vec::new();
+    for attribute in collection.attributes()? {
+        let key = &attribute.key;
+        let (Some(stored), Some(value)) = (old.raw(key), document.raw(key)) else { continue };
+        if (decode_failed(attribute, stored) || maybe_failed(attribute, stored)) && is_as_read(key, value, stored)? {
+            keys.push(key.clone());
+        }
+    }
+    Ok(keys)
+}
+
+/// Whether a filter of `attribute` could not decode what is stored: it was read as `false`, or as
+/// a list with one.
+pub(crate) fn decode_failed(attribute: &Attribute, read: &Value) -> bool {
+    !attribute.filters.is_empty()
+        && match read {
+            Value::Array(items) => items.values().any(|item| matches!(item, Value::Bool(false))),
+            value => matches!(value, Value::Bool(false)),
+        }
+}
+
+/// Whether `value` is what `key` was read as (`isAsRead()`). A document changes the items with an
+/// ID it is constructed with, so both are constructed again before they are compared.
+pub(crate) fn is_as_read(key: &str, value: &Value, read: &Value) -> Result<bool> {
+    let constructed = |value: &Value| -> Result<Value> {
+        let mut attributes = Array::new();
+        attributes.set(str_key(key), value.clone());
+        Ok(Value::Array(Document::new(attributes)?.array_copy()))
     };
-    Ok(collection
-        .attributes()?
-        .iter()
-        .filter(|attribute| !attribute.filters.is_empty() && kept(attribute))
-        .map(|attribute| attribute.key.clone())
-        .collect())
+    Ok(values_equal(&constructed(value)?, &constructed(read)?))
 }
 
 /// Sets each of `keys` back to its stored value, or removes it when the

@@ -261,17 +261,6 @@
         "avatars.deletePhoto": [
             "userId"
         ],
-        "avatars.getTeamPhoto": [
-            "teamId",
-            "width",
-            "height",
-            "quality",
-            "output"
-        ],
-        "avatars.updateTeamPhoto": [
-            "teamId",
-            "file"
-        ],
         "avatars.deleteTeamPhoto": [
             "teamId"
         ],
@@ -345,9 +334,20 @@
             "quality",
             "output"
         ],
+        "avatars.getTeamPhoto": [
+            "teamId",
+            "width",
+            "height",
+            "quality",
+            "output"
+        ],
         "avatars.updatePhoto": [
             "file",
             "userId"
+        ],
+        "avatars.updateTeamPhoto": [
+            "teamId",
+            "file"
         ],
         "databases.createDocument": [
             "databaseId",
@@ -1333,17 +1333,6 @@
         "avatars.deletePhoto": [
             "userId"
         ],
-        "avatars.getTeamPhoto": [
-            "teamId",
-            "width",
-            "height",
-            "quality",
-            "output"
-        ],
-        "avatars.updateTeamPhoto": [
-            "teamId",
-            "file"
-        ],
         "avatars.deleteTeamPhoto": [
             "teamId"
         ],
@@ -1417,9 +1406,20 @@
             "quality",
             "output"
         ],
+        "avatars.getTeamPhoto": [
+            "teamId",
+            "width",
+            "height",
+            "quality",
+            "output"
+        ],
         "avatars.updatePhoto": [
             "file",
             "userId"
+        ],
+        "avatars.updateTeamPhoto": [
+            "teamId",
+            "file"
         ],
         "console.getEmailTemplate": [
             "templateId",
@@ -3139,6 +3139,10 @@
             "notificationId",
             "read"
         ],
+        "notifications.updateMany": [
+            "read",
+            "queries"
+        ],
         "organization.createEphemeralProjectKey": [
             "projectId",
             "scopes",
@@ -4192,6 +4196,10 @@
             "siteId",
             "queries",
             "total"
+        ],
+        "sites.listRuntimes": [
+            "total",
+            "queries"
         ],
         "sites.listSpecifications": [
             "type",
@@ -5970,17 +5978,6 @@
         "avatars.deletePhoto": [
             "userId"
         ],
-        "avatars.getTeamPhoto": [
-            "teamId",
-            "width",
-            "height",
-            "quality",
-            "output"
-        ],
-        "avatars.updateTeamPhoto": [
-            "teamId",
-            "file"
-        ],
         "avatars.deleteTeamPhoto": [
             "teamId"
         ],
@@ -6054,9 +6051,20 @@
             "quality",
             "output"
         ],
+        "avatars.getTeamPhoto": [
+            "teamId",
+            "width",
+            "height",
+            "quality",
+            "output"
+        ],
         "avatars.updatePhoto": [
             "file",
             "userId"
+        ],
+        "avatars.updateTeamPhoto": [
+            "teamId",
+            "file"
         ],
         "databases.create": [
             "databaseId",
@@ -8729,6 +8737,10 @@
             "siteId",
             "queries",
             "total"
+        ],
+        "sites.listRuntimes": [
+            "total",
+            "queries"
         ],
         "sites.listSpecifications": [
             "type",

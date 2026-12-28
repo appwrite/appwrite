@@ -73,6 +73,17 @@ final class ConcurrencyTest extends TestCase
         $this->assertSame([], $written);
     }
 
+    public function testNewestRowOffABucketBoundaryStillResumesOnABucket(): void
+    {
+        // Another writer's zero, 2m12s into the bucket before, is the newest row.
+        $written = $this->sample(
+            gauge: [self::metric('478539', 0, '2026-09-08 11:52:12')],
+            events: [self::metric('356187', 2, self::BUCKET)],
+        );
+
+        $this->assertSame([['tenant' => '356187', 'value' => 2, 'time' => self::BUCKET]], $written);
+    }
+
     public function testDenseReadIsPagedUntilExhausted(): void
     {
         // Page one fills mid-way through 11:55, so that bucket is dropped and

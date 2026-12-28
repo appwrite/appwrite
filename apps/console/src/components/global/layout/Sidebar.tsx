@@ -110,6 +110,9 @@ const INIT_5_LAUNCHES = {
   reviews: '2026-12-04',
 } as const
 
+/** First Console release with the AI service. */
+const AI_LAUNCHED_ON = '2026-12-18'
+
 const isNewItem = (item: NavItem, now: Date) => {
   if (!item.launchedOn) return false
   const [year, month, day] = item.launchedOn.split('-').map(Number)
@@ -254,6 +257,7 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           label: sidebarCopy.items.ai,
           icon: AI_PRODUCT_ICON,
           path: `/projects/${projectId}/ai`,
+          launchedOn: AI_LAUNCHED_ON,
         },
       ],
     },
@@ -296,7 +300,6 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           label: sidebarCopy.items.logs,
           icon: FileText,
           path: `/projects/${projectId}/logs`,
-          comingSoon: true,
         },
         {
           id: 'usage',
@@ -393,18 +396,7 @@ export function ConsoleSidebar({
 
   const visibleCategories = useMemo(() => {
     const { navCategories: categories } = getNavItems(projectId, sidebarCopy)
-    // Logs leaves "Soon" once runtime logs are on. Cloud only: self-hosted
-    // doesn't serve `/v1/logs`.
-    const logsReady = isCloudProfile() && features.runtimeLogs
     return categories
-      .map((cat) => ({
-        ...cat,
-        items: cat.items.map((item) =>
-          item.id === 'logs' && logsReady
-            ? { ...item, comingSoon: false }
-            : item,
-        ),
-      }))
       .map((cat) => ({
         ...cat,
         items: (isDebugModeOpen
@@ -415,7 +407,8 @@ export function ConsoleSidebar({
             return features.usageStats && canSeeUsageNav(access, features)
           if (item.id === 'activity')
             return features.activity && canSeeActivityNav(access, features)
-          if (item.id === 'firewall')
+          // Cloud only: self-hosted has no Firewall or `/v1/logs`.
+          if (item.id === 'firewall' || item.id === 'logs')
             return (
               isCloudProfile() &&
               canSeeProjectNavItem(access, features, item.id)

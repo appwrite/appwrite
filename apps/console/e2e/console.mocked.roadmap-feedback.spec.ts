@@ -8,8 +8,9 @@ import { appwriteApiPath } from './helpers/appwrite-url'
  * 2027 roadmap feedback (mocked API).
  *
  * The header strip asks accounts that signed up at least 90 days ago and
- * belong to a Pro organization. Its form files the answers as a feedback
- * conversation, and sending or dismissing hides the strip on that account.
+ * belong to an organization, on any plan. Its form files the answers as a
+ * feedback conversation, and sending or dismissing hides the strip on that
+ * account.
  */
 
 const ORG_ID = 'org-roadmap'
@@ -21,7 +22,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 type Scenario = {
   /** Days between sign-up and NOW. */
   accountAgeDays: number
-  billingPlan: 'tier-0' | 'tier-1'
+  billingPlan: 'tier-0' | 'tier-1' | 'tier-2'
 }
 
 type MockState = {
@@ -281,21 +282,34 @@ test.describe('roadmap feedback', () => {
     ).toBe(false)
   })
 
-  for (const [name, scenario] of [
-    [
-      'a Pro account that signed up under 90 days ago',
-      { accountAgeDays: 60, billingPlan: 'tier-1' },
-    ],
-    [
-      'a Free account that signed up 90+ days ago',
-      { accountAgeDays: 400, billingPlan: 'tier-0' },
-    ],
+  for (const [plan, billingPlan] of [
+    ['Free', 'tier-0'],
+    ['Scale', 'tier-2'],
   ] as const) {
-    test(`does not ask ${name}`, async ({ page }) => {
+    test(`asks a ${plan} account that signed up 90+ days ago`, async ({
+      page,
+    }) => {
       // Arrange
-      await openAccount(page, scenario)
+      await openAccount(page, { accountAgeDays: 400, billingPlan })
 
-      // Act: give the audience check time to settle after the list arrives.
+      // Assert
+      await expect(
+        banner(page).getByRole('button', { name: 'Share feedback' }),
+      ).toBeVisible({ timeout: 45_000 })
+    })
+  }
+
+  for (const [plan, billingPlan] of [
+    ['Free', 'tier-0'],
+    ['Pro', 'tier-1'],
+  ] as const) {
+    test(`does not ask a ${plan} account that signed up under 90 days ago`, async ({
+      page,
+    }) => {
+      // Arrange
+      await openAccount(page, { accountAgeDays: 60, billingPlan })
+
+      // Act: give the audience check time to settle after the account arrives.
       await page.waitForTimeout(1_500)
 
       // Assert

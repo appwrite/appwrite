@@ -436,12 +436,17 @@ async fn fallback_retirement_at_startup() {
 }
 
 #[utopia_async::test]
-async fn a_non_utf8_password_reaches_php_unchanged_before_authentication() {
+async fn an_unrepresentable_body_reaches_php_unchanged_before_authentication() {
     let telemetry = Arc::new(MemoryTelemetry::new());
     let pools = pools("form-password", &*telemetry).await;
     let (php, received) = fake_php();
-    let body = b"userId=alice&email=alice%40example.org&password=abcdefgh%FF";
-    for retired in [false, true] {
+    let form = (
+        "application/x-www-form-urlencoded",
+        &b"userId=alice&email=alice%40example.org&password=abcdefgh%FF"[..],
+        "invalidFormEncoding",
+    );
+    let json = ("application/json", &br#"{"userId":"alice","email":1e999}"#[..], "infiniteNumber");
+    for (retired, (content_type, body, reason)) in [(false, form), (true, form), (false, json), (true, json)] {
         let api = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
             config.fallback = Some(php.clone());
             if retired {
@@ -452,22 +457,19 @@ async fn a_non_utf8_password_reaches_php_unchanged_before_authentication() {
         let mut service = api.into_service();
         std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
         // No project or key. Authentication must not run ahead of the decline.
-        let headers = [("host", "localhost"), ("content-type", "application/x-www-form-urlencoded")];
+        let headers = [("host", "localhost"), ("content-type", content_type)];
         let request = utopia_http::Request::new("POST", "/v1/users", headers, Bytes::from_static(body));
         let answer = service.call(request).await.unwrap();
         if retired {
             assert_eq!(answer.status().as_u16(), 400);
-            assert_eq!(answer.header_line("x-appwrite-unported-reason").as_deref(), Some("invalidFormEncoding"));
+            assert_eq!(answer.header_line("x-appwrite-unported-reason").as_deref(), Some(reason));
             assert!(received.try_recv().is_err());
         } else {
             assert_eq!(answer.status().as_u16(), 200);
             assert_eq!(received.try_recv().unwrap().as_slice(), body);
             let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
             assert!(points.iter().any(|point| {
-                point
-                    .attributes
-                    .iter()
-                    .any(|(name, value)| name == "reason" && value.as_str() == Some("invalidFormEncoding"))
+                point.attributes.iter().any(|(name, value)| name == "reason" && value.as_str() == Some(reason))
             }));
         }
     }
@@ -612,6 +614,68 @@ async fn delete_commit(context: &mut ActionContext<'_>, params: CommitParams) ->
             Ok(context.no_content())
         }
     }
+}
+
+/// `POST /v1/ported`: PHP serves it, and its Rust handler is complete.
+struct Ported;
+
+impl Module for Ported {
+    fn name(&self) -> &'static str {
+        "ported"
+    }
+
+    fn routes(&self) -> Vec<Route> {
+        vec![appwrite_core::route! {
+            utopia_http::Method::POST, "/v1/ported",
+            namespace: "ported",
+            aliases: &["/v1/ported/alias"],
+            name: "createPorted",
+            sdk: "create",
+            scopes: &[],
+            groups: &[Group::Mock],
+            labels: Labels::NONE,
+            serve: Ready(ported),
+        }]
+    }
+}
+
+async fn ported(context: &mut Context) -> appwrite_core::Result<Response> {
+    context.commit();
+    Ok(Response::with_body(utopia_http::StatusCode::ACCEPTED, "application/json", "{}"))
+}
+
+/// A route that is only ready stays with PHP, alias and all, unless a development process asks for
+/// it and does not switch it off.
+#[utopia_async::test]
+async fn php_serves_a_ready_route_outside_development() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("ready", &*telemetry).await;
+    let (php, received) = fake_php();
+    let cases = [
+        (true, false, "", 200),
+        (false, true, "", 200),
+        (true, true, "ported", 200),
+        (true, true, "POST /v1/ported/alias", 200),
+        (true, true, "", 202),
+    ];
+    for (development, ready, disabled, status) in cases {
+        let case = format!("development {development}, ready {ready}, disabled {disabled:?}");
+        let platform = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+            config.development = development;
+            config.ready_routes = ready;
+            config.routes_disabled = Vec::from_iter((!disabled.is_empty()).then(|| disabled.to_owned()));
+            config.fallback = Some(php.clone());
+        })
+        .await
+        .module(&Ported);
+        let listed = platform.paths().iter().any(|(_, path)| path.starts_with("/v1/ported"));
+        assert_eq!(listed, development && ready, "{case}");
+        for path in ["/v1/ported", "/v1/ported/alias"] {
+            assert_eq!(send(&platform, "POST", path, "{}").await, status, "{case}: {path}");
+            assert_eq!(received.try_recv().is_ok(), status == 200, "{case}: {path}");
+        }
+    }
+    remove_databases("ready");
 }
 
 static ACCEPTED: AtomicUsize = AtomicUsize::new(0);

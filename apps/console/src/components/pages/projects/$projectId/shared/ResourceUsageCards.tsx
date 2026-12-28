@@ -122,6 +122,7 @@ function UsageMetricColumn({
   valueLabel,
   emptyTitle,
   errorTitle,
+  note,
 }: {
   title: string
   value: string
@@ -135,12 +136,27 @@ function UsageMetricColumn({
   emptyTitle: string
   /** Set when the usage query failed, so a failure never reads as no activity. */
   errorTitle?: string
+  /** A detail shown across from the title once the value loads, such as a share. */
+  note?: string
 }) {
   const t = useT()
 
   return (
     <div className="min-w-0">
-      <p className="text-[12px] text-muted-foreground">{title}</p>
+      <div className="flex min-w-0 items-baseline justify-between gap-2">
+        <p className="shrink-0 text-[12px] text-muted-foreground">{title}</p>
+        {note && !loading && !errorTitle ? (
+          <p
+            className={cn(
+              'min-w-0 truncate text-[11px] tabular-nums text-muted-foreground',
+              USAGE_CHART_FADE_IN_CLASS_NAME,
+            )}
+            title={note}
+          >
+            {note}
+          </p>
+        ) : null}
+      </div>
       <div className="mt-1.5 flex h-[28px] items-baseline gap-2">
         {loading ? (
           <span className="h-6 w-16 animate-pulse self-center rounded-md bg-muted" />
@@ -202,6 +218,7 @@ export function DualUsageCard({
   subtitle,
   action,
   left,
+  middle,
   right,
 }: {
   title: string
@@ -214,9 +231,11 @@ export function DualUsageCard({
     label: string
   }
   left: ComponentProps<typeof UsageMetricColumn>
+  /** A third metric, between the other two. */
+  middle?: ComponentProps<typeof UsageMetricColumn>
   right: ComponentProps<typeof UsageMetricColumn>
 }) {
-  const loading = left.loading || right.loading
+  const loading = left.loading || middle?.loading || right.loading
 
   return (
     <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card/50">
@@ -235,8 +254,14 @@ export function DualUsageCard({
         </div>
       </div>
       <div className="border-t border-border" />
-      <div className="grid flex-1 content-start gap-6 px-6 py-5 sm:grid-cols-2">
+      <div
+        className={cn(
+          'grid flex-1 content-start gap-6 px-6 py-5',
+          middle ? 'md:grid-cols-3' : 'sm:grid-cols-2',
+        )}
+      >
         <UsageMetricColumn {...left} />
+        {middle ? <UsageMetricColumn {...middle} /> : null}
         <UsageMetricColumn {...right} />
       </div>
       <div className="flex h-[68px] items-center justify-end border-t border-border bg-muted/30 px-6">

@@ -10,11 +10,13 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::Database;
+use super::documents::repeats;
 use crate::cache::Tokens;
 use crate::capability::Capability;
 use crate::document::Document;
 use crate::error::{Error, Kind, Mark, Result};
 use crate::event::{Domain, Event};
+use crate::hook::Lifecycle;
 use crate::value::Value;
 
 /// The state of an open invalidation scope: what its writes blocked and
@@ -22,7 +24,7 @@ use crate::value::Value;
 ///
 /// PHP: the `[$context]` entries of `$queryCacheMutations`,
 /// `$documentCacheMutations`, `$documentCachePurges`,
-/// `$documentCacheDefinitions`, `$documentPurgeEvents`, `$transactionWrites`,
+/// `$documentCacheDefinitions`, `$afterCommit`, `$transactionWrites`,
 /// `$transactionDefinitions` and `$definitionRefills`.
 #[derive(Default)]
 pub struct Context {
@@ -50,9 +52,9 @@ pub(crate) struct ContextState {
     /// The definition keys of the collections written, by collection key
     /// (`$documentCacheDefinitions`).
     pub(crate) document_cache_definitions: Vec<(String, String)>,
-    /// The document purge events to announce after commit
-    /// (`$documentPurgeEvents`).
-    pub(crate) document_purge_events: Vec<PurgeEvent>,
+    /// What to run once the outermost transaction committed, in order
+    /// (`$afterCommit`).
+    pub(crate) after_commit: Vec<AfterCommit>,
     /// The (lower-cased) document keys written in the transaction, when the
     /// scope started it (`$transactionWrites`).
     pub(crate) transaction_writes: Option<HashSet<String>>,
@@ -77,6 +79,19 @@ impl ContextState {
     pub(crate) fn get<'a>(map: &'a [(String, String)], key: &str) -> Option<&'a str> {
         map.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
     }
+}
+
+/// What runs once the outermost transaction committed (an `$afterCommit`
+/// callback).
+pub(crate) enum AfterCommit {
+    /// A document purge to announce, also after a commit that could not be
+    /// confirmed.
+    Purge(PurgeEvent),
+    /// A document update to hand to the hooks that waited for the commit, also after one that
+    /// could not be confirmed.
+    Update { tenant: Value, event: Box<Domain>, listeners: Vec<Arc<dyn Lifecycle>> },
+    /// A callback run only after a confirmed commit.
+    Confirmed(Box<dyn FnOnce() + Send + Sync>),
 }
 
 /// A document purge to announce once the outermost transaction committed,
@@ -115,7 +130,7 @@ impl Context {
 
     fn checkpoint(&self) -> (usize, Option<Value>) {
         let state = self.state();
-        (state.document_purge_events.len(), state.observed.clone())
+        (state.after_commit.len(), state.observed.clone())
     }
 }
 
@@ -235,16 +250,16 @@ impl Database {
             }
             Err(error) => {
                 let rolled_back = match adapter.rollback_transaction().await {
-                    Ok(r) => r,
+                    Ok(rolled_back) => rolled_back,
                     Err(_) => return Err(error),
                 };
+                if rolled_back && let Some(context) = &context {
+                    let mut state = context.state();
+                    state.after_commit.truncate(queued);
+                    state.observed = observed;
+                }
                 if !rolled_back || adapter.is_retryable(&error) {
                     return Err(error);
-                }
-                if let Some(context) = &context {
-                    let mut state = context.state();
-                    state.document_purge_events.truncate(queued);
-                    state.observed = observed;
                 }
                 fallback(error).await
             }
@@ -276,10 +291,10 @@ impl Database {
         Ok(())
     }
 
-    /// Runs `callback` in an adapter transaction, dropping the document
-    /// purge events of every attempt the adapter rolls back
+    /// Runs `callback` in an adapter transaction, dropping what every
+    /// attempt the adapter rolls back queued to run after commit
     /// (`withAdapterTransaction()`).
-    async fn with_adapter_transaction<T, F, Fut>(&self, mut callback: F) -> Result<T>
+    pub(crate) async fn with_adapter_transaction<T, F, Fut>(&self, mut callback: F) -> Result<T>
     where
         F: FnMut() -> Fut + Send,
         Fut: Future<Output = Result<T>> + Send,
@@ -288,9 +303,9 @@ impl Database {
         let context = self.context();
         let (queued, observed) = context.as_deref().map(Context::checkpoint).unwrap_or_default();
         let discard = || {
-            if let Some(c) = &context {
-                let mut state = c.state();
-                state.document_purge_events.truncate(queued);
+            if let Some(context) = &context {
+                let mut state = context.state();
+                state.after_commit.truncate(queued);
                 state.observed.clone_from(&observed);
             }
         };
@@ -332,11 +347,28 @@ impl Database {
         }
     }
 
-    /// Fires every queued document purge event, even after one fails,
-    /// returning the first failure (`announceDocumentPurges()`).
-    async fn announce_document_purges(&self, events: Vec<PurgeEvent>) -> Option<Error> {
+    /// Runs everything queued to run after commit, even after a purge
+    /// announcement fails, returning the first failure (`runAfterCommit()`).
+    /// `confirmed` is false after a commit that could not be confirmed, or
+    /// one of a transaction begun on the adapter, whose commit is not seen.
+    async fn run_after_commit(&self, queued: Vec<AfterCommit>, confirmed: bool) -> Option<Error> {
         let mut failure = None;
-        for event in events {
+        for callback in queued {
+            let event = match callback {
+                AfterCommit::Purge(event) => event,
+                AfterCommit::Update { tenant, event, listeners } => {
+                    if let Err(e) = self.with_tenant(tenant, self.dispatch(&event, &listeners)).await {
+                        failure.get_or_insert(e);
+                    }
+                    continue;
+                }
+                AfterCommit::Confirmed(callback) => {
+                    if confirmed {
+                        callback();
+                    }
+                    continue;
+                }
+            };
             let announce = async {
                 let listeners = self.listens(Event::DocumentPurge);
                 let purged = Domain::DocumentPurged { collection: event.collection.clone(), id: event.id.clone() };
@@ -357,9 +389,9 @@ impl Database {
     /// Runs `future` in an invalidation scope (`withInvalidationScope()`):
     /// the outermost one, once `future` ends, purges every written document
     /// again, activates the document and query cache tombstones its writes
-    /// blocked, and announces the queued document purges (after a commit,
-    /// or a commit that could not be confirmed). A failure after a commit is
-    /// marked as one ([`Database::failed_after_commit`]).
+    /// blocked, and runs what was queued to run after commit (after a
+    /// commit, or a commit that could not be confirmed). A failure after a
+    /// commit is marked as one ([`Database::failed_after_commit`]).
     pub(crate) async fn with_invalidation_scope<T, F>(&self, future: F) -> Result<T>
     where
         F: Future<Output = Result<T>>,
@@ -375,22 +407,27 @@ impl Database {
         let mut state = std::mem::take(&mut *context.state());
         match result {
             Err(mut error) => {
-                let events = if error.take_mark(Mark::UnconfirmedCommit) {
+                let unconfirmed = error.take_mark(Mark::UnconfirmedCommit);
+                let queued = if unconfirmed {
                     if state.transaction_writes.is_some() {
                         self.notify_commit(state.observed, CommitOutcome::Uncertain);
                     }
                     // Answers once: a later transaction rethrowing it counts as rolled back.
-                    state.document_purge_events
+                    state.after_commit
                 } else {
                     Vec::new()
                 };
-                let _ =
+                let unpurged =
                     self.purge_written_documents(&state.document_cache_purges, &state.document_cache_definitions).await;
+                // Without a transaction a write that failed may be stored all the same.
+                if let Some(unpurged) = unpurged {
+                    repeats::repeat(unpurged.purges);
+                }
                 let _ = self
                     .activate_document_invalidation(&state.document_cache_mutations, &state.document_cache_definitions)
                     .await;
                 let _ = self.activate_invalidation(&state.query_cache_mutations).await;
-                let _ = self.announce_document_purges(events).await;
+                let _ = self.run_after_commit(queued, false).await;
                 Err(error)
             }
             Ok(value) => {
@@ -399,7 +436,8 @@ impl Database {
                     self.notify_commit(state.observed.take(), CommitOutcome::Committed);
                 }
                 self.invalidate_committed(&state).await;
-                if let Some(mut failure) = self.announce_document_purges(state.document_purge_events).await {
+                let confirmed = !self.inner.adapter.in_transaction();
+                if let Some(mut failure) = self.run_after_commit(state.after_commit, confirmed).await {
                     failure.mark(Mark::Committed);
                     return Err(failure);
                 }
@@ -414,10 +452,19 @@ impl Database {
     /// answers, and each step that cannot be confirmed leaves the cache
     /// fail-closed: a tombstone left in place lapses into a new epoch, never
     /// back to the old one. A failure is logged, as returning it would
-    /// report a stored write as failed.
+    /// report a stored write as failed. A document that keeps its entry is
+    /// purged again in the background ([`repeats::repeat`]).
     async fn invalidate_committed(&self, state: &ContextState) {
+        let purged =
+            match self.purge_written_documents(&state.document_cache_purges, &state.document_cache_definitions).await {
+                Some(unpurged) => {
+                    repeats::repeat(unpurged.purges);
+                    Err(unpurged.error)
+                }
+                None => Ok(()),
+            };
         let steps = [
-            self.purge_written_documents(&state.document_cache_purges, &state.document_cache_definitions).await,
+            purged,
             self.activate_document_invalidation(&state.document_cache_mutations, &state.document_cache_definitions)
                 .await,
             self.activate_invalidation(&state.query_cache_mutations).await,
@@ -484,7 +531,7 @@ impl Database {
 
     /// Whether `error` was raised after its outermost transaction committed
     /// (`failedAfterCommit()`).
-    pub(crate) fn failed_after_commit(&self, error: &Error) -> bool {
+    pub fn failed_after_commit(&self, error: &Error) -> bool {
         error.is_marked(Mark::Committed)
     }
 

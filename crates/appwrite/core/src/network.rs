@@ -3,6 +3,7 @@
 use std::net::IpAddr;
 
 use php_std::filter::{FILTER_VALIDATE_IP, Options, Value, filter_var};
+use utopia_client::{IpRange, PublicInternet};
 use utopia_validators::object::Hostname;
 
 use crate::database::project::Platform;
@@ -12,6 +13,23 @@ pub const CORS_ALLOW_HEADERS: &str = "Accept, Origin, Cookie, Set-Cookie, Conten
 pub const CORS_EXPOSE_HEADERS: &str = "X-Appwrite-Session, X-Fallback-Cookies";
 
 const LOOPBACK_ALIASES: [&str; 2] = ["127.0.0.1", "[::1]"];
+
+/// Where Appwrite may connect to on a user's behalf: public addresses, plus the private or reserved
+/// ranges `_APP_ALLOWED_INTERNAL_ADDRESSES` lists.
+pub fn public_internet() -> Result<PublicInternet, utopia_client::Error> {
+    let allowed = utopia_system::env_or("_APP_ALLOWED_INTERNAL_ADDRESSES", "");
+    let allowed = allowed.split(',').map(str::trim).filter(|range| !range.is_empty());
+    Ok(PublicInternet::with_allowed(allowed.map(IpRange::parse).collect::<Result<Vec<_>, _>>()?))
+}
+
+/// `APP_USERAGENT`: what Appwrite calls itself to the servers it fetches from.
+pub fn user_agent() -> String {
+    let version = utopia_system::env_or("_APP_VERSION", "UNKNOWN");
+    let email = utopia_system::env("_APP_EMAIL_SECURITY")
+        .or_else(|| utopia_system::env("_APP_SYSTEM_SECURITY_EMAIL_ADDRESS"))
+        .unwrap_or_default();
+    format!("Appwrite-Server v{version}. Please report abuse at {email}")
+}
 
 /// Host of a URL (`parse_url($url, PHP_URL_HOST)`), lower-cased.
 pub fn url_host(url: &str) -> Option<String> {
@@ -28,6 +46,15 @@ pub fn url_host(url: &str) -> Option<String> {
         authority.split(':').next().unwrap_or("")
     };
     if host.is_empty() { None } else { Some(host.to_lowercase()) }
+}
+
+/// The host an `Origin` names. PHP: `Usage\Context::setHostname()`, which also takes a value that
+/// is no URL (the `null` of a sandboxed page) and finds no host in a URL without one.
+pub fn origin_hostname(origin: &str) -> String {
+    if origin.contains("://") {
+        return url_host(origin).unwrap_or_default();
+    }
+    origin.split(['/', '?', ':']).next().unwrap_or_default().to_lowercase()
 }
 
 /// Scheme of a URL.
@@ -140,6 +167,19 @@ pub fn cors_headers(origin: &str, allowed_hosts: &[String], additions: CorsAddit
         headers.push(("access-control-allow-origin", origin));
     }
     headers
+}
+
+/// The CORS headers for a permissive `origin: '*'` route: any origin is echoed back
+/// with credentials disabled (Cloud's `origin: '*'` override in `app/init/resources/request.php`).
+pub fn permissive_cors_headers(origin: &str, additions: CorsAdditions) -> Vec<(&'static str, String)> {
+    vec![
+        ("access-control-allow-methods", CORS_ALLOW_METHODS.to_owned()),
+        ("access-control-allow-headers", joined(CORS_ALLOW_HEADERS, additions.allowed)),
+        ("access-control-expose-headers", joined(CORS_EXPOSE_HEADERS, additions.exposed)),
+        ("access-control-allow-credentials", "false".to_owned()),
+        ("access-control-max-age", "86400".to_owned()),
+        ("access-control-allow-origin", origin.to_owned()),
+    ]
 }
 
 /// The CORS headers for a request a bearer credential authenticates, from an origin
@@ -592,5 +632,23 @@ mod tests {
         assert_eq!(forwarded(&h, "x-forwarded-host").as_deref(), Some("Example.com:8443"));
         assert_eq!(forwarded(&h, "x-forwarded-port"), None);
         assert_eq!(forwarded(&h, "x-missing"), None);
+    }
+
+    /// Each host is what PHP's `setHostname()` keeps of the origin.
+    #[test]
+    fn an_origin_s_hostname_is_php_s() {
+        for (origin, hostname) in [
+            ("https://EXAMPLE.test:443/path", "example.test"),
+            ("https://user@Example.com", "example.com"),
+            ("appwrite-ios://com.app", "com.app"),
+            ("null", "null"),
+            ("Example.com", "example.com"),
+            ("example.com:3000/path", "example.com"),
+            ("example.com?x", "example.com"),
+            ("http://", ""),
+            ("file://", ""),
+        ] {
+            assert_eq!(origin_hostname(origin), hostname, "{origin}");
+        }
     }
 }

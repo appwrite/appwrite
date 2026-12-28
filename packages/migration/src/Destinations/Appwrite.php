@@ -3345,7 +3345,8 @@ class Appwrite extends Destination
                 match ($options['encryption'] ?? '') {
                     'ssl' => SmtpEncryption::SSL(),
                     'tls' => SmtpEncryption::TLS(),
-                    default => SmtpEncryption::NONE(),
+                    'none' => SmtpEncryption::NONE(),
+                    default => null,
                 },
                 $options['autoTLS'] ?? null,
                 ($options['mailer'] ?? '') ?: null,

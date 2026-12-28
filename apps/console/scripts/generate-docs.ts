@@ -1,5 +1,5 @@
 /**
- * Regenerates docs manifest, LLM exports, and sitemap.
+ * Regenerates runtime tables, docs manifest, LLM exports, and sitemap.
  * Run: bun run generate:docs
  */
 import { spawnSync } from 'node:child_process'
@@ -25,6 +25,7 @@ function runTask(task: string) {
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
 
+runScript('generate-runtime-docs.ts')
 runScript('lib/generate-docs-manifest.ts')
 runScript('generate-docs-exports.ts')
 runTask('generate:sitemap')

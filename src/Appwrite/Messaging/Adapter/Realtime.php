@@ -76,6 +76,8 @@ class Realtime extends MessagingAdapter
         'tokens.*.create',
         'challenges.*.create',
         'identities.*.delete',
+        'notifications.*.create',
+        'notifications.*.update',
     ];
 
     /**

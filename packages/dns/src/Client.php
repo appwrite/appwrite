@@ -62,7 +62,7 @@ class Client
                 throw new Exception('Failed to send data: ' . socket_strerror(socket_last_error($this->socket)));
             }
 
-            if (socket_recvfrom($this->socket, $data, 512, 0, $from, $port) !== false) {
+            if (socket_recvfrom($this->socket, $data, Message::MAX_SIZE, 0, $from, $port) !== false) {
                 break;
             }
 

@@ -24,6 +24,8 @@ export type ProductEmptyStateStep = {
   hint?: ReactNode
   /** Makes the whole step a link. */
   link?: LinkProps
+  /** Makes the whole step a button, such as one that opens a create drawer. */
+  onClick?: () => void
 }
 
 /** Hero for a service with no resources: illustration, title, description, actions. */
@@ -309,7 +311,7 @@ export function ProductEmptyStateSteps({
               <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground transition-colors group-hover:text-foreground">
                 <Icon className="h-4 w-4" />
               </span>
-              {step.link ? (
+              {step.link || step.onClick ? (
                 <ArrowUpRight className="h-4 w-4 text-muted-foreground/0 transition-colors group-hover:text-muted-foreground rtl:-scale-x-100" />
               ) : (
                 <span className="font-mono text-[11px] tabular-nums text-muted-foreground/70">
@@ -341,6 +343,14 @@ export function ProductEmptyStateSteps({
               >
                 {content}
               </Link>
+            ) : step.onClick ? (
+              <button
+                type="button"
+                onClick={step.onClick}
+                className="group flex h-full w-full flex-col p-5 text-start transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none"
+              >
+                {content}
+              </button>
             ) : (
               <div className="flex h-full flex-col p-5">{content}</div>
             )}

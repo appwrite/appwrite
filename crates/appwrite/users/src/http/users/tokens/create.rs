@@ -51,7 +51,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let mut token = Document::default();
     token.put("$id", DbValue::from(appwrite_core::database::unique_id().as_str()));
     token.put("userId", DbValue::from(user.id.as_str()));
-    token.put("userInternalId", documents::internal_id(user.sequence));
+    token.put("userInternalId", documents::internal_id(&user.sequence));
     // `TOKEN_TYPE_GENERIC`.
     token.put("type", DbValue::Int(8));
     token.put("secret", DbValue::from(base::token_hash(&secret)?.as_str()));

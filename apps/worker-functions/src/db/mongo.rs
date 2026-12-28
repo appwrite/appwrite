@@ -48,6 +48,17 @@ pub(super) async fn by_id(
     db.collection(table).find_one(scope(doc! { "_uid": id }, tenant)).collation(uid_collation()).await.map_err(error)
 }
 
+/// A field as text: strings as they are, numbers and object ids as PHP reads them.
+pub(super) fn text(row: &Document, key: &str) -> String {
+    match row.get(key) {
+        Some(Bson::String(s)) => s.clone(),
+        Some(Bson::Int64(v)) => v.to_string(),
+        Some(Bson::Int32(v)) => v.to_string(),
+        Some(Bson::ObjectId(oid)) => oid.to_hex(),
+        _ => String::new(),
+    }
+}
+
 pub(super) async fn update(db: &Database, table: &str, filter: Document, fields: Document) -> Result<(), String> {
     db.collection::<Document>(table)
         .update_one(filter, doc! { "$set": fields })

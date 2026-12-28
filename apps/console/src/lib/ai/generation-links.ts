@@ -68,7 +68,7 @@ export function getGenerationsLinkProps(
     ),
   )
   return {
-    to: '/projects/$projectId/ai' as const,
+    to: '/projects/$projectId/ai/generations' as const,
     params: { projectId },
     search: query ? { query } : undefined,
   }

@@ -131,7 +131,7 @@ impl Mutation {
                 changed = true;
             }
             if releasing && !changed {
-                let blocked = Epoch { value: None, blocked_at: Some(held.unwrap_or(now)) };
+                let blocked = Epoch { value: None, blocked_at: held };
                 optional = Some(blocked.clone());
                 match self.cache.compare_and_swap(&record_key, &record(&stored), &epoch).await {
                     Ok(Some(version)) => epoch = version,

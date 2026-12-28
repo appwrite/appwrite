@@ -103,6 +103,11 @@ function convertTables(text: string): string {
           current.push(cellMatch[1])
           continue
         }
+        // Prettier writes table cells as "- " list items.
+        if (trimmed.startsWith('- ')) {
+          current.push(trimmed.slice(2))
+          continue
+        }
 
         // Continuation line for a multi-line cell.
         if (trimmed && current.length > 0) {

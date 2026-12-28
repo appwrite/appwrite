@@ -9,7 +9,7 @@
 //! IP literals, DNS rebinding and redirects cannot reach private or reserved
 //! networks.
 //!
-//! TLS always uses `rustls` with an explicit `ring` provider (no process-wide
+//! TLS always uses `rustls` with an explicit `aws-lc-rs` provider (no process-wide
 //! default provider installation) and trusts Mozilla's `webpki-roots` unless
 //! overridden via [`Client::with_custom_ca`] or [`Client::with_custom_ca_pem`].
 //!

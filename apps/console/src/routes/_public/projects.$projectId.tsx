@@ -739,6 +739,7 @@ function ProjectLayout() {
         <PlanUsageLimitProjectCurtain
           teamId={budgetCurtainTeamId}
           billingLimits={planUsageCurtainLimits}
+          billingPlan={billingOrganization?.billingPlan}
         />
       ) : projectBlocked && projectForPaused?.teamId ? (
         <BlockedProjectCurtain teamId={projectForPaused.teamId} />
@@ -789,6 +790,7 @@ function ProjectLayout() {
                   organizationId={teamIdForBilling}
                   show={showPlanUsageLimitBanner}
                   billingLimits={planUsageBillingLimits}
+                  billingPlan={billingOrganization?.billingPlan}
                 />
                 <OrganizationCreditsExpiryHeaderBanner
                   organizationId={teamIdForBilling}

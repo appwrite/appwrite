@@ -176,7 +176,7 @@ export interface SubmitRoadmapFeedbackParams {
   /** The account email; the server reads it from the session when there is one. */
   email: string
   name?: string
-  /** The Pro organization that put the account in the audience. */
+  /** The organization the answers are filed under. */
   organizationId?: string
   /** Page the feedback was sent from. */
   route: string

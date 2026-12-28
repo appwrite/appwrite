@@ -314,6 +314,16 @@ if (!function_exists('checkForProjectUsage')) {
     }
 }
 
+// Allows overriding
+if (!function_exists('checkForFirewall')) {
+    /**
+     * Runs as a connection opens, with its resources. Throw to refuse the connection.
+     */
+    function checkForFirewall(Container $connectionContainer): void
+    {
+    }
+}
+
 $realtime = getRealtime();
 $presenceState = new PresenceState();
 $usage = new Usage(triggerStats(...));
@@ -929,15 +939,7 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
                 throw new AppwriteException(AppwriteException::PROJECT_NOT_FOUND);
             }
 
-            $adminRoles = [];
-            foreach ($membershipRoles as $membershipRole) {
-                if (!\str_starts_with($membershipRole, 'project-')) {
-                    $adminRoles[] = $membershipRole;
-                } elseif (\substr($membershipRole, 0, (int) \strrpos($membershipRole, '-')) === 'project-' . $project->getId()) {
-                    $adminRoles[] = \substr($membershipRole, \strrpos($membershipRole, '-') + 1);
-                }
-            }
-            $adminRoles = \array_values(\array_unique($adminRoles));
+            $adminRoles = User::getOrganizationRoles($membershipRoles, $project->getId(), Config::getParam('roles', []));
             // Console events about this user re-check the access, as they are not published to this project.
             $admin = [
                 'userId' => $targetUser->getId(),
@@ -973,6 +975,8 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
         if ($isRateLimited) {
             throw new Exception(Exception::REALTIME_TOO_MANY_MESSAGES, 'Too many requests');
         }
+
+        checkForFirewall($connectionContainer);
 
         $usage->add([
             METRIC_REALTIME_INBOUND => $rawSize,
@@ -1511,10 +1515,11 @@ $server->onClose(function (int $connection) use ($realtime, $stats, $register, $
                 $holdProjectId = (string) ($hold['projectId'] ?? '');
                 $holdUserId = (string) ($hold['userId'] ?? '');
                 $holdSequence = (string) ($hold['sequence'] ?? '');
+                $closedAt = DateTime::now();
 
                 // This socket gives up its hold; the row is deleted and offline announced at zero.
                 if ($holdProjectId !== '' && $holdProjectId !== 'console' && $holdUserId !== '') {
-                    go(function () use ($holdProjectId, $holdUserId, $holdSequence, $container, $presenceState): void {
+                    go(function () use ($holdProjectId, $holdUserId, $holdSequence, $closedAt, $container, $presenceState): void {
                         Span::init('realtime.close.presenceCleanup');
                         Span::add('project.id', $holdProjectId);
                         Span::add('user.id', $holdUserId);
@@ -1527,7 +1532,7 @@ $server->onClose(function (int $connection) use ($realtime, $stats, $register, $
                             }
 
                             $dbForProject = getProjectDB($project);
-                            $deleted = $presenceState->releaseConnectionForUser($dbForProject, $holdUserId, $holdSequence);
+                            $deleted = $presenceState->releaseConnectionForUser($dbForProject, $holdUserId, $holdSequence, $closedAt);
                             if ($deleted === null) {
                                 return;
                             }

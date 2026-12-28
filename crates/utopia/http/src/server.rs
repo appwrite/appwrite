@@ -51,7 +51,7 @@ use crate::{Request, Response};
 
 pub use app::App;
 pub use compression_layer::{Compressed, CompressionLayer};
-use header_timer::HeaderTimer;
+use header_timer::{HeaderTimer, Marked};
 use in_flight::InFlight;
 pub use mode::Mode;
 pub use server_options::ServerOptions;
@@ -113,8 +113,9 @@ where
         utopia_async::spawn(async move {
             let keep_alive = options.keep_alive;
             let header_read_timeout = options.header_read_timeout;
+            let (timer, started) = HeaderTimer::new(header_read_timeout, options.idle_timeout);
             let pending = after_send::Pending::default();
-            let io = after_send::Flush(Io::new(stream), pending.clone());
+            let io = after_send::Flush(Io::new(Marked(stream, started)), pending.clone());
             let service = service_fn(move |req: hyper::Request<Incoming>| {
                 let app = app.clone();
                 let options = options.clone();
@@ -128,7 +129,7 @@ where
             let conn = http1::Builder::new()
                 .keep_alive(keep_alive)
                 .title_case_headers(true)
-                .timer(HeaderTimer::default())
+                .timer(timer)
                 .header_read_timeout(header_read_timeout)
                 .serve_connection(io, service);
             utopia_async::pin!(conn);
@@ -146,6 +147,9 @@ where
         });
     }
 
+    // Stop new TCP handshakes while accepted connections drain. Leaving the
+    // listener open here queues requests that no task will ever accept.
+    drop(listener);
     let _ = stop_tx.send(true);
     // Drain: wait for in-flight requests, up to the grace period.
     let deadline = std::time::Instant::now() + options.shutdown_grace;
@@ -412,7 +416,7 @@ mod tests {
 
     #[utopia_async::test]
     async fn each_header_read_uses_its_own_deadline() {
-        let timer = HeaderTimer::default();
+        let (timer, _) = HeaderTimer::new(Duration::from_secs(30), Duration::from_secs(30));
         let now = std::time::Instant::now();
         let mut first = timer.sleep_until(now + Duration::from_millis(30));
         assert!(futures_util::poll!(&mut first).is_pending());

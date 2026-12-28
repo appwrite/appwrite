@@ -2,17 +2,17 @@
 //!
 //! Queries `GET {endpoint}/ips/{ip}` through [`utopia_client::Client`] with optional bearer
 //! authentication, caches found records in a bounded LRU cache, and leaves misses uncached so
-//! transient timeouts retry on the next lookup.
+//! transient timeouts retry on the next lookup. A failed lookup is logged by its kind.
 
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{StreamExt, stream};
 use lru::LruCache;
 use serde_json::{Map, Value};
-use utopia_client::{Client as HttpClient, StatusCode};
+use utopia_client::{Client as HttpClient, Error as HttpError, StatusCode};
 
 use crate::Record;
 
@@ -27,6 +27,10 @@ pub const DEFAULT_CACHE_SIZE: usize = 10_000;
 
 /// Default idle keep-alive timeout for pooled HTTP connections.
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How often a [`Client`] logs a failed lookup of one [`Failure`] at most: a service that is down
+/// fails every lookup.
+const FAILURE_LOG_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Result alias for [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
@@ -121,6 +125,71 @@ impl Record {
     }
 }
 
+/// Why a lookup has no record. A `200` for an address the service does not know is none of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Failure {
+    /// The address can't stand in the request's path.
+    Address,
+    /// The request could not be built, as with a token no header can carry.
+    Request,
+    /// No answer in time.
+    Timeout,
+    /// No usable HTTP answer: name resolution, connection, TLS or protocol.
+    Connection,
+    /// The service answered with this status.
+    Status(StatusCode),
+    /// A `200` whose body is not a JSON object.
+    Body,
+}
+
+impl Failure {
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Address => "address",
+            Self::Request => "request",
+            Self::Timeout => "timeout",
+            Self::Connection => "connection",
+            Self::Status(_) => "status",
+            Self::Body => "body",
+        }
+    }
+}
+
+impl From<HttpError> for Failure {
+    fn from(error: HttpError) -> Self {
+        match error {
+            HttpError::Timeout(_) => Self::Timeout,
+            HttpError::InvalidUri(_) | HttpError::InvalidRequest(_) => Self::Request,
+            _ => Self::Connection,
+        }
+    }
+}
+
+/// When each kind of [`Failure`] was last logged, and how many were not since.
+#[derive(Default)]
+struct Failures(HashMap<&'static str, (Instant, u64)>);
+
+impl Failures {
+    /// Counts a failure of `kind` at `now`: how many the log left out since its last line when
+    /// this one may be written, `None` when it may not.
+    fn admit(&mut self, kind: &'static str, now: Instant) -> Option<u64> {
+        match self.0.get_mut(kind) {
+            Some((logged, dropped)) if now.saturating_duration_since(*logged) < FAILURE_LOG_INTERVAL => {
+                *dropped += 1;
+                None
+            }
+            Some((logged, dropped)) => {
+                *logged = now;
+                Some(std::mem::take(dropped))
+            }
+            None => {
+                self.0.insert(kind, (now, 0));
+                Some(0)
+            }
+        }
+    }
+}
+
 /// An async IP geolocation HTTP client with an in-process LRU cache.
 pub struct Client {
     http: HttpClient,
@@ -129,6 +198,7 @@ pub struct Client {
     timeout: Duration,
     concurrency: usize,
     cache: Option<Mutex<LruCache<String, Record>>>,
+    failures: Mutex<Failures>,
 }
 
 impl std::fmt::Debug for Client {
@@ -160,6 +230,7 @@ impl Client {
             timeout: DEFAULT_TIMEOUT,
             concurrency: DEFAULT_CONCURRENCY,
             cache: NonZeroUsize::new(DEFAULT_CACHE_SIZE).map(|cap| Mutex::new(LruCache::new(cap))),
+            failures: Mutex::default(),
         })
     }
 
@@ -248,19 +319,49 @@ impl Client {
     }
 
     async fn fetch(&self, ip: &str) -> Option<Record> {
+        match self.request(ip).await {
+            Ok(record) => record,
+            Err(failure) => {
+                self.log(failure);
+                None
+            }
+        }
+    }
+
+    /// The service's record of `ip`, `None` for an empty one.
+    async fn request(&self, ip: &str) -> std::result::Result<Option<Record>, Failure> {
         if ip.is_empty() || ip == "." || ip == ".." || ip.contains(['/', '?', '#', '\\']) {
-            return None;
+            return Err(Failure::Address);
         }
         let mut request = self.http.get(format!("ips/{ip}"));
         if !self.token.is_empty() {
             request = request.bearer_auth(&self.token);
         }
-        let response = request.send().await.ok()?;
+        let response = request.send().await?;
         if response.status() != StatusCode::OK {
-            return None;
+            return Err(Failure::Status(response.status()));
         }
-        let value: Value = serde_json::from_slice(response.body()).ok()?;
-        Record::from_json(&value)
+        let value: Value = serde_json::from_slice(response.body()).map_err(|_| Failure::Body)?;
+        if !value.is_object() {
+            return Err(Failure::Body);
+        }
+        Ok(Record::from_json(&value))
+    }
+
+    /// Logs `failure` by its kind, never the address, the token, the body or the error's text,
+    /// which can hold the address: a line each [`FAILURE_LOG_INTERVAL`] for each kind, with how
+    /// many it left out since the last one.
+    fn log(&self, failure: Failure) {
+        let kind = failure.kind();
+        let admitted =
+            self.failures.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).admit(kind, Instant::now());
+        let Some(dropped) = admitted else { return };
+        match failure {
+            Failure::Status(status) => {
+                tracing::warn!(kind, status = status.as_u16(), dropped, "geo lookup failed")
+            }
+            _ => tracing::warn!(kind, dropped, "geo lookup failed"),
+        }
     }
 }
 
@@ -402,5 +503,108 @@ mod tests {
 
         let result = tokio::time::timeout(Duration::from_secs(1), client.lookup("1.1.1.1")).await;
         assert_eq!(result, Ok(None));
+    }
+
+    /// The lines `lookups` write to the log.
+    async fn logged(lookups: impl Future<Output = ()>) -> Vec<String> {
+        #[derive(Clone, Default)]
+        struct Log(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Log {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(data);
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        let guard = tracing::subscriber::set_default(subscriber);
+        lookups.await;
+        drop(guard);
+        let lines = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        lines.lines().map(str::to_string).collect()
+    }
+
+    /// A client of a service that answers every request with `answer`, or never when it is empty.
+    async fn answering(answer: &'static str) -> Client {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                tokio::spawn(async move {
+                    let _ = socket.read(&mut [0; 4096]).await;
+                    if answer.is_empty() {
+                        tokio::time::sleep(Duration::from_secs(5)).await;
+                    }
+                    let _ = socket.write_all(answer.as_bytes()).await;
+                });
+            }
+        });
+        Client::new(format!("http://127.0.0.1:{port}/v1")).unwrap().with_token("secret")
+    }
+
+    #[tokio::test]
+    async fn a_failed_lookup_logs_its_kind_alone() {
+        let refused = {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            Client::new(format!("http://{}/v1", listener.local_addr().unwrap())).unwrap().with_token("secret")
+        };
+        let unauthorized = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 7\r\nConnection: close\r\n\r\n1.1.1.1";
+        let garbled = "HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\n1.1.1.1";
+        let list = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]";
+        let cases = [
+            (answering(unauthorized).await, "1.1.1.1", "kind=\"status\" status=401 dropped=0"),
+            (answering(garbled).await, "1.1.1.1", "kind=\"body\" dropped=0"),
+            (answering(list).await, "1.1.1.1", "kind=\"body\" dropped=0"),
+            (answering("").await.with_timeout(Duration::from_millis(50)), "1.1.1.1", "kind=\"timeout\" dropped=0"),
+            (refused, "1.1.1.1", "kind=\"connection\" dropped=0"),
+            (answering(garbled).await.with_token("secret\n"), "1.1.1.1", "kind=\"request\" dropped=0"),
+            (answering(garbled).await, "1.1.1.1/../2", "kind=\"address\" dropped=0"),
+        ];
+
+        for (client, ip, expected) in cases {
+            let lines = logged(async { assert_eq!(client.lookup(ip).await, None) }).await;
+
+            assert_eq!(lines.len(), 1, "{expected}: {lines:?}");
+            assert!(lines[0].contains(" WARN "), "{}", lines[0]);
+            assert!(lines[0].ends_with(&format!("geo lookup failed {expected}")), "{}", lines[0]);
+            assert!(!lines[0].contains("1.1.1.1") && !lines[0].contains("secret"), "{}", lines[0]);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unknown_address_is_no_failure() {
+        let unknown = "HTTP/1.1 200 OK\r\nContent-Length: 20\r\nConnection: close\r\n\r\n{\"countryCode\":\"--\"}";
+        let empty = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+        let (unknown, empty) = (answering(unknown).await, answering(empty).await);
+
+        let lines = logged(async {
+            assert_eq!(unknown.lookup("10.0.0.1").await.unwrap().country_code, None);
+            assert_eq!(empty.lookup("10.0.0.1").await, None);
+        })
+        .await;
+
+        assert!(lines.is_empty(), "{lines:?}");
+    }
+
+    #[tokio::test]
+    async fn a_flood_of_failures_logs_one_line_and_then_how_many_it_left_out() {
+        let client =
+            answering("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+        let ips: Vec<String> = (0..50).map(|last| format!("1.1.1.{last}")).collect();
+
+        let lines = logged(async { drop(client.locate(ips.iter().map(String::as_str)).await) }).await;
+        assert_eq!(lines.len(), 1, "{lines:?}");
+
+        let mut failures = client.failures.lock().unwrap();
+        let later = Instant::now() + FAILURE_LOG_INTERVAL;
+        assert_eq!(failures.admit("timeout", Instant::now()), Some(0));
+        assert_eq!(failures.admit("status", later), Some(49));
+        assert_eq!(failures.admit("status", later), None);
+        assert_eq!(failures.admit("status", later + FAILURE_LOG_INTERVAL), Some(1));
     }
 }

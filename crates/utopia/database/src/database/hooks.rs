@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use super::transactions::AfterCommit;
 use super::{Database, Registered};
 use crate::cache::Invalidator;
 use crate::collection::Collection;
@@ -328,6 +329,22 @@ impl Database {
             {
                 return Err(e);
             }
+        }
+        Ok(())
+    }
+
+    /// Hands a document update to `listeners`, in a transaction without those
+    /// that wait for its commit ([`Lifecycle::after_commit`]), which are
+    /// queued for it.
+    pub(crate) async fn dispatch_update(&self, event: Domain, listeners: Vec<Arc<dyn Lifecycle>>) -> Result<()> {
+        let Some(context) = self.context().filter(|_| self.inner.adapter.in_transaction()) else {
+            return self.dispatch(&event, &listeners).await;
+        };
+        let (later, now): (Vec<_>, Vec<_>) = listeners.into_iter().partition(|hook| hook.after_commit());
+        self.dispatch(&event, &now).await?;
+        if !later.is_empty() {
+            let update = AfterCommit::Update { tenant: self.tenant(), event: Box::new(event), listeners: later };
+            context.state().after_commit.push(update);
         }
         Ok(())
     }

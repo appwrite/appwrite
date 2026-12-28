@@ -16,6 +16,7 @@ import {
   AITextVerbosity,
   AIVideoAspectRatio,
   AIVideoResolution,
+  Query,
   type Ai,
   type AIGenerationStatus,
   type Models,
@@ -62,6 +63,32 @@ export const AI_GENERATION_TYPE_ICONS: Record<AIGenerationType, LucideIcon> = {
   image: Image,
   speech: AudioLines,
   video: Video,
+}
+
+/**
+ * The types of generation a model is listed for, in the order of
+ * `AI_GENERATION_TYPES`. A type the Console doesn't know yet is left out.
+ */
+export function getModelTypes(
+  model: Pick<Models.AiModel, 'types'>,
+): AIGenerationType[] {
+  const types: readonly string[] = model.types
+  return AI_GENERATION_TYPES.filter((type) => types.includes(type))
+}
+
+/**
+ * The type a generation with the model starts on: text when the model makes
+ * text, or else the first type it is listed for.
+ */
+export function getModelGenerationType(
+  model: Pick<Models.AiModel, 'types'>,
+): AIGenerationType {
+  return getModelTypes(model)[0] ?? 'text'
+}
+
+/** The query that lists the models of one type. */
+export function modelTypeQuery(type: AIGenerationType): string {
+  return Query.contains('types', [type])
 }
 
 type GenerationStatusBadge = {
@@ -215,6 +242,7 @@ export const AI_PARAM_LIMITS = {
   topLogprobs: { min: 0, max: 20, step: 1 },
   maxRepairs: { min: 0, max: 2, step: 1 },
   toolName: { maxLength: 64 },
+  tools: { maxItems: 128 },
   safetyIdentifier: { maxLength: 128 },
   prompt: { maxLength: 32_000 },
   size: { maxLength: 32 },
@@ -240,16 +268,3 @@ export const AI_IMAGE_SIZE_SUGGESTIONS = [
 
 /** Voices the API's docs name. A voice is one the model names. */
 export const AI_SPEECH_VOICE_SUGGESTIONS = ['alloy', 'coral', 'nova']
-
-/**
- * The API lists text models only, so the model of an image, speech or video
- * generation is typed by hand. These are the ones its docs name.
- */
-export const AI_MEDIA_MODEL_SUGGESTIONS: Record<
-  Exclude<AIGenerationType, 'text'>,
-  string[]
-> = {
-  image: ['appwrite/gpt-image-2', 'openai/gpt-image-2'],
-  speech: ['appwrite/gpt-4o-mini-tts', 'openai/gpt-4o-mini-tts'],
-  video: ['appwrite/sora-2', 'openrouter/google/veo-3.1'],
-}

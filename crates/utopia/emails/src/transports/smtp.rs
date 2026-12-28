@@ -320,8 +320,11 @@ fn encryption_from_config(secure: &str, auto_tls: bool) -> Result<Encryption, Tr
     match secure {
         "ssl" => Ok(Encryption::Implicit),
         "tls" => Ok(Encryption::StartTls),
+        "none" => Ok(Encryption::None),
         "" => Ok(if auto_tls { Encryption::Opportunistic } else { Encryption::None }),
-        _ => Err(TransportError::Rejected("Invalid SMTP secure prefix. Must be \"\", \"ssl\" or \"tls\"".to_owned())),
+        _ => Err(TransportError::Rejected(
+            "Invalid SMTP secure prefix. Must be \"\", \"ssl\", \"tls\" or \"none\"".to_owned(),
+        )),
     }
 }
 
@@ -469,6 +472,22 @@ mod tests {
             ]
         );
         assert!(parse_smtp_hosts("  ;  ", 25, Encryption::None).is_err());
+    }
+
+    #[test]
+    fn maps_secure_values_to_encryption() {
+        assert_eq!(encryption_from_config("tls", false).unwrap(), Encryption::StartTls);
+        assert_eq!(encryption_from_config("ssl", false).unwrap(), Encryption::Implicit);
+        assert_eq!(encryption_from_config("none", false).unwrap(), Encryption::None);
+        assert_eq!(
+            encryption_from_config("none", true).unwrap(),
+            Encryption::None,
+            "none is plaintext whatever auto TLS says"
+        );
+        assert_eq!(encryption_from_config("", false).unwrap(), Encryption::None);
+        assert_eq!(encryption_from_config("", true).unwrap(), Encryption::Opportunistic);
+        assert!(matches!(encryption_from_config("starttls", false), Err(TransportError::Rejected(_))));
+        assert!(matches!(encryption_from_config("NONE", false), Err(TransportError::Rejected(_))));
     }
 
     #[test]

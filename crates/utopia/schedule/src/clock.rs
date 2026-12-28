@@ -3,6 +3,7 @@
 
 use std::future::Future;
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
 
 use time::OffsetDateTime;
@@ -95,8 +96,18 @@ impl Clock for TestClock {
         *self.now.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Advances the clock by `duration` at once, when awaited.
+    /// Advances the clock by `duration` at once, when awaited, then lets other work run: a loop
+    /// that only sleeps would otherwise never yield.
     async fn sleep(&self, duration: Duration) {
         self.advance(duration);
+        let mut yielded = false;
+        std::future::poll_fn(|cx| {
+            if std::mem::replace(&mut yielded, true) {
+                return Poll::Ready(());
+            }
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        })
+        .await;
     }
 }

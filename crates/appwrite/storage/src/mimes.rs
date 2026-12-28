@@ -59,16 +59,12 @@ pub const VIEWABLE: &[&str] = &[
 
 #[cfg(test)]
 mod tests {
-    /// The list is the PHP config's, entry for entry.
+    /// The list is the config's, entry for entry.
     #[test]
     fn the_list_is_php_s() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/storage/mimes.php");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/storage/mimes.json");
         let source = std::fs::read_to_string(path).unwrap();
-        let php: Vec<&str> = source
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix('"'))
-            .map(|rest| rest.split_once('"').unwrap().0)
-            .collect();
-        assert_eq!(php, super::VIEWABLE);
+        let config: Vec<String> = serde_json::from_str(&source).unwrap();
+        assert_eq!(config, super::VIEWABLE);
     }
 }

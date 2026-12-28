@@ -67,7 +67,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let mut challenge = Document::default();
     challenge.put("$id", Value::from(unique_id().as_str()));
     challenge.put("userId", Value::from(user.id.as_str()));
-    challenge.put("userInternalId", documents::internal_id(user.sequence));
+    challenge.put("userInternalId", documents::internal_id(&user.sequence));
     challenge.put("type", Value::from(factor.as_str()));
     challenge.put("token", Value::from(proofs::session_secret().as_str()));
     challenge.put("code", Value::from(code.as_str()));
@@ -137,6 +137,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     };
 
     let db = context.db()?;
+    context.commit();
     let stored = match address {
         None => db.create_document("challenges", challenge).await?,
         // Stored under the user lock an address update takes, so a code never goes to an
@@ -162,11 +163,16 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
                     _ => ErrorType::UserEmailNotFound,
                 }));
             };
-            if let Some(sms) = sms {
-                context.enqueue(&context.config().queue_messaging, &sms).await;
-            }
-            if let Some(mail) = mail {
-                context.enqueue_mail(&mail).await;
+            let queued = match (&sms, &mail) {
+                (Some(sms), _) => context.enqueue_required(&context.config().queue_messaging, sms).await,
+                (_, Some(mail)) => context.enqueue_mail_required(mail).await,
+                _ => Ok(()),
+            };
+            if let Err(e) = queued {
+                // A code that could not be sent is not kept.
+                db.delete_document("challenges", stored.id()).await?;
+                db.purge_cached_document("users", &user.id).await?;
+                return Err(e);
             }
             stored
         }

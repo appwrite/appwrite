@@ -1,0 +1,4 @@
+<!-- A string a line break ends -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><style>rect{font-family:"a
+;background:url(http://evil.test/a);x:"} rect{font-family:'
+}*{background:url(http://evil.test/b)}'}</style><rect class="a" id="a" width="99" height="99"/><text y="50">x</text></svg>

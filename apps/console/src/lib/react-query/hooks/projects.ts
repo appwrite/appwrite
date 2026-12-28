@@ -10,6 +10,7 @@ import {
   useMutation,
   useQueryClient,
   queryOptions,
+  infiniteQueryOptions,
   keepPreviousData,
 } from '@tanstack/react-query'
 import { useMemo } from 'react'
@@ -50,6 +51,7 @@ import {
   LONG_STALE_TIME,
   DEFAULT_PAGE_SIZE,
 } from './constants'
+import { nextCursorAfter } from './cursor'
 import { truncateMiddle } from '@/lib/utils'
 import {
   applyProjectResumeToCache,
@@ -769,6 +771,42 @@ export function projectVariablesQueryOptions(
     refetchOnMount: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+/** Project variables loaded per page where functions and sites list what they inherit. */
+export const PROJECT_VARIABLES_PAGE_SIZE = 10
+
+/**
+ * Project variables by key, a page at a time with a cursor. Shares the
+ * `['variables', 'project', projectId]` prefix, so project variable
+ * mutations refetch it too.
+ */
+export function projectVariablesInfiniteQueryOptions(
+  projectId: string | null | undefined,
+) {
+  return infiniteQueryOptions({
+    queryKey: ['variables', 'project', projectId, 'pages'],
+    queryFn: async ({ pageParam }) => {
+      const queries = [
+        Query.orderAsc('key'),
+        Query.limit(PROJECT_VARIABLES_PAGE_SIZE),
+      ]
+      if (pageParam) queries.push(Query.cursorAfter(pageParam))
+      return sdk.forProject(projectId!).projectApi.listVariables({ queries })
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage, pages) => {
+      const loaded = pages.reduce((n, page) => n + page.variables.length, 0)
+      return loaded < lastPage.total
+        ? nextCursorAfter(lastPage.variables, PROJECT_VARIABLES_PAGE_SIZE)
+        : undefined
+    },
+    enabled: !!projectId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnWindowFocus: false,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
 }

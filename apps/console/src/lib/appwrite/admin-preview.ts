@@ -16,7 +16,7 @@ const wafServices = new Map<string, Waf>()
 export type NotificationType = 'info' | 'warning' | 'error'
 
 function call<T>(
-  method: 'post' | 'patch',
+  method: 'post' | 'patch' | 'delete',
   path: string,
   payload: Record<string, unknown>,
 ): Promise<T> {
@@ -107,5 +107,68 @@ export const adminPreview = {
     type?: NotificationType
   }): Promise<Record<string, never>> {
     return call('post', '/admin/notifications', params)
+  },
+
+  /**
+   * `DELETE /v1/admin/users/:userId/password`: the password stops working,
+   * pending password recoveries are cancelled and every session ends. The
+   * user sets a new password through password recovery. No email is sent.
+   */
+  deleteUserPassword(params: {
+    userId: string
+    reason: string
+  }): Promise<Models.User> {
+    const { userId, ...payload } = params
+    return call(
+      'delete',
+      `/admin/users/${encodeURIComponent(userId)}/password`,
+      payload,
+    )
+  },
+
+  /**
+   * `DELETE /v1/admin/users/:userId/sessions`: every session ends. The
+   * password, MFA and keys stay.
+   */
+  deleteUserSessions(params: {
+    userId: string
+    reason: string
+  }): Promise<Record<string, never>> {
+    const { userId, ...payload } = params
+    return call(
+      'delete',
+      `/admin/users/${encodeURIComponent(userId)}/sessions`,
+      payload,
+    )
+  },
+
+  /**
+   * `DELETE /v1/admin/users/:userId/mfa`: authenticators and recovery codes
+   * are deleted, MFA is turned off and every session ends.
+   */
+  deleteUserMFA(params: {
+    userId: string
+    reason: string
+  }): Promise<Models.User> {
+    const { userId, ...payload } = params
+    return call(
+      'delete',
+      `/admin/users/${encodeURIComponent(userId)}/mfa`,
+      payload,
+    )
+  },
+
+  /** `PATCH /v1/admin/users/:userId/email-verification`. No email is sent. */
+  updateUserEmailVerification(params: {
+    userId: string
+    emailVerification: boolean
+    reason: string
+  }): Promise<Models.User> {
+    const { userId, ...payload } = params
+    return call(
+      'patch',
+      `/admin/users/${encodeURIComponent(userId)}/email-verification`,
+      payload,
+    )
   },
 }

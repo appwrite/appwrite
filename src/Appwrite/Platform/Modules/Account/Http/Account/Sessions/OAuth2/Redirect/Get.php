@@ -170,6 +170,8 @@ class Get extends Base
             }
         }
 
+        $this->assertOAuth2ProviderAvailable($provider, $project);
+
         $definition = $this->getOAuth2Provider($provider);
         $className = $definition['class'] ?? null;
         if ($className === null || !\class_exists($className)) {
@@ -184,8 +186,13 @@ class Get extends Base
         if (!empty($state)) {
             try {
                 $state = \array_merge($defaultState, $oauth2->parseState($state));
-            } catch (\Throwable $exception) {
-                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to parse login state params as passed from OAuth2 provider');
+            } catch (\TypeError) {
+                $state = null;
+            }
+
+            // The state comes from the client, so one that cannot be used is not a server fault
+            if ($state === null || \is_array($state['success']) || \is_array($state['failure'])) {
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid `state` param: The sign-in state cannot be read. Please start the sign-in again.');
             }
         } else {
             $state = $defaultState;
@@ -848,7 +855,14 @@ class Get extends Base
                     }
                 }
 
-                return $dbForProject->createDocument('sessions', $session);
+                $created = $dbForProject->createDocument('sessions', $session);
+
+                if ($replaced !== null) {
+                    // The cached user lists the replaced session
+                    $dbForProject->silent(fn () => $dbForProject->purgeCachedDocument('users', $user->getId()));
+                }
+
+                return $created;
             });
         } catch (Duplicate) {
             // The (provider, providerUid) unique index guards the same identity being connected to two users, and
@@ -876,6 +890,8 @@ class Get extends Base
                     // Keep the caller signed in to the session the refused link would have replaced
                     $dbForProject->createDocument('sessions', new Document(\array_diff_key($restore->getArrayCopy(), ['$sequence' => true, '$collection' => true])));
                 }
+
+                $dbForProject->silent(fn () => $dbForProject->purgeCachedDocument('users', $snapshot->getId()));
             }));
             $replaced = null;
             $conflict = Exception::GENERAL_BAD_REQUEST;

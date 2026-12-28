@@ -34,7 +34,7 @@ pub const ROUTE: Route = route!(
     scopes: SESSIONS_WRITE,
     audit: audit("session.create", ""),
     groups: GROUPS_AUTH,
-    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailOtp), ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailOtp), log_refusals: true, ..Labels::NONE },
     dry_run: true,
     summary: "Create email token (OTP)",
     description: "/docs/references/account/create-token-email.md",
@@ -93,7 +93,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     )?;
     if deliverable {
         mail.headers = OtpToken::headers(&secret, &context.origin(""));
-        context.enqueue_mail(&mail).await;
+        context.enqueue_mail_required(&mail).await?;
     }
 
     context.events().audit_resource = Some(format!("user/{}", recipient.id()));
