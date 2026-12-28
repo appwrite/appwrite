@@ -281,10 +281,10 @@ function oauthProviderLabel(
     return t('Sign up with GitHub')
   }
   if (provider === 'google') return t('Sign in with Google')
-  if (provider === 'gitlab') return t('Login with GitLab')
-  if (provider === 'bitbucket') return t('Login with Bitbucket')
+  if (provider === 'gitlab') return t('Sign in with GitLab')
+  if (provider === 'bitbucket') return t('Sign in with Bitbucket')
   if (provider === 'chatgpt') return t('Sign in with ChatGPT')
-  return t('Login with GitHub')
+  return t('Sign in with GitHub')
 }
 
 interface SignInProps {
@@ -516,7 +516,7 @@ export function SignIn({
             </AuthFlowTitle>
             <AuthFlowDescription>
               {mode === 'sign-in'
-                ? t('Login to your account')
+                ? t('Sign in to your account')
                 : t('Enter your details to create a new account')}
             </AuthFlowDescription>
           </div>
@@ -734,7 +734,7 @@ export function SignIn({
               className="w-full"
               disabled={formBusy}
             >
-              {mode === 'sign-in' ? t('Login') : t('Sign up')}
+              {mode === 'sign-in' ? t('Sign in') : t('Sign up')}
             </Button>
           </div>
 
