@@ -1865,6 +1865,14 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
+                'ChatGPT sign-in',
+                'ChatGPT button on Console sign-in and sign-up.',
+                'accountChatGPT',
+                profileId,
+                features.accountChatGPT,
+                { category: 'Products' },
+              ),
+              createProfileFeatureFlagItem(
                 'Database PITR restore',
                 'Restore PITR button on backups and the restore card in dedicated DB PITR settings.',
                 'databasePitrRestore',
@@ -2122,6 +2130,7 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     features.partnersDocs,
     features.agent,
     features.gitInstallationReuse,
+    features.accountChatGPT,
     features.init,
     endpointPreset,
     endpointEffectiveUrl,
