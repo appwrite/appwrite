@@ -3,23 +3,23 @@ layout: post
 title: "Open-source alternatives to proprietary BaaS tools"
 description: A look at the open-source BaaS landscape, what to evaluate when choosing a platform, and why open-source matters for backend ownership and cost control.
 date: 2026-03-18
+lastUpdated: 2026-12-28
 cover: /images/blog/open-source-baas-alternatives/cover.avif
-timeToRead: 6
+timeToRead: 7
 author: aditya-oberai
 category: products
 featured: false
-unlisted: true
 faqs:
   - question: "Why does open-source BaaS matter compared to proprietary platforms?"
     answer: "Proprietary BaaS platforms create lock-in around their APIs, pricing, and roadmap. You cannot leave without rewriting, pricing changes are not in your control, data portability is limited, and shutdown risk is real. Open-source platforms can typically be self-hosted, the code continues to exist independently of any vendor's cloud service, and migration paths are more tractable."
   - question: "What should you evaluate when comparing open-source BaaS platforms?"
-    answer: "Compare feature coverage (auth, database, storage, functions, real-time), data model (relational vs document), self-hosting quality and operational simplicity, community and maintenance activity, SDK and language support, migration paths between cloud and self-hosted, and the license. Some open-source projects use licenses like BSL that restrict commercial use, so license terms matter."
+    answer: "Compare feature coverage (auth, database, storage, functions, real-time), data model (relational vs document), self-hosting quality and operational simplicity, community and maintenance activity, SDK and language support, migration paths between cloud and self-hosted, and the license. Some open-source projects use licenses like BSL or FSL that restrict commercial use, so license terms matter."
   - question: "How does Appwrite compare to Supabase, PocketBase, and other open-source BaaS options?"
-    answer: "Among the platforms compared, Appwrite covers the widest feature surface in a single deployable unit, including auth, database, storage, functions, real-time, messaging, and frontend hosting. Supabase exposes PostgreSQL directly with raw SQL access, PocketBase ships as a single binary for minimal operational overhead, Nhost is GraphQL-first on PostgreSQL with Hasura, and Convex is a TypeScript-native reactive document database."
+    answer: "Appwrite covers the widest feature set in one platform: five database models (Appwrite TablesDB, DocumentsDB, VectorsDB, plus Managed PostgreSQL 19 and MySQL on Appwrite Cloud), auth, storage, 13+ function runtimes, real-time, messaging with Appwrite Push without Firebase, and Sites web hosting. Supabase is a Postgres-only backend with no built-in hosting or push notifications, PocketBase ships as a single SQLite binary, Nhost is GraphQL-first on PostgreSQL with Hasura, and Convex is a source-available TypeScript document backend."
   - question: "What license does Appwrite use?"
-    answer: "Appwrite is BSD 3-Clause licensed. There are no restrictions on commercial use, no source-available clauses, and no licensing fees at scale. This is more permissive than some other open-source BaaS projects which use Business Source License or Functional Source License variants."
+    answer: "Appwrite is BSD 3-Clause licensed. There are no restrictions on commercial use, no source-available clauses, and no licensing fees at scale. This is more permissive than some other BaaS projects which use Business Source License or Functional Source License variants."
   - question: "Does Appwrite support migrating from other backend platforms?"
-    answer: "Yes. Appwrite's Migrations tool can automatically transfer users, databases, and storage files from Firebase, Supabase, and Nhost. It also moves projects between Appwrite Cloud and self-hosted Appwrite instances, since the two share identical APIs and SDKs."
+    answer: "Yes. Appwrite's Migrations tool can automatically transfer users, databases, and storage files from Firebase, Supabase, and Nhost. It also moves projects between Appwrite Cloud and self-hosted Appwrite instances, since both share the same core APIs and SDKs."
 ---
 
 Backend-as-a-service has matured into a crowded market. Firebase brought the category to mainstream developer awareness, and since then dozens of platforms have emerged, some proprietary, some open source, some somewhere in between. For teams evaluating their backend options, the open-source tier deserves serious consideration, not just as a cost-saving measure, but as a fundamentally different way of thinking about backend ownership.
@@ -52,19 +52,19 @@ Several serious open-source alternatives have emerged. Here is an overview of th
 
 ## Appwrite
 
-Appwrite is an open-source backend platform for building web, mobile, and AI apps. It provides authentication (email/password, OAuth2 with 30+ providers, phone/SMS, anonymous sessions, and MFA), a SQL-backed database with real-time subscriptions, file storage with granular access controls, serverless functions (supporting Node.js, Python, Go, PHP, Ruby, Dart, and more), and messaging (push notifications, email, SMS). It also includes an integrated hosting solution for static and server-side rendered frontends. Appwrite can be self-hosted on any Docker-compatible infrastructure or used via [Appwrite Cloud](https://cloud.appwrite.io).
+Appwrite is an all-in-one cloud and open-source backend platform for building web, mobile, and AI apps, licensed under BSD 3-Clause. It combines authentication (email/password, OAuth2 with 40+ providers, phone/SMS, anonymous sessions, and MFA), five database models, file storage with simple access rules, 13+ function runtimes (Node.js, Python, Go, PHP, Ruby, Dart, .NET, and more), messaging with [Appwrite Push](/docs/products/messaging/appwrite-push) without Firebase, realtime updates, and [Appwrite Sites](/products/sites) web hosting for static and server-side rendered apps. You can build on [Appwrite Cloud](https://cloud.appwrite.io) or self-host multiple projects in one Docker install using PostgreSQL by default.
 
-**Data model:** SQL-backed (MariaDB/MySQL under the hood, accessed via a JSON REST API using tables and rows)
+**Data model:** Five database models in one project: [Appwrite TablesDB](/docs/products/databases/tablesdb) (with joins and aggregations), [Appwrite DocumentsDB](/docs/products/databases/documentsdb), [Appwrite VectorsDB](/docs/products/databases/vectorsdb), plus dedicated [Managed PostgreSQL 19](/products/postgres) (with direct SQL, pgvector, and standard Postgres Row Level Security) and [MySQL](/docs/products/databases/mysql) on Appwrite Cloud. Self-hosted Appwrite uses PostgreSQL by default.
 
-**Best for:** Teams that need a broad, all-in-one feature set, auth, database, storage, functions, real-time, messaging, and hosting, without piecing together separate services, with the option to self-host or use a managed cloud.
+**Best for:** Teams that want their whole stack in one platform (databases including Managed PostgreSQL 19, auth, storage, functions, push notifications, realtime, and web hosting) without paying for and wiring up separate vendors, backed by BSD 3-Clause open source.
 
 ## Supabase
 
-Supabase is an open-source Firebase alternative built on top of PostgreSQL. It provides authentication, a Postgres database with an auto-generated REST and GraphQL API, real-time subscriptions, file storage, and edge functions. Supabase is available as a managed cloud service or can be self-hosted, though the self-hosting setup is more involved than single-binary alternatives.
+Supabase is an open-source backend built on top of PostgreSQL. It provides authentication, a Postgres database with auto-generated REST and GraphQL APIs, real-time subscriptions, file storage, and TypeScript edge functions. Supabase is available on cloud or self-hosted via Docker Compose, where self-hosting is community-supported and runs one project per stack.
 
 **Data model:** Relational (SQL / PostgreSQL)
 
-**Best for:** Teams with SQL expertise who want a Firebase-like developer experience on top of a relational database, or teams with complex querying needs.
+**Best for:** Teams that only want a Postgres database with auto-generated APIs and do not mind paying separately for frontend hosting, push notifications, and extra runtimes.
 
 ## PocketBase
 
@@ -92,48 +92,48 @@ Nhost is an open-source Firebase alternative built on top of PostgreSQL and Hasu
 
 ## Convex
 
-Convex is an open-source reactive backend platform built around TypeScript-native functions and a real-time document database. Data is organized as documents in tables, and all queries, mutations, and subscriptions are written as TypeScript functions that run on the backend. Convex handles reactivity automatically; clients stay in sync without manual subscription management. It can be self-hosted or used via Convex Cloud. It is Apache 2.0 licensed.
+Convex is a source-available reactive backend built around TypeScript functions and a real-time document database. Data is stored as documents in tables, and queries, mutations, and subscriptions are written in TypeScript. It can be self-hosted or used via Convex Cloud, but it uses the source-available FSL-1.1 license rather than an OSI-approved open-source license and has no SQL or PostgreSQL engine.
 
 **Data model:** Document (custom reactive document store with ACID transactions)
 
-**Best for:** TypeScript-first teams building real-time or collaborative applications who want end-to-end type safety and automatic reactivity without managing WebSocket infrastructure.
+**Best for:** TypeScript-only teams building real-time web apps that do not need SQL, other server languages, built-in hosting, or an OSI-approved open-source license.
 
 # Comparing the platforms at a glance
 
 | | Appwrite | Supabase | PocketBase | Directus | Nhost | Convex |
 |---|---|---|---|---|---|---|
-| **Auth** | Yes | Yes | Yes | Limited | Yes | Via JWT/third-party |
-| **Database** | SQL-backed (API) | PostgreSQL | SQLite | Wraps existing SQL | PostgreSQL (GraphQL) | Document (reactive) |
+| **Auth** | Yes | Yes | Yes | Limited | Yes | Via third-party |
+| **Database** | TablesDB, DocumentsDB, VectorsDB, Cloud PostgreSQL 19, MySQL | PostgreSQL | SQLite | Wraps existing SQL | PostgreSQL (GraphQL) | Document (reactive) |
 | **Real-time** | Yes | Yes | Yes | No | Yes (GraphQL subscriptions) | Yes (built-in) |
 | **Storage** | Yes | Yes | Yes | Yes | Yes | Yes |
-| **Functions** | Yes | Edge functions | Via Go extensions | No | Yes (Node.js/Deno) | Yes (TypeScript) |
-| **Messaging** | Yes | No | No | No | No | No |
-| **Web hosting** | Yes | No | No | No | No | No |
-| **Self-hosting** | Docker Compose | Complex | Single binary | Docker Compose | Docker Compose | Yes |
+| **Functions** | 13+ runtimes | TypeScript (Deno) | Via Go extensions | No | Node.js/Deno | TypeScript only |
+| **Messaging** | Appwrite Push + 15 providers | No | No | No | No | No |
+| **Web hosting** | Built-in (Sites) | No | No | No | No | No |
+| **Self-hosting** | 1 Docker install (multi-project) | Complex (1 project per stack) | Single binary | Docker Compose | Docker Compose | Single binary |
 | **Managed cloud** | Yes | Yes | No | Yes | Yes | Yes |
-| **License** | BSD 3-Clause | Apache 2.0 | MIT | BSL 1.1* | MIT | FSL-1.1-Apache-2.0 |
+| **License** | BSD 3-Clause | Apache 2.0 | MIT | BSL 1.1* | MIT | FSL-1.1* |
 
-*Note: Directus uses the Business Source License, which restricts certain commercial use cases. Review the license terms before adopting it in a commercial product.*
+*Note: Directus (BSL 1.1) and Convex (FSL-1.1) use source-available licenses rather than OSI-approved open-source licenses. Review their license terms before adopting them in a commercial product.*
 
 # Choosing the right platform
 
-The right platform depends on your data model preference, operational constraints, and feature requirements. Key differentiators across these platforms:
+For most production apps, the real decision is whether you want one complete platform or a narrow tool you have to connect and pay for alongside other services:
 
-- **Breadth of built-in features** (auth, database, storage, functions, real-time, messaging, web hosting): **Appwrite** covers all of these in a single platform. Most others require additional services to reach the same surface area.
-- **Direct SQL access** (raw queries, `psql`, schema migrations): **Supabase** exposes PostgreSQL directly. **Appwrite**'s database is SQL-backed but accessed through a REST or GraphQL API rather than direct SQL.
-- **GraphQL API**: **Nhost** is built around a Hasura-powered GraphQL API on PostgreSQL. **Appwrite** also exposes a GraphQL API alongside its REST API.
-- **TypeScript-native reactivity**: **Convex** uses a document database with TypeScript functions and built-in real-time sync, which is a fundamentally different model from the other platforms here.
-- **Operational simplicity / minimal infrastructure**: **PocketBase** ships as a single binary with no external dependencies.
-- **API layer over an existing database**: **Directus** wraps any existing SQL database rather than providing its own, suiting teams that already have a database they want to expose via API.
+- **All-in-one backend and hosting:** **Appwrite** covers auth, five database models, storage, 13+ function runtimes, realtime, messaging with Appwrite Push, and Sites web hosting in one Console. Every other platform on this list leaves out major parts of the stack, so you end up paying for and maintaining extra services.
+- **Direct SQL access and PostgreSQL:** **Appwrite Cloud** gives you dedicated [Managed PostgreSQL 19](/products/postgres) with direct SQL, `psql`, your favorite ORM, connection pooling, read replicas, and point-in-time recovery, right next to [Appwrite TablesDB](/docs/products/databases/tablesdb) (with joins and aggregations). On self-hosted, Appwrite uses PostgreSQL by default and runs multiple projects in one Docker install.
+- **REST and GraphQL APIs out of the box:** **Appwrite** exposes both REST and GraphQL APIs alongside client and server SDKs across web, mobile, and server languages, without locking you into a single query format or a separate CMS layer.
+- **Real-time apps without language lock-in:** **Appwrite** includes built-in WebSocket realtime across databases, files, users, functions, and teams with official TypeScript, web, and mobile SDKs, without forcing you into a TypeScript-only, source-available document store.
+- **Single-file side projects vs production scale:** PocketBase works as a lightweight SQLite binary for tiny solo projects, but outgrowing a single SQLite file means migrating later. Starting on **Appwrite** (free on Cloud or one Docker install self-hosted) gives you room to scale from day one.
 
 # Why teams choose Appwrite
 
-Among the platforms compared here, Appwrite covers the widest feature surface in a single deployable unit: auth, database, storage, functions, real-time, messaging, and frontend hosting are all available without wiring together separate services. A few characteristics stand out:
+Among the platforms compared here, Appwrite covers the widest feature set in one platform: five database models (including Managed PostgreSQL 19 on Appwrite Cloud), auth, storage, 13+ function runtimes, real-time, messaging with built-in push, and frontend hosting are all available without wiring together and paying for separate services. A few characteristics stand out:
 
-- **Flexible API access:** Appwrite exposes every product through both a REST and a GraphQL API, so teams are not locked into a single query style.
-- **Cloud-to-self-hosted portability:** Appwrite Cloud and the self-hosted version share identical APIs and SDKs. Teams can start on the managed cloud and migrate to self-hosted infrastructure (or vice versa) without changing application code.
-- **Built-in migrations:** Appwrite's [Migrations](/docs/advanced/migrations) tool can automatically transfer users, databases, and storage files from Firebase, Supabase, and Nhost, as well as between Appwrite Cloud and self-hosted instances.
-- **BSD 3-Clause license:** No restrictions on commercial use, no source-available clauses, and no licensing fees at scale.
+- **Managed PostgreSQL 19 and SDK databases together:** Use dedicated [Managed PostgreSQL 19](/products/postgres) on Appwrite Cloud for direct SQL and your favorite ORM, or [Appwrite TablesDB](/docs/products/databases/tablesdb), [DocumentsDB](/docs/products/databases/documentsdb), and [VectorsDB](/docs/products/databases/vectorsdb) when you want ready-to-use SDKs and simple table and row permissions tied directly to Auth.
+- **Flexible API access:** Appwrite exposes core products through both REST and GraphQL APIs, so teams are not locked into a single query style.
+- **Cloud-to-self-hosted portability:** Appwrite Cloud and self-hosted Appwrite share the same core APIs, SDKs, and Console, with self-hosted running multiple projects in one Docker install on PostgreSQL by default.
+- **Built-in migrations:** Appwrite's [Migrations](/docs/advanced/migrations) tool transfers users, databases, and storage files from Firebase, Supabase, and Nhost, as well as between Appwrite Cloud and self-hosted instances.
+- **BSD 3-Clause license:** True open source with no restrictions on commercial use, no source-available clauses, and no licensing fees at scale.
 - **Active development:** Appwrite is backed by a dedicated engineering team with regular releases and a large open-source contributor community.
 
 Open-source BaaS platforms have closed most of the capability gap that once made proprietary platforms the default choice. For most applications, from MVPs to production-scale products, an open-source backend platform provides everything needed while giving teams significantly more control over their data, their costs, and their future migration options.
