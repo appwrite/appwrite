@@ -7,7 +7,6 @@ use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Publisher\Certificate;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Maintenance\Grid;
-use Appwrite\Maintenance\Sweep;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime as DatabaseDateTime;
@@ -33,6 +32,11 @@ class Maintenance extends Action
      * renewal or a DNS fix still recovers it.
      */
     private const CERTIFICATE_EXPIRED_WINDOW = 60 * 60 * 24 * 30;
+
+    /**
+     * How long after its last access a project is still active.
+     */
+    private const PROJECT_INACTIVITY = 60 * 60 * 24 * 30;
 
     public static function getName(): string
     {
@@ -73,7 +77,7 @@ class Maintenance extends Action
 
             Console::info("[{$time}] Notifying workers with maintenance tasks every {$interval} seconds");
 
-            // Projects are maintained by schedule-maintenance, a slot at a time, so the deletes queue never takes them all at once.
+            // Projects are maintained by apps/task-schedule-maintenance, spread across a period, so the deletes queue never takes them all at once.
             $this->step('console_delete', fn () => $publisherForDeletes->enqueue(new DeleteMessage(
                 project: $console,
                 type: DELETE_TYPE_MAINTENANCE,
@@ -137,7 +141,7 @@ class Maintenance extends Action
 
     private function notifyDeleteProjects(Database $dbForPlatform, DeletePublisher $publisherForDeletes): void
     {
-        $since = DatabaseDateTime::addSeconds(new \DateTime(), -Sweep::INACTIVITY);
+        $since = DatabaseDateTime::addSeconds(new \DateTime(), -self::PROJECT_INACTIVITY);
 
         $dbForPlatform->skipFilters(
             function () use ($dbForPlatform, $publisherForDeletes, $since): void {

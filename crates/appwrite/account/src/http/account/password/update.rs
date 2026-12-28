@@ -7,6 +7,7 @@ use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents;
+use appwrite_core::database::reported;
 use appwrite_core::params;
 use appwrite_core::platform::{ActionContext, Labels, Limit, Part, Route};
 use appwrite_core::validators::personal_data_ok;
@@ -90,35 +91,37 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 
     let db = context.db()?;
     context.commit();
-    if context.project().auth_bool("invalidateSessions", true)
-        && let Some(current) = context.session().map(|s| s.id.clone())
-    {
-        invalidate_authentication(&db, &user, Some(&current)).await?;
-    }
+    let keep = match context.project().auth_bool("invalidateSessions", true) {
+        true => context.session().map(|s| s.id.clone()),
+        false => None,
+    };
     // Under the user lock that recovery requests take, so none lands between the delete and
     // the new password.
     let unchecked = db.authorization();
-    let stored = Box::pin(db.with_transaction(|| {
+    let stored = Box::pin(reported(db.with_transaction(|| {
         let db = db.clone();
         let unchecked = unchecked.clone();
-        let id = user.id.clone();
-        let sequence = user.sequence.clone();
+        let user = user.clone();
+        let keep = keep.clone();
         let updates = updates.clone();
         let old_password = old_password.clone();
         let verified = user.password.clone().unwrap_or_default();
         Box::pin(async move {
-            if let Err(refused) = lock_user(&db, &id, &old_password, &verified).await? {
+            if let Err(refused) = lock_user(&db, &user.id, &old_password, &verified).await? {
                 return Ok(Err(refused));
             }
-            unchecked.skip(delete_recovery_tokens(&db, &sequence)).await?;
-            db.update_document("users", &id, updates).await.map(Ok)
+            unchecked.skip(delete_recovery_tokens(&db, &user.sequence)).await?;
+            if let Some(current) = &keep {
+                invalidate_authentication(&db, &user, Some(current)).await?;
+            }
+            db.update_document("users", &user.id, updates).await.map(Ok)
         })
-    }))
+    })))
     .await??;
     if stored.is_empty() {
         return Err(Error::new(ErrorType::UserNotFound));
     }
-    db.purge_cached_document("users", &user.id).await?;
+    reported(db.purge_cached_document("users", &user.id)).await?;
     context.mqtt_revoke(&user.id).await;
     let user = documents::User::from(&stored);
     updated(context, &user).await

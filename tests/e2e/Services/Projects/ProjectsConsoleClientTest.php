@@ -12,6 +12,7 @@ use Tests\E2E\Scopes\ProjectConsole;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
 use Tests\E2E\Support\Projects\ProjectDatabase;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
@@ -28,6 +29,7 @@ final class ProjectsConsoleClientTest extends Scope
     use ProjectDatabase;
     use SideClient;
     use Async;
+    use WithoutHandover;
 
     #[Group('smtpAndTemplates')]
     #[Group('projectsCRUD')]
@@ -527,6 +529,29 @@ final class ProjectsConsoleClientTest extends Scope
     {
         $data = $this->setupProjectData();
         $id = $data['projectId'];
+
+        $client = System::getEnv('_APP_RUST_MODULES', '') === 'ready' ? $this->clientWithoutHandover() : $this->client;
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], $this->getHeaders());
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust !== '' && System::getEnv('_APP_RUST_MODULES', '') === 'ready') {
+            $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
+        }
+        $page = $client->call(Client::METHOD_GET, '/projects', $headers, [
+            'queries' => [Query::equal('$id', [$id])->toString(), Query::select(['name'])->toString()],
+            'total' => 'false',
+        ]);
+        $this->assertSame(200, $page['headers']['status-code']);
+        $this->assertSame(0, $page['body']['total']);
+        $this->assertSame([$id], array_column($page['body']['projects'], '$id'));
+        $this->assertArrayNotHasKey('teamId', $page['body']['projects'][0]);
+        $missing = $client->call(Client::METHOD_GET, '/projects', $headers, [
+            'queries' => [Query::cursorAfter(new Document(['$id' => Id::unique()]))->toString()],
+        ]);
+        $this->assertSame(400, $missing['headers']['status-code']);
+        $this->assertSame('general_cursor_not_found', $missing['body']['type']);
 
         /**
          * Test for SUCCESS
@@ -6968,6 +6993,7 @@ final class ProjectsConsoleClientTest extends Scope
             $projectIds = \array_column($projects['body']['projects'], '$id');
             $this->assertContains($projectIdA, $projectIds);
             $this->assertNotContains($projectIdB, $projectIds);
+            $this->assertSame(1, $projects['body']['total']);
         }
 
         $project = $this->client->call(Client::METHOD_GET, '/organization/projects/' . $projectIdB, array_merge([
@@ -7503,9 +7529,7 @@ final class ProjectsConsoleClientTest extends Scope
         ], $this->getHeaders());
         $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
         if ($rust !== '') {
-            $this->client->setEndpoint($rust);
             $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
-            $headers['x-appwrite-fallback'] = '1';
         }
 
         return $headers;
@@ -7516,9 +7540,10 @@ final class ProjectsConsoleClientTest extends Scope
         $data = $this->setupScheduleData();
         $id = $data['projectId'];
         $scheduleId = $data['scheduleId'];
+        $client = $this->clientWithoutHandover();
         $headers = $this->scheduleReadHeaders();
 
-        $response = $this->client->call(Client::METHOD_GET, "/projects/$id/schedules/$scheduleId", $headers);
+        $response = $client->call(Client::METHOD_GET, "/projects/$id/schedules/$scheduleId", $headers);
         $this->assertSame(200, $response['headers']['status-code']);
         $body = $response['body'];
         $this->assertEqualsCanonicalizing([
@@ -7536,13 +7561,21 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertSame(['attempt' => 2, 'notify' => false], $body['data']);
         $this->assertTrue($body['active']);
 
-        $response = $this->client->call(Client::METHOD_GET, "/projects/$id/schedules/" . Id::unique(), $headers);
+        $response = $client->call(Client::METHOD_GET, "/projects/$id/schedules/" . Id::unique(), $headers);
         $this->assertSame(404, $response['headers']['status-code']);
         $this->assertSame('schedule_not_found', $response['body']['type']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/projects/' . Id::unique() . "/schedules/$scheduleId", $headers);
+        $response = $client->call(Client::METHOD_GET, '/projects/' . Id::unique() . "/schedules/$scheduleId", $headers);
         $this->assertSame(401, $response['headers']['status-code']);
         $this->assertSame('general_unauthorized_scope', $response['body']['type']);
+
+        // Only in the console's context, not in the project's own.
+        $headers = \array_merge($headers, ['x-appwrite-project' => $id, 'x-appwrite-mode' => 'admin']);
+        foreach (["/projects/$id/schedules/$scheduleId", "/projects/$id/schedules"] as $path) {
+            $response = $client->call(Client::METHOD_GET, $path, $headers);
+            $this->assertSame(401, $response['headers']['status-code'], $path);
+            $this->assertSame('general_access_forbidden', $response['body']['type'], $path);
+        }
     }
 
     public function testScheduleProjectIsolation(): void
@@ -7574,26 +7607,27 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals(201, $otherProject['headers']['status-code']);
         $otherProjectId = $otherProject['body']['$id'];
 
+        $client = $this->clientWithoutHandover();
         $headers = $this->scheduleReadHeaders();
 
-        $response = $this->client->call(Client::METHOD_GET, "/projects/$otherProjectId/schedules/$scheduleId", $headers);
+        $response = $client->call(Client::METHOD_GET, "/projects/$otherProjectId/schedules/$scheduleId", $headers);
         $this->assertSame(404, $response['headers']['status-code']);
         $this->assertSame('schedule_not_found', $response['body']['type']);
 
         $path = "/projects/$otherProjectId/schedules";
-        $response = $this->client->call(Client::METHOD_GET, $path, $headers);
+        $response = $client->call(Client::METHOD_GET, $path, $headers);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotContains($scheduleId, array_column($response['body']['schedules'], '$id'));
 
         // A caller-supplied project filter must also respect the project in the path.
-        $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
+        $response = $client->call(Client::METHOD_GET, $path, $headers, [
             'queries' => [Query::equal('projectId', [$data['projectId']])->toString()],
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame([], $response['body']['schedules']);
         $this->assertSame(0, $response['body']['total']);
 
-        $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
+        $response = $client->call(Client::METHOD_GET, $path, $headers, [
             'queries' => [Query::cursorAfter(new Document(['$id' => $scheduleId]))->toString()],
         ]);
         $this->assertSame(400, $response['headers']['status-code']);
@@ -7605,6 +7639,7 @@ final class ProjectsConsoleClientTest extends Scope
         $projectId = $this->setupScheduleProjectData()['projectId'];
         $resourceId = Id::unique();
         $scheduleId = Id::unique();
+        $client = $this->clientWithoutHandover();
         $headers = $this->scheduleReadHeaders();
         $path = "/projects/$projectId/schedules";
 
@@ -7623,18 +7658,18 @@ final class ProjectsConsoleClientTest extends Scope
         });
 
         try {
-            $response = $this->client->call(Client::METHOD_GET, "$path/$scheduleId", $headers);
+            $response = $client->call(Client::METHOD_GET, "$path/$scheduleId", $headers);
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertSame($scheduleId, $response['body']['$id']);
 
-            $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            $response = $client->call(Client::METHOD_GET, $path, $headers, [
                 'queries' => [Query::equal('resourceId', [$resourceId])->toString()],
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertSame(1, $response['body']['total']);
             $this->assertSame([$scheduleId], array_column($response['body']['schedules'], '$id'));
 
-            $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            $response = $client->call(Client::METHOD_GET, $path, $headers, [
                 'queries' => [Query::cursorAfter(new Document(['$id' => $scheduleId]))->toString()],
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
@@ -7647,12 +7682,13 @@ final class ProjectsConsoleClientTest extends Scope
     {
         $data = $this->setupScheduleData();
         $id = $data['projectId'];
+        $client = $this->clientWithoutHandover();
         $headers = $this->scheduleReadHeaders();
 
         /**
          * Test for SUCCESS
          */
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, []);
+        $response = $client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, []);
 
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertIsArray($response['body']['schedules']);
@@ -7673,7 +7709,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertArrayHasKey('region', $schedule);
 
         /** Filter by resourceType */
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, [
+        $response = $client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, [
             'queries' => [Query::equal('resourceType', ['function'])->toString()],
         ]);
 
@@ -7684,13 +7720,13 @@ final class ProjectsConsoleClientTest extends Scope
             $this->assertEquals('function', $schedule['resourceType']);
         }
 
-        $response = $this->client->call(Client::METHOD_GET, "/projects/$id/schedules", $headers, [
+        $response = $client->call(Client::METHOD_GET, "/projects/$id/schedules", $headers, [
             'queries' => [Query::cursorAfter(new Document(['$id' => $data['scheduleId']]))->toString()],
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotContains($data['scheduleId'], array_column($response['body']['schedules'], '$id'));
 
-        $response = $this->client->call(Client::METHOD_GET, "/projects/$id/schedules", $headers, [
+        $response = $client->call(Client::METHOD_GET, "/projects/$id/schedules", $headers, [
             'queries' => [Query::equal('resourceId', [$data['functionId']])->toString()],
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
@@ -7700,7 +7736,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertSame(['attempt' => 2, 'notify' => false], $byId[$data['scheduleId']]['data']);
 
         /** Filter by active status */
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, [
+        $response = $client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, [
             'queries' => [Query::equal('active', [true])->toString()],
         ]);
 
@@ -7711,7 +7747,7 @@ final class ProjectsConsoleClientTest extends Scope
         }
 
         /** List with total disabled */
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, [
+        $response = $client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, [
             'total' => false,
         ]);
 
@@ -7722,7 +7758,7 @@ final class ProjectsConsoleClientTest extends Scope
         /**
          * Test for FAILURE
          */
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, [
+        $response = $client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, [
             'queries' => [Query::equal('nonexistent', ['value'])->toString()],
         ]);
 

@@ -252,20 +252,22 @@ pub(crate) async fn delete_recovery_tokens(db: &Database, sequence: &str) -> uto
     Ok(())
 }
 
-/// `User::invalidateAuthentication`: every session but `keep`, and every MFA challenge.
-pub(crate) async fn invalidate_authentication(db: &Database, user: &User, keep: Option<&str>) -> Result<()> {
-    for session in user.sessions.iter().filter(|s| Some(s.id.as_str()) != keep) {
-        db.delete_document("sessions", &session.id).await?;
+/// `User::invalidateAuthentication`: every MFA challenge, and every session but `keep`, in the
+/// caller's transaction.
+pub(crate) async fn invalidate_authentication(
+    db: &Database,
+    user: &User,
+    keep: Option<&str>,
+) -> utopia_database::Result<()> {
+    if !user.sequence.is_empty() {
+        db.delete_documents(
+            "challenges",
+            vec![Query::equal("userInternalId", [user.sequence.to_string()])],
+            utopia_database::database::BATCH_SIZE,
+            None,
+        )
+        .await?;
     }
-    if user.sequence.is_empty() {
-        return Ok(());
-    }
-    db.delete_documents(
-        "challenges",
-        vec![Query::equal("userInternalId", [user.sequence.to_string()])],
-        utopia_database::database::BATCH_SIZE,
-        None,
-    )
-    .await?;
-    Ok(())
+    let sessions: Vec<&str> = user.sessions.iter().map(|s| s.id.as_str()).filter(|id| Some(*id) != keep).collect();
+    User::end_sessions(db, &user.id, &sessions).await
 }

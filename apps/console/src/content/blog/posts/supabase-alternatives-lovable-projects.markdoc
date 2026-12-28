@@ -3,6 +3,7 @@ layout: post
 title: "Supabase alternatives for Lovable projects"
 description: "Compare Supabase alternatives for Lovable projects across Appwrite, Firebase, Convex, Neon, and Lovable Cloud, and pick the right backend fit."
 date: 2026-04-26
+lastUpdated: 2026-12-28
 cover: /images/blog/supabase-alternatives-lovable-projects/cover.avif
 timeToRead: 9
 author: atharva
@@ -10,17 +11,17 @@ unlisted: true
 category: ai
 faqs:
   - question: "What are credible Supabase alternatives for a Lovable project?"
-    answer: "Appwrite is the broadest open-source backend platform for Lovable, covering Auth, Databases, Storage, Functions, Sites, Realtime, and Messaging with docs MCP support inside Lovable. Firebase is a managed BaaS from Google with Firestore. Convex is a reactive backend platform aimed at TypeScript chat and agent apps. Neon is serverless Postgres with one-second provisioning and database branching. You can also skip integrations and run your own backend, though that gives up most of why you picked Lovable."
+    answer: "Appwrite is the most complete backend and hosting alternative for Lovable, combining five database models (including Managed PostgreSQL 19 on Appwrite Cloud, Appwrite TablesDB, DocumentsDB, VectorsDB, and MySQL), Auth, Storage, 13+ Function runtimes, Sites web hosting, Realtime, Messaging with Appwrite Push, and a hosted remote MCP server. Firebase is Google's proprietary managed stack, Convex is a source-available TypeScript document backend, and Neon is a standalone Postgres database without storage, functions, or hosting."
   - question: "How does Appwrite compare to Supabase for Lovable apps?"
-    answer: "Supabase makes one slice of the Lovable backend easy through a native one-click integration. Appwrite covers the full backend platform (Auth, Databases, Storage, Functions, Sites, Realtime, Messaging, MCP, self-hosting) reachable through docs-aware AI tooling, MCP servers, SDKs, and APIs. The integration is less automatic, which is the trade-off for breadth, ownership, and a single vendor across more of the stack."
+    answer: "Appwrite gives you Managed PostgreSQL 19 alongside TablesDB (with joins and aggregations), VectorsDB, Auth, Storage, 13+ Function runtimes, built-in Sites hosting, Appwrite Push without Firebase, and predictable $25/mo Pro pricing with a $10/mo database compute credit, 200K MAU, and 2TB bandwidth. Supabase is Postgres-only with no built-in frontend hosting or push notifications, so production apps end up paying for extra services."
   - question: "When is Convex a better fit than Supabase for a Lovable project?"
-    answer: "When the Lovable app is purely an AI agent or chat product where the data model is mostly conversations and their state. Convex emphasizes persisted LLM message history, live updates, workflows, RAG, file storage, usage tracking, and rate limiting. It is more opinionated than Supabase, which makes it sharper for a narrower job and less general-purpose for the rest of the backend surface."
+    answer: "Convex mainly fits small TypeScript-only chat apps where you do not need SQL, PostgreSQL, other server languages, built-in hosting, or an OSI-approved open-source license, and you are fine with per-developer seat pricing."
   - question: "When does Neon make sense as the backend for a Lovable app?"
-    answer: "When the database itself is the entire job and instant Postgres branching is the point, especially for agent-native apps where each tenant or each agent task might want its own database. Neon adds Neon Auth and an MCP server, but storage, server-side functions, and hosting still have to be assembled around it. It is a database-first alternative, not a full backend platform."
+    answer: "Neon is a standalone serverless Postgres database rather than a full backend. It only fits if you only want a Postgres database and plan to wire up and pay for storage, server functions, realtime, push notifications, and hosting separately."
   - question: "Is Firebase still a reasonable backend for Lovable apps?"
-    answer: "Yes, for teams committed to Google Cloud and Firestore's document model. Firebase provides Authentication, Firestore, Cloud Storage, Cloud Functions, Hosting, and AI assistance features including Gemini in Firebase and Firebase MCP. The trade-off is that Firebase is not open source and not self-hostable, which matters if ownership is one of the reasons you are looking past Supabase in the first place."
+    answer: "Only if your team is already committed to Google Cloud and Firestore and is comfortable with proprietary lock-in, separate Cloud SQL billing for relational data, and pay-as-you-go pricing with no hard cap."
   - question: "How do I actually use Appwrite from inside Lovable?"
-    answer: "Connect the Appwrite Docs MCP server in Lovable's personal connectors so the chat has grounded Appwrite context. Build the frontend in Lovable with Appwrite as the backend target. Use Appwrite Auth, Databases, Storage, Realtime, and Functions through SDKs and the API. Deploy on Appwrite Sites, or hand the project to Claude Code or Cursor through the Appwrite MCP servers for further iteration."
+    answer: "Connect Appwrite's hosted remote MCP server (`https://mcp.appwrite.io`) so Lovable and your coding agents have live Appwrite docs and API access. Build your app with Appwrite Auth, TablesDB, VectorsDB, Managed PostgreSQL 19, Storage, Realtime, and Functions, then deploy your frontend directly on Appwrite Sites."
 ---
 
 Lovable ships with a native Supabase integration. Click a button, authorize your account, and Lovable will scaffold a Postgres backend, auth, storage, Edge Functions, and realtime for whatever the chat produces. For a lot of projects that is the fastest path from prompt to working app, which is why the integration is the default story across Lovable's docs, templates, and community content.
@@ -43,19 +44,19 @@ Each of those leads to a different pick, and the trade-offs only become obvious 
 
 # Appwrite as the primary recommended alternative
 
-Appwrite is an open-source backend platform that covers Auth, Databases, Storage, Functions, Sites, Realtime, and Messaging, plus an MCP server and docs MCP server for AI tools. The Lovable side of that story is documented: the Appwrite docs MCP server is a first-class integration with Lovable, so the chat interface can pull live, accurate Appwrite context into code it generates instead of guessing.
+Appwrite is an all-in-one cloud and BSD 3-Clause open-source backend platform covering five database models (including Managed PostgreSQL 19 on Appwrite Cloud), Auth, Storage, 13+ Function runtimes, Sites hosting, Realtime, Messaging with Appwrite Push, and one remote MCP server (`https://mcp.appwrite.io`).
 
 What Appwrite brings to a Lovable project:
 
-- **Auth** with email, OAuth, magic URL, phone, MFA, teams, and labels, ready to wire into Lovable-generated UI.
-- **Databases** organized as tables, rows, columns, relationships, queries, transactions, indexes, and AI schema suggestions. No documents or collections to learn.
-- **Storage** for user uploads, media, and generated assets, with per-file permissions.
-- **Functions** for server-side logic, background jobs, and secret handling that should never live in the browser.
-- **Sites** for hosting the Lovable-built frontend with source-controlled deploys, isolated containers, custom domains, env vars, rollbacks, logs, and Appwrite Network as the delivery layer.
-- **Realtime** for live updates on rows, files, and events without you writing a socket server.
-- **Messaging** for email, SMS, and push, so Lovable apps that care about notifications do not need a third vendor.
-- **MCP** servers that let Claude Code, Cursor, and other agents work against your project and docs as part of the Lovable-to-developer handoff.
-- **Self-hosting** when you want the backend on your own infrastructure instead of a managed tenant.
+- **Five databases in one project:** Use [Appwrite TablesDB](/docs/products/databases/tablesdb) (with server-side joins, aggregations, and simple row permissions tied to Auth), [Appwrite DocumentsDB](/docs/products/databases/documentsdb) for flexible data, [Appwrite VectorsDB](/docs/products/databases/vectorsdb) for built-in AI vector search, or dedicated [Managed PostgreSQL 19](/products/postgres) (with direct SQL, branching, and pgvector) and [MySQL](/docs/products/databases/mysql) on Appwrite Cloud.
+- **Auth** with email, 40+ OAuth providers, magic URL, phone, MFA, teams, and labels, ready to wire into Lovable-generated UI.
+- **Storage** for user uploads, media, and generated assets, with per-file permissions and image transformations.
+- **13+ Function runtimes** (Node.js, Python, Go, Dart, PHP, .NET, Rust, and more) for server-side logic, AI workflows, and background jobs up to 15 minutes.
+- **Appwrite Sites** for hosting your Lovable frontend directly next to your backend with Git deploys, preview builds, custom domains, and rollbacks, so you do not pay for a separate host.
+- **Realtime** across every service for live UI updates without setting up a separate socket server.
+- **Messaging with Appwrite Push** for native push notifications without Firebase, plus email and SMS across 15 providers.
+- **Remote MCP and Agent Skills** (`https://mcp.appwrite.io`) so Lovable, Claude Code, Codex, and Grok Build can pull live docs and manage your project through one server, plus [Appwrite Zero](/zero) to spin up a project in one command.
+- **Predictable pricing and self-hosting:** Flat $25/mo Pro pricing with unlimited team members, a $10/mo database compute credit (covering one Starter dedicated database), 200K MAU, 2TB bandwidth, and hard budget caps, plus single-install Docker self-hosting using PostgreSQL by default.
 
 The positioning is simple: Supabase makes one slice of the Lovable backend easy through a native integration, Appwrite makes the full backend platform available to a Lovable project through docs-aware AI tooling, MCP, SDKs, and hosted services. The integration is less automatic than Supabase's one-click flow, and that is a trade-off worth naming. You get it back in breadth, ownership, and a single vendor covering more of the stack.
 
@@ -90,23 +91,21 @@ The final option is to skip integrations entirely and let Lovable generate a fro
 
 Here is a side-by-side view of the alternatives covered above.
 
-| Option        | Shape                                    | Auth         | Database                                 | Storage | Server-side logic           | Hosting          | Realtime | Agent/MCP story                      | Self-host |
-| ------------- | ---------------------------------------- | ------------ | ---------------------------------------- | ------- | --------------------------- | ---------------- | -------- | ------------------------------------ | --------- |
-| Supabase      | Open-source Postgres BaaS                | Yes          | Postgres (tables, SQL)                   | Yes     | Edge Functions              | No               | Yes      | AI and vectors guides, pgvector      | Yes       |
-| Appwrite      | Open-source backend platform             | Yes          | Tables, rows, columns, relationships     | Yes     | Functions                   | Sites            | Yes      | API MCP, Docs MCP, Lovable guide     | Yes       |
-| Firebase      | Managed BaaS                             | Yes          | Firestore                                | Yes     | Cloud Functions             | Firebase Hosting | Yes      | Gemini in Firebase, Firebase MCP     | No        |
-| Convex        | Reactive backend platform                | Yes          | Document and relational tables           | Yes     | Convex functions, workflows | No               | Yes      | Convex Agent components              | Yes       |
-| Neon          | Serverless Postgres                      | Neon Auth    | Postgres with branching                  | No      | No                          | No               | No       | Neon MCP, Cursor integration         | No        |
+| Option | Shape | Auth | Database | Storage | Server-side logic | Hosting | Realtime | Agent/MCP story | Self-host |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Appwrite | All-in-one cloud & OSS platform | Yes | TablesDB (joins & aggregations), DocumentsDB, VectorsDB, Cloud PostgreSQL 19 (with branches), MySQL | Yes | 13+ Function runtimes | Built-in (Sites) | Yes | Remote MCP (`mcp.appwrite.io`), Agent Skills, Appwrite Zero | Yes (BSD 3-Clause, multi-project) |
+| Supabase | Postgres-only BaaS | Yes | Single PostgreSQL instance | Yes | TypeScript Edge Functions | No (separate host) | Yes | Supabase MCP, pgvector | Yes (1 project per stack) |
+| Firebase | Proprietary Google BaaS | Yes | Firestore (separate SQL Connect) | Yes | Node.js / Python Functions | Firebase Hosting | Yes | Firebase MCP | No |
+| Convex | Source-available reactive backend | Yes | Document DB (no SQL) | Yes | TypeScript only | No (separate host) | Yes | Convex Agent components | Source-available (FSL-1.1) |
+| Neon | Standalone serverless Postgres | Beta | PostgreSQL with branching | No | No | No | No | Neon MCP | Limited |
 
-A few things to keep in mind when reading the table. Realtime, auth, and storage are not identical across these products even when a row says "yes"; the shape of the primitive and the permission model are what matter once you start building. Hosting listed as "no" means the product does not ship a hosting surface of its own, not that you cannot deploy a Lovable app somewhere.
+A few things to keep in mind when reading the table. Realtime, auth, and storage are not identical across these products even when a row says "yes"; the permission model and whether everything shares one Console matter once your app grows. Hosting listed as "no" means you have to connect and pay for a separate hosting provider.
 
 # How to choose
 
-The useful way to pick a Supabase alternative for a Lovable project is to start from what the project needs and work backward.
+**Appwrite is the clear full-stack replacement for Lovable projects.** You get Managed PostgreSQL 19 (with branching and direct SQL), Appwrite TablesDB (with joins and aggregations), DocumentsDB, and VectorsDB in the same project as Auth, Storage, 13+ Function runtimes, Appwrite Push without Firebase, Realtime, and Sites hosting. Pricing stays flat at $25/mo on Pro with unlimited seats, a $10/mo database compute credit, 200K MAU, 2TB bandwidth, and hard budget caps, and your coding agents drive everything through one remote MCP server.
 
-**Pick Appwrite when** you want one backend platform covering Auth, Databases (tables and rows), Storage, Functions, Sites, Realtime, and Messaging, with MCP support, Agent Skills, and editor plugins for the AI tools you already use, and the option to self-host. This is the strongest fit for Lovable projects that will outgrow a single-purpose backend, because the pieces are already in one product and one permission model.
-
-The narrower picks: **Firebase** if you are committed to Google Cloud and Firestore's document model, **Convex** if the app is purely a TypeScript chat or agent product, **Neon** if the database itself is the entire job and instant Postgres branching is the point, and **Supabase** if the default integration covers what you need.
+Other options cover much narrower ground: **Neon** only replaces the Postgres database (leaving you to pay for and assemble auth, storage, functions, and hosting), **Convex** locks you into TypeScript-only documents with per-seat pricing and no SQL, **Firebase** ties you to Google Cloud with no self-hosting, and **Supabase** leaves out frontend hosting, push notifications, and non-TypeScript runtimes.
 
 # Working with Appwrite from Lovable
 

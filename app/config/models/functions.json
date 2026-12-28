@@ -1,0 +1,1331 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "function": {
+            "title": "Function",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Function ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Function creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Function update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "execute": {
+                    "description": "Execution permissions.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["users"]
+                },
+                "name": {
+                    "description": "Function name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["My Function"]
+                },
+                "description": {
+                    "description": "Optional description for the function.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Sends a welcome email to newly registered users."]
+                },
+                "enabled": {
+                    "description": "Function enabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                },
+                "live": {
+                    "description": "Is the function deployed with the latest configuration? This is set to false if you've changed an environment variables, entrypoint, commands, or other settings that needs redeploy to be applied. When the value is false, redeploy the function to update it with the latest configuration.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                },
+                "logging": {
+                    "description": "When disabled, executions will exclude logs and errors, and will be slightly faster.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                },
+                "runtime": {
+                    "description": "Function execution and build runtime.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["python-3.8"]
+                },
+                "deploymentRetention": {
+                    "description": "How many days to keep the non-active deployments before they will be automatically deleted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [7]
+                },
+                "deploymentId": {
+                    "description": "Function's active deployment ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "deploymentCreatedAt": {
+                    "description": "Active deployment creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "latestDeploymentId": {
+                    "description": "Function's latest deployment ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "latestDeploymentCreatedAt": {
+                    "description": "Latest deployment creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "latestDeploymentStatus": {
+                    "description": "Status of latest deployment. Possible values are \"waiting\", \"processing\", \"building\", \"ready\", and \"failed\".",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["ready"]
+                },
+                "scopes": {
+                    "description": "Allowed permission scopes.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["users.read"]
+                },
+                "vars": {
+                    "description": "Function variables.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/variable"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "events": {
+                    "description": "Function trigger events.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["account.create"]
+                },
+                "schedule": {
+                    "description": "Function execution schedule in CRON format.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5 4 * * *"]
+                },
+                "interval": {
+                    "description": "Minutes between scheduled executions. 0 when the function has no interval.",
+                    "type": ["integer", "null"],
+                    "default": 0,
+                    "examples": [60]
+                },
+                "timeout": {
+                    "description": "Function execution timeout in seconds.",
+                    "type": "integer",
+                    "default": 15,
+                    "examples": [300]
+                },
+                "entrypoint": {
+                    "description": "The entrypoint file used to execute the deployment.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["index.js"]
+                },
+                "commands": {
+                    "description": "The build command used to build the deployment.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["npm install"]
+                },
+                "framework": {
+                    "description": "Web framework the function runs, such as `express`. Empty for a function written for the Appwrite runtime.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["express"]
+                },
+                "version": {
+                    "description": "Version of Open Runtimes used for the function.",
+                    "type": "string",
+                    "default": "v5",
+                    "examples": ["v2"]
+                },
+                "installationId": {
+                    "description": "Function VCS (Version Control System) installation id.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["6m40at4ejk5h2u9s1hboo"]
+                },
+                "providerRepositoryId": {
+                    "description": "VCS (Version Control System) Repository ID",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite"]
+                },
+                "providerBranch": {
+                    "description": "VCS (Version Control System) branch name",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["main"]
+                },
+                "providerRootDirectory": {
+                    "description": "Path to function in VCS (Version Control System) repository",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["functions/helloWorld"]
+                },
+                "providerSilentMode": {
+                    "description": "Is VCS (Version Control System) connection is in silent mode? When in silence mode, no comments will be posted on the repository pull or merge requests",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "providerComments": {
+                    "description": "Whether a build summary is posted on pull requests. Commit statuses are still reported when disabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "providerDeployments": {
+                    "description": "Whether pushes that match the branch and path rules are deployed automatically.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "providerStatuses": {
+                    "description": "Whether the build status is reported on each commit.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "providerBranches": {
+                    "description": "List of branch name patterns that trigger automatic deployments. Supports glob wildcards. Empty list deploys on all branches.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["main", "feat/*"]
+                    ]
+                },
+                "providerPaths": {
+                    "description": "List of file path patterns that trigger automatic deployments. Supports glob wildcards. Empty list deploys on all file changes.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["src/**", "!docs/**"]
+                    ]
+                },
+                "buildSpecification": {
+                    "description": "Machine specification for deployment builds.",
+                    "type": "string",
+                    "default": "s-1vcpu-512mb",
+                    "examples": ["s-1vcpu-512mb"]
+                },
+                "runtimeSpecification": {
+                    "description": "Machine specification for executions.",
+                    "type": "string",
+                    "default": "s-1vcpu-512mb",
+                    "examples": ["s-1vcpu-512mb"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "execute",
+                "name",
+                "description",
+                "enabled",
+                "live",
+                "logging",
+                "runtime",
+                "deploymentRetention",
+                "deploymentId",
+                "deploymentCreatedAt",
+                "latestDeploymentId",
+                "latestDeploymentCreatedAt",
+                "latestDeploymentStatus",
+                "scopes",
+                "vars",
+                "events",
+                "schedule",
+                "timeout",
+                "entrypoint",
+                "commands",
+                "framework",
+                "version",
+                "installationId",
+                "providerRepositoryId",
+                "providerBranch",
+                "providerRootDirectory",
+                "providerSilentMode",
+                "providerComments",
+                "providerDeployments",
+                "providerStatuses",
+                "providerBranches",
+                "providerPaths",
+                "buildSpecification",
+                "runtimeSpecification"
+            ]
+        },
+        "functionList": {
+            "title": "Functions List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of functions that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "functions": {
+                    "description": "List of functions.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/function"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "functions"]
+        },
+        "templateFunction": {
+            "title": "Template Function",
+            "type": "object",
+            "properties": {
+                "icon": {
+                    "description": "Function Template Icon.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["icon-lightning-bolt"]
+                },
+                "id": {
+                    "description": "Function Template ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["starter"]
+                },
+                "name": {
+                    "description": "Function Template Name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Starter function"]
+                },
+                "tagline": {
+                    "description": "Function Template Tagline.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["A simple function to get started."]
+                },
+                "permissions": {
+                    "description": "Execution permissions.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["any"]
+                },
+                "events": {
+                    "description": "Function trigger events.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["account.create"]
+                },
+                "cron": {
+                    "description": "Function execution schedult in CRON format.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["0 0 * * *"]
+                },
+                "timeout": {
+                    "description": "Function execution timeout in seconds.",
+                    "type": "integer",
+                    "default": 15,
+                    "examples": [300]
+                },
+                "useCases": {
+                    "description": "Function use cases.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["Starter"]
+                },
+                "runtimes": {
+                    "description": "List of runtimes that can be used with this template.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/templateRuntime"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "instructions": {
+                    "description": "Function Template Instructions.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["For documentation and instructions check out <link>."]
+                },
+                "vcsProvider": {
+                    "description": "VCS (Version Control System) Provider.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["github"]
+                },
+                "providerRepositoryId": {
+                    "description": "VCS (Version Control System) Repository ID",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["templates"]
+                },
+                "providerOwner": {
+                    "description": "VCS (Version Control System) Owner.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite"]
+                },
+                "providerVersion": {
+                    "description": "VCS (Version Control System) branch version (tag).",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["main"]
+                },
+                "variables": {
+                    "description": "Function variables.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/templateVariable"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "scopes": {
+                    "description": "Function scopes.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["users.read"]
+                }
+            },
+            "required": [
+                "icon",
+                "id",
+                "name",
+                "tagline",
+                "permissions",
+                "events",
+                "cron",
+                "timeout",
+                "useCases",
+                "runtimes",
+                "instructions",
+                "vcsProvider",
+                "providerRepositoryId",
+                "providerOwner",
+                "providerVersion",
+                "variables",
+                "scopes"
+            ]
+        },
+        "templateFunctionList": {
+            "title": "Function Templates List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of templates that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "templates": {
+                    "description": "List of templates.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/templateFunction"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "templates"]
+        },
+        "templateRuntime": {
+            "title": "Template Runtime",
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Runtime Name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["node-19.0"]
+                },
+                "commands": {
+                    "description": "The build command used to build the deployment.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["npm install"]
+                },
+                "entrypoint": {
+                    "description": "The entrypoint file used to execute the deployment.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["index.js"]
+                },
+                "providerRootDirectory": {
+                    "description": "Path to function in VCS (Version Control System) repository",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["node/starter"]
+                }
+            },
+            "required": ["name", "commands", "entrypoint", "providerRootDirectory"]
+        },
+        "templateVariable": {
+            "title": "Template Variable",
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Variable Name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["APPWRITE_DATABASE_ID"]
+                },
+                "description": {
+                    "description": "Variable Description.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["The ID of the Appwrite database that contains the collection to sync."]
+                },
+                "value": {
+                    "description": "Variable Value.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["512"]
+                },
+                "secret": {
+                    "description": "Variable secret flag. Secret variables can only be updated or deleted, but never read.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "placeholder": {
+                    "description": "Variable Placeholder.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["64a55...7b912"]
+                },
+                "required": {
+                    "description": "Is the variable required?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "description": "Variable Type.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["password"]
+                }
+            },
+            "required": ["name", "description", "value", "secret", "placeholder", "required", "type"]
+        },
+        "runtime": {
+            "title": "Runtime",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Runtime ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["python-3.8"]
+                },
+                "key": {
+                    "description": "Parent runtime key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["python"]
+                },
+                "name": {
+                    "description": "Runtime Name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Python"]
+                },
+                "version": {
+                    "description": "Runtime version.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["3.8"]
+                },
+                "base": {
+                    "description": "Base Docker image used to build the runtime.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["python:3.8-alpine"]
+                },
+                "image": {
+                    "description": "Image name of Docker Hub.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite\\/runtime-for-python:3.8"]
+                },
+                "logo": {
+                    "description": "Name of the logo image.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["python.png"]
+                },
+                "supports": {
+                    "description": "List of supported architectures.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": "",
+                    "examples": ["amd64"]
+                },
+                "stage": {
+                    "description": "Lifecycle stage of the runtime version: supported, deprecated, frozen, migrated or removed. More stages may be added.",
+                    "type": "string",
+                    "default": "supported",
+                    "examples": ["supported"]
+                },
+                "deprecatedAt": {
+                    "description": "Date the runtime version is deprecated: it can no longer be picked for new functions and sites, or switched to, in ISO 8601 format. Null when not scheduled.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "frozenAt": {
+                    "description": "Date the runtime version is frozen: new builds on it are refused, in ISO 8601 format. Null when not scheduled.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "migratedAt": {
+                    "description": "Date the runtime version is migrated: Appwrite moves the functions and sites still on it to its replacement, in ISO 8601 format. Null when not scheduled.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "removedAt": {
+                    "description": "Date the runtime version is removed from this server, in ISO 8601 format. Null when not scheduled.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "replacement": {
+                    "description": "Runtime version that functions and sites on this version are migrated to. Null when not scheduled.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["node-26"]
+                }
+            },
+            "required": ["$id", "key", "name", "version", "base", "image", "logo", "supports", "stage"]
+        },
+        "runtimeList": {
+            "title": "Runtimes List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of runtimes that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "runtimes": {
+                    "description": "List of runtimes.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/runtime"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "runtimes"]
+        },
+        "deployment": {
+            "title": "Deployment",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Deployment ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Deployment creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Deployment update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "type": {
+                    "description": "Type of deployment.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["vcs"]
+                },
+                "resourceId": {
+                    "description": "Resource ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea6g16897e"]
+                },
+                "resourceType": {
+                    "description": "Resource type.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["functions"]
+                },
+                "entrypoint": {
+                    "description": "The entrypoint file to use to execute the deployment code.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["index.js"]
+                },
+                "sourceSize": {
+                    "description": "The code size in bytes.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128]
+                },
+                "buildSize": {
+                    "description": "The build output size in bytes.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128]
+                },
+                "totalSize": {
+                    "description": "The total size in bytes (source and build output).",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128]
+                },
+                "buildId": {
+                    "description": "The current build ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "activate": {
+                    "description": "Whether the deployment should be automatically activated.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "screenshotLight": {
+                    "description": "Screenshot with light theme preference file ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "screenshotDark": {
+                    "description": "Screenshot with dark theme preference file ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "status": {
+                    "description": "The deployment status. Possible values are \"waiting\", \"processing\", \"building\", \"ready\", \"canceled\" and \"failed\".",
+                    "type": "string",
+                    "enum": ["waiting", "processing", "building", "ready", "canceled", "failed"],
+                    "default": "",
+                    "examples": ["ready"]
+                },
+                "buildLogs": {
+                    "description": "The build logs.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Compiling source files..."]
+                },
+                "buildDuration": {
+                    "description": "The current build time in seconds.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128]
+                },
+                "buildStartedAt": {
+                    "description": "Date the build was submitted in ISO 8601 format. Build time counts from here. Null while the deployment waits to be built.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "providerRepositoryName": {
+                    "description": "The name of the vcs provider repository",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["database"]
+                },
+                "providerRepositoryOwner": {
+                    "description": "The name of the vcs provider repository owner",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["utopia"]
+                },
+                "providerRepositoryUrl": {
+                    "description": "The url of the vcs provider repository",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://github.com/vermakhushboo/g4-node-function"]
+                },
+                "providerCommitHash": {
+                    "description": "The commit hash of the vcs commit",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["7c3f25d"]
+                },
+                "providerCommitAuthorUrl": {
+                    "description": "The url of vcs commit author",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://github.com/vermakhushboo"]
+                },
+                "providerCommitAuthor": {
+                    "description": "The name of vcs commit author",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Khushboo Verma"]
+                },
+                "providerCommitMessage": {
+                    "description": "The commit message",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Update index.js"]
+                },
+                "providerCommitUrl": {
+                    "description": "The url of the vcs commit",
+                    "type": "string",
+                    "default": "",
+                    "examples": [
+                        "https://github.com/vermakhushboo/g4-node-function/commit/60c0416257a9cbcdd96b2d370c38d8f8d150ccfb"
+                    ]
+                },
+                "providerBranch": {
+                    "description": "The branch of the vcs repository",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["0.7.x"]
+                },
+                "providerBranchUrl": {
+                    "description": "The branch of the vcs repository",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://github.com/vermakhushboo/appwrite/tree/0.7.x"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "type",
+                "resourceId",
+                "resourceType",
+                "entrypoint",
+                "sourceSize",
+                "buildSize",
+                "totalSize",
+                "buildId",
+                "activate",
+                "screenshotLight",
+                "screenshotDark",
+                "status",
+                "buildLogs",
+                "buildDuration",
+                "providerRepositoryName",
+                "providerRepositoryOwner",
+                "providerRepositoryUrl",
+                "providerCommitHash",
+                "providerCommitAuthorUrl",
+                "providerCommitAuthor",
+                "providerCommitMessage",
+                "providerCommitUrl",
+                "providerBranch",
+                "providerBranchUrl"
+            ]
+        },
+        "deploymentList": {
+            "title": "Deployments List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of deployments that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "deployments": {
+                    "description": "List of deployments.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/deployment"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "deployments"]
+        },
+        "execution": {
+            "title": "Execution",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Execution ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Execution creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Execution update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$permissions": {
+                    "description": "Execution roles.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": "",
+                    "examples": [
+                        ["any"]
+                    ]
+                },
+                "resourceId": {
+                    "description": "Function or site ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea6g16897e"]
+                },
+                "resourceType": {
+                    "description": "Execution resource type.",
+                    "type": "string",
+                    "enum": ["functions", "sites"],
+                    "default": "functions",
+                    "examples": ["functions"]
+                },
+                "deploymentId": {
+                    "description": "Deployment ID used to create the execution.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "trigger": {
+                    "description": "The trigger that caused the resource to execute. Possible values can be: `http`, `schedule`, or `event`.",
+                    "type": "string",
+                    "enum": ["http", "schedule", "event"],
+                    "default": "",
+                    "examples": ["http"]
+                },
+                "status": {
+                    "description": "The status of the resource execution. Possible values can be: `waiting`, `processing`, `completed`, `failed`, or `scheduled`.",
+                    "type": "string",
+                    "enum": ["waiting", "processing", "completed", "failed", "scheduled"],
+                    "default": "",
+                    "examples": ["processing"]
+                },
+                "requestMethod": {
+                    "description": "HTTP request method type.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["GET"]
+                },
+                "requestPath": {
+                    "description": "HTTP request path and query.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["/articles?id=5"]
+                },
+                "requestHeaders": {
+                    "description": "HTTP request headers as a key-value object. This will return only whitelisted headers. All headers are returned if execution is created as synchronous.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/headers"
+                    },
+                    "default": [],
+                    "examples": [
+                        [
+                            {
+                                "Content-Type": "application/json"
+                            }
+                        ]
+                    ]
+                },
+                "responseStatusCode": {
+                    "description": "HTTP response status code.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [200]
+                },
+                "responseBody": {
+                    "description": "HTTP response body. This will return empty unless execution is created as synchronous.",
+                    "type": "string",
+                    "default": ""
+                },
+                "responseHeaders": {
+                    "description": "HTTP response headers as a key-value object. This will return only whitelisted headers. All headers are returned if execution is created as synchronous.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/headers"
+                    },
+                    "default": [],
+                    "examples": [
+                        [
+                            {
+                                "Content-Type": "application/json"
+                            }
+                        ]
+                    ]
+                },
+                "logs": {
+                    "description": "Resource logs. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.",
+                    "type": "string",
+                    "default": "",
+                    "x-appwrite": {
+                        "sensitive": true
+                    }
+                },
+                "errors": {
+                    "description": "Resource errors. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.",
+                    "type": "string",
+                    "default": "",
+                    "x-appwrite": {
+                        "sensitive": true
+                    }
+                },
+                "duration": {
+                    "description": "Total time the resource(function/site) took to respond, in seconds.",
+                    "type": "number",
+                    "default": 0,
+                    "examples": [1.23]
+                },
+                "scheduledAt": {
+                    "description": "The scheduled time for execution. If left empty, execution will be queued immediately.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"],
+                    "x-appwrite": {
+                        "defaultNow": true
+                    }
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "$permissions",
+                "resourceId",
+                "resourceType",
+                "deploymentId",
+                "trigger",
+                "status",
+                "requestMethod",
+                "requestPath",
+                "requestHeaders",
+                "responseStatusCode",
+                "responseBody",
+                "responseHeaders",
+                "logs",
+                "errors",
+                "duration"
+            ]
+        },
+        "executionList": {
+            "title": "Executions List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of executions that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "executions": {
+                    "description": "List of executions.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/execution"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "executions"]
+        },
+        "variable": {
+            "title": "Variable",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Variable ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Variable creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Variable creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "key": {
+                    "description": "Variable key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["API_KEY"]
+                },
+                "description": {
+                    "description": "Optional description for the variable.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Stripe secret key used at checkout."]
+                },
+                "value": {
+                    "description": "Variable value.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["myPa$$word1"]
+                },
+                "secret": {
+                    "description": "Variable secret flag. Secret variables can only be updated or deleted, but never read.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "resourceType": {
+                    "description": "Service to which the variable belongs. Possible values are \"project\", \"function\"",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["function"]
+                },
+                "resourceId": {
+                    "description": "ID of resource to which the variable belongs. If resourceType is \"project\", it is empty. If resourceType is \"function\", it is ID of the function.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["myAwesomeFunction"]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "key", "description", "value", "secret", "resourceType", "resourceId"]
+        },
+        "variableList": {
+            "title": "Variables List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of variables that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "variables": {
+                    "description": "List of variables.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/variable"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "variables"]
+        },
+        "headers": {
+            "title": "Headers",
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Header name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Content-Type"]
+                },
+                "value": {
+                    "description": "Header value.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["application/json"]
+                }
+            },
+            "required": ["name", "value"]
+        },
+        "specification": {
+            "title": "Specification",
+            "type": "object",
+            "properties": {
+                "memory": {
+                    "description": "Memory size in MB.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [512]
+                },
+                "cpus": {
+                    "description": "Number of CPUs.",
+                    "type": "number",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "enabled": {
+                    "description": "Is size enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "slug": {
+                    "description": "Size slug.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["s-1vcpu-512mb"]
+                }
+            },
+            "required": ["memory", "cpus", "enabled", "slug"]
+        },
+        "specificationList": {
+            "title": "Specifications List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of specifications that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "specifications": {
+                    "description": "List of specifications.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/specification"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "specifications"]
+        },
+        "functionFramework": {
+            "title": "Function Framework",
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Framework key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["express"]
+                },
+                "name": {
+                    "description": "Framework name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Express"]
+                },
+                "runtimes": {
+                    "description": "Runtimes the framework can run on.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["node-22"]
+                },
+                "entrypoint": {
+                    "description": "Default entrypoint: the file that starts the app.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["server.js"]
+                },
+                "installCommand": {
+                    "description": "Default build command.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["npm install"]
+                }
+            },
+            "required": ["key", "name", "runtimes", "entrypoint", "installCommand"]
+        },
+        "functionFrameworkList": {
+            "title": "Function Frameworks List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of frameworks that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "frameworks": {
+                    "description": "List of frameworks.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/functionFramework"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "frameworks"]
+        }
+    }
+}

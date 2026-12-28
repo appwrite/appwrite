@@ -121,6 +121,10 @@ abstract class Resource implements \JsonSerializable
     public const TYPE_ANALYTICS_BROWSERS = 'analytics-browsers';
     public const TYPE_ANALYTICS_OPERATING_SYSTEMS = 'analytics-operating-systems';
     public const TYPE_ANALYTICS_EVENT_NAMES = 'analytics-event-names';
+    public const TYPE_ANALYTICS_HOSTNAMES = 'analytics-hostnames';
+    public const TYPE_ANALYTICS_CHANNELS = 'analytics-channels';
+    public const TYPE_ANALYTICS_UTM_CONTENTS = 'analytics-utm-contents';
+    public const TYPE_ANALYTICS_UTM_TERMS = 'analytics-utm-terms';
 
     // legacy terminologies
     public const TYPE_DOCUMENT = 'document';

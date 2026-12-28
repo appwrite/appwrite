@@ -50,10 +50,11 @@ impl DatabaseSupport {
     }
 }
 
+/// What depends on credentials: the enabled VCS providers, in PHP's order, and reviews.
 #[derive(Deserialize)]
-struct Features {
-    providers: Vec<String>,
-    reviews: bool,
+pub struct Features {
+    pub providers: Vec<String>,
+    pub reviews: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -110,7 +111,12 @@ impl Settings {
     pub async fn response(&self, adapter: &dyn Adapter) -> Option<Variables> {
         // PHP alone sees the provider credentials. It publishes only the enabled names at boot.
         let bytes = utopia_async::fs::read("/run/appwrite-console/features.json").await.ok()?;
-        let features: Features = serde_json::from_slice(&bytes).ok()?;
+        let features = serde_json::from_slice(&bytes).ok()?;
+        Some(self.with(features, adapter))
+    }
+
+    /// The answer of an edition that knows its `features` itself.
+    pub fn with(&self, features: Features, adapter: &dyn Adapter) -> Variables {
         let mut settings = self.clone();
         settings.vcs_enabled = !features.providers.is_empty();
         settings.reviews_enabled = features.reviews;
@@ -123,7 +129,7 @@ impl Settings {
             }
         }
         settings.vcs_providers = features.providers;
-        Some(Variables { settings, database: DatabaseSupport::from_adapter(adapter) })
+        Variables { settings, database: DatabaseSupport::from_adapter(adapter) }
     }
 
     pub(crate) fn load(config: &Config) -> Option<Self> {

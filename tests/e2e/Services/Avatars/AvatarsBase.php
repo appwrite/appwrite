@@ -2,15 +2,14 @@
 
 namespace Tests\E2E\Services\Avatars;
 
-use Appwrite\AvatarPhotos\Providers\Initials;
 use Appwrite\Extend\Exception;
-use chillerlan\QRCode\Data\MaskPatternTester;
-use chillerlan\QRCode\QRCode;
-use chillerlan\QRCode\QROptions;
 use Tests\E2E\Client;
 use Utopia\Database\Id;
+use Utopia\Image\Blank;
 use Utopia\Image\Canvas;
+use Utopia\Image\Font;
 use Utopia\Image\Format;
+use Utopia\Image\Text;
 use Utopia\Image\Transform;
 use Utopia\System\System;
 
@@ -49,24 +48,24 @@ trait AvatarsBase
         ];
         $profile = $this->client->call(Client::METHOD_GET, $path, $session);
         $this->assertSame(200, $profile['headers']['status-code']);
-        $expected = (new Initials())->render($user['name'], 500, 500);
+        $expected = $this->drawInitials('UN', 500, 500);
         $this->assertTrue($expected === $profile['body'], 'Missing name should use the current profile');
 
         foreach ([
-            ['name' => '@alpha_beta'],
-            ['name' => 'alpha_beta gamma', 'width' => 130, 'height' => 72, 'background' => 'abc123'],
-            ['name' => 'alpha beta gamma delta epsilon', 'width' => 0, 'height' => 72],
-            ['name' => 'ßeta alpha', 'height' => 0, 'width' => 80],
-            ['name' => 'ignored !word 3'],
-            ['name' => '!!!'],
-        ] as $params) {
+            ['AB', ['name' => '@alpha_beta']],
+            ['AG', ['name' => 'alpha_beta gamma', 'width' => 130, 'height' => 72, 'background' => 'abc123']],
+            ['ABGD', ['name' => 'alpha beta gamma delta epsilon', 'width' => 0, 'height' => 72]],
+            ['SA', ['name' => 'ßeta alpha', 'height' => 0, 'width' => 80]],
+            ['I3', ['name' => 'ignored !word 3']],
+            ['', ['name' => '!!!']],
+        ] as [$initials, $params]) {
             $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertSame('image/png', $response['headers']['content-type']);
             $this->assertSame('private, max-age=3888000', $response['headers']['cache-control']);
-            $provider = new Initials($params['background'] ?? '');
-            $expected = $provider->render($params['name'], $params['width'] ?? 500, $params['height'] ?? 500);
-            $this->assertTrue($expected === $response['body'], 'Initials PNG differs from the PHP provider');
+            // A side of 0 is the default one.
+            $expected = $this->drawInitials($initials, ($params['width'] ?? 0) ?: 500, ($params['height'] ?? 0) ?: 500, $params['background'] ?? '4F4F4F');
+            $this->assertTrue($expected === $response['body'], "Expected '{$initials}' for '{$params['name']}'");
         }
 
         foreach ([['width' => 2001], ['height' => -1], ['background' => 'invalid'], ['name' => \str_repeat('a', 129)]] as $params) {
@@ -76,24 +75,29 @@ trait AvatarsBase
         }
     }
 
-    public function testGetInitialsRenderingFallback(): void
+    public function testGetInitialsTransliterated(): void
     {
         $headers = $this->avatarReadHeaders();
         $path = '/avatars/initials';
-        // The bundled Latin font lacks this initial. PHP handles transliteration.
+        // The bundled Latin font lacks this initial, so its Latin form is drawn.
         $params = ['name' => '東京', 'width' => 80, 'height' => 72];
-        if (isset($headers['x-appwrite-fallback'])) {
-            $refused = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
-            $this->assertSame(405, $refused['headers']['status-code']);
-            $this->assertSame('avatar-unsupported-glyph', $refused['headers']['x-appwrite-unported-reason'] ?? null);
-            unset($headers['x-appwrite-fallback']);
-        }
-
         $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame('image/png', $response['headers']['content-type']);
-        $expected = (new Initials())->render($params['name'], $params['width'], $params['height']);
-        $this->assertTrue($expected === $response['body'], 'Fallback PNG differs from the PHP provider');
+        $this->assertTrue($this->drawInitials('D', 80, 72) === $response['body'], "Expected 'D' for '{$params['name']}'");
+    }
+
+    /**
+     * The avatar of `$initials`: white on a flat square, smaller the more letters there are.
+     */
+    private function drawInitials(string $initials, int $width, int $height, string $background = '4F4F4F'): string
+    {
+        $font = new Font(\dirname(__DIR__, 4) . '/app/assets/fonts/inter-v8-latin-regular.ttf');
+        $size = \min($width, $height) * 1.6 / (2 + \strlen($initials));
+
+        return (new Canvas(new Blank($width, $height, '#' . $background)))
+            ->draw(new Text($initials, $font, $size, '#FFFFFF', $width / 1.97, $height / 2 + $size / 3))
+            ->encode(Format::Png);
     }
 
     public function testGetStaticAvatar(): void
@@ -507,14 +511,19 @@ trait AvatarsBase
     public function testGetQRMatrices(): void
     {
         $headers = $this->avatarReadHeaders();
-        $qr = new QRCode(new QROptions());
-        $cases = [['0', 0], ['0', 4], ['123456789', 0], ['HELLO WORLD', 0], ['München', 0], [\str_repeat('a', 512), 0]];
-        foreach ($cases as [$text, $margin]) {
-            $encoder = $qr->initDataInterface($text);
-            $matrix = $encoder->initMatrix((new MaskPatternTester($encoder))->getBestMaskPattern());
-            $matrix->setQuietZone($margin);
+        // Modules a side, quiet zone included, and the SHA-256 of the rows of modules, `1` for a dark one,
+        // as chillerlan/php-qrcode 4.3.4 encodes each text.
+        $cases = [
+            ['0', 0, 21, '0a1eb8a43163010b8f09042ef00dce15a43b38c582060f337d1db4540b1e8d34'],
+            ['0', 4, 29, '5bffb0e57fb0a3d4cf352f5af346d61d1b91972d7a5d5cce63cbd6c42de04f94'],
+            ['123456789', 0, 21, 'ff86fae470d811034164fdcb93ed53a55a06892703d6ad8fc6409ebdbd03b764'],
+            ['HELLO WORLD', 0, 21, '63ea35098de78403a1c0376a58e215ea2d019542261450ff315bf8860f1c5542'],
+            ['München', 0, 21, 'd1c16c77150f5babdb067a973abf3fbd1dc8a153dbcfde28ea88e3f93193dbe8'],
+            [\str_repeat('a', 512), 0, 77, '541ee327a2f8f63ca679fda3d6ae2c5f393f8b18cb297a52a807d2228471363c'],
+        ];
+        foreach ($cases as [$text, $margin, $modules, $expected]) {
             // Five pixels per module lets us sample the centre after resizing.
-            $side = $matrix->size() * 5;
+            $side = $modules * 5;
             $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
                 'text' => $text,
                 'size' => $side,
@@ -527,13 +536,15 @@ trait AvatarsBase
             $this->assertSame($side, \imagesy($image));
             \imagepalettetotruecolor($image);
 
-            $actual = [];
-            foreach ($matrix->matrix(true) as $y => $row) {
-                foreach ($row as $x => $dark) {
-                    $actual[$y][$x] = (\imagecolorat($image, 5 * $x + 2, 5 * $y + 2) & 0xff) < 128;
+            $rows = [];
+            for ($y = 0; $y < $modules; $y++) {
+                $row = '';
+                for ($x = 0; $x < $modules; $x++) {
+                    $row .= (\imagecolorat($image, 5 * $x + 2, 5 * $y + 2) & 0xff) < 128 ? '1' : '0';
                 }
+                $rows[] = $row;
             }
-            $this->assertTrue($matrix->matrix(true) === $actual, 'QR modules differ from the PHP encoder');
+            $this->assertSame($expected, \hash('sha256', \implode("\n", $rows)), "Unexpected QR modules for '$text'");
         }
     }
 

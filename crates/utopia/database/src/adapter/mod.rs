@@ -105,6 +105,20 @@ pub mod redis;
 /// The latest datetime an adapter stores (`Adapter::MAX_DATETIME`).
 pub const MAX_DATETIME: &str = "9999-12-31 23:59:59";
 
+/// The [`Error::state`](crate::Error::state) of a wait for a connection, or for another read that
+/// waits for one, that its caller's deadline ended.
+const CUT_SHORT_STATE: &str = "cut short";
+
+/// The error of a wait that its caller's deadline ended: another caller may still get a connection.
+pub(crate) fn cut_short(message: impl Into<String>) -> crate::Error {
+    crate::Error::new(crate::Kind::Exception, message).with_string_code(CUT_SHORT_STATE.as_bytes())
+}
+
+/// Whether `error` is one of [`cut_short`].
+pub(crate) fn is_cut_short(error: &crate::Error) -> bool {
+    error.kind() == crate::Kind::Exception && error.state() == Some(CUT_SHORT_STATE)
+}
+
 /// The fixed limits of an adapter: the largest string, varchar and integer
 /// sizes, the attribute, index and document size caps (0 when there is
 /// none), the attributes and indexes every collection holds, the longest

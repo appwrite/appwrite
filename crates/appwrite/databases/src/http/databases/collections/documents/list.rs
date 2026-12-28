@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use futures_util::TryFutureExt;
 use serde_json::Value as Json;
 use utopia_async::sync::{Notify, OwnedSemaphorePermit, Semaphore};
-use utopia_database::adapter::{ExtraConnection, Spare};
+use utopia_database::adapter::Spare;
 use utopia_database::database::Hook;
 use utopia_database::query::ParsedQuery;
 use utopia_database::{Document, Kind as Failure, PermissionType, Query};
@@ -20,14 +20,14 @@ use utopia_validators::object::Range;
 
 use appwrite_core::database::cursor::{cursor_id, set_cursor};
 use appwrite_core::database::{LIMIT_COUNT, server};
-use appwrite_core::platform::params::{Bool, Input, Parameter, ProjectUid, SdkOptions};
+use appwrite_core::platform::params::{Bool, Input, Parameter, ProjectUid, SdkOptions, Uid};
 use appwrite_core::platform::{ActionContext, Context, Labels, ListedQuery, Route};
 use appwrite_core::telemetry::ListTimeoutStage as Stage;
 use appwrite_core::unported::Reason as _;
 use appwrite_core::{Error, ErrorType, Result, ok, params};
 
 use super::get::{QUERY_LENGTH, ReadQueries, TransactionId};
-use crate::api::{self, METRIC_READS, Parents};
+use crate::api::{self, Parents};
 use crate::http::database_fields::Field;
 use crate::list_cache::{self, ListCache};
 use crate::metadata::{Graph, Metadata};
@@ -81,7 +81,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
 
 // Tag only the error selected for the response. The outer layer owns the counter.
 fn tagged(context: &mut ActionContext<'_>, api: Api, stage: Stage, error: Error) -> Error {
-    if error.kind == ErrorType::DatabaseTimeout && api == Api::Collections {
+    if error.kind == ErrorType::DatabaseTimeout && api != Api::Tables {
         context.tag_list_timeout(stage);
     }
     error
@@ -113,6 +113,26 @@ impl Input for ListDatabaseId {
         ProjectUid
             .read(context, name)
             .map_err(|error| tagged(&mut ActionContext::new(context), self.0, Stage::Parent, error))
+    }
+}
+
+/// [`ListDatabaseId`] checked by `new UID()`, as DocumentsDB and VectorsDB take it.
+pub struct ProductDatabaseId(pub Api);
+
+impl Parameter for ProductDatabaseId {
+    fn metadata(&self) -> Json {
+        Uid.metadata()
+    }
+}
+
+impl Input for ProductDatabaseId {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        if context.request.method() == "POST" {
+            crate::write::transaction_param(context)?;
+        }
+        Uid.read(context, name).map_err(|error| tagged(&mut ActionContext::new(context), self.0, Stage::Parent, error))
     }
 }
 
@@ -152,7 +172,7 @@ pub(crate) async fn list(
     let db = context.db().map_err(|e| tagged(context, api, Stage::Parent, e))?;
 
     let database =
-        api::database(context, &db, &database_id).await.map_err(|e| tagged(context, api, Stage::Parent, e))?;
+        api::database(context, api, &db, &database_id).await.map_err(|e| tagged(context, api, Stage::Parent, e))?;
     let parents = api::collection(context, api, &db, database, &collection_id)
         .await
         .map_err(|e| tagged(context, api, Stage::Parent, e))?;
@@ -174,7 +194,7 @@ pub(crate) async fn list(
         if parents.has_relationships() {
             return Err(context.refuse(Unported::Transaction));
         }
-        if let Some(transaction) = transaction::transaction(context, &db, transaction_id).await? {
+        if let Some(transaction) = transaction::transaction(context, api, &db, transaction_id).await? {
             let logs = transaction::logs(&db, &transaction).await?;
             if transaction::touches(&logs, &parents.table) {
                 match transaction::replay_table(&logs, &parents.table) {
@@ -323,7 +343,7 @@ pub(crate) async fn list(
     } else if ttl > 0 && transaction_id.is_none() {
         let cache = ListCache::new(db.cache(), list_cache::key(&db, &parents.database, &collection_id).await);
         let roles = db.authorization().roles();
-        let field = |kind: &str| list_cache::field(&parents.collection, &roles, &queries, kind);
+        let field = |kind: &str| list_cache::field(api, &parents.collection, &roles, &queries, kind);
         // A shadow reads what PHP cached, and never writes to the cache PHP serves from.
         let saves = !context.is_shadow();
 
@@ -378,26 +398,21 @@ pub(crate) async fn list(
         context.list_cache_status(list_cache::HEADER, hit);
         (documents, total, reads)
     } else {
-        // A table's only list reads its total after its page: one statement at a time.
-        let alone = in_flight.as_ref().is_some_and(InFlight::alone);
-        let extra = (include_total && !context.is_shadow() && !alone).then(|| extra(&databases_db)).flatten();
         let total = include_total.then(count);
         if let Some(in_flight) = &in_flight {
             in_flight.reading();
         }
         let page = read().map_err(|e| (Stage::Page, e));
         let total = total.map(|future| future.map_err(|e| (Stage::Count, e)));
-        let (documents, total) = page_and_total(page, total, extra.is_some())
-            .await
-            .map_err(|(stage, e)| tagged(context, api, stage, fail(e)))?;
-        drop(extra);
+        let (documents, total) =
+            page_and_total(page, total).await.map_err(|(stage, e)| tagged(context, api, stage, fail(e)))?;
         let reads = counts(&documents).iter().sum();
         (documents, total, reads)
     };
     let duration_ms = started.elapsed().as_secs_f64() * 1000.0;
 
     let database_sequence = parents.database_sequence();
-    context.resource_metric(METRIC_READS, reads.max(1), "database", parents.database.id(), &database_sequence);
+    context.resource_metric(api.reads_metric(), reads.max(1), "database", parents.database.id(), &database_sequence);
 
     let response = model::list(context.render(), api, total, documents, kind)?;
     let listed =
@@ -507,26 +522,10 @@ async fn staged_list(
     Ok(Some((page, total)))
 }
 
-/// Leave to read the page and its total on a connection each, when `db` can lend both without
-/// waiting, is less than half busy, and fewer than [`most`] lists of its pool already do: a
-/// pool outside a transaction. A busier pool (or the database behind it) has no room for a
-/// second statement per list, which would only lengthen the queue. A shadow is never asked:
-/// its pool is short already.
-fn extra(db: &utopia_database::Database) -> Option<ExtraConnection> {
-    let adapter = db.adapter();
-    adapter.spare_connections().filter(|spare| room(*spare))?;
-    adapter.extra_connection(most)
-}
-
-/// How many lists of a pool of `size` read their page and total at once: lists arriving
-/// together each see the pool idle, and this bounds the connections they add.
+/// A quarter of a pool of `size`: the lists one project always has room for, and the waiting
+/// callers from which a pool counts as pressed.
 fn most(size: usize) -> usize {
     (size / 4).max(1)
-}
-
-/// [`extra`]'s half-busy rule for a pool with `spare` connections free.
-fn room(spare: Spare) -> bool {
-    spare.free >= 2 && spare.free * 2 > spare.size
 }
 
 /// How many lists one project of a pool of `size` has in flight at most, past [`most`] only
@@ -535,7 +534,8 @@ fn share(size: usize) -> usize {
     (size / 2).max(most(size))
 }
 
-/// The connections a list holds at most: its page and its total.
+/// The connections counted for each list admitted: twice the one it reads on, so that a burst
+/// leaves room for other callers.
 const PER_LIST: usize = 2;
 
 /// The connections a pool keeps free for other callers while a project lists past [`most`].
@@ -559,7 +559,7 @@ const SHED_WAIT: Duration = Duration::from_millis(500);
 const TIMING_OUT: Duration = Duration::from_secs(60);
 
 /// How many lists of a project's collection run here at once while its lists time out
-/// ([`Lists::admit`]): each holds up to [`PER_LIST`] connections on a statement that may run to
+/// ([`Lists::admit`]): each holds a connection on a statement that may run to
 /// the statement limit (15 s), so a project whose own scans time out does not keep the database
 /// scanning for its lists past these.
 const TIMING_OUT_LISTS: usize = 2;
@@ -601,9 +601,8 @@ type Table = (String, usize, String);
 /// what the process declines, a list is left to PHP while its pool is under pressure
 /// ([`pressed`]), or while its project already has [`most`] lists in flight here and a caller
 /// waits for the pool or its lists would leave less than [`RESERVE`] free ([`calm`]), or [`share`] of them whatever the pool: a
-/// project's slow lists hold a quarter of a contended pool (half with their totals read at
-/// once), at most half of a calm one plus their totals' quarter, and the rest stays for other
-/// projects and reads by id. A project whose lists arrive together while the pool is calm keeps
+/// project's slow lists hold a quarter of a contended pool, at most half of a calm one, and the
+/// rest stays for other projects and reads by id. A project whose lists arrive together while the pool is calm keeps
 /// them here, and once others wait for the pool its lists past [`most`] go to PHP again.
 ///
 /// A list left to PHP because its pool is under pressure ([`pressed`]) while its collection's
@@ -854,7 +853,7 @@ impl InFlight<'_> {
         }
     }
 
-    /// Whether it is its collection's only list, which reads on one connection at a time.
+    /// Whether it is its collection's only list: the one whose turn it is.
     fn alone(&self) -> bool {
         self.turn.is_some()
     }
@@ -900,32 +899,18 @@ fn timing_out(context: &ActionContext<'_>, reason: &'static str) -> Error {
     Error::new(ErrorType::DatabaseTimeout)
 }
 
-/// The page and its total (`0` without `total`): read at once, on two connections, when
-/// `together`, else the page first. The page's error comes first either way, as PHP reads them,
-/// and answers as soon as the page fails: the count still running is dropped with its statement.
+/// The page, then its total (`0` without `total`), one statement at a time as PHP reads them. A
+/// failed page is not counted.
 async fn page_and_total<T, E>(
     page: impl Future<Output = Result<T, E>>,
     total: Option<impl Future<Output = Result<i64, E>>>,
-    together: bool,
 ) -> Result<(T, i64), E> {
-    match total {
-        None => Ok((page.await?, 0)),
-        Some(total) if together => {
-            let mut page = std::pin::pin!(page);
-            let mut total = std::pin::pin!(total);
-            utopia_async::select! {
-                read = &mut page => Ok((read?, total.await?)),
-                counted = &mut total => {
-                    let read = page.await?;
-                    Ok((read, counted?))
-                }
-            }
-        }
-        Some(total) => {
-            let page = page.await?;
-            Ok((page, total.await?))
-        }
-    }
+    let page = page.await?;
+    let total = match total {
+        Some(total) => total.await?,
+        None => 0,
+    };
+    Ok((page, total))
 }
 
 /// The error a database failure of the list is answered with (`XList.php`'s `catch` blocks).
@@ -934,7 +919,7 @@ fn failed(api: Api, collection_id: &str, error: utopia_database::Error) -> Error
         Failure::NotFound => api.parent_not_found(collection_id),
         Failure::Order => {
             let (documents, attribute) = match api {
-                Api::Collections => ("documents", "attribute"),
+                Api::Collections | Api::Documents | Api::Vectors => ("documents", "attribute"),
                 Api::Tables => ("rows", "column"),
             };
             Error::with_message(
@@ -981,21 +966,10 @@ mod tests {
         assert_eq!(failed(Api::Tables, "people", query).kind.name(), "general_query_invalid");
     }
 
-    /// A pool of 24 lets 6 lists read at once, 10 lets 2, Cloud's dedicated pools of 4 one.
+    /// A quarter of a pool of 24 is 6 lists, of 10 it is 2, of Cloud's dedicated pools of 4 one.
     #[test]
-    fn a_pool_lends_a_quarter_of_its_connections_to_lists_reading_at_once() {
+    fn a_quarter_of_a_pool_is_one_list_at_least() {
         assert_eq!([24, 10, 4, 2, 1].map(most), [6, 2, 1, 1, 1]);
-    }
-
-    /// Server-ce's pools of 24 read at once while 11 are out at most, Cloud's dedicated pools of
-    /// 4 while one is; a pool of 1, or one over a transaction, never.
-    #[test]
-    fn a_list_reads_at_once_only_on_a_pool_less_than_half_busy() {
-        let spare = |free, size| room(Spare { free, size, waiting: 0, longest_wait: Duration::ZERO, pool: 1 });
-        assert!(spare(24, 24) && spare(13, 24));
-        assert!(!spare(12, 24) && !spare(1, 24));
-        assert!(spare(4, 4) && spare(3, 4) && !spare(2, 4));
-        assert!(spare(2, 2) && !spare(1, 1) && !spare(0, 24));
     }
 
     /// A project has a quarter of a contended pool's connections in lists at once, the next
@@ -1355,52 +1329,31 @@ mod tests {
         Box::pin(async move { Err(error) })
     }
 
-    /// The page's error answers when both fail, read at once or one after the other; the total's
-    /// only when the page is read.
+    /// The page's error answers when both fail; the total's only when the page is read.
     #[utopia_async::test]
     async fn the_page_s_error_comes_before_the_total_s() {
-        for together in [true, false] {
-            assert_eq!(page_and_total(err::<()>("page"), Some(err("total")), together).await, Err("page"));
-            assert_eq!(page_and_total(ok(()), Some(err("total")), together).await, Err("total"));
-            assert_eq!(page_and_total(err::<()>("page"), Some(ok(2)), together).await, Err("page"));
-            assert_eq!(page_and_total(ok("page"), Some(ok(2)), together).await, Ok(("page", 2)));
-            assert_eq!(page_and_total(ok("page"), None::<Read<i64>>, together).await, Ok(("page", 0)));
-        }
+        assert_eq!(page_and_total(err::<()>("page"), Some(err("total"))).await, Err("page"));
+        assert_eq!(page_and_total(ok(()), Some(err("total"))).await, Err("total"));
+        assert_eq!(page_and_total(err::<()>("page"), Some(ok(2))).await, Err("page"));
+        assert_eq!(page_and_total(ok("page"), Some(ok(2))).await, Ok(("page", 2)));
+        assert_eq!(page_and_total(ok("page"), None::<Read<i64>>).await, Ok(("page", 0)));
     }
 
-    /// One after the other, the total is not read once the page failed.
+    /// The total is not read while the page is, nor once the page failed.
     #[utopia_async::test]
-    async fn a_failed_page_is_not_counted_one_after_the_other() {
+    async fn a_page_is_read_before_it_is_counted() {
         let counted = std::sync::atomic::AtomicBool::new(false);
-        let total = async {
+        let total = || async {
             counted.store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(2)
         };
-        assert_eq!(page_and_total(err::<()>("page"), Some(total), false).await, Err("page"));
+        assert_eq!(page_and_total(err::<()>("page"), Some(total())).await, Err("page"));
         assert!(!counted.load(std::sync::atomic::Ordering::SeqCst));
-    }
 
-    /// Together, a failed page answers at once, without waiting for a count still running.
-    #[utopia_async::test]
-    async fn together_a_failed_page_does_not_wait_for_the_count() {
-        let total = std::future::pending::<std::result::Result<i64, &str>>();
-        let answered = page_and_total(err::<()>("page"), Some(total), true);
-        let answered = utopia_async::timeout(std::time::Duration::from_secs(5), answered).await;
-        assert_eq!(answered.ok(), Some(Err("page")));
-    }
-
-    /// Together, the page sees the total counted before it ends: the two overlap.
-    #[utopia_async::test]
-    async fn together_the_total_is_counted_while_the_page_is_read() {
-        let counted = utopia_async::sync::Notify::new();
         let page = async {
-            let waited = utopia_async::timeout(std::time::Duration::from_secs(5), counted.notified()).await;
-            Ok::<_, &str>(waited.is_ok())
+            utopia_async::sleep(Duration::from_millis(20)).await;
+            Ok::<_, &str>(counted.load(std::sync::atomic::Ordering::SeqCst))
         };
-        let total = async {
-            counted.notify_one();
-            Ok(2)
-        };
-        assert_eq!(page_and_total(page, Some(total), true).await, Ok((true, 2)));
+        assert_eq!(page_and_total(page, Some(total())).await, Ok((false, 2)));
     }
 }

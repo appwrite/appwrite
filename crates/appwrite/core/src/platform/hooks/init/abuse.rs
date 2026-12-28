@@ -3,16 +3,15 @@
 
 use php_std::json::Flags;
 use serde_json::Value;
-use utopia_abuse::time_limit::{self, Redis, Store};
+use utopia_abuse::time_limit::{self, Store};
 use utopia_abuse::{TimeLimit, Verdict};
-use utopia_cache::redis::aio::ConnectionManager;
 use utopia_database::datetime::Timestamp;
 
 use crate::Result;
 use crate::database::users::Metadata;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
-use crate::platform::{Limit, Part};
+use crate::platform::{Limit, Part, Timelimit};
 
 /// `APP_LIMIT_UPLOAD_CHUNK_SIZE`.
 const UPLOAD_CHUNK_SIZE: i64 = 5 * 1024 * 1024;
@@ -29,7 +28,9 @@ const UPLOAD_CHUNK_SIZE: i64 = 5 * 1024 * 1024;
 ///
 /// A failure limit's hit is reserved here, and given back by the shutdown
 /// hook when the request succeeds; a refused request gives back the hits
-/// it reserved, since being refused is not a failed attempt.
+/// it reserved, since being refused is not a failed attempt. A success limit
+/// is only read here, and the shutdown hook counts it when the request
+/// succeeds.
 pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
     let limits: &'static [Limit] = context.route.labels().abuse;
     let trusted = context.is_key() || context.is_privileged();
@@ -41,8 +42,10 @@ pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
     for limit in limits {
         let check = context.state.config.abuse && limit.counts(trusted) && !context.state.is_shadow();
         let key = limit.key(&context.abuse_params);
+        // A success limit is only read here, and takes its hit once the request succeeded.
+        let count = check && !limit.successes;
         let verdict =
-            verdict(context.state.abuse.as_ref(), key, limit.limit * multiplier, limit.seconds, check, now).await;
+            verdict(context.state.timelimit(), key, limit.limit * multiplier, limit.seconds, count, now).await;
         // A limiter outage fails open.
         let verdict = match verdict {
             Ok(verdict) => verdict,
@@ -53,9 +56,7 @@ pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
         };
         if verdict.limit != 0 && closest.is_none_or(|c| verdict.remaining < c) {
             closest = Some(verdict.remaining);
-            context.response_headers.push(("x-ratelimit-limit", verdict.limit.to_string()));
-            context.response_headers.push(("x-ratelimit-remaining", verdict.remaining.to_string()));
-            context.response_headers.push(("x-ratelimit-reset", verdict.reset.to_string()));
+            rate_headers(context, &verdict);
         }
         if check && verdict.limited {
             for hit in reserved {
@@ -70,10 +71,47 @@ pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
     Ok(())
 }
 
+fn rate_headers(context: &mut Context, verdict: &Verdict) {
+    context.response_headers.push(("x-ratelimit-limit", verdict.limit.to_string()));
+    context.response_headers.push(("x-ratelimit-remaining", verdict.remaining.to_string()));
+    context.response_headers.push(("x-ratelimit-reset", verdict.reset.to_string()));
+}
+
+/// An action can charge a fixed window after validation. Unlike a route label, this
+/// counts trusted callers too and reports all three headers even for an unlimited rule.
+pub(in crate::platform) async fn action_limit(
+    context: &mut Context,
+    key: String,
+    limit: i64,
+    seconds: i64,
+) -> Result<()> {
+    let count = context.state.config.abuse && !context.state.is_shadow();
+    let store = context.state.timelimit();
+    if count && limit != 0 && store.is_some() {
+        // Even a lost Redis response may have charged the request. PHP must not replay it.
+        context.commit();
+    }
+    let result = verdict(store, key, limit, seconds, count, Timestamp::now().unix())
+        .await
+        .map_err(|_| Error::new(ErrorType::GeneralUnknown))?;
+    rate_headers(context, &result);
+    if count && result.limited {
+        return Err(Error::new(ErrorType::GeneralRateLimitExceeded));
+    }
+    Ok(())
+}
+
+impl Context {
+    /// [`action_limit`], for a route served with the whole context.
+    pub async fn check_action_limit(&mut self, key: String, limit: i64, seconds: i64) -> Result<()> {
+        action_limit(self, key, limit, seconds).await
+    }
+}
+
 /// The verdict of a limit of `limit` hits per `seconds` on `key` at `now`:
 /// counted (`check`) or only read, on `abuse` or on nothing.
 async fn verdict(
-    abuse: Option<&ConnectionManager>,
+    abuse: Option<Timelimit>,
     key: String,
     limit: i64,
     seconds: i64,
@@ -84,27 +122,47 @@ async fn verdict(
         if check { time_limit.check_at(now).await } else { time_limit.peek_at(now).await }
     }
     match abuse {
-        Some(redis) => on(TimeLimit::new(key, limit, seconds, Redis::new(redis.clone()))?, check, now).await,
+        Some(store) => on(TimeLimit::new(key, limit, seconds, store)?, check, now).await,
         None => on(TimeLimit::new(key, limit, seconds, time_limit::None)?, check, now).await,
     }
 }
 
 /// Gives back one hit of `limit` (with its unmultiplied limit, as PHP does)
-/// in the window `now` falls in; an outage is only logged. Nothing to give
+/// in the window `now` falls in; a guarded outage skips the release. Nothing to give
 /// back without a connection.
 pub(in crate::platform) async fn release_limit(
-    abuse: Option<&ConnectionManager>,
+    abuse: Option<Timelimit>,
     limit: &Limit,
     values: &[(String, String)],
     now: i64,
 ) {
     let Some(abuse) = abuse else { return };
-    let result = match TimeLimit::new(limit.key(values), limit.limit, limit.seconds, Redis::new(abuse.clone())) {
+    let result = match TimeLimit::new(limit.key(values), limit.limit, limit.seconds, abuse) {
         Ok(time_limit) => time_limit.release_at(now).await,
         Err(e) => Err(e),
     };
     if let Err(e) = result {
         tracing::warn!(error = %e, "abuse release failed");
+    }
+}
+
+/// Counts one hit of `limit` (limited to `max`, its multiplied limit) in the
+/// window `now` falls in; a guarded outage skips the hit. Nothing to count without
+/// a connection.
+pub(in crate::platform) async fn hit_limit(
+    abuse: Option<Timelimit>,
+    limit: &Limit,
+    max: i64,
+    values: &[(String, String)],
+    now: i64,
+) {
+    let Some(abuse) = abuse else { return };
+    let result = match TimeLimit::new(limit.key(values), max, limit.seconds, abuse) {
+        Ok(time_limit) => time_limit.check_at(now).await.map(|_| ()),
+        Err(e) => Err(e),
+    };
+    if let Err(e) = result {
+        tracing::warn!(error = %e, "abuse hit failed");
     }
 }
 
@@ -117,13 +175,13 @@ pub(in crate::platform) async fn give_back(context: &Context) {
     }
     let trusted = context.is_key() || context.is_privileged();
     let now = Timestamp::now().unix();
-    for limit in context.route.labels().abuse.iter().filter(|limit| limit.counts(trusted)) {
+    for limit in context.route.labels().abuse.iter().filter(|limit| !limit.successes && limit.counts(trusted)) {
         release(context, limit, now).await;
     }
 }
 
 async fn release(context: &Context, limit: &Limit, now: i64) {
-    release_limit(context.state.abuse.as_ref(), limit, &context.abuse_params, now).await;
+    release_limit(context.state.timelimit(), limit, &context.abuse_params, now).await;
 }
 
 /// `Limit::values()`: every part a limit can be kept per, for this request:

@@ -81,6 +81,14 @@ class Update extends Action
             throw new Exception(Exception::PROVIDER_INCORRECT_TYPE);
         }
 
+        $credentials = $provider->getAttribute('credentials', []);
+        if ($credentials === false) {
+            if (empty($apiKey)) {
+                throw new Exception(Exception::GENERAL_UNKNOWN, "The provider's stored credentials can't be decrypted.", 500);
+            }
+            $credentials = [];
+        }
+
         $updates = [];
 
         if (!empty($name)) {
@@ -99,7 +107,6 @@ class Update extends Action
             $updates['options'] = $options;
         }
 
-        $credentials = $provider->getAttribute('credentials', []);
         if (!empty($apiKey)) {
             $credentials['apiKey'] = $apiKey;
             $updates['credentials'] = $credentials;

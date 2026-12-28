@@ -10,7 +10,6 @@ use utopia_storage::Cipher;
 use appwrite_core::{Error, Result};
 
 use super::metadata::md5_hex;
-use crate::http::buckets::files::contents::storage_error;
 
 /// Result of transforming an uploaded file's bytes before writing them back to storage.
 pub(crate) struct FinalizedBytes {
@@ -31,7 +30,7 @@ pub(crate) fn finalize_bytes(
     path: &str,
 ) -> Result<FinalizedBytes> {
     let mut data = match initial_cipher {
-        Some(c) => c.decrypt(&stored, 0, true).map_err(storage_error)?,
+        Some(c) => c.decrypt(&stored, 0, true)?,
         None => stored.to_vec(),
     };
 
@@ -55,7 +54,7 @@ pub(crate) fn finalize_bytes(
     };
 
     if let Some(c) = final_cipher {
-        data = c.encrypt(&data, 0, true).map_err(storage_error)?;
+        data = c.encrypt(&data, 0, true)?;
     }
 
     Ok(FinalizedBytes { data, stripped: stripped_info })

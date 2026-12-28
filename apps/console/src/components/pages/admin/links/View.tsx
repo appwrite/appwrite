@@ -30,6 +30,9 @@ const GROUPS = [
     label: 'Users',
     links: [
       { label: 'Block a user', path: '/admin/users/<userId>?action=block&reason=<reason>' },
+      { label: 'Delete a leaked password and sign out', path: '/admin/users/<userId>?action=password&reason=<reason>' },
+      { label: 'Delete several leaked passwords and sign out', path: '/admin/blocks?action=password&users=<userId>,<userId>&reason=<reason>' },
+      { label: 'Sign out everywhere', path: '/admin/users/<userId>?action=sessions&reason=<reason>' },
     ],
   },
   {
@@ -40,6 +43,14 @@ const GROUPS = [
       { label: 'Grant credits', path: '/admin/organizations/<organizationId>?action=credit&amount=50&reason=<reason>' },
       { label: 'Change plan', path: '/admin/organizations/<organizationId>?action=plan&billingPlan=tier-1' },
       { label: 'Refund an invoice', path: '/admin/organizations/<organizationId>?action=refund&invoiceId=<invoiceId>' },
+    ],
+  },
+  {
+    label: 'Firewall',
+    links: [
+      { label: 'Block email sign-ups from an address', path: '/admin/firewall?action=rule&rule=deny&name=<name>&description=<why>&conditions=[{"method":"equal","attribute":"ip","values":["<ip>"]},{"method":"equal","attribute":"method","values":["POST"]},{"method":"equal","attribute":"path","values":["/v1/account"]}]' },
+      { label: 'Limit email sign-ins from an address', path: '/admin/firewall?action=rule&rule=rateLimit&name=<name>&description=<why>&conditions=[{"method":"equal","attribute":"ip","values":["<ip>"]},{"method":"equal","attribute":"path","values":["/v1/account/sessions/email"]}]&config={"limit":10,"interval":60}' },
+      { label: 'Block an address from the whole Console', path: '/admin/firewall?action=rule&rule=deny&name=<name>&description=<why>&conditions=[{"method":"equal","attribute":"ip","values":["<ip>"]}]' },
     ],
   },
   {
@@ -60,6 +71,8 @@ export function View() {
           Any Admin page opens an action from its URL with the fields filled
           in, so alerts and support tools can link straight to it. Nothing runs
           until an operator confirms. Every action dialog also has Copy link.
+          Firewall links fill in a deny or a rate limit only, and the form says
+          which real customers the rule can stop.
         </p>
       </div>
       <Table withScrollContainer={false}>

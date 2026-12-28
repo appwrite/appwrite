@@ -44,6 +44,7 @@ const AXIS_FORMATTERS: Record<UsageFormat, (max: number) => (value: number) => s
   gbHours: createGbHoursAxisTickFormatter,
 }
 
+/** A day's value, or an hour's in an hourly chart, from its start. */
 export type DailyPoint = { day: string; count: number }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -81,18 +82,24 @@ export function dailySeries(
 
 const CHART_HEIGHT = 200
 
+/** Room for the last date under a narrow last bar, which it is centered on. */
+const CHART_MARGIN = { ...USAGE_CHART_MARGIN, right: 8 }
+
 /**
- * A point's day in words. A bare `YYYY-MM-DD` is a UTC day (usage), read
- * in UTC so it keeps its date; a full timestamp is a local day.
+ * A point's day or hour in words. A bare `YYYY-MM-DD` is a UTC day (usage),
+ * read in UTC so it keeps its date; a full timestamp is a local day or hour.
  */
-function dayLabel(day: string, options: Intl.DateTimeFormatOptions) {
-  return new Date(day).toLocaleDateString(undefined, {
+function pointLabel(day: string, options: Intl.DateTimeFormatOptions) {
+  return new Date(day).toLocaleString(undefined, {
     ...options,
     timeZone: day.length === 10 ? 'UTC' : undefined,
   })
 }
 
-/** One bar a day, today last. */
+const DATE: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
+const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+
+/** One bar a day, today last; or one an hour, the current hour last. */
 export function DailyChart({
   title,
   description,
@@ -103,6 +110,8 @@ export function DailyChart({
   format = 'count',
   formatValue = (value) => formatUsage(value, format, true),
   height = CHART_HEIGHT,
+  hourly = false,
+  maxTicks,
 }: {
   title: string
   description: string
@@ -116,9 +125,12 @@ export function DailyChart({
   /** A bar's value in its tooltip. */
   formatValue?: (value: number) => string
   height?: number
+  hourly?: boolean
+  /** Labels under the bars, for a narrow chart. */
+  maxTicks?: number
 }) {
   const data = points ?? []
-  const labels = data.map((point) => dayLabel(point.day, { month: 'short', day: 'numeric' }))
+  const labels = data.map((point) => pointLabel(point.day, hourly ? TIME : DATE))
 
   return (
     <Panel
@@ -139,9 +151,9 @@ export function DailyChart({
           </p>
         ) : !points ? null : (
           <ResponsiveContainer width="100%" height="100%" className={REVEAL_CLASSNAME}>
-            <BarChart data={data} margin={USAGE_CHART_MARGIN}>
-              <CartesianGrid vertical={false} stroke="var(--border)" />
-              <SeriesChartXAxis pointCount={data.length} labels={labels} />
+            <BarChart data={data} margin={CHART_MARGIN}>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+              <SeriesChartXAxis pointCount={data.length} labels={labels} maxTicks={maxTicks} />
               <UsageChartYAxis
                 allowDecimals={format !== 'count'}
                 tickFormatter={AXIS_FORMATTERS[format](
@@ -149,14 +161,14 @@ export function DailyChart({
                 )}
               />
               <Tooltip
-                cursor={{ fill: 'var(--accent)' }}
+                cursor={{ fill: 'var(--accent)', stroke: 'none' }}
                 content={({ active, payload }) => {
                   const point = payload?.[0]?.payload as DailyPoint | undefined
                   if (!active || !point) return null
                   return (
                     <div className="rounded-lg border border-border bg-popover px-3 py-2.5">
                       <p className="mb-1 text-[12px] font-medium text-foreground">
-                        {dayLabel(point.day, { weekday: 'short', month: 'short', day: 'numeric' })}
+                        {pointLabel(point.day, { weekday: 'short', ...DATE, ...(hourly ? TIME : {}) })}
                       </p>
                       <div className="flex items-center justify-between gap-6">
                         <span className="text-[11px] text-muted-foreground">{title}</span>

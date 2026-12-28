@@ -21,6 +21,7 @@ rustls.workspace = true
 serde_json.workspace = true
 utopia-async = { workspace = true, features = ["hyper"] }
 tokio-rustls.workspace = true
+utopia-client = { workspace = true, default-features = false }
 utopia-domains.workspace = true
 utopia-telemetry.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }

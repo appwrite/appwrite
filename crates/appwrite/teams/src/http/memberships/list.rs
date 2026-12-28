@@ -5,7 +5,7 @@ use utopia_http::Response;
 use appwrite_core::Result;
 use appwrite_core::database::collections;
 use appwrite_core::database::documents::Membership;
-use appwrite_core::platform::params::{Bool, QueryList, Text, Uid};
+use appwrite_core::platform::params::{Bool, Queries, QueryList, Text, Uid};
 use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::{MembershipListModel, MembershipModel};
 use appwrite_core::{ok, params};
@@ -38,14 +38,23 @@ pub const ROUTE: Route = route!(
 /// `GET /v1/teams/:teamId/memberships`: `total` counts the memberships the
 /// queries match, while the list leaves out those that name no user.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    let mut queries = params.queries;
-    let team = team_or_404(context, &params.team_id).await?;
+    list_memberships(context, &params.team_id, params.queries, &params.search, params.total).await
+}
 
-    queries.search(&params.search);
+/// Apply the same team visibility, pagination and member privacy rules to every list.
+pub async fn list_memberships(
+    context: &mut ActionContext<'_>,
+    team_id: &str,
+    mut queries: Queries,
+    search: &str,
+    include_total: bool,
+) -> Result<Response> {
+    let team = team_or_404(context, team_id).await?;
+    queries.search(search);
     queries.push(Membership::for_team(&team));
     let db = context.db()?;
     queries.resolve_cursor::<Membership>(&db, "memberships", "Membership", |_| true).await?;
-    let (memberships, total) = context.search_page::<Membership>(&db, "memberships", queries, params.total).await?;
+    let (memberships, total) = context.search_page::<Membership>(&db, "memberships", queries, include_total).await?;
     let memberships: Vec<Membership> = memberships.into_iter().filter(Membership::names_user).collect();
 
     let privacy = Privacy::of(context);

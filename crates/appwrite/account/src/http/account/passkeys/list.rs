@@ -4,7 +4,7 @@ use utopia_http::Response;
 
 use appwrite_core::Result;
 use appwrite_core::database::collections;
-use appwrite_core::database::documents::{Authenticator, User};
+use appwrite_core::database::documents::Authenticator;
 use appwrite_core::platform::params::{Bool, QueryList};
 use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::PasskeyListModel;
@@ -35,8 +35,10 @@ pub const ROUTE: Route = route!(
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let mut queries = params.queries;
     let db = context.db()?;
-    let fallback = User::default();
-    let user = context.user().unwrap_or(&fallback);
+    // A project key has no user, so it owns no passkeys.
+    let Some(user) = context.user() else {
+        return Ok(context.ok(&PasskeyListModel { total: 0, passkeys: &[] }));
+    };
     for filter in Authenticator::verified_passkeys(user) {
         queries.push(filter);
     }

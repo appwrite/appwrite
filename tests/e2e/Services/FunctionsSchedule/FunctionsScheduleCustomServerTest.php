@@ -460,6 +460,8 @@ final class FunctionsScheduleCustomServerTest extends Scope
 
         $executionId = $execution['body']['$id'] ?? '';
 
+        $this->useRust();
+
         $execution = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
@@ -520,6 +522,8 @@ final class FunctionsScheduleCustomServerTest extends Scope
 
         $executionId = $execution['body']['$id'] ?? '';
         $this->assertNotEmpty($executionId);
+
+        $this->useRust();
 
         /**
          * Test for FAILURE

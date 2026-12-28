@@ -20,7 +20,7 @@ use utopia_database::value::{Array, ArrayKey, Ext, KeyRef, to_text};
 use utopia_database::{Database, Document, PermissionType, Query, Value};
 use utopia_query::{Method, OrderDirection, Value as QValue};
 
-use crate::api::ALLOWED_TYPES;
+use crate::Api;
 
 pub(crate) mod model;
 
@@ -47,12 +47,13 @@ pub(crate) enum Staged {
 /// to the caller, so the read sees the stored document alone.
 pub(crate) async fn transaction(
     context: &impl crate::api::Caller,
+    api: Api,
     db: &Database,
     transaction_id: &str,
 ) -> Result<Option<Document>> {
     let trusted = crate::api::trusted(context);
     let transaction = crate::staging::transaction(context, db, transaction_id).await?;
-    if (trusted && transaction.is_empty()) || (!transaction.is_empty() && mismatch(&transaction)) {
+    if (trusted && transaction.is_empty()) || (!transaction.is_empty() && mismatch(api, &transaction)) {
         return Err(Error::with_params(ErrorType::TransactionNotFound, &[transaction_id]));
     }
     let pending = matches!(transaction.get("status"), Some(Value::Str(status)) if status.as_bytes() == b"pending");
@@ -60,13 +61,10 @@ pub(crate) async fn transaction(
 }
 
 /// `isTransactionTypeMismatch()`: `getAttribute('type') ?: 'legacy'` outside the allowed types.
-pub(crate) fn mismatch(transaction: &Document) -> bool {
+pub(crate) fn mismatch(api: Api, transaction: &Document) -> bool {
     match transaction.get("type") {
-        Some(kind) if kind.truthy() => match kind {
-            Value::Str(kind) => !ALLOWED_TYPES.iter().any(|t| kind.as_bytes() == t.as_bytes()),
-            _ => true,
-        },
-        _ => false,
+        Some(kind) if kind.truthy() => !api.serves(transaction),
+        _ => !api.allowed_types().contains(&"legacy"),
     }
 }
 

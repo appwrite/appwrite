@@ -88,7 +88,7 @@ class Presence extends Action
         $presenceData = [
             'userInternalId' => $user->getSequence(),
             'userId' => $user->getId(),
-            'source' => 'realtime',
+            'source' => PresenceState::SOURCE_REALTIME,
             'status' => $status,
             'expiresAt' => DateTime::format((new \DateTime())->modify('+30 days')),
             'hostname' => \gethostname() ?: null,
@@ -126,7 +126,7 @@ class Presence extends Action
         // added, and if that deleted the row announce offline instead of the online upsert below.
         if (!isset($realtime->connections[$connectionId])) {
             $deleted = $counted
-                ? $presenceState->releaseConnectionForUser($database, $userId, (string) $presence->getSequence())
+                ? $presenceState->releaseConnectionForUser($database, $userId, (string) $presence->getSequence(), DateTime::now())
                 : null;
 
             if ($deleted !== null) {

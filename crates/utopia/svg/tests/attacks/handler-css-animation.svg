@@ -1,0 +1,2 @@
+<!-- Handlers a stylesheet starts -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><style>@keyframes a{to{opacity:0}} rect{animation:a 1ms}</style><rect width="9" height="9" onanimationstart="alert(1)" onanimationend="alert(1)"/></svg>

@@ -2881,6 +2881,7 @@ dependencies = [
 name = "utopia-circuit-breaker"
 version = "0.1.0"
 dependencies = [
+ "event-listener",
  "hex",
  "sha1 0.10.7",
  "thiserror",
@@ -3044,6 +3045,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "utopia-dsn",
+ "utopia-system",
  "xxhash-rust",
 ]
 
@@ -3074,6 +3076,17 @@ dependencies = [
  "rustls",
  "thiserror",
  "tokio",
+ "utopia-php-std",
+]
+
+[[package]]
+name = "utopia-system"
+version = "0.1.0"
+dependencies = [
+ "indexmap",
+ "rustix",
+ "thiserror",
+ "utopia-async",
  "utopia-php-std",
 ]
 

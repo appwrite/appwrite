@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 appwrite-core.workspace = true
+base64.workspace = true
 hex.workspace = true
 hmac.workspace = true
 php-std.workspace = true
@@ -17,12 +18,17 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
+utopia-detector.workspace = true
 utopia-dsn.workspace = true
 utopia-http.workspace = true
+utopia-system.workspace = true
+utopia-query.workspace = true
+utopia-validators = { workspace = true, features = ["object"] }
+utopia-vcs.workspace = true
+utopia-cache.workspace = true
 
 [dev-dependencies]
 utopia-async.workspace = true
-utopia-cache.workspace = true
 utopia-database = { workspace = true, features = ["sqlite"] }
 
 [lints]

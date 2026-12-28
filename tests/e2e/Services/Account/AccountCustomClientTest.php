@@ -2625,6 +2625,16 @@ final class AccountCustomClientTest extends Scope
         ]);
 
         $this->assertEquals(204, $response['headers']['status-code']);
+
+        // The JWT was issued for a session that is gone now, so it signs nobody in.
+        $response = $this->client->call(Client::METHOD_GET, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-jwt' => $jwt,
+        ]);
+
+        $this->assertEquals(401, $response['headers']['status-code']);
     }
 
     public function testDeleteAccountSessionsKeepCurrent(): void

@@ -818,14 +818,13 @@ impl appwrite_core::platform::Hooks for Watched {
     }
 }
 
-/// A list's page and total are read at once when the pool has a connection for each, so a slow
-/// total adds nothing to a slow page; a shadow process, whose pool is short already, a pool with
-/// one connection to spare, and a list without its total read the page alone.
+/// A list reads its page and then its total, as PHP does, also when the pool has a connection for
+/// each, in a shadow process and without a total.
 #[utopia_async::test]
-async fn a_list_counts_its_total_while_it_reads_the_page() {
+async fn a_list_counts_its_total_after_it_reads_the_page() {
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
-    for (size, shadow, overlaps) in [(2, false, true), (2, true, false), (1, false, false)] {
+    for (size, shadow) in [(2, false), (2, true), (1, false)] {
         let test = format!("overlap-{size}-{shadow}");
         let pools = support::pools_of(&test, size).await;
         let seeded = support::seed(&pools).await;
@@ -846,10 +845,12 @@ async fn a_list_counts_its_total_while_it_reads_the_page() {
         let answer = support::get(&platform, BOOKS, &keyed).await;
         assert_eq!(answer.status, 200, "{}", answer.raw);
         assert!(answer.raw.starts_with(r#"{"total":2,"documents":[{"title":"Dune","#), "{}", answer.raw);
-        assert_eq!(*overlap.overlapped.lock().unwrap(), [overlaps], "size {size}, shadow {shadow}");
+        assert_eq!(*overlap.overlapped.lock().unwrap(), [false], "size {size}, shadow {shadow}");
 
-        if overlaps {
+        if size == 2 && !shadow {
             overlap.overlapped.lock().unwrap().clear();
+            // The first list's count came after its page and is still noted.
+            let _ = utopia_async::timeout(std::time::Duration::ZERO, overlap.counted.notified()).await;
             let answer = support::get(&platform, &format!("{BOOKS}?total=false"), &keyed).await;
             assert_eq!(answer.body["total"], 0, "{}", answer.raw);
             assert_eq!(ids(&answer, "documents"), ["b1", "b2"]);

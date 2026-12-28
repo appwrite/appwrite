@@ -436,12 +436,17 @@ async fn fallback_retirement_at_startup() {
 }
 
 #[utopia_async::test]
-async fn a_non_utf8_password_reaches_php_unchanged_before_authentication() {
+async fn an_unrepresentable_body_reaches_php_unchanged_before_authentication() {
     let telemetry = Arc::new(MemoryTelemetry::new());
     let pools = pools("form-password", &*telemetry).await;
     let (php, received) = fake_php();
-    let body = b"userId=alice&email=alice%40example.org&password=abcdefgh%FF";
-    for retired in [false, true] {
+    let form = (
+        "application/x-www-form-urlencoded",
+        &b"userId=alice&email=alice%40example.org&password=abcdefgh%FF"[..],
+        "invalidFormEncoding",
+    );
+    let json = ("application/json", &br#"{"userId":"alice","email":1e999}"#[..], "infiniteNumber");
+    for (retired, (content_type, body, reason)) in [(false, form), (true, form), (false, json), (true, json)] {
         let api = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
             config.fallback = Some(php.clone());
             if retired {
@@ -452,22 +457,19 @@ async fn a_non_utf8_password_reaches_php_unchanged_before_authentication() {
         let mut service = api.into_service();
         std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
         // No project or key. Authentication must not run ahead of the decline.
-        let headers = [("host", "localhost"), ("content-type", "application/x-www-form-urlencoded")];
+        let headers = [("host", "localhost"), ("content-type", content_type)];
         let request = utopia_http::Request::new("POST", "/v1/users", headers, Bytes::from_static(body));
         let answer = service.call(request).await.unwrap();
         if retired {
             assert_eq!(answer.status().as_u16(), 400);
-            assert_eq!(answer.header_line("x-appwrite-unported-reason").as_deref(), Some("invalidFormEncoding"));
+            assert_eq!(answer.header_line("x-appwrite-unported-reason").as_deref(), Some(reason));
             assert!(received.try_recv().is_err());
         } else {
             assert_eq!(answer.status().as_u16(), 200);
             assert_eq!(received.try_recv().unwrap().as_slice(), body);
             let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
             assert!(points.iter().any(|point| {
-                point
-                    .attributes
-                    .iter()
-                    .any(|(name, value)| name == "reason" && value.as_str() == Some("invalidFormEncoding"))
+                point.attributes.iter().any(|(name, value)| name == "reason" && value.as_str() == Some(reason))
             }));
         }
     }

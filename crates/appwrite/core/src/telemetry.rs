@@ -13,6 +13,7 @@ use utopia_cache::redis;
 use utopia_cache::redis::aio::{ConnectionLike, ConnectionManager};
 use utopia_telemetry::{Counter, Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
+use crate::cache_socket::CacheSocket;
 use crate::config::Config;
 use crate::database::documents::User;
 
@@ -155,6 +156,8 @@ pub struct Served<'a> {
     pub pool_wait: Duration,
     /// Why this process declined it, when PHP answered it ([`crate::fallback::Forwarded`]).
     pub forwarded: Option<&'a str>,
+    /// Why this process declined it, when PHP never answered it.
+    pub undelivered: Option<&'a crate::fallback::Undelivered>,
     /// The kinds of credential it carried ([`auth_scheme`]).
     pub auth: &'a str,
 }
@@ -534,6 +537,8 @@ pub fn log_if_slow(
         user_memberships = user.memberships,
         status = served.status,
         forwarded = served.forwarded.unwrap_or(""),
+        undelivered = served.undelivered.map(|undelivered| undelivered.reason.as_str()),
+        undelivered_kind = served.undelivered.map(|undelivered| undelivered.kind),
         total_ms = millis(total),
         pool_wait_ms = millis(wait),
         database_ms = millis(database),
@@ -834,6 +839,8 @@ const OTHER: &str = "other";
 pub struct CountedConnection<C> {
     connection: C,
     failures: Counter,
+    socket: Option<Arc<CacheSocket>>,
+    pub(crate) health: Arc<crate::cache_health::Health>,
 }
 
 impl<C> CountedConnection<C> {
@@ -843,16 +850,56 @@ impl<C> CountedConnection<C> {
         for reason in [TIMEOUT, CONNECTION, OTHER] {
             failures.add(0, &[("reason", reason.into())]);
         }
-        Self { connection, failures }
+        Self { connection, failures, socket: None, health: crate::cache_health::Health::new("cache.socket".into()) }
     }
 
-    /// Counts `commands` that failed with `error`.
-    fn failed(&self, error: &redis::RedisError, commands: usize) {
+    /// Also logs the state of the connection to `host` and `port` when its commands time out.
+    pub fn with_socket(mut self, host: &str, port: u16) -> Self {
+        self.socket = Some(CacheSocket::start(host, port));
+        self
+    }
+
+    /// Each manager gets its own detector and probe. The failure counter and
+    /// socket diagnostics cover the whole pool, as before.
+    pub(crate) fn pool(
+        connections: &[C],
+        host: &str,
+        port: u16,
+        telemetry: Arc<dyn Telemetry>,
+    ) -> (utopia_cache::RoundRobin<Self>, crate::cache_health::Connections)
+    where
+        C: ConnectionLike + Clone + Send + Sync + 'static,
+    {
+        let first = Self::new(connections[0].clone(), &*telemetry).with_socket(host, port);
+        let mut counted = vec![first];
+        for (index, connection) in connections.iter().enumerate().skip(1) {
+            counted.push(Self {
+                connection: connection.clone(),
+                health: crate::cache_health::Health::new(format!("cache.socket.{}", index + 1)),
+                failures: counted[0].failures.clone(),
+                socket: counted[0].socket.clone(),
+            });
+        }
+        let health = counted
+            .iter()
+            .map(|c| {
+                c.health.breaker.set_telemetry(telemetry.clone());
+                c.health.clone()
+            })
+            .collect();
+        (utopia_cache::RoundRobin::new(counted), crate::cache_health::Connections(health))
+    }
+
+    /// Counts `commands` that failed with `error` after `waited`.
+    fn failed(&self, error: &redis::RedisError, commands: usize, waited: Duration) {
         if !error.is_io_error() {
             return self.refused(error.code(), commands);
         }
         let reason = if error.is_timeout() { TIMEOUT } else { CONNECTION };
         self.failures.add(commands, &[("reason", reason.into())]);
+        if let (TIMEOUT, Some(socket)) = (reason, &self.socket) {
+            socket.timed_out(commands, waited);
+        }
     }
 
     /// Counts `commands` that the server answered with the error `code`.
@@ -863,14 +910,23 @@ impl<C> CountedConnection<C> {
     }
 }
 
-impl<C: ConnectionLike + Send> ConnectionLike for CountedConnection<C> {
+impl<C: ConnectionLike + Clone + Send + Sync + 'static> ConnectionLike for CountedConnection<C> {
     fn req_packed_command<'a>(&'a mut self, cmd: &'a redis::Cmd) -> redis::RedisFuture<'a, redis::Value> {
         Box::pin(async move {
-            let answer = self.connection.req_packed_command(cmd).await;
+            let sent = Instant::now();
+            let _in_flight = self.socket.as_ref().map(|socket| socket.sending(1));
+            let read = matches!(
+                cmd.args_iter().next(),
+                Some(redis::Arg::Simple(
+                    b"HGET" | b"HGETALL" | b"HMGET" | b"HKEYS" | b"DBSIZE" | b"GET" | b"PING" | b"EXISTS"
+                ))
+            );
+            let answer = self.health.run(read, self.connection.req_packed_command(cmd)).await;
+            self.health.observe(&self.connection, sent, answer.as_ref().is_err_and(|e| e.is_io_error())).await;
             match &answer {
                 Ok(redis::Value::ServerError(error)) => self.refused(Some(error.code()), 1),
                 Ok(_) => {}
-                Err(error) => self.failed(error, 1),
+                Err(error) => self.failed(error, 1, sent.elapsed()),
             }
             answer
         })
@@ -883,7 +939,10 @@ impl<C: ConnectionLike + Send> ConnectionLike for CountedConnection<C> {
         count: usize,
     ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
         Box::pin(async move {
-            let answers = self.connection.req_packed_commands(cmd, offset, count).await;
+            let sent = Instant::now();
+            let _in_flight = self.socket.as_ref().map(|socket| socket.sending(cmd.len()));
+            let answers = self.health.run(false, self.connection.req_packed_commands(cmd, offset, count)).await;
+            self.health.observe(&self.connection, sent, answers.as_ref().is_err_and(|e| e.is_io_error())).await;
             match &answers {
                 Ok(answers) => {
                     for answer in answers {
@@ -892,7 +951,7 @@ impl<C: ConnectionLike + Send> ConnectionLike for CountedConnection<C> {
                         }
                     }
                 }
-                Err(error) => self.failed(error, cmd.len()),
+                Err(error) => self.failed(error, cmd.len(), sent.elapsed()),
             }
             answers
         })
@@ -1076,35 +1135,45 @@ impl CommitEvents {
         Self(telemetry.histogram("databases.transactions.events.duration", Some("s"), None, boundaries))
     }
 
-    /// Measures one commit's events from here until [`SendingEvents::finish`], or until it is dropped.
-    pub(crate) fn start(&self, limit: Duration) -> SendingEvents {
-        SendingEvents { duration: self.0.clone(), started: Instant::now(), limit, sent: false }
+    /// Measures the `events` of one commit from here until the result is dropped.
+    pub(crate) fn start(&self, limit: Duration, project: String, transaction: String, events: usize) -> SendingEvents {
+        let duration = self.0.clone();
+        SendingEvents { duration, started: Instant::now(), limit, project, transaction, events, sent: 0 }
     }
 }
 
-/// The events of one commit being sent. Records its result once, when dropped.
+/// The events of one commit being sent. Records its result once, when dropped, and logs how many
+/// events were not sent: those that failed, and those a stopping process did not get to.
 pub(crate) struct SendingEvents {
     duration: Histogram,
     started: Instant,
     limit: Duration,
-    sent: bool,
+    project: String,
+    transaction: String,
+    events: usize,
+    sent: usize,
 }
 
 impl SendingEvents {
-    /// The job reached its end; `sent` when every event was.
-    pub(crate) fn finish(mut self, sent: bool) {
-        self.sent = sent;
+    /// One event was dealt with; `sent` when all its messages were.
+    pub(crate) fn ended(&mut self, sent: bool) {
+        self.sent += usize::from(sent);
     }
 }
 
 impl Drop for SendingEvents {
     fn drop(&mut self) {
         let elapsed = self.started.elapsed();
-        let result = match self.sent {
-            false => "failed",
-            true if elapsed > self.limit => "late",
-            true => "sent",
+        let unsent = self.events - self.sent;
+        let result = match unsent {
+            0 if elapsed > self.limit => "late",
+            0 => "sent",
+            _ => "failed",
         };
+        if unsent > 0 {
+            let (project, transaction, sent) = (&*self.project, &*self.transaction, self.sent);
+            tracing::error!(parent: None, project, transaction, unsent, sent, "a commit's events were not all sent");
+        }
         self.duration.record(elapsed.as_secs_f64(), &[("result", result.into())]);
     }
 }
@@ -1149,6 +1218,7 @@ mod tests {
             duration: Duration::from_millis(30),
             pool_wait: Duration::ZERO,
             forwarded: None,
+            undelivered: None,
             auth: "none",
         }
     }
@@ -1184,8 +1254,8 @@ mod tests {
         assert!(!within_budget(&logged, 8, 10));
     }
 
-    /// What [`log_refused`] writes for an answer with `status` and `error`.
-    fn refusal_line(status: u16, error: Option<&'static str>, forwarded: Option<&str>) -> String {
+    /// What `log` writes.
+    fn written(log: impl FnOnce()) -> String {
         #[derive(Clone, Default)]
         struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
         impl std::io::Write for Log {
@@ -1197,15 +1267,35 @@ mod tests {
                 Ok(())
             }
         }
-        let log = Log::default();
-        let writer = log.clone();
+        let lines = Log::default();
+        let writer = lines.clone();
         let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
-        tracing::subscriber::with_default(subscriber, || {
+        tracing::subscriber::with_default(subscriber, log);
+        let logged = lines.0.lock().unwrap().clone();
+        String::from_utf8(logged).unwrap()
+    }
+
+    /// What [`log_refused`] writes for an answer with `status` and `error`.
+    fn refusal_line(status: u16, error: Option<&'static str>, forwarded: Option<&str>) -> String {
+        written(|| {
             let served = Served { method: "POST", status, forwarded, ..served(Some("/v1/account")) };
             log_refused(&served, "p1", "default", error.map(ErrorKind), None);
-        });
-        let logged = log.0.lock().unwrap().clone();
-        String::from_utf8(logged).unwrap()
+        })
+    }
+
+    #[test]
+    fn a_slow_request_php_never_answered_says_why() {
+        let undelivered = crate::fallback::Undelivered { reason: "poolWait".into(), kind: "unconfirmed" };
+        let line = |undelivered| {
+            let served = Served { status: 503, undelivered, ..served(Some("/v1/account")) };
+            let (user, pools) = (UserSize::default(), utopia_pools::Timings::default());
+            written(|| log_if_slow(Duration::from_millis(1), &served, "p1", "default", &user, &pools))
+        };
+        let failed = line(Some(&undelivered));
+        let why = " status=503 forwarded=\"\" undelivered=\"poolWait\" undelivered_kind=\"unconfirmed\" total_ms=30 ";
+        assert!(failed.contains(why), "{failed}");
+        let answered = line(None);
+        assert!(answered.contains(" status=503 forwarded=\"\" total_ms=30 "), "{answered}");
     }
 
     #[test]
