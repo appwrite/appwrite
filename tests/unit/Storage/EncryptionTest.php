@@ -102,7 +102,7 @@ final class EncryptionTest extends TestCase
     {
         $project = $this->keyedProject('7');
 
-        $envelope = Encryption::create($this->projectKeys, $project, projectKey: true);
+        $envelope = Encryption::create($this->projectKeys, $project);
 
         $this->assertSame(['key', 'projectKey'], \array_keys($envelope));
         $this->assertSame('7:1', $envelope['projectKey']);
@@ -117,7 +117,7 @@ final class EncryptionTest extends TestCase
         $project = $this->project('7');
 
         try {
-            Encryption::create($this->projectKeys, $project, projectKey: true);
+            Encryption::create($this->projectKeys, $project);
             $this->fail('A file key was made for a project without a key');
         } catch (Exception $error) {
             $this->assertSame(Exception::GENERAL_SERVER_ERROR, $error->getType());
@@ -126,25 +126,25 @@ final class EncryptionTest extends TestCase
         $this->assertTrue($this->row('7-1')->isEmpty(), 'A write creates no project key');
     }
 
-    public function testANewKeyKeepsTheServerKeyUntilRustServesProjectKeyFiles(): void
+    public function testANewKeyIsWrappedByTheVersionTheProjectIsAt(): void
     {
         $project = $this->keyedProject('7');
+        $this->projectKeys->create($project, 2);
+        $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('projects', 'project7', new Document(['encryptionKeyVersion' => 2])));
 
-        $envelope = Encryption::create($this->projectKeys, $project);
-
-        $this->assertSame(['key', 'version'], \array_keys($envelope));
-        $this->assertSame('1', $envelope['version']);
+        $this->assertSame('7:2', Encryption::create($this->projectKeys, $project)['projectKey']);
     }
 
     public function testTheConsoleKeepsTheServerKey(): void
     {
         $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+        $this->projectKeys->create($console, 1);
 
-        $envelope = Encryption::create($this->projectKeys, $console, projectKey: true);
+        $envelope = Encryption::create($this->projectKeys, $console);
 
         $this->assertSame(['key', 'version'], \array_keys($envelope));
         $this->assertSame('1', $envelope['version']);
-        $this->assertTrue($this->row('console-1')->isEmpty(), 'No project key is created for the console');
+        $this->assertArrayNotHasKey('projectKey', $envelope, 'Its own key, for its encrypted values, wraps no file key');
     }
 
     /**

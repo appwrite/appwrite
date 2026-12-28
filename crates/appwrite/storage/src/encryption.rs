@@ -41,8 +41,14 @@ pub(crate) fn master(context: &Context, version: &str) -> String {
     appwrite_core::crypto::env_key(version).unwrap_or_default()
 }
 
-/// Generates a fresh per-file key and wraps it under the current master key version.
-pub(crate) fn create_envelope(context: &Context) -> Result<Json> {
+/// `Encryption::create()`: a new file key's envelope, wrapped with the project's current key and refused
+/// when the project has none. Only the console's files keep the current master key.
+pub(crate) async fn create_envelope(context: &Context) -> Result<Json> {
+    if !context.project.is_console() {
+        return project_keys::new_file_key(&context.platform_db()?, &context.project.sequence)
+            .await
+            .map_err(|message| Error::with_message(ErrorType::GeneralServerError, message));
+    }
     let version = appwrite_core::crypto::key_version();
     let key = master(context, &version);
     if key.is_empty() {
@@ -59,7 +65,7 @@ pub(crate) fn create_envelope(context: &Context) -> Result<Json> {
 }
 
 /// Unwraps a stored `metadata.encryption` envelope (`{"key": <base64>, "version": <master key version>}`).
-pub(crate) fn unwrap_envelope(context: &Context, envelope: &Json) -> Result<Cipher> {
+fn unwrap_envelope(context: &Context, envelope: &Json) -> Result<Cipher> {
     let text = |field: &str| match envelope.get(field) {
         Some(Json::String(s)) => s.clone(),
         Some(Json::Number(n)) => n.to_string(),
