@@ -557,7 +557,7 @@ impl Context {
         let params = [("userId".to_owned(), user_id.to_owned())];
         let Ok(events) = crate::event::generate_events(pattern, &params) else { return };
         let Some(target) = crate::event::realtime_target(pattern, &params, None) else { return };
-        let Ok(payload) = serde_json::value::RawValue::from_string("[]".to_owned()) else { return };
+        let Ok(payload) = crate::event::Text::new("[]") else { return };
         let Some(message) = crate::event::realtime_message(&self.project.id, &target, Some(user_id), &events, &payload)
         else {
             return;
@@ -577,7 +577,9 @@ impl Context {
     ) {
         let Ok(events) = crate::event::generate_events(pattern, params) else { return };
         let Some(target) = crate::event::realtime_target(pattern, params, None) else { return };
-        let Ok(payload) = serde_json::value::to_raw_value(payload) else { return };
+        let Ok(payload) = serde_json::to_string(payload).and_then(|json| crate::event::Text::new(&json)) else {
+            return;
+        };
         let Some(message) = crate::event::realtime_message(
             crate::database::Project::CONSOLE,
             &target,
@@ -621,8 +623,8 @@ impl Context {
             };
             target.roles = presence.permissions_by_type("read").unwrap_or_default();
             let json = utopia_database::value::to_plain(&utopia_database::Value::from(presence)).to_json();
-            let Ok(payload) = serde_json::value::RawValue::from_string(
-                php_std::json::to_string(&json, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
+            let Ok(payload) = crate::event::Text::new(
+                &php_std::json::to_string(&json, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
             ) else {
                 continue;
             };

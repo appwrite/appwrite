@@ -133,7 +133,11 @@ impl Publisher {
     /// `enqueue(new Queue($queue), $payload)`: publishes one job.
     pub async fn publish<T: serde::Serialize + ?Sized>(&self, queue: &str, payload: &T) -> Result<(), PublishError> {
         self.refuse_shadow(queue)?;
-        self.publish_value(queue, serde_json::to_value(payload).map_err(|e| e.to_string())?).await
+        // `to_value()` stops at 128 levels in a payload that is JSON already.
+        let value = serde_json::to_value(payload)
+            .or_else(|error| crate::answer::read(&serde_json::to_vec(payload)?).ok_or(error))
+            .map_err(|e| e.to_string())?;
+        self.publish_value(queue, value).await
     }
 
     /// [`Publisher::publish`] of a payload already in JSON.
@@ -289,6 +293,15 @@ mod tests {
         let publisher = Publisher::with_broker(broker.clone());
         publisher.publish("v1-stats-usage", &serde_json::json!({ "events": [] })).await.unwrap();
         assert_eq!(*broker.0.lock().unwrap(), vec![("v1-stats-usage".to_owned(), serde_json::json!({ "events": [] }))]);
+        // An event's payload is JSON already, nested as deep as a request may be.
+        let deep = format!("{}1{}", r#"{"a":"#.repeat(500), "}".repeat(500));
+        let raw = utopia_queue::json::Text::new(&deep).unwrap();
+        publisher.publish("v1-webhooks", &std::collections::BTreeMap::from([("payload", raw)])).await.unwrap();
+        let (_, job) = broker.0.lock().unwrap().pop().unwrap();
+        assert_eq!(job["payload"].to_string(), deep);
+        let deeper = format!("{}{}", "[".repeat(5_000), "]".repeat(5_000));
+        let raw = utopia_queue::json::Text::new(&deeper).unwrap();
+        publisher.publish("v1-webhooks", &std::collections::BTreeMap::from([("payload", raw)])).await.unwrap_err();
         assert_eq!(
             publisher.publish("", &serde_json::json!({})).await.unwrap_err().to_string(),
             "Cannot create queue with empty name."

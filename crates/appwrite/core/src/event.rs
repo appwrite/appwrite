@@ -1,13 +1,13 @@
 //! Events and queue messages consumed by the PHP workers (`Appwrite\Event`).
 //!
-//! Payloads are kept as pre-encoded JSON (`RawValue`) so the response body
+//! Payloads are kept as pre-encoded JSON ([`Text`]) so the response body
 //! is reused verbatim instead of being re-serialised for every queue.
 
 use php_std::json::Flags;
 use serde::Serialize;
-use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 use utopia_database::datetime::Timestamp;
+pub use utopia_queue::json::Text;
 
 use crate::database::Project;
 use crate::platform::Group;
@@ -549,7 +549,12 @@ pub struct ConsoleTarget(RealtimeTarget);
 impl ConsoleTarget {
     /// The message for the Console, or `None` when no connection could receive it
     /// ([`realtime_message`]).
-    pub fn message(&self, user_id: Option<&str>, events: &[String], payload: &RawValue) -> Option<Vec<u8>> {
+    pub fn message<'a>(
+        &self,
+        user_id: Option<&str>,
+        events: &[String],
+        payload: impl Into<Text<'a>>,
+    ) -> Option<Vec<u8>> {
         realtime_message(Project::CONSOLE, &self.0, user_id, events, payload)
     }
 }
@@ -713,7 +718,7 @@ pub struct FunctionMessage<'a> {
     #[serde(rename = "type")]
     pub kind: &'a str,
     pub jwt: &'a str,
-    pub payload: &'a RawValue,
+    pub payload: Text<'a>,
     pub events: &'a [String],
     pub body: String,
     pub path: &'a str,
@@ -728,11 +733,13 @@ impl<'a> FunctionMessage<'a> {
     pub fn new(
         project: &'a Value,
         user: &'a Value,
-        payload: &'a RawValue,
+        payload: impl Into<Text<'a>>,
         events: &'a [String],
         platform: &'a Value,
     ) -> Self {
+        let payload = payload.into();
         Self {
+            body: preserved_body(&payload),
             project,
             user,
             user_id: None,
@@ -744,7 +751,6 @@ impl<'a> FunctionMessage<'a> {
             jwt: "",
             payload,
             events,
-            body: preserved_body(payload),
             path: "",
             headers: [],
             method: "",
@@ -757,8 +763,8 @@ impl<'a> FunctionMessage<'a> {
 /// `Func::fromEvent`'s and `Webhook::preparePayload()`'s `body`: queue decoders turn nested JSON objects into
 /// associative arrays, so the payload's JSON (`json_encode($payload)`) is
 /// kept only when that conversion changes its shape, else `''`.
-fn preserved_body(payload: &RawValue) -> String {
-    let Ok(value) = serde_json::from_str::<Value>(payload.get()) else {
+fn preserved_body(payload: &Text) -> String {
+    let Some(value) = crate::answer::read(payload.get().as_bytes()) else {
         return String::new();
     };
     if !changes_shape(&value) {
@@ -801,7 +807,7 @@ pub struct WebhookMessage<'a> {
     pub user: &'a Value,
     #[serde(rename = "userId")]
     pub user_id: Option<&'a str>,
-    pub payload: &'a RawValue,
+    pub payload: Text<'a>,
     pub context: [(); 0],
     pub events: &'a [String],
     #[serde(rename = "eventId")]
@@ -813,8 +819,10 @@ pub struct WebhookMessage<'a> {
 }
 
 impl<'a> WebhookMessage<'a> {
-    pub fn new(project: &'a Value, user: &'a Value, payload: &'a RawValue, events: &'a [String]) -> Self {
+    pub fn new(project: &'a Value, user: &'a Value, payload: impl Into<Text<'a>>, events: &'a [String]) -> Self {
+        let payload = payload.into();
         Self {
+            body: preserved_body(&payload),
             project,
             user,
             user_id: None,
@@ -822,19 +830,18 @@ impl<'a> WebhookMessage<'a> {
             context: [],
             events,
             event_id: crate::database::unique_id(),
-            body: preserved_body(payload),
         }
     }
 }
 
 /// Realtime publish message, or `None` when there is none to send (`Realtime::send()`): a
 /// target without channels or roles, which no connection could receive, or no project.
-pub fn realtime_message(
+pub fn realtime_message<'a>(
     project_id: &str,
     target: &RealtimeTarget,
     user_id: Option<&str>,
     events: &[String],
-    payload: &RawValue,
+    payload: impl Into<Text<'a>>,
 ) -> Option<Vec<u8>> {
     if target.channels.is_empty() || target.roles.is_empty() || project_id.is_empty() {
         return None;
@@ -844,7 +851,7 @@ pub fn realtime_message(
         events: &'a [String],
         channels: &'a [String],
         timestamp: String,
-        payload: &'a RawValue,
+        payload: &'a Text<'a>,
     }
     #[derive(Serialize)]
     struct Message<'a> {
@@ -861,7 +868,12 @@ pub fn realtime_message(
         roles: &target.roles,
         permissions_changed: target.permissions_changed,
         user_id,
-        data: Data { events, channels: &target.channels, timestamp: Timestamp::now().format_tz(), payload },
+        data: Data {
+            events,
+            channels: &target.channels,
+            timestamp: Timestamp::now().format_tz(),
+            payload: &payload.into(),
+        },
     };
     Some(php_std::json::to_vec(&message, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()))
 }
@@ -1125,7 +1137,7 @@ mod tests {
     #[test]
     fn a_message_no_connection_can_receive_is_not_sent() {
         let events = ["databases.db.collections.c.documents.d.update".to_owned()];
-        let payload = RawValue::from_string(r#"{"$id":"d"}"#.to_owned()).unwrap();
+        let payload = Text::new(r#"{"$id":"d"}"#).unwrap();
         let target = |channels: &[&str], roles: &[&str]| RealtimeTarget {
             channels: channels.iter().map(|c| (*c).to_owned()).collect(),
             roles: roles.iter().map(|r| (*r).to_owned()).collect(),
@@ -1140,7 +1152,7 @@ mod tests {
     }
 
     fn body(json: &str) -> String {
-        preserved_body(&RawValue::from_string(json.to_owned()).unwrap())
+        preserved_body(&Text::new(json).unwrap())
     }
 
     #[test]
@@ -1159,7 +1171,7 @@ mod tests {
     fn a_webhook_carries_its_body_only_when_decoding_changes_the_shape() {
         let (project, user, events) = (json!({}), json!([]), Vec::new());
         let message = |payload: &str| {
-            let payload = RawValue::from_string(payload.to_owned()).unwrap();
+            let payload = Text::new(payload).unwrap();
             serde_json::to_value(WebhookMessage::new(&project, &user, &payload, &events)).unwrap()
         };
         assert_eq!(message(r#"{"$id":"u","prefs":{}}"#)["body"], r#"{"$id":"u","prefs":{}}"#);
