@@ -331,6 +331,7 @@ impl Nats {
                     let _waiter = match hold {
                         true => None,
                         false => match self.waiters.enter() {
+                            None if self.stored(&mut answers) => return Ok(()),
                             None => return Err(error),
                             waiter => waiter,
                         },
