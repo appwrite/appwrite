@@ -87,6 +87,9 @@ pub(in crate::http) async fn create(
     }
 
     let mut index = owner.document(&key, &description, "processing");
+    // PHP stores both ids as the request spells them.
+    index.put("databaseId", Value::from(database_id));
+    index.put("collectionId", Value::from(group));
     index.put("type", Value::from(kind.as_str()));
     index.put("attributes", list(columns.iter().map(|column| Value::from(column.as_str()))));
     index.put("lengths", Value::Array(lengths));
