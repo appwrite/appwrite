@@ -489,6 +489,15 @@
                     "type": "integer",
                     "default": 0,
                     "examples": [180]
+                },
+                "incomplete": {
+                    "description": "Requested resources that were not counted before the report ran out of time. Their counts are missing, not zero.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [["file"]]
                 }
             },
             "required": [
@@ -540,7 +549,8 @@
                 "analytics-hostnames",
                 "analytics-channels",
                 "analytics-utm-contents",
-                "analytics-utm-terms"
+                "analytics-utm-terms",
+                "incomplete"
             ]
         },
         "firebaseProject": {
