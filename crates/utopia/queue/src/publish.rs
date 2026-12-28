@@ -176,7 +176,16 @@ impl Publisher {
     pub async fn publish(&self, queue: &str, payload: &Value) -> Result<String> {
         let pid = crate::id::uniqid();
         let data = encode(queue, payload, now(), &pid)?;
-        self.enqueue(queue, vec![(pid.clone(), data)]).await?;
+        self.enqueue(queue, vec![(pid.clone(), data)], true).await?;
+        Ok(pid)
+    }
+
+    /// [`Self::publish`] for a caller that reports the failure: on NATS the message is not handed to a
+    /// client that is known to be disconnected.
+    pub async fn publish_connected(&self, queue: &str, payload: &Value) -> Result<String> {
+        let pid = crate::id::uniqid();
+        let data = encode(queue, payload, now(), &pid)?;
+        self.enqueue(queue, vec![(pid.clone(), data)], false).await?;
         Ok(pid)
     }
 
@@ -193,7 +202,7 @@ impl Publisher {
         if messages.is_empty() {
             return Ok(pids);
         }
-        self.enqueue(queue, messages).await?;
+        self.enqueue(queue, messages, true).await?;
         Ok(pids)
     }
 
@@ -220,12 +229,13 @@ impl Publisher {
         }
     }
 
-    async fn enqueue(&self, queue: &str, messages: Vec<(String, Vec<u8>)>) -> Result<()> {
+    /// `hold`: whether a client without a connection may keep the messages for the next one.
+    async fn enqueue(&self, queue: &str, messages: Vec<(String, Vec<u8>)>, hold: bool) -> Result<()> {
         // Counted as failed unless the publish ends with the messages stored, also when the caller
         // stops waiting for it.
         let mut publish = Publishing { failures: &self.failures, queue, messages: messages.len(), failed: true };
         let enqueued = match &self.broker {
-            Broker::Nats(broker) => broker.publish(queue, messages).await,
+            Broker::Nats(broker) => broker.publish(queue, messages, hold).await,
             Broker::Redis(redis) => {
                 let mut redis = redis.clone();
                 let mut push = redis::cmd("LPUSH");
@@ -289,7 +299,7 @@ enum Attempt {
 impl Nats {
     /// `publishEnvelope()` and `publishMany()`: every message is sent before any acknowledgement
     /// is read, and the whole batch is republished while the failure is one worth waiting out.
-    async fn publish(&self, queue: &str, messages: Vec<(String, Vec<u8>)>) -> Result<()> {
+    async fn publish(&self, queue: &str, messages: Vec<(String, Vec<u8>)>, hold: bool) -> Result<()> {
         let subject = format!("q.{}.normal", token(queue).to_lowercase());
         let messages: Vec<(String, bytes::Bytes)> =
             messages.into_iter().map(|(pid, data)| (pid, data.into())).collect();
@@ -299,22 +309,24 @@ impl Nats {
         let mut answers = Answers::new();
         loop {
             let attempted = Instant::now();
-            let (error, last) =
-                match self.provisioning_if_absent(queue, &subject, &messages, &mut provisioned, &mut answers).await {
-                    Ok(()) => return Ok(()),
-                    // The server says so at once, and an election can outlast the schedule.
-                    Err(Attempt::NoResponders(error)) => (error, RETRY_DELAYS.last()),
-                    Err(Attempt::Lost(error)) => (error, None),
-                    Err(Attempt::Held(error, connects)) => {
-                        // Another copy would take the place of another message.
-                        while self.disconnected() == Some(connects) && Instant::now() < deadline {
-                            tokio::time::sleep(RECONNECT_POLL).await;
-                        }
-                        (error, None)
+            let (error, last) = match self
+                .provisioning_if_absent(queue, &subject, &messages, &mut provisioned, &mut answers, hold)
+                .await
+            {
+                Ok(()) => return Ok(()),
+                // The server says so at once, and an election can outlast the schedule.
+                Err(Attempt::NoResponders(error)) => (error, RETRY_DELAYS.last()),
+                Err(Attempt::Lost(error)) => (error, None),
+                Err(Attempt::Held(error, connects)) => {
+                    // Another copy would take the place of another message.
+                    while self.disconnected() == Some(connects) && Instant::now() < deadline {
+                        tokio::time::sleep(RECONNECT_POLL).await;
                     }
-                    Err(Attempt::Refused(_)) if self.stored(&mut answers) => return Ok(()),
-                    Err(Attempt::Refused(error)) => return Err(error),
-                };
+                    (error, None)
+                }
+                Err(Attempt::Refused(_)) if self.stored(&mut answers) => return Ok(()),
+                Err(Attempt::Refused(error)) => return Err(error),
+            };
             // An attempt that waited for an answer has waited out its delay.
             let delay = RETRY_DELAYS
                 .get(republishes)
@@ -354,6 +366,7 @@ impl Nats {
         messages: &[(String, bytes::Bytes)],
         provisioned: &mut bool,
         answers: &mut Answers,
+        hold: bool,
     ) -> std::result::Result<(), Attempt> {
         // A client that has lost its connection can still send what it is handed once it is back, so an
         // owner nobody answered for does not hold the message back. The next publish asks again. A name the
@@ -363,13 +376,13 @@ impl Nats {
             Err(Attempt::Lost(_)) if distinct(queue) => true,
             Err(failed) => return Err(failed),
         };
-        match self.attempt(subject, messages, answers).await {
+        match self.attempt(subject, messages, answers, hold).await {
             Err(Attempt::Lost(Error::Nats(error))) if unread => Err(Attempt::Lost(unowned(&error))),
             Err(Attempt::Held(Error::Nats(error), connects)) if unread => Err(Attempt::Held(unowned(&error), connects)),
             Err(Attempt::NoResponders(_)) if !*provisioned && self.absent(queue).await => {
                 *provisioned = true;
                 Worker::provision(&self.js, queue, &self.provision).await.map_err(Attempt::Refused)?;
-                self.attempt(subject, messages, answers).await
+                self.attempt(subject, messages, answers, hold).await
             }
             outcome => outcome,
         }
@@ -387,8 +400,12 @@ impl Nats {
         subject: &str,
         messages: &[(String, bytes::Bytes)],
         answers: &mut Answers,
+        hold: bool,
     ) -> std::result::Result<(), Attempt> {
         let disconnected = self.disconnected();
+        if let (Some(connects), false) = (disconnected, hold) {
+            return Err(Attempt::Held(nats("the client is not connected"), connects));
+        }
         let mut acks = Vec::with_capacity(messages.len());
         for (pid, data) in messages {
             // A fresh map per message, as contentTypeHeader() makes one: the id is per message.
@@ -719,8 +736,9 @@ mod tests {
     async fn repeats_a_message_that_is_still_in_process() {
         let (publisher, ids) = answering(&[IN_PROCESS, IN_PROCESS, DUPLICATE]).await;
         let id = publisher.publish("q", &serde_json::json!({ "a": 1 })).await.unwrap();
-        assert_eq!(drain(ids), [id.as_str(); 3]);
-        assert_eq!(publisher.duplicates(), 1);
+        let reported = publisher.publish_connected("q", &serde_json::json!({ "a": 2 })).await.unwrap();
+        assert_eq!(drain(ids), [id.as_str(), &id, &id, &reported]);
+        assert_eq!(publisher.duplicates(), 2);
     }
 
     #[tokio::test]
