@@ -290,6 +290,7 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Failed to send verification email': '確認メールの送信に失敗しました',
   'Forgot your password?': 'パスワードをお忘れですか?',
   'Go to console': 'コンソールへ',
+  'Sign in to your account': 'アカウントにサインイン',
   'Sign in with Bitbucket': 'Bitbucket でサインイン',
   'Sign in with GitHub': 'GitHub でサインイン',
   'Sign in with GitLab': 'GitLab でサインイン',

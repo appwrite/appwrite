@@ -402,6 +402,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Failed to send verification email': 'שליחת אימייל האימות נכשלה',
   'Forgot your password?': 'שכחתם את הסיסמה?',
   'Go to console': 'מעבר לקונסולה',
+  'Sign in to your account': 'התחברו לחשבון שלכם',
   'Sign in with Bitbucket': 'התחברות עם Bitbucket',
   'Sign in with GitHub': 'התחברות עם GitHub',
   'Sign in with GitLab': 'התחברות עם GitLab',
