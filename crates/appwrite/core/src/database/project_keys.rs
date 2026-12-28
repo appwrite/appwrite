@@ -2,13 +2,13 @@
 //! (`Appwrite\Encryption\Project\Keys`) and the project that owns a stored value
 //! (`Appwrite\Database\Factory::getProject()`).
 
-use std::sync::{Arc, RwLock};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::value::to_text;
-use utopia_database::{Database, Document, Kind, Query};
+use utopia_database::{Database, Document, Kind, Query, WeakDatabase};
 use zeroize::Zeroizing;
 
 use crate::crypto;
@@ -25,10 +25,17 @@ struct Platform {
 /// The process's platform database, as the filters are the process's.
 static PLATFORM: RwLock<Option<Arc<Platform>>> = RwLock::new(None);
 
+/// `$platforms` of `filters.php`: one platform handle per caller handle, never one per value. `None`
+/// when the caller is the platform's: its rows read their key and owner on the caller's own handle,
+/// which may hold the pool's only connection.
+static PLATFORMS: LazyLock<Mutex<HashMap<WeakDatabase, Option<Database>>>> = LazyLock::new(Mutex::default);
+
 /// Reads project keys from the database `open` gives, the platform database under `namespace`.
 pub fn read_from(namespace: &str, open: OpenPlatform) {
     let platform = Arc::new(Platform { namespace: namespace.to_owned(), open });
     *PLATFORM.write().unwrap_or_else(|e| e.into_inner()) = Some(platform);
+    // Their handles are the previous platform's.
+    PLATFORMS.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// The wrapper `Wrapper\Env` names on the rows it seals.
@@ -62,15 +69,13 @@ impl Row {
     }
 }
 
-/// The platform database's namespace and a handle to it, or why there is none.
-fn platform() -> Result<(String, Database), String> {
-    let platform = PLATFORM
+/// The process's platform database, or why there is none.
+fn platform() -> Result<Arc<Platform>, String> {
+    PLATFORM
         .read()
         .unwrap_or_else(|e| e.into_inner())
         .clone()
-        .ok_or_else(|| "Project keys are not readable: no platform database.".to_owned())?;
-    let database = (platform.open)().map_err(|e| format!("Project keys are not readable: {e}"))?;
-    Ok((platform.namespace.clone(), database))
+        .ok_or_else(|| "Project keys are not readable: no platform database.".to_owned())
 }
 
 /// The metadata naming the project a project database is for, by `$sequence`.
@@ -93,15 +98,21 @@ fn recorded(database: &Database, project: &str) -> Option<u64> {
     }
 }
 
-/// Runs `work`, `platform`'s reads and writes, on the connection the transaction of `database`, the
-/// request's, pinned, when both draw from one pool: a second checkout per encrypted value would
-/// wait on connections held by concurrent requests waiting the same way.
-async fn on_request_connection<F: std::future::Future>(platform: &Database, database: &Database, work: F) -> F::Output {
-    type Handle = Pool<utopia_pools::Channel<Pooled>>;
-    match platform.adapter().as_any().downcast_ref::<Handle>() {
-        Some(handle) => handle.joining(&**database.adapter(), work).await,
-        None => work.await,
+/// The handle the keys of `database`'s rows are read on, and whether those are platform rows: the
+/// caller's own then, else its one in [`PLATFORMS`], which checks out its own connection.
+async fn handle(platform: &Platform, database: &Database) -> Result<(Database, bool), String> {
+    let of = |kept: Option<Database>| kept.map_or_else(|| (database.clone(), true), |platform| (platform, false));
+    let caller = database.downgrade();
+    let kept = PLATFORMS.lock().unwrap_or_else(|e| e.into_inner()).get(&caller).cloned();
+    if let Some(kept) = kept {
+        return Ok(of(kept));
     }
+    let opened = (platform.open)().map_err(|e| format!("Project keys are not readable: {e}"))?;
+    let kept = if super::is_platform(database, &opened).await { None } else { Some(opened) };
+    let mut platforms = PLATFORMS.lock().unwrap_or_else(|e| e.into_inner());
+    platforms.retain(|caller, _| caller.upgrade().is_some());
+    platforms.insert(caller, kept.clone());
+    Ok(of(kept))
 }
 
 /// Whether `value` is empty, which the `encrypt` filter stores as it is in the row of a project without a key (see `filters.php`).
@@ -138,13 +149,11 @@ fn seal(key: &[u8; 32], iv: &[u8; 12], plain: &[u8], project: &str, version: u64
 /// project that owns it. Fails, writing nothing, when the project cannot be told or has no
 /// usable key; never falls back to the server key.
 pub async fn encrypt(plain: &[u8], database: &Database, document: &Document) -> Result<String, String> {
-    let (namespace, opened) = platform()?;
-    // A platform row reads its key and owner on the caller's handle, which may hold the pool's only connection.
-    let on_platform = super::is_platform(database, &opened).await;
-    let platform = if on_platform { database.clone() } else { opened };
-    if namespace.is_empty() {
+    let platform = platform()?;
+    if platform.namespace.is_empty() {
         return Err("An encrypted value needs a platform namespace to find its project.".to_owned());
     }
+    let (platform, on_platform) = handle(&platform, database).await?;
     // Empty for a bulk update, whose one document stands for every row: enough in a project's
     // database, refused in the platform's.
     let collection = document.collection();
@@ -154,15 +163,11 @@ pub async fn encrypt(plain: &[u8], database: &Database, document: &Document) -> 
     }
     // The project's own row carries the version it is written with.
     let own = Some(version(document)).filter(|version| collection == "projects" && *version > 0);
-    let recorded = recorded(database, &project).or(own);
-    let (version, key) = on_request_connection(&platform, database, async {
-        let version = match recorded {
-            Some(version) => version,
-            None => current(&platform, &project).await?,
-        };
-        Ok::<_, String>((version, key(&platform, &project, version).await?))
-    })
-    .await?;
+    let version = match recorded(database, &project).or(own) {
+        Some(version) => version,
+        None => current(&platform, &project).await?,
+    };
+    let key = key(&platform, &project, version).await?;
     let iv = <[u8; 12]>::try_from(utopia_auth::random_bytes(12).as_slice()).map_err(|_| "IV is not 12 bytes.")?;
     Ok(seal(&key, &iv, plain, &project, version))
 }
@@ -248,11 +253,7 @@ pub async fn decrypt(
     document: &Document,
     attribute: &str,
 ) -> Result<Vec<u8>, String> {
-    let platform = PLATFORM
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-        .ok_or_else(|| "Project keys are not readable: no platform database.".to_owned())?;
+    let platform = platform()?;
 
     // What `Owner::getProject()` and `Cipher::assertStoredAt()` refuse.
     let collection = document.collection();
@@ -262,9 +263,7 @@ pub async fn decrypt(
                 .to_owned(),
         );
     }
-    let opened = (platform.open)().map_err(|e| format!("Project keys are not readable: {e}"))?;
-    // A platform row reads its key on the caller's handle, which may hold the pool's only connection.
-    let on_platform = super::is_platform(database, &opened).await;
+    let (platform, on_platform) = handle(&platform, database).await?;
     let project = super::get_project(database, on_platform, collection, document).await?;
     if project.is_empty() {
         return Err(format!("No owning project for encrypted values of collection '{collection}'."));
@@ -297,8 +296,7 @@ pub async fn decrypt(
         return Err(format!("Encrypted value of {name} is malformed."));
     };
 
-    let platform = if on_platform { database } else { &opened };
-    let key = on_request_connection(platform, database, key(platform, &project, version)).await?;
+    let key = key(&platform, &project, version).await?;
     crypto::open_with_project_key(&key, data, &iv, &tag)
         .ok_or_else(|| format!("Encrypted value of {name} does not decrypt with project key {key_id}."))
 }
