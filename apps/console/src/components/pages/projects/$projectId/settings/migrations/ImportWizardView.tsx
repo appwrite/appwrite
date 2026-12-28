@@ -22,6 +22,7 @@ import {
 import { toast } from 'sonner'
 import { useT } from '@/lib/i18n/translate'
 import {
+  AppwriteException,
   AppwriteMigrationResource,
   SupabaseMigrationResource,
   FirebaseMigrationResource,
@@ -187,6 +188,8 @@ export function ImportWizardView() {
   const getReportCount = (group: ResourceGroupKey): number | null => {
     if (!reportData) return null
     const key = REPORT_KEYS[group]
+    const incomplete: unknown = Reflect.get(reportData, 'incomplete')
+    if (Array.isArray(incomplete) && incomplete.includes(key)) return null
     const value = reportData[key]
     return typeof value === 'number' ? value : null
   }
@@ -359,7 +362,18 @@ export function ImportWizardView() {
       selectAll()
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : t('Failed to load report')
-      setReportError(msg)
+      // Without an answer from the API, such as a timeout, the source may still be fine.
+      if (!(e instanceof AppwriteException && e.type)) {
+        setReportData(null)
+        setReportError(
+          t(
+            'The resource counts could not be loaded. You can still start the migration.',
+          ),
+        )
+        setStep(3)
+        selectAll()
+        return
+      }
       toast.error(msg)
     } finally {
       setLoadingReport(false)
@@ -881,309 +895,305 @@ export function ImportWizardView() {
             )}
           </p>
           {reportError && (
-            <Alert variant="destructive">
+            <Alert>
               <AlertDescription>{reportError}</AlertDescription>
             </Alert>
           )}
-          {!reportError && (
-            <>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={selectAll}
-                >
-                  {t('Select all')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={selectNone}
-                >
-                  {t('Deselect all')}
-                </Button>
-              </div>
-              <div className="space-y-2">
-                {visibleGroups.map((group) => {
-                  const count = getReportCount(group)
-                  const countLabel =
-                    count !== null ? count.toLocaleString() : '-'
-                  if (group === 'storage') {
-                    return (
-                      <div
-                        key={group}
-                        className="flex items-center gap-3 rounded-lg border border-border bg-card/50 px-4 py-3"
-                      >
-                        <Checkbox
-                          id={`res-${group}-root`}
-                          checked={resourceForm.storage.root}
-                          onCheckedChange={(v) =>
-                            setGroupRoot('storage', v === true)
-                          }
-                        />
-                        <Label
-                          htmlFor={`res-${group}-root`}
-                          className="flex-1 cursor-pointer text-[13px] font-medium"
-                        >
-                          {t('Storage')}
-                        </Label>
-                        <span className="text-[12px] text-muted-foreground tabular-nums">
-                          {countLabel}
-                        </span>
-                      </div>
-                    )
-                  }
-                  if (group === 'users') {
-                    return (
-                      <Accordion
-                        key={group}
-                        type="single"
-                        collapsible
-                        className="rounded-lg border border-border bg-card/50"
-                      >
-                        <AccordionItem value="users" className="border-none">
-                          <AccordionTrigger className="px-4 py-3 hover:no-underline [&[data-state=open]]:rounded-b-none">
-                            <div className="flex items-center gap-3 text-start">
-                              <Checkbox
-                                checked={resourceForm.users.root}
-                                onCheckedChange={(v) =>
-                                  setGroupRoot('users', v === true)
-                                }
-                                onClick={(e) => e.stopPropagation()}
-                              />
-                              <span className="text-[13px] font-medium">
-                                {t('Users')}
-                              </span>
-                              <span className="text-[12px] text-muted-foreground tabular-nums">
-                                {countLabel}
-                              </span>
-                            </div>
-                          </AccordionTrigger>
-                          <AccordionContent className="px-4 pb-3 pt-0">
-                            <div className="flex items-center gap-2 ps-6">
-                              <Checkbox
-                                id="users-teams"
-                                checked={resourceForm.users.teams}
-                                onCheckedChange={(v) =>
-                                  setGroupChild('users', 'teams', v === true)
-                                }
-                              />
-                              <Label
-                                htmlFor="users-teams"
-                                className="cursor-pointer text-[13px] font-normal"
-                              >
-                                {t('Include teams')}
-                              </Label>
-                            </div>
-                            <p className="mt-1 ps-6 text-[11px] text-muted-foreground">
-                              {t(
-                                'Import all teams and the team memberships of your users.',
-                              )}
-                            </p>
-                          </AccordionContent>
-                        </AccordionItem>
-                      </Accordion>
-                    )
-                  }
-                  if (group === 'databases') {
-                    return (
-                      <Accordion
-                        key={group}
-                        type="single"
-                        collapsible
-                        className="rounded-lg border border-border bg-card/50"
-                      >
-                        <AccordionItem
-                          value="databases"
-                          className="border-none"
-                        >
-                          <AccordionTrigger className="px-4 py-3 hover:no-underline [&[data-state=open]]:rounded-b-none">
-                            <div className="flex items-center gap-3 text-start">
-                              <Checkbox
-                                checked={resourceForm.databases.root}
-                                onCheckedChange={(v) =>
-                                  setGroupRoot('databases', v === true)
-                                }
-                                onClick={(e) => e.stopPropagation()}
-                              />
-                              <span className="text-[13px] font-medium">
-                                {t('Databases')}
-                              </span>
-                              <span className="text-[12px] text-muted-foreground tabular-nums">
-                                {countLabel}
-                              </span>
-                            </div>
-                          </AccordionTrigger>
-                          <AccordionContent className="px-4 pb-3 pt-0">
-                            <div className="flex items-center gap-2 ps-6">
-                              <Checkbox
-                                id="databases-rows"
-                                checked={resourceForm.databases.rows}
-                                onCheckedChange={(v) =>
-                                  setGroupChild('databases', 'rows', v === true)
-                                }
-                              />
-                              <Label
-                                htmlFor="databases-rows"
-                                className="cursor-pointer text-[13px] font-normal"
-                              >
-                                {t('Include rows')}
-                              </Label>
-                            </div>
-                            <p className="mt-1 ps-6 text-[11px] text-muted-foreground">
-                              {t('Import all rows inside tables.')}
-                            </p>
-                          </AccordionContent>
-                        </AccordionItem>
-                      </Accordion>
-                    )
-                  }
-                  if (group === 'functions') {
-                    return (
-                      <Accordion
-                        key={group}
-                        type="single"
-                        collapsible
-                        className="rounded-lg border border-border bg-card/50"
-                      >
-                        <AccordionItem
-                          value="functions"
-                          className="border-none"
-                        >
-                          <AccordionTrigger className="px-4 py-3 hover:no-underline [&[data-state=open]]:rounded-b-none">
-                            <div className="flex items-center gap-3 text-start">
-                              <Checkbox
-                                checked={resourceForm.functions.root}
-                                onCheckedChange={(v) =>
-                                  setGroupRoot('functions', v === true)
-                                }
-                                onClick={(e) => e.stopPropagation()}
-                              />
-                              <span className="text-[13px] font-medium">
-                                {t('Functions')}
-                              </span>
-                              <span className="text-[12px] text-muted-foreground tabular-nums">
-                                {countLabel}
-                              </span>
-                            </div>
-                          </AccordionTrigger>
-                          <AccordionContent className="px-4 pb-3 pt-0 space-y-2">
-                            <div className="flex items-center gap-2 ps-6">
-                              <Checkbox
-                                id="functions-env"
-                                checked={resourceForm.functions.env}
-                                onCheckedChange={(v) =>
-                                  setGroupChild('functions', 'env', v === true)
-                                }
-                              />
-                              <Label
-                                htmlFor="functions-env"
-                                className="cursor-pointer text-[13px] font-normal"
-                              >
-                                {t('Include environment variables')}
-                              </Label>
-                            </div>
-                            <p className="ps-6 text-[11px] text-muted-foreground">
-                              {t('Import all environment variables.')}
-                            </p>
-                            <div className="flex items-center gap-2 ps-6">
-                              <Checkbox
-                                id="functions-inactive"
-                                checked={resourceForm.functions.inactive}
-                                onCheckedChange={(v) =>
-                                  setGroupChild(
-                                    'functions',
-                                    'inactive',
-                                    v === true,
-                                  )
-                                }
-                              />
-                              <Label
-                                htmlFor="functions-inactive"
-                                className="cursor-pointer text-[13px] font-normal"
-                              >
-                                {t('Include inactive deployments')}
-                              </Label>
-                            </div>
-                            <p className="ps-6 text-[11px] text-muted-foreground">
-                              {t(
-                                'Import all deployments that are not currently active.',
-                              )}
-                            </p>
-                          </AccordionContent>
-                        </AccordionItem>
-                      </Accordion>
-                    )
-                  }
-                  if (group === 'messaging') {
-                    return (
-                      <Accordion
-                        key={group}
-                        type="single"
-                        collapsible
-                        className="rounded-lg border border-border bg-card/50"
-                      >
-                        <AccordionItem
-                          value="messaging"
-                          className="border-none"
-                        >
-                          <AccordionTrigger className="px-4 py-3 hover:no-underline [&[data-state=open]]:rounded-b-none">
-                            <div className="flex items-center gap-3 text-start">
-                              <Checkbox
-                                checked={resourceForm.messaging.root}
-                                onCheckedChange={(v) =>
-                                  setGroupRoot('messaging', v === true)
-                                }
-                                onClick={(e) => e.stopPropagation()}
-                              />
-                              <span className="text-[13px] font-medium">
-                                {t('Messaging')}
-                              </span>
-                              <span className="text-[12px] text-muted-foreground tabular-nums">
-                                {countLabel}
-                              </span>
-                            </div>
-                          </AccordionTrigger>
-                          <AccordionContent className="px-4 pb-3 pt-0 space-y-2">
-                            <p className="ps-6 text-[11px] text-muted-foreground">
-                              {t(
-                                'Import all messaging providers and topics. Subscribers are included when Users is selected, since each subscriber belongs to a user.',
-                              )}
-                            </p>
-                            <div className="flex items-center gap-2 ps-6">
-                              <Checkbox
-                                id="messaging-messages"
-                                checked={resourceForm.messaging.messages}
-                                onCheckedChange={(v) =>
-                                  setGroupChild(
-                                    'messaging',
-                                    'messages',
-                                    v === true,
-                                  )
-                                }
-                              />
-                              <Label
-                                htmlFor="messaging-messages"
-                                className="cursor-pointer text-[13px] font-normal"
-                              >
-                                {t('Include messages')}
-                              </Label>
-                            </div>
-                            <p className="ps-6 text-[11px] text-muted-foreground">
-                              {t('Import all messages.')}
-                            </p>
-                          </AccordionContent>
-                        </AccordionItem>
-                      </Accordion>
-                    )
-                  }
-                  return null
-                })}
-              </div>
-            </>
-          )}
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={selectAll}
+            >
+              {t('Select all')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={selectNone}
+            >
+              {t('Deselect all')}
+            </Button>
+          </div>
+          <div className="space-y-2">
+            {visibleGroups.map((group) => {
+              const count = getReportCount(group)
+              const countLabel =
+                count !== null ? count.toLocaleString() : '-'
+              if (group === 'storage') {
+                return (
+                  <div
+                    key={group}
+                    className="flex items-center gap-3 rounded-lg border border-border bg-card/50 px-4 py-3"
+                  >
+                    <Checkbox
+                      id={`res-${group}-root`}
+                      checked={resourceForm.storage.root}
+                      onCheckedChange={(v) =>
+                        setGroupRoot('storage', v === true)
+                      }
+                    />
+                    <Label
+                      htmlFor={`res-${group}-root`}
+                      className="flex-1 cursor-pointer text-[13px] font-medium"
+                    >
+                      {t('Storage')}
+                    </Label>
+                    <span className="text-[12px] text-muted-foreground tabular-nums">
+                      {countLabel}
+                    </span>
+                  </div>
+                )
+              }
+              if (group === 'users') {
+                return (
+                  <Accordion
+                    key={group}
+                    type="single"
+                    collapsible
+                    className="rounded-lg border border-border bg-card/50"
+                  >
+                    <AccordionItem value="users" className="border-none">
+                      <AccordionTrigger className="px-4 py-3 hover:no-underline [&[data-state=open]]:rounded-b-none">
+                        <div className="flex items-center gap-3 text-start">
+                          <Checkbox
+                            checked={resourceForm.users.root}
+                            onCheckedChange={(v) =>
+                              setGroupRoot('users', v === true)
+                            }
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                          <span className="text-[13px] font-medium">
+                            {t('Users')}
+                          </span>
+                          <span className="text-[12px] text-muted-foreground tabular-nums">
+                            {countLabel}
+                          </span>
+                        </div>
+                      </AccordionTrigger>
+                      <AccordionContent className="px-4 pb-3 pt-0">
+                        <div className="flex items-center gap-2 ps-6">
+                          <Checkbox
+                            id="users-teams"
+                            checked={resourceForm.users.teams}
+                            onCheckedChange={(v) =>
+                              setGroupChild('users', 'teams', v === true)
+                            }
+                          />
+                          <Label
+                            htmlFor="users-teams"
+                            className="cursor-pointer text-[13px] font-normal"
+                          >
+                            {t('Include teams')}
+                          </Label>
+                        </div>
+                        <p className="mt-1 ps-6 text-[11px] text-muted-foreground">
+                          {t(
+                            'Import all teams and the team memberships of your users.',
+                          )}
+                        </p>
+                      </AccordionContent>
+                    </AccordionItem>
+                  </Accordion>
+                )
+              }
+              if (group === 'databases') {
+                return (
+                  <Accordion
+                    key={group}
+                    type="single"
+                    collapsible
+                    className="rounded-lg border border-border bg-card/50"
+                  >
+                    <AccordionItem
+                      value="databases"
+                      className="border-none"
+                    >
+                      <AccordionTrigger className="px-4 py-3 hover:no-underline [&[data-state=open]]:rounded-b-none">
+                        <div className="flex items-center gap-3 text-start">
+                          <Checkbox
+                            checked={resourceForm.databases.root}
+                            onCheckedChange={(v) =>
+                              setGroupRoot('databases', v === true)
+                            }
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                          <span className="text-[13px] font-medium">
+                            {t('Databases')}
+                          </span>
+                          <span className="text-[12px] text-muted-foreground tabular-nums">
+                            {countLabel}
+                          </span>
+                        </div>
+                      </AccordionTrigger>
+                      <AccordionContent className="px-4 pb-3 pt-0">
+                        <div className="flex items-center gap-2 ps-6">
+                          <Checkbox
+                            id="databases-rows"
+                            checked={resourceForm.databases.rows}
+                            onCheckedChange={(v) =>
+                              setGroupChild('databases', 'rows', v === true)
+                            }
+                          />
+                          <Label
+                            htmlFor="databases-rows"
+                            className="cursor-pointer text-[13px] font-normal"
+                          >
+                            {t('Include rows')}
+                          </Label>
+                        </div>
+                        <p className="mt-1 ps-6 text-[11px] text-muted-foreground">
+                          {t('Import all rows inside tables.')}
+                        </p>
+                      </AccordionContent>
+                    </AccordionItem>
+                  </Accordion>
+                )
+              }
+              if (group === 'functions') {
+                return (
+                  <Accordion
+                    key={group}
+                    type="single"
+                    collapsible
+                    className="rounded-lg border border-border bg-card/50"
+                  >
+                    <AccordionItem
+                      value="functions"
+                      className="border-none"
+                    >
+                      <AccordionTrigger className="px-4 py-3 hover:no-underline [&[data-state=open]]:rounded-b-none">
+                        <div className="flex items-center gap-3 text-start">
+                          <Checkbox
+                            checked={resourceForm.functions.root}
+                            onCheckedChange={(v) =>
+                              setGroupRoot('functions', v === true)
+                            }
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                          <span className="text-[13px] font-medium">
+                            {t('Functions')}
+                          </span>
+                          <span className="text-[12px] text-muted-foreground tabular-nums">
+                            {countLabel}
+                          </span>
+                        </div>
+                      </AccordionTrigger>
+                      <AccordionContent className="px-4 pb-3 pt-0 space-y-2">
+                        <div className="flex items-center gap-2 ps-6">
+                          <Checkbox
+                            id="functions-env"
+                            checked={resourceForm.functions.env}
+                            onCheckedChange={(v) =>
+                              setGroupChild('functions', 'env', v === true)
+                            }
+                          />
+                          <Label
+                            htmlFor="functions-env"
+                            className="cursor-pointer text-[13px] font-normal"
+                          >
+                            {t('Include environment variables')}
+                          </Label>
+                        </div>
+                        <p className="ps-6 text-[11px] text-muted-foreground">
+                          {t('Import all environment variables.')}
+                        </p>
+                        <div className="flex items-center gap-2 ps-6">
+                          <Checkbox
+                            id="functions-inactive"
+                            checked={resourceForm.functions.inactive}
+                            onCheckedChange={(v) =>
+                              setGroupChild(
+                                'functions',
+                                'inactive',
+                                v === true,
+                              )
+                            }
+                          />
+                          <Label
+                            htmlFor="functions-inactive"
+                            className="cursor-pointer text-[13px] font-normal"
+                          >
+                            {t('Include inactive deployments')}
+                          </Label>
+                        </div>
+                        <p className="ps-6 text-[11px] text-muted-foreground">
+                          {t(
+                            'Import all deployments that are not currently active.',
+                          )}
+                        </p>
+                      </AccordionContent>
+                    </AccordionItem>
+                  </Accordion>
+                )
+              }
+              if (group === 'messaging') {
+                return (
+                  <Accordion
+                    key={group}
+                    type="single"
+                    collapsible
+                    className="rounded-lg border border-border bg-card/50"
+                  >
+                    <AccordionItem
+                      value="messaging"
+                      className="border-none"
+                    >
+                      <AccordionTrigger className="px-4 py-3 hover:no-underline [&[data-state=open]]:rounded-b-none">
+                        <div className="flex items-center gap-3 text-start">
+                          <Checkbox
+                            checked={resourceForm.messaging.root}
+                            onCheckedChange={(v) =>
+                              setGroupRoot('messaging', v === true)
+                            }
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                          <span className="text-[13px] font-medium">
+                            {t('Messaging')}
+                          </span>
+                          <span className="text-[12px] text-muted-foreground tabular-nums">
+                            {countLabel}
+                          </span>
+                        </div>
+                      </AccordionTrigger>
+                      <AccordionContent className="px-4 pb-3 pt-0 space-y-2">
+                        <p className="ps-6 text-[11px] text-muted-foreground">
+                          {t(
+                            'Import all messaging providers and topics. Subscribers are included when Users is selected, since each subscriber belongs to a user.',
+                          )}
+                        </p>
+                        <div className="flex items-center gap-2 ps-6">
+                          <Checkbox
+                            id="messaging-messages"
+                            checked={resourceForm.messaging.messages}
+                            onCheckedChange={(v) =>
+                              setGroupChild(
+                                'messaging',
+                                'messages',
+                                v === true,
+                              )
+                            }
+                          />
+                          <Label
+                            htmlFor="messaging-messages"
+                            className="cursor-pointer text-[13px] font-normal"
+                          >
+                            {t('Include messages')}
+                          </Label>
+                        </div>
+                        <p className="ps-6 text-[11px] text-muted-foreground">
+                          {t('Import all messages.')}
+                        </p>
+                      </AccordionContent>
+                    </AccordionItem>
+                  </Accordion>
+                )
+              }
+              return null
+            })}
+          </div>
         </>
       )}
     </div>

@@ -2507,8 +2507,12 @@ services:
         hard: 262144
     healthcheck:
       test:
-        - CMD-SHELL
-        - 'clickhouse-client --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --query "SELECT 1" >/dev/null'
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1:8123/ping
       interval: 5s
       timeout: 5s
       retries: 20
