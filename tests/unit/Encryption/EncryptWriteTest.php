@@ -123,8 +123,10 @@ final class EncryptWriteTest extends TestCase
         $this->assertSame(1, $project->getAttribute('encryptionKeyVersion'));
         $this->assertFalse($this->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $sequence . '-1'))->isEmpty());
 
-        foreach (['smtp', 'oAuthProviders'] as $attribute) {
-            $this->assertSame([], $this->stored($this->dbForPlatform, 'projects', 'alpha', $attribute));
+        $this->assertSame($project->getCreatedAt(), $project->getUpdatedAt());
+
+        foreach (['smtp', 'oAuthProviders', 'ldap'] as $attribute) {
+            $this->assertSame($sequence . ':1', $this->stored($this->dbForPlatform, 'projects', 'alpha', $attribute)['key'] ?? null);
             $this->assertSame([], $project->getAttribute($attribute));
         }
     }
@@ -497,13 +499,15 @@ final class EncryptWriteTest extends TestCase
     }
 
     /**
-     * A project as the create endpoints make it: the row at version 1 and its first key, in one transaction.
+     * A project as the create endpoints make it: the row at version 1, its first key, then the row again under that key,
+     * in one transaction.
      */
     private function newProject(string $id): string
     {
         return $this->skip(fn () => $this->dbForPlatform->withTransaction(function () use ($id): string {
             $project = $this->dbForPlatform->createDocument('projects', new Document(['$id' => $id, 'name' => $id, 'encryptionKeyVersion' => 1]));
             $this->projectKeys->create($project, 1);
+            $this->dbForPlatform->updateDocument('projects', $id, new Document());
 
             return $project->getSequence();
         }));

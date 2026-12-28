@@ -188,6 +188,9 @@ class Create extends Action
                     'encryptionKeyVersion' => 1,
                 ]));
                 $projectKeys->create($project, 1);
+                // The row was written before its key existed, so its empty encrypted attributes are plain. An update encodes
+                // every attribute, and one that changes nothing keeps $updatedAt
+                $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document()));
 
                 return $project;
             });
