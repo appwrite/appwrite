@@ -23,6 +23,11 @@ class Get extends Action
 {
     use HTTP;
 
+    /**
+     * Seconds, below the 60 a proxy or CDN commonly waits for a response.
+     */
+    private const float TIMEOUT = 50;
+
     public static function getName(): string
     {
         return 'getAppwriteReport';
@@ -82,7 +87,7 @@ class Get extends Action
             if (!$deployment) {
                 $appwrite->setDestinations($publicHostname->getDestinations());
             }
-            $report = $appwrite->report($resources);
+            $report = $appwrite->report($resources, timeout: self::TIMEOUT);
         } catch (\Throwable $e) {
             throw new Exception(
                 Exception::MIGRATION_PROVIDER_ERROR,

@@ -13,7 +13,7 @@ pub const ROUTE: Route = route!(
     description: "/docs/references/vcs/get-repository-contents.md",
     group: "repositories", auth: &["Admin"],
     params: Contents, responses: &[ok!("vcsContentList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 #[derive(Serialize)]

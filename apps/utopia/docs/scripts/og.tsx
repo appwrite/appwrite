@@ -115,7 +115,7 @@ for (const lib of published) {
       title={lib.title}
       mono={lib.rust?.crate}
       description={lib.description}
-      meta={[`${lib.counts.items} items`, `${lib.counts.examples} examples`, lines ? `${shortLines(lines)} lines` : ''].filter(Boolean).join(' · ')}
+      meta={[lib.counts.items ? `${lib.counts.items} items` : '', lib.counts.examples ? `${lib.counts.examples} examples` : '', lines ? `${shortLines(lines)} lines` : ''].filter(Boolean).join(' · ')}
     />,
   )
 }

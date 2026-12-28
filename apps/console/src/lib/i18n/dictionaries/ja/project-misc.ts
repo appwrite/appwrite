@@ -2311,6 +2311,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Failed to disconnect installation': 'インストールの切断に失敗しました',
   'Failed to load DNS instructions. Please try again.':
     'DNS 手順の読み込みに失敗しました。再試行してください。',
+  'The resource counts could not be loaded. You can still start the migration.':
+    'リソース数を読み込めませんでした。移行はこのまま開始できます。',
   'Failed to load report': 'レポートの読み込みに失敗しました',
   'Failed to retry verification': '検証の再試行に失敗しました',
   'Failed to rotate secret': 'シークレットのローテーションに失敗しました',

@@ -6891,6 +6891,7 @@ dependencies = [
  "hyper",
  "indexmap",
  "libz-sys",
+ "opentelemetry",
  "serde_json",
  "thiserror 2.0.24",
  "tower",

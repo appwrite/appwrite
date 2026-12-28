@@ -267,6 +267,11 @@ impl<'a> ActionContext<'a> {
         Ok((documents::all(&page), total))
     }
 
+    /// Observe other compute lists already using this project's read pool, without reserving a connection.
+    pub fn observe_compute_list(&self, db: &Database) -> Option<crate::share::ComputeList> {
+        self.0.state.compute_lists.as_ref()?.observe(db, &self.0.project.id, self.0.route.path())
+    }
+
     /// Reserve the project's share before taking a connection. Shadow reads
     /// already have a separate pool that bounds their concurrency.
     pub async fn list_share(&mut self, db: &Database) -> Result<Option<Arc<Share>>> {

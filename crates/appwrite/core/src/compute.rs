@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+use utopia_database::datetime::Timestamp;
 
 use crate::assets;
 use crate::config::Config;
@@ -40,11 +41,20 @@ pub struct Catalogs {
 }
 
 impl Catalogs {
-    /// The latest enabled runtime, falling back to the latest version in the catalog.
+    /// `RuntimeStages::latest()`: the latest enabled runtime that can be picked, else the latest
+    /// enabled, else the latest version in the catalog.
     pub fn detected_runtime(&self, name: &str, enabled: &[String]) -> Option<String> {
         let versions = self.versions.group(&name.to_uppercase());
         let enabled = allow_list(enabled);
-        versions.iter().rev().find(|id| enabled.contains(id)).or_else(|| versions.last()).cloned()
+        let allowed = |id: &String| enabled.is_empty() || enabled.contains(id);
+        let now = Timestamp::now();
+        versions
+            .iter()
+            .rev()
+            .find(|id| allowed(id) && self.versions.selectable(id, now))
+            .or_else(|| versions.iter().rev().find(|id| allowed(id)))
+            .or_else(|| versions.last())
+            .cloned()
     }
 
     /// `None` when a file is missing or invalid: PHP then serves the lists.
