@@ -11,7 +11,7 @@ params! { spec Params {
     param!("name", Field::Name, "Site name. Max length: 128 chars."),
     param!("framework", Field::Framework, "Sites framework."),
     param!("enabled", Nullable(Field::Flag(false)), "Is site enabled? When set to 'disabled', users cannot access the site but Server SDKs with and API key can still access the site. No data is lost when this is toggled."),
-    param!("logging", Nullable(Field::Flag(false)), "When disabled, request logs will exclude logs and errors, and site responses will be slightly faster."),
+    param!("logging", Nullable(Field::Flag(false)), "Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, request logs will exclude logs and errors, and site responses will be slightly faster."),
     param!("timeout", Nullable(Field::SiteTimeout), "Maximum request time in seconds."),
     param!("installCommand", Nullable(Field::Text(8192)), "Install Command."),
     param!("buildCommand", Nullable(Field::Text(8192)), "Build Command."),

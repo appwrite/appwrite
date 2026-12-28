@@ -23,7 +23,7 @@ params! { Params {
     schedule: param!("schedule", UpdatedCron, "Schedule CRON syntax. Cannot be combined with interval."),
     timeout: param!("timeout", UpdatedDuration(Duration::Timeout), "Maximum execution time in seconds."),
     enabled: param!("enabled", UpdatedFlag, "Is function enabled? When set to 'disabled', users cannot access the function but Server SDKs with and API key can still access the function. No data is lost when this is toggled."),
-    logging: param!("logging", UpdatedFlag, "When disabled, executions will exclude logs and errors, and will be slightly faster."),
+    logging: param!("logging", UpdatedFlag, "Deprecated: on Appwrite Cloud, read code output in runtime logs instead. When disabled, executions will exclude logs and errors, and will be slightly faster."),
     entrypoint: param!("entrypoint", UpdatedText(1028), "Entrypoint File. This path is relative to the \"providerRootDirectory\"."),
     commands: param!("commands", UpdatedText(8192), "Build Commands."),
     scopes: param!("scopes", UpdatedList(StringList::Scopes), "List of scopes allowed for API Key auto-generated for every execution. Maximum of 200 scopes are allowed."),
