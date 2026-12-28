@@ -91,7 +91,8 @@ pub trait Lifecycle: Send + Sync {
     /// not read again, and runs in the order in which updates and cache purges were queued. Its
     /// error then reaches the caller with the update stored. Outside a transaction it makes no
     /// difference, and bulk updates, upserts, increases and deletes never wait, nor does the
-    /// update of a related document that a delete announces.
+    /// update of a related document that a delete announces. A [`transactional`](Self::transactional)
+    /// hook never waits.
     ///
     /// After a commit that could not be confirmed the hook still runs and its error is dropped,
     /// so it can be handed an update that was rolled back. Outermost means the outermost
