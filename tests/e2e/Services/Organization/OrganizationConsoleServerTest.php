@@ -12,6 +12,7 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
 use Tests\E2E\Support\Projects\ProjectDatabase;
 use Tests\E2E\Traits\WithoutHandover;
+use Utopia\Database\Collection;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
@@ -181,18 +182,33 @@ final class OrganizationConsoleServerTest extends Scope
 
         // POST /v1/organization/projects writes the project with key version 1 and that key
         $projectId = $response['body']['$id'];
-        [$version, $keys] = $this->withFactory(function ($factory) use ($projectId): array {
+        [$version, $keys, $sequence, $encrypted] = $this->withFactory(function ($factory) use ($projectId): array {
             $platform = $factory->platform();
             $stored = $platform->getDocument('projects', $projectId);
+            $raw = $platform->skipFilters(fn () => $platform->getDocument('projects', $projectId), ['encrypt']);
+            $encrypted = [];
+            foreach (Collection::fromDocument($platform->getCollection('projects'))->attributes() as $attribute) {
+                if (\in_array('encrypt', $attribute->filters, true)) {
+                    $encrypted[$attribute->key] = $raw->getAttribute($attribute->key);
+                }
+            }
 
             return [
                 $stored->getAttribute('encryptionKeyVersion'),
                 $platform->find('projectKeys', [Query::equal('projectInternalId', [$stored->getSequence()])]),
+                $stored->getSequence(),
+                $encrypted,
             ];
         });
         $this->assertSame(1, $version);
         $this->assertCount(1, $keys);
         $this->assertSame(1, $keys[0]->getAttribute('version'));
+        // Every encrypted attribute is stored under that key, the empty ones too
+        $this->assertArrayHasKey('smtp', $encrypted);
+        $this->assertArrayHasKey('oAuthProviders', $encrypted);
+        foreach ($encrypted as $attribute => $value) {
+            $this->assertSame($sequence . ':1', $value['key'] ?? null, $attribute);
+        }
         $this->assertSame($projectId, $keys[0]->getAttribute('projectId'));
 
         /**

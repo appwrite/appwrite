@@ -117,19 +117,34 @@ final class ProjectsCustomServerTest extends Scope
         // Test for SUCCESS: POST /v1/projects writes the project with key version 1 and that key
         $project = $this->getProject(true);
 
-        [$version, $keys] = $this->withFactory(function ($factory) use ($project): array {
+        [$version, $keys, $sequence, $encrypted] = $this->withFactory(function ($factory) use ($project): array {
             $platform = $factory->platform();
             $stored = $platform->getDocument('projects', $project['$id']);
+            $raw = $platform->skipFilters(fn () => $platform->getDocument('projects', $project['$id']), ['encrypt']);
+            $encrypted = [];
+            foreach (Collection::fromDocument($platform->getCollection('projects'))->attributes() as $attribute) {
+                if (\in_array('encrypt', $attribute->filters, true)) {
+                    $encrypted[$attribute->key] = $raw->getAttribute($attribute->key);
+                }
+            }
 
             return [
                 $stored->getAttribute('encryptionKeyVersion'),
                 $platform->find('projectKeys', [Query::equal('projectInternalId', [$stored->getSequence()])]),
+                $stored->getSequence(),
+                $encrypted,
             ];
         });
 
         $this->assertSame(1, $version);
         $this->assertCount(1, $keys);
         $this->assertSame(1, $keys[0]->getAttribute('version'));
+        // Every encrypted attribute is stored under that key, the empty ones too
+        $this->assertArrayHasKey('smtp', $encrypted);
+        $this->assertArrayHasKey('oAuthProviders', $encrypted);
+        foreach ($encrypted as $attribute => $value) {
+            $this->assertSame($sequence . ':1', $value['key'] ?? null, $attribute);
+        }
         $this->assertSame($project['$id'], $keys[0]->getAttribute('projectId'));
         $this->assertSame('active', $keys[0]->getAttribute('status'));
     }
