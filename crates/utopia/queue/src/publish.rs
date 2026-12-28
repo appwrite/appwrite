@@ -41,7 +41,7 @@ use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use serde_json::Value;
 use utopia_dsn::Dsn;
 
-use crate::metrics::Failures;
+use crate::metrics::{Failures, Waiters};
 use crate::nats::{CONSUMER, CONTENT_TYPE, distinct, nats, token};
 use crate::provision::{IDENTITY, NAMESPACE};
 use crate::{Error, Provision, Result, Worker};
@@ -60,6 +60,12 @@ const RETRY_DELAYS: [Duration; 4] =
     [Duration::ZERO, Duration::from_millis(250), Duration::from_secs(1), Duration::from_secs(2)];
 /// `Broker\Nats::PUBLISH_RETRY_BUDGET`: no republish starts after this.
 const RETRY_BUDGET: Duration = Duration::from_secs(10);
+/// How long [`Publisher::publish_connected`] waits for a connection. The [`RETRY_BUDGET`] starts again once
+/// there is one.
+const CONNECTION_BUDGET: Duration = Duration::from_secs(30);
+/// How many publishes may wait for [`CONNECTION_BUDGET`] at once. Each may keep a request open, so one more
+/// fails without the wait.
+const CONNECTION_WAITERS: usize = 256;
 /// How many messages the client holds for a connection it has lost.
 const HELD_MESSAGES: usize = 8192;
 /// How often a publish whose message the client holds looks whether it has reconnected.
@@ -77,8 +83,8 @@ const REDIS_TIMEOUT: Duration = Duration::from_secs(3);
 /// Publishes to one queue connection: a `nats://` or `redis://` DSN, as the PHP producers'
 /// `publisher_<name>` pools take it.
 ///
-/// What it fails to enqueue is counted by queue in `messaging.publish.failures`, on the global meter
-/// provider installed when the publisher was made.
+/// What it fails to enqueue is counted by queue in `messaging.publish.failures`, and what waits for a
+/// connection in `messaging.publish.waiting`, on the global meter provider installed when the publisher was made.
 pub struct Publisher {
     broker: Broker,
     failures: Failures,
@@ -114,6 +120,7 @@ struct Nats {
     /// (`Broker\Nats::$ownedStreams`).
     owned: Mutex<HashMap<String, String>>,
     duplicates: AtomicU64,
+    waiters: Waiters,
 }
 
 impl Publisher {
@@ -163,6 +170,7 @@ impl Publisher {
             provision,
             owned: Mutex::default(),
             duplicates: AtomicU64::new(0),
+            waiters: Waiters::new(&opentelemetry::global::meter("utopia-queue"), CONNECTION_WAITERS),
         }))
     }
 
@@ -303,7 +311,9 @@ impl Nats {
         let subject = format!("q.{}.normal", token(queue).to_lowercase());
         let messages: Vec<(String, bytes::Bytes)> =
             messages.into_iter().map(|(pid, data)| (pid, data.into())).collect();
-        let deadline = Instant::now() + RETRY_BUDGET;
+        let started = Instant::now();
+        let mut deadline = started + RETRY_BUDGET;
+        let connection = if hold { deadline } else { started + CONNECTION_BUDGET };
         let mut provisioned = false;
         let mut republishes = 0;
         let mut answers = Answers::new();
@@ -318,9 +328,19 @@ impl Nats {
                 Err(Attempt::NoResponders(error)) => (error, RETRY_DELAYS.last()),
                 Err(Attempt::Lost(error)) => (error, None),
                 Err(Attempt::Held(error, connects)) => {
+                    let _waiter = match hold {
+                        true => None,
+                        false => match self.waiters.enter() {
+                            None => return Err(error),
+                            waiter => waiter,
+                        },
+                    };
                     // Another copy would take the place of another message.
-                    while self.disconnected() == Some(connects) && Instant::now() < deadline {
+                    while self.disconnected() == Some(connects) && Instant::now() < connection {
                         tokio::time::sleep(RECONNECT_POLL).await;
+                    }
+                    if !hold && self.disconnected().is_none() {
+                        deadline = Instant::now() + RETRY_BUDGET;
                     }
                     (error, None)
                 }
