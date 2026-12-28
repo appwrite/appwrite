@@ -546,9 +546,9 @@ pub const MFA_RECENT: i64 = 1800;
 impl Session {
     /// Append newly verified factors without rebuilding the stored list from the response model.
     pub fn with_factors(&self, additions: &[&str]) -> Value {
-        let mut factors = entries(&self.document, "factors");
-        for &factor in additions {
-            let value = Value::from(factor);
+        let mut factors = Vec::new();
+        for value in entries(&self.document, "factors").into_iter().chain(additions.iter().map(|&factor| factor.into()))
+        {
             if !factors.contains(&value) {
                 factors.push(value);
             }
@@ -1236,7 +1236,7 @@ mod tests {
         user.update_history(&mut updates, "new", 1);
         assert_eq!(updates.get("passwordHistory"), Some(&list(["new".into()])));
 
-        row.put("factors", list([Value::Int(7), "email".into()]));
+        row.put("factors", list([Value::Int(7), "email".into(), "email".into()]));
         let session = Session::from(&row);
         assert_eq!(session.with_factors(&["email", "phone"]), list([Value::Int(7), "email".into(), "phone".into()]));
     }
