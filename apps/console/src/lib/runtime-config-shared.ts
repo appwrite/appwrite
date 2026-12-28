@@ -43,6 +43,12 @@ export interface RuntimeConfig {
    * '' = enabled; `false` / `0` / `disabled` turns it off.
    */
   preLaunch: string
+  /**
+   * Origins of the Console and the website when they are served from separate
+   * hosts (src/lib/console-host-split.ts). '' on either = one host for both.
+   */
+  consoleOrigin: string
+  websiteOrigin: string
 }
 
 /**
@@ -136,6 +142,8 @@ export function readRuntimeConfigFromEnv(env: EnvRecord): RuntimeConfig {
     databasePitrRestore: read('VITE_CONSOLE_DATABASE_PITR_RESTORE'),
     usageStats: read('VITE_CONSOLE_USAGE_STATS'),
     preLaunch: read('VITE_CONSOLE_PRE_LAUNCH'),
+    consoleOrigin: read('VITE_CONSOLE_ORIGIN'),
+    websiteOrigin: read('VITE_WEBSITE_ORIGIN'),
   }
 }
 

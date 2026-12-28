@@ -5,32 +5,37 @@ export const supabaseAlternativeContent: AlternativeContent = {
     {
       title: 'Platform',
       rows: [
-        { label: 'Open source', appwrite: true, competitor: true },
-        {
-          label: 'Many projects in one self-hosted install',
-          appwrite: true,
-          competitor: { value: false, note: 'One project per instance' },
-        },
-        {
-          label: 'Self-hosting',
-          appwrite: { value: 'One Docker install', note: 'Same APIs, SDKs, and Console as Cloud' },
-          competitor: { value: 'Docker Compose', note: 'Community supported, one project per instance' },
-        },
         {
           label: 'Web hosting (static and SSR)',
           appwrite: { value: true, note: 'Sites, with Git deploys and previews' },
-          competitor: { value: false, note: 'Pair it with a separate frontend host' },
+          competitor: { value: false, note: 'Needs a separate frontend host' },
         },
         {
           label: 'Email, SMS, and push messaging',
-          appwrite: { value: true, note: '12 providers, topics, and scheduling' },
-          competitor: false,
+          appwrite: { value: true, note: 'Appwrite Push (no Firebase) + 15 providers' },
+          competitor: { value: false, note: 'Needs external messaging tools' },
         },
+        {
+          label: 'Function runtimes',
+          appwrite: { value: '13+', note: 'Node.js, Python, Go, Dart, PHP, and more' },
+          competitor: { value: 'TypeScript', note: 'Deno-compatible runtime' },
+        },
+        {
+          label: 'Teams for multi-tenancy',
+          appwrite: { value: true, note: 'Memberships and roles built in' },
+          competitor: { value: 'partial', note: 'Build it yourself in tables' },
+        },
+        {
+          label: 'Realtime coverage',
+          appwrite: { value: 'Every service', note: 'Rows, files, executions, sessions, teams' },
+          competitor: { value: 'Database and channels', note: 'Postgres changes, broadcast, presence' },
+        },
+        { label: 'Cron and event triggers', appwrite: true, competitor: true },
         { label: 'MCP server for AI agents', appwrite: true, competitor: true },
       ],
     },
     {
-      title: 'Data',
+      title: 'Databases',
       rows: [
         {
           label: 'Database models',
@@ -38,52 +43,36 @@ export const supabaseAlternativeContent: AlternativeContent = {
           competitor: { value: '1', note: 'PostgreSQL' },
         },
         {
+          label: 'Managed PostgreSQL',
+          appwrite: { value: true, note: 'PostgreSQL 19 on Appwrite Cloud' },
+          competitor: true,
+        },
+        {
+          label: 'Vector search',
+          appwrite: { value: true, note: 'Appwrite VectorsDB + pgvector' },
+          competitor: { value: true, note: 'pgvector extension' },
+        },
+        {
           label: 'Serverless or dedicated databases',
           appwrite: { value: true, note: 'Serverless TablesDB, or dedicated compute for any engine' },
           competitor: { value: false, note: 'One dedicated instance per project' },
         },
         {
-          label: 'Managed PostgreSQL',
-          appwrite: { value: true, note: 'PostgreSQL 19 on dedicated compute' },
-          competitor: true,
-        },
-        {
           label: 'Databases with SDKs',
-          appwrite: 'TablesDB, DocumentsDB, VectorsDB',
+          appwrite: { value: 'TablesDB, DocumentsDB, VectorsDB', note: 'Includes joins and aggregations' },
           competitor: 'Postgres with auto-generated APIs',
         },
         {
           label: 'Access control',
-          appwrite: { value: 'Table and row permissions', note: 'Readable role strings, no SQL' },
+          appwrite: { value: 'Table and row permissions', note: 'Simple role rules, plus SQL RLS on Managed PostgreSQL' },
           competitor: { value: 'Row Level Security', note: 'Policies written in SQL' },
         },
         {
           label: 'Point-in-time recovery',
-          appwrite: { value: '+20% of the compute tier', note: 'Restore window of 1 to 35 days' },
+          appwrite: { value: '+20% of compute', note: 'Restore window of 1 to 35 days' },
           competitor: { value: '$100/mo per 7 days', note: 'Requires Small compute or larger' },
         },
         { label: 'Dedicated compute', appwrite: 'From $10/mo', competitor: 'From $10/mo' },
-      ],
-    },
-    {
-      title: 'Compute and realtime',
-      rows: [
-        {
-          label: 'Function runtimes',
-          appwrite: { value: '13+', note: 'Node.js, Python, Go, Dart, PHP, and more' },
-          competitor: { value: 'TypeScript', note: 'Deno-compatible runtime' },
-        },
-        { label: 'Cron and event triggers', appwrite: true, competitor: true },
-        {
-          label: 'Realtime coverage',
-          appwrite: { value: 'Every service', note: 'Rows, files, executions, sessions, teams' },
-          competitor: { value: 'Database and channels', note: 'Postgres changes, broadcast, presence' },
-        },
-        {
-          label: 'Teams for multi-tenancy',
-          appwrite: { value: true, note: 'Memberships and roles built in' },
-          competitor: { value: 'partial', note: 'Model it with tables and RLS' },
-        },
       ],
     },
     {
@@ -97,7 +86,28 @@ export const supabaseAlternativeContent: AlternativeContent = {
           competitor: '100K, then $3.25 per 1,000',
         },
         { label: 'Bandwidth on Pro', appwrite: '2TB', competitor: '250GB' },
+        { label: 'Storage on Pro', appwrite: '150GB', competitor: '100GB' },
         { label: 'Spend control', appwrite: 'Budget cap', competitor: 'Spend cap' },
+      ],
+    },
+    {
+      title: 'Open source and self-hosting',
+      rows: [
+        {
+          label: 'Open source',
+          appwrite: { value: true, note: 'BSD 3-Clause license' },
+          competitor: true,
+        },
+        {
+          label: 'Self-hosting',
+          appwrite: { value: 'One Docker install', note: 'Same APIs, SDKs, and Console as Cloud' },
+          competitor: { value: 'Docker Compose', note: 'Community supported' },
+        },
+        {
+          label: 'Many projects in one self-hosted install',
+          appwrite: true,
+          competitor: { value: false, note: 'One project per instance' },
+        },
       ],
     },
   ],
@@ -106,7 +116,7 @@ export const supabaseAlternativeContent: AlternativeContent = {
     description:
       'Supabase is a solid Postgres platform with a great team behind it. It may suit you if these describe your project.',
     points: [
-      'Your team relies mostly on Postgres and does not need much else from the platform.',
+      'You want a Postgres-only backend and prefer to wire up hosting, messaging, and extra runtimes yourself.',
       'You rely on PostgREST for an auto-generated REST API over Postgres.',
       {
         text: 'You offer SAML single sign-on to your own end users.',
@@ -194,7 +204,7 @@ export const supabaseAlternativeContent: AlternativeContent = {
     {
       question: 'How do Appwrite permissions compare to Row Level Security?',
       answer:
-        'Supabase protects rows with RLS policies written in SQL. Appwrite attaches permissions to tables and rows as readable role strings, such as read for one user or update for a team, and enforces them across the REST API, Realtime, and every SDK. They are easier to audit, especially when an AI agent writes the code. With Appwrite managed PostgreSQL, you can use Row Level Security in SQL the same way Supabase does when that is the model you want.',
+        'Appwrite TablesDB, DocumentsDB, and VectorsDB attach permissions directly to tables and rows using simple role rules tied to your Appwrite Auth users and teams. They are enforced automatically across the API, Realtime, and every SDK, and are much easier to read and audit than SQL policies. If you use Managed PostgreSQL on Appwrite Cloud, you can still set up standard Postgres Row Level Security in SQL or the Console, managed through your own database roles.',
       links: [
         { label: 'Permissions', href: '/docs/products/databases/permissions' },
         { label: 'Managed PostgreSQL', href: '/products/postgres' },

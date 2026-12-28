@@ -3,7 +3,7 @@ layout: post
 title: "Appwrite vs Firebase: An open source alternative for Firebase"
 description: Get a comprehensive comparison between Appwrite and Firebase to decide what platform to use for your project's backend. And learn how Appwrite's open source nature allows you total control of your project's data.
 date: 2024-02-03
-lastUpdated: 2026-11-26
+lastUpdated: 2026-12-28
 cover: /images/blog/open-source-firebase-alternative/cover.avif
 timeToRead: 7
 author: aditya-oberai
@@ -11,22 +11,24 @@ category: products
 callToAction: true
 faqs:
   - question: "Is Appwrite a true open source alternative to Firebase?"
-    answer: "Yes. Appwrite is fully open source under the BSD-3-Clause license and the source code is on GitHub. Firebase is a proprietary Google product, so the main difference is that you can self-host Appwrite, audit it, and avoid vendor lock-in."
+    answer: "Yes. Appwrite is fully open source under the BSD-3-Clause license and the source code is on GitHub. Firebase is a proprietary Google product, so Appwrite lets you run on Appwrite Cloud or self-host on your own servers without vendor lock-in."
   - question: "What databases does Appwrite offer?"
-    answer: "Appwrite gives you five database models in one project: [TablesDB](/docs/products/databases) on serverless or dedicated compute, plus DocumentsDB, VectorsDB, [PostgreSQL](/docs/products/databases/postgresql), and MySQL on dedicated compute. TablesDB, DocumentsDB, and VectorsDB come with SDKs and permissions, so you need no SQL. Managed PostgreSQL gives you raw SQL with pgvector, PostGIS, and up to 50 extensions. Firebase is built around Firestore documents, and relational data needs SQL Connect, a separate service billed through Cloud SQL."
+    answer: "Appwrite gives you five database models in one project: [Appwrite TablesDB](/docs/products/databases/tablesdb) (with server-side joins and aggregations) on serverless or dedicated compute, plus [Appwrite DocumentsDB](/docs/products/databases/documentsdb), [Appwrite VectorsDB](/docs/products/databases/vectorsdb), [Managed PostgreSQL 19](/docs/products/databases/postgresql), and [MySQL](/docs/products/databases/mysql) on dedicated compute on Appwrite Cloud. Firebase is built around Firestore documents, and relational data requires SQL Connect, a separate service billed through Cloud SQL."
   - question: "Does Appwrite support PostgreSQL?"
-    answer: "Yes. Appwrite runs managed PostgreSQL 18 (or 17) on dedicated compute with connection pooling, up to five HA replicas, and point-in-time recovery. Self-hosted Appwrite 2.0 also runs on PostgreSQL by default."
+    answer: "Yes. Appwrite Cloud runs Managed PostgreSQL 19 (18 and 17 also supported) on dedicated compute with connection pooling, up to five HA replicas, point-in-time recovery, pgvector, and standard Postgres Row Level Security. Self-hosted Appwrite also uses PostgreSQL by default."
+  - question: "Can Appwrite replace Firebase Cloud Messaging (FCM)?"
+    answer: "Yes. [Appwrite Push](/docs/products/messaging/appwrite-push) is Appwrite's built-in push notification provider for Android, iOS, Web, Flutter, and React Native, requiring no Firebase project or device tokens. You can also connect FCM, APNs, email, and SMS across 15 providers in [Appwrite Messaging](/docs/products/messaging)."
   - question: "Can Appwrite replace Firebase Authentication?"
-    answer: "Yes. [Appwrite Authentication](/docs/products/auth) supports email/password, OAuth (30+ providers), magic links, OTP, phone, anonymous, JWT, and custom tokens. It also adds extras like password history, password dictionary, session limits, and personal data checks."
+    answer: "Yes. [Appwrite Authentication](/docs/products/auth) supports email/password, OAuth (40+ providers), magic links, OTP, phone, anonymous, JWT, and custom tokens. It also adds extras like password history, password dictionary, session limits, and personal data checks."
   - question: "What languages do Appwrite Functions support?"
-    answer: "Appwrite [Functions](/docs/products/functions) supports 13+ runtimes including Node.js, Python, PHP, Ruby, Dart, Bun, Deno, Kotlin, Swift, Java, and Go. Firebase Cloud Functions is limited to JavaScript, TypeScript, and Python."
+    answer: "Appwrite [Functions](/docs/products/functions) supports 13+ runtimes including Node.js, Bun, Deno, Python, Go, Dart, PHP, Ruby, .NET, Rust, Kotlin, Swift, Java, and C++. Firebase Cloud Functions is limited to JavaScript, TypeScript, and Python."
   - question: "Does Appwrite offer real-time updates like Firebase?"
-    answer: "Yes. Appwrite includes a Realtime API across Databases, Storage, Functions, and Authentication, so your client can subscribe to changes over a WebSocket connection. The pattern is similar to Firestore listeners."
+    answer: "Yes. Appwrite includes a Realtime API across Databases, Storage, Functions, Auth, and Teams, so your client can subscribe to changes over WebSockets across every service."
   - question: "Can I self-host Appwrite for free?"
-    answer: "Yes. You can self-host Appwrite on your own infrastructure with Docker for free, with no usage limits. Appwrite Cloud also offers a free tier if you prefer a managed option."
+    answer: "Yes. You can self-host Appwrite on your own servers with one Docker install for free, running multiple projects per instance with PostgreSQL by default. Appwrite Cloud also offers a free tier and predictable Pro plans with hard budget caps."
 ---
 
-Updated on November 26, 2026
+Updated on December 28, 2026
 
 If you are looking to build a mobile app, website, tool, or any other application that needs a backend, then you also know the daunting tasks that await. This is probably what brought you to this blog in the first place: looking for a solution to take care of your backend. BaaS provides pre-built backend infrastructure and services to simplify app development, handling server-side tasks like data storage, user management, APIs, server maintenance, security, database management, and more. Two of these services are Firebase and Appwrite.
 
@@ -76,9 +78,9 @@ Both Appwrite and Firebase provide databases that can be used depending on the n
 
 *Differences:*
 
-- Appwrite gives you five database models in one project. [TablesDB](/docs/products/databases) runs on serverless or dedicated compute, and DocumentsDB, VectorsDB, [PostgreSQL](/docs/products/databases/postgresql), and MySQL run on dedicated compute. DocumentsDB, VectorsDB, PostgreSQL, and MySQL are in beta. Firebase is built around Cloud Firestore, a document database, and the Realtime Database, which stores data as one JSON tree.
-- TablesDB gives you relational tables with columns, indexes, and relationships through APIs and SDKs, so you need no SQL knowledge. For raw SQL, Appwrite's [managed PostgreSQL](/products/postgres) runs PostgreSQL 18 (or 17) with connection pooling, replicas, point-in-time recovery, and extensions such as pgvector and PostGIS. Firebase handles relational data with SQL Connect, a separate PostgreSQL service billed through Cloud SQL.
-- In Appwrite, you [configure permissions](/docs/advanced/security/permissions) as readable role strings on tables and rows, from the Console or the SDK, and they apply to every API and to Realtime. Firebase protects data with Security Rules, a separate rules language that is flexible but has a steeper learning curve.
+- Appwrite gives you five database models in one project. [Appwrite TablesDB](/docs/products/databases/tablesdb) runs on serverless or dedicated compute, while [Appwrite DocumentsDB](/docs/products/databases/documentsdb), [Appwrite VectorsDB](/docs/products/databases/vectorsdb), [Managed PostgreSQL](/docs/products/databases/postgresql), and [MySQL](/docs/products/databases/mysql) run on dedicated compute on Appwrite Cloud. Firebase is built around Cloud Firestore, a document database, and the Realtime Database, which stores data as one JSON tree.
+- Appwrite TablesDB gives you relational tables with columns, indexes, server-side [joins](/docs/products/databases/tablesdb/joins), and [aggregations](/docs/products/databases/tablesdb/aggregations) through SDKs without writing SQL. For raw SQL, [Managed PostgreSQL](/products/postgres) on Appwrite Cloud runs PostgreSQL 19 (18 and 17 also supported) with connection pooling, replicas, point-in-time recovery, and up to 50 extensions including pgvector and PostGIS. Every Appwrite Pro plan includes $10/mo in database compute credits, covering one Starter dedicated database at no extra cost. Firebase handles relational data with SQL Connect, a separate PostgreSQL add-on billed through Cloud SQL.
+- In Appwrite, you [configure permissions](/docs/advanced/security/permissions) as simple role rules directly on tables and rows from the Console or SDK, and they apply across every API and Realtime. Firebase protects data with Security Rules, a separate proprietary rules language with a steeper learning curve.
 
 ## Storage
 
@@ -141,9 +143,8 @@ Messaging allows you to implement communications in your application. You can us
 
 *Differences:*
 
-- Appwrite Messaging features 12 providers to leverage major communications providers for SMS, email, and push notifications. It offers user segregation, message scheduling, and message previews as well.
-- Firebase offers the infrastructure to implement push notifications via Firebase Cloud Messaging (FCM). Appwrite doesn’t have its own infrastructure but contains a provider to implement FCM.
-- Firebase offers In-App Messaging to help you engage your app's active users through targeted, contextual messages inside the app. Appwrite does not offer this feature yet but aims to do so in the future.
+- [Appwrite Push](/docs/products/messaging/appwrite-push) is Appwrite's built-in push notification provider for Android, iOS, Web, Flutter, and React Native. You can deliver push notifications without a Firebase project, Google service account, or device tokens, with up to 7 days of offline message replay.
+- [Appwrite Messaging](/docs/products/messaging) covers push notifications, email, and SMS in one API across 15 providers (including Appwrite Push, APNs, FCM, Resend, SendGrid, Mailgun, Amazon SES, Twilio, and Vonage), with topics, targeting, scheduling, and previews. Firebase covers push via FCM and leaves email and SMS to separate external providers.
 
 ## Hosting
 
@@ -163,28 +164,23 @@ Hosting refers to the service that allows developers to deploy and serve web app
 
 # Conclusion
 
-Both Appwrite and Firebase are powerful platforms that simplify backend development and help teams focus on building great products rather than managing infrastructure. They share many similarities but take different approaches to solving the same challenges.
+**Appwrite** is the stronger choice for most modern web, mobile, and AI apps. One project gives you five database models (including Managed PostgreSQL 19 on Appwrite Cloud, Appwrite TablesDB with joins and aggregations, DocumentsDB, and VectorsDB), authentication, storage, 13+ function runtimes, built-in [Appwrite Push](/docs/products/messaging/appwrite-push) without Firebase, realtime across every service, and [Appwrite Sites](/products/sites) web hosting. Pricing stays predictable with hard budget caps and a $10/mo database compute credit on Pro, and BSD 3-Clause open source lets you self-host whenever you want.
 
-Firebase offers a mature, battle-tested ecosystem that’s deeply integrated with Google Cloud. It’s a good choice for teams looking for a managed, ready-to-use solution that scales seamlessly with minimal setup.
+**Firebase** makes sense mainly if your team is already committed to Google Cloud services and is comfortable with proprietary lock-in, separate Cloud SQL billing for relational data, and pay-as-you-go usage pricing with no hard cap.
 
-Appwrite, meanwhile, brings the benefits of open source to modern development. It provides a unified platform where you can manage authentication, databases, storage, messaging, and even hosting, all in one place. You can self-host Appwrite for full control or use Appwrite Cloud for a managed experience. This flexibility, combined with transparent pricing and a growing developer community, makes Appwrite a strong alternative for teams that want ownership and customization.
+Here is a side-by-side comparison of Appwrite and Firebase:
 
-Ultimately, the right choice depends on your priorities. If you want a managed, plug-and-play ecosystem with deep Google Cloud integrations, Firebase fits the bill. If you value openness, flexibility, and an all-in-one development experience that you can run anywhere, Appwrite is built for you.
-
-Here’s a table that compares both Appwrite and Firebase:
-
-| Feature                                                                                                                                    | Appwrite                                                                                                                                   | Firebase                                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Deployment                                                                                                                                 | Self-hosted or cloud-hosted                                                                                                                | Cloud-hosted only                                                                                                                          |
-| Free plan                                                                                                                                  | Yes, Free plan                                                                                                                             | Yes, Spark plan                                                                                                                            |
-| Paid plan                                                                                                                                  | Yes, Pro plan - $25 per month                                                                                                              | Yes, Blaze plan - Pay-as-you-go                                                                                                            |
-| Open source                                                                                                                                | Yes                                                                                                                                        | No                                                                                                                                         |
-| Database models                                                                                                                            | 5: TablesDB, DocumentsDB, VectorsDB, PostgreSQL, MySQL                                                                                     | Firestore (documents), Realtime Database (JSON tree), and SQL Connect on Cloud SQL                                                         |
-| Managed PostgreSQL                                                                                                                         | Yes, PostgreSQL 18 on dedicated compute, in beta                                                                                           | Through SQL Connect and Cloud SQL                                                                                                          |
-| Function runtimes                                                                                                                          | 13+ languages                                                                                                                              | JavaScript, TypeScript, and Python                                                                                                         |
-| Support                                                                                                                                    | Community and email                                                                                                                        | Community, Support Portal, and help center                                                                                                 |
-| Functions marketplace                                                                                                                      | Has a marketplace featuring a variety of function templates and integrations such as Discord bots, payments with Stripe, ChatGPT API, etc. | Has an extensions hub featuring pre-built functions ready to deploy.                                                                       |
-| Messaging providers                                                                                                                        | 12 providers covering SMS, email, and push notifications                                                                                   | No external providers, but offers the infrastructure for FCM and In-App Messaging                                                          |
+| Feature | Appwrite | Firebase |
+| --- | --- | --- |
+| Database models | 5: TablesDB, DocumentsDB, VectorsDB, Managed PostgreSQL 19, MySQL | Firestore (documents), Realtime Database (JSON tree), separate SQL Connect |
+| Managed PostgreSQL | PostgreSQL 19 (18 and 17 supported) on Appwrite Cloud | Separate SQL Connect add-on (extra Cloud SQL bill) |
+| Push and messaging | Appwrite Push (no Firebase) + 15 providers across push, email, and SMS | FCM push only (external providers for email and SMS) |
+| Function runtimes | 13+ languages | JavaScript, TypeScript, and Python |
+| Paid plan | Pro from $25/mo ($10/mo DB credit, 200K MAU, 2TB bandwidth, budget caps) | Blaze pay-as-you-go (no hard cap) |
+| Free plan | Yes, Free plan (75K MAU) | Yes, Spark plan (50K MAU) |
+| Functions templates | Built-in template marketplace (payments, bots, AI, and more) | Extensions hub |
+| Open source | Yes (BSD 3-Clause) | No (proprietary) |
+| Deployment | Appwrite Cloud or self-hosted (one Docker install, multi-project) | Google Cloud only |
 
 # Resources
 
