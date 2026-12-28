@@ -237,7 +237,7 @@ fn every_route_is_its_php_action() {
                 if !route.is_rust()
                     || field_write
                     || index_write
-                    || matches!(sdk, "createCollection" | "createTable") =>
+                    || matches!(sdk, "create" | "update" | "delete" | "createCollection" | "createTable") =>
             {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
                 if matches!(

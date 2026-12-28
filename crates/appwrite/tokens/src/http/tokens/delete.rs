@@ -8,16 +8,16 @@ pub const ROUTE: Route = route!(
     groups: GROUPS, labels: WRITE,
     summary: "Delete token", description: "Delete a token by its unique ID.",
     group: "tokens", auth: AUTH, content_type: "", params: ById, responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: ById) -> Result<Reply> {
     let db = ctx.db()?;
     let token = load(ctx, &db, &params.token_id).await?;
+    let payload = Token::render(ctx, &token)?;
     ctx.commit();
     db.delete_document(COLLECTION, &params.token_id).await?;
     ctx.event_param("tokenId", token.id());
-    let payload = Token::render(ctx, &token)?;
     ctx.event_payload(&payload);
     Ok(ctx.no_content())
 }

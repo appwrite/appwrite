@@ -760,6 +760,9 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
                 }
             }
             let created = db.create_document("sessions", record).await?;
+            if replaced.is_some() {
+                db.silent(db.purge_cached_document("users", &user.id)).await?;
+            }
             Ok(Stored::Created { created, linked, target, replaced })
         }
     }))
@@ -805,7 +808,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
                         restored.remove("$collection");
                         db.create_document("sessions", restored).await?;
                     }
-                    Ok(())
+                    db.silent(db.purge_cached_document("users", snapshot_doc.id())).await
                 }
             })))
             .await?;

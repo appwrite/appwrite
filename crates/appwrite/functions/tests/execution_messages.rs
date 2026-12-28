@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use appwrite_core::bus::events::ExecutionCompleted;
 use appwrite_core::config::Config;
 use appwrite_core::platform::{BootError, BoxFuture, Context, ExecutionStatus, Hooks, Measure};
-use appwrite_core::queue::Broker;
+use appwrite_core::queue::{Broker, PublishError};
 use serde_json::{Value, json};
 use support::{Commands, document, fake_redis, pools, remove_databases, seed, send_body};
 use utopia_database::Attribute;
@@ -70,7 +70,7 @@ struct Recorder {
 }
 
 impl Broker for Recorder {
-    fn publish<'a>(&'a self, queue: &'a str, message: &'a Value) -> BoxFuture<'a, Result<(), String>> {
+    fn publish<'a>(&'a self, queue: &'a str, message: &'a Value) -> BoxFuture<'a, Result<(), PublishError>> {
         self.jobs.lock().unwrap().push((queue.to_owned(), message.clone()));
         Box::pin(async { Ok(()) })
     }

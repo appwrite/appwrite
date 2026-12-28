@@ -34,6 +34,7 @@ impl Job {
                 (kind, id.unwrap_or_default(), internal_id, resource.render())
             }
         };
+        let query_keys = event::query_keys(&self.request.query);
         let base = |key: &str, value: i64| Metric {
             key: key.to_owned(),
             value,
@@ -57,7 +58,7 @@ impl Job {
             protocol: self.request.protocol.clone(),
             accept: self.request.accept.clone(),
             accept_language: self.request.accept_language.clone(),
-            query_keys: String::new(),
+            query_keys: query_keys.clone(),
         };
         let mut metrics: Vec<Metric> = self
             .metrics

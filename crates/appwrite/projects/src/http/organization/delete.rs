@@ -16,7 +16,7 @@ pub const ROUTE: Route = route!(
     summary: "Delete organization project",
     description: "Delete a project by its unique ID.",
     group: "projects", auth: AUTH, content_type: "", params: Params, responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

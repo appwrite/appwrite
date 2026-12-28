@@ -45,7 +45,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     }
     let user = match user_id.as_str() {
         "" => None,
-        CURRENT => ctx.roles_user().filter(|user| !user.id.is_empty()).cloned(),
+        CURRENT => ctx.user().filter(|user| !user.id.is_empty()).cloned(),
         id => Some(load_user(&ctx.db()?, id).await?.ok_or_else(|| Error::new(ErrorType::UserNotFound))?),
     };
 

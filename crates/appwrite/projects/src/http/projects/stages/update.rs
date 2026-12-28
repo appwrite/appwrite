@@ -40,7 +40,7 @@ pub const ROUTE: Route = route!(
     description: "/docs/references/projects/update-stage.md",
     group: "stages", auth: &["Admin"],
     params: Params, responses: &[(200, "stage")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

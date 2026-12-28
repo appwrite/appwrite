@@ -1216,6 +1216,11 @@ mod tests {
             let embeddings = route.namespace() == "embeddings";
             let resource_type = if embeddings { "embeddingsText" } else { "databases" };
             assert_eq!(route.labels().resource_type, Some(resource_type), "{}", route.path());
+            let database_write = matches!(
+                (route.method().as_str(), route.path()),
+                ("POST", "/v1/databases" | "/v1/tablesdb")
+                    | ("PUT" | "DELETE", "/v1/databases/:databaseId" | "/v1/tablesdb/:databaseId")
+            );
             let container_write = matches!(
                 (route.method().as_str(), route.path()),
                 ("POST", "/v1/databases/:databaseId/collections")
@@ -1242,7 +1247,7 @@ mod tests {
                     | ("POST", "/v1/tablesdb/:databaseId/tables/:tableId/indexes")
                     | ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/indexes/:key")
             );
-            let schema_write = container_write || field_write || index_write;
+            let schema_write = database_write || container_write || field_write || index_write;
             assert_eq!(route.labels().dry_run, write && route.is_rust() && !schema_write, "{}", route.path());
             // PHP audits no write of a transaction.
             assert_eq!(route.audit().is_some(), write && !transaction, "{}", route.path());

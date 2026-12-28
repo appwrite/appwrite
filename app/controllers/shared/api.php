@@ -68,7 +68,8 @@ Http::init()
     ->inject('lock')
     ->inject('impersonatorUser')
     ->inject('targetUser')
-    ->action(function (Route $route, Request $request, Response $response, Database $dbForPlatform, Database $dbForProject, AuditContext $auditContext, Document $project, string $projectIdFromPath, User $user, ?Document $session, array $servers, string $mode, Document $team, ?Key $apiKey, Authorization $authorization, Lock $lock, Document $impersonatorUser, User $targetUser) {
+    ->inject('utopia')
+    ->action(function (Route $route, Request $request, Response $response, Database $dbForPlatform, Database $dbForProject, AuditContext $auditContext, Document $project, string $projectIdFromPath, User $user, ?Document $session, array $servers, string $mode, Document $team, ?Key $apiKey, Authorization $authorization, Lock $lock, Document $impersonatorUser, User $targetUser, Http $utopia) {
 
         /**
          * Handle user authentication and session validation.
@@ -354,6 +355,15 @@ Http::init()
                 // Otherwise, disable authorization checks.
                 $authorization->setStatus(false);
             }
+        }
+        // A console route acts on a project whose organization cannot be found
+        elseif (
+            $project->getId() === 'console'
+            && ! $user->isEmpty()
+            && str_starts_with($route->getPath(), '/v1/projects/:projectId')
+            && ! $authorization->skip(fn () => $dbForPlatform->getDocument('projects', (string) ($utopia->match($request)?->params['projectId'] ?? '')))->isEmpty()
+        ) {
+            throw new Exception(Exception::USER_UNAUTHORIZED);
         }
 
         $scopes = \array_unique($scopes);
@@ -935,10 +945,8 @@ Http::shutdown()
             return;
         }
 
-        for ($i = 0; $i < ($count - $sessionLimit); $i++) {
-            $session = array_shift($sessions);
-            $dbForProject->deleteDocument('sessions', $session->getId());
-        }
+        $excess = \array_slice($sessions, 0, $count - $sessionLimit);
+        User::endSessions($dbForProject, $userId, \array_map(fn (Document $session): string => $session->getId(), $excess));
 
         $dbForProject->purgeCachedDocument('users', $userId);
 

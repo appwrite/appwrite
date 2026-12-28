@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?><MPD xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xsi:schemaLocation="urn:mpeg:DASH:schema:MPD:2011 http://standards.iso.org/ittf/PubliclyAvailableStandards/MPEG-DASH_schema_files/DASH-MPD.xsd"
+     profiles="urn:mpeg:dash:profile:isoff-live:2011" type="static" mediaPresentationDuration="PT12.5S" maxSegmentDuration="PT6.0S" minBufferTime="PT12.0S">
+    <ProgramInformation></ProgramInformation>
+    <ServiceDescription id="0"></ServiceDescription>
+    <Period id="0" start="PT0.0S">
+        <AdaptationSet  id="0" contentType="video" startWithSAP="1" segmentAlignment="true" frameRate="30/1" maxWidth="640" par="16:9" lang="und">
+                        <Representation  id="0-d360" mimeType="video/mp4" codecs="avc1.64001e" bandwidth="890000" width="640" height="360" sar="1:1">
+            <BaseURL>/v1/videos/rich/outputs/dash/renditions/d360/segments/</BaseURL>
+                        <SegmentList timescale="90000" startNumber="1">
+            <Initialization sourceURL="d360s0init?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                        <SegmentTimeline>
+                                <S t="0" d="540540" r="1"/>
+                                <S d="43920"/>
+                            </SegmentTimeline>
+                                                            <SegmentURL media="d360s0n0?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d360s0n1?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d360s0n2?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                        </SegmentList>
+        </Representation>
+                <Representation  id="0-d720" mimeType="video/mp4" codecs="avc1.64001e" bandwidth="2000000" width="1280" height="720" sar="1:1">
+            <BaseURL>/v1/videos/rich/outputs/dash/renditions/d720/segments/</BaseURL>
+                        <SegmentList timescale="90000" startNumber="1">
+            <Initialization sourceURL="d720s0init?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                        <SegmentTimeline>
+                                <S t="0" d="540540" r="1"/>
+                                <S d="43920"/>
+                            </SegmentTimeline>
+                                                            <SegmentURL media="d720s0n0?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d720s0n1?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d720s0n2?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                        </SegmentList>
+        </Representation>
+            </AdaptationSet>
+        <AdaptationSet  id="1" contentType="audio" startWithSAP="1" segmentAlignment="true" lang="eng">
+                <Label>eng 0</Label>
+                        <Representation  id="1-d360" mimeType="audio/mp4" codecs="mp4a.40.2" bandwidth="64000" audioSamplingRate="48000">
+            <BaseURL>/v1/videos/rich/outputs/dash/renditions/d360/segments/</BaseURL>
+                           <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2" />
+                         <SegmentList timescale="90000" startNumber="1">
+            <Initialization sourceURL="d360s1init?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                        <SegmentTimeline>
+                                <S t="0" d="540540" r="1"/>
+                                <S d="43920"/>
+                            </SegmentTimeline>
+                                                            <SegmentURL media="d360s1n0?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d360s1n1?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d360s1n2?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                        </SegmentList>
+        </Representation>
+                <Representation  id="1-d720" mimeType="audio/mp4" codecs="mp4a.40.2" bandwidth="64000" audioSamplingRate="48000">
+            <BaseURL>/v1/videos/rich/outputs/dash/renditions/d720/segments/</BaseURL>
+                           <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2" />
+                         <SegmentList timescale="90000" startNumber="1">
+            <Initialization sourceURL="d720s1init?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                        <SegmentTimeline>
+                                <S t="0" d="540540" r="1"/>
+                                <S d="43920"/>
+                            </SegmentTimeline>
+                                                            <SegmentURL media="d720s1n0?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d720s1n1?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d720s1n2?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                        </SegmentList>
+        </Representation>
+            </AdaptationSet>
+        <AdaptationSet  id="2" contentType="audio" startWithSAP="1" segmentAlignment="true" lang="eng">
+                <Label>eng 1</Label>
+                        <Representation  id="2-d360" mimeType="audio/mp4" codecs="mp4a.40.2" bandwidth="64000" audioSamplingRate="48000">
+            <BaseURL>/v1/videos/rich/outputs/dash/renditions/d360/segments/</BaseURL>
+                           <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2" />
+                         <SegmentList timescale="90000" startNumber="1">
+            <Initialization sourceURL="d360s2init?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                        <SegmentTimeline>
+                                <S t="0" d="540540" r="1"/>
+                                <S d="43920"/>
+                            </SegmentTimeline>
+                                                            <SegmentURL media="d360s2n0?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d360s2n1?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d360s2n2?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                        </SegmentList>
+        </Representation>
+                <Representation  id="2-d720" mimeType="audio/mp4" codecs="mp4a.40.2" bandwidth="64000" audioSamplingRate="48000">
+            <BaseURL>/v1/videos/rich/outputs/dash/renditions/d720/segments/</BaseURL>
+                           <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2" />
+                         <SegmentList timescale="90000" startNumber="1">
+            <Initialization sourceURL="d720s2init?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                        <SegmentTimeline>
+                                <S t="0" d="540540" r="1"/>
+                                <S d="43920"/>
+                            </SegmentTimeline>
+                                                            <SegmentURL media="d720s2n0?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d720s2n1?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d720s2n2?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                        </SegmentList>
+        </Representation>
+            </AdaptationSet>
+        <AdaptationSet  id="3" contentType="audio" startWithSAP="1" segmentAlignment="true">
+                <Label>Audio 2</Label>
+                        <Representation  id="3-d360" mimeType="audio/mp4" codecs="mp4a.40.2" bandwidth="64000" audioSamplingRate="48000">
+            <BaseURL>/v1/videos/rich/outputs/dash/renditions/d360/segments/</BaseURL>
+                           <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2" />
+                         <SegmentList timescale="90000" startNumber="1">
+            <Initialization sourceURL="d360s3init?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                        <SegmentTimeline>
+                                <S t="0" d="540540" r="1"/>
+                                <S d="43920"/>
+                            </SegmentTimeline>
+                                                            <SegmentURL media="d360s3n0?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d360s3n1?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d360s3n2?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                        </SegmentList>
+        </Representation>
+                <Representation  id="3-d720" mimeType="audio/mp4" codecs="mp4a.40.2" bandwidth="64000" audioSamplingRate="48000">
+            <BaseURL>/v1/videos/rich/outputs/dash/renditions/d720/segments/</BaseURL>
+                           <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2" />
+                         <SegmentList timescale="90000" startNumber="1">
+            <Initialization sourceURL="d720s3init?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                        <SegmentTimeline>
+                                <S t="0" d="540540" r="1"/>
+                                <S d="43920"/>
+                            </SegmentTimeline>
+                                                            <SegmentURL media="d720s3n0?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d720s3n1?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d720s3n2?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                        </SegmentList>
+        </Representation>
+            </AdaptationSet>
+        <AdaptationSet  id="4" contentType="audio" startWithSAP="1" segmentAlignment="true" lang="fr&amp;&quot;&eacute;&quot;">
+                        <Representation  id="4-d360" mimeType="audio/mp4" codecs="mp4a.40.2" bandwidth="64000" audioSamplingRate="48000">
+            <BaseURL>/v1/videos/rich/outputs/dash/renditions/d360/segments/</BaseURL>
+                           <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2" />
+                         <SegmentList timescale="90000" startNumber="1">
+            <Initialization sourceURL="d360s4init?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                        <SegmentTimeline>
+                                <S t="0" d="540540" r="1"/>
+                                <S d="43920"/>
+                            </SegmentTimeline>
+                                                            <SegmentURL media="d360s4n0?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d360s4n1?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d360s4n2?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                        </SegmentList>
+        </Representation>
+                <Representation  id="4-d720" mimeType="audio/mp4" codecs="mp4a.40.2" bandwidth="64000" audioSamplingRate="48000">
+            <BaseURL>/v1/videos/rich/outputs/dash/renditions/d720/segments/</BaseURL>
+                           <AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="2" />
+                         <SegmentList timescale="90000" startNumber="1">
+            <Initialization sourceURL="d720s4init?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                        <SegmentTimeline>
+                                <S t="0" d="540540" r="1"/>
+                                <S d="43920"/>
+                            </SegmentTimeline>
+                                                            <SegmentURL media="d720s4n0?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d720s4n1?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                    <SegmentURL media="d720s4n2?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"/>
+                                        </SegmentList>
+        </Representation>
+            </AdaptationSet>
+                  <AdaptationSet id="5" lang="eng" mimeType="text/vtt">
+             <Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle" />
+             <Representation id="capeng" bandwidth="256">
+                <BaseURL>/v1/videos/rich/outputs/dash/captions/capeng/manifest?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00</BaseURL>
+            </Representation>
+        </AdaptationSet>
+                 <AdaptationSet id="6" lang="fra" mimeType="text/vtt">
+             <Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle" />
+             <Representation id="capfra" bandwidth="256">
+                <BaseURL>/v1/videos/rich/outputs/dash/captions/capfra/manifest?project=console-project&amp;environment=env+1&amp;updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00</BaseURL>
+            </Representation>
+        </AdaptationSet>
+            </Period>
+</MPD>

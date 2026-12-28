@@ -1,0 +1,12 @@
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:6.000000
+#EXT-X-MEDIA-SEQUENCE:0
+#EXT-X-MAP:URI="/v1/videos/rich/outputs/cmaf/renditions/c360/segments/c360s1init?project=console-project&environment=env+1&updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"
+#EXTINF:6.006,
+/v1/videos/rich/outputs/cmaf/renditions/c360/segments/c360s1n0?project=console-project&environment=env+1&updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00
+#EXTINF:6.006,
+/v1/videos/rich/outputs/cmaf/renditions/c360/segments/c360s1n1?project=console-project&environment=env+1&updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00
+#EXTINF:0.488,
+/v1/videos/rich/outputs/cmaf/renditions/c360/segments/c360s1n2?project=console-project&environment=env+1&updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00
+#EXT-X-ENDLIST

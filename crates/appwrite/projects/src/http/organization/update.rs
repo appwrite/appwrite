@@ -34,7 +34,7 @@ pub const ROUTE: Route = route!(
     summary: "Update organization project",
     description: "Update a project by its unique ID.",
     group: "projects", auth: AUTH, params: Params, responses: &[ok!("project")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

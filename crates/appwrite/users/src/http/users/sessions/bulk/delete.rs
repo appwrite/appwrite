@@ -3,6 +3,8 @@
 use utopia_http::Response;
 
 use appwrite_core::Result;
+use appwrite_core::database::documents::User;
+use appwrite_core::database::reported;
 use appwrite_core::params;
 use appwrite_core::platform::params::Uid;
 use appwrite_core::platform::{ActionContext, Route};
@@ -41,10 +43,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let db = context.db()?;
     let user = base::load_for_change(&db, &user_id, &[base::SESSIONS, base::TARGETS]).await?;
     context.commit();
-    for session in &user.sessions {
-        db.delete_document("sessions", &session.id).await?;
-    }
-    db.purge_cached_document("users", &user.id).await?;
+    let ids: Vec<&str> = user.sessions.iter().map(|session| session.id.as_str()).collect();
+    User::end_sessions(&db, &user.id, &ids).await?;
+    reported(db.purge_cached_document("users", &user.id)).await?;
     context.mqtt_revoke(&user.id).await;
     context.event_param("userId", user.id.clone());
     context.event_payload(&UserModel { user: &user, render: context.render() });

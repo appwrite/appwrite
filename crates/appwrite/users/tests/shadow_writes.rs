@@ -20,7 +20,7 @@ use appwrite_core::bus::{Event, EventType, Listener, event};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
 use appwrite_core::platform::{Backends, BootError, BoxFuture, Context, Hooks, Platform, State};
-use appwrite_core::queue::Broker;
+use appwrite_core::queue::{Broker, PublishError};
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -600,7 +600,7 @@ impl Recording {
 }
 
 impl Broker for Recording {
-    fn publish<'a>(&'a self, queue: &'a str, payload: &'a Json) -> BoxFuture<'a, Result<(), String>> {
+    fn publish<'a>(&'a self, queue: &'a str, payload: &'a Json) -> BoxFuture<'a, Result<(), PublishError>> {
         self.0.lock().unwrap().push((queue.to_owned(), payload.clone()));
         Box::pin(async { Ok(()) })
     }

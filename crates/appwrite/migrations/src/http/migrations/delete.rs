@@ -17,7 +17,7 @@ pub const ROUTE: Route = route!(
     summary: "Delete migration",
     description: "/docs/references/migrations/delete-migration.md",
     auth: &["Key", "Admin"], content_type: "", params: Params, responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
