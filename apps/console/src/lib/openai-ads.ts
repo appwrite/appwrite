@@ -6,7 +6,10 @@ import {
 } from '@/lib/console-impersonation'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { isScreenshotModeActive } from '@/lib/screenshot-mode'
-import { pageUrlCarriesCredential } from '@/lib/url-credentials'
+import {
+  pageUrlCarriesCredential,
+  pageUrlWithoutCredential,
+} from '@/lib/url-credentials'
 import { measureXAds } from '@/lib/x-ads'
 
 const OPENAI_ADS_PIXEL_ID = 'CcDzUNounP4xmh6weGk33t'
@@ -234,6 +237,8 @@ async function initOpenAiAdsPixel() {
   if (hintedIdentity && hintedIdentity !== hintAtStart) {
     user = (await resolveOpenAiAdsUserData(hintedIdentity)) ?? user
   }
+  // The lookups are async: the Console may have opened a credential URL since.
+  await pageUrlWithoutCredential()
   window.oaiq?.('init', {
     pixelId: OPENAI_ADS_PIXEL_ID,
     debug: import.meta.env.DEV,
@@ -688,6 +693,9 @@ export function maybeMeasureOpenAiAdsRegistrationAfterAuth(
 async function attachOpenAiAdsUser(hint?: OpenAiAdsIdentity) {
   if (!window.oaiq || !canUseOpenAiAds() || pageUrlCarriesCredential()) return
   const user = await resolveOpenAiAdsUserData(hint)
+  // The lookup is async: the Console may have opened a credential URL since.
+  // Callers send their conversion right after this resolves.
+  await pageUrlWithoutCredential()
   if (!user) return
   const key = JSON.stringify(user)
   if (key === attachedUserKey) return

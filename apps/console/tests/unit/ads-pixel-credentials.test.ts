@@ -16,6 +16,7 @@ mock.module('@/lib/console-profiles', () => ({
 const { loadXAdsPixel, measureXAds } = await import('@/lib/x-ads')
 const { measureOpenAiAdsRegistrationCompleted } =
   await import('@/lib/openai-ads')
+const { pageUrlWithoutCredential } = await import('@/lib/url-credentials')
 
 const PENDING_REGISTRATION_KEY = 'console.openaiAds.pendingRegistrationUserId'
 const X_PIXEL_SRC = 'https://static.ads-twitter.com/uwt.js'
@@ -93,5 +94,22 @@ describe('ads pixels on a page whose URL carries a link credential', () => {
     measureOpenAiAdsRegistrationCompleted('u2')
     expect(sent).toEqual([])
     expect(sessionStorage.getItem(PENDING_REGISTRATION_KEY)).toBe('u2')
+  })
+
+  test('holds a send until the Console leaves the credential URL', async () => {
+    visit('/organizations/o1')
+    let sent = false
+    await pageUrlWithoutCredential().then(() => (sent = true))
+    expect(sent).toBe(true)
+
+    visit('/join?userId=u1&secret=abc')
+    sent = false
+    const waiting = pageUrlWithoutCredential().then(() => (sent = true))
+    await Bun.sleep(1100)
+    expect(sent).toBe(false)
+
+    visit('/organizations/o1')
+    await waiting
+    expect(sent).toBe(true)
   })
 })
