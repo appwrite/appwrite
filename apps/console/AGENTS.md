@@ -1181,6 +1181,10 @@ These flags do not grant backend permissions. Curl cannot call this browser API.
 
 - `VITE_CONSOLE_PRE_LAUNCH` – locks the site so only `/init` is public (`/` redirects there). Sign-in/sign-up stay open and return to `/init` instead of the console. `true` / `1` / `enabled` turns it on.
 
+**Console and website hosts** (unset = one host serves both):
+
+- `VITE_CONSOLE_ORIGIN` and `VITE_WEBSITE_ORIGIN` – e.g. `https://cloud.appwrite.io` and `https://appwrite.io`. With both set to different hosts, Console routes (the `_auth` and `_public` groups) load only on the Console host and website routes (`_marketing`, `/docs`) only on the website host; the other host answers with a 302 to the same path and query. `/`, `/debug`, `/player` and routes outside those groups stay on either host, and guests on the Console host's `/` go to `/sign-in`. The redirect happens in the root route's `beforeLoad`, so SSR and client navigations both cross hosts (`src/lib/console-host-split.ts`); prerendered pages are skipped on the Console host so SSR decides. Keep Console links relative: the router takes them to the right host.
+
 **Init day unlocks** (always controlled; never calendar-driven):
 
 - Default is **post-event, no banner** (`getInitMockCurrentDayDefault()` in `src/lib/init/mock-current-day.ts` → `getInitMockDayBannerExpired()`, recap mode with all days unlocked and the org promo banner hidden).
