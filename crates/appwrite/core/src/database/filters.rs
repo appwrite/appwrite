@@ -218,12 +218,16 @@ impl Filter for Passthrough {
 /// both; its signature.
 struct Encrypt(String);
 
+/// `Owner::isDedicated()`: a dedicated database, which keeps the server key.
+fn dedicated(database: &Database) -> bool {
+    !database.shared_tables() && database.namespace().is_empty()
+}
+
 #[async_trait]
 impl Filter for Encrypt {
     async fn encode(&self, value: Value, document: &Document, database: &Database) -> Result<Value> {
         let refuse = |message: String| utopia_database::Error::new(utopia_database::Kind::Runtime, message);
-        // A dedicated database keeps the server key, as `Owner::isDedicated()` tells it.
-        let dedicated = !database.shared_tables() && database.namespace().is_empty();
+        let dedicated = dedicated(database);
         // A project's row has no key to bind to while it is created, nor at version 0, until `migrate` gives
         // it one: its empty values are stored as they are. Any other value is encrypted, an empty one too.
         if let Value::Str(text) = &value
@@ -251,8 +255,9 @@ impl Filter for Encrypt {
             return Ok(Value::Null);
         }
         let stored = to_text(&value);
-        // An empty value may be stored as it is, as `filters.php`'s encode writes a new project's.
-        if super::project_keys::is_empty_value(&stored) {
+        // Only a project's row may hold an empty value as it is (see `encode`): anywhere else it is not
+        // encrypted, and does not decrypt.
+        if super::project_keys::is_empty_value(&stored) && document.collection() == "projects" && !dedicated(database) {
             return Ok(Value::from(stored.as_str()));
         }
         let fields = crypto::fields(&stored);

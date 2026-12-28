@@ -145,12 +145,18 @@ final class EncryptWriteTest extends TestCase
     }
 
     #[DataProvider('emptyValues')]
-    public function testAnEmptyValueStoredAsItIsStillReads(string $empty): void
+    public function testAnEmptyValueStoredAsItIsReadsOnlyInAProjectRow(string $empty): void
     {
-        $database = $this->projectDatabase($this->newProject('alpha'));
+        // With a key too: the row keeps what it was created with
+        $sequence = $this->newProject('alpha');
+        $this->storeRaw($this->dbForPlatform, 'projects', ['$id' => 'keyed', 'encryptionKeyVersion' => 1, 'secret' => $empty]);
+        $this->assertSame($empty, $this->read($this->dbForPlatform, 'projects', 'keyed', 'secret'));
+
+        $database = $this->projectDatabase($sequence);
         $this->storeRaw($database, 'secrets', ['$id' => 'one', 'secret' => $empty]);
 
-        $this->assertSame($empty, $this->read($database, 'secrets', 'one', 'secret'));
+        $this->expectException(\ValueError::class);
+        $this->read($database, 'secrets', 'one', 'secret');
     }
 
     /**
@@ -369,7 +375,8 @@ final class EncryptWriteTest extends TestCase
             $this->assertStringContainsString('has no encryption key version', $error->getMessage());
         }
 
-        $this->assertSame('', $this->read($database, 'secrets', 'one', 'secret'));
+        $row = $this->skip(fn () => $database->skipFilters(fn () => $database->getDocument('secrets', 'one'), ['encrypt']));
+        $this->assertSame('', $row->getAttribute('secret'));
     }
 
     public function testADatabaseOfTheProjectsOwnEncryptsWithTheVersionItWasOpenedWith(): void

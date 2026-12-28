@@ -357,8 +357,8 @@ Database::addFilter(
             return;
         }
 
-        // An empty value may be stored as it is (see encode)
-        if (\in_array($value, ['', '[]', '{}'], true)) {
+        // Only a project's row may hold an empty value as it is (see encode): anywhere else it is not encrypted, and fails
+        if (\in_array($value, ['', '[]', '{}'], true) && $document->getCollection() === 'projects' && !\Appwrite\Encryption\Project\Owner::isDedicated($database)) {
             return $value;
         }
 
