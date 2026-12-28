@@ -166,7 +166,7 @@ export const Route = createFileRoute('/_auth/verify-email')({
       throw redirect({ to: CONSOLE_ENTRY_PATH, replace: true })
     }
 
-    return { accountId: account.$id }
+    return { accountId: account.$id, isEmailMissing: !account.email }
   },
   head: () => ({ meta: [{ title: pageTitle('Verify your email') }] }),
 })
@@ -174,7 +174,8 @@ export const Route = createFileRoute('/_auth/verify-email')({
 function VerifyEmailPage() {
   const t = useT()
   const search = useSearch({ from: '/_auth/verify-email' })
-  const accountId = Route.useLoaderData()?.accountId
+  const loaderData = Route.useLoaderData()
+  const accountId = loaderData?.accountId
   const navigate = useNavigate()
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -322,17 +323,22 @@ function VerifyEmailPage() {
     },
   })
 
+  // The loader's answer is from before the address was added here.
+  const isEmailMissing =
+    Boolean(loaderData?.isEmailMissing) && !changeEmailMutation.isSuccess
+
   // A remount gives this component a new observer that reports an in-flight
   // send as idle, so the button reads pending state from the mutation cache.
   const isResending = useIsMutating({ mutationKey: RESEND_MUTATION_KEY }) > 0
 
   // Sign-up, OAuth2 and sign-in all land here, so this page sends the link;
-  // impersonators cannot write to the account.
+  // impersonators cannot write to the account. Without an address there is
+  // nowhere to send it until one is added.
   useEffect(() => {
-    if (!accountId || readSentAt(accountId) !== null) return
+    if (!accountId || isEmailMissing || readSentAt(accountId) !== null) return
     if (hasConsoleImpersonationSessionTarget()) return
     sendVerification()
-  }, [accountId, sendVerification])
+  }, [accountId, isEmailMissing, sendVerification])
 
   // When landing with userId + secret (from email link), confirm and redirect.
   // Read from URL directly so the long secret is not altered by router/search parsing.
@@ -372,6 +378,7 @@ function VerifyEmailPage() {
             ? undefined
             : changeEmailMutation.mutateAsync
         }
+        isEmailMissing={isEmailMissing}
         isResendLoading={isResending}
         resendCooldown={cooldown.secondsLeft}
         redirect={search.redirect}

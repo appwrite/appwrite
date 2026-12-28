@@ -31,12 +31,23 @@ const createChangeEmailSchema = (t: Translator) =>
     password: z.string().min(1, t('Password is required')),
   })
 
+const createAddEmailSchema = (t: Translator) =>
+  z.object({
+    email: z.string().email(t('Please enter a valid email address')),
+    password: z.string().min(8, t('Password must be at least 8 characters')),
+  })
+
 type ChangeEmailValues = z.infer<ReturnType<typeof createChangeEmailSchema>>
 
 interface VerifyEmailProps {
   onResend?: () => void
   /** Moves the account to another address; rejects when the update fails, keeping the form open. */
   onChangeEmail?: (values: ChangeEmailValues) => Promise<unknown>
+  /**
+   * The account has no address, as after an OAuth2 sign-in that withheld it.
+   * It has no password either, so the form sets a first one.
+   */
+  isEmailMissing?: boolean
   isResendLoading?: boolean
   /** Seconds until another email may be sent; the resend button waits until it reaches 0. */
   resendCooldown?: number
@@ -51,6 +62,7 @@ interface VerifyEmailProps {
 export function VerifyEmail({
   onResend,
   onChangeEmail,
+  isEmailMissing = false,
   isResendLoading,
   resendCooldown = 0,
   redirect,
@@ -62,7 +74,9 @@ export function VerifyEmail({
   const [isSigningOutToSignIn, setIsSigningOutToSignIn] = useState(false)
   const [isChangingEmail, setIsChangingEmail] = useState(false)
   const form = useForm<ChangeEmailValues>({
-    resolver: zodResolver(createChangeEmailSchema(t)),
+    resolver: zodResolver(
+      isEmailMissing ? createAddEmailSchema(t) : createChangeEmailSchema(t),
+    ),
     defaultValues: { email: '', password: '' },
   })
 
@@ -87,7 +101,7 @@ export function VerifyEmail({
     }
   }
 
-  if (isChangingEmail && status === 'pending') {
+  if ((isChangingEmail || isEmailMissing) && status === 'pending') {
     return (
       <AuthFlowIllustrationCard illustration={<AuthFlowIllustrationColumn />}>
         <Form {...form}>
@@ -96,11 +110,17 @@ export function VerifyEmail({
             className="space-y-6"
           >
             <div className="space-y-2">
-              <AuthFlowTitle>{t('Change your email')}</AuthFlowTitle>
+              <AuthFlowTitle>
+                {isEmailMissing ? t('Add your email') : t('Change your email')}
+              </AuthFlowTitle>
               <AuthFlowDescription>
-                {t(
-                  'Enter the right address and your password. We will send a new verification link there.',
-                )}
+                {isEmailMissing
+                  ? t(
+                      'Your account has no email address yet. Enter one and choose a password. We will send a verification link there.',
+                    )
+                  : t(
+                      'Enter the right address and your password. We will send a new verification link there.',
+                    )}
               </AuthFlowDescription>
             </div>
             <div className="space-y-4">
@@ -126,7 +146,9 @@ export function VerifyEmail({
                     <FormControl>
                       <Input
                         type="password"
-                        autoComplete="current-password"
+                        autoComplete={
+                          isEmailMissing ? 'new-password' : 'current-password'
+                        }
                         {...field}
                       />
                     </FormControl>
@@ -142,20 +164,32 @@ export function VerifyEmail({
                 className="w-full"
                 disabled={form.formState.isSubmitting}
               >
-                {t('Update email')}
+                {isEmailMissing ? t('Add email') : t('Update email')}
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                className="w-full"
-                disabled={form.formState.isSubmitting}
-                onClick={() => {
-                  form.reset()
-                  setIsChangingEmail(false)
-                }}
-              >
-                {t('Cancel')}
-              </Button>
+              {isEmailMissing ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="w-full"
+                  disabled={form.formState.isSubmitting || isSigningOutToSignIn}
+                  onClick={handleSignIn}
+                >
+                  {t('Sign out')}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="w-full"
+                  disabled={form.formState.isSubmitting}
+                  onClick={() => {
+                    form.reset()
+                    setIsChangingEmail(false)
+                  }}
+                >
+                  {t('Cancel')}
+                </Button>
+              )}
             </div>
           </form>
         </Form>
