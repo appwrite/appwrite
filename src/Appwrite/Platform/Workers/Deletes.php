@@ -2570,6 +2570,16 @@ class Deletes extends Action
         $dbForProject = $getProjectDB($project);
         $videoInternalId = $document->getSequence();
 
+        // Keys first, before any file: should the rest fail part way, what is
+        // left behind is encrypted media no licence can open any more. Only a
+        // protected video has keys, which keeps a project whose migration has
+        // not added the collection yet off it.
+        if ($document->getAttribute('protection', 'none') !== 'none') {
+            VideosBase::deleteMatchingDocuments($dbForProject, 'videosDrmKeys', [
+                Query::equal('videoInternalId', [$videoInternalId]),
+            ]);
+        }
+
         VideosBase::deleteMatchingDocuments($dbForProject, 'videosTimelines', [
             Query::equal('videoInternalId', [$videoInternalId]),
         ]);
