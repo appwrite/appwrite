@@ -29,13 +29,14 @@ export const Route = createFileRoute('/vs-php/')({
   component: VsPhp,
 })
 
-const BAR: Record<Status, string> = { rust: 'bg-ok', partial: 'bg-progress', switchable: 'bg-started', planned: 'bg-planned/40' }
+const BAR: Record<Status, string> = { rust: 'bg-ok', partial: 'bg-progress', switchable: 'bg-started', planned: 'bg-planned/40', unplanned: '' }
 
 /** The move in one box: libraries on Rust of all the PHP ones, as a bar by status, and the classes and lines on each side. */
 function Progress({ index }: { index: Index }) {
   const debug = useDebug()
   const shown = index.libraries.filter((l) => listed(l, debug))
   const php = shown.filter((l) => l.php)
+  const moving = php.filter((l) => l.status !== 'unplanned')
   const count = (s: Status) => php.filter((l) => l.status === s).length
   return (
     <div className="grid min-w-0 gap-3 border border-border bg-card p-4">
@@ -44,8 +45,8 @@ function Progress({ index }: { index: Index }) {
         <span className="text-[13px] text-muted-foreground tabular-nums">{progressLine(shown)}</span>
       </div>
       <div className="flex h-2 overflow-hidden rounded-full bg-muted">
-        {STATUSES.map((s) => (
-          <span key={s} className={BAR[s]} style={{ width: `${(count(s) / (php.length || 1)) * 100}%` }} />
+        {STATUSES.filter((s) => s !== 'unplanned').map((s) => (
+          <span key={s} className={BAR[s]} style={{ width: `${(count(s) / (moving.length || 1)) * 100}%` }} />
         ))}
       </div>
       <p className="m-0 text-[12.5px] text-muted-foreground">
@@ -77,7 +78,7 @@ function MigrationRow({ lib }: { lib: LibrarySummary }) {
         </span>
         <span className="truncate font-mono text-[11px] text-muted-foreground">
           {lib.php?.package}
-          {lib.rust ? ` → ${lib.rust.name}` : ''}
+          {lib.rust ? ` → ${lib.rust.name}` : lib.replacement ? ` → ${lib.replacement}` : ''}
         </span>
       </span>
       <span className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums sm:justify-end">
