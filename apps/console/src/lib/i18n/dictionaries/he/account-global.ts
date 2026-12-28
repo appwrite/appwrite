@@ -402,6 +402,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Failed to send verification email': 'שליחת אימייל האימות נכשלה',
   'Forgot your password?': 'שכחתם את הסיסמה?',
   'Go to console': 'מעבר לקונסולה',
+  'Sign in to your account': 'התחברו לחשבון שלכם',
   'Sign in with Bitbucket': 'התחברות עם Bitbucket',
   'Sign in with GitHub': 'התחברות עם GitHub',
   'Sign in with GitLab': 'התחברות עם GitLab',
@@ -453,6 +454,11 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Enter the right address and your password. We will send a new verification link there.':
     'הזינו את הכתובת הנכונה ואת הסיסמה שלכם. נשלח אליה קישור אימות חדש.',
   'Wrong email?': 'האימייל שגוי?',
+  'This account has no email address yet.': 'לחשבון הזה עדיין אין כתובת אימייל.',
+  'Add your email': 'הוסיפו את האימייל שלכם',
+  'Add email': 'הוספת אימייל',
+  'Your account has no email address yet. Enter one and choose a password. We will send a verification link there.':
+    'לחשבון שלכם עדיין אין כתובת אימייל. הזינו כתובת ובחרו סיסמה. נשלח אליה קישור אימות.',
   'Verify your email': 'אמתו את האימייל שלכם',
   'Verifying your email': 'מאמת את האימייל שלכם',
   // pragma: allowlist secret

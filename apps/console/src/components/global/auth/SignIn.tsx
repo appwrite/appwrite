@@ -25,6 +25,7 @@ import {
   AuthFlowTitle,
 } from '@/components/global/auth/AuthFlowCard'
 import { AuthFlowIllustrationColumn } from '@/components/global/auth/AuthFlowShell'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useDebugMode } from '@/components/global/providers/DebugMode'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
@@ -38,7 +39,6 @@ import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT, type Translator } from '@/lib/i18n/translate'
 import { BitbucketIcon, GitHubIcon, GitLabIcon } from '@/lib/vcs/providers'
 
-// Google's standard four-color "G"; its branding rules forbid a monochrome one.
 function ChatGPTIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -53,6 +53,7 @@ function ChatGPTIcon({ className }: { className?: string }) {
   )
 }
 
+// Google's standard four-color "G"; its branding rules forbid a monochrome one.
 function GoogleIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -318,6 +319,7 @@ export function SignIn({
 }: SignInProps) {
   const t = useT()
   const { isDebugModeOpen } = useDebugMode()
+  const { features } = useConsoleProfile()
   const schema =
     mode === 'sign-in' ? createLoginSchema(t) : createSignUpSchema(t)
   const form = useForm<FormValues>({
@@ -541,23 +543,25 @@ export function SignIn({
                     {oauthProviderLabel('google', mode, t)}
                   </Button>
                 </div>
-                <div className="relative">
-                  {mode === 'sign-in' && lastLoginMethod === 'chatgpt' && (
-                    <LastUsedBadge>{t('Last used')}</LastUsedBadge>
-                  )}
-                  <Button
-                    variant="outline"
-                    type="button"
-                    data-provider="chatgpt"
-                    data-oai-siwc-button
-                    className="h-9 w-full"
-                    onClick={() => onOAuthLogin('chatgpt')}
-                    disabled={!!oauthLoading || formBusy}
-                  >
-                    <ChatGPTIcon className="size-4" />
-                    {oauthProviderLabel('chatgpt', mode, t)}
-                  </Button>
-                </div>
+                {features.accountChatGPT && (
+                  <div className="relative">
+                    {mode === 'sign-in' && lastLoginMethod === 'chatgpt' && (
+                      <LastUsedBadge>{t('Last used')}</LastUsedBadge>
+                    )}
+                    <Button
+                      variant="outline"
+                      type="button"
+                      data-provider="chatgpt"
+                      data-oai-siwc-button
+                      className="h-9 w-full"
+                      onClick={() => onOAuthLogin('chatgpt')}
+                      disabled={!!oauthLoading || formBusy}
+                    >
+                      <ChatGPTIcon className="size-4" />
+                      {oauthProviderLabel('chatgpt', mode, t)}
+                    </Button>
+                  </div>
+                )}
                 <div className="oauth-login-row">
                   {VCS_OAUTH_PROVIDERS.map(({ id, Icon }) => {
                     const label = oauthProviderLabel(id, mode, t)
