@@ -3,8 +3,10 @@
 namespace Appwrite\Platform\Modules\Project\Http\Project\Policies\Integrity;
 
 use Appwrite\Event\Event;
+use Appwrite\Extend\Exception;
 use Appwrite\Integrity\Mode;
 use Appwrite\Integrity\Token;
+use Appwrite\Network\Platform;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -44,7 +46,7 @@ class Update extends Action
                 group: 'policies',
                 name: 'updateIntegrityPolicy',
                 description: <<<EOT
-                Update the integrity policy, which decides whether client requests must prove they come from your genuine app. Each platform's integrity provider issues the proof, which the client exchanges for an integrity token. In monitor mode requests without a valid token are counted but let through, so you can see what enforcing would block. In enforced mode they are rejected. Requests with an API key are never checked. The duration sets how long each integrity token lasts before the client creates a new one.
+                Update the integrity policy, which decides whether client requests must prove they come from your genuine app. Each platform's integrity provider issues the proof, which the client exchanges for an integrity token. In monitor mode requests without a valid token are counted but let through, so you can see what enforcing would block. In enforced mode they are rejected, so it is only available to projects without web, Windows or Linux platforms, whose apps have no check to pass. If one is added later, its requests are rejected too. Requests with an API key are never checked. The duration sets how long each integrity token lasts before the client creates a new one.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -73,6 +75,15 @@ class Update extends Action
         Authorization $authorization,
         Event $queueForEvents,
     ): void {
+        // Their apps have no check to pass, and exempting them would let a script claim to be one
+        if ($mode === Mode::Enforced->value) {
+            foreach ($project->getAttribute('platforms', []) as $platform) {
+                if (\in_array($platform->getAttribute('type'), [Platform::TYPE_WEB, Platform::TYPE_WINDOWS, Platform::TYPE_LINUX], true)) {
+                    throw new Exception(Exception::INTEGRITY_PLATFORM_UNSUPPORTED, 'Enforced mode is only available to projects with just mobile apps. Remove the web, Windows and Linux platforms, or use monitor mode.');
+                }
+            }
+        }
+
         $auths = $project->getAttribute('auths', []);
         $auths['integrity'] = $mode;
         if ($duration !== null) {

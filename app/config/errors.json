@@ -1393,7 +1393,7 @@
     },
     "integrity_platform_unsupported": {
         "name": "integrity_platform_unsupported",
-        "description": "No integrity provider is set up for the platform this request comes from. Set one up in the platform's integrity settings.",
+        "description": "The platform has no integrity provider. Set one up in the Android platform's integrity settings, or use monitor mode when the project has web, Windows or Linux platforms.",
         "code": 400
     },
     "integrity_provider_unavailable": {
