@@ -22,7 +22,7 @@ faqs:
   - question: "Which languages do Nhost Functions support?"
     answer: "Nhost Functions run Node.js, written in JavaScript or TypeScript. Other languages require Nhost Run, which deploys your own Docker containers. Appwrite Functions support Node.js, Python, Go, PHP, Ruby, Dart, Bun, Deno, Rust, .NET, Java, and Kotlin on Appwrite Cloud. Self-hosted Appwrite additionally supports Swift and C++."
   - question: "How much does Nhost cost compared to Appwrite?"
-    answer: "Nhost has a free Starter plan limited to one project that pauses after one week of inactivity, Pro from $25 per month, and Team from $599 per month. Appwrite has a free plan and Pro from $25 per month, and the Appwrite plan also covers messaging and frontend hosting."
+    answer: "Nhost has a free Starter plan limited to one active project that pauses after one week of inactivity, Pro from $25 per month, and Team from $599 per month. Appwrite has a free plan and Pro from $25 per month, and the Appwrite plan also covers messaging and frontend hosting."
   - question: "How do I migrate from Nhost to Appwrite?"
     answer: "Use the Nhost migration in the Appwrite Console. Enter your Nhost region, subdomain, database credentials, and admin secret, then choose what to move. Users, databases, and files are migrated automatically, with rows migrated partially. Functions are moved manually because of runtime differences, and OAuth users sign in again after the move."
 ---
