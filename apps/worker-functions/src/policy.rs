@@ -1,0 +1,38 @@
+use std::future::Future;
+
+use crate::config::Config;
+use crate::events::ProjectContext;
+
+/// Decides whether an event or scheduled run may start.
+pub trait RunPolicy: Send + Sync {
+    /// Called before each run, once per subscribed function for an event.
+    ///
+    /// `Ok(Some(reason))` skips the run with `execution.skipped = reason`. `Err` runs nothing and
+    /// returns the message to the queue. Executions created through the API are not asked about:
+    /// the API checked them.
+    fn before_run(
+        &self,
+        project: &ProjectContext,
+        function_id: &str,
+    ) -> impl Future<Output = Result<Option<String>, String>> + Send;
+}
+
+/// Standard Appwrite policy: every run may start.
+#[derive(Debug, Clone, Copy)]
+pub struct DefaultRunPolicy;
+
+impl RunPolicy for DefaultRunPolicy {
+    async fn before_run(&self, _project: &ProjectContext, _function_id: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+}
+
+/// Read-only context handed to a custom [`RunPolicy`] builder in [`crate::run_with`].
+pub struct PolicyContext<'a> {
+    /// Loaded runtime configuration.
+    pub config: &'a Config,
+    /// Resolved platform table namespace (e.g. `_console`).
+    pub platform_namespace: &'a str,
+    /// Resolved console database DSN.
+    pub console_dsn: &'a str,
+}

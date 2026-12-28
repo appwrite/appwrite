@@ -208,6 +208,7 @@ dependencies = [
  "utopia-telemetry",
  "utopia-user-agent",
  "utopia-validators",
+ "worker-functions",
 ]
 
 [[package]]
@@ -7668,6 +7669,42 @@ dependencies = [
  "group",
  "hybrid-array",
  "primefield",
+]
+
+[[package]]
+name = "worker-functions"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "appwrite-runtimes",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "hex",
+ "md-5 0.10.6",
+ "mongodb",
+ "mysql_async",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "redis",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "tokio-postgres",
+ "utopia-auth",
+ "utopia-cache",
+ "utopia-client",
+ "utopia-config",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-lock",
+ "utopia-php-std",
+ "utopia-queue",
+ "utopia-span",
+ "utopia-system",
+ "utopia-telemetry",
+ "utopia-validators",
+ "zeroize",
 ]
 
 [[package]]
