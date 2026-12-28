@@ -68,9 +68,6 @@ class Encryption extends Action
 
     private int $pause = 0;
 
-    /** @var callable(int): void */
-    private $sleep;
-
     public static function getName(): string
     {
         return 'encryption';
@@ -96,10 +93,9 @@ class Encryption extends Action
     /**
      * @param callable(Document): Database $getProjectDB
      * @param (callable(Document): Device)|null $getDeviceForFiles
-     * @param (callable(int): void)|null $sleep Waits the given milliseconds
      * @return int How many documents, or moving onto project keys values, were found or re-encrypted
      */
-    public function action(bool|string $commit, string $after, int|string $batch, string $only, string $to, int|string $pause, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null, ?callable $sleep = null): int
+    public function action(bool|string $commit, string $after, int|string $batch, string $only, string $to, int|string $pause, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null): int
     {
         $moving = $to === self::TO_PROJECT_KEYS;
         $documents = \in_array($only, ['', 'documents'], true);
@@ -112,7 +108,6 @@ class Encryption extends Action
         $this->to = $to;
         $this->dbForPlatform = $dbForPlatform;
         $this->pause = (int) $pause;
-        $this->sleep = $sleep ?? fn (int $milliseconds) => \usleep($milliseconds * 1000);
 
         $unit = $moving ? ' values' : ' documents';
 
@@ -271,6 +266,11 @@ class Encryption extends Action
         return $total;
     }
 
+    protected function wait(int $milliseconds): void
+    {
+        \usleep($milliseconds * 1000);
+    }
+
     /**
      * The platform rows a project owns, as collection and the queries that narrow the walk to them.
      *
@@ -410,7 +410,7 @@ class Encryption extends Action
             }
 
             if ($written > 0 && $this->pause > 0) {
-                ($this->sleep)($this->pause);
+                $this->wait($this->pause);
             }
 
             $cursor = \end($documents) ?: null;
@@ -539,7 +539,7 @@ class Encryption extends Action
 
                 // As for documents: a wait after each batch of files written
                 if ($count % $batch === 0 && $this->pause > 0) {
-                    ($this->sleep)($this->pause);
+                    $this->wait($this->pause);
                 }
             }
         }

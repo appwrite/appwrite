@@ -528,8 +528,22 @@ final class EncryptionProjectKeysTest extends TestCase
     private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents', string $after = '', ?\Closure $sleep = null): int
     {
         $provisioner = $this->createStub(Provisioner::class);
+        $sleep ??= function (int $milliseconds): void {
+            $this->pauses[] = $milliseconds;
+        };
+        $task = new class ($sleep) extends Encryption {
+            public function __construct(private readonly \Closure $sleep)
+            {
+                parent::__construct();
+            }
 
-        return new Encryption()->action(
+            protected function wait(int $milliseconds): void
+            {
+                ($this->sleep)($milliseconds);
+            }
+        };
+
+        return $task->action(
             $commit ? 'true' : 'false',
             $after,
             $batch,
@@ -540,9 +554,6 @@ final class EncryptionProjectKeysTest extends TestCase
             fn () => $this->dbForProject,
             $provisioner,
             new Keys($this->dbForPlatform, new Env()),
-            sleep: $sleep ?? function (int $milliseconds): void {
-                $this->pauses[] = $milliseconds;
-            },
         );
     }
 
