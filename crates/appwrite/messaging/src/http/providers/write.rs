@@ -266,7 +266,7 @@ impl Revision {
 
     pub async fn save(mut self, context: &mut ActionContext<'_>, enabled: Option<bool>) -> Result<Response> {
         // Storing only what was sent would drop the rest.
-        if self.unreadable && (enabled == Some(true) || self.updates.get("credentials").is_some()) {
+        if self.unreadable && !self.kind.credentials.is_empty() {
             return Err(Error::internal("The provider's stored credentials can't be decrypted."));
         }
         if enabled == Some(true) && !self.complete() {
