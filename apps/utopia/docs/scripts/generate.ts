@@ -73,7 +73,7 @@ const git = async (...args: string[]) => (await $`git -C ${root} ${args}`.quiet(
 function title(slug: string) {
   const named: Record<string, string> = { clickhouse: 'ClickHouse', openapi: 'OpenAPI' }
   if (named[slug]) return named[slug]
-  if (['http', 'dns', 'dsn', 'cdn', 'cli', 'smtp', 'mqtt', 'nats', 'vcs', 'di'].includes(slug)) return slug.toUpperCase()
+  if (['http', 'dns', 'dsn', 'cdn', 'cli', 'smtp', 'mqtt', 'nats', 'vcs', 'svg', 'di'].includes(slug)) return slug.toUpperCase()
   const words = slug.split('-').join(' ')
   return words[0].toUpperCase() + words.slice(1)
 }
@@ -251,6 +251,14 @@ async function rustdoc(name: string, version: string): Promise<Rustdoc | null> {
     throw new Error(`${name}: rustdoc JSON format ${doc.format_version}, this script reads ${FORMAT}. Update the printers in scripts/generate.ts.`)
   }
   return doc
+}
+
+/** The newest version of a crate on crates.io; null when it was never published. */
+async function published(name: string): Promise<string | null> {
+  const response = await fetch(`https://crates.io/api/v1/crates/${name}`, { headers: { 'User-Agent': 'utopia-docs (https://github.com/appwrite/appwrite)' } })
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error(`crates.io did not answer for ${name}: ${response.status}`)
+  return ((await response.json()) as Json).crate.max_version
 }
 
 /** The day crates.io published this version of a crate. */
@@ -611,8 +619,9 @@ const unlisted = new Set(taxonomy.unlisted)
 // list leaves them out otherwise, and the site-wide figures never count them.
 const debugOnly = new Set(taxonomy.debug ?? [])
 
-// Published crates only: a crate's page is its docs.rs reference, so one not yet on crates.io waits for its release.
+// Published crates only. One whose documentation docs.rs failed to build is listed without its reference.
 const docs = new Map<string, Rustdoc>()
+const versions = new Map<string, string>()
 const crates = []
 // Every crate, published or not: an unpublished one still owns its PHP namespace (the extension can serve
 // `Utopia\Geo\…` before utopia-geo is on crates.io).
@@ -622,11 +631,14 @@ for (const dir of readdirSync(join(root, 'crates/utopia')).map((d) => `crates/ut
   every.push(c)
   if (unlisted.has(c.slug)) continue
   const doc = await rustdoc(c.name, c.version)
-  if (!doc) {
-    console.warn(`${c.name}: not on docs.rs yet, left off the site`)
+  const version = doc?.crate_version ?? (await published(c.name))
+  if (!version) {
+    console.warn(`${c.name}: not on crates.io yet, left off the site`)
     continue
   }
-  docs.set(c.name, doc)
+  if (doc) docs.set(c.name, doc)
+  else console.warn(`${c.name}: docs.rs has no documentation for ${version}, listed without its reference`)
+  versions.set(c.name, version)
   crates.push(c)
 }
 const slugOf = new Map(crates.map((c) => [c.name, c.slug]))
@@ -775,8 +787,9 @@ const github = await organization()
 const summaries: LibrarySummary[] = []
 for (const c of crates) {
   const php = packages.get(c.slug)
-  const doc = docs.get(c.name)!
-  const { modules, items, reexports } = reference(doc, c.dir)
+  const doc = docs.get(c.name)
+  const version = versions.get(c.name)!
+  const { modules, items, reexports } = doc ? reference(doc, c.dir) : { modules: [], items: [], reexports: [] }
   const guide = exists(`${c.dir}/guide.md`) ? blocks(read(`${c.dir}/guide.md`)) : []
   const overview = modules.find((m) => !m.path)
   // The crate root's page and the library's overview leave out the closing `# PHP` section.
@@ -829,8 +842,8 @@ for (const c of crates) {
       name: c.name,
       crate: c.name.split('-').join('_'),
       dir: c.dir,
-      version: doc.crate_version,
-      docs: `https://docs.rs/${c.name}/${doc.crate_version}`,
+      version,
+      docs: `https://docs.rs/${c.name}/${version}`,
       repository: `https://github.com/utopia-rs/${mirror}`,
       stars: github?.stars.get(mirror) ?? null,
     },
@@ -844,7 +857,7 @@ for (const c of crates) {
       appwrite: usage.get(c.slug) ?? 0,
     },
     size: { rust: count(files(`${c.dir}/src`, '.rs')), php: php?.dir ? count(sources(php.dir)) : null },
-    released: await released(c.name, doc.crate_version),
+    released: await released(c.name, version),
     bench: bench ? benchSummary(bench) : null,
   }
   summaries.push(summary)
