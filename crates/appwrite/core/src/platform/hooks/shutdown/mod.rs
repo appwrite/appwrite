@@ -35,13 +35,12 @@ use std::time::Duration;
 use bytes::Bytes;
 use http::StatusCode;
 use serde_json::Value;
-use serde_json::value::RawValue;
 use utopia_database::Authorization;
 
 use crate::auth::{KeyType, roles};
 use crate::database::Project;
 use crate::database::documents::User;
-use crate::event::{self, FunctionMessage, WebhookMessage};
+use crate::event::{self, FunctionMessage, Text, WebhookMessage};
 use crate::geo::Geo;
 use crate::platform::context::{Context, Mode};
 use crate::platform::hooks::init::usage_context::RequestInfo;
@@ -174,7 +173,7 @@ pub(in crate::platform) fn prepare(
     // The `session` group's session limit: the user of the session created.
     let session_user = if context.route.has_group(Group::Session) && status.as_u16() < 400 {
         let named = || {
-            let body = status.is_success().then(|| serde_json::from_slice::<Value>(&body).ok()).flatten()?;
+            let body = status.is_success().then(|| crate::answer::read(&body)).flatten()?;
             body.get("userId").and_then(Value::as_str).map(str::to_owned)
         };
         context.events.session_user.clone().or_else(named).filter(|id| !id.is_empty())
@@ -345,8 +344,8 @@ impl UsageResource {
         match self {
             Self::Path(path) => path.clone(),
             Self::Template { template, request, response } => {
-                let payload = match response.as_ref().map(|body| serde_json::from_slice::<Value>(body)) {
-                    Some(Ok(Value::Object(payload))) => payload,
+                let payload = match response.as_ref().and_then(|body| crate::answer::read(body)) {
+                    Some(Value::Object(payload)) => payload,
                     _ => serde_json::Map::new(),
                 };
                 cache_write::render(template, request, &payload)
@@ -357,10 +356,9 @@ impl UsageResource {
 
 /// An event's payload as queued: the response's, or PHP's empty array
 /// (`$queueForEvents`'s payload when no response sets one).
-fn raw(bytes: &Bytes) -> Box<RawValue> {
+fn raw(bytes: &Bytes) -> Text<'static> {
     let text = std::str::from_utf8(bytes).unwrap_or("[]");
-    RawValue::from_string(if text.is_empty() { "[]".to_owned() } else { text.to_owned() })
-        .unwrap_or_else(|_| RawValue::from_string("[]".to_owned()).expect("valid json"))
+    Text::new(text).unwrap_or_else(|_| Text::new("[]").expect("valid json"))
 }
 
 impl Job {

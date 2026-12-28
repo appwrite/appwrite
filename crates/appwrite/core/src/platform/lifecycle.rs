@@ -226,10 +226,10 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
     if !run.wants_effects() {
         return response;
     }
-    let body = match serde_json::from_slice::<serde_json::Value>(&body) {
-        Ok(json) => json,
-        Err(_) if body.is_empty() => serde_json::Value::Null,
-        Err(_) => serde_json::Value::String(String::from_utf8_lossy(&body).into_owned()),
+    let body = match crate::answer::read(&body) {
+        Some(json) => json,
+        None if body.is_empty() => serde_json::Value::Null,
+        None => serde_json::Value::String(String::from_utf8_lossy(&body).into_owned()),
     };
     let envelope = serde_json::json!({
         "mode": run.mode().as_str(),

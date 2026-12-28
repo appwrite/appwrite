@@ -57,6 +57,7 @@ utopia-pools.workspace = true
 utopia-abuse = { workspace = true, features = ["redis", "recaptcha"] }
 utopia-lock.workspace = true
 utopia-query.workspace = true
+utopia-queue.workspace = true
 utopia-schedule = { path = "../../utopia/schedule" }
 utopia-mongo.workspace = true
 utopia-span.workspace = true

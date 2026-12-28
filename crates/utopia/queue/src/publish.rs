@@ -647,7 +647,7 @@ struct Envelope<'a> {
 
 /// Seconds from an envelope's `timestamp` to `now`, 0 when it has none that can be read.
 fn waited(envelope: &[u8], now: i64) -> u64 {
-    let envelope: Value = serde_json::from_slice(envelope).unwrap_or_default();
+    let envelope: Value = crate::json::read_value(envelope).unwrap_or_default();
     envelope["timestamp"].as_i64().map_or(0, |timestamp| u64::try_from(now.saturating_sub(timestamp)).unwrap_or(0))
 }
 
@@ -695,6 +695,12 @@ mod tests {
         assert_eq!(waited(&envelope, 1_699_999_999), 0);
         assert_eq!(waited(b"\x82\xa3pid", 1_700_000_061), 0);
         assert_eq!(waited(b"{}", 1_700_000_061), 0);
+        // Nested as deep as a job may be, and past what is read.
+        let nested = |levels: usize| {
+            format!(r#"{{"timestamp":1700000000,"payload":{}{}}}"#, "[".repeat(levels), "]".repeat(levels))
+        };
+        assert_eq!(waited(nested(514).as_bytes(), 1_700_000_061), 61);
+        assert_eq!(waited(nested(544).as_bytes(), 1_700_000_061), 0);
     }
 
     const STORED: &str = r#"{"stream":"Q_Q","seq":1}"#;

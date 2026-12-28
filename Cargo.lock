@@ -383,6 +383,7 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
+ "utopia-queue",
  "utopia-schedule",
  "utopia-span",
  "utopia-storage",

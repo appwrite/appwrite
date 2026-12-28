@@ -137,7 +137,7 @@ impl Nats {
             self.park(&message).await?;
             return Ok(None);
         }
-        match serde_json::from_slice::<Envelope>(&message.payload) {
+        match crate::json::read::<Envelope>(&message.payload) {
             Ok(envelope) => {
                 let (attempts, is_last_attempt) = delivery_progress(delivered, self.max_deliver);
                 Ok(Some(Delivery {
