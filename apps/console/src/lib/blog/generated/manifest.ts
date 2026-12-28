@@ -26,7 +26,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "date": "2026-12-28",
     "lastUpdated": "2026-12-28",
     "timeToRead": 8,
-    "author": "aditya-oberai",
+    "author": "luke-silver",
     "category": "performance, comparisons",
     "featured": false,
     "cover": "/images/blog/utopia-for-rust-benchmarks/cover.avif",
