@@ -38,7 +38,6 @@ import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT, type Translator } from '@/lib/i18n/translate'
 import { BitbucketIcon, GitHubIcon, GitLabIcon } from '@/lib/vcs/providers'
 
-// Google's standard four-color "G"; its branding rules forbid a monochrome one.
 function ChatGPTIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -53,6 +52,7 @@ function ChatGPTIcon({ className }: { className?: string }) {
   )
 }
 
+// Google's standard four-color "G"; its branding rules forbid a monochrome one.
 function GoogleIcon({ className }: { className?: string }) {
   return (
     <svg
