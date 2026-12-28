@@ -51,6 +51,9 @@ final class EncryptionProjectKeysTest extends TestCase
 
     private Database $dbForProject;
 
+    /** @var array<string, Database> Databases of the projects beside `project`, by project ID */
+    private array $others = [];
+
     private Document $project;
 
     private Document $bucket;
@@ -261,7 +264,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $keyed = $this->keyed();
         $this->raw($this->dbForProject, 'variables', ['$id' => 'keyed', 'value' => $keyed]);
 
-        $found = new Encryption()->action('false', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class), new Keys($this->dbForPlatform, new Env()));
+        $found = new Encryption()->action('false', '', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class), new Keys($this->dbForPlatform, new Env()));
 
         // A value under a project key records the master key version, which is not a global key version to rotate
         $this->assertSame(0, $found);
@@ -275,7 +278,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->raw($this->dbForProject, 'variables', ['$id' => 'null', 'value' => $value]);
 
         $moved = $this->move(commit: false);
-        $rotated = new Encryption()->action('false', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class), new Keys($this->dbForPlatform, new Env()));
+        $rotated = new Encryption()->action('false', '', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class), new Keys($this->dbForPlatform, new Env()));
 
         $this->assertSame(0, $moved);
         $this->assertSame(0, $rotated);
@@ -434,6 +437,76 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame($before, $this->stored());
     }
 
+    public function testProjectIdMovesThatProjectAlone(): void
+    {
+        $other = $this->other('other');
+        $databases = ['project' => $this->dbForProject, 'other' => $this->others['other']];
+        foreach (['project' => $this->project, 'other' => $other] as $id => $project) {
+            $sequence = $project->getSequence();
+            $this->raw($databases[$id], 'variables', ['$id' => 'first', 'value' => $this->legacy($id)]);
+            $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'hook-' . $id, 'projectInternalId' => $sequence, 'httpPass' => $this->legacy($id)]);
+            $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'schedule-' . $id, 'resourceType' => SCHEDULE_RESOURCE_TYPE_FUNCTION, 'projectId' => $id, 'projectInternalId' => $sequence, 'region' => 'default', 'data' => $this->legacy($id)]);
+        }
+        $this->raw($this->dbForPlatform, 'users', ['$id' => 'admin', 'password' => $this->legacy('hash')]);
+        $rest = fn (): array => [
+            'smtp' => $this->envelopeRaw($this->dbForPlatform, 'projects', 'other', 'smtp'),
+            'httpPass' => $this->envelopeRaw($this->dbForPlatform, 'webhooks', 'hook-other', 'httpPass'),
+            'data' => $this->envelopeRaw($this->dbForPlatform, 'schedules', 'schedule-other', 'data'),
+            'value' => $this->envelopeRaw($databases['other'], 'variables', 'first', 'value'),
+            'password' => $this->envelopeRaw($this->dbForPlatform, 'users', 'admin', 'password'),
+        ];
+        $before = $rest();
+
+        $this->assertSame(3, $this->move(commit: false, projectId: 'project'));
+        $this->assertSame(3, $this->move(commit: true, projectId: 'project'));
+
+        $this->assertSame($before, $rest());
+        foreach ([[$this->dbForProject, 'variables', 'first', 'value'], [$this->dbForPlatform, 'webhooks', 'hook-project', 'httpPass'], [$this->dbForPlatform, 'schedules', 'schedule-project', 'data']] as [$database, $collection, $id, $attribute]) {
+            $this->assertSame($this->project->getSequence() . ':1', $this->envelope($database, $collection, $id, $attribute)['key'] ?? null, $collection);
+            $this->assertSame('project', $database->getDocument($collection, $id)->getAttribute($attribute), $collection);
+        }
+
+        // A full run moves what the canary left: the other project's four values and the console's
+        $this->assertSame(5, $this->move(commit: true));
+        $this->assertSame($other->getSequence() . ':1', $this->envelope($databases['other'], 'variables', 'first', 'value')['key'] ?? null);
+    }
+
+    public function testProjectIdNeedsNoConsoleKeyButTheProjectsOwn(): void
+    {
+        $this->other('keyless', keyed: false);
+        $this->dbForPlatform->deleteDocument('projectKeys', 'console-1');
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
+
+        $this->assertSame(1, $this->move(commit: true, projectId: 'project'));
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('1 projects have no key, nothing of theirs was moved: keyless');
+        $this->move(commit: true, projectId: 'keyless');
+    }
+
+    public function testAProjectIdThatCannotBeMovedAloneFailsTheRun(): void
+    {
+        $this->raw($this->dbForPlatform, 'projects', ['$id' => 'abroad', 'region' => 'elsewhere', 'encryptionKeyVersion' => 1, 'smtp' => null]);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
+        $before = $this->stored();
+
+        foreach ([
+            'given to --projectId was not found' => ['projectId' => 'missing'],
+            'is in region elsewhere, not default' => ['projectId' => 'abroad'],
+            'not both' => ['projectId' => 'project', 'after' => 'project'],
+            '--projectId needs --to=project-keys' => ['projectId' => 'project', 'to' => Encryption::TO_CURRENT_VERSION],
+        ] as $message => $options) {
+            try {
+                $this->move(true, ...$options);
+                $this->fail($message);
+            } catch (\RuntimeException $error) {
+                $this->assertStringContainsString($message, $error->getMessage());
+            }
+        }
+
+        $this->assertSame($before, $this->stored());
+    }
+
     public function testAValueWrittenWhileTheTaskRunsIsKept(): void
     {
         foreach (['moved', 'updated'] as $id) {
@@ -551,7 +624,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame('last', $this->dbForProject->getDocument('variables', 'last')->getAttribute('value'));
     }
 
-    private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents', string $after = '', ?\Closure $sleep = null): int
+    private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents', string $after = '', ?\Closure $sleep = null, string $projectId = '', string $to = Encryption::TO_PROJECT_KEYS): int
     {
         $provisioner = $this->createStub(Provisioner::class);
         $sleep ??= function (int $milliseconds): void {
@@ -572,15 +645,41 @@ final class EncryptionProjectKeysTest extends TestCase
         return $task->action(
             $commit ? 'true' : 'false',
             $after,
+            $projectId,
             $batch,
             $only,
-            Encryption::TO_PROJECT_KEYS,
+            $to,
             $pause,
             $this->dbForPlatform,
-            fn () => $this->dbForProject,
+            fn (Document $project) => $this->others[$project->getId()] ?? $this->dbForProject,
             $provisioner,
             new Keys($this->dbForPlatform, new Env()),
         );
+    }
+
+    /**
+     * Another project beside `project`, with a database of its own and a legacy `smtp`.
+     */
+    private function other(string $id, bool $keyed = true): Document
+    {
+        $project = $this->raw($this->dbForPlatform, 'projects', ['$id' => $id, 'region' => 'default', 'encryptionKeyVersion' => $keyed ? 1 : 0, 'smtp' => $this->legacy('{"host":"' . $id . '"}')]);
+        if ($keyed) {
+            new Keys($this->dbForPlatform, new Env())->create($project, 1);
+        }
+
+        $register = $GLOBALS['register'];
+        $database = new Factory($register->get('pools'), $register->get('cache'), new Authorization()->disable())->project(new Document([
+            '$id' => $id,
+            '$sequence' => $project->getSequence(),
+            'database' => 'mysql://' . self::HOST,
+        ]));
+        $database->create();
+        $this->collection($database, 'databases', [Attribute::string(key: 'type', size: 128)]);
+        $this->collection($database, 'variables', [Attribute::string(key: 'value', size: 8192, filters: ['encrypt'])]);
+
+        $this->others[$id] = $database;
+
+        return $project;
     }
 
     /**

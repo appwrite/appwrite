@@ -35,7 +35,7 @@ use Utopia\Validator\WhiteList;
  * With `--to=project-keys` it instead moves every value without a project
  * `key` onto its project's key. Values that already name a key are left as
  * they are. A project needs its key first: `migrate` creates it. File keys
- * stay on the server key, so only documents move.
+ * stay on the server key, so only documents move. `--projectId` moves one project alone.
  *
  * Run it only once every server in every region reads and writes values under
  * project keys: an older one cannot open what it moves.
@@ -79,6 +79,7 @@ class Encryption extends Action
             ->desc('Re-encrypt stored data with the current _APP_OPENSSL_KEY_CURRENT version, or move it onto project keys')
             ->param('commit', false, new Boolean(true), 'Write the re-encrypted values. Without it, only count them.', true)
             ->param('after', '', new Text(36, 0), 'Resume after this project ID, the last one a previous run reported done.', true)
+            ->param('projectId', '', new Text(36, 0), 'With --to=project-keys, move only this project\'s values: not the console\'s, nor any other project\'s. Not with --after.', true)
             ->param('batch', 100, new Range(1, 1000), 'Documents read per query.', true)
             ->param('only', '', new WhiteList(['', 'documents', 'files'], true), 'Re-encrypt only stored documents or only storage files.', true)
             ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for stored values that have none yet (documents only: file keys stay on the server key). Projects without a key are skipped and fail the run: run migrate first.', true)
@@ -95,7 +96,7 @@ class Encryption extends Action
      * @param (callable(Document): Device)|null $getDeviceForFiles
      * @return int How many documents, or moving onto project keys values, were found or re-encrypted
      */
-    public function action(bool|string $commit, string $after, int|string $batch, string $only, string $to, int|string $pause, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null): int
+    public function action(bool|string $commit, string $after, string $projectId, int|string $batch, string $only, string $to, int|string $pause, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null): int
     {
         $moving = $to === self::TO_PROJECT_KEYS;
         $documents = \in_array($only, ['', 'documents'], true);
@@ -110,6 +111,16 @@ class Encryption extends Action
         $this->pause = (int) $pause;
 
         $unit = $moving ? ' values' : ' documents';
+
+        if ($projectId !== '') {
+            // The rotation walks the platform rows of every project at once
+            if (!$moving) {
+                throw new \RuntimeException('--projectId needs --to=' . self::TO_PROJECT_KEYS . '. Nothing was read.');
+            }
+            if ($after !== '') {
+                throw new \RuntimeException('Give --after or --projectId, not both. Nothing was read.');
+            }
+        }
 
         if ($moving && $only === 'files') {
             Console::error('File keys stay on the server key: --to=project-keys moves documents only.');
@@ -135,12 +146,31 @@ class Encryption extends Action
             Console::info(($commit ? 'Re-encrypting' : 'Counting (dry run)') . ' values not encrypted with key version ' . $version);
         }
 
+        $region = System::getEnv('_APP_REGION', 'default');
+        $queries = [
+            Query::equal('region', [$region]),
+            Query::orderAsc('$sequence'),
+        ];
+
+        if ($projectId !== '') {
+            $project = $dbForPlatform->getDocument('projects', $projectId);
+            if ($project->isEmpty()) {
+                throw new \RuntimeException('Project ' . $projectId . ' given to --projectId was not found. Nothing was moved.');
+            }
+            // The walk covers this region only: it would pass over the project and report success
+            if ($project->getAttribute('region') !== $region) {
+                throw new \RuntimeException('Project ' . $projectId . ' given to --projectId is in region ' . $project->getAttribute('region') . ', not ' . $region . '. Nothing was moved.');
+            }
+            $queries[] = Query::equal('$id', [$projectId]);
+            Console::info('Only project ' . $projectId);
+        }
+
         $collections = Config::getParam('collections', []);
         $total = 0;
         // Moving needs each project's key, which only project creation and `migrate` make
         $keyless = [];
 
-        if ($after === '' && $moving && $documents) {
+        if ($after === '' && $projectId === '' && $moving && $documents) {
             try {
                 $projectKeys->current(Owner::CONSOLE_PROJECT);
                 $consoleKeyed = true;
@@ -173,11 +203,6 @@ class Encryption extends Action
             }
             Console::log('Project console done');
         }
-
-        $queries = [
-            Query::equal('region', [System::getEnv('_APP_REGION', 'default')]),
-            Query::orderAsc('$sequence'),
-        ];
 
         if ($after !== '') {
             $last = $dbForPlatform->getDocument('projects', $after);
