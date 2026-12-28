@@ -400,19 +400,28 @@ impl Database {
 
     /// Cleans a document from the cache and dispatches
     /// [`crate::Event::DocumentPurge`], whose hooks' failures reach the caller
-    /// (`purgeCachedDocument()`). Not retried: it triggers events.
+    /// (`purgeCachedDocument()`). The event is dispatched after a purge that
+    /// failed as well, and the first failure is returned. Not retried: it
+    /// triggers events.
     pub async fn purge_cached_document(&self, collection: &str, id: &str) -> Result<()> {
+        let purged = self.purge_document_and_queries(collection, id).await;
+        let listeners = self.listens(Event::DocumentPurge);
+        if listeners.is_empty() {
+            return purged;
+        }
+        let event = Domain::DocumentPurged { collection: collection.to_owned(), id: id.to_owned() };
+        let dispatched = self.dispatch_propagating(&event, &listeners).await;
+        purged.and(dispatched)
+    }
+
+    /// Cleans a document and the cached queries that hold it.
+    async fn purge_document_and_queries(&self, collection: &str, id: &str) -> Result<()> {
         self.purge_cached_document_internal(collection, Some(id)).await?;
         let target = Document::from_pairs([
             (crate::document::ID, Value::Str(Str::from(id))),
             (crate::document::COLLECTION, Value::Str(Str::from(collection))),
         ])?;
         self.invalidate(Event::DocumentPurge, &[Target::Document(target)]).await?;
-        let listeners = self.listens(Event::DocumentPurge);
-        if !listeners.is_empty() {
-            let purged = Domain::DocumentPurged { collection: collection.to_owned(), id: id.to_owned() };
-            self.dispatch_propagating(&purged, &listeners).await?;
-        }
         Ok(())
     }
 
