@@ -1354,6 +1354,12 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'This password was found in a known data breach. Change it as soon as possible.':
     'הסיסמה הזו נמצאה בדליפת מידע ידועה. שנו אותה בהקדם האפשרי.',
 
+  // Breached password refused at sign-up, reset, password change, and sign-in
+  'This password was found in a known data breach. Choose a different one.':
+    'הסיסמה הזו נמצאה בדליפת מידע ידועה. בחרו סיסמה אחרת.',
+  "To protect your account, you can't sign in with it anymore. We'll email you a link to set a new one.":
+    'כדי להגן על החשבון שלכם, לא ניתן עוד להתחבר עם הסיסמה הזו. נשלח לכם באימייל קישור להגדרת סיסמה חדשה.',
+
   // Full-screen curtain for console accounts with a breached password
   'Your password was found in a data breach': 'הסיסמה שלכם נמצאה בדליפת מידע',
   'Your security is important to us. We continuously check console passwords against known data breaches, and yours was found in one, which means others may be able to sign in as you.':

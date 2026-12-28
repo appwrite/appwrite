@@ -24,6 +24,7 @@ import {
   CONSOLE_OAUTH_PROVIDERS,
   OAUTH_LOGIN_ERROR,
 } from '@/lib/utils/console-oauth'
+import { isPasswordResetRequiredError } from '@/lib/utils/breached-password'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
   isPasskeyAutofillAvailable,
@@ -254,8 +255,13 @@ function SignInPage() {
     },
     // Only called if account.get() succeeds (no MFA required)
     onSuccess: () => finishSignIn('email'),
-    onError: async (error: unknown) => {
+    onError: async (error: unknown, { email }) => {
       if (await openMfaIfRequired(error)) return
+
+      if (isPasswordResetRequiredError(error)) {
+        navigate({ to: '/recovery', search: { email, reason: 'breached' } })
+        return
+      }
 
       if (error instanceof AppwriteException && error.type === 'user_blocked') {
         showBlocked()

@@ -1352,6 +1352,12 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'This password was found in a known data breach. Change it as soon as possible.':
     'このパスワードは既知のデータ漏洩で見つかりました。できるだけ早く変更してください。',
 
+  // Breached password refused at sign-up, reset, password change, and sign-in
+  'This password was found in a known data breach. Choose a different one.':
+    'このパスワードは既知のデータ漏洩で見つかりました。別のパスワードを選択してください。',
+  "To protect your account, you can't sign in with it anymore. We'll email you a link to set a new one.":
+    'アカウント保護のため、このパスワードではサインインできなくなりました。新しいパスワードを設定するためのリンクをメールでお送りします。',
+
   // Full-screen curtain for console accounts with a breached password
   'Your password was found in a data breach':
     'パスワードがデータ漏洩で見つかりました',

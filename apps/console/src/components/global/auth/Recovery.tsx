@@ -35,6 +35,8 @@ interface RecoveryProps {
   isLoading?: boolean
   isSuccess?: boolean
   initialEmail?: string
+  /** Set when sign-in was refused because the password is in a known data breach. */
+  reason?: 'breached'
   preview?: boolean
 }
 
@@ -45,6 +47,7 @@ export function Recovery({
   isLoading,
   isSuccess,
   initialEmail,
+  reason,
   preview = false,
 }: RecoveryProps) {
   const signInTo = preview ? '/debug/sign-in-preview' : '/sign-in'
@@ -88,11 +91,19 @@ export function Recovery({
           className="space-y-6"
         >
           <div className="space-y-2">
-            <AuthFlowTitle>{t('Reset your password')}</AuthFlowTitle>
+            <AuthFlowTitle>
+              {reason === 'breached'
+                ? t('Your password was found in a data breach')
+                : t('Reset your password')}
+            </AuthFlowTitle>
             <AuthFlowDescription>
-              {t(
-                "Enter your email address and we'll send you a link to reset your password.",
-              )}
+              {reason === 'breached'
+                ? t(
+                    "To protect your account, you can't sign in with it anymore. We'll email you a link to set a new one.",
+                  )
+                : t(
+                    "Enter your email address and we'll send you a link to reset your password.",
+                  )}
             </AuthFlowDescription>
           </div>
 
@@ -129,9 +140,11 @@ export function Recovery({
           </Button>
 
           <AuthFlowDescription className="text-center">
-            {t('Remember your password?')}{' '}
+            {reason === 'breached' ? null : (
+              <>{t('Remember your password?')} </>
+            )}
             <Link to={signInTo} className="link-neutral">
-              {t('Sign in')}
+              {reason === 'breached' ? t('Back to sign in') : t('Sign in')}
             </Link>
           </AuthFlowDescription>
         </form>
