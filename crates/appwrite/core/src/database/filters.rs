@@ -99,7 +99,7 @@ pub async fn sub_query(database: &Database, name: &str, document: &Document) -> 
     static FILTERS: std::sync::LazyLock<Vec<(&'static str, Arc<dyn Filter>)>> =
         std::sync::LazyLock::new(|| all(FILTERS_PHP));
     match FILTERS.iter().find(|(n, _)| *n == name) {
-        Some((_, filter)) => filter.decode(Value::Null, document, database, "").await,
+        Some((_, filter)) => filter.decode(Value::Null, document, database, "", document.collection()).await,
         None => Err(utopia_database::Error::not_found(format!("Filter: {name} not found"))),
     }
 }
@@ -158,7 +158,14 @@ struct Casting(String);
 
 #[async_trait]
 impl Filter for Casting {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let mut wrapped = Array::new();
         wrapped.set(ArrayKey::from("value"), value);
         Ok(json::encode(&Value::Array(wrapped), Flags::PRESERVE_ZERO_FRACTION, json::DEFAULT_DEPTH)
@@ -172,6 +179,7 @@ impl Filter for Casting {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
@@ -194,7 +202,14 @@ struct Passthrough(String);
 
 #[async_trait]
 impl Filter for Passthrough {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(value)
     }
 
@@ -204,6 +219,7 @@ impl Filter for Passthrough {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         Ok(value)
     }
@@ -225,7 +241,14 @@ fn dedicated(database: &Database) -> bool {
 
 #[async_trait]
 impl Filter for Encrypt {
-    async fn encode(&self, value: Value, document: &Document, database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        document: &Document,
+        database: &Database,
+        _attribute: &str,
+        collection: &str,
+    ) -> Result<Value> {
         let refuse = |message: String| utopia_database::Error::new(utopia_database::Kind::Runtime, message);
         let dedicated = dedicated(database);
         // A project's row has no key to bind to while it is created, nor at version 0, until `migrate` gives
@@ -233,9 +256,7 @@ impl Filter for Encrypt {
         if let Value::Str(text) = &value
             && super::project_keys::is_empty_value(text.as_bytes())
             && !dedicated
-            && document.collection() == "projects"
-            && (document.sequence().is_none_or(|sequence| to_text(sequence).is_empty())
-                || super::project_keys::version(document) == 0)
+            && super::is_unkeyed_project_row(collection, document)
         {
             return Ok(value);
         }
@@ -244,26 +265,36 @@ impl Filter for Encrypt {
             return crypto::encrypt_env(plain.as_bytes()).map(|stored| Value::from(stored.as_str())).map_err(refuse);
         }
         // `(string) $value`, bytes and all, written with the owning project's key, never the server key.
-        super::project_keys::encrypt(plain.as_bytes(), database, document)
+        super::project_keys::encrypt(plain.as_bytes(), database, collection, document)
             .await
             .map(|stored| Value::from(stored.as_str()))
             .map_err(refuse)
     }
 
-    async fn decode(&self, value: Value, document: &Document, database: &Database, attribute: &str) -> Result<Value> {
+    async fn decode(
+        &self,
+        value: Value,
+        document: &Document,
+        database: &Database,
+        attribute: &str,
+        collection: &str,
+    ) -> Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
         }
         let stored = to_text(&value);
         // Only a project's row may hold an empty value as it is (see `encode`): anywhere else it is not
         // encrypted, and does not decrypt.
-        if super::project_keys::is_empty_value(&stored) && document.collection() == "projects" && !dedicated(database) {
+        if super::project_keys::is_empty_value(&stored)
+            && super::is_project_row(collection, document, None)
+            && !dedicated(database)
+        {
             return Ok(Value::from(stored.as_str()));
         }
         let fields = crypto::fields(&stored);
         // A value naming a project key decrypts with that key alone, or fails.
         if let Some(fields) = fields.as_ref().filter(|fields| fields.contains_key("key")) {
-            return super::project_keys::decrypt(fields, database, document, attribute)
+            return super::project_keys::decrypt(fields, database, collection, document, attribute)
                 .await
                 .map(|plain| Value::Str(plain.into()))
                 .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message));
@@ -399,7 +430,14 @@ fn documents(documents: Vec<Document>) -> Value {
 
 #[async_trait]
 impl Filter for Sub {
-    async fn encode(&self, _value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        _value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(Value::Null)
     }
 
@@ -411,7 +449,14 @@ impl Filter for Sub {
         !matches!(self.kind, SubQuery::Attributes | SubQuery::Indexes | SubQuery::ReportInsights)
     }
 
-    async fn decode(&self, _value: Value, document: &Document, database: &Database, _attribute: &str) -> Result<Value> {
+    async fn decode(
+        &self,
+        _value: Value,
+        document: &Document,
+        database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let found = match self.kind {
             SubQuery::Empty => return Ok(Value::Array(Array::new())),
             SubQuery::Attributes => {
@@ -651,7 +696,14 @@ fn attribute(document: &Document, key: &str) -> Value {
 
 #[async_trait]
 impl Filter for Searchable {
-    async fn encode(&self, _value: Value, document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        _value: Value,
+        document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let mut values: Vec<Value> = vec![Value::from(document.id())];
         match self.kind {
             Search::User => {
@@ -695,6 +747,7 @@ impl Filter for Searchable {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         Ok(value)
     }
@@ -793,7 +846,7 @@ pub(crate) mod tests {
         user.put("labels", list([Value::from("vip"), Value::from("x")]));
         let filter = Searchable { kind: Search::User, signature: String::new() };
         let db = test_database();
-        let value = filter.encode(Value::Null, &user, &db).await.unwrap();
+        let value = filter.encode(Value::Null, &user, &db, "search", "users").await.unwrap();
         assert_eq!(to_text(&value), "u1 a@b.c label:vip label:x");
     }
 

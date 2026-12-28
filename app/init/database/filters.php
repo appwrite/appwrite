@@ -315,10 +315,10 @@ Database::addFilter(
 Database::addFilter(
     'encrypt',
     // Encrypts with the key of the project that owns the row. A value whose project cannot be found is never written
-    function (mixed $value, Document $document, Database $database) {
+    function (mixed $value, Document $document, Database $database, string $attribute, string $collection) {
         // A project's row has no key to bind to while it is created, nor at version 0, until `migrate` gives it one: its empty
         // values, such as smtp's default, are stored as they are. Any other value is encrypted, an empty one too
-        if (\in_array($value, ['', '[]', '{}'], true) && $document->getCollection() === 'projects' && !\Appwrite\Encryption\Project\Owner::isDedicated($database) && (($document->getSequence() ?? '') === '' || (int) $document->getAttribute('encryptionKeyVersion', 0) < 1)) {
+        if (\in_array($value, ['', '[]', '{}'], true) && \Appwrite\Encryption\Project\Owner::isUnkeyedProjectRow($collection, $document) && !\Appwrite\Encryption\Project\Owner::isDedicated($database)) {
             return $value;
         }
 
@@ -345,20 +345,20 @@ Database::addFilter(
             $platforms[$database] = \Appwrite\Encryption\Project\Owner::isPlatform($platform, $database) ? false : $platform;
         }
         $platform = $platforms[$database] ?: $database;
-        // Empty for a bulk update, whose one document stands for every row: enough in a project's database, refused in the platform's
-        $collection = $document->getCollection();
+        // The library's collection, not the document's: a bulk update's one document names none and stands for every row. On the
+        // platform that tells the owner of a table that is all the console's; one whose rows name their project is refused
         $project = \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $collection, $document);
         $projectKeys = new Keys($platform, new Env());
 
-        return (new Cipher($projectKeys))->encrypt((string) $value, $project, $projectKeys->current($project, $database, $collection === 'projects' ? $document : null));
+        return (new Cipher($projectKeys))->encrypt((string) $value, $project, $projectKeys->current($project, $database, $collection, $document));
     },
-    function (mixed $value, Document $document, Database $database, string $attribute = '') {
+    function (mixed $value, Document $document, Database $database, string $attribute, string $collection) {
         if (is_null($value)) {
             return;
         }
 
         // Only a project's row may hold an empty value as it is (see encode): anywhere else it is not encrypted, and fails
-        if (\in_array($value, ['', '[]', '{}'], true) && $document->getCollection() === 'projects' && !\Appwrite\Encryption\Project\Owner::isDedicated($database)) {
+        if (\in_array($value, ['', '[]', '{}'], true) && \Appwrite\Encryption\Project\Owner::isProjectRow($collection, $document) && !\Appwrite\Encryption\Project\Owner::isDedicated($database)) {
             return $value;
         }
 
@@ -375,7 +375,7 @@ Database::addFilter(
                 $platforms[$database] = \Appwrite\Encryption\Project\Owner::isPlatform($platform, $database) ? false : $platform;
             }
             $platform = $platforms[$database] ?: $database;
-            return (new Cipher(new Keys($platform, new Env())))->decrypt($value, \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $document->getCollection(), $document), $document->getCollection(), $attribute);
+            return (new Cipher(new Keys($platform, new Env())))->decrypt($value, \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $collection, $document), $collection, $attribute);
         }
 
         $key = EncryptionKey::get((string) $value['version']);

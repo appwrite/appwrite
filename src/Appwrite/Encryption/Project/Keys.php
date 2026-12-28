@@ -104,12 +104,13 @@ final class Keys
      *
      * @param string $project the internal id of the project that owns the row, from Owner::getProject()
      * @param Database|null $database the handle the row is written through; a project's carries its version
-     * @param Document|null $row the project's own row, when that is what is written: it carries the version it is
-     *                           stored with, which is how a project made before project keys records its first
+     * @param string $collection the collection the row is stored in
+     * @param Document|null $document the row that is written: the project's own carries the version it is stored
+     *                                with, which is how a project made before project keys records its first
      *
      * @throws \RuntimeException When the project does not exist or has no key, refusing to encrypt
      */
-    public function current(string $project, ?Database $database = null, ?Document $row = null): int
+    public function current(string $project, ?Database $database = null, string $collection = '', ?Document $document = null): int
     {
         if ($project === Owner::CONSOLE_PROJECT) {
             $console = new Document(['$id' => Owner::CONSOLE_PROJECT, '$sequence' => Owner::CONSOLE_PROJECT]);
@@ -126,9 +127,11 @@ final class Keys
             return (int) $metadata['encryptionKeyVersion'];
         }
 
-        $version = (int) $row?->getAttribute('encryptionKeyVersion', 0);
-        if ($version > 0) {
-            return $version;
+        if ($document !== null && Owner::isProjectRow($collection, $document, $project)) {
+            $version = (int) $document->getAttribute('encryptionKeyVersion', 0);
+            if ($version > 0) {
+                return $version;
+            }
         }
 
         $row = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->findOne('projects', [

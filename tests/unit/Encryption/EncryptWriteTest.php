@@ -16,6 +16,7 @@ use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
 use Utopia\Config\Config;
 use Utopia\Database\Adapter;
+use Utopia\Database\Adapter\SQLite;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
@@ -63,9 +64,20 @@ final class EncryptWriteTest extends TestCase
         \putenv('_APP_OPENSSL_KEY_V1=' . self::LEGACY_KEY);
         \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
 
+        $this->register = $GLOBALS['register'] ?? null;
+        $this->start(static fn (): Adapter => new ConnectedMemory());
+    }
+
+    /**
+     * The platform database of the real factory, on a connection of its own per pool.
+     *
+     * @param \Closure(): Adapter $connect
+     */
+    private function start(\Closure $connect): void
+    {
         $pools = new Group();
         foreach (['console', self::HOST] as $name) {
-            $connection = new ConnectedMemory();
+            $connection = $connect();
             // One connection each, as the E2E stack runs: a platform write holds it in its transaction while the filter reads keys
             $pools->add(new Pool(new Stack(), $name, 1, static fn (): Adapter => $connection, 1.0));
         }
@@ -75,7 +87,6 @@ final class EncryptWriteTest extends TestCase
         $register->set('pools', fn () => $pools);
         $register->set('cache', fn () => $cache);
         $register->set('databaseFactory', fn () => fn (Group $pools, Cache $cache, Authorization $authorization): Factory => new Factory($pools, $cache, $authorization));
-        $this->register = $GLOBALS['register'] ?? null;
         $GLOBALS['register'] = $register;
 
         $this->factory = new Factory($pools, $cache, new Authorization());
@@ -344,24 +355,93 @@ final class EncryptWriteTest extends TestCase
     }
 
     /**
-     * As an account's email or phone update voids the pending invites of a console user.
+     * As an account's email or phone update voids the pending invites of a console user: one document stands for every
+     * row and names no collection, so the library's tells the owner.
      */
-    public function testABulkUpdateOfConsoleRowsNamesItsCollection(): void
+    public function testABulkUpdateOfConsoleRowsIsWrittenWithTheConsoleKey(): void
     {
         $this->projectKeys->create(new Document(['$id' => Owner::CONSOLE_PROJECT, '$sequence' => Owner::CONSOLE_PROJECT]), 1);
+        $this->secrets($this->dbForPlatform, 'memberships');
         foreach (['one', 'two'] as $id) {
-            $this->skip(fn () => $this->dbForPlatform->createDocument('users', new Document(['$id' => $id, 'password' => 'before'])));
+            $this->skip(fn () => $this->dbForPlatform->createDocument('memberships', new Document(['$id' => $id, 'secret' => 'before'])));
         }
 
-        $this->skip(fn () => $this->dbForPlatform->updateDocuments('users', new Document(['$collection' => 'users', 'password' => ''])));
+        $this->skip(fn () => $this->dbForPlatform->updateDocuments('memberships', new Document(['secret' => ''])));
 
         foreach (['one', 'two'] as $id) {
-            $this->assertSame('console:1', $this->stored($this->dbForPlatform, 'users', $id, 'password')['key']);
-            $this->assertSame('', $this->read($this->dbForPlatform, 'users', $id, 'password'));
+            $this->assertSame('console:1', $this->stored($this->dbForPlatform, 'memberships', $id, 'secret')['key'] ?? null);
+            $this->assertSame('', $this->read($this->dbForPlatform, 'memberships', $id, 'secret'));
+        }
+    }
+
+    public function testABulkUpdateOfPlatformRowsThatNameTheirProjectIsNeverWritten(): void
+    {
+        $sequence = $this->newProject('alpha');
+        $this->skip(fn () => $this->dbForPlatform->createDocument('webhooks', new Document(['$id' => 'hook', 'projectInternalId' => $sequence, 'httpPass' => 'before'])));
+
+        try {
+            $this->skip(fn () => $this->dbForPlatform->updateDocuments('webhooks', new Document(['httpPass' => 'after'])));
+            $this->fail('Rows of several projects were written with one key.');
+        } catch (\Throwable $error) {
+            $this->assertStringContainsString('No owning project', $error->getMessage());
         }
 
-        $this->expectExceptionMessage('No owning project');
-        $this->skip(fn () => $this->dbForPlatform->updateDocuments('users', new Document(['password' => 'after'])));
+        $this->assertSame('before', $this->read($this->dbForPlatform, 'webhooks', 'hook', 'httpPass'));
+    }
+
+    #[DataProvider('emptyValues')]
+    public function testABulkUpdateOfProjectRowsNeverStoresAnEmptyValueAsItIs(string $empty): void
+    {
+        // Its document has no internal id either, but it is no new row: the rows it matches may have keys
+        $sequence = $this->newProject('alpha');
+        $this->skip(fn () => $this->dbForPlatform->updateDocument('projects', 'alpha', new Document(['secret' => 'before'])));
+
+        try {
+            $this->skip(fn () => $this->dbForPlatform->updateDocuments('projects', new Document(['secret' => $empty])));
+            $this->fail('An empty value was stored unencrypted in the row of a project with a key.');
+        } catch (\Throwable $error) {
+            $this->assertStringContainsString('No owning project', $error->getMessage());
+        }
+
+        $this->assertSame($sequence . ':1', $this->stored($this->dbForPlatform, 'projects', 'alpha', 'secret')['key'] ?? null);
+        $this->assertSame('before', $this->read($this->dbForPlatform, 'projects', 'alpha', 'secret'));
+    }
+
+    /**
+     * An aggregate's group names no collection, or the join's alias: only the library knows which one it was read from.
+     */
+    public function testAnAggregateOverAJoinDecodesWithTheJoinedCollection(): void
+    {
+        // Memory has no joins
+        $this->start(static fn (): Adapter => new SQLite(new \PDO('sqlite::memory:')));
+
+        // The library refuses to group by an attribute under `encrypt` itself, so the same closures run under another name
+        $filters = new \ReflectionProperty(Database::class, 'filters');
+        $registered = $filters->getValue();
+        Database::addFilter('sealed', $registered['encrypt']['encode'], $registered['encrypt']['decode']);
+
+        try {
+            $this->projectKeys->create(new Document(['$id' => Owner::CONSOLE_PROJECT, '$sequence' => Owner::CONSOLE_PROJECT]), 1);
+            // `teams` has no owner of its own, so a secret decoded as its value, or as one of `invite`, is refused
+            $this->dbForPlatform->createCollection(Collection::create(id: 'teams', attributes: [Attribute::string(key: 'name', size: 128)]));
+            $this->dbForPlatform->createCollection(Collection::create(id: 'memberships', attributes: [
+                Attribute::string(key: 'teamId', size: 128),
+                Attribute::string(key: 'secret', size: 16384, filters: ['sealed']),
+            ]));
+            $this->skip(fn () => $this->dbForPlatform->createDocument('teams', new Document(['$id' => 'team', 'name' => 'Team'])));
+            $this->skip(fn () => $this->dbForPlatform->createDocument('memberships', new Document(['$id' => 'one', 'teamId' => 'team', 'secret' => 'plain text'])));
+
+            $rows = $this->skip(fn () => $this->dbForPlatform->aggregate('teams', [
+                Query::count('*', 'total'),
+                Query::join('memberships', 'invite', [Query::on('$id', 'teamId')]),
+                Query::groupBy(['invite.secret']),
+            ]));
+
+            $this->assertCount(1, $rows);
+            $this->assertSame('plain text', $rows[0]['invite.secret']);
+        } finally {
+            $filters->setValue(null, $registered);
+        }
     }
 
     public function testABulkUpdateOfAProjectWithoutAKeyIsNeverWritten(): void

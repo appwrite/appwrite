@@ -723,6 +723,23 @@ pub(crate) async fn is_platform(database: &Database, platform: &Database) -> boo
     matches!((database.hostname().await, platform.hostname().await), (Ok(a), Ok(b)) if a == b)
 }
 
+/// `Owner::isProjectRow()`: whether a row of `collection` is a project's own `projects` row, of any
+/// project or only of `project`, an internal id.
+pub(crate) fn is_project_row(collection: &str, document: &Document, project: Option<&str>) -> bool {
+    collection == "projects"
+        && project.is_none_or(|project| document.sequence().map(to_text).as_deref() == Some(project))
+}
+
+/// `Owner::isUnkeyedProjectRow()`: whether a row being written is a project's own `projects` row
+/// before it has a key, with no internal id yet or at version 0. The document of a bulk update is no
+/// row: it stands for every row it matches, which may have keys, and has no `$id`.
+pub(crate) fn is_unkeyed_project_row(collection: &str, document: &Document) -> bool {
+    is_project_row(collection, document, None)
+        && !document.id().is_empty()
+        && (document.sequence().is_none_or(|sequence| to_text(sequence).is_empty())
+            || project_keys::version(document) == 0)
+}
+
 /// `Owner::getPlatformProject()`: the project a row of a platform collection belongs to.
 fn get_platform_project(collection: &str, document: &Document) -> String {
     let text = |key: &str| document.get(key).map(to_text).unwrap_or_default();

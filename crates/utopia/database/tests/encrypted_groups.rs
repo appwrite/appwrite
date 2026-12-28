@@ -24,16 +24,30 @@ struct Bound;
 
 #[async_trait]
 impl Filter for Bound {
-    async fn encode(&self, value: Value, _: &Document, _: &Database) -> utopia_database::Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _: &Document,
+        _: &Database,
+        _: &str,
+        _: &str,
+    ) -> utopia_database::Result<Value> {
         Ok(value)
     }
 
-    async fn decode(&self, value: Value, document: &Document, _: &Database, _: &str) -> utopia_database::Result<Value> {
+    async fn decode(
+        &self,
+        value: Value,
+        document: &Document,
+        _: &Database,
+        _: &str,
+        collection: &str,
+    ) -> utopia_database::Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(value);
         }
         let stored = utopia_database::value::to_text(&value);
-        let prefix = format!("{}|{}|", document.collection(), document.id());
+        let prefix = format!("{}|{}|", collection, document.id());
         match stored.strip_prefix(&prefix) {
             Some(plain) if !document.id().is_empty() => Ok(Value::from(plain)),
             _ => Err(Error::new(Kind::Runtime, format!("'{stored}' is not bound to '{prefix}'"))),

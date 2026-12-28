@@ -145,24 +145,30 @@ fn seal(key: &[u8; 32], iv: &[u8; 12], plain: &[u8], project: &str, version: u64
 }
 
 /// The `encrypt` filter's encode: `Project\Cipher::encrypt()` of `plain`, a value
-/// of `document`, written through `database`, with the current key of the
+/// of `document` of `collection`, written through `database`, with the current key of the
 /// project that owns it. Fails, writing nothing, when the project cannot be told or has no
 /// usable key; never falls back to the server key.
-pub async fn encrypt(plain: &[u8], database: &Database, document: &Document) -> Result<String, String> {
+pub async fn encrypt(
+    plain: &[u8],
+    database: &Database,
+    collection: &str,
+    document: &Document,
+) -> Result<String, String> {
     let platform = platform()?;
     if platform.namespace.is_empty() {
         return Err("An encrypted value needs a platform namespace to find its project.".to_owned());
     }
     let (platform, on_platform) = handle(&platform, database).await?;
-    // Empty for a bulk update, whose one document stands for every row: enough in a project's
-    // database, refused in the platform's.
-    let collection = document.collection();
+    // The library's collection, not the document's: a bulk update's one document names none and
+    // stands for every row. On the platform that tells the owner of a table that is all the
+    // console's; one whose rows name their project is refused.
     let project = super::get_project(database, on_platform, collection, document).await?;
     if project.is_empty() {
         return Err(format!("No owning project for encrypted values of collection '{collection}'."));
     }
     // The project's own row carries the version it is written with.
-    let own = Some(version(document)).filter(|version| collection == "projects" && *version > 0);
+    let own = Some(version(document))
+        .filter(|version| super::is_project_row(collection, document, Some(&project)) && *version > 0);
     let version = match recorded(database, &project).or(own) {
         Some(version) => version,
         None => current(&platform, &project).await?,
@@ -243,20 +249,20 @@ pub async fn create(platform: &Database, project: &str, project_id: &str, versio
     }
 }
 
-/// `Project\Cipher::decrypt()` of the stored `fields` of `attribute` of `document`, read through
-/// `database`: the exact bytes of a value encrypted with the project key it names. Fails when the
+/// `Project\Cipher::decrypt()` of the stored `fields` of `attribute` of `document` of `collection`,
+/// read through `database`: the exact bytes of a value encrypted with the project key it names. Fails when the
 /// owning project cannot be told, the value carries other fields, the key is another project's,
 /// its row is missing or does not unwrap, or the value does not open under that key.
 pub async fn decrypt(
     fields: &Map<String, Value>,
     database: &Database,
+    collection: &str,
     document: &Document,
     attribute: &str,
 ) -> Result<Vec<u8>, String> {
     let platform = platform()?;
 
     // What `Owner::getProject()` and `Cipher::assertStoredAt()` refuse.
-    let collection = document.collection();
     if platform.namespace.is_empty() || collection.is_empty() || attribute.is_empty() {
         return Err(
             "An encrypted value needs a platform namespace, a collection and an attribute to find its project."
