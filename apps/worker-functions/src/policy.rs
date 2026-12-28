@@ -7,8 +7,9 @@ use crate::events::ProjectContext;
 pub trait RunPolicy: Send + Sync {
     /// Called before each run, once per subscribed function for an event.
     ///
-    /// `Ok(Some(reason))` skips the run with `execution.skipped = reason`. `Err` runs nothing and
-    /// returns the message to the queue. Executions created through the API are not asked about:
+    /// `Ok(Some(reason))` skips the run and records the reason on the span: `execution.skipped` for
+    /// a scheduled run, `event.subscriber.skipped.<functionId>` for an event's. `Err` does not start
+    /// the run and returns the message to the queue. Executions created through the API are not asked about:
     /// the API checked them.
     fn before_run(
         &self,

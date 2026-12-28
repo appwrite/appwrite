@@ -257,17 +257,19 @@ async fn handle_delivery(state: &AppState, policy: &impl RunPolicy, delivery: &D
     Ok(())
 }
 
-/// Whether `policy` skips the run of `function_id`, recorded on `span`.
+/// Whether `policy` skips the run of `function_id`, its reason recorded on `span` under `key`.
+///
+/// An event's subscribers share one span, so each records under a key of its own.
 async fn skipped(
     policy: &impl RunPolicy,
     span: &Span,
+    key: &str,
     project: &ProjectContext,
     function_id: &str,
 ) -> Result<bool, (QueueFailure, String)> {
     let reason = policy.before_run(project, function_id).await.map_err(|e| (QueueFailure::Retry, e))?;
     if let Some(reason) = &reason {
-        span.set("function.id", function_id);
-        span.set("execution.skipped", reason.as_str());
+        span.set(key, reason.as_str());
     }
     Ok(reason.is_some())
 }
@@ -403,7 +405,8 @@ async fn process_message(
                     span.set("event.subscriber.skipped_handled", fn_id.as_str());
                     continue;
                 }
-                match skipped(policy, span, &project, &fn_id).await {
+                let key = format!("event.subscriber.skipped.{fn_id}");
+                match skipped(policy, span, &key, &project, &fn_id).await {
                     Ok(false) => {}
                     Ok(true) => continue,
                     Err(err) => {
@@ -508,7 +511,8 @@ async fn process_message(
             .await
         }
         "schedule" => {
-            if skipped(policy, span, &project, target_fn_id).await? {
+            span.set("function.id", target_fn_id);
+            if skipped(policy, span, "execution.skipped", &project, target_fn_id).await? {
                 return Ok(());
             }
             // Scheduler snapshots omit variables; always read fresh function + vars from Project DB.
@@ -1219,17 +1223,15 @@ mod tests {
         let project = ProjectContext { id: "p1".into(), ..Default::default() };
 
         let span = Span::new(ACTION);
-        assert_eq!(skipped(&Policy, &span, &project, "allowed").await, Ok(false));
-        assert_eq!(span.get("execution.skipped").as_str(), None);
+        let run = async |function_id: &str| skipped(&Policy, &span, function_id, &project, function_id).await;
 
-        assert_eq!(skipped(&Policy, &span, &project, "refused").await, Ok(true));
-        assert_eq!(span.get("execution.skipped").as_str(), Some("reason"));
-        assert_eq!(span.get("function.id").as_str(), Some("refused"));
+        assert_eq!(run("refused").await, Ok(true));
+        assert_eq!(run("allowed").await, Ok(false));
+        assert_eq!(span.get("refused").as_str(), Some("reason"));
+        assert_eq!(span.get("allowed").as_str(), None);
+        assert_eq!(run("other").await, Err((QueueFailure::Retry, "lookup failed".to_owned())));
 
-        let failure = skipped(&Policy, &span, &project, "other").await;
-        assert_eq!(failure, Err((QueueFailure::Retry, "lookup failed".to_owned())));
-
-        assert_eq!(skipped(&DefaultRunPolicy, &span, &project, "refused").await, Ok(false));
+        assert_eq!(skipped(&DefaultRunPolicy, &span, "default", &project, "refused").await, Ok(false));
     }
 
     #[tokio::test]
