@@ -2,6 +2,7 @@
 //! actions extend. The databases worker adds and drops the column; an update changes it here.
 
 use appwrite_core::database::documents::Attributes;
+use appwrite_core::database::filters::decode_format_options;
 use appwrite_core::platform::ActionContext;
 use appwrite_core::response::rules::{self, Payload};
 use appwrite_core::{Error, Result};
@@ -446,6 +447,8 @@ pub(in crate::http) async fn delete(
     owner.event(context, database_id);
     context.event_param("attributeId", column.id());
     context.event_param("columnId", column.id());
+    // The job carries the elements and the range PHP's filters decode into the document.
+    decode_format_options(&mut column);
     let payload = model::written_attribute(api, column.clone())?;
     context.event_payload(&Payload(&payload));
     Job {
