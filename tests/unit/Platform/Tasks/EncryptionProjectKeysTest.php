@@ -528,7 +528,7 @@ final class EncryptionProjectKeysTest extends TestCase
         foreach (['not json', '""', '"text"', 'false'] as $plain) {
             $this->setSmtp($stored = $this->legacy($plain));
 
-            $this->assertSame(0, $this->move(commit: true), $plain);
+            $this->assertIncomplete('1 rows were skipped and stay on the server key: projects 1.');
 
             $this->assertSame($stored, $this->envelopeRaw($this->dbForPlatform, 'projects', 'project', 'smtp'), $plain);
         }
@@ -551,11 +551,17 @@ final class EncryptionProjectKeysTest extends TestCase
             $adapter->updateDocument($collection, $id, new Document([...$adapter->getDocument($collection, $id)->getArrayCopy(), 'secrets' => $secrets]), true);
         }
 
-        $this->assertSame(1, $this->move(commit: true));
+        $this->assertIncomplete('1 rows were skipped and stay on the server key: identities 1.');
 
         $this->assertSame($broken, $this->envelopeRaw($this->dbForProject, 'identities', 'broken', 'secrets'));
         $this->assertSame(['a' => 1], $this->dbForProject->getDocument('identities', 'sound')->getAttribute('secrets'));
         $this->assertSame('sound', $this->dbForProject->getDocument('identities', 'sound')->getAttribute('token'));
+
+        // The repair: saving the value again, as a client does, encodes the row whole and leaves nothing to move
+        $this->dbForProject->updateDocument('identities', 'broken', new Document(['secrets' => ['b' => 2]]));
+        $this->assertSame(0, $this->move(commit: true));
+        $this->assertSame(['b' => 2], $this->dbForProject->getDocument('identities', 'broken')->getAttribute('secrets'));
+        $this->assertSame('broken', $this->dbForProject->getDocument('identities', 'broken')->getAttribute('token'));
     }
 
     public function testAValueThatDoesNotDecryptIsLeftAsItIs(): void
@@ -564,9 +570,12 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->raw($this->dbForProject, 'variables', ['$id' => 'broken', 'value' => $broken]);
         $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
 
-        $this->assertSame(1, $this->move(commit: true));
+        $this->assertIncomplete('1 rows were skipped and stay on the server key: variables 1.');
 
         $this->assertSame($broken, $this->envelopeRaw($this->dbForProject, 'variables', 'broken', 'value'));
+        // The run goes on past it, and one with nothing else to move still fails
+        $this->assertSame('one', $this->dbForProject->getDocument('variables', 'first')->getAttribute('value'));
+        $this->assertIncomplete('1 rows were skipped and stay on the server key: variables 1.');
     }
 
     public function testAnEncryptedEmptyValueMovesAndStaysEmpty(): void
@@ -615,13 +624,48 @@ final class EncryptionProjectKeysTest extends TestCase
         }
         $this->raw($this->dbForProject, 'variables', ['$id' => 'last', 'value' => $this->legacy('last')]);
 
-        $this->assertSame(1, $this->move(commit: true));
+        $this->assertIncomplete('3 rows were skipped and stay on the server key: identities 3.');
 
         foreach (['text' => ['refresh', ''], 'list' => ['secrets', '[]'], 'object' => ['secrets', '{}']] as $id => [$attribute, $empty]) {
             $this->assertSame($token, $this->envelopeRaw($this->dbForProject, 'identities', $id, 'token'), $id);
             $this->assertSame($empty, $this->envelopeRaw($this->dbForProject, 'identities', $id, $attribute), $id);
         }
         $this->assertSame('last', $this->dbForProject->getDocument('variables', 'last')->getAttribute('value'));
+
+        // The repair: the plain value is cleared, and the next run moves the rest of the row
+        foreach (['text' => 'refresh', 'list' => 'secrets', 'object' => 'secrets'] as $id => $attribute) {
+            $adapter = $this->dbForProject->getAdapter();
+            $collection = $this->dbForProject->getCollection('identities');
+            $adapter->updateDocument($collection, $id, new Document([...$adapter->getDocument($collection, $id)->getArrayCopy(), $attribute => null]), true);
+        }
+        $this->assertSame(3, $this->move(commit: true));
+        $this->assertSame('token', $this->dbForProject->getDocument('identities', 'text')->getAttribute('token'));
+    }
+
+    public function testValuesWithoutAnOwningProjectFailTheRun(): void
+    {
+        $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'orphan', 'projectInternalId' => null, 'httpPass' => $legacy = $this->legacy('pass')]);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
+
+        foreach ([false, true] as $commit) {
+            $this->assertIncomplete('1 values have no owning project and stay on the server key: webhooks 1.', $commit);
+        }
+
+        $this->assertSame($legacy, $this->envelopeRaw($this->dbForPlatform, 'webhooks', 'orphan', 'httpPass'));
+        $this->assertSame('one', $this->dbForProject->getDocument('variables', 'first')->getAttribute('value'));
+    }
+
+    private function assertIncomplete(string $message, bool $commit = true): void
+    {
+        try {
+            $this->move(commit: $commit);
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString($message, $error->getMessage());
+
+            return;
+        }
+
+        $this->fail('A run that leaves values on the server key must fail: ' . $message);
     }
 
     private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents', string $after = '', ?\Closure $sleep = null, string $projectId = '', string $to = Encryption::TO_PROJECT_KEYS): int

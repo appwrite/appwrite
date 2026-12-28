@@ -61,6 +61,9 @@ class Encryption extends Action
     /** @var array<string, int> Values left on the global key because no project owns their row, per collection */
     private array $unowned = [];
 
+    /** @var array<string, int> Rows that could not be rewritten safely, per collection */
+    private array $skipped = [];
+
     private string $to = self::TO_CURRENT_VERSION;
 
     /** Tells which project owns a platform row */
@@ -109,6 +112,8 @@ class Encryption extends Action
         $this->to = $to;
         $this->dbForPlatform = $dbForPlatform;
         $this->pause = (int) $pause;
+        $this->unowned = [];
+        $this->skipped = [];
 
         $unit = $moving ? ' values' : ' documents';
 
@@ -276,19 +281,42 @@ class Encryption extends Action
         }
 
         if ($moving) {
-            Console::success(($commit ? 'Moved ' : 'Found ') . $total . ' values without a project key');
-            foreach ($this->unowned as $collection => $count) {
-                Console::warning('Left on the global key, no owning project: ' . $collection . ' ' . $count);
-            }
+            // Anything left on the server key fails the run, so one that ends well means none was
+            $left = [];
             if ($keyless !== []) {
-                throw new \RuntimeException(\count($keyless) . ' projects have no key, nothing of theirs was moved: ' . \implode(', ', $keyless) . '. ' . \ucfirst(self::CREATE_KEYS) . '.');
+                $left[] = \count($keyless) . ' projects have no key, nothing of theirs was moved: ' . \implode(', ', $keyless) . '. ' . \ucfirst(self::CREATE_KEYS) . '.';
             }
+            if ($this->skipped !== []) {
+                $left[] = \array_sum($this->skipped) . ' rows were skipped and stay on the server key: ' . $this->list($this->skipped) . '. Each is logged above as `skipped`: repair it, then run this again.';
+            }
+            if ($this->unowned !== []) {
+                $left[] = \array_sum($this->unowned) . ' values have no owning project and stay on the server key: ' . $this->list($this->unowned) . '.';
+            }
+
+            $summary = ($commit ? 'Moved ' : 'Found ') . $total . ' values without a project key';
+            if ($left !== []) {
+                Console::warning($summary . ', not complete');
+                foreach ($left as $reason) {
+                    Console::error($reason);
+                }
+                throw new \RuntimeException(\implode(' ', $left));
+            }
+            Console::success($summary);
+
             return $total;
         }
 
         Console::success(($commit ? 'Re-encrypted ' : 'Found ') . $total . ' documents with values under an older key version');
 
         return $total;
+    }
+
+    /**
+     * @param array<string, int> $counts
+     */
+    private function list(array $counts): string
+    {
+        return \implode(', ', \array_map(fn (string $collection, int $count) => $collection . ' ' . $count, \array_keys($counts), $counts));
     }
 
     protected function wait(int $milliseconds): void
@@ -404,6 +432,7 @@ class Encryption extends Action
                     foreach ($keys as $key) {
                         if (!$this->decrypts($locked->getAttribute($key), $collection)) {
                             Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $key . ' does not decrypt, skipped');
+                            $this->skipped[$collection] = ($this->skipped[$collection] ?? 0) + 1;
                             return 0;
                         }
                     }
@@ -416,6 +445,7 @@ class Encryption extends Action
                     foreach ($keys as $key) {
                         if ($this->isLost($decrypted->getAttribute($key), $document->getAttribute($key))) {
                             Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $key . ' holds a value that would not be written back as it is, skipped');
+                            $this->skipped[$collection] = ($this->skipped[$collection] ?? 0) + 1;
                             return 0;
                         }
                     }
