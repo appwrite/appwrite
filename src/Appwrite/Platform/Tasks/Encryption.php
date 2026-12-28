@@ -374,10 +374,11 @@ class Encryption extends Action
                         return 0;
                     }
 
-                    // A value whose key is gone would decrypt to false and be re-encrypted as garbage
+                    // A value whose key is gone would decrypt to false and be re-encrypted as garbage, and one that is not
+                    // encrypted would throw
                     foreach ($keys as $key) {
-                        if (!$this->decrypts($locked->getAttribute($key))) {
-                            Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $key . ' does not decrypt with its recorded key version, skipped');
+                        if (!$this->decrypts($locked->getAttribute($key), $collection)) {
+                            Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $key . ' does not decrypt, skipped');
                             return 0;
                         }
                     }
@@ -601,17 +602,25 @@ class Encryption extends Action
     }
 
     /**
-     * Whether a raw value, and every item of an array value, decrypts with the key of its recorded version.
+     * Whether a raw value, and every item of an array value, decrypts with the key of its recorded version. One under
+     * a project key is left to the encrypt filter. One that is not encrypted does not, but for an empty value in a
+     * project's row, which the filter reads as it is.
      */
-    private function decrypts(mixed $value): bool
+    private function decrypts(mixed $value, string $collection): bool
     {
         if (\is_array($value)) {
-            return \array_all($value, fn (mixed $item) => $this->decrypts($item));
+            return \array_all($value, fn (mixed $item) => $this->decrypts($item, $collection));
+        }
+
+        if ($value === null || ($collection === 'projects' && \in_array($value, ['', '[]', '{}'], true))) {
+            return true;
         }
 
         $envelope = $this->envelope($value);
         if ($envelope === null) {
-            return true; // Not ciphertext of a server key
+            $decoded = \is_string($value) ? \json_decode($value, true) : null;
+
+            return \is_array($decoded) && \array_key_exists('key', $decoded);
         }
 
         $key = EncryptionKey::get((string) $envelope['version']);

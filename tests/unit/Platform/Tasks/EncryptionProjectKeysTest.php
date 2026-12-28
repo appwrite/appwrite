@@ -525,6 +525,32 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame('{}', $this->envelopeRaw($this->dbForProject, 'variables', 'empty', 'value'));
     }
 
+    public function testARowThatAlsoHoldsAnUnencryptedEmptyValueIsLeftAsItIs(): void
+    {
+        // Only a project's row may hold an empty value as it is: anywhere else it does not decrypt, and a row is encoded whole
+        $this->collection($this->dbForProject, 'identities', [
+            Attribute::string(key: 'token', size: 16384, filters: ['encrypt']),
+            Attribute::string(key: 'refresh', size: 16384, filters: ['encrypt']),
+            Attribute::string(key: 'secrets', size: 16384, filters: ['json', 'encrypt']),
+        ]);
+        $token = $this->legacy('token');
+        foreach (['text' => ['refresh' => ''], 'list' => ['secrets' => '[]'], 'object' => ['secrets' => '{}']] as $id => $empty) {
+            $this->raw($this->dbForProject, 'identities', ['$id' => $id, 'token' => $token]);
+            $adapter = $this->dbForProject->getAdapter();
+            $collection = $this->dbForProject->getCollection('identities');
+            $adapter->updateDocument($collection, $id, new Document([...$adapter->getDocument($collection, $id)->getArrayCopy(), ...$empty]), true);
+        }
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'last', 'value' => $this->legacy('last')]);
+
+        $this->assertSame(1, $this->move(commit: true));
+
+        foreach (['text' => ['refresh', ''], 'list' => ['secrets', '[]'], 'object' => ['secrets', '{}']] as $id => [$attribute, $empty]) {
+            $this->assertSame($token, $this->envelopeRaw($this->dbForProject, 'identities', $id, 'token'), $id);
+            $this->assertSame($empty, $this->envelopeRaw($this->dbForProject, 'identities', $id, $attribute), $id);
+        }
+        $this->assertSame('last', $this->dbForProject->getDocument('variables', 'last')->getAttribute('value'));
+    }
+
     private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents', string $after = '', ?\Closure $sleep = null): int
     {
         $provisioner = $this->createStub(Provisioner::class);
