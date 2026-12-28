@@ -690,7 +690,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.extension == 'true'
     runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-extension-{1}/runner=build/disk={2}gb', github.run_id, strategy.job-index, (matrix.task == 'tests' && 150 || 100)) || 'ubuntu-24.04' }}
-    timeout-minutes: 45
+    # A fork's run compiles without a cache.
+    timeout-minutes: ${{ needs.changes.outputs.same-repo == 'true' && 45 || 120 }}
     strategy:
       fail-fast: false
       matrix:
@@ -880,7 +881,8 @@ jobs:
       matrix:
         group: [Appwrite, Tasks, Workers, Media and maintenance]
     runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-build-{1}/runner=build', github.run_id, strategy.job-index) || 'ubuntu-24.04' }}
-    timeout-minutes: 60
+    # A fork's run compiles without a cache.
+    timeout-minutes: ${{ needs.changes.outputs.same-repo == 'true' && 60 || 90 }}
     env:
       # Each pull request keeps a layer cache of its own beside main's, so builds of other
       # branches cannot evict it: one shared cache meant every build compiled the Rust stages.
