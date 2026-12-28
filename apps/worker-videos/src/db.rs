@@ -25,6 +25,7 @@ const GLOBAL_COLLECTIONS: &[&str] = &[
     "videos",
     "videosCaptions",
     "videosCaptionsSegments",
+    "videosDrmKeys",
     "videosRenditions",
     "videosRenditionsSegments",
     "videosTimelines",

@@ -1,11 +1,12 @@
 //! Whole jobs, on a database in memory and devices in a temporary directory.
 //!
-//! Most run a stand-in for ffmpeg that does what the test tells it to. Those that need the real one
-//! are ignored where it is not installed.
+//! Most run a stand-in for ffmpeg, and for Shaka Packager, that does what the test tells it to. Those
+//! that need the real ones are ignored where they are not installed.
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use async_trait::async_trait;
@@ -16,11 +17,15 @@ use tempfile::TempDir;
 use utopia_cache::{Cache, Memory as MemoryCache};
 use utopia_compression::{Algorithm as _, Zstd};
 use utopia_database::adapter::memory::Memory;
+use utopia_database::database::Hook;
+use utopia_database::event::Event;
+use utopia_database::filter::Callback;
+use utopia_database::hook::Queries;
 use utopia_database::value::Value;
-use utopia_database::{Collection, Database, Document};
+use utopia_database::{Collection, Database, Document, Query};
 use utopia_span::Span;
 use utopia_storage::{Cipher, Local, S3};
-use utopia_video::{FFmpeg, FFprobe};
+use utopia_video::{FFmpeg, FFprobe, Shaka};
 
 use crate::config::Videos;
 use crate::db::{Project, build_database};
@@ -29,6 +34,7 @@ use crate::encryption::Encryption;
 use crate::failure::Result;
 use crate::job::{Job, Service, status};
 use crate::message::Message;
+use crate::protection::Encrypt;
 use crate::realtime::Realtime;
 use crate::source::{self, Api};
 use crate::telemetry::Telemetry;
@@ -70,9 +76,16 @@ impl Usage for Sent {
 const MASTERS: [&str; 3] =
     ["a master key longer than sixteen bytes", "short", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="];
 
+fn masters(version: &str) -> String {
+    let at = version.parse::<usize>().ok().and_then(|version| version.checked_sub(1));
+    at.and_then(|at| MASTERS.get(at)).map(|master| (*master).to_owned()).unwrap_or_default()
+}
+
 struct Bench {
     dir: TempDir,
     db: Database,
+    /// What `db` keeps its rows in.
+    store: Arc<Memory>,
     platform: Database,
     project: Project,
     service: Service,
@@ -86,23 +99,28 @@ fn attributes(value: &Json) -> Document {
     }
 }
 
-async fn database(collections: &[(&str, &Json)]) -> Database {
+/// A handle on what `store` holds.
+fn handle(store: &Arc<Memory>) -> Database {
     let cache = Arc::new(Cache::from_dyn(Arc::new(MemoryCache::new())));
-    let db = build_database(Arc::new(Memory::new()), cache, "appwrite", "_1", None).unwrap();
+    build_database(store.clone(), cache, "appwrite", "_1", None).unwrap()
+}
+
+async fn database(collections: &[(&str, &Json)]) -> (Database, Arc<Memory>) {
+    let store = Arc::new(Memory::new());
+    let db = handle(&store);
     db.create(None).await.unwrap();
     for (id, definition) in collections {
         // The nested lists read other collections through filters the server registers.
-        let nested = |attribute: &&Json| {
-            let filter = attribute["filters"][0].as_str().unwrap_or_default();
-            filter.starts_with("subQuery") || filter == "encrypt"
-        };
+        let nested = |attribute: &&Json| attribute["filters"][0].as_str().unwrap_or_default().starts_with("subQuery");
         let attributes = definition["attributes"].as_array().unwrap();
         let attributes: Vec<&Json> = attributes.iter().filter(|attribute| !nested(attribute)).collect();
-        let definition = json!({"$id": id, "name": id, "attributes": attributes});
+        // Only the keys are told apart by an index: two workers may make the same one.
+        let indexes = if *id == "videosDrmKeys" { definition["indexes"].clone() } else { json!([]) };
+        let definition = json!({"$id": id, "name": id, "attributes": attributes, "indexes": indexes});
         let Value::Array(fields) = document::value(&definition).unwrap() else { unreachable!() };
         db.create_collection(Collection::from_array(fields).unwrap()).await.unwrap();
     }
-    db
+    (db, store)
 }
 
 impl Bench {
@@ -120,12 +138,14 @@ impl Bench {
             "videosRenditionsSegments",
             "videosCaptions",
             "videosCaptionsSegments",
+            "videosDrmKeys",
         ];
         // Only its internal ID matters.
         let bucket = json!({"attributes": []});
         let mut collections: Vec<(&str, &Json)> = videos.map(|name| (name, &projects[name])).into();
         collections.extend([("buckets", &bucket), ("bucket_1", &common["files"])]);
-        let db = database(&collections).await;
+        Encrypt::new(masters, "1").register();
+        let (db, store) = database(&collections).await;
         db.create_document("buckets", attributes(&json!({"$id": "b1"}))).await.unwrap();
 
         let dir = tempfile::tempdir().unwrap();
@@ -147,11 +167,13 @@ impl Bench {
                 api_host: String::new(),
                 usage_stats: "enabled".into(),
                 signing_key_current: "1".into(),
+                encryption_key_current: "1".into(),
             },
             signing_key: "signing".into(),
-            masters: |version| MASTERS[version.parse::<usize>().unwrap() - 1].to_owned(),
+            masters,
             ffmpeg: encoder,
             ffprobe: probe,
+            shaka: Shaka::new(),
             telemetry: Telemetry::new(&opentelemetry::global::meter("tests")),
             realtime: sent.clone(),
             usage: sent.clone(),
@@ -163,8 +185,18 @@ impl Bench {
             database: "database_db_main".into(),
             roles: vec!["team:t1".into()],
         };
-        let platform = database(&[("projectKeys", &read("platform")["projectKeys"])]).await;
-        Self { dir, db, platform, project, service, sent }
+        let (platform, _) = database(&[("projectKeys", &read("platform")["projectKeys"])]).await;
+        Self { dir, db, store, platform, project, service, sent }
+    }
+
+    /// Has `script` stand in for Shaka Packager.
+    fn packager(&mut self, script: &str) {
+        self.service.shaka = Shaka::new().binary(executable(self.dir.path(), "packager", script));
+    }
+
+    /// What a stand-in wrote beside itself.
+    fn noted(&self, file: &str) -> String {
+        std::fs::read_to_string(self.dir.path().join(file)).unwrap_or_default()
     }
 
     /// Uploads a file, and returns what a video or caption made from it records.
@@ -197,11 +229,23 @@ impl Bench {
     }
 
     async fn rendition(&self, video: &Document, output: &str) -> Document {
+        self.encrypted(video, "r1", output, "").await
+    }
+
+    /// A rendition as the API creates it, encrypted when it names how.
+    async fn encrypted(&self, video: &Document, id: &str, output: &str, encryption: &str) -> Document {
         let fields = json!({
-            "$id": "r1", "videoId": video.id(), "videoInternalId": video.internal_id(), "name": "240p",
-            "status": status::PENDING, "output": output, "progress": "0",
+            "$id": id, "videoId": video.id(), "videoInternalId": video.internal_id(), "name": "240p",
+            "status": status::PENDING, "output": output, "progress": "0", "profileId": id, "encryption": encryption,
         });
         self.create("videosRenditions", &Json::Null, fields).await
+    }
+
+    /// The keys as they are stored, which is not as they are read.
+    async fn sealed(&self) -> Vec<Document> {
+        let raw = handle(&self.store);
+        raw.filters().write().unwrap().register(Arc::new(Callback::new("encrypt", Ok, Ok))).unwrap();
+        raw.find("videosDrmKeys", Vec::new(), utopia_database::PermissionType::Read).await.unwrap()
     }
 
     async fn caption(&self, video: &Document, source: &Json) -> Document {
@@ -638,31 +682,47 @@ async fn an_encode_stops_once_its_rendition_is_aborted() {
     assert_eq!(bench.billed(), ["renditions.failed"]);
 }
 
+/// Encodes a film as `output` with the real tools, and returns the rendition once what holds for
+/// every one has been seen: its segments are stored, each has a row, and their sizes add up.
+async fn packaged(bench: &Bench, output: &str, encryption: &str) -> Document {
+    let source = bench.upload("film.mkv", &film(bench.dir.path(), 9)).await;
+    let video = bench.video(&source).await;
+    let rendition = bench.encrypted(&video, "r1", output, encryption).await;
+    bench.encode(&video, &rendition).await.unwrap();
+
+    let ready = bench.get("videosRenditions", "r1").await;
+    assert_eq!((ready.text("status"), ready.text("progress")), ("ready".into(), "100".into()), "{output}");
+    let stored = bench.stored();
+    let rows = bench.rows("videosRenditionsSegments").await;
+    let lengths = rows.iter().filter_map(|row| row.text("duration").parse::<f64>().ok());
+    assert_eq!(ready.text("targetDuration"), lengths.fold(0.0, f64::max).ceil().to_string());
+    for row in &rows {
+        let name = format!("v1/240p-r1/{}", row.text("fileName"));
+        assert_eq!(stored.get(&name).copied(), Some(row.integer("size") as u64), "{output} {name}");
+        assert_eq!(row.text("duration").is_empty(), row.flag("isInit"));
+    }
+    let segments = stored.iter().filter(|(name, _)| name.starts_with("v1/240p-r1/"));
+    assert_eq!(segments.clone().count(), rows.len(), "every segment has a row");
+    assert_eq!(ready.integer("size") as u64, segments.map(|(_, size)| size).sum::<u64>());
+
+    assert_eq!(bench.billed(), ["renditions.success"]);
+    let statuses: Vec<String> = bench
+        .heard("p1")
+        .into_iter()
+        .filter(|(event, _)| event.contains("renditions"))
+        .map(|(_, status)| status)
+        .collect();
+    assert_eq!(statuses.first().map(String::as_str), Some("started"));
+    assert_eq!(statuses[statuses.len() - 2..], ["ended", "ready"]);
+    ready
+}
+
 #[utopia_async::test]
 #[ignore = "needs ffmpeg"]
 async fn a_rendition_is_packaged_for_each_protocol() {
     for output in ["hls", "dash", "cmaf"] {
         let bench = Bench::new(None).await;
-        let source = bench.upload("film.mkv", &film(bench.dir.path(), 9)).await;
-        let video = bench.video(&source).await;
-        let rendition = bench.rendition(&video, output).await;
-        bench.encode(&video, &rendition).await.unwrap();
-
-        let ready = bench.get("videosRenditions", "r1").await;
-        assert_eq!((ready.text("status"), ready.text("progress")), ("ready".into(), "100".into()), "{output}");
-        let stored = bench.stored();
-        let rows = bench.rows("videosRenditionsSegments").await;
-        let lengths = rows.iter().filter_map(|row| row.text("duration").parse::<f64>().ok());
-        assert_eq!(ready.text("targetDuration"), lengths.fold(0.0, f64::max).ceil().to_string());
-        for row in &rows {
-            let name = format!("v1/240p-r1/{}", row.text("fileName"));
-            assert_eq!(stored.get(&name).copied(), Some(row.integer("size") as u64), "{output} {name}");
-            assert_eq!(row.text("duration").is_empty(), row.flag("isInit"));
-        }
-        let segments = stored.iter().filter(|(name, _)| name.starts_with("v1/240p-r1/"));
-        assert_eq!(segments.clone().count(), rows.len(), "every segment has a row");
-        assert_eq!(ready.integer("size") as u64, segments.map(|(_, size)| size).sum::<u64>());
-
+        let ready = packaged(&bench, output, "").await;
         let metadata = Json::Object(ready.json())["metadata"].clone();
         let protocols: Vec<&String> = metadata.as_object().unwrap().keys().collect();
         let expected: &[&str] = match output {
@@ -671,15 +731,60 @@ async fn a_rendition_is_packaged_for_each_protocol() {
             _ => &["hls", "mpd"],
         };
         assert_eq!(protocols, expected);
-        assert_eq!(bench.billed(), ["renditions.success"]);
-        let statuses: Vec<String> = bench
-            .heard("p1")
-            .into_iter()
-            .filter(|(event, _)| event.contains("renditions"))
-            .map(|(_, status)| status)
-            .collect();
-        assert_eq!(statuses.first().map(String::as_str), Some("started"));
-        assert_eq!(statuses[statuses.len() - 2..], ["ended", "ready"]);
+        assert_eq!(bench.rows("videosDrmKeys").await.len(), 0);
+    }
+}
+
+/// Whether ffmpeg decodes the start of a stream of the stored rendition without complaint, given
+/// `key`.
+fn plays(bench: &Bench, stream: usize, key: Option<&str>) -> bool {
+    let stored = bench.dir.path().join("videos/v1/240p-r1");
+    let parts = [format!("stream_init_{stream}.m4s"), format!("stream_chunk_{stream}_00001.m4s")];
+    let bytes: Vec<u8> = parts.iter().flat_map(|part| std::fs::read(stored.join(part)).unwrap()).collect();
+    let whole = bench.dir.path().join(format!("{stream}.mp4"));
+    std::fs::write(&whole, bytes).unwrap();
+    let decoded = std::process::Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-xerror", "-err_detect", "explode"])
+        .args(key.map(|key| ["-decryption_key", key]).into_iter().flatten())
+        .arg("-i")
+        .arg(&whole)
+        .args(["-f", "null", "-"])
+        .output()
+        .unwrap();
+    decoded.status.success() && decoded.stderr.is_empty()
+}
+
+#[utopia_async::test]
+#[ignore = "needs ffmpeg and Shaka Packager"]
+async fn an_encrypted_rendition_plays_with_the_key_of_its_video_and_with_nothing_else() {
+    for (output, scheme) in [("dash", "cenc"), ("cmaf", "cbcs")] {
+        let bench = Bench::new(None).await;
+        let ready = packaged(&bench, output, scheme).await;
+        let keys = bench.rows("videosDrmKeys").await;
+        assert_eq!(keys.len(), 1, "{output}");
+        let (kid, value) = (keys[0].text("kid"), keys[0].text("value"));
+
+        let metadata = Json::Object(ready.json())["metadata"].clone();
+        let named: Vec<&String> = metadata.as_object().unwrap().keys().collect();
+        let expected: &[&str] = if output == "dash" { &["mpd", "protection"] } else { &["hls", "mpd", "protection"] };
+        assert_eq!(named, expected);
+        let protection = &metadata["protection"];
+        assert_eq!((&protection["scheme"], &protection["kid"]), (&json!(scheme), &json!(kid)), "{output}");
+        // FairPlay is told nothing by a manifest: a device asks for the key by its ID.
+        let systems = protection["systems"].as_object().unwrap();
+        assert_eq!(systems.keys().collect::<Vec<_>>(), ["clearkey", "playready", "widevine"], "{output}");
+        for (system, told) in systems {
+            assert!(told["pssh"].as_str().is_some_and(|pssh| !pssh.is_empty()), "{output} {system}");
+            assert_eq!(told.get("pro").is_some(), system == "playready", "{output} {system}");
+        }
+        assert!(!Json::Object(ready.json()).to_string().contains(&value));
+
+        // The picture and the sound.
+        for stream in [0, 1] {
+            assert!(plays(&bench, stream, Some(&value)), "{output} stream {stream} opens with its key");
+            assert!(!plays(&bench, stream, Some(&kid)), "{output} stream {stream} does not open with another key");
+            assert!(!plays(&bench, stream, None), "{output} stream {stream} does not open without a key");
+        }
     }
 }
 
@@ -775,4 +880,245 @@ async fn a_source_that_is_not_a_video_says_so() {
     let expected = "The requested file is not a valid video or audio file (ffprobe: ";
     assert!(reason.starts_with(expected), "{reason}");
     assert!(!reason.contains('/'), "{reason}");
+}
+
+/// Stands in for ffmpeg as the first stage of an encrypted rendition: says it got through, and writes
+/// the file it was asked for.
+const STAGE: &str = "for last; do :; done\nprintf ran >> \"$(dirname \"$0\")/encoded\"\n\
+    printf 'out_time_us=5000000\\nspeed=2x\\nprogress=continue\\n'\nprintf staged > \"$last\"";
+
+/// Stands in for Shaka Packager: notes what it was handed, on its command line and in the file its
+/// key comes in, then writes a stream of two segments and the manifest Shaka writes for them, which
+/// names the key ID it was given.
+const PACKAGER: &str = r#"
+previous=""
+for argument; do
+    case "$previous" in
+        --mpd_output) mpd="$argument";;
+        --flagfile) flags="$argument";;
+        --protection_scheme) scheme="$argument";;
+    esac
+    previous="$argument"
+done
+here="$(dirname "$0")"
+echo "$*" >> "$here/handed"
+cat "$flags" >> "$here/flags"
+kid="$(sed -n 's/.*key_id=\([0-9a-f]*\).*/\1/p' "$flags")"
+uuid="$(printf %s "$kid" | sed 's/^\(.\{8\}\)\(.\{4\}\)\(.\{4\}\)\(.\{4\}\)/\1-\2-\3-\4-/')"
+cd "$(dirname "$mpd")"
+printf init > stream_init_0.m4s
+printf one > stream_chunk_0_00001.m4s
+printf two > stream_chunk_0_00002.m4s
+cat > "$mpd" <<MPD
+<?xml version="1.0" encoding="UTF-8"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" xmlns:mspr="urn:microsoft:playready" profiles="urn:mpeg:dash:profile:isoff-live:2011" minBufferTime="PT2S" type="static" mediaPresentationDuration="PT8S">
+  <Period id="0">
+    <AdaptationSet id="0" contentType="video">
+      <ContentProtection value="$scheme" schemeIdUri="urn:mpeg:dash:mp4protection:2011" cenc:default_KID="$uuid"/>
+      <ContentProtection schemeIdUri="urn:uuid:1077efec-c0b2-4d02-ace3-3c1e52e2fb4b"><cenc:pssh>Q0xFQVI=</cenc:pssh></ContentProtection>
+      <ContentProtection value="MSPR 2.0" schemeIdUri="urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95"><cenc:pssh>UExBWQ==</cenc:pssh><mspr:pro>SEVBREVS</mspr:pro></ContentProtection>
+      <ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"><cenc:pssh>V0lERQ==</cenc:pssh></ContentProtection>
+      <Representation id="0" bandwidth="400000" codecs="avc1.64001e" mimeType="video/mp4" width="426" height="240">
+        <SegmentTemplate timescale="1000" initialization="stream_init_0.m4s" media="stream_chunk_0_\$Number%05d\$.m4s" startNumber="1">
+          <SegmentTimeline><S t="0" d="4000" r="1"/></SegmentTimeline>
+        </SegmentTemplate>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
+MPD"#;
+
+/// What the packager is handed a key in.
+fn flags(key: &Document) -> String {
+    let iv = Some(key.text("iv")).filter(|iv| !iv.is_empty()).map(|iv| format!(":iv={iv}")).unwrap_or_default();
+    format!("--enable_raw_key_encryption\n--keys=label=:key_id={}:key={}{iv}\n", key.text("kid"), key.text("value"))
+}
+
+#[utopia_async::test]
+async fn an_encrypted_rendition_is_cut_by_the_packager_with_the_key_of_its_video() {
+    let mut bench = Bench::new(Some(STAGE)).await;
+    bench.packager(PACKAGER);
+    let source = bench.upload("film.mp4", PROBE.as_bytes()).await;
+    let video = bench.video(&source).await;
+    let rendition = bench.encrypted(&video, "r1", "dash", "cenc").await;
+    bench.encode(&video, &rendition).await.unwrap();
+
+    let ready = bench.get("videosRenditions", "r1").await;
+    assert_eq!((ready.text("status"), ready.text("progress")), ("ready".into(), "100".into()));
+    let keys = bench.rows("videosDrmKeys").await;
+    assert_eq!(keys.len(), 1);
+    let key = &keys[0];
+    let (kid, value) = (key.text("kid"), key.text("value"));
+    assert_eq!((key.text("videoId"), key.text("videoInternalId")), ("v1".into(), video.internal_id()));
+    assert_eq!((key.text("scheme"), key.text("iv")), ("cenc".into(), String::new()));
+    assert!(kid.len() == 32 && value.len() == 32 && kid != value, "{kid}");
+
+    // The packager got that key, in a file. Its command line had none of it.
+    assert_eq!(bench.noted("flags"), flags(key));
+    let handed = bench.noted("handed");
+    assert!(handed.contains("--protection_scheme cenc") && !handed.contains(&value), "{handed}");
+    // Nor does the row: it holds what the API opens with `_APP_OPENSSL_KEY_V1`.
+    let sealed = bench.sealed().await[0].text("value");
+    let envelope: Json = serde_json::from_str(&sealed).unwrap();
+    assert_eq!((&envelope["method"], &envelope["version"]), (&json!("aes-128-gcm"), &json!("1")));
+    assert!(!sealed.contains(&value) && !sealed.contains(&STANDARD.encode(&value)), "{sealed}");
+
+    // What a manifest names is on the rendition, and the key is not.
+    let metadata = Json::Object(ready.json())["metadata"].clone();
+    assert_eq!(metadata.as_object().unwrap().keys().collect::<Vec<_>>(), ["mpd", "protection"]);
+    assert_eq!(
+        metadata["protection"],
+        json!({
+            "scheme": "cenc", "kid": kid,
+            "systems": {
+                "clearkey": {"pssh": "Q0xFQVI="},
+                "playready": {"pssh": "UExBWQ==", "pro": "SEVBREVS"},
+                "widevine": {"pssh": "V0lERQ=="},
+            },
+        })
+    );
+    assert!(!Json::Object(ready.json()).to_string().contains(&value));
+    let stored: Vec<String> = bench.stored().into_keys().collect();
+    let files = ["stream_chunk_0_00001.m4s", "stream_chunk_0_00002.m4s", "stream_init_0.m4s"];
+    assert_eq!(stored, files.map(|file| format!("v1/240p-r1/{file}")));
+    assert_eq!(bench.rows("videosRenditionsSegments").await.len(), 3);
+    assert_eq!(bench.billed(), ["renditions.success"]);
+
+    // Another rendition of the video is encrypted with the same key, so one licence opens both.
+    let second = bench.encrypted(&video, "r2", "dash", "cenc").await;
+    bench.encode(&video, &second).await.unwrap();
+    assert_eq!(bench.get("videosRenditions", "r2").await.text("status"), "ready");
+    assert_eq!(bench.rows("videosDrmKeys").await.len(), 1);
+    assert_eq!(bench.noted("flags"), flags(key).repeat(2));
+
+    // CMAF is encrypted another way, which Apple devices play, with a key of its own.
+    let third = bench.encrypted(&video, "r3", "cmaf", "cbcs").await;
+    bench.encode(&video, &third).await.unwrap();
+    let keys = bench.rows("videosDrmKeys").await;
+    let other = keys.iter().find(|key| key.text("scheme") == "cbcs").unwrap();
+    assert_eq!((keys.len(), other.text("iv").len()), (2, 32));
+    assert!(other.text("kid") != kid && other.text("value") != value);
+    assert!(bench.noted("flags").ends_with(&flags(other)));
+    let metadata = Json::Object(bench.get("videosRenditions", "r3").await.json())["metadata"].clone();
+    assert_eq!(metadata.as_object().unwrap().keys().collect::<Vec<_>>(), ["hls", "mpd", "protection"]);
+    assert_eq!(
+        (&metadata["protection"]["scheme"], &metadata["protection"]["kid"]),
+        (&json!("cbcs"), &json!(other.text("kid")))
+    );
+}
+
+/// Hides the keys from the first look for one, as they are while the worker that made one has not
+/// stored it yet.
+#[derive(Default)]
+struct Late {
+    looked: AtomicBool,
+}
+
+#[async_trait]
+impl Queries for Late {
+    async fn rewrite(
+        &self,
+        _: Event,
+        collection: &Collection,
+        mut queries: Vec<Query>,
+    ) -> utopia_database::Result<Vec<Query>> {
+        if collection.id() == "videosDrmKeys" && !self.looked.swap(true, Ordering::SeqCst) {
+            queries.push(Query::equal("scheme", ["none"]));
+        }
+        Ok(queries)
+    }
+}
+
+#[utopia_async::test]
+async fn a_key_another_worker_stored_first_is_the_one_a_rendition_is_encrypted_with() {
+    let mut bench = Bench::new(Some(STAGE)).await;
+    bench.packager(PACKAGER);
+    let source = bench.upload("film.mp4", PROBE.as_bytes()).await;
+    let video = bench.video(&source).await;
+    let theirs = json!({
+        "$id": "k1", "videoId": "v1", "videoInternalId": video.internal_id(), "scheme": "cenc",
+        "kid": "0123456789abcdef0123456789abcdef", "value": "00112233445566778899aabbccddeeff",
+    });
+    let theirs = bench.create("videosDrmKeys", &Json::Null, theirs).await;
+    bench.db.add_hook(Hook::queries(Arc::new(Late::default()))).unwrap();
+
+    let rendition = bench.encrypted(&video, "r1", "dash", "cenc").await;
+    bench.encode(&video, &rendition).await.unwrap();
+
+    let ready = bench.get("videosRenditions", "r1").await;
+    assert_eq!(ready.text("status"), "ready");
+    assert_eq!(bench.noted("flags"), flags(&theirs));
+    let metadata = Json::Object(ready.json())["metadata"].clone();
+    assert_eq!(metadata["protection"]["kid"], json!("0123456789abcdef0123456789abcdef"));
+    let keys = bench.rows("videosDrmKeys").await;
+    assert_eq!(keys.iter().map(Document::id).collect::<Vec<_>>(), ["k1"]);
+}
+
+#[utopia_async::test]
+async fn a_rendition_is_not_encrypted_as_something_its_output_cannot_carry() {
+    for (output, encryption, packages) in [
+        ("hls", "cenc", "nothing encrypted"),
+        ("dash", "cbcs", "cenc"),
+        ("cmaf", "cenc", "cbcs"),
+        ("dash", "aes-128", "cenc"),
+    ] {
+        let mut bench = Bench::new(Some(STAGE)).await;
+        bench.packager(PACKAGER);
+        let source = bench.upload("film.mp4", PROBE.as_bytes()).await;
+        let video = bench.video(&source).await;
+        let rendition = bench.encrypted(&video, "r1", output, encryption).await;
+        let error = bench.encode(&video, &rendition).await.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!("Rendition asks for {encryption} on {output}, which packages {packages}")
+        );
+
+        let parked = bench.get("videosRenditions", "r1").await;
+        assert_eq!(parked.text("status"), "error", "{output} {encryption}");
+        assert!(parked.text("error").starts_with("An internal error occurred during the protect stage."));
+        // Nothing was made of it: no key, no encode, no file.
+        assert_eq!(bench.rows("videosDrmKeys").await.len(), 0, "{output} {encryption}");
+        assert_eq!((bench.noted("encoded"), bench.noted("handed")), (String::new(), String::new()));
+        assert_eq!(bench.stored(), BTreeMap::new());
+        assert_eq!(bench.billed(), ["renditions.failed"]);
+    }
+}
+
+#[utopia_async::test]
+async fn a_key_that_no_longer_opens_is_neither_used_nor_replaced() {
+    let sealed = |version: &str| {
+        json!({
+            "data": STANDARD.encode([3; 32]), "method": "aes-128-gcm", "iv": "07".repeat(12), "tag": "09".repeat(16),
+            "version": version,
+        })
+        .to_string()
+    };
+    // Stored under a secret that is gone, and under one that has changed since.
+    for version in ["9", "1"] {
+        let mut bench = Bench::new(Some(STAGE)).await;
+        bench.packager(PACKAGER);
+        let source = bench.upload("film.mp4", PROBE.as_bytes()).await;
+        let video = bench.video(&source).await;
+        let stored = sealed(version);
+        let key = attributes(&json!({
+            "$id": "k1", "videoId": "v1", "videoInternalId": video.internal_id(), "scheme": "cenc",
+            "kid": "0123456789abcdef0123456789abcdef", "value": stored,
+        }));
+        let raw = handle(&bench.store);
+        raw.filters().write().unwrap().register(Arc::new(Callback::new("encrypt", Ok, Ok))).unwrap();
+        raw.create_document("videosDrmKeys", key).await.unwrap();
+
+        let rendition = bench.encrypted(&video, "r1", "dash", "cenc").await;
+        let error = bench.encode(&video, &rendition).await.unwrap_err();
+        assert_eq!(error.to_string(), "The content key of video v1 could not be read", "{version}");
+
+        let parked = bench.get("videosRenditions", "r1").await;
+        assert_eq!(parked.text("status"), "error", "{version}");
+        assert!(parked.text("error").starts_with("An internal error occurred during the protect stage."));
+        // The renditions made with the key before are worth nothing without it, so it stays.
+        let keys = bench.sealed().await;
+        assert_eq!(keys.iter().map(|key| (key.id(), key.text("value"))).collect::<Vec<_>>(), [("k1", stored)]);
+        assert_eq!((bench.noted("encoded"), bench.noted("handed")), (String::new(), String::new()));
+        assert_eq!(bench.stored(), BTreeMap::new());
+    }
 }

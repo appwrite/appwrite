@@ -3284,6 +3284,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "utopia-async",
+ "zeroize",
 ]
 
 [[package]]
