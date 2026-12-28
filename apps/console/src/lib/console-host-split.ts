@@ -40,6 +40,19 @@ const WEBSITE_ROUTE_GROUPS = ['/_marketing', '/docs']
  */
 const SHARED_PATH_PREFIXES = ['/debug', '/player']
 
+/**
+ * Website pages that render in the Console shell: Init's landing page is
+ * `/_public/init` (prerendered, the site's front page in pre-launch mode), its
+ * ticket pages are under `_marketing`.
+ */
+const WEBSITE_PATH_PREFIXES = ['/init']
+
+function hasPathPrefix(path: string, prefixes: readonly string[]): boolean {
+  return prefixes.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+  )
+}
+
 function parseOrigin(value: string | undefined): URL | null {
   if (!value) return null
   try {
@@ -77,8 +90,8 @@ function normalizePath(pathname: string): string {
  * The host a matched route belongs on, from its route IDs, or null when it is
  * served on both (`/`, the shared paths, API and file routes outside the page
  * groups). Route IDs rather than path prefixes, because the groups share first
- * segments: `/init` and `/rewind` are marketing pages, `/init/...` and
- * `/rewind/...` under `_public` are Console pages.
+ * segments: `/education` is a marketing page and `/education/join` a Console
+ * one; `/rewind` is the Console's and `/rewind/<card>` the website's.
  */
 export function getRouteZone(
   routeIds: readonly string[],
@@ -86,13 +99,8 @@ export function getRouteZone(
 ): HostZone | null {
   const path = normalizePath(pathname)
   if (path === '/') return null
-  if (
-    SHARED_PATH_PREFIXES.some(
-      (prefix) => path === prefix || path.startsWith(`${prefix}/`),
-    )
-  ) {
-    return null
-  }
+  if (hasPathPrefix(path, SHARED_PATH_PREFIXES)) return null
+  if (hasPathPrefix(path, WEBSITE_PATH_PREFIXES)) return 'website'
   if (routeIds.some((id) => CONSOLE_ROUTE_GROUPS.some((g) => inGroup(id, g)))) {
     return 'console'
   }

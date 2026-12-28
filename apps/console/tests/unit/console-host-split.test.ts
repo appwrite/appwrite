@@ -84,11 +84,38 @@ describe('getRouteZone', () => {
 
   test('tells the groups apart where they share a first segment', () => {
     expect(
-      getRouteZone(['__root__', '/_marketing', '/_marketing/init'], '/init'),
+      getRouteZone(
+        ['__root__', '/_marketing', '/_marketing/education'],
+        '/education',
+      ),
     ).toBe('website')
     expect(
-      getRouteZone(['__root__', '/_public', '/_public/init/x'], '/init/x'),
+      getRouteZone(
+        ['__root__', '/_auth', '/_auth/education/join'],
+        '/education/join',
+      ),
     ).toBe('console')
+    expect(
+      getRouteZone(['__root__', '/_public', '/_public/rewind'], '/rewind'),
+    ).toBe('console')
+    expect(
+      getRouteZone(
+        ['__root__', '/_marketing', '/_marketing/rewind/$cardId'],
+        '/rewind/c1',
+      ),
+    ).toBe('website')
+  })
+
+  test('Init stays on the website, though its landing page is a Console-shell route', () => {
+    expect(
+      getRouteZone(['__root__', '/_public', '/_public/init'], '/init'),
+    ).toBe('website')
+    expect(
+      getRouteZone(
+        ['__root__', '/_marketing', '/_marketing/init/$ticketId'],
+        '/init/t1',
+      ),
+    ).toBe('website')
   })
 
   test('`/`, the shared paths and routes outside the groups stay put', () => {
