@@ -1573,6 +1573,7 @@ export function ColumnDrawer({
                           ? null
                           : formData.type === 'bigint'
                             ? (() => {
+                                if (e.target.value === '-') return '-'
                                 try {
                                   return BigInt(e.target.value)
                                 } catch {
