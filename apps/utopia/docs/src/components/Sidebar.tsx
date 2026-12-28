@@ -51,6 +51,7 @@ export function LibraryMenu({ nav, onNavigate }: { nav: Navigation; onNavigate?:
   const shown = modules
     .filter((m) => hit(m.path) || below(m.path).some((c) => hit(c.path)))
     .sort((a, b) => a.path.localeCompare(b.path))
+  const hasModules = modules.length > 0 || top.length > 0
   const hasRoot = top.some((i) => i.module === '') && hit('crate root')
   const body = (
     <>
@@ -110,7 +111,7 @@ export function LibraryMenu({ nav, onNavigate }: { nav: Navigation; onNavigate?:
             </span>
           </span>
         </Link>
-        {body}
+        {hasModules ? body : null}
       </div>
     </nav>
   )

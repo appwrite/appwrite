@@ -21,7 +21,7 @@ bun run generate
 bun run dev
 ```
 
-The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate.ts`) writes `data/` (not committed); `bun run build` runs it first, then `bun run start` serves the production build. It needs the whole repository and network access to docs.rs (and to GitHub, for the crates' stars), not Rust; rustdoc JSON is cached in `node_modules/.cache/rustdoc`. A crate not yet on crates.io is left off the site until its release.
+The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate.ts`) writes `data/` (not committed); `bun run build` runs it first, then `bun run start` serves the production build. It needs the whole repository and network access to docs.rs (and to GitHub, for the crates' stars), not Rust; rustdoc JSON is cached in `node_modules/.cache/rustdoc`. A crate not yet on crates.io is left off the site until its release; one whose documentation docs.rs failed to build is listed without its modules and items.
 
 ## Deploy
 

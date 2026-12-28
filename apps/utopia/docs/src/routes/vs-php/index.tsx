@@ -153,8 +153,8 @@ function Performance({ index }: { index: Index }) {
           <Figure label="Per benchmark" note={`Geometric mean of all ${all.benchmarks}, marked below`}>
             <Multiplier x={all.speedup} />
           </Figure>
-          <Figure label="Recorded" note="The latest run, on one machine">
-            <span className="title text-[0.62em] leading-[1.6]">{dates.length ? day(dates[dates.length - 1]) : '—'}</span>
+          <Figure label="Recorded" note="Each crate’s latest run, PHP and Rust on the same machine">
+            <span className="title text-[0.62em] leading-[1.6]">{dates.length ? [...new Set([day(dates[0]), day(dates[dates.length - 1])])].join(' – ') : '—'}</span>
           </Figure>
         </Plate>
         <div className="border border-t-0 border-border bg-card px-5 pt-4 pb-3">
