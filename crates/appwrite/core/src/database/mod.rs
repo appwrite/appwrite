@@ -549,6 +549,7 @@ impl Databases {
             database.set_shared_tables(false).set_tenant(Value::Null);
             database.set_namespace(&format!("_{}", project.sequence));
         }
+        record_key_version(project, &database);
         let database = self.project_hooks(self.hooks(database)?)?;
         database.set_drop_unknown_attributes(false);
         database.set_check_grants(true);
@@ -788,6 +789,17 @@ mod tests {
             let db = databases.project(&project, Databases::unchecked()).unwrap();
             assert_eq!(recorded(&db), [Some(Value::from("7")), Some(Value::Int(1))]);
             let db = databases.tenant("", &project, Databases::unchecked()).unwrap().unwrap();
+            assert_eq!(recorded(&db), [Some(Value::from("7")), Some(Value::Int(1))]);
+
+            let product = Product {
+                connections: sqlite_pool("documentsdb").await,
+                schema: None,
+                shared_tables: false,
+                schemaless: false,
+                warm: AtomicBool::new(false),
+            };
+            assert!(databases.products.set(HashMap::from([("documentsdb".to_owned(), product)])).is_ok());
+            let db = databases.product("documentsdb", &project, Databases::unchecked()).await.unwrap().unwrap();
             assert_eq!(recorded(&db), [Some(Value::from("7")), Some(Value::Int(1))]);
         });
     }

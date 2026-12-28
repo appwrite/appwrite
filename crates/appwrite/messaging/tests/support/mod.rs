@@ -17,10 +17,11 @@
 
 #![allow(dead_code)]
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
@@ -334,9 +335,25 @@ fn openssl_key() {
     ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", OPENSSL_KEY) });
 }
 
+/// Project keys are read from one platform database per process, the last one named.
+static PLATFORM: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    static HELD: RefCell<Option<MutexGuard<'static, ()>>> = const { RefCell::new(None) };
+}
+
+/// Lets no other test name its platform database until this test's thread ends: every one
+/// here reads encrypted provider credentials.
+fn hold_platform() {
+    HELD.with_borrow_mut(|held| {
+        held.get_or_insert_with(|| PLATFORM.lock().unwrap_or_else(|e| e.into_inner()));
+    });
+}
+
 /// Seeds the databases, outside shadow mode.
 pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     openssl_key();
+    hold_platform();
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
     let databases =
         Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), std::time::Duration::ZERO);
