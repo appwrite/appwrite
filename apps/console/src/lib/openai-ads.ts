@@ -6,6 +6,7 @@ import {
 } from '@/lib/console-impersonation'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { isScreenshotModeActive } from '@/lib/screenshot-mode'
+import { pageUrlCarriesCredential } from '@/lib/url-credentials'
 import { measureXAds } from '@/lib/x-ads'
 
 const OPENAI_ADS_PIXEL_ID = 'CcDzUNounP4xmh6weGk33t'
@@ -195,6 +196,8 @@ function markRegistrationMeasured(userId: string) {
  */
 export function loadOpenAiAdsPixel() {
   if (!canUseOpenAiAds()) return
+  // The pixel sends the full page URL. Conversions queue until a later call.
+  if (pageUrlCarriesCredential()) return
   if (openaiAdsPixelLoaded) return
 
   openaiAdsPixelLoaded = true

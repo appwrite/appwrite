@@ -1,0 +1,39 @@
+/** Query parameters that carry a one-time credential in a Console link. */
+const CREDENTIAL_PARAMETER = /(?:^|[?&#])(?:secret|token)=/i
+
+/** Nested `redirect=` values are percent-encoded once per hop. */
+const MAX_DECODE_DEPTH = 3
+
+function decode(text: string): string {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
+
+/**
+ * Whether a URL's query or fragment carries a link credential (`secret` or
+ * `token`), plain or percent-encoded inside another parameter such as
+ * `redirect=`. Third-party pixels read the full page URL, so they must not
+ * load while one is present.
+ */
+export function urlCarriesCredential(url: string): boolean {
+  const start = url.search(/[?#]/)
+  if (start === -1) return false
+
+  let text = url.slice(start)
+  for (let depth = 0; depth <= MAX_DECODE_DEPTH; depth++) {
+    if (CREDENTIAL_PARAMETER.test(text)) return true
+    const decoded = decode(text)
+    if (decoded === text) return false
+    text = decoded
+  }
+  return false
+}
+
+/** Whether the current page URL carries a link credential. */
+export function pageUrlCarriesCredential(): boolean {
+  if (typeof window === 'undefined') return false
+  return urlCarriesCredential(window.location.href)
+}

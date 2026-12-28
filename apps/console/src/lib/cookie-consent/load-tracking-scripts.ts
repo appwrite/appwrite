@@ -5,6 +5,7 @@ import {
 } from '@/lib/analytics'
 import { startAppwriteAnalytics } from '@/lib/appwrite-analytics'
 import { isCloudProfile } from '@/lib/console-profiles'
+import { pageUrlCarriesCredential } from '@/lib/url-credentials'
 
 let plausibleLoaded = false
 
@@ -58,22 +59,53 @@ function deferNonCriticalTracking(callback: () => void): void {
   window.setTimeout(callback, 2500)
 }
 
+/** How often a credential page is rechecked before loading the ads pixels. */
+const CREDENTIAL_RECHECK_MS = 1000
+
+let adsPixelsWaiting = false
+
+function loadAdsPixels() {
+  void import('@/lib/openai-ads').then((module) => {
+    module.loadOpenAiAdsPixel()
+  })
+  void import('@/lib/x-ads').then((module) => {
+    module.loadXAdsPixel()
+  })
+}
+
+/**
+ * Ads pixels send the full page URL, so they wait while it carries a link
+ * credential (`/auth/magic-url`, `/verify-email`, `/join`, `/transfer`) and
+ * load once the Console navigates away from it.
+ */
+function loadAdsPixelsWithoutCredentials() {
+  if (!pageUrlCarriesCredential()) {
+    loadAdsPixels()
+    return
+  }
+  if (adsPixelsWaiting) return
+
+  adsPixelsWaiting = true
+  const timer = window.setInterval(() => {
+    if (pageUrlCarriesCredential()) return
+    window.clearInterval(timer)
+    adsPixelsWaiting = false
+    loadAdsPixels()
+  }, CREDENTIAL_RECHECK_MS)
+}
+
 /** Sentry and ads pixels. Call only after analytics consent. */
 export function loadTrackingScriptsAfterConsent() {
   if (typeof window === 'undefined') return
 
   deferNonCriticalTracking(() => {
     // Idempotent. A failed/early call must be allowed to retry.
+    // Sentry redacts query strings itself (`lib/sentry/redact-url.ts`).
     void import('@/lib/sentry/init-client').then((module) => {
       module.initSentryClient()
     })
     if (isCloudProfile()) {
-      void import('@/lib/openai-ads').then((module) => {
-        module.loadOpenAiAdsPixel()
-      })
-      void import('@/lib/x-ads').then((module) => {
-        module.loadXAdsPixel()
-      })
+      loadAdsPixelsWithoutCredentials()
     }
   })
 }
