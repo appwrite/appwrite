@@ -1317,7 +1317,8 @@ pub struct TimedOutQuery<'a> {
     pub duration_ms: f64,
     /// The limit the database stopped it at, in milliseconds (`x-appwrite-timeout` in development).
     pub timeout_ms: i64,
-    /// What was being read when it stopped: `page` or `count`.
+    /// What was being read when it stopped: `page` or `count`, or `transaction` for a list over a
+    /// transaction's staged rows, whose reads are one.
     pub stage: &'static str,
     /// The database (`databases` document).
     pub database: &'a utopia_database::Document,

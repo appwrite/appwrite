@@ -345,7 +345,11 @@ pub(crate) async fn list(
             in_flight.reading();
         }
         let listed = staged_list(&databases_db, &parents, &queries, &parsed, &staged, include_total);
-        let Some((mut documents, total)) = listed.await.map_err(&fail)? else {
+        let Some((mut documents, total)) = listed.await.map_err(|e| {
+            timed_out(context, &e, "transaction");
+            fail(e)
+        })?
+        else {
             return Err(context.refuse(Unported::Transaction));
         };
         // `stampTransactionRead()`.

@@ -981,6 +981,61 @@ async fn an_edition_sees_a_list_the_database_stopped() {
     remove_databases("stopped");
 }
 
+/// A list over a transaction's staged rows is stopped by the database as any other, and the edition
+/// is told of it as of the others, as PHP's `XList` is for every list it reads.
+#[utopia_async::test]
+async fn an_edition_sees_a_transaction_list_the_database_stopped() {
+    let pools = support::pools("stopped-in-transaction").await;
+    let seeded = support::seed(&pools).await;
+    support::transaction_collections(&seeded.db).await;
+    let hooks = std::sync::Arc::new(Stopped {
+        times_out: std::sync::Arc::new(TimesOut { table: seeded.books.clone(), left: 1.into() }),
+        timeouts: Default::default(),
+        listed: Default::default(),
+    });
+    // `b1` staged for an update, so the list reads the stored rows under the staged ones.
+    let db = &seeded.db;
+    let fields = [
+        ("status", utopia_database::Value::from("pending")),
+        ("operations", utopia_database::Value::Int(1)),
+        ("type", utopia_database::Value::from("legacy")),
+    ];
+    let transaction = db
+        .authorization()
+        .skip(db.create_document("transactions", support::document("t1", &[], &fields)))
+        .await
+        .unwrap();
+    let sequence = utopia_database::value::to_text(transaction.sequence().unwrap());
+    let log = [
+        ("transactionInternalId", utopia_database::Value::from(sequence.as_str())),
+        ("databaseInternalId", utopia_database::Value::from(seeded.legacy.as_str())),
+        ("collectionInternalId", utopia_database::Value::from(seeded.books.rsplit('_').next().unwrap())),
+        ("action", utopia_database::Value::from("update")),
+        ("data", utopia_database::Value::from(json!({"title": "Dune Messiah"}).to_string().as_str())),
+        ("documentId", utopia_database::Value::from("b1")),
+    ];
+    db.authorization().skip(db.create_document("transactionLogs", support::document("t1-0", &[], &log))).await.unwrap();
+    let redis = support::fake_redis(support::Commands::default());
+    let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+    let platform = support::platform_with(&pools, cache, redis, None, "self-hosted", hooks.clone())
+        .await
+        .module(&appwrite_databases::Databases);
+    let key = key(&["documents.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let target = format!("{BOOKS}?transactionId=t1");
+
+    let answer = support::get(&platform, &target, &keyed).await;
+    assert_eq!((answer.status, answer.kind()), (408, "database_timeout"), "{}", answer.raw);
+    assert_eq!(*hooks.timeouts.lock().unwrap(), [("legacy".to_owned(), "books".to_owned(), "transaction", 0, 0)]);
+    assert_eq!(hooks.listed.load(std::sync::atomic::Ordering::SeqCst), 0, "a stopped list was not read");
+
+    // The next list over the transaction finishes, and the edition hears of no further timeout.
+    let answer = support::get(&platform, &target, &keyed).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert_eq!(hooks.timeouts.lock().unwrap().len(), 1);
+    remove_databases("stopped-in-transaction");
+}
+
 /// Once three of a table's lists timed out, the next still answers its page and total, read one
 /// after the other, and PHP is asked for none of them.
 #[utopia_async::test]
