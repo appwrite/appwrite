@@ -25,6 +25,8 @@ pub(super) struct Kind {
     options: &'static [&'static str],
     /// An update enables it with an empty sender address too. A new one needs an address.
     empty_sender: bool,
+    /// Optional credentials can be absent even when all required keys were supplied.
+    optional_credentials: bool,
 }
 
 impl Kind {
@@ -39,7 +41,7 @@ impl Kind {
     pub const RESEND: Self = Self::new("resend", EMAIL, &["apiKey"], &["fromEmail"]).with_empty_sender();
     pub const SENDGRID: Self = Self::new("sendgrid", EMAIL, &["apiKey"], &["fromEmail"]).with_empty_sender();
     pub const SES: Self = Self::new("ses", EMAIL, &["accessKey", "secretKey", "region"], &["fromEmail"]);
-    pub const SMTP: Self = Self::new("smtp", EMAIL, &["host"], &["fromEmail"]);
+    pub const SMTP: Self = Self { optional_credentials: true, ..Self::new("smtp", EMAIL, &["host"], &["fromEmail"]) };
     pub const TELESIGN: Self = Self::new("telesign", SMS, &["customerId", "apiKey"], &["from"]);
     pub const TELNYX: Self = Self::new("telnyx", SMS, &["apiKey"], &["from"]);
     pub const TEXTMAGIC: Self = Self::new("textmagic", SMS, &["username", "apiKey"], &["from"]);
@@ -52,7 +54,7 @@ impl Kind {
         credentials: &'static [&'static str],
         options: &'static [&'static str],
     ) -> Self {
-        Self { provider, channel, credentials, options, empty_sender: false }
+        Self { provider, channel, credentials, options, empty_sender: false, optional_credentials: false }
     }
 
     const fn with_empty_sender(self) -> Self {
@@ -226,6 +228,13 @@ impl Revision {
         let mut sent = sent.into_iter().filter(|(_, value)| value.is_some()).peekable();
         if sent.peek().is_some() {
             put(&mut self.credentials, sent);
+            // An unreadable row starts with an empty map. Only a complete replacement is safe.
+            if self.unreadable
+                && !self.kind.optional_credentials
+                && self.kind.credentials.iter().all(|key| filled(self.credentials.get_str(key)))
+            {
+                self.unreadable = false;
+            }
             self.updates.put("credentials", Value::Array(self.credentials.clone()));
         }
     }
