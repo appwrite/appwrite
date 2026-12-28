@@ -5,6 +5,7 @@ import {
 } from '@/lib/analytics'
 import { startAppwriteAnalytics } from '@/lib/appwrite-analytics'
 import { isCloudProfile } from '@/lib/console-profiles'
+import { canTrackAnalytics } from '@/lib/cookie-consent/consent-state'
 import { pageUrlCarriesCredential } from '@/lib/url-credentials'
 
 let plausibleLoaded = false
@@ -87,10 +88,12 @@ function loadAdsPixelsWithoutCredentials() {
 
   adsPixelsWaiting = true
   const timer = window.setInterval(() => {
-    if (pageUrlCarriesCredential()) return
+    const consented = canTrackAnalytics()
+    if (consented && pageUrlCarriesCredential()) return
     window.clearInterval(timer)
     adsPixelsWaiting = false
-    loadAdsPixels()
+    // Consent withdrawn while waiting: a later grant calls this again.
+    if (consented) loadAdsPixels()
   }, CREDENTIAL_RECHECK_MS)
 }
 

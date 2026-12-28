@@ -11,6 +11,8 @@ describe('urlCarriesCredential', () => {
     'https://cloud.appwrite.io/console#token=abc',
     'https://cloud.appwrite.io/login?redirect=%2Fjoin%3FuserId%3Du1%26secret%3Dabc',
     'https://cloud.appwrite.io/login?redirect=%252Fjoin%253Fsecret%253Dabc',
+    'https://cloud.appwrite.io/login?redirect=%2Fjoin%3Fsecret%3Dabc&x=%',
+    'https://cloud.appwrite.io/login?redirect=%2Fjoin%3Fsecret%3Dabc%E0%A4',
   ])('finds the credential in %s', (url) => {
     expect(urlCarriesCredential(url)).toBe(true)
   })

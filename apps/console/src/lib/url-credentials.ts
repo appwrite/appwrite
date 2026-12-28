@@ -4,12 +4,18 @@ const CREDENTIAL_PARAMETER = /(?:^|[?&#])(?:secret|token)=/i
 /** Nested `redirect=` values are percent-encoded once per hop. */
 const MAX_DECODE_DEPTH = 3
 
+/**
+ * Decodes each run of escapes on its own, so one malformed escape elsewhere
+ * in the URL (`&x=%`) cannot hide an encoded credential.
+ */
 function decode(text: string): string {
-  try {
-    return decodeURIComponent(text)
-  } catch {
-    return text
-  }
+  return text.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+    try {
+      return decodeURIComponent(escapes)
+    } catch {
+      return escapes
+    }
+  })
 }
 
 /**
