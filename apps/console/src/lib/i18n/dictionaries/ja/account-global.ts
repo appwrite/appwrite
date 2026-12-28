@@ -230,7 +230,7 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'No identities are currently available.': '利用可能な ID がありません。',
   'No payment methods': '支払い方法がありません',
   'Not linked': '未リンク',
-  'Old password': '現在のパスワード',
+  'Current password': '現在のパスワード',
   'One-time codes will be sent to:': 'ワンタイムコードの送信先:',
   'Password has been updated': 'パスワードを更新しました',
   'Payment method deleted': '支払い方法を削除しました',
@@ -832,8 +832,8 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     'すべてのリカバリーコードを再生成してもよろしいですか? 以前に生成されたリカバリーコードはすべて無効になります。',
   'Billing address has been added to your organization':
     '請求先住所が組織に追加されました',
-  'Change your account password. Includes link to password recovery if forgotten.':
-    'アカウントのパスワードを変更します。パスワードを忘れた場合のリカバリーリンクも含まれます。',
+  "Change the password you use to sign in. If you don't remember the current one, reset it by email.":
+    'サインインに使用するパスワードを変更します。現在のパスワードを忘れた場合は、メールでリセットできます。',
   'Deleting it will remove it from those organizations.':
     '削除すると、それらの組織からも削除されます。',
   "Enhance your account's security by requiring a second sign-in method":
@@ -1348,21 +1348,20 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     'このプレビュールートでは MFA 認証は無効です。',
 
   // Console account password breach check result
-  breached: '漏洩',
-  'This password was found in a known data breach. Change it as soon as possible.':
-    'このパスワードは既知のデータ漏洩で見つかりました。できるだけ早く変更してください。',
+  'Not safe': '安全ではありません',
+  'Your current password was leaked from another website, not from Appwrite. Change it as soon as possible, here and anywhere else you use it.':
+    '現在のパスワードは、Appwrite ではなく他のウェブサイトから漏洩しました。こちらと、同じパスワードを使用している他のサービスで、できるだけ早く変更してください。',
 
   // Breached password refused at sign-up, reset, password change, and sign-in
-  'This password was found in a known data breach. Choose a different one.':
-    'このパスワードは既知のデータ漏洩で見つかりました。別のパスワードを選択してください。',
-  "To protect your account, you can't sign in with it anymore. We'll email you a link to set a new one.":
-    'アカウント保護のため、このパスワードではサインインできなくなりました。新しいパスワードを設定するためのリンクをメールでお送りします。',
+  "This password was leaked from another website, so it isn't safe to use. Choose a different one.":
+    'このパスワードは他のウェブサイトから漏洩しているため、安全ではありません。別のパスワードを選択してください。',
+  "Your current password was leaked from another website, not from Appwrite. To keep your account safe, we'll email you a link to set a new one.":
+    '現在のパスワードは、Appwrite ではなく他のウェブサイトから漏洩しました。アカウントを保護するため、新しいパスワードを設定するためのリンクをメールでお送りします。',
 
   // Full-screen curtain for console accounts with a breached password
-  'Your password was found in a data breach':
-    'パスワードがデータ漏洩で見つかりました',
-  'Your security is important to us. We continuously check console passwords against known data breaches, and yours was found in one, which means others may be able to sign in as you.':
-    'お客様のセキュリティは私たちにとって重要です。コンソールのパスワードを既知のデータ漏洩と継続的に照合しており、お客様のパスワードがその中で見つかりました。第三者があなたとしてサインインできる可能性があります。',
+  'Your password is no longer safe': 'パスワードが安全ではなくなりました',
+  "It appears in a public list of passwords leaked from other websites. The leak didn't come from Appwrite, but anyone with that list could try to sign in as you.":
+    '他のウェブサイトから漏洩したパスワードの公開リストに含まれています。Appwrite から漏洩したものではありませんが、リストを入手した第三者があなたとしてサインインを試みる可能性があります。',
   'Set a new password': '新しいパスワードを設定',
   "Pick a strong password you don't use anywhere else.":
     '他の場所で使用していない強力なパスワードを選択してください。',

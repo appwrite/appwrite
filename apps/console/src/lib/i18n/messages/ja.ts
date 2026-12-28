@@ -91,7 +91,7 @@ export const jaCatalog: EnCatalog = {
         copied: 'コピーしました',
         twoFactorEnabled: '2FA 有効',
         twoFactorDisabled: '2FA 無効',
-        passwordBreached: 'パスワード漏洩あり',
+        passwordBreached: 'パスワードを変更してください',
         home: 'ホーム',
         docs: 'ドキュメント',
         changelog: '変更履歴',

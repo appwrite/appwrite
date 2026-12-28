@@ -184,8 +184,8 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   Cancel: 'ביטול',
   Card: 'כרטיס',
   Cardholder: 'בעל הכרטיס',
-  'Change your account password. Includes link to password recovery if forgotten.':
-    'שינוי סיסמת החשבון. כולל קישור לשחזור סיסמה במקרה ששכחתם אותה.',
+  "Change the password you use to sign in. If you don't remember the current one, reset it by email.":
+    'שינוי הסיסמה שבה אתם מתחברים. אם אינכם זוכרים את הסיסמה הנוכחית, אפשר לאפס אותה באימייל.',
   City: 'עיר',
   Country: 'מדינה',
   Created: 'נוצר',
@@ -282,7 +282,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'No identities are currently available.': 'אין זהויות זמינות כרגע.',
   'No payment methods': 'אין אמצעי תשלום',
   'Not linked': 'לא מקושר',
-  'Old password': 'סיסמה נוכחית',
+  'Current password': 'סיסמה נוכחית',
   "Once you sign in via GitHub, you'll see it here.":
     'לאחר שתתחברו דרך GitHub, תראו זאת כאן.',
   'One-time codes will be sent to:': 'קודים חד-פעמיים יישלחו אל:',
@@ -1350,20 +1350,20 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'אימות MFA מושבת בנתיב התצוגה המקדימה הזה.',
 
   // Console account password breach check result
-  breached: 'דלפה',
-  'This password was found in a known data breach. Change it as soon as possible.':
-    'הסיסמה הזו נמצאה בדליפת מידע ידועה. שנו אותה בהקדם האפשרי.',
+  'Not safe': 'לא בטוחה',
+  'Your current password was leaked from another website, not from Appwrite. Change it as soon as possible, here and anywhere else you use it.':
+    'הסיסמה הנוכחית שלכם דלפה מאתר אחר, לא מ-Appwrite. שנו אותה בהקדם האפשרי, כאן ובכל מקום אחר שבו אתם משתמשים בה.',
 
   // Breached password refused at sign-up, reset, password change, and sign-in
-  'This password was found in a known data breach. Choose a different one.':
-    'הסיסמה הזו נמצאה בדליפת מידע ידועה. בחרו סיסמה אחרת.',
-  "To protect your account, you can't sign in with it anymore. We'll email you a link to set a new one.":
-    'כדי להגן על החשבון שלכם, לא ניתן עוד להתחבר עם הסיסמה הזו. נשלח לכם באימייל קישור להגדרת סיסמה חדשה.',
+  "This password was leaked from another website, so it isn't safe to use. Choose a different one.":
+    'הסיסמה הזו דלפה מאתר אחר, ולכן לא בטוח להשתמש בה. בחרו סיסמה אחרת.',
+  "Your current password was leaked from another website, not from Appwrite. To keep your account safe, we'll email you a link to set a new one.":
+    'הסיסמה הנוכחית שלכם דלפה מאתר אחר, לא מ-Appwrite. כדי לשמור על החשבון שלכם, נשלח לכם באימייל קישור להגדרת סיסמה חדשה.',
 
   // Full-screen curtain for console accounts with a breached password
-  'Your password was found in a data breach': 'הסיסמה שלכם נמצאה בדליפת מידע',
-  'Your security is important to us. We continuously check console passwords against known data breaches, and yours was found in one, which means others may be able to sign in as you.':
-    'האבטחה שלכם חשובה לנו. אנחנו בודקים באופן שוטף את סיסמאות הקונסול מול דליפות מידע ידועות, והסיסמה שלכם נמצאה באחת מהן. המשמעות היא שאחרים עלולים להתחבר בשמכם.',
+  'Your password is no longer safe': 'הסיסמה שלכם כבר לא בטוחה',
+  "It appears in a public list of passwords leaked from other websites. The leak didn't come from Appwrite, but anyone with that list could try to sign in as you.":
+    'היא מופיעה ברשימה ציבורית של סיסמאות שדלפו מאתרים אחרים. הדליפה לא הגיעה מ-Appwrite, אבל כל מי שמחזיק ברשימה עלול לנסות להתחבר בשמכם.',
   'Set a new password': 'הגדרת סיסמה חדשה',
   "Pick a strong password you don't use anywhere else.":
     'בחרו סיסמה חזקה שאינכם משתמשים בה בשום מקום אחר.',

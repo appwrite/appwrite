@@ -100,9 +100,9 @@ export function PasswordBreachCurtain() {
       className="z-[130]"
       icon={ShieldAlert}
       tone="destructive"
-      title={t('Your password was found in a data breach')}
+      title={t('Your password is no longer safe')}
       description={t(
-        'Your security is important to us. We continuously check console passwords against known data breaches, and yours was found in one, which means others may be able to sign in as you.',
+        "It appears in a public list of passwords leaked from other websites. The leak didn't come from Appwrite, but anyone with that list could try to sign in as you.",
       )}
       actions={
         <>

@@ -517,7 +517,7 @@ export function UpdatePasswordSection() {
           {passwordPwned === true && (
             <Badge variant="error" className="text-[10px] shrink-0 gap-1">
               <ShieldAlert className="h-3 w-3" />
-              {t('breached')}
+              {t('Not safe')}
             </Badge>
           )}
         </div>
@@ -528,13 +528,13 @@ export function UpdatePasswordSection() {
           {passwordPwned === true && (
             <p className="text-[13px] text-red-600 dark:text-red-400 mb-3">
               {t(
-                'This password was found in a known data breach. Change it as soon as possible.',
+                'Your current password was leaked from another website, not from Appwrite. Change it as soon as possible, here and anywhere else you use it.',
               )}
             </p>
           )}
           <p className="text-[13px] text-muted-foreground mb-3">
             {t(
-              'Change your account password. Includes link to password recovery if forgotten.',
+              "Change the password you use to sign in. If you don't remember the current one, reset it by email.",
             )}
           </p>
           {typeof passwordPwned !== 'boolean' && (
@@ -544,7 +544,7 @@ export function UpdatePasswordSection() {
           )}
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="old-password">{t('Old password')}</Label>
+              <Label htmlFor="old-password">{t('Current password')}</Label>
               <Input
                 id="old-password"
                 name="current-password"
@@ -583,10 +583,10 @@ export function UpdatePasswordSection() {
                 <p
                   id="new-password-error"
                   role="alert"
-                  className="text-sm text-destructive"
+                  className="text-[13px] text-red-600 dark:text-red-400"
                 >
                   {t(
-                    'This password was found in a known data breach. Choose a different one.',
+                    "This password was leaked from another website, so it isn't safe to use. Choose a different one.",
                   )}
                 </p>
               )}

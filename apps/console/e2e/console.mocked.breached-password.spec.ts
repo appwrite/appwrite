@@ -3,7 +3,7 @@ import { expect, test } from './fixtures'
 
 const EMAIL = 'walter@example.com'
 const REFUSED =
-  'This password was found in a known data breach. Choose a different one.'
+  "This password was leaked from another website, so it isn't safe to use. Choose a different one."
 
 const now = '2026-12-28T00:00:00.000Z'
 const account = {
@@ -100,7 +100,7 @@ test.describe('Breached passwords (mocked API)', () => {
 
     await expect(
       page.getByRole('heading', {
-        name: 'Your password was found in a data breach',
+        name: 'Your password is no longer safe',
       }),
     ).toBeVisible()
     await expect(page.getByLabel('Email')).toHaveValue(EMAIL)
@@ -166,7 +166,7 @@ test.describe('Breached passwords (mocked API)', () => {
       true,
     )
     await page.goto('/account/security')
-    await page.getByLabel('Old password').fill('breached-one')
+    await page.getByLabel('Current password').fill('breached-one')
     await page.getByLabel('New password').fill('breached-two')
     await page
       .locator('[data-card-id="password"]')
