@@ -567,10 +567,14 @@ async fn a_sign_in_refused_for_an_existing_account_logs_which_check_refused_it()
     target.put("providerType", Value::from("email"));
     target.put("identifier", Value::from(ADDRESS));
     stack.db.create_document("targets", target).await.unwrap();
+    stack.events().await;
     refused(&[], "new_account").await;
+    // The refused account is stored, so its event is sent all the same.
+    let left = stack.db.find_one("users", vec![Query::equal("email", [ADDRESS])]).await.unwrap();
+    let events: Vec<String> = stack.events().await.into_iter().map(|(name, _)| name).collect();
+    assert_eq!(events, [format!("users.{}.create", left.id())]);
 
     // Ada has no address, so the sign-in would fill in the provider's.
-    let left = stack.db.find_one("users", vec![Query::equal("email", [ADDRESS])]).await.unwrap();
     stack.db.delete_document("users", left.id()).await.unwrap();
     let mut address = Document::default();
     address.put("email", Value::Null);

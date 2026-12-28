@@ -80,6 +80,8 @@ pub struct Request {
     trusted: Arc<TrustedHeaders>,
     query: OnceLock<Params>,
     payload: OnceLock<Params>,
+    /// Set once the JSON body is parsed and holds a number beyond the range of a float.
+    infinite: OnceLock<()>,
     /// The body's fields and files, with the uploads' temporary files,
     /// shared by clones and removed when the last of them is dropped.
     post: OnceLock<Post>,
@@ -117,6 +119,7 @@ impl Clone for Request {
             trusted: self.trusted.clone(),
             query: cell(&self.query),
             payload: cell(&self.payload),
+            infinite: self.infinite.clone(),
             post,
             cookies: cell(&self.cookies),
         }
@@ -178,6 +181,7 @@ impl Request {
             trusted: TrustedHeaders::shared_default(),
             query: OnceLock::new(),
             payload: OnceLock::new(),
+            infinite: OnceLock::new(),
             post: OnceLock::new(),
             cookies: OnceLock::new(),
         }
@@ -690,8 +694,24 @@ impl Request {
                 Some(n) if n > 0 => &ct[..n],
                 _ => ct.as_str(),
             };
-            if ct == "application/json" { params::decode_payload(&self.body) } else { Params::new() }
+            if ct != "application/json" {
+                return Params::new();
+            }
+            let (params, infinite) = params::decode_json(&self.body);
+            if infinite {
+                let _ = self.infinite.set(());
+            }
+            params
         })
+    }
+
+    /// Whether the params come from a JSON body holding a number beyond the range
+    /// of a float, which they cannot represent.
+    pub fn has_infinite_number(&self) -> bool {
+        self.has_body_params() && {
+            self.payload_params();
+            self.infinite.get().is_some()
+        }
     }
 
     /// The request's params: the body params for `POST`, `PUT`, `PATCH` and
@@ -745,6 +765,7 @@ impl Request {
     /// PHP: `setPayload($params)`.
     pub fn set_payload(&mut self, params: Params) -> &mut Self {
         self.payload = OnceLock::from(params);
+        self.infinite = OnceLock::new();
         self
     }
 
@@ -768,6 +789,7 @@ impl Request {
         };
         self.body = body;
         self.payload = OnceLock::new();
+        self.infinite = OnceLock::new();
         self.post = OnceLock::new();
         self
     }
