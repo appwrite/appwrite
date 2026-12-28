@@ -1,0 +1,2 @@
+# Some are UTF-16, or about line breaks.
+tests/attacks/* -text

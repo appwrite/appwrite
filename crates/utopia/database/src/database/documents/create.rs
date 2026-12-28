@@ -245,10 +245,24 @@ impl Database {
             // duplicates, which writes copies.
             let aliased = !self.is_ignoring_duplicates();
             let target: Vec<Target> = chunk.iter().cloned().map(Target::Document).collect();
+            let sequenced = on_next.is_some() || has_relationships;
+            // The insert of one document reports the sequence it drew: no read
+            // after the commit has to succeed for the document to be returned.
+            let drawn = sequenced && aliased && chunk.len() == 1;
             let insert = self.with_mutation(Event::DocumentsCreate, &target, || {
                 let (collection, chunk) = (&collection, chunk.clone());
                 async move {
-                    let batch = self.inner.adapter.create_documents(collection, chunk.clone()).await?;
+                    let insert = self.inner.adapter.create_documents(collection, chunk.clone());
+                    let batch = if drawn {
+                        let (batch, sequence) = super::super::readback::drawing(insert).await;
+                        let mut batch = batch?;
+                        if let ([one], Some(sequence)) = (batch.as_mut_slice(), sequence) {
+                            one.put(document::SEQUENCE, Value::Str(Str::from(sequence.to_string())));
+                        }
+                        batch
+                    } else {
+                        insert.await?
+                    };
                     if let [one] = batch.as_slice() {
                         self.observe_written(collection.id(), one);
                     }
@@ -275,8 +289,10 @@ impl Database {
                 insert.await?
             };
 
-            if on_next.is_some() || has_relationships {
-                batch = adapter.get_sequences(&collection, batch).await?;
+            if sequenced {
+                if !drawn || batch.iter().any(|document| document.sequence().is_none_or(php_empty)) {
+                    batch = adapter.get_sequences(&collection, batch).await?;
+                }
                 super::super::readback::observe(self, &collection, &batch);
             }
 

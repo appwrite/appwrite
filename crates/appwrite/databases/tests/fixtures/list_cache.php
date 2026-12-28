@@ -20,6 +20,9 @@ require __DIR__ . '/../../../../../app/init/constants.php';
 require __DIR__ . '/../../../../../src/Appwrite/Platform/Modules/Databases/Constants.php';
 
 use Appwrite\Platform\Modules\Databases\Http\Databases\Collections\Documents\XList;
+use Appwrite\Platform\Modules\Databases\Http\DocumentsDB\Collections\Documents\XList as DocumentsDBList;
+use Appwrite\Platform\Modules\Databases\Http\TablesDB\Tables\Rows\XList as TablesDBList;
+use Appwrite\Platform\Modules\Databases\Http\VectorsDB\Collections\Documents\XList as VectorsDBList;
 use Utopia\Cache\Adapter\None;
 use Utopia\Cache\Cache;
 use Utopia\Database\Adapter\Memory;
@@ -28,8 +31,13 @@ use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 
-$action = new XList();
-$call = fn (string $method, mixed ...$args): mixed => (new ReflectionMethod($action, $method))->invoke($action, ...$args);
+$apis = [
+    'databases' => new XList(),
+    'tablesdb' => new TablesDBList(),
+    'documentsdb' => new DocumentsDBList(),
+    'vectorsdb' => new VectorsDBList(),
+];
+$call = fn (XList $action, string $method, mixed ...$args): mixed => (new ReflectionMethod($action, $method))->invoke($action, ...$args);
 
 $attributes = [
     ['$id' => 'title', 'key' => 'title', 'type' => 'string', 'status' => 'available', 'error' => '', 'size' => 255, 'required' => true, 'default' => null, 'signed' => true, 'array' => false, 'format' => '', 'formatOptions' => [], 'filters' => [], 'options' => [], '$sequence' => '41', '$createdAt' => '2025-01-02T03:04:05.678+00:00'],
@@ -151,7 +159,7 @@ $memory = function (?int $tenant, ?string $cacheName): Database {
     return $db;
 };
 
-$out = ['keys' => [], 'collections' => [], 'roles' => [], 'queries' => [], 'cursor' => [], 'fields' => [], 'values' => []];
+$out = ['keys' => [], 'apis' => [], 'collections' => [], 'roles' => [], 'queries' => [], 'cursor' => [], 'fields' => [], 'values' => []];
 
 foreach ([[null, null], [7, null], [null, 'fra1'], [7, 'fra1']] as [$tenant, $cacheName]) {
     $db = $memory($tenant, $cacheName);
@@ -162,7 +170,7 @@ foreach ([[null, null], [7, null], [null, 'fra1'], [7, 'fra1']] as [$tenant, $ca
         'namespace' => '_12',
         'database' => ['$id' => 'library', '$sequence' => '3'],
         'collectionId' => 'books',
-        'key' => $call('getListCacheKey', $db, $database, 'books'),
+        'key' => $call($apis['databases'], 'getListCacheKey', $db, $database, 'books'),
     ];
 }
 
@@ -174,7 +182,8 @@ $out['roles'] = $roles;
 $out['queries'] = $queries;
 $out['cursor'] = $cursor->getArrayCopy();
 
-// The fields of each collection, roles and queries: `<schema>:<roles>:<queries>`, then `:documents`, `:total` or `:operations`.
+// The fields of each collection, roles and queries: the type of the API (kept in `apis`), `<schema>:<roles>:<queries>`,
+// then `documents`, `total` or `operations`, joined by `:`.
 foreach ($out['collections'] as $collectionName => $collectionJson) {
     $collectionDocument = new Document(\json_decode($collectionJson, true));
     foreach ($roles as $rolesName => $roleList) {
@@ -190,15 +199,18 @@ foreach ($out['collections'] as $collectionName => $collectionJson) {
                     $query->setValue($cursor);
                 }
             }
-            // The three fields differ only in their last part: the shared part is kept once.
+            // The fields differ only in their first and last part: the shared part is kept once.
             $prefix = null;
-            foreach (['documents', 'total', 'operations'] as $type) {
-                $field = $call('getListCacheField', $collectionDocument, $authorization->getRoles(), $parsed, $type);
-                $shared = \substr($field, 0, -\strlen(':' . $type));
-                if (!\str_ends_with($field, ':' . $type) || ($prefix !== null && $prefix !== $shared)) {
-                    throw new \RuntimeException("Unexpected field {$field}");
+            foreach ($apis as $api => $action) {
+                foreach (['documents', 'total', 'operations'] as $type) {
+                    $field = $call($action, 'getListCacheField', $collectionDocument, $authorization->getRoles(), $parsed, $type);
+                    [$first, $shared] = \explode(':', \substr($field, 0, -\strlen(':' . $type)), 2);
+                    $out['apis'][$api] ??= $first;
+                    $prefix ??= $shared;
+                    if (!\str_ends_with($field, ':' . $type) || $out['apis'][$api] !== $first || $prefix !== $shared) {
+                        throw new \RuntimeException("Unexpected field {$field}");
+                    }
                 }
-                $prefix = $shared;
             }
             $out['fields'][] = [$collectionName, $rolesName, $queriesName, $prefix];
         }

@@ -22,18 +22,30 @@ pub mod varchar;
 
 macro_rules! create_formatted_params {
     ($format:expr, $description:literal) => {
+        use appwrite_core::Result;
+        use appwrite_core::platform::ActionContext;
         use appwrite_core::platform::params::ProjectUid;
-        use $crate::http::database_fields::Field;
+        use utopia_http::Response;
+        use $crate::Api;
+        use $crate::http::database_fields::{Description, FormattedDefault, Required, StrictFlag};
+        use $crate::http::schema::AttributeKey;
+        use $crate::http::schema::formats::{New, create};
 
-        appwrite_core::params! { spec Params {
-            appwrite_core::param!("databaseId", ProjectUid, "Database ID."),
-            appwrite_core::param!("tableId", ProjectUid, "Table ID."),
-            appwrite_core::param!("key", Field::ProjectKey, "Column Key."),
-            appwrite_core::param!("required", Field::RequiredFlag, "Is column required?"),
-            appwrite_core::param!("default", Field::FormattedDefault { format: $format, optional: true }, $description),
-            appwrite_core::param!("array", Field::OptionalStrictFlag, "Is column an array?"),
-            appwrite_core::param!("description", Field::Description, "Optional description for the column."),
+        appwrite_core::params! { Params {
+            database_id: param!("databaseId", ProjectUid, "Database ID."),
+            table_id: param!("tableId", ProjectUid, "Table ID."),
+            key: param!("key", AttributeKey, "Column Key."),
+            required: param!("required", Required, "Is column required?"),
+            default: param!("default", FormattedDefault($format, true), $description),
+            array: param!("array", StrictFlag, "Is column an array?"),
+            description: param!("description", Description, "Optional description for the column."),
         } }
+
+        pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+            let Params { database_id, table_id, key, required, default, array, description } = params;
+            let new = New { key, required, default, array, description };
+            create(context, Api::Tables, &database_id, &table_id, $format, new).await
+        }
     };
 }
 
@@ -41,18 +53,30 @@ pub(super) use create_formatted_params;
 
 macro_rules! update_formatted_params {
     ($format:expr, $description:literal) => {
+        use appwrite_core::Result;
+        use appwrite_core::platform::ActionContext;
         use appwrite_core::platform::params::ProjectUid;
-        use $crate::http::database_fields::Field;
+        use utopia_http::Response;
+        use $crate::Api;
+        use $crate::http::database_fields::{FormattedDefault, Required, UpdateDescription};
+        use $crate::http::schema::formats::{Changes, update};
+        use $crate::http::schema::{AttributeKey, NewKey};
 
-        appwrite_core::params! { spec Params {
-            appwrite_core::param!("databaseId", ProjectUid, "Database ID."),
-            appwrite_core::param!("tableId", ProjectUid, "Table ID."),
-            appwrite_core::param!("key", Field::ProjectKey, "Column Key."),
-            appwrite_core::param!("required", Field::RequiredFlag, "Is column required?"),
-            appwrite_core::param!("default", Field::FormattedDefault { format: $format, optional: false }, $description),
-            appwrite_core::param!("newKey", Field::NewKey, "New Column Key."),
-            appwrite_core::param!("description", Field::UpdateDescription, "Optional description for the column."),
+        appwrite_core::params! { Params {
+            database_id: param!("databaseId", ProjectUid, "Database ID."),
+            table_id: param!("tableId", ProjectUid, "Table ID."),
+            key: param!("key", AttributeKey, "Column Key."),
+            required: param!("required", Required, "Is column required?"),
+            default: param!("default", FormattedDefault($format, false), $description),
+            new_key: param!("newKey", NewKey, "New Column Key."),
+            description: param!("description", UpdateDescription, "Optional description for the column."),
         } }
+
+        pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+            let Params { database_id, table_id, key, required, default, new_key, description } = params;
+            let changes = Changes { required, default, new_key, description };
+            update(context, Api::Tables, &database_id, &table_id, &key, $format, changes).await
+        }
     };
 }
 

@@ -46,10 +46,13 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         .map_err(|error| Error::with_message(ErrorType::DocumentInvalidStructure, error.message().to_owned()))?;
     let team = team_or_404(context, &team_id).await?;
 
+    let prefs = Value::Array(prefs.array_copy());
+    // PHP answers with the request's preferences: a stored empty object reads back as a list.
+    let answer = Some(prefs.to_json());
     let mut changes = Document::default();
-    changes.put("prefs", Value::Array(prefs.array_copy()));
+    changes.put("prefs", prefs);
 
-    let updated = update_team(context, &team.id, changes).await?;
+    update_team(context, &team.id, changes).await?;
 
-    Ok(context.ok(&PreferencesModel::from(&updated.prefs)))
+    Ok(context.ok(&PreferencesModel::from(&answer)))
 }

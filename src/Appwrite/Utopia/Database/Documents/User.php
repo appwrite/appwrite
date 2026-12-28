@@ -27,6 +27,8 @@ class User extends Document
     public const ROLE_OWNER = 'owner';
     public const ROLE_KEYS = 'keys';
     public const ROLE_SYSTEM = 'system';
+    /** The role an OAuth2 client has of its own. */
+    public const ROLE_OAUTH2_CLIENT = 'oauth2_client';
 
     /**
      * Returns all roles for a user.
@@ -79,6 +81,40 @@ class User extends Document
         }
 
         return $roles;
+    }
+
+    /**
+     * The roles a membership grants over its organization and, unless it is the console, over a project of it.
+     *
+     * Only a role that exists and has scopes counts. Guests, users, keys and OAuth2 clients say who is
+     * calling, so no membership grants them.
+     *
+     * @param array<string> $names
+     * @param array<string, array<string, mixed>> $config
+     *
+     * @return array<string>
+     */
+    public static function getOrganizationRoles(array $names, string $projectId, array $config): array
+    {
+        $roles = [];
+        foreach ($names as $name) {
+            $role = $name;
+            if (\str_starts_with($name, 'project-')) {
+                // Role names carry no '-', so everything before the last '-' must be exactly
+                // 'project-{projectId}': a prefix match would leak a grant on project 'app2' to project 'app'.
+                $separator = (int) \strrpos($name, '-');
+                if ($projectId === '' || $projectId === 'console' || \substr($name, 0, $separator) !== 'project-' . $projectId) {
+                    continue;
+                }
+                $role = \substr($name, $separator + 1);
+            }
+
+            if (!empty($config[$role]['scopes']) && !\in_array($role, [self::ROLE_GUESTS, self::ROLE_USERS, self::ROLE_KEYS, self::ROLE_OAUTH2_CLIENT], true)) {
+                $roles[] = $role;
+            }
+        }
+
+        return \array_values(\array_unique($roles));
     }
 
     /**
@@ -309,26 +345,44 @@ class User extends Document
         return \array_find($this->getAttribute('sessions', []), static fn (Document $session): bool => $session->getId() === $sessionId);
     }
 
+    /**
+     * Delete sessions of a user and clear the cached user, which lists them, in one transaction.
+     *
+     * @param array<string> $sessionIds
+     */
+    public static function endSessions(Database $dbForProject, string $userId, array $sessionIds): void
+    {
+        $dbForProject->withTransaction(function () use ($dbForProject, $userId, $sessionIds) {
+            foreach ($sessionIds as $sessionId) {
+                $dbForProject->deleteDocument('sessions', $sessionId);
+            }
+
+            if ($userId !== '') {
+                $dbForProject->silent(fn () => $dbForProject->purgeCachedDocument('users', $userId));
+            }
+        });
+    }
+
+    /**
+     * Delete the user's MFA challenges, and end their sessions but the one to keep. Call it in a transaction.
+     */
     public static function invalidateAuthentication(Database $dbForProject, Document $user, ?string $keepSessionId = null): void
     {
-        foreach ($user->getAttribute('sessions', []) as $session) {
-            if (!$session instanceof Document) {
-                continue;
-            }
-            if ($keepSessionId !== null && $session->getId() === $keepSessionId) {
-                continue;
-            }
-            $dbForProject->deleteDocument('sessions', $session->getId());
-        }
-
         $sequence = $user->getSequence();
-        if ($sequence === '' || $sequence === null) {
-            return;
+        if ($sequence !== '' && $sequence !== null) {
+            $dbForProject->deleteDocuments('challenges', [
+                Query::equal('userInternalId', [$sequence]),
+            ]);
         }
 
-        $dbForProject->deleteDocuments('challenges', [
-            Query::equal('userInternalId', [$sequence]),
-        ]);
+        $sessionIds = [];
+        foreach ($user->getAttribute('sessions', []) as $session) {
+            if ($session instanceof Document && ($keepSessionId === null || $session->getId() !== $keepSessionId)) {
+                $sessionIds[] = $session->getId();
+            }
+        }
+
+        self::endSessions($dbForProject, $user->getId(), $sessionIds);
     }
 
     /**

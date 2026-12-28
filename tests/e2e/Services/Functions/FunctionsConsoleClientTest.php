@@ -150,6 +150,8 @@ final class FunctionsConsoleClientTest extends Scope
         $this->assertEquals(201, $function['headers']['status-code']);
         $functionId = $function['body']['$id'];
 
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */
@@ -506,6 +508,8 @@ final class FunctionsConsoleClientTest extends Scope
         $this->assertEquals(201, $function['headers']['status-code']);
         $functionId = $function['body']['$id'];
 
+        $this->useRust();
+
         $variable = $this->createVariable($functionId, [
             'variableId' => Id::unique(),
             'key' => 'APP_TEST',
@@ -788,6 +792,8 @@ final class FunctionsConsoleClientTest extends Scope
 
         $this->assertEquals(201, $function['headers']['status-code']);
         $functionId = $function['body']['$id'];
+
+        $this->useRust();
 
         $variable = $this->createVariable($functionId, [
             'variableId' => Id::unique(),

@@ -13,7 +13,7 @@ use appwrite_core::platform::{ActionContext, Labels, Route};
 
 use super::GROUPS;
 use crate::write::DELETE_LIMITS;
-use crate::{DOCUMENTS_WRITE, LABELS};
+use crate::{Api, DOCUMENTS_WRITE, LABELS};
 
 pub const ROUTE: Route = appwrite_core::route!(
     Method::DELETE, "/v1/databases/transactions/:transactionId",
@@ -34,13 +34,14 @@ pub const ROUTE: Route = appwrite_core::route!(
     serve: Rust(action),
 );
 
-/// `DELETE /v1/databases/transactions/:transactionId`, and TablesDB's: the deletes worker removes
-/// what the transaction staged.
-pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    let Params { transaction_id } = params;
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    delete(context, Api::Collections, &params.transaction_id).await
+}
 
+/// `Transactions\Delete::action()`: the deletes worker removes what the transaction staged.
+pub(crate) async fn delete(context: &mut ActionContext<'_>, api: Api, transaction_id: &str) -> Result<Response> {
     let db = context.db()?;
-    let mut transaction = super::find(&db, &transaction_id).await?;
+    let mut transaction = super::find(&db, api, transaction_id).await?;
 
     db.delete_document("transactions", transaction.id()).await?;
 

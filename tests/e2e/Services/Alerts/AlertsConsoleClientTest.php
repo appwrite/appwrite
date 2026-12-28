@@ -20,7 +20,7 @@ final class AlertsConsoleClientTest extends Scope
         /**
          * Test for FAILURE
          */
-        $list = $this->client->call(Client::METHOD_GET, '/monitors', [
+        $list = $this->callAlerts(Client::METHOD_GET, '/monitors', [
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'cookie' => 'a_session_console=' . $this->getRoot()['session'],

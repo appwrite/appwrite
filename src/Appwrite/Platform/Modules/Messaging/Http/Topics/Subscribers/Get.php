@@ -63,7 +63,7 @@ class Get extends Action
 
         $subscriber = $dbForProject->getDocument('subscribers', $subscriberId);
 
-        if ($subscriber->isEmpty() || $subscriber->getAttribute('topicId') !== $topicId) {
+        if ($subscriber->isEmpty() || (string) $subscriber->getAttribute('topicInternalId') !== (string) $topic->getSequence()) {
             throw new Exception(Exception::SUBSCRIBER_NOT_FOUND);
         }
 

@@ -30,11 +30,16 @@ impl Geo {
     /// Lookups against the geo service at `endpoint` (`Appwrite\Geo\Client::pooled()`), which
     /// answers whatever its database holds. Without a secret, every IP is unknown.
     pub fn service(endpoint: impl Into<String>, secret: Option<String>) -> Self {
-        let client = secret.and_then(|secret| {
-            utopia_geo::Client::new(endpoint)
+        let client = match secret {
+            Some(secret) => utopia_geo::Client::new(endpoint)
+                .inspect_err(|_| tracing::warn!("the geo service's endpoint is invalid: every IP is unknown"))
                 .ok()
-                .map(|client| Box::new(client.with_token(secret).with_timeout(TIMEOUT)))
-        });
+                .map(|client| Box::new(client.with_token(secret).with_timeout(TIMEOUT))),
+            None => {
+                tracing::warn!("the geo service has no secret: every IP is unknown");
+                None
+            }
+        };
         Self { source: Source::Service(client) }
     }
 

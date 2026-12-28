@@ -1,5 +1,5 @@
 //! The executions of functions and sites, kept in ClickHouse (`Appwrite\Execution\Store`): its
-//! reads, as the API serves them.
+//! reads and the delete of one, as the API serves them.
 //!
 //! The table holds immutable snapshots of each execution, written by the executions worker.
 //! `ReplacingMergeTree` and the `version` column make updates and deletes append-only: a single
@@ -8,14 +8,24 @@
 
 use std::fmt::Write as _;
 
+use php_std::datetime::TzInfo;
 use serde_json::Value as Json;
 use utopia_database::value::{from_query, to_long, to_text};
-use utopia_database::{Document, Query, Value};
-use utopia_query::Method;
+use utopia_database::{Document, Query, Value, datetime};
+use utopia_query::{IntoValue, Method};
 
 use crate::{Error, ErrorType, Result};
 
 const TABLE: &str = "executions";
+
+/// `Store::NEVER`: the expiry of a row kept forever.
+const NEVER: &str = "2299-12-31 23:59:59";
+
+/// `Store::VERSION_SHIFT`: a version is a rank in the top bits, then the time in microseconds.
+const VERSION_SHIFT: u32 = 60;
+
+/// `Store::VERSION_DELETE_RANK`: a tombstone outranks every status.
+const DELETE_RANK: i64 = 7;
 
 /// `Store::COLUMNS`.
 const COLUMNS: [&str; 22] = [
@@ -137,14 +147,16 @@ type Order = Option<(String, bool)>;
 pub struct Store {
     /// The client and the quoted table, or why there is none (PHP fails each read the same way).
     connection: std::result::Result<(utopia_clickhouse::Client, String), String>,
+    /// How long a tombstone is kept, in seconds; 0 keeps it forever.
+    retention: i64,
 }
 
 impl Store {
     /// The store of `dsn` (`executionStore`). Without a DSN, or with one that does not parse,
     /// every read fails as PHP's does.
-    pub fn from_dsn(dsn: &str) -> Self {
+    pub fn new(dsn: &str, retention: i64) -> Self {
         if dsn.is_empty() {
-            return Self { connection: Err("Execution ClickHouse connection is not configured".to_owned()) };
+            return Self { connection: Err("Execution ClickHouse connection is not configured".to_owned()), retention };
         }
         let connection = utopia_clickhouse::Client::from_dsn(dsn)
             .map_err(|e| format!("Invalid execution ClickHouse DSN: {e}"))
@@ -159,7 +171,7 @@ impl Store {
         if let Err(reason) = &connection {
             tracing::warn!(reason = reason.as_str(), "the executions store is unavailable");
         }
-        Self { connection }
+        Self { connection, retention }
     }
 
     fn connection(&self) -> Result<(&utopia_clickhouse::Client, &str)> {
@@ -268,6 +280,88 @@ impl Store {
             Some(Json::String(s)) => php_std::format::str_to_int(s.as_bytes()),
             _ => 0,
         })
+    }
+
+    /// `Store::delete($projectId, $document)`: writes a tombstone, a last snapshot that hides
+    /// every other one of the execution. It is readable once this returns.
+    pub async fn delete(&self, project_id: &str, execution: &Document) -> Result<()> {
+        let (client, _) = self.connection()?;
+        let row = self.tombstone(project_id, execution.clone())?;
+        client
+            .clone()
+            .with_setting("async_insert", "0")
+            .insert(TABLE, [row], COLUMNS.map(str::to_owned).to_vec())
+            .await
+            .map_err(|e| Error::internal(format!("ClickHouse execution insert failed: {e}")))
+    }
+
+    fn tombstone(&self, project_id: &str, mut execution: Document) -> Result<utopia_query::Value> {
+        let now = php_std::datetime::DateTime::new(b"now", None, &TzInfo::utc())
+            .map_err(|_| Error::internal("The current time is unavailable"))?;
+        let created_at = match execution.created_at() {
+            Some(created_at) if !created_at.is_empty() => created_at.to_owned(),
+            _ => datetime::now(),
+        };
+        let updated_at = match execution.updated_at() {
+            Some(updated_at) if !updated_at.is_empty() => updated_at.to_owned(),
+            _ => created_at.clone(),
+        };
+        let mut sequence = execution.sequence().map_or(0, to_long);
+        if sequence <= 0 {
+            let created = php_std::datetime::DateTime::new(created_at.as_bytes(), None, &TzInfo::utc());
+            let created = created.as_ref().unwrap_or(&now);
+            sequence = created.timestamp() * 1_000_000 + created.microsecond();
+        }
+        execution
+            .put("$createdAt", Value::from(datetime::format_tz(Some(&created_at)).as_deref().unwrap_or(&created_at)));
+        execution
+            .put("$updatedAt", Value::from(datetime::format_tz(Some(&updated_at)).as_deref().unwrap_or(&updated_at)));
+        execution.put("$sequence", Value::Int(sequence));
+
+        let expires_at = if self.retention <= 0 {
+            NEVER.to_owned()
+        } else {
+            datetime::add_seconds(&mut now.clone(), self.retention)?
+        };
+        let version = (DELETE_RANK << VERSION_SHIFT) + now.timestamp() * 1_000_000 + now.microsecond();
+        let permissions = execution.permissions()?;
+        let read_roles = execution.permissions_by_type("read")?;
+        let list = |values: Vec<String>| utopia_query::list(values.into_iter().map(IntoValue::into_value)).into_value();
+        let text = |key: &str| execution.get(key).map(to_text).unwrap_or_default().into_value();
+        let document = php_std::json::encode(
+            &Value::Array(execution.array_copy()),
+            php_std::json::Flags::THROW_ON_ERROR,
+            php_std::json::DEFAULT_DEPTH,
+        )
+        .map_err(|error| Error::internal(error.message().to_string()))?;
+
+        let row = COLUMNS.map(|column| {
+            let value = match column {
+                "projectId" => project_id.into_value(),
+                "id" => execution.id().into_value(),
+                "createdAt" => date(&created_at)?.into_value(),
+                "updatedAt" => date(&updated_at)?.into_value(),
+                "sequence" => sequence.into_value(),
+                "permissions" => list(permissions.clone()),
+                "readRoles" => list(read_roles.clone()),
+                "responseStatusCode" => execution.get(column).map_or(0, to_long).into_value(),
+                "duration" => execution
+                    .get(column)
+                    .map_or(0.0, |duration| utopia_database::value::to_plain(duration).to_double())
+                    .into_value(),
+                "document" => document.as_str().into_value(),
+                "expiresAt" => expires_at.as_str().into_value(),
+                "deleted" => 1_i64.into_value(),
+                "version" => version.into_value(),
+                _ => text(column),
+            };
+            Ok((column, value))
+        });
+        let row: utopia_query::Array = row
+            .into_iter()
+            .map(|cell: Result<_>| cell.map(|(column, value)| (php_std::ArrayKey::from(column), value)))
+            .collect::<Result<_>>()?;
+        Ok(row.into_value())
     }
 
     /// `Store::latestSql()`: each execution's latest snapshot, among those `condition` selects.

@@ -102,17 +102,16 @@ class Delete extends Action
         }
 
         $protocol = $request->getProtocol();
-        $sessions = $user->getAttribute('sessions', []);
+        $sessions = \array_filter(
+            $user->getAttribute('sessions', []),
+            fn (Document $session): bool => $current || $session->getId() !== $callingSession->getId()
+        );
         $currentSession = null;
+
+        User::endSessions($dbForProject, $user->getId(), \array_map(fn (Document $session): string => $session->getId(), \array_values($sessions)));
 
         foreach ($sessions as $session) {
             /** @var Document $session */
-            if (!$current && $session->getId() === $callingSession->getId()) {
-                continue;
-            }
-
-            $dbForProject->deleteDocument('sessions', $session->getId());
-
             // Clears the caller's fallback cookie, so only when its own session goes too.
             if (!$domainVerification && $current) {
                 $response->addHeader('X-Fallback-Cookies', \json_encode([]));

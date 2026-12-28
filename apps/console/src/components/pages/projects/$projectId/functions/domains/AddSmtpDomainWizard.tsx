@@ -34,6 +34,7 @@ import {
   ensureApexDomainInOrganization,
   getDomainClaimReason,
   type DomainClaimReason,
+  isOrganizationDomainClaimError,
   isValidDomain,
 } from '@/lib/utils/proxy-domains'
 import {
@@ -45,7 +46,10 @@ import { useConsoleVariables } from '@/lib/react-query/hooks/console-variables'
 import type { SmtpProxyRule } from '@/lib/function-smtp-domain'
 import { toast } from 'sonner'
 import { useT } from '@/lib/i18n/translate'
-import { getErrorMessage } from '@/lib/utils/error-formatting'
+import {
+  getAppwriteErrorInfo,
+  getErrorMessage,
+} from '@/lib/utils/error-formatting'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { cn } from '@/lib/utils'
@@ -99,6 +103,7 @@ export function AddSmtpDomainWizard() {
   const [rule, setRule] = useState<SmtpProxyRule | null>(null)
   const [claimDomain, setClaimDomain] = useState<string | null>(null)
   const [claimReason, setClaimReason] = useState<DomainClaimReason>('pointed')
+  const [claimMessage, setClaimMessage] = useState('')
   const [registering, setRegistering] = useState(false)
 
   const fallbackPath = `/projects/${projectId}/functions/${functionId}/domains`
@@ -180,6 +185,12 @@ export function AddSmtpDomainWizard() {
         region: project?.region,
       })
     } catch (err: unknown) {
+      if (isOrganizationDomainClaimError(err)) {
+        setClaimReason('apex')
+        setClaimMessage(getAppwriteErrorInfo(err).message ?? '')
+        setClaimDomain(d)
+        return
+      }
       const e = err as { type?: string }
       if (e?.type !== 'domain_already_exists') {
         toast.error(getErrorMessage(err, 'Failed to register domain'))
@@ -205,10 +216,26 @@ export function AddSmtpDomainWizard() {
   const handleClaim = async () => {
     if (!claimDomain) return
     setVerificationError(null)
+    setRegistering(true)
     try {
+      if (claimReason === 'apex') {
+        await ensureApexDomainInOrganization(
+          project?.teamId ?? '',
+          claimDomain,
+          { region: project?.region },
+        )
+      }
       await createRule(claimDomain)
     } catch (err) {
+      const reason = getDomainClaimReason(err)
+      // The apex moved, and the rule asks for a record of its own.
+      if (claimReason === 'apex' && reason && reason !== 'apex') {
+        setClaimReason(reason)
+        return
+      }
       setVerificationError(domainVerificationError(t, err))
+    } finally {
+      setRegistering(false)
     }
   }
 
@@ -304,6 +331,8 @@ export function AddSmtpDomainWizard() {
           domain={claimDomain}
           reason={claimReason}
           projectId={projectId!}
+          organizationId={project?.teamId}
+          message={claimMessage}
           verificationError={verificationError}
         />
       </WizardLayout>

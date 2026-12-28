@@ -34,7 +34,7 @@ pub const ROUTE: Route = route!(
     scopes: SESSIONS_WRITE,
     audit: audit("session.create", ""),
     groups: GROUPS_AUTH,
-    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailOtp), ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailOtp), log_refusals: true, ..Labels::NONE },
     dry_run: true,
     summary: "Create email token (OTP)",
     description: "/docs/references/account/create-token-email.md",

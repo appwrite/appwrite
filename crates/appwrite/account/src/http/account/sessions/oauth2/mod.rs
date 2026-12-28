@@ -206,7 +206,7 @@ pub(crate) fn nonce_cookie(context: &ActionContext<'_>) -> String {
 
 /// `$response->redirect($url)`: `301` to `url`.
 pub(crate) fn redirect(url: &str) -> Response {
-    let mut response = Response::with_body(StatusCode::MOVED_PERMANENTLY, "text/html", "");
+    let mut response = Response::with_body(StatusCode::MOVED_PERMANENTLY, "", "").with_default_content_type();
     response.add("location", url);
     response
 }
@@ -292,7 +292,7 @@ pub(crate) async fn start(context: &mut ActionContext<'_>, params: Params, token
     let Some(adapter) = oauth2::adapter(&provider, &app_id, &secret, &callback, state_map, &scopes) else {
         return Err(context.refuse(Unported::OAuth2Provider));
     };
-    let login = adapter.login_url();
+    let login = adapter.login_url(current_key(context));
 
     let mut response = redirect(&login);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);

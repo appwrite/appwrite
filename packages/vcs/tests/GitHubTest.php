@@ -561,6 +561,8 @@ final class GitHubTest extends Base
             $this->fail('A failed installation lookup must throw');
         } catch (\Exception $error) {
             $this->assertNotInstanceOf(OwnerNotFound::class, $error);
+            $this->assertSame($status, $error->getCode());
+            $this->assertStringContainsString("Status: {$status}", $error->getMessage());
         }
     }
 
@@ -579,6 +581,36 @@ final class GitHubTest extends Base
         $adapter = $this->installationResponse(200, ['account' => ['login' => 'appwrite']]);
 
         $this->assertSame('appwrite', $adapter->getOwnerName('1234'));
+    }
+
+    public function testGetOwnerNameAsksOncePerInstallation(): void
+    {
+        $adapter = new class (new Cache(new None())) extends GitHub {
+            protected string $jwtToken = 'app-token';
+
+            /** @var list<string> */
+            public array $paths = [];
+
+            protected function call(string $method, string $path = '', array $headers = [], array $params = [], bool $decode = true, bool $followRedirects = true): array
+            {
+                $this->paths[] = $path;
+
+                return \count($this->paths) === 1
+                    ? ['headers' => ['status-code' => 429], 'body' => []]
+                    : ['headers' => ['status-code' => 200], 'body' => ['account' => ['login' => $path]]];
+            }
+        };
+
+        try {
+            $adapter->getOwnerName('1');
+            $this->fail('A failed installation lookup must throw');
+        } catch (\Exception) {
+        }
+
+        foreach (['1', '1', '2', '1', '2'] as $installationId) {
+            $this->assertSame("/app/installations/{$installationId}", $adapter->getOwnerName($installationId));
+        }
+        $this->assertSame(['/app/installations/1', '/app/installations/1', '/app/installations/2'], $adapter->paths, 'A failure is not remembered');
     }
 
     public function testCreateAccessTokenLimitsItToTheRepositoriesAndPermissions(): void

@@ -1,4 +1,4 @@
-//! PHP-served organization SDK operations in service order.
+//! Organization SDK operations in service order.
 use appwrite_core::platform::params::{Bool, Parameter, RequiredText, Text, Uid};
 use appwrite_core::platform::{Group, Labels, Limit, Part, Route};
 use appwrite_core::{ok, param, params, route};
@@ -50,21 +50,6 @@ params! { spec CreateProject {
     param!("projectId", Field::ProjectId, "Unique Id. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, and hyphen. Can't start with a special char. Max length is 36 chars."),
     param!("name", Field::Name, "Project name. Max length: 128 chars."),
     param!("region", Field::Region, "Project Region."),
-} }
-
-params! { spec ListProjects {
-    param!("queries", StaticQueries("Projects"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: name, teamId, labels, search, accessedAt"),
-    param!("search", Text(256, ""), "Search term to filter your list results. Max length: 256 chars."),
-    param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
-} }
-
-params! { spec Project {
-    param!("projectId", Uid, "Project unique ID."),
-} }
-
-params! { spec UpdateProject {
-    param!("projectId", Uid, "Project unique ID."),
-    param!("name", Field::Name, "Project name. Max length: 128 chars."),
 } }
 
 params! { spec CreateKey {
@@ -139,10 +124,10 @@ pub mod transfers;
 
 pub(crate) const ROUTES: &[Route] = &[
     projects::create::ROUTE,
-    projects::list::ROUTE,
-    projects::get::ROUTE,
-    projects::update::ROUTE,
-    projects::delete::ROUTE,
+    appwrite_projects::organization::list::ROUTE,
+    appwrite_projects::organization::get::ROUTE,
+    appwrite_projects::organization::update::ROUTE,
+    appwrite_projects::organization::delete::ROUTE,
     projects::keys::create::ROUTE,
     projects::keys::ephemeral::create::ROUTE,
     projects::keys::list::ROUTE,

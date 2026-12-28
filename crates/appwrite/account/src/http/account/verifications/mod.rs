@@ -27,6 +27,7 @@ pub(crate) async fn issue(
     context.authorization().add_role(&user_role(&user.id));
     let db = context.db()?;
     let unchecked = db.authorization();
+    context.commit();
     let stored = unchecked
         .skip(Box::pin(db.with_transaction(|| {
             let db = db.clone();
@@ -98,6 +99,7 @@ pub(crate) async fn redeem(
     };
     context.authorization().add_role(&user_role(profile.id()));
     let token = db.get_document("tokens", verified.id(), Vec::new(), false).await?;
+    context.commit();
     let updated = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let unchecked = unchecked.clone();

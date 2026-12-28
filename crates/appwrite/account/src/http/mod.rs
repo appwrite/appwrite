@@ -79,7 +79,7 @@ pub const ROUTES: &[(Route, u8)] = &[
     (account::tokens::passkey::create::ROUTE, 0),
     (account::tokens::passkey::update::ROUTE, 0),
     (account::tokens::qr::create::ROUTE, 0),
-    (account::tokens::qr::get::ROUTE, 0),
+    (account::tokens::qr::get::ROUTE, 61),
     (account::tokens::qr::status::update::ROUTE, 0),
-    (account::tokens::qr::status::get::ROUTE, 0),
+    (account::tokens::qr::status::get::ROUTE, 62),
 ];

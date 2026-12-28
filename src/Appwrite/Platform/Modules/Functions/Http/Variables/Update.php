@@ -86,19 +86,6 @@ class Update extends Base
             throw new Exception(Exception::FUNCTION_NOT_FOUND);
         }
 
-        $variable = $dbForProject->getDocument('variables', $variableId);
-        if ($variable->isEmpty() || $variable->getAttribute('resourceInternalId') !== $function->getSequence() || $variable->getAttribute('resourceType') !== 'function') {
-            throw new Exception(Exception::VARIABLE_NOT_FOUND);
-        }
-
-        if ($variable->getAttribute('secret') === true && $secret === false) {
-            throw new Exception(Exception::VARIABLE_CANNOT_UNSET_SECRET);
-        }
-
-        if (\is_null($key) && \is_null($value) && \is_null($secret) && \is_null($description)) {
-            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID);
-        }
-
         $updates = new Document();
 
         if (!\is_null($key)) {
@@ -119,7 +106,22 @@ class Update extends Base
         }
 
         try {
-            $variable = $dbForProject->updateDocument('variables', $variable->getId(), $updates);
+            $variable = $dbForProject->withTransaction(function () use ($dbForProject, $function, $variableId, $key, $value, $secret, $description, $updates) {
+                $variable = $dbForProject->getDocument('variables', $variableId, forUpdate: true);
+                if ($variable->isEmpty() || $variable->getAttribute('resourceInternalId') !== $function->getSequence() || $variable->getAttribute('resourceType') !== 'function') {
+                    throw new Exception(Exception::VARIABLE_NOT_FOUND);
+                }
+
+                if ($variable->getAttribute('secret') === true && $secret === false) {
+                    throw new Exception(Exception::VARIABLE_CANNOT_UNSET_SECRET);
+                }
+
+                if (\is_null($key) && \is_null($value) && \is_null($secret) && \is_null($description)) {
+                    throw new Exception(Exception::GENERAL_ARGUMENT_INVALID);
+                }
+
+                return $dbForProject->updateDocument('variables', $variable->getId(), $updates);
+            });
         } catch (DuplicateException $th) {
             throw new Exception(Exception::VARIABLE_ALREADY_EXISTS);
         }

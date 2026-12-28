@@ -198,6 +198,11 @@ export const DOCS_HOME_VIBE_AI_TOOLS: DocsHomeToolCard[] = [
     href: '/docs/tooling/ai/vibe-coding/zenflow',
     iconSrc: '/icons/zenflow.svg',
   },
+  {
+    title: 'Autohive',
+    href: '/docs/tooling/ai/vibe-coding/autohive',
+    iconSrc: '/icons/autohive.svg',
+  },
 ]
 
 export const DOCS_HOME_INTEGRATIONS: DocsHomeIntegrationCard[] = [

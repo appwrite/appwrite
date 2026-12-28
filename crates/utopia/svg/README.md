@@ -1,0 +1,109 @@
+# Utopia SVG
+
+[![Discord](https://img.shields.io/discord/564160730845151244?label=discord)](https://discord.gg/GSeTUeA)
+
+An SVG sanitizer: keeps what draws, and drops scripts, event handlers and everything that reaches outside the drawing.
+
+This library is maintained by the [Appwrite team](https://appwrite.io).
+
+## Getting started
+
+```toml
+[dependencies]
+utopia-svg = { git = "https://github.com/appwrite/appwrite" }
+```
+
+An SVG is a document that can run scripts, load files and lead elsewhere, so one that somebody uploaded should not be served as it is. `sanitize` takes its bytes and returns a drawing that does none of that.
+
+```rust
+let svg = br##"<svg onload="alert(1)"><script>alert(2)</script><path fill="#f02e65" d="M0 0h9v9z"/></svg>"##;
+assert_eq!(
+    utopia_svg::sanitize(svg)?,
+    r##"<svg xmlns="http://www.w3.org/2000/svg"><path fill="#f02e65" d="M0 0h9v9z"/></svg>"##
+);
+# Ok::<(), utopia_svg::Error>(())
+```
+
+It is a function of its input: it reads no file, opens no connection and never blocks.
+
+## What comes out
+
+Whatever goes in, what comes out
+
+- runs no script, and holds no element or attribute that could;
+- holds no address to load anything from. Images stay when they are bitmaps inside the document;
+- leads nowhere, unless links are allowed;
+- is well-formed, and the same tree to an XML parser and to an HTML parser, so nothing in it turns into something else in a page;
+- draws at most a million elements, counting what `<use>`, patterns, masks, markers and filters repeat, so a kilobyte cannot hang the browser that opens it;
+- stays as it is when it is sanitized again.
+
+It works by lists of what may stay, taken from the indexes of the SVG 2 and SVG 1.1 specifications, and writes the document again from what it understood. Nothing is copied that was not.
+
+## Allow links
+
+A link to another page is dropped by default. `links` keeps those to `http:`, `https:` and `mailto:` addresses.
+
+```rust
+use utopia_svg::Sanitizer;
+
+let sanitizer = Sanitizer::new().links(true);
+let svg = br#"<svg><a href="https://appwrite.io"/><a href="javascript:alert(1)"/></svg>"#;
+assert_eq!(
+    sanitizer.sanitize(svg)?,
+    r#"<svg xmlns="http://www.w3.org/2000/svg"><a href="https://appwrite.io"/><a/></svg>"#
+);
+# Ok::<(), utopia_svg::Error>(())
+```
+
+## Put a drawing into a page
+
+A drawing that is a file of its own, or in an `<img>`, only styles itself. In the markup of a page its `<style>` would apply to that page too: turn stylesheets off for that. Its `id`s are then the page's as well, and a `var(--name)` in it takes the page's value: this library changes neither, so that a page can color its icons. If the page's own CSS defines that variable as a `url()`, the drawing can make the browser load that address, though it cannot choose one.
+
+```rust
+use utopia_svg::Sanitizer;
+
+let sanitizer = Sanitizer::new().stylesheets(false);
+let svg = br#"<svg><style>*{display:none}</style><path style="fill:red"/></svg>"#;
+assert_eq!(
+    sanitizer.sanitize(svg)?,
+    r#"<svg xmlns="http://www.w3.org/2000/svg"><path style="fill:red"/></svg>"#
+);
+# Ok::<(), utopia_svg::Error>(())
+```
+
+## Tell why one was refused
+
+What is only not allowed is dropped. A document is refused when it cannot be read as a browser would, or when it is larger than any drawing.
+
+```rust
+use utopia_svg::{Error, sanitize};
+
+assert_eq!(sanitize(b"<html/>"), Err(Error::NotSvg));
+assert!(matches!(sanitize(b"<svg><g></svg>"), Err(Error::Malformed { offset: 8, .. })));
+
+let itself = br##"<svg><g id="a"><use href="#a"/></g></svg>"##;
+assert_eq!(sanitize(itself), Err(Error::TooComplex));
+```
+
+The size of the document itself is for the caller to limit. The time and memory it takes grow with that size and not faster.
+
+## What is lost
+
+Some of what the specifications allow does not stay:
+
+- `<foreignObject>`, which holds HTML, and `<metadata>`;
+- links to other files: `<image>`, `<use>`, `url()`, `@import`, fonts;
+- images inside the document that are SVGs themselves;
+- SVG fonts and `<tref>`, which browsers no longer draw;
+- attributes no specification names, `data-*` among them, and the focus;
+- CSS with escapes, unknown functions, or properties that do not draw. The other declarations of its rule stay;
+- entities that hold markup or other entities.
+
+## Tests
+
+- `tests/attacks.rs` runs every drawing of `tests/attacks`: the ways past other sanitizers their advisories describe, and our own. Each says in a comment what it is. To add one, add a file.
+- `tests/drawings.rs` holds what exactly stays, which documents are refused, where the limits are, and small documents that once took long.
+- `tests/suites.rs` runs what the test suites of eleven other sanitizers and HTML parsers put into theirs.
+- `tests/mutations.rs` breaks and recombines the attacks 40,000 times.
+- `tests/oracle` judges the results of all of them. It shares no code or list with the library: it reads them with other parsers, for XML and for HTML, and has rules of its own.
+- `fuzz` goes on with the same judge for as long as you let it: `cargo +nightly fuzz run sanitize fuzz/corpus tests/attacks`.

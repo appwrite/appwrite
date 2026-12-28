@@ -6,8 +6,9 @@
 //!
 //! Not compared: `usage.metric`, `usage.params` and `audits.userId`, which
 //! nothing in this repository or in Cloud reads (`getLabel()`); `docs`, which
-//! only spec generation reads; and `cache.params` and `cache.negotiate`, which
-//! no ported route sets.
+//! only spec generation reads; `cache.params`, which only retired modules
+//! set; and `cache.negotiate`, whose formats PHP reads from its configuration
+//! (`avatars/tests/remote.rs` covers them).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -16,31 +17,13 @@ use appwrite_core::platform::{Limit, Route};
 use appwrite_server::{MODULES, RETIRED};
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
+///
+/// The action of a video's thumbnail has the response cache of its own that PHP's labels ask the
+/// hooks for.
 const DIFFERENCES: &[(&str, &str, &str)] = &[
-    // S3 actions run in `groups(['s3'])` (not `api`): PHP sets default `event`/`audits.resource`/`usage.resource`
-    // labels on `Base.php` that `api` hooks never read, and sets events/audits explicitly in write actions.
-    // Rust omits those unused default labels (so `shutdown::Job` never emits an event on reads), sets
-    // `resourceType = buckets` explicitly (mirroring Cloud's `general.php`), and splits verb files for `route_layout`.
-    ("GET", "/v1/s3", "getName"),
-    ("GET", "/v1/s3", "event"),
-    ("GET", "/v1/s3", "audits.resource"),
-    ("GET", "/v1/s3", "resourceType"),
-    ("GET", "/v1/s3", "usage.resource"),
-    ("PUT", "/v1/s3", "getName"),
-    ("PUT", "/v1/s3", "event"),
-    ("PUT", "/v1/s3", "audits.resource"),
-    ("PUT", "/v1/s3", "resourceType"),
-    ("PUT", "/v1/s3", "usage.resource"),
-    ("POST", "/v1/s3", "getName"),
-    ("POST", "/v1/s3", "event"),
-    ("POST", "/v1/s3", "audits.resource"),
-    ("POST", "/v1/s3", "resourceType"),
-    ("POST", "/v1/s3", "usage.resource"),
-    ("DELETE", "/v1/s3", "getName"),
-    ("DELETE", "/v1/s3", "event"),
-    ("DELETE", "/v1/s3", "audits.resource"),
-    ("DELETE", "/v1/s3", "resourceType"),
-    ("DELETE", "/v1/s3", "usage.resource"),
+    ("GET", "/v1/videos/:videoId/thumbnails/:thumbnailId", "cache"),
+    ("GET", "/v1/videos/:videoId/thumbnails/:thumbnailId", "cache.resource"),
+    ("GET", "/v1/videos/:videoId/thumbnails/:thumbnailId", "cache.resourceType"),
 ];
 
 /// Routes PHP declares in `app/controllers/general.php`, which has no action class to compare.
@@ -248,6 +231,16 @@ fn actions(directory: &Path, found: &mut Vec<Action>) {
                 .replace("self::PREFIX . '/*'", &format!("'{prefix}/*'"))
                 .replace("self::PREFIX", &format!("'{prefix}'"));
             format!("{source}\n{expanded}")
+        } else if source.contains(r"use Appwrite\Platform\Modules\VCS\Http\Authorize\Base;")
+            && source.contains("extends Base")
+        {
+            let provider = returned(&source, "getProvider").expect("authorize action must supply a provider key");
+            let name = returned(&source, "getProviderName").expect("authorize action must supply a provider name");
+            let base =
+                std::fs::read_to_string(root().join("src/Appwrite/Platform/Modules/VCS/Http/Authorize/Base.php"))
+                    .unwrap();
+            let expanded = base.replace("' . $key . '", &provider).replace("' . $name . '", &name);
+            format!("{source}\n{expanded}")
         } else {
             source
         };
@@ -305,7 +298,7 @@ fn texts(value: &Value) -> Vec<String> {
     }
 }
 
-/// `Limit::attempts($by, $limit, $seconds = 3600, $everyone = false)`, and `failures`.
+/// `Limit::attempts($by, $limit, $seconds = 3600, $everyone = false)`, `failures` and `successes`.
 fn limit(value: &Value) -> String {
     let Value::Call(callee, arguments) = value else { return format!("{value:?}") };
     let parameters = ["by", "limit", "seconds", "everyone"];
@@ -325,7 +318,13 @@ fn limit(value: &Value) -> String {
 }
 
 fn rust_limit(limit: &Limit) -> String {
-    let kind = if limit.failures { "failures" } else { "attempts" };
+    let kind = if limit.failures {
+        "failures"
+    } else if limit.successes {
+        "successes"
+    } else {
+        "attempts"
+    };
     let by: Vec<String> = limit.by.iter().map(ToString::to_string).collect();
     format!(
         "{kind}({by:?}, {:?}, {:?}, everyone: {:?})",
@@ -419,6 +418,8 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
     pairs.push(("auth.type", text("auth.type").unwrap_or_default(), authentication));
     let impersonation = labels.impersonation.map(|kind| php_case(&format!("{kind:?}"), "-")).unwrap_or_default();
     pairs.push(("impersonation", text("impersonation").unwrap_or_default(), impersonation));
+    let admin_mode = if labels.admin_mode { "allow" } else { "" };
+    pairs.push(("adminMode", text("adminMode").unwrap_or_default(), admin_mode.to_owned()));
     // A flag PHP leaves out is `false`; any value but a literal bool is a mismatch.
     let flag = |name: &str| match php(name) {
         None => "false".to_owned(),
@@ -431,6 +432,7 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
     pairs.push(("error", action.labels.get("error").cloned().unwrap_or_default(), page.to_owned()));
     let origin = if labels.any_origin { "*" } else { "" };
     pairs.push(("origin", text("origin").unwrap_or_default(), origin.to_owned()));
+    pairs.push(("services", text("services").unwrap_or_default(), labels.services.join(",")));
     pairs.push(("cache", flag("cache"), labels.cache.to_string()));
     pairs.push(("cache.resource", text("cache.resource").unwrap_or_default(), labels.cache_resource.to_owned()));
     pairs.push((
@@ -454,7 +456,8 @@ fn every_rust_route_keeps_its_php_labels() {
     let mut report = Vec::new();
     // A retired module's Rust routes are the only source of its labels.
     let modules = MODULES.iter().filter(|(module, _)| !RETIRED.contains(&module.name()));
-    for route in modules.flat_map(|(module, _)| module.rust_routes()) {
+    let routes = modules.flat_map(|(module, _)| module.routes());
+    for route in routes.filter(|route| route.is_rust() || route.is_ready()) {
         let method = route.method().as_str();
         if CONTROLLERS.contains(&(method, route.path())) {
             continue;

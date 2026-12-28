@@ -42,6 +42,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         Some(passkey) if owned(&passkey, &sequence) => {}
         _ => return Err(Error::new(ErrorType::UserPasskeyNotFound)),
     }
+    context.commit();
     db.delete_document("authenticators", &passkey_id).await?;
     db.purge_cached_document("users", &user_id).await?;
     Ok(context.no_content())
