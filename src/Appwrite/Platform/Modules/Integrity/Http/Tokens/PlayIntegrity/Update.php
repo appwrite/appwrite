@@ -83,14 +83,14 @@ class Update extends Base
             throw new Exception(Exception::INTEGRITY_PLATFORM_UNSUPPORTED, 'The request\'s platform does not use Play Integrity.');
         }
 
-        $challenge = $cache->load(Challenge::key($project->getId(), $challengeId), Challenge::ATTESTATION_TTL);
+        $challenge = $cache->load(Challenge::key($project->getId(), $challengeId), Challenge::TTL);
         if (!\is_string($challenge)) {
             throw new Exception(Exception::INTEGRITY_VERIFICATION_FAILED, 'The challenge was not found or has expired. Create a new one.');
         }
 
         // Spent before Google is asked, so one challenge never buys two tokens
         try {
-            $fresh = $nonces->withParam('{purpose}', 'integrity-play-integrity')->consume($challengeId, Challenge::ATTESTATION_TTL);
+            $fresh = $nonces->withParam('{purpose}', 'integrity-play-integrity')->consume($challengeId, Challenge::TTL);
         } catch (\Throwable) {
             throw new Exception(Exception::INTEGRITY_PROVIDER_UNAVAILABLE);
         }

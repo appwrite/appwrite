@@ -75,7 +75,7 @@ class Create extends Base
         $challenge = \bin2hex(\random_bytes(32));
 
         $challengeId = Id::unique();
-        $cache->save(Challenge::key($project->getId(), $challengeId), $challenge, ttl: Challenge::ATTESTATION_TTL);
+        $cache->save(Challenge::key($project->getId(), $challengeId), $challenge, ttl: Challenge::TTL);
 
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)
@@ -83,7 +83,7 @@ class Create extends Base
                 '$id' => $challengeId,
                 'challenge' => $challenge,
                 'cloudProjectNumber' => ($platform->getAttribute('integrity') ?? [])['cloudProjectNumber'] ?? '',
-                'expire' => DateTime::addSeconds(new \DateTime(), Challenge::ATTESTATION_TTL),
+                'expire' => DateTime::addSeconds(new \DateTime(), Challenge::TTL),
             ]), Response::MODEL_INTEGRITY_CHALLENGE);
     }
 }
