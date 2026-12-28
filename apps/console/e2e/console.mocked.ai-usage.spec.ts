@@ -7,8 +7,8 @@ const AI_NAV_NAME = /^AI( New)?$/
 
 /**
  * The AI usage category shows only for an organization whose plan has the AI
- * service (`supportsAI`). It charts `ai.requests` and the two `ai.tokens.*`
- * metrics, shows the share of input tokens read from the prompt cache
+ * service (`supportsAI`). It charts `ai.cost` in dollars, with the average per
+ * request, `ai.requests` and the two `ai.tokens.*` metrics, shows the share of input tokens read from the prompt cache
  * (`ai.tokens.input.cached`, part of the input), and splits requests by the
  * HTTP status they ended with and by model, which the events carry as their
  * resource ID.
@@ -72,6 +72,8 @@ const SCOPES = ['projects.read', 'projects.write', 'billing.read', 'usage.read']
 
 /** What each metric adds up to in the selected period. */
 const TOTALS: Record<string, number> = {
+  // In billionths of a dollar.
+  'ai.cost': 12_345_600_000,
   'ai.requests': 1200,
   'ai.tokens.input': 3_400_000,
   'ai.tokens.input.cached': 1_360_000,
@@ -89,6 +91,13 @@ const STATUSES = [
 const MODELS = [
   { resourceId: 'appwrite/ergo-1.0', value: 820 },
   { resourceId: 'appwrite/ergo-1.0-mini', value: 380 },
+  { resourceId: 'openai/gpt-6.1-terra', value: 240 },
+]
+
+/** What each model cost. The last one is a project's own, which has no cost. */
+const COSTS = [
+  { resourceId: 'appwrite/ergo-1.0', value: 11_931_000_000 },
+  { resourceId: 'appwrite/ergo-1.0-mini', value: 414_600_000 },
 ]
 
 type EventsRequest = {
@@ -128,6 +137,9 @@ function eventsResponse(url: URL) {
   const points = (metric: string): Record<string, unknown>[] => {
     if (interval) {
       return current ? [{ time, value: TOTALS[metric] ?? 0 }] : []
+    }
+    if (metric === 'ai.cost') {
+      return COSTS.map((model) => ({ ...model, resourceType: 'aiModels' }))
     }
     if (metric !== 'ai.requests') return []
     if (dimensions.includes('status')) return STATUSES
@@ -281,7 +293,7 @@ test.describe('AI usage (mocked API)', () => {
     await useProfile(page)
   })
 
-  test('shows requests, tokens and their breakdowns on a plan with AI', async ({
+  test('shows spend, requests, tokens and their breakdowns on a plan with AI', async ({
     page,
   }) => {
     const eventsRequests = await mockAppwriteApi(page, {
@@ -292,10 +304,24 @@ test.describe('AI usage (mocked API)', () => {
       waitUntil: 'domcontentloaded',
     })
 
-    await expect(cardHeader(page, 'Requests')).toContainText(
-      /^Requests1\.2K\D/,
-      { timeout: 30_000 },
+    await expect(cardHeader(page, 'Spend')).toContainText(/^Spend\$12\.35\D/, {
+      timeout: 30_000,
+    })
+    // Over the 1,200 requests of the models with a cost, not the project's own.
+    await expect(cardHeader(page, 'Spend').locator('xpath=..')).toContainText(
+      'Average per request$0.0103',
     )
+    await expect(
+      page.getByRole('heading', { name: 'Spend by model', level: 3 }),
+    ).toBeVisible()
+    await expect(breakdownRow(page, 'appwrite/ergo-1.0')).toContainText(
+      '$11.93',
+    )
+    await expect(breakdownRow(page, 'appwrite/ergo-1.0-mini')).toContainText(
+      '$0.415',
+    )
+
+    await expect(cardHeader(page, 'Requests')).toContainText(/^Requests1\.2K\D/)
     await expect(cardHeader(page, 'Input tokens')).toContainText(
       /^Input tokens3\.4M\D/,
     )
@@ -309,19 +335,24 @@ test.describe('AI usage (mocked API)', () => {
     await expect(aiNavLink(page)).toBeVisible()
 
     await expect(
-      page.getByRole('heading', { name: 'By status', level: 3 }),
+      page.getByRole('heading', { name: 'Requests by status', level: 3 }),
     ).toBeVisible()
     await expect(breakdownRow(page, '200')).toContainText('1.1K')
     await expect(breakdownRow(page, '429')).toContainText('96')
     await expect(breakdownRow(page, '503')).toContainText('4')
 
     await expect(
-      page.getByRole('heading', { name: 'By model', level: 3 }),
+      page.getByRole('heading', { name: 'Requests by model', level: 3 }),
     ).toBeVisible()
-    await expect(breakdownRow(page, 'appwrite/ergo-1.0')).toContainText('820')
-    await expect(breakdownRow(page, 'appwrite/ergo-1.0-mini')).toContainText(
-      '380',
-    )
+    const byModelCard = page
+      .getByRole('heading', { name: 'Requests by model', level: 3 })
+      .locator('xpath=ancestor::*[.//*[@title]][1]')
+    await expect(
+      byModelCard.getByTitle('Filter by appwrite/ergo-1.0', { exact: true }),
+    ).toContainText('820')
+    await expect(
+      byModelCard.getByTitle('Filter by openai/gpt-6.1-terra', { exact: true }),
+    ).toContainText('240')
 
     // Models are read as the resource IDs of AI model events.
     const byModel = eventsRequests.filter((request) =>
@@ -329,7 +360,7 @@ test.describe('AI usage (mocked API)', () => {
     )
     expect(byModel.length).toBeGreaterThan(0)
     for (const request of byModel) {
-      expect(request.metrics).toEqual(['ai.requests'])
+      expect([['ai.requests'], ['ai.cost']]).toContainEqual(request.metrics)
       expect(request.filters).toEqual(['resourceType=aiModels'])
     }
 

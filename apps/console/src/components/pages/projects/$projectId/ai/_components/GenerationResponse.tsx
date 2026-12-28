@@ -14,7 +14,11 @@ import { useAIGeneration } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { stringifyJsonForDisplay } from '@/lib/json-display'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
-import { GenerationStatusBadge, GenerationUsage } from './GenerationCells'
+import {
+  GenerationCost,
+  GenerationStatusBadge,
+  GenerationUsage,
+} from './GenerationCells'
 import { GenerationFile } from './GenerationFile'
 import { GenerationErrorLink } from './GenerationErrorLink'
 import { GenerationErrorAlert, GenerationNote } from './GenerationNotices'
@@ -145,6 +149,11 @@ function GenerationResult({
         {getGenerationUsage(generation) ? (
           <span className="font-mono">
             <GenerationUsage generation={generation} />
+          </span>
+        ) : null}
+        {generation.cost != null ? (
+          <span className="font-mono text-foreground">
+            <GenerationCost generation={generation} />
           </span>
         ) : null}
         {generation.duration > 0 ? (

@@ -90,6 +90,25 @@ export const jaAIDictionary: Record<string, string> = {
   'Add your OpenAI, Anthropic, Gemini or OpenRouter key and call its models as <providerId>/<model>.':
     'OpenAI、Anthropic、Gemini、OpenRouter のキーを追加すると、そのモデルを <providerId>/<model> の形式で呼び出せます。',
 
+  // AI: cost and spend
+  'By spend in the last 24 hours': '過去 24 時間の利用額順',
+  "Couldn't load models": 'モデルを読み込めませんでした',
+  Spend: '利用額',
+  'Spend by model': 'モデル別の利用額',
+  'No spend yet': '利用額はまだありません',
+  "Couldn't load spend": '利用額を読み込めませんでした',
+  'Average per request': 'リクエストあたりの平均',
+  'Requests by status': 'ステータス別のリクエスト',
+  'Requests by model': 'モデル別のリクエスト',
+  '{count} requests': '{count} 件のリクエスト',
+  'Cost and usage': 'コストと使用量',
+  'Cost (USD)': 'コスト (USD)',
+  'Billed by your provider': 'ご利用のプロバイダーが請求',
+  "What requests to Appwrite's models cost during the selected period, in US dollars. Requests through your own providers are not included: they bill you directly.":
+    '選択した期間に Appwrite のモデルへのリクエストにかかったコスト (米ドル)。ご自身のプロバイダー経由のリクエストは、プロバイダーが直接請求するため含まれません。',
+  'What AI requests cost during the selected period, by the model they asked for.':
+    '選択した期間の AI リクエストのコスト (モデル別)。',
+
   // AI: usage card
   'No output tokens yet': '出力トークンはまだありません',
   "Couldn't load output tokens": '出力トークンを読み込めませんでした',

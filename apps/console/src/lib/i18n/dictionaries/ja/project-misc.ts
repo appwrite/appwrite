@@ -1523,14 +1523,11 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Name after TF_VAR_ must match the variable (usually lowercase). .env files are not loaded.':
     'TF_VAR_ の後ろの名前は変数と一致させる必要があります (通常は小文字)。.env ファイルは読み込まれません。',
   // Terraform provider promo under the header's Connect button
-  'Manage Appwrite with Terraform':
-    'Terraform で Appwrite を管理',
+  'Manage Appwrite with Terraform': 'Terraform で Appwrite を管理',
   'You can now use our Terraform provider to manage this project as code. Define databases, storage, functions, and sites in .tf files.':
     'Terraform プロバイダーで、このプロジェクトをコードとして管理できるようになりました。データベース、ストレージ、Functions、サイトを .tf ファイルで定義できます。',
-  'Set up Terraform':
-    'Terraform をセットアップ',
-  'Read docs':
-    'ドキュメントを読む',
+  'Set up Terraform': 'Terraform をセットアップ',
+  'Read docs': 'ドキュメントを読む',
   'Terraform loads terraform.tfvars next to your .tf files automatically. Gitignore *.tfvars.':
     'Terraform は .tf ファイルの隣の terraform.tfvars を自動で読み込みます。*.tfvars を .gitignore に追加してください。',
   'Pass your API key with TF_VAR_appwrite_api_key or the terraform.tfvars example. Never commit secrets to Git.':
@@ -1704,8 +1701,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'By status': 'ステータス別',
   'By model': 'モデル別',
   "Couldn't load AI usage": 'AI 使用量を読み込めませんでした',
-  'AI requests and the tokens they used, with breakdowns by status and by model.':
-    'AI リクエストと使用されたトークン、およびステータス別とモデル別の内訳。',
+  'What AI requests cost and the tokens they used, with breakdowns by model and by status.':
+    'AI リクエストのコストと使用トークン数。モデル別とステータス別の内訳を表示します。',
   'AI requests made during the selected period. Every request counts, including the ones that failed.':
     '選択期間中に行われた AI リクエスト。失敗したものも含め、すべてのリクエストがカウントされます。',
   'AI requests during the selected period, by the HTTP status they ended with.':
@@ -5078,9 +5075,12 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Project created': 'プロジェクト作成:',
   'Hide for 24 hours': '24時間非表示',
   'First request received.': '最初のリクエストを受信しました。',
-  'Prompt copied. Paste it into your coding agent.': 'プロンプトをコピーしました。コーディングエージェントに貼り付けてください。',
-  'Your app reached Appwrite through the SDK.': 'アプリが SDK 経由で Appwrite に接続しました。',
-  'Your coding agent reached Appwrite through MCP.': 'コーディングエージェントが MCP 経由で Appwrite に接続しました。',
+  'Prompt copied. Paste it into your coding agent.':
+    'プロンプトをコピーしました。コーディングエージェントに貼り付けてください。',
+  'Your app reached Appwrite through the SDK.':
+    'アプリが SDK 経由で Appwrite に接続しました。',
+  'Your coding agent reached Appwrite through MCP.':
+    'コーディングエージェントが MCP 経由で Appwrite に接続しました。',
   '{amount} in credits pending.': '{amount} のクレジットが保留中です。',
   '{amount} in credits added to your organization.':
     '{amount} のクレジットが組織に追加されました。',
@@ -5089,11 +5089,13 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Connect with an SDK': 'SDK で接続',
   'Connect with MCP': 'MCP で接続',
   'Copy MCP prompt': 'MCP 用プロンプトをコピー',
-  'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.': 'エージェントは Appwrite MCP に接続済みです。このプロンプトを貼り付けて、最初のアプリを作成しましょう。',
+  'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.':
+    'エージェントは Appwrite MCP に接続済みです。このプロンプトを貼り付けて、最初のアプリを作成しましょう。',
   // Monitors: Uptime
   'How reliable your endpoints were: uptime against your target, the downtime it still allows, and how fast incidents were resolved.':
     'エンドポイントの信頼性: 目標に対する稼働率、残りの許容ダウンタイム、インシデントが解決されるまでの速さ。',
-  'See how reliable your endpoints are': 'エンドポイントの信頼性を確認しましょう',
+  'See how reliable your endpoints are':
+    'エンドポイントの信頼性を確認しましょう',
   'Add an HTTP, DNS, TCP or SMTP check. Its uptime, incidents and error budget show up here as soon as it runs.':
     'HTTP、DNS、TCP、SMTP のチェックを追加してください。実行が始まると、稼働率、インシデント、エラーバジェットがここに表示されます。',
   'Create endpoint check': 'エンドポイントチェックを作成',

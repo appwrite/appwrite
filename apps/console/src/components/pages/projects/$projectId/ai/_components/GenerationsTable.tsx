@@ -44,13 +44,14 @@ import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { copyResourceAsJson, copyToClipboard } from '@/lib/utils/context-menu'
 import {
+  GenerationCost,
   GenerationMode,
   GenerationStatusBadge,
   GenerationUsage,
 } from './GenerationCells'
 
 // The layout of the function executions list, with the columns of a generation.
-const TABLE_CLASS = 'w-full min-w-[68rem] table-fixed'
+const TABLE_CLASS = 'w-full min-w-[76.75rem] table-fixed'
 
 const CELL_CLASS = 'min-w-0 px-4 py-3'
 
@@ -58,14 +59,15 @@ function GenerationsColGroup() {
   return (
     <colgroup>
       <col className="w-10" />
-      <col className="w-[11rem]" />
-      <col className="w-[6rem]" />
+      <col className="w-[9.5rem]" />
+      <col className="w-[5.5rem]" />
       <col />
       <col className="w-[7.5rem]" />
       <col className="w-[6.5rem]" />
-      <col className="w-[10rem]" />
+      <col className="w-[10.25rem]" />
+      <col className="w-[6.5rem]" />
+      <col className="w-[6.5rem]" />
       <col className="w-[7rem]" />
-      <col className="w-[8rem]" />
       <col className="w-[4.5rem]" />
     </colgroup>
   )
@@ -103,6 +105,7 @@ function GenerationsTableHead({
         <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Status')}</TableHead>
         <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Mode')}</TableHead>
         <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Usage')}</TableHead>
+        <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Cost')}</TableHead>
         <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Duration')}</TableHead>
         <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Created')}</TableHead>
         <TableHead
@@ -249,6 +252,14 @@ export function GenerationsTable({
                 >
                   <GenerationUsage generation={generation} />
                 </TableCell>
+                <TableCell
+                  className={cn(
+                    CELL_CLASS,
+                    'whitespace-nowrap font-mono text-[12px] tabular-nums text-foreground',
+                  )}
+                >
+                  <GenerationCost generation={generation} />
+                </TableCell>
                 <TableCell className={CELL_CLASS}>
                   <LogsDuration>
                     {formatGenerationDuration(generation.duration)}
@@ -326,6 +337,9 @@ export function GenerationsTableSkeleton({ rowCount }: { rowCount: number }) {
               </TableCell>
               <TableCell className={CELL_CLASS}>
                 <Skeleton className="h-3.5 w-24" />
+              </TableCell>
+              <TableCell className={CELL_CLASS}>
+                <Skeleton className="h-3.5 w-14" />
               </TableCell>
               <TableCell className={CELL_CLASS}>
                 <Skeleton className="h-3.5 w-14" />

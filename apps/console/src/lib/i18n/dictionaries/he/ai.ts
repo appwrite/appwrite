@@ -90,6 +90,25 @@ export const heAIDictionary: Record<string, string> = {
   'Add your OpenAI, Anthropic, Gemini or OpenRouter key and call its models as <providerId>/<model>.':
     'הוסיפו את המפתח שלכם ל-OpenAI, Anthropic, Gemini או OpenRouter וקראו למודלים שלו בתבנית <providerId>/<model>.',
 
+  // AI: cost and spend
+  'By spend in the last 24 hours': 'לפי הוצאה ב-24 השעות האחרונות',
+  "Couldn't load models": 'לא ניתן היה לטעון מודלים',
+  Spend: 'הוצאה',
+  'Spend by model': 'הוצאה לפי מודל',
+  'No spend yet': 'עדיין אין הוצאה',
+  "Couldn't load spend": 'לא ניתן היה לטעון את ההוצאה',
+  'Average per request': 'ממוצע לבקשה',
+  'Requests by status': 'בקשות לפי סטטוס',
+  'Requests by model': 'בקשות לפי מודל',
+  '{count} requests': '{count} בקשות',
+  'Cost and usage': 'עלות ושימוש',
+  'Cost (USD)': 'עלות (USD)',
+  'Billed by your provider': 'החיוב דרך הספק שלכם',
+  "What requests to Appwrite's models cost during the selected period, in US dollars. Requests through your own providers are not included: they bill you directly.":
+    'עלות הבקשות למודלים של Appwrite בתקופה שנבחרה, בדולר אמריקאי. בקשות דרך הספקים שלכם אינן נכללות: הם מחייבים אתכם ישירות.',
+  'What AI requests cost during the selected period, by the model they asked for.':
+    'עלות בקשות ה-AI בתקופה שנבחרה, לפי המודל שהתבקש.',
+
   // AI: usage card
   'No output tokens yet': 'עדיין אין טוקני פלט',
   "Couldn't load output tokens": 'לא ניתן היה לטעון טוקני פלט',
