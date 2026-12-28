@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\VCS\Http\Installations\Repositories;
 use Appwrite\Deployment\Detection;
 use Appwrite\Extend\Exception;
 use Appwrite\Functions\Runtimes;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -160,9 +161,7 @@ class XList extends Action
                     $runtime = $detection->runtime($files, $languages, $packager)?->getName();
 
                     if (!empty($runtime)) {
-                        // The newest enabled version, or the newest in the catalog when none is enabled.
-                        $catalog = Config::getParam('runtimes');
-                        $repo['runtime'] = Runtimes::latest($runtime, $catalog, Runtimes::allowList(System::getEnv('_APP_FUNCTIONS_RUNTIMES', ''))) ?? Runtimes::latest($runtime, $catalog, []) ?? '';
+                        $repo['runtime'] = RuntimeStages::current()->latest($runtime, Config::getParam('runtimes'), Runtimes::allowList(System::getEnv('_APP_FUNCTIONS_RUNTIMES', '')), new \DateTimeImmutable()) ?? '';
                     }
                 }
 

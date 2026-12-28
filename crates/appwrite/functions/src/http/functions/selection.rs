@@ -58,7 +58,8 @@ impl Selection {
         stored: Option<&str>,
         inherited_framework: bool,
     ) -> Result<()> {
-        if stored.is_none() {
+        // Clients resend the runtime on every update, so only a new or switched runtime is checked.
+        if stored != Some(self.runtime.as_str()) {
             let mut allowed = context.config().functions_runtimes.iter().filter(|id| present(id)).peekable();
             if allowed.peek().is_some() && !allowed.any(|id| id == &self.runtime) {
                 return Err(Error::with_message(

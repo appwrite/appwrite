@@ -263,6 +263,22 @@ final readonly class RuntimeStages
     }
 
     /**
+     * The version detection suggests for a runtime, such as `node-26` for `node`: the newest
+     * enabled one that can be picked, else the newest enabled, else the newest in the catalog.
+     *
+     * @param array<string, array{key: string}> $catalog runtimes by version key, oldest version first
+     * @param array<string> $enabled empty enables every runtime in the catalog
+     */
+    public function latest(string $runtime, array $catalog, array $enabled, \DateTimeInterface $at): ?string
+    {
+        $selectable = $this->selectable(empty($enabled) ? \array_keys($catalog) : $enabled, $at);
+
+        return ($selectable === [] ? null : Runtimes::latest($runtime, $catalog, $selectable))
+            ?? Runtimes::latest($runtime, $catalog, $enabled)
+            ?? Runtimes::latest($runtime, $catalog, []);
+    }
+
+    /**
      * Refuses picking a deprecated version for a new function or site, or
      * switching one to it. Refuses nothing when stages are only announced.
      *
