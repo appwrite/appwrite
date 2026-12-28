@@ -291,8 +291,12 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'לא ניתן היה להתחבר עם הספק הזה',
   'Try again, or sign in another way.':
     'נסו שוב, או התחברו בדרך אחרת.',
-  "Once you sign in via GitHub, you'll see it here.":
-    'לאחר שתתחברו דרך GitHub, תראו זאת כאן.',
+  'This {provider} account belongs to another Appwrite account':
+    'חשבון {provider} הזה שייך לחשבון Appwrite אחר',
+  'Failed to connect {provider}': 'החיבור אל {provider} נכשל',
+  '{provider} connected': '{provider} חובר',
+  'Connect a provider to sign in with it.':
+    'חברו ספק כדי להתחבר באמצעותו.',
   'One-time codes will be sent to:': 'קודים חד-פעמיים יישלחו אל:',
   organization: 'ארגון',
   organizations: 'ארגונים',
