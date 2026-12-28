@@ -141,9 +141,15 @@ pub(crate) fn token_mail(context: &ActionContext<'_>, input: TokenMail<'_>) -> R
     let subject = text("subject");
     let preview = text("preview");
     let custom = context.custom_template(&format!("email.{kind}"));
+    let user_agent = context.user_agent("UNKNOWN");
+    let detected = appwrite_core::detector::detect(&user_agent);
     let mut template = context.template_file(input.file)?;
     for key in input.params {
-        template = template.param(&format!("{{{{{key}}}}}"), &text(key), true);
+        let value = match *key {
+            "clientInfo" if !detected.is_identified() => text("clientInfoUnknown"),
+            key => text(key),
+        };
+        template = template.param(&format!("{{{{{key}}}}}"), &value, true);
     }
     let phrase_text = if input.phrase.is_empty() { String::new() } else { text("securityPhrase") };
     let mut body = template.param("{{securityPhrase}}", &phrase_text, true).render();
@@ -156,8 +162,6 @@ pub(crate) fn token_mail(context: &ActionContext<'_>, input: TokenMail<'_>) -> R
         None => subject,
     };
 
-    let user_agent = context.user_agent("UNKNOWN");
-    let detected = appwrite_core::detector::detect(&user_agent);
     let mut variables = Map::new();
     for (key, value) in input.leading {
         variables.insert(key.to_owned(), value);
@@ -168,8 +172,7 @@ pub(crate) fn token_mail(context: &ActionContext<'_>, input: TokenMail<'_>) -> R
     for (key, value) in input.middle {
         variables.insert(key.to_owned(), value);
     }
-    let device = detected.device_brand.clone().unwrap_or_else(|| "UNKNOWN".to_owned());
-    variables.insert("agentDevice".into(), Json::String(device));
+    variables.insert("agentDevice".into(), Json::String(detected.device_brand.clone().unwrap_or_default()));
     variables.insert("agentClient".into(), Json::String(detected.client_name.clone()));
     variables.insert("agentOs".into(), Json::String(detected.os_name.clone()));
     variables.insert("phrase".into(), Json::String(input.phrase.to_owned()));

@@ -9,6 +9,9 @@ use crate::database::Project;
 /// `Token::TYPE`.
 const TYPE: &str = "integrity";
 
+/// `Token::DURATION`: the lifetime in seconds when the project sets none.
+pub const DURATION: i64 = 3600;
+
 /// `Token::MAX_DURATION`: the longest lifetime a project can set, in seconds.
 const MAX_DURATION: i64 = 604_800;
 

@@ -99,7 +99,7 @@ Code that extends, subclasses, adapts or wraps a Utopia library goes in `src/App
 
 ## Modules
 
-Users, Teams and Storage are served only by the Rust API and have no PHP module. Other services can have the same route in both, so check `crates/appwrite/` and `crates/utopia/` before you change an endpoint, and keep both sides in step.
+Users, Teams, Storage, Locale, S3 and Avatars are served only by the Rust API and have no PHP module. Other services can have the same route in both, so check `crates/appwrite/` and `crates/utopia/` before you change an endpoint, and keep both sides in step.
 
 Each module under `src/Appwrite/Platform/Modules/` owns one domain: HTTP endpoints, optional workers, and rarely CLI tasks. Generally each API service is its own module; put related code under one roof. Register new modules in `src/Appwrite/Platform/Appwrite.php`.
 
@@ -252,7 +252,7 @@ Do not create a class unless it is a well-defined domain concept. Every new clas
 
 Do not optimize for reuse at all costs. A little duplication is better than an abstraction that is harder to follow. Prioritize readability and consistency with existing patterns over extracting every repeated line.
 
-Do not use dependency injection as a reuse hack. Inject **object dependencies** (`Database $dbForPlatform`, `Event $queueForEvents` in [`Webhooks/Http/Webhooks/Create.php`](src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/Create.php)), registered in [`app/init/resources.php`](app/init/resources.php). Never inject a `callable` / `Closure` to share a procedure, and never add a global function, static `Utils` method, or any other global-shaped hook to make code reusable. Put shared behavior on the domain object, a domain library, or a private/base method — or duplicate it.
+Do not use dependency injection as a reuse hack. Inject **object dependencies** (`Database $dbForPlatform`, `Event $queueForEvents` in [`Webhooks/Http/Webhooks/Create.php`](src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/Create.php)), registered in [`app/init/resources.php`](app/init/resources.php). Never inject a `callable` / `Closure` to share a procedure (CI rejects a new one, `.semgrep/callable-injection.yml`), and never add a global function, static `Utils` method, or any other global-shaped hook to make code reusable. Put shared behavior on the domain object, a domain library, or a private/base method — or duplicate it.
 
 Actions should read like a story. The `action()` method is the plot: [`Webhooks/Http/Webhooks/Create.php`](src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/Create.php) creates the webhook, then clears the project cache, then events, then the response. Do not jump through extra layers. Extract a method only when it improves clarity, encapsulates meaningful domain behavior, or has genuine reuse — not because a block is used once.
 

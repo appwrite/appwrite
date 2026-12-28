@@ -22,10 +22,6 @@ pub const ROUTE: Route = route!(
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
-    if !ctx.project().is_console() {
-        return Err(Error::new(ErrorType::GeneralAccessForbidden));
-    }
-
     let db = ctx.platform_db()?;
 
     // Use the caller's permissions for the target project, just like PHP.

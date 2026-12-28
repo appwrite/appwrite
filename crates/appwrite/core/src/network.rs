@@ -3,6 +3,7 @@
 use std::net::IpAddr;
 
 use php_std::filter::{FILTER_VALIDATE_IP, Options, Value, filter_var};
+use utopia_client::{IpRange, PublicInternet};
 use utopia_validators::object::Hostname;
 
 use crate::database::project::Platform;
@@ -12,6 +13,23 @@ pub const CORS_ALLOW_HEADERS: &str = "Accept, Origin, Cookie, Set-Cookie, Conten
 pub const CORS_EXPOSE_HEADERS: &str = "X-Appwrite-Session, X-Fallback-Cookies";
 
 const LOOPBACK_ALIASES: [&str; 2] = ["127.0.0.1", "[::1]"];
+
+/// Where Appwrite may connect to on a user's behalf: public addresses, plus the private or reserved
+/// ranges `_APP_ALLOWED_INTERNAL_ADDRESSES` lists.
+pub fn public_internet() -> Result<PublicInternet, utopia_client::Error> {
+    let allowed = utopia_system::env_or("_APP_ALLOWED_INTERNAL_ADDRESSES", "");
+    let allowed = allowed.split(',').map(str::trim).filter(|range| !range.is_empty());
+    Ok(PublicInternet::with_allowed(allowed.map(IpRange::parse).collect::<Result<Vec<_>, _>>()?))
+}
+
+/// `APP_USERAGENT`: what Appwrite calls itself to the servers it fetches from.
+pub fn user_agent() -> String {
+    let version = utopia_system::env_or("_APP_VERSION", "UNKNOWN");
+    let email = utopia_system::env("_APP_EMAIL_SECURITY")
+        .or_else(|| utopia_system::env("_APP_SYSTEM_SECURITY_EMAIL_ADDRESS"))
+        .unwrap_or_default();
+    format!("Appwrite-Server v{version}. Please report abuse at {email}")
+}
 
 /// Host of a URL (`parse_url($url, PHP_URL_HOST)`), lower-cased.
 pub fn url_host(url: &str) -> Option<String> {

@@ -75,26 +75,28 @@ class Update extends Action
         Authorization $authorization,
         Event $queueForEvents,
     ): void {
-        // Their apps have no check to pass, and exempting them would let a script claim to be one
-        if ($mode === Mode::Enforced->value) {
-            foreach ($project->getAttribute('platforms', []) as $platform) {
-                if (\in_array($platform->getAttribute('type'), [Platform::TYPE_WEB, Platform::TYPE_WINDOWS, Platform::TYPE_LINUX], true)) {
-                    throw new Exception(Exception::INTEGRITY_PLATFORM_UNSUPPORTED, 'Enforced mode is only available to projects with just mobile apps. Remove the web, Windows and Linux platforms, or use monitor mode.');
+        $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $mode, $duration): Document {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
+
+            // Their apps have no check to pass, and exempting them would let a script claim to be one
+            if ($mode === Mode::Enforced->value) {
+                foreach ($project->getAttribute('platforms', []) as $platform) {
+                    if (\in_array($platform->getAttribute('type'), [Platform::TYPE_WEB, Platform::TYPE_WINDOWS, Platform::TYPE_LINUX], true)) {
+                        throw new Exception(Exception::INTEGRITY_PLATFORM_UNSUPPORTED, 'Enforced mode is only available to projects with just mobile apps. Remove the web, Windows and Linux platforms, or use monitor mode.');
+                    }
                 }
             }
-        }
 
-        $auths = $project->getAttribute('auths', []);
-        $auths['integrity'] = $mode;
-        if ($duration !== null) {
-            $auths['integrityDuration'] = $duration;
-        }
+            $auths = $project->getAttribute('auths', []);
+            $auths['integrity'] = $mode;
+            if ($duration !== null) {
+                $auths['integrityDuration'] = $duration;
+            }
 
-        $updates = new Document([
-            'auths' => $auths,
-        ]);
-
-        $project = $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), $updates));
+            return $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                'auths' => $auths,
+            ])));
+        });
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents

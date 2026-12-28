@@ -74,7 +74,7 @@ async fn a_key_creates_a_document() {
 }
 
 #[utopia_async::test]
-async fn invalid_form_text_without_fallback_neither_creates_nor_updates() {
+async fn an_unrepresentable_body_without_fallback_neither_creates_nor_updates() {
     let stack = stack("form-text").await;
     let key = write_key();
     let headers = [("x-appwrite-key", key.as_str())];
@@ -86,6 +86,14 @@ async fn invalid_form_text_without_fallback_neither_creates_nor_updates() {
         let sent = support::send_raw(&stack.platform, method, path, &headers, form, body).await;
         assert_eq!(sent.status, 400, "{}", sent.raw);
         assert_eq!(sent.headers["x-appwrite-unported-reason"], "invalidFormEncoding");
+    }
+    for (method, path, body) in [
+        ("POST", BOOKS, &br#"{"documentId":"b3","data":{"title":"Emma","price":1e999}}"#[..]),
+        ("PATCH", update.as_str(), br#"{"data":{"title":"Emma","price":-1e999}}"#),
+    ] {
+        let sent = support::send_raw(&stack.platform, method, path, &headers, "application/json", body).await;
+        assert_eq!(sent.status, 400, "{}", sent.raw);
+        assert_eq!(sent.headers["x-appwrite-unported-reason"], "infiniteNumber");
     }
     assert_eq!(stack.get(&format!("{BOOKS}/b3"), &headers).await.status, 404);
     assert_eq!(stack.get(&update, &headers).await.body["title"], "Dune");
@@ -105,6 +113,12 @@ impl ReceiptLog {
         let writer = log.clone();
         let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
         (log, tracing::subscriber::set_default(subscriber))
+    }
+
+    /// What follows `message` in each line that has it.
+    fn fields(&self, message: &str) -> Vec<String> {
+        let log = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        log.lines().filter_map(|line| line.split_once(message)).map(|(_, fields)| fields.trim().to_owned()).collect()
     }
 
     fn lines(&self) -> Vec<String> {
@@ -1248,6 +1262,7 @@ async fn upsert_defaults_inherits_and_checks_only_supplied_permissions() {
 
 #[utopia_async::test]
 async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
+    let (log, _guard) = ReceiptLog::capture();
     let stack = stack("numeric-changes").await;
     let document = format!("{BOOKS}/b1");
     let row = "/v1/tablesdb/legacy/tables/books/rows/b1";
@@ -1292,6 +1307,27 @@ async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
     assert_eq!(denied.kind(), "user_unauthorized", "{}", denied.raw);
     let unreadable = call(&stack, "PATCH", &increment, &[], json!({})).await;
     assert_eq!(unreadable.kind(), "document_not_found", "{}", unreadable.raw);
+
+    let gone = keyed(&stack, "PATCH", &format!("{BOOKS}/absent/pages/decrement"), json!({})).await;
+    assert_eq!(gone.kind(), "document_not_found", "{}", gone.raw);
+
+    // Every refusal is logged with its reason, and nothing else of the request.
+    let documents = "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute";
+    let rows = "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column";
+    let refusals = [
+        (documents, "increment", 400, "attribute_limit_exceeded"),
+        (rows, "decrement", 400, "column_limit_exceeded"),
+        (rows, "increment", 400, "attribute_type_invalid"),
+        (rows, "increment", 404, "column_not_found"),
+        (rows, "decrement", 400, "general_argument_invalid"),
+        (documents, "increment", 401, "user_unauthorized"),
+        (documents, "increment", 404, "document_not_found"),
+        (documents, "decrement", 404, "document_not_found"),
+    ];
+    let expected = refusals.map(|(route, change, status, error)| {
+        format!("method=\"PATCH\" route=\"{route}/{change}\" project=\"p1\" request_mode=\"default\" status={status} error=\"{error}\"")
+    });
+    assert_eq!(log.fields("request refused"), expected);
 
     support::transaction_collections(&stack.seeded.db).await;
     let tx = keyed(&stack, "POST", "/v1/databases/transactions", json!({})).await;

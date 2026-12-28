@@ -10,11 +10,13 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::Database;
+use super::documents::repeats;
 use crate::cache::Tokens;
 use crate::capability::Capability;
 use crate::document::Document;
 use crate::error::{Error, Kind, Mark, Result};
 use crate::event::{Domain, Event};
+use crate::hook::Lifecycle;
 use crate::value::Value;
 
 /// The state of an open invalidation scope: what its writes blocked and
@@ -85,6 +87,9 @@ pub(crate) enum AfterCommit {
     /// A document purge to announce, also after a commit that could not be
     /// confirmed.
     Purge(PurgeEvent),
+    /// A document update to hand to the hooks that waited for the commit, also after one that
+    /// could not be confirmed.
+    Update { tenant: Value, event: Box<Domain>, listeners: Vec<Arc<dyn Lifecycle>> },
     /// A callback run only after a confirmed commit.
     Confirmed(Box<dyn FnOnce() + Send + Sync>),
 }
@@ -351,6 +356,12 @@ impl Database {
         for callback in queued {
             let event = match callback {
                 AfterCommit::Purge(event) => event,
+                AfterCommit::Update { tenant, event, listeners } => {
+                    if let Err(e) = self.with_tenant(tenant, self.dispatch(&event, &listeners)).await {
+                        failure.get_or_insert(e);
+                    }
+                    continue;
+                }
                 AfterCommit::Confirmed(callback) => {
                     if confirmed {
                         callback();
@@ -396,7 +407,8 @@ impl Database {
         let mut state = std::mem::take(&mut *context.state());
         match result {
             Err(mut error) => {
-                let queued = if error.take_mark(Mark::UnconfirmedCommit) {
+                let unconfirmed = error.take_mark(Mark::UnconfirmedCommit);
+                let queued = if unconfirmed {
                     if state.transaction_writes.is_some() {
                         self.notify_commit(state.observed, CommitOutcome::Uncertain);
                     }
@@ -405,8 +417,12 @@ impl Database {
                 } else {
                     Vec::new()
                 };
-                let _ =
+                let unpurged =
                     self.purge_written_documents(&state.document_cache_purges, &state.document_cache_definitions).await;
+                // Without a transaction a write that failed may be stored all the same.
+                if let Some(unpurged) = unpurged {
+                    repeats::repeat(unpurged.purges);
+                }
                 let _ = self
                     .activate_document_invalidation(&state.document_cache_mutations, &state.document_cache_definitions)
                     .await;
@@ -436,10 +452,19 @@ impl Database {
     /// answers, and each step that cannot be confirmed leaves the cache
     /// fail-closed: a tombstone left in place lapses into a new epoch, never
     /// back to the old one. A failure is logged, as returning it would
-    /// report a stored write as failed.
+    /// report a stored write as failed. A document that keeps its entry is
+    /// purged again in the background ([`repeats::repeat`]).
     async fn invalidate_committed(&self, state: &ContextState) {
+        let purged =
+            match self.purge_written_documents(&state.document_cache_purges, &state.document_cache_definitions).await {
+                Some(unpurged) => {
+                    repeats::repeat(unpurged.purges);
+                    Err(unpurged.error)
+                }
+                None => Ok(()),
+            };
         let steps = [
-            self.purge_written_documents(&state.document_cache_purges, &state.document_cache_definitions).await,
+            purged,
             self.activate_document_invalidation(&state.document_cache_mutations, &state.document_cache_definitions)
                 .await,
             self.activate_invalidation(&state.query_cache_mutations).await,
@@ -506,7 +531,7 @@ impl Database {
 
     /// Whether `error` was raised after its outermost transaction committed
     /// (`failedAfterCommit()`).
-    pub(crate) fn failed_after_commit(&self, error: &Error) -> bool {
+    pub fn failed_after_commit(&self, error: &Error) -> bool {
         error.is_marked(Mark::Committed)
     }
 

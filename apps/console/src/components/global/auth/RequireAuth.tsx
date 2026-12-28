@@ -52,6 +52,8 @@ export function isOptionalAuthPage(pathname: string): boolean {
   // Transfer links are opened by whoever they were shared with, signed in or
   // not; the page asks a guest to sign in and returns to it afterwards.
   if (pathname === '/transfer') return true
+  // Rewind asks a guest to sign in and tells their story once they have.
+  if (pathname === '/rewind' || pathname.startsWith('/rewind/')) return true
   const features = getActiveProfileFeatures()
   if (pathname === '/init' || pathname.startsWith('/init/')) {
     return isInitSurfaceEnabled()

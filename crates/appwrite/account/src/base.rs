@@ -297,10 +297,7 @@ pub(crate) async fn create_session(
             if unverified && !guarded {
                 let proven = if verification == Some("phoneVerification") { "sms" } else { "email" };
                 let mut revoked = user.clone();
-                unchecked
-                    .skip(revoked.revoke_credentials(&db, console, proven))
-                    .await
-                    .map_err(|e| utopia_database::Error::new(Kind::Exception, e.message.into_owned()))?;
+                unchecked.skip(revoked.revoke_credentials(&db, console, proven)).await?;
                 claimed = Some(revoked);
             }
             let created = db.create_document("sessions", session).await?;
@@ -384,7 +381,10 @@ pub(crate) async fn store_user(context: &mut ActionContext<'_>, user: Document) 
     let unchecked = db.authorization();
     context.commit();
     match unchecked.skip(db.skip_filters(Some(skipped.as_slice()), db.create_document("users", user))).await {
-        Ok(created) => Ok(created),
+        Ok(created) => {
+            context.user_created(&db, &created).await?;
+            Ok(created)
+        }
         Err(e) if e.is_a(Kind::Duplicate) => Err(Error::new(ErrorType::UserAlreadyExists)),
         Err(e) => Err(e.into()),
     }

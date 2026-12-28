@@ -16,6 +16,7 @@ use Tests\E2E\Support\Databases\Oracle\Seed;
 use Tests\E2E\Support\Databases\Oracle\Statistic;
 use Tests\E2E\Support\Databases\Oracle\Summary;
 use Tests\E2E\Traits\DatabasesUrlHelpers;
+use Tests\E2E\Traits\Impersonation;
 use Tests\E2E\Traits\InternalTableName;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
@@ -36,6 +37,7 @@ trait DatabasesBase
 {
     use DatabasesUrlHelpers;
     use SchemaPolling;
+    use Impersonation;
     use InternalTableName;
     use Assertions;
 
@@ -2830,6 +2832,7 @@ trait DatabasesBase
             ]);
             $this->assertEquals(200, $encrypted['headers']['status-code']);
             $this->assertEquals(150, $encrypted['body']['size']);
+            $this->assertTrue($encrypted['body']['encrypt']);
 
             $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
                 $this->getRecordIdParam() => Id::unique(),
@@ -2848,6 +2851,7 @@ trait DatabasesBase
             ]);
             $this->assertEquals(200, $plain['headers']['status-code']);
             $this->assertEquals(10, $plain['body']['size']);
+            $this->assertFalse($plain['body']['encrypt']);
         }
     }
 
@@ -3168,6 +3172,56 @@ trait DatabasesBase
         $this->assertEquals($attribute['body']['elements'], ['goalkeeper', 'defender', 'midfielder', 'forward', 'coach']);
     }
 
+    public function testUpdateAttributeEnumComparesDefaultExactly(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $players = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Players',
+        ]);
+
+        $this->assertEquals(201, $players['headers']['status-code']);
+        $playersId = $players['body']['$id'];
+
+        $number = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $playersId, 'enum'), $headers, [
+            'key' => 'number',
+            'elements' => ['01', '02'],
+            'required' => false,
+        ]);
+
+        $this->assertEquals(202, $number['headers']['status-code']);
+
+        $this->waitForAttribute($databaseId, $playersId, 'number');
+
+        $number = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $playersId, 'enum', 'number'), $headers, [
+            'elements' => ['01', '02'],
+            'required' => false,
+            'default' => '1',
+        ]);
+
+        $this->assertEquals(400, $number['headers']['status-code']);
+        $this->assertSame($this->getRecordResource() === 'rows' ? Exception::COLUMN_VALUE_INVALID : Exception::ATTRIBUTE_VALUE_INVALID, $number['body']['type']);
+
+        $number = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $playersId, 'enum', 'number'), $headers, [
+            'elements' => ['01', '02'],
+            'required' => false,
+            'default' => '01',
+        ]);
+
+        $this->assertEquals(200, $number['headers']['status-code']);
+        $this->assertSame('01', $number['body']['default']);
+    }
+
     public function testUpdateAttributeRejectsMismatchedType(): void
     {
         if (!$this->getSupportForAttributes()) {
@@ -3256,6 +3310,7 @@ trait DatabasesBase
 
         $this->assertEquals(400, $response['headers']['status-code']);
         $this->assertEquals($this->getSchemaParam() . '_type_invalid', $response['body']['type']);
+        $this->assertStringContainsString("'contact'", $response['body']['message']);
 
         /**
          * Test for SUCCESS
@@ -3281,6 +3336,27 @@ trait DatabasesBase
         ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);
+
+        foreach (['contact' => 409, 'title' => 200] as $newKey => $status) {
+            $response = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $containerId) . '/string/label', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]), [
+                'required' => false,
+                'default' => 'plain',
+                'newKey' => $newKey,
+            ]);
+
+            $this->assertEquals($status, $response['headers']['status-code']);
+
+            if ($status === 409) {
+                $this->assertEquals($this->getSchemaParam() . '_already_exists', $response['body']['type']);
+                $this->assertStringContainsString("'{$newKey}'", $response['body']['message']);
+            }
+        }
+
+        $this->assertEquals('title', $response['body']['key']);
     }
 
     public function testUpdateRelationshipAttributeAliasPrecedence(): void
@@ -3350,6 +3426,61 @@ trait DatabasesBase
         $this->assertEquals('plain', $response['body']['default']);
     }
 
+    public function testUpdateRelationshipAttributeTakenKey(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->markTestSkipped('Relationships are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $books = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Books',
+        ]);
+
+        $this->assertEquals(201, $books['headers']['status-code']);
+        $booksId = $books['body']['$id'];
+
+        $authors = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Authors',
+        ]);
+
+        $this->assertEquals(201, $authors['headers']['status-code']);
+
+        $title = $this->createAttribute($databaseId, $booksId, 'boolean', [
+            'key' => 'title',
+            'required' => false,
+        ]);
+
+        $this->assertEquals(202, $title['headers']['status-code']);
+
+        $author = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authors['body']['$id'],
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'author',
+        ]);
+
+        $this->assertEquals(202, $author['headers']['status-code']);
+
+        $this->waitForAttribute($databaseId, $booksId, 'title');
+        $this->waitForAttribute($databaseId, $booksId, 'author');
+
+        $author = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $booksId, 'relationship', 'author'), $headers, [
+            'newKey' => 'title',
+        ]);
+
+        $this->assertEquals(409, $author['headers']['status-code']);
+        $this->assertSame($this->getRecordResource() === 'rows' ? Exception::COLUMN_ALREADY_EXISTS : Exception::ATTRIBUTE_ALREADY_EXISTS, $author['body']['type']);
+        $this->assertStringContainsString("'title'", $author['body']['message']);
+    }
+
     public function testCreateRelationshipAttributeDefaultTwoWayKeyConflict(): void
     {
         if (!$this->getSupportForRelationships()) {
@@ -3401,6 +3532,48 @@ trait DatabasesBase
         $this->assertSame($this->getRecordResource() === 'rows' ? Exception::COLUMN_ALREADY_EXISTS : Exception::ATTRIBUTE_ALREADY_EXISTS, $editor['body']['type']);
         $this->assertStringContainsString("'{$booksId}'", $editor['body']['message']);
         $this->assertStringContainsString('twoWayKey', $editor['body']['message']);
+
+        $name = $this->createAttribute($databaseId, $authorsId, 'boolean', [
+            'key' => 'name',
+            'required' => false,
+        ]);
+
+        $this->assertEquals(202, $name['headers']['status-code']);
+
+        $this->waitForAttribute($databaseId, $authorsId, 'name');
+
+        $editor = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authorsId,
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'editor',
+            'twoWay' => true,
+            'twoWayKey' => 'name',
+        ]);
+
+        $this->assertEquals(409, $editor['headers']['status-code']);
+        $this->assertStringContainsString("'name'", $editor['body']['message']);
+
+        $editor = $this->client->call(Client::METHOD_GET, $this->getSchemaUrl($databaseId, $booksId, '', 'editor'), $headers);
+
+        $this->assertEquals(404, $editor['headers']['status-code']);
+
+        $editor = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authorsId,
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'editor',
+            'twoWay' => true,
+            'twoWayKey' => \str_repeat('a', 255),
+        ]);
+
+        $this->assertEquals(400, $editor['headers']['status-code']);
+        // MongoDB takes keys that are only too long once the attribute's ID is built from them.
+        $invalidStructure = $this->getRecordResource() === 'rows' ? Exception::ROW_INVALID_STRUCTURE : Exception::DOCUMENT_INVALID_STRUCTURE;
+        $this->assertSame(getenv('_APP_DB_ADAPTER') === 'mongodb' ? $invalidStructure : Exception::GENERAL_ARGUMENT_INVALID, $editor['body']['type']);
+        $this->assertStringContainsString('chars', $editor['body']['message']);
+
+        $editor = $this->client->call(Client::METHOD_GET, $this->getSchemaUrl($databaseId, $booksId, '', 'editor'), $headers);
+
+        $this->assertEquals(404, $editor['headers']['status-code']);
     }
 
     /**
@@ -5596,21 +5769,23 @@ trait DatabasesBase
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders());
 
-        $missingId = $this->client->call(
-            Client::METHOD_POST,
-            $this->getRecordUrl($databaseId, $data['moviesId']),
-            $headers,
-            [
-                $this->getRecordIdParam() => null,
-                'data' => ['title' => 'Missing ID'],
-            ]
-        );
+        foreach ([null, '0'] as $emptyId) {
+            $missingId = $this->client->call(
+                Client::METHOD_POST,
+                $this->getRecordUrl($databaseId, $data['moviesId']),
+                $headers,
+                [
+                    $this->getRecordIdParam() => $emptyId,
+                    'data' => ['title' => 'Missing ID'],
+                ]
+            );
 
-        $this->assertEquals(400, $missingId['headers']['status-code']);
-        $this->assertEquals(
-            $this->getRecordIdParam() === 'documentId' ? Exception::DOCUMENT_MISSING_DATA : Exception::ROW_MISSING_DATA,
-            $missingId['body']['type']
-        );
+            $this->assertEquals(400, $missingId['headers']['status-code']);
+            $this->assertEquals(
+                $this->getRecordIdParam() === 'documentId' ? Exception::DOCUMENT_MISSING_DATA : Exception::ROW_MISSING_DATA,
+                $missingId['body']['type']
+            );
+        }
 
         /**
          * Test for FAILURE
@@ -5816,6 +5991,33 @@ trait DatabasesBase
         ], $this->getHeaders()));
 
         $this->assertEquals('Thor: Ragnarok', $document['body']['title']);
+
+        /**
+         * An empty ID, which "0" is too, gets a generated one
+         */
+        $generated = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $data['moviesId']) . '/0', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'data' => [
+                'title' => 'Thor: The Dark World',
+                'releaseYear' => 2013
+            ],
+            'permissions' => [
+                Permission::read(Role::users()),
+                Permission::delete(Role::users()),
+            ],
+        ]);
+
+        $this->assertEquals(200, $generated['headers']['status-code']);
+        $this->assertNotEmpty($generated['body']['$id']);
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $data['moviesId'], $generated['body']['$id']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(204, $deleted['headers']['status-code']);
 
         /**
          * Resubmit same document, nothing to update
@@ -24246,15 +24448,20 @@ trait DatabasesBase
     public function testBulkUpsertOfARepeatedIdNamesTheId(): void
     {
         $this->assertBulkWriteOfARepeatedIdNamesTheId(Client::METHOD_PUT, 'bulkUpsertRepeated');
+        $this->assertBulkWriteOfARepeatedIdNamesTheId(Client::METHOD_PUT, 'bulkUpsertRepeatedAfterNew', [['count' => 3], ['count' => 4]]);
     }
 
-    private function assertBulkWriteOfARepeatedIdNamesTheId(string $method, string $name): void
+    /**
+     * @param list<array<string, mixed>> $recordsWithoutId
+     */
+    private function assertBulkWriteOfARepeatedIdNamesTheId(string $method, string $name, array $recordsWithoutId = []): void
     {
         [$databaseId, $collectionId] = $this->createErrorMessagesCollection($name);
         $repeatedId = Id::unique();
 
         $response = $this->client->call($method, $this->getRecordUrl($databaseId, $collectionId), $this->getErrorMessagesHeaders(), [
             $this->getRecordResource() => [
+                ...$recordsWithoutId,
                 ['$id' => $repeatedId, 'count' => 1],
                 ['$id' => $repeatedId, 'count' => 2],
             ],
@@ -34737,6 +34944,80 @@ trait DatabasesBase
         }
     }
 
+    public function testCommitRefusesDeletingARestrictedRecord(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $databaseId = $this->getPermissionsDatabase();
+        $ownerId = $this->createStagingContainer([]);
+        $petId = $this->createStagingContainer([]);
+
+        $relationship = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $ownerId, 'relationship'), $this->getStagingKeyHeaders(), [
+            $this->getRelatedIdParam() => $petId,
+            'type' => 'oneToMany',
+            'key' => 'pets',
+            'onDelete' => 'restrict',
+        ]);
+        $this->assertSame(202, $relationship['headers']['status-code']);
+        $this->waitForAttribute($databaseId, $ownerId, 'pets');
+
+        $recordIds = [];
+        foreach (['pet' => [$petId, []], 'owner' => [$ownerId, ['pets']]] as $name => [$containerId, $links]) {
+            $recordIds[$name] = Id::unique();
+            $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $this->getStagingKeyHeaders(), [
+                $this->getRecordIdParam() => $recordIds[$name],
+                'data' => ['title' => $name, ...\array_fill_keys($links, [$recordIds['pet']])],
+            ]);
+            $this->assertSame(201, $record['headers']['status-code']);
+        }
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $this->getStagingKeyHeaders());
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $transactionUrl = $this->getTransactionUrl($transaction['body']['$id']);
+
+        $staged = $this->client->call(Client::METHOD_POST, $transactionUrl . '/operations', $this->getStagingKeyHeaders(), [
+            'operations' => [
+                [
+                    'action' => 'update',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $petId,
+                    $this->getRecordIdParam() => $recordIds['pet'],
+                    'data' => ['title' => 'Renamed'],
+                ],
+                [
+                    'action' => 'delete',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $ownerId,
+                    $this->getRecordIdParam() => $recordIds['owner'],
+                ],
+            ],
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        $deleted = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $ownerId, $recordIds['owner']), $this->getStagingKeyHeaders());
+        $this->assertSame(403, $deleted['headers']['status-code']);
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $transactionUrl, $this->getStagingKeyHeaders(), ['commit' => true]);
+        $this->assertSame(403, $commit['headers']['status-code']);
+        $this->assertSame($deleted['body']['type'], $commit['body']['type']);
+        $this->assertSame($deleted['body']['message'], $commit['body']['message']);
+
+        $transaction = $this->client->call(Client::METHOD_GET, $transactionUrl, $this->getStagingKeyHeaders());
+        $this->assertSame('failed', $transaction['body']['status']);
+
+        $owner = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $ownerId, $recordIds['owner']), $this->getStagingKeyHeaders());
+        $this->assertSame(200, $owner['headers']['status-code']);
+
+        $pet = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $petId, $recordIds['pet']), $this->getStagingKeyHeaders());
+        $this->assertSame('pet', $pet['body']['title']);
+    }
+
     /**
      * @param array<string> $permissions
      */
@@ -35781,5 +36062,76 @@ trait DatabasesBase
         ], $userHeaders));
 
         $this->assertEquals(204, $delete2['headers']['status-code']);
+    }
+
+    public function testImpersonatedUpsertsGiveDefaultPermissionsToTheImpersonatedUser(): void
+    {
+        if ($this->getSide() !== 'client') {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $server = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $databaseId = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $server, [
+            'databaseId' => Id::unique(),
+            'name' => 'Impersonated writes',
+        ])['body']['$id'];
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $server, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Notes',
+            'permissions' => [Permission::create(Role::users())],
+            $this->getSecurityParam() => true,
+            ...$this->getSupportForAttributes() ? [$this->getSchemaResource() => [['key' => 'title', 'type' => 'string', 'size' => 64, 'required' => true]]] : [],
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        ['headers' => $headers, 'userId' => $userId] = $this->impersonate();
+        $own = Role::user($userId);
+        $default = [Permission::read($own), Permission::update($own), Permission::delete($own)];
+
+        $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+            $this->getRecordIdParam() => 'created',
+            'data' => ['title' => 'Created'],
+        ]);
+        $this->assertEquals(201, $created['headers']['status-code']);
+        $this->assertEquals($default, $created['body']['$permissions']);
+
+        $upserted = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, 'upserted'), $headers, [
+            'data' => ['title' => 'Upserted'],
+        ]);
+        $this->assertEquals(200, $upserted['headers']['status-code']);
+        $this->assertEquals($default, $upserted['body']['$permissions']);
+
+        $kept = [Permission::read(Role::any()), Permission::update($own)];
+        $existing = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $server, [
+            $this->getRecordIdParam() => 'existing',
+            'data' => ['title' => 'Existing'],
+            'permissions' => $kept,
+        ]);
+        $this->assertEquals(201, $existing['headers']['status-code']);
+        $updated = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, 'existing'), $headers, [
+            'data' => ['title' => 'Updated'],
+        ]);
+        $this->assertEquals(200, $updated['headers']['status-code']);
+        $this->assertEquals('Updated', $updated['body']['title']);
+        $this->assertEqualsCanonicalizing($kept, $updated['body']['$permissions']);
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $staged = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, 'staged'), $headers, [
+            'data' => ['title' => 'Staged'],
+            'transactionId' => $transaction['body']['$id'],
+        ]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+        $committed = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transaction['body']['$id']), $headers, ['commit' => true]);
+        $this->assertEquals(200, $committed['headers']['status-code']);
+        $read = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, 'staged'), $headers);
+        $this->assertEquals(200, $read['headers']['status-code']);
+        $this->assertEquals($default, $read['body']['$permissions']);
     }
 }

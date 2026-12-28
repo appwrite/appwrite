@@ -28,6 +28,18 @@ pub struct Error {
     /// What the database recorded about this failure (PHP keeps it in
     /// `WeakMap`s keyed by the exception object); never compared.
     marks: Marks,
+    /// The connection pool whose call failed; never compared.
+    pool: Pool,
+}
+
+/// The name of the pool an error came from.
+#[derive(Debug, Clone)]
+struct Pool(Option<std::sync::Arc<str>>);
+
+impl PartialEq for Pool {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// The facts a database records about a failure it let through: PHP's
@@ -56,6 +68,8 @@ pub(crate) enum Mark {
     /// A [`Kind::Duplicate`] whose colliding key the engine named, and it is the document id's
     /// (`Exception\Identifier`).
     Identifier = 8,
+    /// The breaker already reports unavailable calls through its metrics.
+    CacheRefused = 16,
 }
 
 /// The codes a driver error carries besides the integer code.
@@ -352,6 +366,7 @@ impl Error {
             raw: None,
             driver: None,
             marks: Marks(0),
+            pool: Pool(None),
         }
     }
 
@@ -517,6 +532,18 @@ impl Error {
         self.previous.as_deref()
     }
 
+    /// The name of the connection pool whose call failed, of this error or of one it wraps.
+    pub fn pool(&self) -> Option<&str> {
+        std::iter::successors(Some(self), |error| error.previous()).find_map(|error| error.pool.0.as_deref())
+    }
+
+    /// The same error, of a call to the connection pool `name`.
+    #[cfg(feature = "pool")]
+    pub(crate) fn of_pool(mut self, name: &str) -> Self {
+        self.pool = Pool(Some(name.into()));
+        self
+    }
+
     /// Records `mark` on the error.
     pub(crate) fn mark(&mut self, mark: Mark) {
         self.marks.0 |= mark as u8;
@@ -575,7 +602,11 @@ impl From<utopia_cache::Error> for Error {
             "TypeError" => Kind::TypeError,
             _ => Kind::Exception,
         };
-        Error::new(kind, e.to_string())
+        let mut error = Error::new(kind, e.to_string());
+        if matches!(e, utopia_cache::Error::Refused(_)) {
+            error.mark(Mark::CacheRefused);
+        }
+        error
     }
 }
 

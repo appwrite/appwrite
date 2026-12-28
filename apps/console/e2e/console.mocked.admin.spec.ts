@@ -357,6 +357,13 @@ async function mockAppwriteApi(
             : []
         return json(200, { total: sessions.length, sessions })
       }
+      const leaked = [SEO_OWNER, FLAKY_OWNER].find((id) => path === `/admin/users/${id}/password`)
+      if (leaked && method === 'DELETE') {
+        // The first try on one account fails, as on a timeout.
+        if (leaked === FLAKY_OWNER && calls.filter((c) => c.path === path).length === 1)
+          return json(500, { message: 'The server is busy. Try again.', code: 500, type: 'general_unknown' })
+        return json(200, user({ $id: leaked }))
+      }
       if (path === `/admin/users/${VICTIM}/password` && method === 'DELETE') {
         victimState.signedOut = true
         return json(200, victim)
@@ -631,6 +638,38 @@ test.describe('admin explorer (mocked API)', () => {
     expect(remove?.impersonate).toBe('')
   })
 
+  test('deletes several leaked passwords from one link and retries what failed', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+    const reason = 'Account takeover (credential-stuffing, flagged 2026-12-26)'
+
+    await page.goto(
+      `/admin/blocks?action=password&users=${SEO_OWNER},${FLAKY_OWNER},${BLOCKED_OWNER},gone0000000000000001&reason=${encodeURIComponent(reason)}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const dialog = page.getByRole('dialog', { name: 'Delete passwords' })
+    await expect(dialog.getByText('presence@menuiserie-a-lyon.fr', { exact: false })).toBeVisible()
+    await expect(dialog.getByText('Not found: skipped.')).toBeVisible()
+    await dialog.getByRole('checkbox', { name: `Account ${BLOCKED_OWNER}` }).click()
+    await dialog.getByRole('button', { name: 'Delete 2 passwords' }).click()
+
+    await expect(page.getByText('1 of 2 failed. The rest are done; confirm again to retry.')).toBeVisible()
+    await expect(dialog.getByRole('checkbox', { name: `Account ${SEO_OWNER}` })).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Retry' }).click()
+
+    await expect(page.getByText('Deleted 2 passwords')).toBeVisible()
+    await expect(dialog).toBeHidden()
+    // The retry covers only the account that failed.
+    const removes = calls.filter((c) => c.method === 'DELETE')
+    expect(removes.map((c) => c.path)).toEqual([
+      `/admin/users/${SEO_OWNER}/password`,
+      `/admin/users/${FLAKY_OWNER}/password`,
+      `/admin/users/${FLAKY_OWNER}/password`,
+    ])
+    expect(removes.every((c) => c.body.reason === reason)).toBe(true)
+  })
+
   test('signs a user out everywhere from their sessions', async ({ page }) => {
     const calls: Call[] = []
     await mockAppwriteApi(page, calls)
@@ -651,6 +690,21 @@ test.describe('admin explorer (mocked API)', () => {
     await expect(page.getByRole('button', { name: 'Sign out everywhere' })).toBeHidden()
     const remove = calls.find((c) => c.method === 'DELETE' && c.path === `/admin/users/${VICTIM}/sessions`)
     expect(remove?.body).toEqual({ reason: 'Ticket 4825' })
+  })
+
+  test("starts a firewall rule from a session's address", async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/users/${VICTIM}?section=sessions`, { waitUntil: 'domcontentloaded' })
+    await page.getByRole('row').filter({ hasText: '203.0.113.10' }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Create firewall rule' }).click()
+
+    // Only new sign-ups: people already on the address keep the Console.
+    const drawer = page.getByRole('dialog', { name: 'Create Console rule' })
+    await expect(drawer.getByLabel('Name')).toHaveValue('Block sign-ups from 203.0.113.10')
+    await expect(drawer.getByPlaceholder('e.g. /v1/account')).toHaveValue('/v1/account')
+    expect(calls.filter((c) => c.method === 'POST' && c.path.startsWith('/admin/waf/rules'))).toHaveLength(0)
   })
 
   test('turns off MFA from the Actions menu', async ({ page }) => {
@@ -896,6 +950,44 @@ test.describe('admin explorer (mocked API)', () => {
         ),
       )
       .toBe(true)
+  })
+
+  test('charts the threats that came in, whatever their status', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+    const reported = [hoursAgo(0), hoursAgo(5), hoursAgo(24 * 3), hoursAgo(24 * 3), hoursAgo(24 * 20)]
+    const isCount = (query: string) => query.includes('{"method":"greaterThanEqual","attribute":"$createdAt"')
+    await page.route(
+      (url) => url.pathname.endsWith('/admin/threats') && isCount(decodeURIComponent(url.search)),
+      async (route) => {
+        if (route.request().method() === 'OPTIONS') return route.fallback()
+        const url = new URL(route.request().url())
+        calls.push({ method: 'GET', path: '/admin/threats', query: decodeURIComponent(url.search), body: {}, project: '', impersonate: '' })
+        await route.fulfill({
+          status: 200,
+          headers: { ...corsHeaders(route), 'content-type': 'application/json' },
+          body: JSON.stringify({
+            total: 0,
+            threats: reported.map(($createdAt, index) => ({ ...threat(`counted${index}`, 'site'), $createdAt })),
+          }),
+        })
+      },
+    )
+
+    await page.goto('/admin/threats?detection=scan', { waitUntil: 'domcontentloaded' })
+
+    await expect(page.getByRole('heading', { name: 'Threats per day' })).toBeVisible()
+    await expect(page.getByText('5 in 30 days')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Threats per hour' })).toBeVisible()
+    await expect(page.getByText('2 in 24 hours')).toBeVisible()
+
+    // The list shows open threats; the charts count them all, and follow the
+    // other filters.
+    const list = calls.find((c) => c.path === '/admin/threats' && !isCount(c.query))
+    expect(list?.query).toContain('{"method":"equal","attribute":"status","values":["open"]}')
+    const counts = calls.find((c) => c.path === '/admin/threats' && isCount(c.query))
+    expect(counts?.query).toContain('{"method":"equal","attribute":"type","values":["scan"]}')
+    expect(counts?.query).not.toContain('"status"')
   })
 
   test('picks threats with the Console bulk bar', async ({ page }) => {

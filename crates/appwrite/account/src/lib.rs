@@ -26,6 +26,7 @@ const GROUPS: &[Group] = &[Group::Api, Group::Account];
 const GROUPS_MFA: &[Group] = &[Group::Api, Group::Account, Group::Mfa];
 const GROUPS_MFA_PROTECTED: &[Group] = &[Group::Api, Group::Account, Group::MfaProtected];
 const GROUPS_RECENT_SESSION: &[Group] = &[Group::Api, Group::Account, Group::RecentSession];
+const GROUPS_AUTH_RECENT_SESSION: &[Group] = &[Group::Api, Group::Account, Group::Auth, Group::RecentSession];
 const GROUPS_AUTH: &[Group] = &[Group::Api, Group::Account, Group::Auth];
 const GROUPS_AUTH_SESSION: &[Group] = &[Group::Api, Group::Account, Group::Auth, Group::Session];
 const GROUPS_SESSION: &[Group] = &[Group::Api, Group::Account, Group::Session];
@@ -225,6 +226,8 @@ mod tests {
             ("PUT", "/v1/account/recovery", "updateRecovery"),
             ("POST", "/v1/account/recovery/otp", "createRecoveryOTP"),
             ("PUT", "/v1/account/recovery/otp", "updateRecoveryOTP"),
+            ("GET", "/v1/account/tokens/qr/:tokenId", "getQRToken"),
+            ("GET", "/v1/account/tokens/qr/:tokenId/status", "getQRTokenStatus"),
         ];
         assert_eq!(routes, expected);
     }

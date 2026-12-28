@@ -60,6 +60,22 @@ pub struct DatabaseDsn {
     pub database: String,
 }
 
+/// The databases of a product that keeps its collections apart from the projects' own.
+#[derive(Debug, Clone)]
+pub struct ProductDatabases {
+    /// `documentsdb` or `vectorsdb`: the database type, and the prefix of its pools' names.
+    pub name: &'static str,
+    pub databases: Vec<DatabaseDsn>,
+    /// The pools whose tables projects share.
+    pub shared_tables: Vec<String>,
+    /// The pools of every region, by names that carry it.
+    pub keys: Vec<String>,
+    /// The pool every new database goes to, where it is among those to choose from.
+    pub preferred: String,
+    /// The scheme of a new database's DSN.
+    pub scheme: String,
+}
+
 /// Redis connection settings.
 #[derive(Debug, Clone)]
 pub struct RedisDsn {
@@ -72,6 +88,15 @@ pub struct RedisDsn {
     pub port: u16,
     pub user: Option<String>,
     pub password: Option<String>,
+    /// How long connecting may take, `None` for no limit.
+    pub connect_timeout: Option<Duration>,
+    /// How long a reply may take, `None` for no limit.
+    pub read_timeout: Option<Duration>,
+}
+
+/// PHP's seconds as a Redis timeout: zero or less is no limit.
+fn redis_timeout(seconds: f64) -> Option<Duration> {
+    Duration::try_from_secs_f64(seconds).ok().filter(|timeout| !timeout.is_zero())
 }
 
 impl RedisDsn {
@@ -89,10 +114,15 @@ impl RedisDsn {
 
     /// The `entry` of a `name=dsn` connection list such as
     /// `_APP_CONNECTIONS_CACHE`, the one Cloud's `app/init/registers.php`
-    /// connects to. An empty user or password is none.
+    /// connects to. An empty user or password is none. The timeouts are the DSN's `connectTimeout`
+    /// and `readTimeout`, 2 seconds without them (`createRedisResource()` there).
     fn from_connections(source: &str, list: &str, entry: Entry) -> Self {
         let dsn = entry.dsn(list);
         let text = |b: Option<&[u8]>| b.filter(|b| !b.is_empty()).map(|b| String::from_utf8_lossy(b).into_owned());
+        let timeout = |parsed: &utopia_dsn::Dsn, name: &str| {
+            let seconds = parsed.param(name).ok().flatten().map(php_std::format::str_to_float);
+            redis_timeout(seconds.unwrap_or(2.0))
+        };
         match utopia_dsn::Dsn::parse(dsn) {
             Ok(parsed) => RedisDsn {
                 source: source.to_owned(),
@@ -101,6 +131,8 @@ impl RedisDsn {
                 port: parsed.port().unwrap_or(6379),
                 user: text(parsed.user()),
                 password: text(parsed.password()),
+                connect_timeout: timeout(&parsed, "connectTimeout"),
+                read_timeout: timeout(&parsed, "readTimeout"),
             },
             Err(_) => RedisDsn {
                 source: source.to_owned(),
@@ -109,6 +141,8 @@ impl RedisDsn {
                 port: 6379,
                 user: None,
                 password: None,
+                connect_timeout: None,
+                read_timeout: None,
             },
         }
     }
@@ -296,6 +330,7 @@ pub struct Config {
     pub response_format: Option<String>,
     pub databases: Vec<DatabaseDsn>,
     pub shared_tables: Vec<String>,
+    pub product_databases: Vec<ProductDatabases>,
     pub redis: RedisServers,
     /// `_APP_DATABASE_PLATFORM_NAMESPACE`: the platform database's table
     /// prefix (`_console`; Cloud's is `console15x`).
@@ -354,6 +389,8 @@ pub struct Config {
     pub telemetry_endpoint: Option<String>,
     /// `_APP_TELEMETRY_SERVICE_NAME`.
     pub telemetry_service: String,
+    /// `_APP_LIMIT_DATABASE_BATCH`: the most documents a bulk write takes or answers with, without a plan.
+    pub database_batch: i64,
     /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
     pub slow_request: Duration,
     /// Temporary Cloud create and PATCH verification fraction. Zero disables readback.
@@ -371,6 +408,9 @@ pub struct Config {
     /// (`GET /v1/functions/:functionId`) declined as not implemented
     /// ([`crate::unported::Disabled`]), comma-separated.
     pub routes_disabled: Vec<String>,
+    /// `_APP_RUST_MODULES=ready`: serves the routes whose Rust handler is complete while PHP
+    /// still serves them ([`crate::platform::Serve::Ready`]). Only a development process does.
+    pub ready_routes: bool,
     /// `_APP_RUST_PROFILING_URL` and the other `_APP_RUST_PROFILING_*` ([`crate::profiling`]):
     /// CPU profiles pushed to Pyroscope; `None`, the default, samples nothing.
     pub profiling: Option<crate::profiling::Settings>,
@@ -383,12 +423,17 @@ pub struct Config {
     pub executor_secret: utopia_config::Secret<String>,
     /// `_APP_VCS_GITHUB_WEBHOOK_SECRET`: what GitHub signs its webhooks with; empty when unset.
     pub github_webhook_secret: utopia_config::Secret<String>,
+    /// `_APP_REVIEWS_SECRET`: what the review service proves itself with; empty when unset.
+    pub reviews_secret: utopia_config::Secret<String>,
     pub functions_runtimes: Vec<String>,
     /// `_APP_SITES_RUNTIMES`, read like `functions_runtimes`.
     pub sites_runtimes: Vec<String>,
     /// `_APP_COMPUTE_RUNTIME_STAGES` and `_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES` ([`crate::runtimes::Stages`]).
     pub runtime_stages: String,
     pub runtime_stages_overrides: String,
+    /// `_APP_COMPUTE_CPUS` and `_APP_COMPUTE_MEMORY`: the largest specification offered; 0 is no limit.
+    pub compute_cpus: f64,
+    pub compute_memory: f64,
     pub queue_webhooks: String,
     pub queue_deletes: String,
     pub queue_usage: String,
@@ -432,6 +477,16 @@ pub struct Config {
     pub products: Vec<(&'static str, bool)>,
     /// `_APP_CERTIFICATES_QUEUE_NAME`.
     pub queue_certificates: String,
+    /// The databases worker's queue for a project without a database host.
+    pub queue_databases: String,
+    /// `_APP_BUILDS_QUEUE_NAME`.
+    pub queue_builds: String,
+    /// `_APP_SCREENSHOTS_QUEUE_NAME`.
+    pub queue_screenshots: String,
+    /// `_APP_MIGRATIONS_QUEUE_NAME`.
+    pub queue_migrations: String,
+    /// `_APP_VIDEOS_QUEUE_NAME`.
+    pub queue_videos: String,
     /// The domains Appwrite owns (`_APP_DOMAIN_FUNCTIONS_FALLBACK`,
     /// `_APP_DOMAIN_FUNCTIONS`, `_APP_DOMAIN_SITES`, each a list).
     pub appwrite_domains: Vec<String>,
@@ -446,6 +501,8 @@ pub struct Config {
     /// `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE`, else the bundled
     /// ClickHouse when `_APP_USAGE_PASS` is set; empty when there is none.
     pub executions_dsn: String,
+    /// `_APP_MAINTENANCE_RETENTION_EXECUTION`: how long an execution is kept, in seconds; 0 keeps it forever.
+    pub executions_retention: i64,
 }
 
 /// The entries of a comma-separated list of domains as `general.php` reads them: `explode(',')`
@@ -476,6 +533,7 @@ fn executions_dsn() -> String {
 fn default_port(scheme: &str) -> u16 {
     match scheme {
         "mariadb" | "mysql" => 3306,
+        "mongodb" => 27017,
         _ => 5432,
     }
 }
@@ -508,6 +566,42 @@ fn databases(main: DatabaseDsn, connections: Option<&str>) -> Vec<DatabaseDsn> {
     let mut databases = vec![main];
     databases.extend(named_databases(connections.unwrap_or("")));
     databases
+}
+
+/// A product's databases as `app/init/registers.php` reads them: the named ones, else the one of
+/// its own `_APP_DB_*` settings, whose credentials and schema default to the main database's.
+/// `var(name)` is each variable, as [`env`] reads it.
+fn product(name: &'static str, suffix: &str, engine: &str, var: impl Fn(&str) -> Option<String>) -> ProductDatabases {
+    let own = |setting: &str, default: &str| {
+        var(&format!("_APP_DB_{setting}_{suffix}")).unwrap_or_else(|| default.to_owned())
+    };
+    let shared = |setting: &str| {
+        var(&format!("_APP_DB_{setting}_{suffix}")).or_else(|| var(&format!("_APP_DB_{setting}"))).unwrap_or_default()
+    };
+    let port = var(&format!("_APP_DB_PORT_{suffix}")).and_then(|port| port.trim().parse::<i64>().ok());
+    let databases = match var(&format!("_APP_CONNECTIONS_DATABASE_{suffix}")) {
+        Some(connections) => named_databases(&connections),
+        None => vec![DatabaseDsn {
+            name: "db_main".to_owned(),
+            scheme: own("ADAPTER", engine),
+            host: own("HOST", engine),
+            port: port.unwrap_or_else(|| default_port(engine).into()) as u16,
+            user: shared("USER"),
+            password: shared("PASS"),
+            database: shared("SCHEMA"),
+        }],
+    };
+    let setting = |name: &str| var(&format!("_APP_DATABASE_{suffix}_{name}"));
+    ProductDatabases {
+        name,
+        databases,
+        shared_tables: list(setting("SHARED_TABLES")),
+        keys: list(setting("KEYS")),
+        preferred: setting("OVERRIDE").unwrap_or_default(),
+        // `Pool::dsn()`: the engine, which a new database's DSN starts with. Not the host: a
+        // server under a name of its own is still that engine.
+        scheme: own("ADAPTER", engine),
+    }
 }
 
 /// The first DSN supplies Console. It doubles as the project pool only on
@@ -566,6 +660,7 @@ impl Config {
             password: env_or("_APP_DB_PASS", "").into_owned(),
             database: env_or("_APP_DB_SCHEMA", "appwrite").into_owned(),
         };
+        let redis_seconds = redis_timeout(php_std::format::str_to_float(env_or("_APP_REDIS_TIMEOUT", "3").as_bytes()));
         // Cloud names its databases in `_APP_CONNECTIONS_DB_CONSOLE` and `_APP_CONNECTIONS_DB_PROJECT`.
         let main = console_database(main, env("_APP_CONNECTIONS_DB_CONSOLE").as_deref());
         let projects = env("_APP_CONNECTIONS_DB_PROJECT").or_else(|| env("_APP_CONNECTIONS_DATABASE"));
@@ -601,6 +696,10 @@ impl Config {
             response_format: env("_APP_SYSTEM_RESPONSE_FORMAT"),
             databases,
             shared_tables: list(env("_APP_DATABASE_SHARED_TABLES")),
+            product_databases: vec![
+                product("documentsdb", "DOCUMENTSDB", "mongodb", env),
+                product("vectorsdb", "VECTORSDB", "postgresql", env),
+            ],
             redis: RedisServers::new(
                 RedisDsn {
                     source: "_APP_REDIS_HOST".to_owned(),
@@ -609,6 +708,8 @@ impl Config {
                     port: env_int("_APP_REDIS_PORT", 6379) as u16,
                     user: env("_APP_REDIS_USER"),
                     password: env("_APP_REDIS_PASS"),
+                    connect_timeout: redis_seconds,
+                    read_timeout: redis_seconds,
                 },
                 env,
             ),
@@ -640,6 +741,7 @@ impl Config {
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
             telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
             telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
+            database_batch: env_int("_APP_LIMIT_DATABASE_BATCH", 100).max(1),
             slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
             // Read raw so the literal "0" disables sampling.
             create_readback_rate: env_raw("_APP_RUST_CREATE_READBACK_RATE")
@@ -649,6 +751,7 @@ impl Config {
             fallback: env("_APP_RUST_FALLBACK_ENDPOINT"),
             fallback_retired: list(env("_APP_RUST_FALLBACK_RETIRED")),
             routes_disabled: list(env("_APP_RUST_ROUTES_DISABLED")),
+            ready_routes: false,
             profiling: crate::profiling::Settings::from_env(),
             queue_executions: env_or("_APP_EXECUTIONS_QUEUE_NAME", "v1-executions").into_owned(),
             executions_limit_on_route: env_or("_APP_EXECUTIONS_LIMIT_ON_ROUTE", "disabled") == "enabled",
@@ -656,6 +759,7 @@ impl Config {
             executor_host: env_or("_APP_EXECUTOR_HOST", "").into_owned(),
             executor_secret: env_or("_APP_EXECUTOR_SECRET", "").into_owned().into(),
             github_webhook_secret: env_or("_APP_VCS_GITHUB_WEBHOOK_SECRET", "").into_owned().into(),
+            reviews_secret: env_or("_APP_REVIEWS_SECRET", "").into_owned().into(),
             // Only an unset, empty or "0" setting means unrestricted. Preserve empty
             // entries and whitespace in a configured list, just like PHP explode().
             functions_runtimes: env("_APP_FUNCTIONS_RUNTIMES")
@@ -666,6 +770,10 @@ impl Config {
                 .unwrap_or_default(),
             runtime_stages: env_or("_APP_COMPUTE_RUNTIME_STAGES", "disabled").into_owned(),
             runtime_stages_overrides: env_or("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", "").into_owned(),
+            compute_cpus: env("_APP_COMPUTE_CPUS").and_then(|cpus| cpus.trim().parse().ok()).unwrap_or_default(),
+            compute_memory: env("_APP_COMPUTE_MEMORY")
+                .and_then(|memory| memory.trim().parse().ok())
+                .unwrap_or_default(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),
             queue_usage: env_or("_APP_STATS_USAGE_QUEUE_NAME", "v1-stats-usage").into_owned(),
@@ -696,6 +804,11 @@ impl Config {
                 ("embeddings", env_or("_APP_EMBEDDING", "enabled") == "enabled"),
             ],
             queue_certificates: env_or("_APP_CERTIFICATES_QUEUE_NAME", "v1-certificates").into_owned(),
+            queue_databases: env_or("_APP_DATABASE_QUEUE_NAME", "v1-database").into_owned(),
+            queue_builds: env_or("_APP_BUILDS_QUEUE_NAME", "v1-builds").into_owned(),
+            queue_screenshots: env_or("_APP_SCREENSHOTS_QUEUE_NAME", "v1-screenshots").into_owned(),
+            queue_migrations: env_or("_APP_MIGRATIONS_QUEUE_NAME", "v1-migrations").into_owned(),
+            queue_videos: env_or("_APP_VIDEOS_QUEUE_NAME", "v1-videos").into_owned(),
             // `explode(',')` without trimming, `empty()` entries skipped.
             appwrite_domains: ["_APP_DOMAIN_FUNCTIONS_FALLBACK", "_APP_DOMAIN_FUNCTIONS", "_APP_DOMAIN_SITES"]
                 .iter()
@@ -709,6 +822,9 @@ impl Config {
             functions_fallback_domains: domain_list(&env_or("_APP_DOMAIN_FUNCTIONS_FALLBACK", "")),
             router_protection: env_or("_APP_OPTIONS_ROUTER_PROTECTION", "disabled") == "enabled",
             executions_dsn: executions_dsn(),
+            executions_retention: php_std::format::str_to_int(
+                env_or("_APP_MAINTENANCE_RETENTION_EXECUTION", "1209600").as_bytes(),
+            ),
             domain,
             console_domain,
         }
@@ -988,6 +1104,8 @@ mod tests {
             port: 6379,
             user: user.map(str::to_owned),
             password: password.map(str::to_owned),
+            connect_timeout: None,
+            read_timeout: None,
         };
         assert_eq!(dsn(None, None).url(), "redis://redis:6379/");
         assert_eq!(dsn(None, Some("p/a?s#s@")).url(), "redis://:p%2Fa%3Fs%23s%40@redis:6379/");
@@ -1002,6 +1120,30 @@ mod tests {
         let info = url.into_connection_info().unwrap();
         let redis = info.redis_settings();
         (redis.username().map(str::to_owned), redis.password().map(str::to_owned))
+    }
+
+    /// A new database's DSN starts with the product's engine, whatever its server is called.
+    #[test]
+    fn product_scheme_is_the_engine() {
+        let product_of = |vars: &[(&str, &str)]| {
+            let vars: HashMap<String, String> =
+                vars.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
+            product("documentsdb", "DOCUMENTSDB", "mongodb", |name| utopia_system::env_value(vars.get(name).cloned()))
+        };
+
+        let default = product_of(&[]);
+        assert_eq!((default.scheme.as_str(), default.databases[0].host.as_str()), ("mongodb", "mongodb"));
+
+        let hosted = product_of(&[("_APP_DB_HOST_DOCUMENTSDB", "documents.internal")]);
+        assert_eq!(hosted.scheme, "mongodb");
+        assert_eq!(hosted.databases[0].scheme, "mongodb");
+        assert_eq!(hosted.databases[0].host, "documents.internal");
+
+        let other = product_of(&[
+            ("_APP_DB_HOST_DOCUMENTSDB", "documents.internal"),
+            ("_APP_DB_ADAPTER_DOCUMENTSDB", "postgresql"),
+        ]);
+        assert_eq!(other.scheme, "postgresql");
     }
 
     fn main_dsn() -> DatabaseDsn {
@@ -1020,14 +1162,19 @@ mod tests {
     fn the_primary_database_stays_first_for_the_console() {
         let all = databases(
             main_dsn(),
-            Some("db_fra1_01=mysql://u:p@shard-1:3307/appwrite,db_fra1_02=mysql://u:p@shard-2/appwrite"),
+            Some(
+                "db_fra1_01=mysql://u:p@shard-1:3307/appwrite,db_fra1_02=mysql://u:p@shard-2/appwrite,db_fra1_03=mongodb://u:p@shard-3/appwrite",
+            ),
         );
         let names: Vec<&str> = all.iter().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["db_main", "db_fra1_01", "db_fra1_02"]);
-        assert_eq!(database_health_pools(&all), ["console", "database_db_fra1_01", "database_db_fra1_02"]);
+        assert_eq!(names, ["db_main", "db_fra1_01", "db_fra1_02", "db_fra1_03"]);
+        assert_eq!(
+            database_health_pools(&all),
+            ["console", "database_db_fra1_01", "database_db_fra1_02", "database_db_fra1_03"]
+        );
         assert_eq!(all[0].host, "primary");
         assert_eq!((all[1].host.as_str(), all[1].port, all[1].scheme.as_str()), ("shard-1", 3307, "mysql"));
-        assert_eq!(all[2].port, 3306, "the scheme's default port");
+        assert_eq!((all[2].port, all[3].port), (3306, 27017), "the scheme's default port");
     }
 
     #[test]
@@ -1059,6 +1206,8 @@ mod tests {
             port: 6379,
             user: None,
             password: Some("secret".to_owned()),
+            connect_timeout: Some(Duration::from_secs(3)),
+            read_timeout: Some(Duration::from_secs(3)),
         }
     }
 
@@ -1107,6 +1256,11 @@ mod tests {
             (servers.abuse.source.as_str(), servers.abuse.host.as_str()),
             ("_APP_CONNECTIONS_TIMELIMIT", "cache")
         );
+        let half = Some(Duration::from_millis(500));
+        for dsn in [&servers.abuse, &servers.locks] {
+            assert_eq!((dsn.connect_timeout, dsn.read_timeout), (half, half));
+        }
+        assert_eq!(servers.pubsub.read_timeout, None, "-1 is no limit");
         assert_eq!(servers.locks.url(), "redis://:p%2Fa%2Bss@locks:6379/");
         assert_eq!(servers.pubsub.url(), "redis://:p%2Fa%2Bss@pubsub-dragonfly:6379/");
         assert_eq!(servers.queue.scheme, "nats");
@@ -1119,6 +1273,8 @@ mod tests {
         assert_eq!(servers.cache.url(), "redis://cache-1:6380/", "the first entry");
         assert_eq!(servers.abuse.url(), "redis://cache-1:6380/");
         assert_eq!(servers.abuse.source, "_APP_CONNECTIONS_CACHE");
+        assert_eq!(servers.abuse.read_timeout, Some(Duration::from_secs(2)), "the default of a DSN without one");
+        assert_eq!(servers.locks.read_timeout, Some(Duration::from_secs(3)));
         assert_eq!(servers.locks.url(), "redis://:secret@redis:6379/");
     }
 

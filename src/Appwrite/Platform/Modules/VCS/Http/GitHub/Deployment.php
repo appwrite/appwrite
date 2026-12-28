@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\VCS\Http\GitHub;
 
 use Appwrite\Bus\Events\RuleCreated;
+use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\GitAction;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base as ComputeBase;
@@ -52,7 +53,7 @@ trait Deployment
         Bus $bus,
         callable $getProjectDB,
         array $platform,
-        callable $deploymentsFactory,
+        Deployments $deployments,
     ) {
         $errors = [];
         $heads = [];
@@ -534,7 +535,7 @@ trait Deployment
                 // The Deployments service is built per repository: a webhook fans out to
                 // many tenant projects, each with its own database.
                 try {
-                    $deployment = $authorization->skip(fn () => $deploymentsFactory($dbForProject, $project)
+                    $deployment = $authorization->skip(fn () => $deployments->for($dbForProject, $project)
                         ->createFromVcs(
                             $resource,
                             $deployment,

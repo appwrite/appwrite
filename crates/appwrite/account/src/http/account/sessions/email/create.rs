@@ -12,7 +12,7 @@ use appwrite_core::platform::{ActionContext, Authentication, Labels, Limit, Part
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::base::{self, Issued, PROVIDER_EMAIL, owner_permissions, user_role};
-use crate::changes::lock_user;
+use crate::changes::{lock_user, unchecked, unread};
 use crate::http::inputs::{EmailInput, PasswordInput, SessionDuration};
 use crate::{GROUPS_AUTH_SESSION, SESSIONS_WRITE, audit};
 
@@ -68,6 +68,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     };
 
     let profile = base::user_by(context, "email", &email).await?;
+    context.log_password_kind(if profile.is_some() { "none" } else { "no_user" });
     let has_password = |p: &Document| p.string("passwordUpdate").is_some_and(|at| !at.is_empty() && at != "0");
     let Some(profile) = profile.filter(has_password) else {
         // An email without a password answers as slowly as a wrong password.
@@ -77,12 +78,22 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let mut user = User::from(&profile);
     let proof = proofs::proof();
     let kind = user.hash.clone().unwrap_or_else(|| proof.name().to_owned());
+    context.log_password_kind(proofs::hash_kind(&kind));
     let options = user
         .hash_options
         .clone()
         .unwrap_or_else(|| proofs::hash_options(proof.as_ref()).try_to_json().unwrap_or(json!({})));
-    let stored = user.password.clone().unwrap_or_default();
-    if !proofs::verify_password(kind, options, password.clone(), stored).await? {
+    let Some(stored) = user.password.clone() else {
+        // A stored password that does not decrypt is read as `false`.
+        let unreadable = matches!(profile.get("password"), Some(Value::Bool(false)));
+        context.log_password_check(if unreadable { "unreadable" } else { "missing" });
+        return Err(if unreadable { unread(&context.db()?, &user.id).await? } else { unchecked() });
+    };
+    let Some(verified) = proofs::check_password(kind, options, password.clone(), stored).await? else {
+        context.log_password_check("failed");
+        return Err(unchecked());
+    };
+    if !verified {
         return Err(Error::new(ErrorType::UserInvalidCredentials));
     }
     if user.status == Some(false) {

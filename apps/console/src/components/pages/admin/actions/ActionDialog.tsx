@@ -52,15 +52,6 @@ export function ActionDialog({
   onClose: () => void
 }) {
   const pathname = useLocation({ select: (location) => location.pathname })
-  const [copied, setCopied] = useState(false)
-
-  const copyLink = () => {
-    if (!share) return
-    void navigator.clipboard.writeText(adminShareUrl(pathname, share))
-    setCopied(true)
-    toast.success('Link copied')
-    window.setTimeout(() => setCopied(false), 2000)
-  }
 
   return (
     <Dialog
@@ -95,16 +86,7 @@ export function ActionDialog({
         ) : null}
         <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
           {share ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-9 gap-1.5 text-[13px] sm:me-auto"
-              onClick={copyLink}
-            >
-              {copied ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
-              Copy link
-            </Button>
+            <CopyLinkButton url={() => adminShareUrl(pathname, share)} className="sm:me-auto" />
           ) : null}
           <Button
             type="button"
@@ -127,6 +109,37 @@ export function ActionDialog({
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Copies a link that opens the action again, with the values filled in so far. */
+export function CopyLinkButton({
+  url,
+  className,
+}: {
+  url: () => string
+  className?: string
+}) {
+  const [copied, setCopied] = useState(false)
+
+  const copy = () => {
+    void navigator.clipboard.writeText(url())
+    setCopied(true)
+    toast.success('Link copied')
+    window.setTimeout(() => setCopied(false), 2000)
+  }
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className={cn('h-9 gap-1.5 text-[13px]', className)}
+      onClick={copy}
+    >
+      {copied ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+      Copy link
+    </Button>
   )
 }
 

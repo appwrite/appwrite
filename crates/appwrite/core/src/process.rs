@@ -67,9 +67,29 @@ fn tune_allocator() {
     }
 }
 
+/// Open files the process asks for, where the host allows it.
+const OPEN_FILES: u64 = 65_536;
+
+/// Raises the soft limit on open files towards the hard one, up to [`OPEN_FILES`], and logs what
+/// is in force. A container may start with 1,024, and each request that waits for another service
+/// holds two connections. A process that may not raise it runs with the limit it has.
+fn raise_open_files() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let limit = getrlimit(Resource::Nofile);
+    // `None` is no limit.
+    let wanted = limit.maximum.map_or(OPEN_FILES, |hard| hard.min(OPEN_FILES));
+    if limit.current.is_some_and(|soft| soft < wanted)
+        && let Err(error) = setrlimit(Resource::Nofile, Rlimit { current: Some(wanted), ..limit })
+    {
+        tracing::warn!(%error, "the limit on open files could not be raised");
+    }
+    let soft = getrlimit(Resource::Nofile).current;
+    tracing::info!(before = ?limit.current, soft = ?soft, hard = ?limit.maximum, "open files");
+}
+
 /// Sets the process up, first thing in `main`: mysql_async's buffer caps, the allocator's
 /// options (the binary's global allocator is mimalloc), logging at `_APP_RUST_LOG` (`info`),
-/// and error reporting ([`crate::span::install`]).
+/// error reporting ([`crate::span::install`]) and the limit on open files.
 ///
 /// # Safety
 ///
@@ -84,6 +104,7 @@ pub unsafe fn init() {
         .with_ansi(false)
         .init();
     crate::span::install();
+    raise_open_files();
 }
 
 /// The runtime the API runs on: `workers` threads, and four blocking threads for each (at
@@ -148,10 +169,23 @@ pub(crate) fn options(shadow: bool) -> ServerOptions {
     )
 }
 
-/// Serves `service` on the port of `state`'s configuration until the process is told to stop
-/// (`SIGTERM` or Ctrl-C), then lets the requests in flight and the work done after their answers
-/// ([`crate::jobs`]) finish.
+/// [`serve_until`] the process is told to stop (`SIGTERM` or Ctrl-C).
 pub async fn serve<A>(state: &State, service: A) -> std::io::Result<()>
+where
+    A: Service<Request, Error = Infallible> + Clone + Send + 'static,
+    A::Response: Into<http::Response<Body>>,
+    A::Future: Send + 'static,
+{
+    serve_until(state, service, shutdown_signal()).await
+}
+
+/// Serves `service` on the port of `state`'s configuration until `stop`, then lets the requests in
+/// flight and the work done after their answers ([`crate::jobs`]) finish.
+pub async fn serve_until<A>(
+    state: &State,
+    service: A,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()>
 where
     A: Service<Request, Error = Infallible> + Clone + Send + 'static,
     A::Response: Into<http::Response<Body>>,
@@ -160,7 +194,7 @@ where
     let addr = SocketAddr::from(([0, 0, 0, 0], state.config.port));
     let options = options(state.shadow.is_some());
     let grace = options.shutdown_grace;
-    finishing(&state.jobs, grace, shutdown_signal(), |stop| utopia_http::serve(addr, service, options, stop)).await
+    finishing(&state.jobs, grace, stop, |stop| utopia_http::serve(addr, service, options, stop)).await
 }
 
 /// Runs the server `serve` makes until `stop`, then waits for `jobs`. The server's own wait and

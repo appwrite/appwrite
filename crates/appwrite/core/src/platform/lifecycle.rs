@@ -262,12 +262,39 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     let started = Instant::now();
     let state = platform.state.clone();
     let unmatched = std::ptr::eq(Arc::as_ptr(&route), Arc::as_ptr(&platform.routes.wildcard));
-    if !route.has_group(Group::Api) && !route.has_group(Group::S3) && request.has_invalid_form_encoding() {
-        return decline(&state, &route, unported::InvalidFormEncoding, crate::ErrorType::GeneralBadRequest);
+    if !route.has_group(Group::Api) && !route.has_group(Group::S3) {
+        if request.has_invalid_form_encoding() {
+            return decline(&state, &route, unported::InvalidFormEncoding, crate::ErrorType::GeneralBadRequest);
+        }
+        if !unmatched && request.has_infinite_number() {
+            return decline(&state, &route, unported::InfiniteNumber, crate::ErrorType::GeneralArgumentInvalid);
+        }
     }
     let mut context = Context::new(state.clone(), request, route, params);
     if unmatched {
         context.error_view = Some(Vec::new());
+    }
+    let eligible = context.request.method() == Method::PATCH
+        && matches!(
+            context.route.path(),
+            "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId"
+                | "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId"
+        )
+        && crate::fallback::serves(&state, &context.request)
+        && !platform.routes.retired.contains(&(Method::PATCH, context.route.path()));
+    if eligible
+        && let Some(health) = &state.cache_health
+        && health.before_update().await
+    {
+        return decline(
+            &state,
+            &context.route,
+            crate::cache_health::Unavailable,
+            crate::ErrorType::GeneralCacheUnavailable,
+        );
+    }
+    if eligible {
+        context.extensions.insert(crate::cache_health::Unavailable);
     }
     // Loads started ahead serve this request's hooks and action, nothing after them. Boxed: the
     // scope polls it, and the hooks' and action's futures are large.
@@ -287,12 +314,17 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             // Hooks run group by group, in the route's order: these groups'
             // come after every `api` hook.
             console_forbidden::console_forbidden(&context)?;
+            console_forbidden::videos_forbidden(&context)?;
+            if context.route.has_group(Group::Organization) && !context.route.has_group(Group::Escalations) {
+                console_forbidden::organization(&context).await?;
+            }
+            console_forbidden::project_context(&context)?;
             // A hook sent the response (`$response->isSent()`): no action
             // (`finalize` sends it).
             if context.sent.is_some() {
                 return Ok(Response::new());
             }
-            let super::Serve::Rust(action) = context.route.action() else {
+            let (super::Serve::Rust(action) | super::Serve::Ready(action)) = context.route.action() else {
                 return Err(crate::Error::internal("PHP route in Rust router"));
             };
             action(&mut context).await
@@ -332,6 +364,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
         mode: context.mode.name(),
         log_refusals: context.route.labels().log_refusals && !state.is_shadow(),
+        password: context.extensions.remove::<crate::telemetry::PasswordCheck>(),
     };
     let stage = if result.is_err() && state.http.list_timeouts_enabled() {
         context.extensions.remove::<crate::telemetry::ListTimeoutStage>()
@@ -341,9 +374,14 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     let provider = context.extensions.remove::<SignInProvider>();
     let result = responding(&context, result).await;
     let slow = MaybeSlow::of(&context, &result, started);
+    let measured = context.route.has_group(Group::Api) && !declined && !state.is_shadow();
+    let measure = measured.then(|| state.hooks.measure(&context)).flatten();
     let mut response = finalize(context, result);
     if let Some(slow) = slow {
         response.extensions_mut().insert(slow);
+    }
+    if let Some(measure) = measure {
+        response.extensions_mut().insert(measure);
     }
     if let Some(provider) = provider {
         response.extensions_mut().insert(provider);
@@ -446,6 +484,24 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
         return Err(crate::Error::with_message(
             crate::ErrorType::GeneralBadRequest,
             unported::InvalidFormEncoding.message(),
+        ));
+    }
+    if matched && context.request.has_infinite_number() {
+        unported::decline(context, unported::InfiniteNumber);
+        return Err(crate::Error::with_message(
+            crate::ErrorType::GeneralArgumentInvalid,
+            unported::InfiniteNumber.message(),
+        ));
+    }
+    // An update may have entered before the cache stopped answering.
+    if context.extensions.get::<crate::cache_health::Unavailable>().is_some()
+        && let Some(health) = &state.cache_health
+        && health.before_update().await
+    {
+        unported::decline(context, crate::cache_health::Unavailable);
+        return Err(crate::Error::with_message(
+            crate::ErrorType::GeneralCacheUnavailable,
+            crate::cache_health::Unavailable.message(),
         ));
     }
     if let Some(check) = context.route.labels().before_auth {
@@ -591,7 +647,7 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
 
     // A response a hook sent stays as it was sent (with the CORS and
     // security headers when they came before it); an error after it only
-    // skips the shutdown hooks.
+    // skips the shutdown hooks, but for the event of a user already created.
     if let Some(mut sent) = context.sent.take() {
         if let Err(error) = &result {
             context.failed = true;
@@ -645,6 +701,15 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
     send(context, response, api || s3, true)
 }
 
+/// Whether a failed request leaves side effects to flush ([`shutdown::prepare_committed`]).
+fn stored_before_failing(context: &Context) -> bool {
+    let events = &context.events;
+    !events.batch.is_empty()
+        || !events.deletes.is_empty()
+        || !events.queued.is_empty()
+        || !context.listened.lock().unwrap_or_else(|e| e.into_inner()).users.is_empty()
+}
+
 /// The shutdown work of a success, prepared while the context exists: it
 /// goes with the response to [`super::layers::ShutdownLayer`], which
 /// schedules it once the response is compressed and its size known.
@@ -653,7 +718,7 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
 /// audits, events, realtime, queues, deletes, abuse resets or onboarding.
 /// A dry run of a write prepares it, and [`dry_run`] records what it would
 /// have published instead of scheduling it.
-fn send(context: Context, mut response: Response, api: bool, action: bool) -> Response {
+fn send(mut context: Context, mut response: Response, api: bool, action: bool) -> Response {
     if context.committed() {
         response.remove_header(unported::HEADER);
         response.extensions_mut().insert(crate::fallback::Committed);
@@ -665,16 +730,20 @@ fn send(context: Context, mut response: Response, api: bool, action: bool) -> Re
         let body = response.staged().cloned().unwrap_or_default();
         let job = shutdown::prepare(context, response.status(), response.content_type().to_owned(), body, action);
         response.extensions_mut().insert(job);
-    } else if is_error
-        && api
-        && !context.failed
-        && scheduled
-        && (!context.events.batch.is_empty() || !context.events.deletes.is_empty() || !context.events.queued.is_empty())
-    {
+    } else if (is_error || context.failed) && api && scheduled {
         // A multi-item operation (such as S3 DeleteObjects) may commit earlier items before a later
         // item fails; flush only those explicitly queued side effects so committed deletes are not lost.
-        let job = shutdown::prepare_committed(context, response.status());
-        response.extensions_mut().insert(job);
+        // A user created before the failure is announced too, and is all that is left of a request
+        // that failed once its response was sent.
+        if context.failed {
+            context.events.batch.clear();
+            context.events.deletes.clear();
+            context.events.queued.clear();
+        }
+        if stored_before_failing(&context) {
+            let job = shutdown::prepare_committed(context, response.status());
+            response.extensions_mut().insert(job);
+        }
     }
     response
 }

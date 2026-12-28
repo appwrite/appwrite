@@ -686,8 +686,14 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
                 // Extract PR URL from the error output (gh includes it in "already exists" messages)
                 $existingPrUrl = '';
                 foreach ($prOutput as $line) {
-                    if (\preg_match('#(https://github\.com/[^\s]+/pull/\d+)#', $line, $urlMatch)) {
-                        $existingPrUrl = $urlMatch[1];
+                    $start = \strpos($line, 'https://github.com/');
+                    if ($start === false) {
+                        continue;
+                    }
+                    $url = \rtrim(\strtok(\substr($line, $start), " \t"), '.,;:)');
+                    $pull = \strrpos($url, '/pull/');
+                    if ($pull !== false && \ctype_digit(\substr($url, $pull + \strlen('/pull/')))) {
+                        $existingPrUrl = $url;
                         break;
                     }
                 }

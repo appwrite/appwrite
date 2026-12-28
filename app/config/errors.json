@@ -69,6 +69,12 @@
         "description": "The cache could not confirm the request's changes, so they may or may not have been applied. Read the affected resources back before retrying.",
         "code": 503
     },
+    "general_service_unavailable": {
+        "name": "general_service_unavailable",
+        "description": "The request could not be completed and was not applied. This is usually transient. Please try again.",
+        "code": 503,
+        "publish": false
+    },
     "general_embedding_unavailable": {
         "name": "general_embedding_unavailable",
         "description": "The embedding service could not generate embeddings for this request. Please try again later.",

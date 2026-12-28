@@ -42,6 +42,7 @@ mod read;
 #[cfg(test)]
 mod read_memory_tests;
 mod relationship_queries;
+pub(crate) mod repeats;
 #[cfg(test)]
 mod resolved_read_tests;
 #[cfg(all(test, feature = "sqlite", feature = "memory"))]

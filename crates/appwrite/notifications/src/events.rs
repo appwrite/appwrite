@@ -9,6 +9,11 @@ const UPDATE: &str = "users.[userId].notifications.[notificationId].update";
 /// Tells each owner's realtime channels of their changed notifications, then their devices of the
 /// alerts they read.
 pub async fn updated(ctx: &ActionContext<'_>, notifications: &[Notification]) {
+    broadcast(ctx, notifications).await;
+    read(ctx, notifications).await;
+}
+
+pub(super) async fn broadcast(ctx: &ActionContext<'_>, notifications: &[Notification]) {
     for notification in notifications.iter().filter(|notification| notification.is_owned()) {
         let params = [
             ("userId".to_owned(), notification.resource_id.clone()),
@@ -16,7 +21,6 @@ pub async fn updated(ctx: &ActionContext<'_>, notifications: &[Notification]) {
         ];
         ctx.console_event(UPDATE, &params, &notification.resource_id, notification).await;
     }
-    read(ctx, notifications).await;
 }
 
 /// Pushes each owner of a read alert once, with only data: it shows nothing and wakes the app,

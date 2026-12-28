@@ -144,19 +144,26 @@ class Update extends Action
         // mints a fresh secret, stores its hash, and hands the plaintext to the cookie below.
         $secret = $proofForToken->generate();
 
-        $session = $authorization->skip(fn () => $dbForProject->updateDocument('sessions', $session->getId(), new Document([
-            'secret' => $proofForToken->hash($secret),
-        ])));
+        $session = $authorization->skip(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $session, $proofForToken, $secret, $authDevice, $user) {
+            $session = $dbForProject->updateDocument('sessions', $session->getId(), new Document([
+                'secret' => $proofForToken->hash($secret),
+            ]));
 
-        // Signed out by another request after the device was read
-        if ($session->isEmpty()) {
-            throw new Exception(Exception::USER_DEVICE_SESSION_NOT_FOUND);
-        }
+            // Signed out by another request after the device was read
+            if ($session->isEmpty()) {
+                throw new Exception(Exception::USER_DEVICE_SESSION_NOT_FOUND);
+            }
 
-        $authorization->skip(fn () => $dbForProject->updateDocument('devices', $authDevice->getId(), new Document([
-            'activeSessionId' => $session->getId(),
-            'activeSessionInternalId' => $session->getSequence(),
-        ])));
+            $dbForProject->updateDocument('devices', $authDevice->getId(), new Document([
+                'activeSessionId' => $session->getId(),
+                'activeSessionInternalId' => $session->getSequence(),
+            ]));
+
+            // The cached user lists the session
+            $dbForProject->silent(fn () => $dbForProject->purgeCachedDocument('users', $user->getId()));
+
+            return $session;
+        }));
 
         $dbForProject->purgeCachedDocument('users', $session->getAttribute('userId'));
 

@@ -104,6 +104,55 @@ export const HOME_HERO_TEST: AbTest = {
 }
 
 /**
+ * The homepage products section guests see. It runs beside `HOME_HERO_TEST` on
+ * the same page: each picks its variant on its own, so every hero title is
+ * spread evenly over these designs. Its scheduled report reads the variant new
+ * accounts recorded in their prefs (`console.abTests`) and follows them to
+ * activation, usage and payment, so change `id` or the variant ids only
+ * together with it.
+ */
+export const HOME_PRODUCTS_TEST: AbTest = {
+  id: 'home-products-2026-12',
+  name: 'Homepage products section',
+  description:
+    'Guests on the homepage: the design of the products section. New accounts record their variant, which the report follows to activation, usage and payment.',
+  unit: 'visitor',
+  variants: [
+    {
+      id: 'board',
+      description: 'The bento with one tile per product, as before.',
+    },
+    {
+      id: 'corners',
+      description:
+        'Categories in the four corners, one large piece of the product in the middle.',
+    },
+    {
+      id: 'stack',
+      description:
+        'The platform as four stacked layers, with the product lifted out of its layer.',
+    },
+    {
+      id: 'spines',
+      description: 'A shelf of thirteen spines that slide open.',
+    },
+    {
+      id: 'anatomy',
+      description: 'One online shop, with the part the product runs lit up.',
+    },
+    { id: 'terminal', description: 'A terminal interface with a menu.' },
+    {
+      id: 'phone',
+      description:
+        'Large product names, with a phone that follows the pointer.',
+    },
+  ],
+  startsAt: '2026-12-24T21:30:00Z',
+  endsAt: '2027-01-23T21:30:00Z',
+  report: 'ab-tests-dashboard',
+}
+
+/**
  * What earns credits in the onboarding flow. Accounts created in the window
  * are split, and keep their variant after it so credits offered stay offered;
  * accounts created outside it get control. Cloud pays either group
@@ -136,6 +185,7 @@ export const ONBOARDING_CREDITS_TEST: AbTest = {
 export const AB_TESTS: readonly AbTest[] = [
   UPGRADE_COLUMN_TEST,
   HOME_HERO_TEST,
+  HOME_PRODUCTS_TEST,
   ONBOARDING_CREDITS_TEST,
 ]
 

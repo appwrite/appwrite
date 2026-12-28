@@ -1,18 +1,8 @@
 //! SDK declarations for services that PHP still serves, one route per file.
 
-use appwrite_core::platform::params::{SdkOptions, StaticQueries};
+use appwrite_core::platform::params::StaticQueries;
 
-const LOCATION_AUTH: SdkOptions = SdkOptions::LocationAuth(&["Project", "Environment", "ImpersonateUserId"]);
-
-pub mod advisor;
-pub mod alerts;
 pub mod graphql;
 pub mod integrity;
-pub mod migrations;
 pub mod organization;
-pub mod project;
-pub mod tokens;
 pub mod usage;
-pub mod vcs;
-pub mod videos;
-pub mod webhooks;

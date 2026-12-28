@@ -50,4 +50,13 @@ return [
     'emlopro.com',
     'emltmp.pro',
     'memxv.com',
+    // Public suffixes, which the importer drops from the remote sources. Only addresses
+    // directly on them are disposable, not those on the sites registered under them.
+    'cloudns.cx',
+    'dns-cloud.net',
+    'dnsabr.com',
+    'f5.si',
+    'it.com',
+    'nett.to',
+    'zone.id',
 ];
