@@ -1,151 +1,115 @@
 ---
 layout: post
 title: "Messaging: Open-source alternative to Firebase Cloud Messaging"
-description: Get a comprehensive comparison between FCM and Appwrite's Messaging service, an open-source Firebase alternative and choose the service that works for you.
+description: Compare Appwrite Push and Appwrite Messaging against Firebase Cloud Messaging (FCM) for push notifications, email, SMS, privacy, pricing, and self-hosting.
 date: 2024-09-24
+lastUpdated: 2026-12-28
 cover: /images/blog/appwrite-competitor-comparison/cover.avif
-timeToRead: 7
+timeToRead: 6
 author: aditya-oberai
 category: products
-unlisted: true
 faqs:
   - question: "Is Appwrite Messaging a drop-in replacement for FCM?"
-    answer: "Not quite. [Appwrite Messaging](/docs/products/messaging) covers push, email, and SMS in one product, but on Android it still relies on FCM under the hood for the actual push delivery. Where it differs is that you keep control of your data, scheduling, targeting, and message content."
+    answer: "Yes. [Appwrite Push](/docs/products/messaging/appwrite-push) delivers push notifications directly to Android, iOS, Web, Flutter, and React Native apps without a Firebase project, Google service account, or device tokens. On Android, it keeps delivering after users leave the app, and you can also connect APNs or FCM alongside email and SMS through [Appwrite Messaging](/docs/products/messaging)."
   - question: "What channels does Appwrite Messaging support?"
-    answer: "Appwrite Messaging supports push notifications for iOS and Android, email, and SMS. You can connect providers like Sendgrid, Mailgun, Twilio, or Vonage for the underlying delivery."
+    answer: "Appwrite Messaging supports push notifications (via built-in Appwrite Push, APNs, and FCM), email, and SMS across 15 providers including Resend, SendGrid, Mailgun, Amazon SES, Bird, SMTP, Twilio, and Vonage."
   - question: "Does Appwrite support topic-based messaging?"
-    answer: "Yes. You can create topics, subscribe users to them, and broadcast messages to a topic instead of managing individual recipient lists. This mirrors the topic pattern from FCM."
+    answer: "Yes. You can create topics, subscribe users to them, and broadcast messages to a topic instead of managing individual recipient lists. Every signed-in user also gets their own personal topic automatically with Appwrite Push."
   - question: "Is Appwrite Messaging compliant with privacy regulations?"
-    answer: "Yes. Appwrite is GDPR, CCPA, and HIPAA compliant, and Messaging benefits from the same security posture as the rest of the platform. Self-hosting gives you even more control if you have strict data residency requirements."
+    answer: "Yes. Appwrite is GDPR, CCPA, and HIPAA compliant, and Messaging runs under the same security controls as the rest of the platform. Self-hosting gives you full control over where message data lives."
   - question: "Can I schedule messages in advance?"
-    answer: "Yes. You can draft, preview, and schedule messages from the Appwrite console or via the API. This is useful for product launches, reminders, and timezone-aware campaigns."
-  - question: "Do I have to migrate off FCM right now?"
-    answer: "FCM legacy HTTP and XMPP APIs were deprecated in June 2024 and turned off in mid 2024. If you still use the legacy API you need to migrate to FCM HTTP v1 or switch to a platform like Appwrite Messaging that handles the v1 API for you."
+    answer: "Yes. You can draft, preview, and schedule push notifications, emails, and SMS messages from the Appwrite Console or via the API."
+  - question: "Can I migrate off FCM without rebuilding my whole messaging layer?"
+    answer: "Yes. You can switch directly to Appwrite Push to remove Firebase completely, or connect your existing FCM and APNs credentials to Appwrite Messaging while you transition users over."
 ---
-With Firebase Cloud Messaging (FCM) officially deprecated in June 2024, developers are now faced with a crucial decision: migrate to FCM’s newer API or explore open-source alternatives.
 
-In this blog, we’ll compare Firebase Cloud Messaging with Appwrite’s Messaging service, an open-source alternative to push notifications, to help you understand the key differences and advantages so you can choose the best solution for your project.
+Updated on December 28, 2026
 
-# FCM deprecation and what it means
+Google shut down the legacy Firebase Cloud Messaging (FCM) APIs in 2024, pushing many teams to re-evaluate whether they want their app notifications tied to Firebase and Google Cloud.
 
-As of June 2024, Firebase officially deprecated the legacy Firebase Cloud Messaging (FCM) service. This means developers using the older FCM APIs will need to make changes to their infrastructure. To continue sending messages, you’ll need to migrate your custom code to work with the [newer FCM HTTP v1 APIs](https://firebase.google.com/docs/cloud-messaging/migrate-v1) or shift to a different solution for sending push notifications. Otherwise, you risk losing the ability to send or receive any push notifications in your apps.
+In this guide, we compare **Appwrite Push and Appwrite Messaging** against **Firebase Cloud Messaging (FCM)** across push delivery without Firebase, supported channels, privacy, pricing, and self-hosting.
 
-While FCM remains functional under the HTTP v1 API, this change may lead you to consider alternatives. 
+# Appwrite Push and Messaging: an open-source FCM replacement
 
-# Overview of Firebase Cloud Messaging
+[Appwrite](/) is an all-in-one cloud and open-source development platform licensed under BSD 3-Clause. Alongside authentication, five database models (including Managed PostgreSQL 19 on Appwrite Cloud), storage, 13+ function runtimes, realtime, and Sites web hosting, Appwrite includes [Messaging](/products/messaging) built right into the platform.
 
-FCM, part of Google’s Firebase suite, has been widely used for sending push notifications to Android, iOS, and web applications. It enables developers to engage with users by sending targeted, real-time messages and updates. However, with FCM being deprecated in June 2024, developers must migrate to new FCM HTTP v1 APIs or explore alternative solutions.
+With [Appwrite Push](/docs/products/messaging/appwrite-push), Appwrite runs its own push provider so you can deliver notifications directly to Web, Flutter, React Native, Android, and Apple apps without creating a Firebase project, configuring Google credentials, or juggling device tokens.
 
-## FCM key features:
+## Appwrite Messaging key features
 
-- **Cross-platform messaging**: Support for Android, iOS, and web apps.
-- **Push notifications**: Send notifications to users even when apps are not actively in use.
-- **Real-time messaging**: Deliver messages instantly or based on conditions.
-- **Topic-based messaging**: Send messages to user groups based on defined topics.
-- **Analytics integration**: Track engagement, open rates, and more through Firebase Analytics.
+- **Built-in Appwrite Push (no Firebase required):** Deliver notifications straight through Appwrite's push broker using your app's existing Appwrite session. No Firebase project or credentials needed.
+- **Background delivery and offline replay:** On Android, Appwrite Push keeps delivering after users leave the app. Missed messages are kept for up to 7 days and replayed automatically when a device reconnects. On iOS, you can pair APNs for delivery while the app is suspended.
+- **Push, email, and SMS in one API:** Connect 15 providers across push (Appwrite Push, APNs, FCM), email (Resend, SendGrid, Mailgun, Amazon SES, Bird, SMTP), and SMS (Twilio, Bird, Vonage, MSG91, Telesign, Textmagic).
+- **Topics, targeting, scheduling, and previews:** Group users into topics, target specific users or devices, preview messages, and schedule delivery from the Console or Server SDKs.
+- **Privacy and compliance:** Appwrite supports [GDPR](/blog/post/announcing-appwrite-is-gdpr-compliant), [CCPA](/blog/post/announcing-appwrite-is-ccpa-compliant), and [HIPAA](/blog/post/announcing-appwrite-is-hipaa-compliant), with full self-hosting on your own servers when you need strict data residency.
 
-While FCM was a popular choice due to its deep integration with Firebase and Google Cloud services, its reliance on the broader Google ecosystem limited flexibility for some developers, especially those looking for more customizable or privacy-friendly solutions. 
+# Overview of Firebase Cloud Messaging (FCM)
 
-# Messaging: an open-source alternative
+FCM is Google's push notification service inside Firebase. It sends push notifications to Android, iOS, and web clients through Google Cloud using the FCM HTTP v1 API and Google service account credentials.
 
-Appwrite is an open-source, all-in-one cloud development platform. Use built-in backend infrastructure and web hosting, all from a single place. 
+While FCM works if your app is already built around Firebase and Google Analytics, it only handles push notifications (no email or SMS), locks your notification pipeline into Google Cloud, and offers no self-hosted option.
 
-You can build your entire backend within minutes and deploy effortlessly, adding Authentication, Databases, Functions, Storage, Messaging, and more to your projects using the frameworks and languages of your choice. 
+# Comparing Appwrite Messaging and FCM
 
-Appwrite’s [Messaging](https://appwrite.io/products/messaging) service is built to address the real-time communication needs of modern applications in a fully secure and open-source way. 
+## Push delivery without Firebase
 
-## Messaging key features:
+**Appwrite Messaging:**
 
-- **Cross-platform messaging**: Like FCM, Messaging supports push notifications for Android, iOS, and web platforms, as well as SMS and email.
-- **Server-side SDKs**: Provides flexibility for integrating notifications directly into your backend services.
-- **Secure and private**: Appwrite is [fully GDPR, CCPA, and HIPAA-compliant](https://appwrite.io/docs/advanced/security), ensuring the secure storage of your and your users’ data.
-- **Targeting, scheduling**, **and previewing:** You can draft, preview and schedule your message directly from the console, ensuring you’re targeting the right users at the right time.
-- **Integrations:** Appwrite provides a variety of [third-party integrations](https://appwrite.io/integrations#messaging) to up your messaging game.
-- **Community and support**: As an open-source platform, Appwrite benefits from a growing developer community and comprehensive documentation.
-
-# Comparing FCM and Appwrite’s Messaging service
-
-## Ease of setup
+[Appwrite Push](/docs/products/messaging/appwrite-push) removes Firebase from your stack completely. You enable the Appwrite Push provider in one click with zero credentials, your client connects using the signed-in Appwrite session, and Appwrite replays missed messages for up to 7 days when offline devices reconnect. On Android, notifications keep arriving after users leave the app. If you are migrating gradually or want APNs for suspended iOS delivery, Appwrite Messaging also lets you run APNs or FCM side by side through the exact same API.
 
 **FCM:**
 
-Firebase offers an easy-to-use interface that is well-suited for developers already working within the Google ecosystem. FCM integrates smoothly with mobile apps via the Firebase SDK and benefits from the Google Cloud infrastructure. 
+FCM requires setting up a Firebase project, managing Google service account keys, and collecting and refreshing device tokens for every client. All push traffic routes through Google's proprietary cloud infrastructure.
 
-**Messaging:**
+## Multi-channel coverage
 
-Appwrite Messaging, part of the broader Appwrite ecosystem, offers a [user-friendly setup](https://appwrite.io/docs/products/messaging). You can develop in the language and framework of your choice, eliminating any vendor lock-in. 
+**Appwrite Messaging:**
 
-This flexibility means you can integrate messaging into your apps while retaining complete control over your infrastructure and data. Whether you choose to self-host or use a cloud setup, Appwrite empowers you to customize the environment without being tied to a single platform.
-
-## Push notifications
+Most apps need more than push notifications. Appwrite lets you send push notifications, emails, and SMS messages through one unified API and Console, using the same user directory, targets, topics, and scheduling tools.
 
 **FCM:**
 
-FCM is tightly integrated with Google's infrastructure, making it the go-to option for Android developers. Its native support in Android allows for easy setup without complex configurations, providing a seamless experience for push notification delivery. Optimized for performance, FCM ensures efficient notifications with minimal impact on battery life and device resources. 
+FCM only delivers push notifications. For transactional emails or SMS messages, you have to integrate, monitor, and pay for separate external providers yourself.
 
-**Messaging:**
+## Data privacy and ownership
 
-While Appwrite Messaging can't fully replace FCM on Android due to Google's native integration, it provides a highly customizable push messaging solution for developers looking to maintain full control over their infrastructure, data, and security.
+**Appwrite Messaging:**
 
-Additionally, Appwrite supports platforms beyond Android and iOS, making it suitable for broader use cases and custom implementations, particularly for teams looking to self-host or avoid dependency on proprietary cloud services.
-
-## Data privacy and security
+Appwrite is [GDPR](/blog/post/announcing-appwrite-is-gdpr-compliant), [CCPA](/blog/post/announcing-appwrite-is-ccpa-compliant), and [HIPAA](/blog/post/announcing-appwrite-is-hipaa-compliant) compliant on Appwrite Cloud, and BSD 3-Clause open source so you can self-host your entire backend and messaging pipeline on your own servers.
 
 **FCM:**
 
-With FCM, data is managed through Google Cloud, which may raise concerns for teams working with sensitive data or those requiring specific compliance with data privacy regulations. Google provides strong security features but operates under its terms and conditions.
-
-**Messaging:**
-
-Appwrite is fully compliant with [GDPR](https://appwrite.io/blog/post/announcing-appwrite-is-gdpr-compliant), [CCPA](https://appwrite.io/blog/post/announcing-appwrite-is-ccpa-compliant), and [HIPAA](https://appwrite.io/blog/post/announcing-appwrite-is-hipaa-compliant) regulations. It also offers encryption and built-in security mechanisms to protect your messaging infrastructure. 
+All notification metadata and delivery run through Google Cloud under Google's terms, with no option to self-host.
 
 ## Pricing
 
-**FCM:**
+**Appwrite Messaging:**
 
-Firebase offers a generous free tier with FCM, and additional costs are often covered under the broader Firebase service pricing model. However, as your app scales, these costs can add up depending on your use of other Firebase services.
-
-**Messaging:**
-
-Messaging is currently in beta and is free to use for both self-hosted and cloud solutions, but we will release competitive pricing in Q4 of 2024. Keep an eye out on our [pricing page](https://appwrite.io/pricing).
-
-### Developer community and support
+Appwrite Messaging is included in Appwrite Cloud's Free plan and Pro plan (starting at $25/mo with hard budget caps), and is free to self-host on your own infrastructure under the BSD 3-Clause license. See the [pricing page](/pricing) for current plan limits.
 
 **FCM:**
 
-Firebase has the benefit of a large, established community and extensive documentation. 
+FCM itself has no direct per-message charge, but it ties your app into Firebase's broader pay-as-you-go ecosystem, where Firestore, Functions, and bandwidth bills can spike without a hard cap.
 
-**Messaging:**
+# Appwrite Messaging vs. FCM
 
-Appwrite maintains an active and growing open-source community. With frequent contributions, updates, and a supportive user base, developers can expect responsive help and continued innovation. 
-
-# FCM vs. Messaging
-
-| **Feature** | **FCM** | **Messaging**  |
+| Feature | Appwrite Messaging | FCM |
 | --- | --- | --- |
-| **Open-source** | No | Yes |
-| **Self-hosting options** | No | Yes |
-| **Platform dependency** | Google Cloud dependent | Platform independent, open-source |
-| **Data privacy** | Managed under Google’s terms and conditions | GDPR, CCPA and HIPAA compliant |
-| **Message scheduling** | Yes | Yes |
-| **Message preview** | Yes | Yes |
-| **Targeting and topics** | Yes | Yes |
-| **Messaging channels** | Push notifications for iOS, Android and web | Push notifications, email and SMS, with extensive third-party integrations |
-| **SDK Support** | Extensive SDKs for Android, iOS, web | SDKs for multiple platforms (Android, iOS, web, etc.) |
-| **Cost** | Free tier with paid options for large scale | Free in beta, pricing to be announced |
-| **Community and support** | Large community managed by Google | Discord community and contributors |
-
-# Migrating from FCM
-
-With the deprecation of FCM in June 2024, developers are faced with the choice of migrating to FCM HTTP v1 API or seeking alternatives like Appwrite. If you’re looking to maintain flexibility and data control in your push notifications, Appwrite’s Messaging service offers a powerful, scalable alternative.
+| Built-in push without Firebase | Yes (Appwrite Push, zero credentials) | No (requires Firebase and Google Cloud) |
+| Messaging channels | Push, email, and SMS (15 providers) | Push notifications only |
+| Offline message replay | Up to 7 days built in | Limited TTL queue |
+| Topics, targeting, and scheduling | Built-in with Console previews | Basic topics and console campaigns |
+| SDK support | Web, Flutter, React Native, Android, Apple, and 13+ server runtimes | Android, iOS, Web, Flutter |
+| Data privacy | GDPR, CCPA, and HIPAA compliant, self-hostable | Google Cloud only |
+| Pricing | Included in Free and Pro ($25/mo with budget caps); free to self-host | Free tier tied to Firebase ecosystem |
+| Open source and self-hosting | Yes (BSD 3-Clause, one Docker install) | No (proprietary) |
 
 # Conclusion
 
-Firebase Cloud Messaging remains a powerful option, especially within the Google ecosystem.
+If you want to send push notifications without maintaining a Firebase project or locking your app into Google Cloud, **[Appwrite Push](/docs/products/messaging/appwrite-push)** and **[Appwrite Messaging](/products/messaging)** give you a complete, open-source replacement for FCM. You get zero-credential push delivery with offline replay, plus email and SMS across 15 providers in the same platform as your auth, databases, functions, and hosting.
 
-But in a world where data privacy and control are becoming increasingly important, Appwrite provides an opportunity to build a messaging infrastructure that’s both open and secure. 
-
-- [More on Messaging](https://appwrite.io/products/messaging)
-- [Messaging docs](https://appwrite.io/docs/products/messaging)
-- [Push notifications best practices](https://appwrite.io/blog/post/push-notifications-best-practices)
-- [Messaging explained](https://appwrite.io/blog/post/messaging-explained)
+- [More on Appwrite Messaging](/products/messaging)
+- [Appwrite Push documentation](/docs/products/messaging/appwrite-push)
+- [Messaging documentation](/docs/products/messaging)
+- [Push notifications best practices](/blog/post/push-notifications-best-practices)
+- [Messaging explained](/blog/post/messaging-explained)

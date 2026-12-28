@@ -185,7 +185,7 @@ Both Appwrite and Supabase give you managed PostgreSQL and core backend building
 
 Appwrite covers the full stack in one place. You get Managed PostgreSQL 19 on Appwrite Cloud when you want direct SQL, plus Appwrite TablesDB (with joins and aggregations), DocumentsDB, and VectorsDB when you want SDKs and simple permissions tied directly to Auth. Auth, storage, functions in 13+ runtimes, messaging with built-in push, realtime, and web hosting with Sites all live in one Console, and you can self-host the core platform on your own servers with the same APIs.
 
-Supabase only makes sense if you want a Postgres-only backend with an auto-generated REST API directly over Postgres tables, need SAML SSO for your own end users right now, or are tied to an AI builder with a one-click Supabase integration, and you are fine paying separately for frontend hosting, push notifications, and extra runtimes.
+Supabase only makes sense if you want a Postgres-only backend, are tied to a tool with a built-in Supabase integration, and do not mind paying separately for frontend hosting, push notifications, and extra runtimes.
 
 Here's a table that compares Appwrite and Supabase:
 

@@ -1,131 +1,136 @@
 ---
 layout: post
 title: "Comparing serverless functions: Appwrite vs. Supabase vs. Firebase"
-description: Compare the serverless functions of Appwrite, Supabase and Firebase.
+description: Compare Appwrite Functions, Supabase Edge Functions, and Firebase Cloud Functions across supported languages, async jobs, database access, pricing, and self-hosting.
 date: 2024-08-21
+lastUpdated: 2026-12-28
 cover: /images/blog/comparing-functions/cover.avif
-timeToRead: 8
+timeToRead: 7
 author: aditya-oberai
 category: products
 featured: false
 callToAction: true
 faqs:
   - question: "What are serverless functions and how do they work?"
-    answer: "Serverless functions are small pieces of backend code that run only when needed, without you managing any servers. Instead of keeping a server running 24/7, the platform automatically spins one up when your function is triggered, runs your code, and then shuts it down. It's cost-efficient, scalable, and perfect for handling tasks like API calls, webhooks, or background jobs."
+    answer: "Serverless functions are pieces of backend code that run on demand without you managing servers. The platform spins up a runtime when your function is triggered, runs your code, and scales it automatically. They work well for API endpoints, webhooks, scheduled jobs, and event handlers."
   - question: "Why do developers use serverless functions?"
-    answer: "Because they save time and reduce complexity, you can focus on writing logic instead of configuring servers, scaling infrastructure, or handling deployments. Serverless functions are great for apps that need to grow quickly or handle unpredictable workloads."
+    answer: "They let you focus on writing backend logic instead of configuring servers, scaling infrastructure, or maintaining deployments. Serverless functions fit apps that need to ship quickly or handle unpredictable traffic."
   - question: "Which platform offers the most flexible serverless functions?"
-    answer: "Appwrite stands out for flexibility. It supports multiple languages: JavaScript, Python, PHP, Dart, Ruby, and Go, and works across different frameworks. You can trigger functions with HTTP calls, events, or schedules, and even deploy directly from GitHub. It's open source too, so you can self-host or use the managed cloud."
+    answer: "Appwrite offers the widest flexibility, supporting 13+ runtimes including Node.js, Bun, Deno, Python, Go, Dart, PHP, Ruby, .NET, Rust, Java, Swift, Kotlin, and C++. You can trigger functions via HTTP, platform events, cron schedules, or delayed runs, execute background jobs up to 15 minutes, and deploy straight from Git. Appwrite is also BSD 3-Clause open source, so you can run on Appwrite Cloud or self-host."
   - question: "Do serverless functions have performance issues?"
-    answer: "Sometimes. The first run after inactivity can be slightly slower, called a cold start. Platforms like Supabase reduce this with edge functions, while Appwrite lets you optimize using async or delayed executions. Once active, performance is generally smooth and reliable."
+    answer: "Idle serverless functions can take a moment to wake up on any platform, known as a cold start. Appwrite keeps execution fast by running functions in the same region as your databases (including TablesDB and Managed PostgreSQL 19), caching builds between deployments, and running heavy tasks asynchronously in the background for up to 15 minutes."
 ---
 
-Updated on October 6, 2025
+Updated on December 28, 2026
 
-Serverless functions are a powerful tool for developers designed to provide flexibility and simplify backend tasks. With serverless functions, you can focus more on writing code and less on managing infrastructure, making your work faster and more efficient.
+Serverless functions let you run custom backend code without provisioning or maintaining servers. Whether you are handling webhooks, running scheduled jobs, calling AI APIs, or processing uploads, picking the right functions platform shapes which languages your team can use and how fast your backend stays in production.
 
-In this comparison, we'll take a look at the serverless functions offered by three popular backend-as-a-service platforms: Firebase, Supabase, and Appwrite.
+In this guide, we compare serverless functions across **Appwrite, Supabase, and Firebase** on supported runtimes, background jobs, database access, deployment workflows, pricing, and ownership.
 
-For open source, self-hosting, and lock-in across the same vendors (plus AWS Amplify), see the [BaaS platform comparison](/blog/post/backend-as-a-service).
+For a broader look at databases, hosting, pricing, and self-hosting across these platforms, see the [BaaS platform comparison](/blog/post/backend-as-a-service).
 
-# Firebase: the veteran
-
-![Firebase-functions](/images/blog/comparing-functions/1.avif)
-## Overview:
-Firebase, a product of Google, is a comprehensive app development platform with a rich set of tools and services, including real-time databases, authentication, hosting, and serverless functions. Its extensive ecosystem and seamless integration with other Google services make it a popular choice among developers.
-
-## Serverless functions:
-Firebase Cloud Functions allow you to run backend code in response to events triggered by Firebase features and HTTPS requests. These functions are written in JavaScript, TypeScript, or Python code and can be deployed to Google's global infrastructure, ensuring scalability and reliability.
-
-**Strengths:**
-
-- **Rich ecosystem:** Extensive integrations with other Firebase and Google Cloud services.
-- **Mature platform:** Well-documented and widely adopted with a large community.
-- **Enhanced security:** Cloud Functions is fully insulated from the client, so you can be sure it keeps your logic private and secure.
-
-**Limitations:**
-
-- **Cold start latency:** Initial execution of functions can experience delays due to cold starts.
-- **Cost:** While Firebase offers a generous free tier, costs can escalate with scale, especially for heavy function usage.
-
-# Supabase: SQL made simple
-
-![Supabase-functions](/images/blog/comparing-functions/2.avif)
-
-## Overview:
-Supabase, an open-source Firebase alternative, is rapidly gaining popularity for its seamless integration with PostgreSQL. It provides developers with a powerful SQL database, real-time capabilities, and serverless functions.
-
-## Serverless functions:
-Supabase functions, also known as Edge Functions, are deployed at the edge, ensuring fast execution times with built-in observability. These functions are written in TypeScript and are designed to work closely with your PostgreSQL database, allowing you to execute SQL queries directly from your functions. Edge Functions run server-side logic geographically close to users, offering low latency and great performance.
-
-**Strengths:**
-
-- **Low latency:** Functions are deployed at the edge, providing rapid response times.
-- **SQL integration:** Direct interaction with PostgreSQL databases simplifies data manipulation and retrieval.
-- **Open source:** As an open-source platform, Supabase offers transparency and community-driven development.
-
-**Limitations:**
-
-- **Ecosystem maturity:** While growing quickly, Supabase's ecosystem is not as mature as Firebase's.
-- **Limited language support:** Currently, Supabase functions are limited to TypeScript.
-
-# Appwrite: developer-centric and flexible
+# Appwrite Functions
 
 ![Appwrite-functions](/images/blog/comparing-functions/3.avif)
 
-## Overview:
-Appwrite is an open-source, all-in-one cloud development platform. Use built-in backend infrastructure and web hosting, all from a single place. 
+## Overview
 
-You can build your entire backend within minutes and deploy effortlessly, adding Authentication, Databases, Functions, Storage, Messaging, and more to your projects using the frameworks and languages of your choice.
+[Appwrite](/) is an all-in-one cloud and open-source development platform licensed under BSD 3-Clause. One project combines authentication, five database models (including [Appwrite TablesDB](/docs/products/databases/tablesdb), [DocumentsDB](/docs/products/databases/documentsdb), [VectorsDB](/docs/products/databases/vectorsdb), plus dedicated [Managed PostgreSQL 19](/products/postgres) and [MySQL](/docs/products/databases/mysql) on Appwrite Cloud), file storage, serverless functions, messaging with [Appwrite Push](/docs/products/messaging/appwrite-push) without Firebase, realtime updates, and [Appwrite Sites](/products/sites) web hosting.
 
-## Serverless functions:
-Appwrite Functions support multiple languages, including Node.js, Python, Ruby, PHP, Dart and Go. This flexibility allows developers to choose the best language for their specific needs. Functions can be developed and tested locally, speeding up the development process and making debugging simpler. Once ready, Appwrite lets you easily deploy functions directly from your Git repository. You can choose from various pre-built templates or integrate with other services. Functions can be activated by different triggers, such as HTTP requests, scheduled events, or specific actions within your application, offering flexibility for various use cases.
+## Serverless functions
+
+[Appwrite Functions](/products/functions) support **13+ runtimes** including Node.js, Bun, Deno, Python, Python ML, Go, Dart, PHP, Ruby, .NET, Rust, Java, Swift, Kotlin, and C++. Because Appwrite builds and maintains its runtimes through [Open Runtimes](https://github.com/open-runtimes/open-runtimes), you can pin specific runtime versions and use the language that best fits each job.
+
+You can develop and hot-reload functions locally with the Appwrite CLI, deploy automatically from Git with built-in package caching, attach custom domains, or start from pre-built templates. Functions run via HTTP requests, platform events, cron schedules, or delayed executions, with async background runs supported up to 15 minutes.
 
 **Strengths:**
 
-- **Language flexibility:** Supports multiple programming languages, giving developers the freedom to use their preferred language.
-- **Simplicity:** Appwrite simplifies deployment by allowing you to automatically deploy Functions directly from your GitHub repository.
-- **Open source:** As an open-source platform, Appwrite benefits from community contributions and transparency.
+- **13+ language runtimes:** Write functions in Node.js, Python, Python ML, Go, .NET, Rust, PHP, Dart, Ruby, and more instead of being forced into a single language.
+- **Co-located with your databases:** Functions run in your project's region right next to Appwrite TablesDB, VectorsDB, and Managed PostgreSQL 19, avoiding slow cross-region database round-trips.
+- **Background and delayed jobs:** Run async background executions for up to 15 minutes and schedule delayed runs without adding a separate queue service.
+- **Built-in Git deploys and build caching:** Push to Git to deploy with automatic package caching, branch filters, and custom domains.
+- **BSD 3-Clause open source with predictable pricing:** Run on Appwrite Cloud with flat Pro pricing and hard budget caps, or self-host multiple projects in one Docker install using PostgreSQL by default.
+
+**Trade-offs:**
+
+- **Regional server runtimes over edge-only scripts:** Appwrite runs full server runtimes in your project region next to your data rather than tiny edge-only JavaScript scripts. That keeps database-heavy logic fast and supports any language, while pure edge caching belongs in a CDN.
+- **Sync HTTP timeout:** Direct HTTP requests time out at 30 seconds; longer workloads should run asynchronously (up to 15 minutes).
+
+# Supabase Edge Functions
+
+![Supabase-functions](/images/blog/comparing-functions/2.avif)
+
+## Overview
+
+Supabase is a Postgres-focused backend platform that pairs a managed PostgreSQL database with authentication, storage, realtime channels, and TypeScript edge functions.
+
+## Serverless functions
+
+Supabase Edge Functions run TypeScript on a Deno-compatible runtime. They connect directly to your Supabase Postgres database and handle lightweight request logic or webhooks.
+
+**Strengths:**
+
+- **Direct Supabase Postgres access:** Connects to your project's Postgres instance and auth context.
+- **Quick TypeScript scripts:** Convenient if your entire backend fits in small TypeScript handlers.
+- **Open source:** Apache 2.0 licensed, with community-supported self-hosting.
 
 **Limitations:**
 
-- **Ecosystem maturity:** Like Supabase, Appwrite's ecosystem is still growing and may not be as robust as Firebase's.
-- **Performance:** Depending on the deployment setup, performance might not match the edge-deployed functions of Supabase.
+- **TypeScript only:** No native support for Python, Go, PHP, Ruby, Dart, .NET, or Rust. If you need Python for AI or another backend language, you have to deploy and pay for a separate worker platform.
+- **No built-in delayed executions or async job queue:** Longer or delayed workflows require wiring up extra database triggers or external queues.
+- **Missing stack pieces:** Supabase has no built-in frontend hosting or push notifications, so production apps still connect and pay for separate services.
+
+# Firebase Cloud Functions
+
+![Firebase-functions](/images/blog/comparing-functions/1.avif)
+
+## Overview
+
+Firebase is Google's proprietary app backend, pairing Firestore, Realtime Database, Firebase Auth, Hosting, Cloud Functions, and FCM inside Google Cloud.
+
+## Serverless functions
+
+Firebase Cloud Functions run JavaScript, TypeScript, or Python on Google Cloud in response to HTTPS requests and Firebase product events.
+
+**Strengths:**
+
+- **Google Cloud integration:** Connects directly to Firestore, Firebase Auth, and other Google Cloud services.
+- **JavaScript and Python support:** Covers two widely used server languages.
+
+**Limitations:**
+
+- **Proprietary lock-in and no self-hosting:** Closed source and tied to Google Cloud, with no self-hosted exit path.
+- **Unpredictable pay-as-you-go billing:** Usage scales without a hard spending cap, so traffic spikes can lead to surprise bills.
+- **Narrower language and scheduling options:** Limited to Node.js and Python, with no built-in delayed executions.
 
 # Appwrite vs. Supabase vs. Firebase serverless functions comparison
 
-| FEATURE | APPWRITE FUNCTIONS | SUPABASE EDGE FUNCTIONS | FIREBASE CLOUD FUNCTIONS |
+| Feature | Appwrite Functions | Supabase Edge Functions | Firebase Cloud Functions |
 | --- | --- | --- | --- |
-| Open-source | Yes | Yes | No |
-| Supported languages | JavaScript, TypeScript, Python, Dart, PHP, Ruby, Go. | Typescript | JavaScript, TypeScript, or Python  |
-| CLI commands | Yes | Yes | Yes |
-| Available runtimes | Node.js, Python, Ruby, PHP,  Dart, Bun, Go | Deno | Node.js, Python |
-| Templates | Yes | Yes | No |
-| Observability | Built-in logs | Real-time logs and metrics | Firebase logging SDK |
-| HTTP requests trigger | Yes | Yes | Yes |
-| Local development | Yes | Yes | Yes |
-| Binary executions | Yes | Yes | Yes |
-| Scheduled executions | Yes | Yes | Yes |
+| Supported languages | 13+ (JS/TS, Python, Go, Dart, PHP, Ruby, .NET, Rust, Java, Swift, Kotlin, C++) | TypeScript only | JavaScript, TypeScript, Python |
+| Available runtimes | Node.js, Bun, Deno, Python, Python ML, Go, Dart, PHP, Ruby, .NET, Rust, and more | Deno | Node.js, Python |
+| Async background jobs | Yes (up to 15 min) | No | Yes |
 | Delayed executions | Yes | No | No |
-| Event triggers | Yes | Yes | Yes |
-| Async executions | Yes | No | Yes |
-| Community support | Discord community | Discord community | Established community |
+| Scheduled executions (Cron) | Yes | Yes | Yes |
+| Event triggers | Yes (all services) | Yes (webhooks) | Yes |
+| Git deploys and build cache | Built-in | CLI / external CI | CLI / external CI |
+| Pre-built templates | Yes | Yes | No |
+| Database access | TablesDB, DocumentsDB, VectorsDB, Managed PostgreSQL 19 | Single PostgreSQL instance | Firestore, RTDB (separate SQL Connect) |
+| Local development | Appwrite CLI (Docker) | Supabase CLI | Firebase Emulator |
+| Execution logs and alerts | Built-in logs + Monitors | Built-in logs | Google Cloud Logging |
+| Open source and self-hosting | BSD 3-Clause (1 Docker install, multi-project) | Apache 2.0 (1 project per stack) | No (proprietary) |
 
 # Conclusion
 
-Choosing the right serverless function provider depends on your specific needs and project requirements.
+**Appwrite Functions** is the strongest choice for most production teams. You get 13+ real server runtimes instead of being restricted to one language, background jobs up to 15 minutes, built-in delayed and scheduled runs, automatic Git deployments with build caching, and fast regional access to Appwrite TablesDB, VectorsDB, and Managed PostgreSQL 19 in the same project. Everything lives alongside auth, storage, messaging with Appwrite Push, and Sites hosting, backed by BSD 3-Clause open source and predictable pricing with hard budget caps.
 
-Supabase offers excellent SQL integration and low latency with its edge functions, making it ideal for applications that require real-time data handling and minimal delays.
+**Supabase Edge Functions** mainly fits if you only need lightweight TypeScript scripts tied to a single Supabase Postgres database and do not mind paying separately for frontend hosting, push notifications, and non-TypeScript workloads.
 
-Firebase stands out with its mature ecosystem and seamless integration with Google services, perfect for developers looking for a comprehensive and reliable platform.
-
-Appwrite's flexibility in language support and modularity makes it a great choice for developers seeking a highly customizable backend solution.
-
-By understanding the strengths and limitations of each platform, you can select the one that best aligns with your project goals and development workflow.
+**Firebase Cloud Functions** fits teams already committed to Google Cloud and Firestore who are fine with pay-as-you-go billing and proprietary lock-in.
 
 # More resources
 
-- [Appwrite Function docs](https://appwrite.io/docs/products/functions)
-- [Firebase Cloud Functions docs](https://firebase.google.com/docs/functions)
-- [Supabase Edge Functions docs](https://supabase.com/docs/guides/functions)
-- [Serverless functions 101: best practices](https://appwrite.io/blog/post/serverless-functions-best-practices)
+- [Appwrite Functions documentation](/docs/products/functions)
+- [Supported Appwrite Functions runtimes](/docs/products/functions/runtimes)
+- [Backend as a service (BaaS) platform comparison](/blog/post/backend-as-a-service)
+- [Serverless functions 101: best practices](/blog/post/serverless-functions-best-practices)
