@@ -129,12 +129,18 @@ async fn options(platform: &Platform, request: Request) -> Response {
 /// page's title) as it injects it, then runs `router()`.
 async fn routed_preflight(context: &mut Context) -> Result<()> {
     let platform_db = context.platform_db()?;
-    let host = router::lookup(&context.state, &platform_db, context.hostname.clone()).await?;
-    if let Some(reason) = router::declined(&context.request, &host, context.state.config.development) {
-        return Err(unported::refuse(context, reason));
-    }
+    let host = served_host(context, &platform_db).await?;
     resources::project::resolve_alone(context).await;
     router::route(context, &platform_db, &host).await
+}
+
+/// The host the request is sent to, declined when PHP serves its domain.
+async fn served_host(context: &mut Context, platform_db: &utopia_database::Database) -> Result<router::Host> {
+    let host = router::lookup(&context.state, platform_db, context.hostname.clone()).await?;
+    match router::declined(&context.request, &host, context.state.config.development) {
+        Some(reason) => Err(unported::refuse(context, reason)),
+        None => Ok(host),
+    }
 }
 
 /// Decline a matched request before any of its hooks or action run.
@@ -295,16 +301,23 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     // scope polls it, and the hooks' and action's futures are large.
     let result = utopia_cache::ReadAhead::scope(Box::pin(
         AssertUnwindSafe(async {
-            // Every init hook is bound to a group (`api`, `web`, ...): a route
-            // outside them (the OAuth2 callbacks) runs its action alone.
+            // A route outside these groups (the OAuth2 callbacks) runs its action
+            // alone, once the router leaves its domain to Rust. The internal
+            // routes have no group and are never sent to a project's domain.
             if context.route.has_group(Group::Api) {
                 authenticate(&mut context, !unmatched).await?;
                 state.hooks.init(&mut context).await?;
             } else if context.route.has_group(Group::S3) {
                 init_s3(&mut context).await?;
                 state.hooks.init(&mut context).await?;
-            } else if context.route.groups().iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
-                resources::project::resolve_alone(&mut context).await;
+            } else {
+                if !context.route.groups().is_empty() && state.config.fallback.is_some() {
+                    let platform_db = context.platform_db()?;
+                    served_host(&mut context, &platform_db).await?;
+                }
+                if context.route.groups().iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
+                    resources::project::resolve_alone(&mut context).await;
+                }
             }
             // Hooks run group by group, in the route's order: these groups'
             // come after every `api` hook.
