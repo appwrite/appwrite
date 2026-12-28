@@ -101,7 +101,10 @@ export function VerifyEmail({
     }
   }
 
-  if ((isChangingEmail || isEmailMissing) && status === 'pending') {
+  // Impersonators cannot write to the account, so there is no form to show them.
+  const isEditingEmail = isChangingEmail || (isEmailMissing && !!onChangeEmail)
+
+  if (isEditingEmail && status === 'pending') {
     return (
       <AuthFlowIllustrationCard illustration={<AuthFlowIllustrationColumn />}>
         <Form {...form}>
