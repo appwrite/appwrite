@@ -2,7 +2,7 @@
 layout: post
 title: "Utopia for Rust benchmarks against PHP, Laravel and Symfony"
 description: We benchmarked utopia-http, the Rust framework behind Appwrite, against Utopia PHP, Laravel in PHP, Rust and Go, and Symfony. See throughput, CPU and memory.
-date: 2026-12-28
+date: 2026-12-29
 cover: /images/blog/utopia-for-rust-benchmarks/cover.avif
 timeToRead: 8
 author: luke-silver
