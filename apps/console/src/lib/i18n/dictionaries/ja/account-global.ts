@@ -848,6 +848,12 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     '支払い方法と請求情報を管理します。',
   'Manually enter the following code into the authenticator app':
     '以下のコードを認証アプリに手動で入力してください',
+  'This account uses multi-factor authentication':
+    'このアカウントは多要素認証を使用しています',
+  'Sign in the way you normally do, then connect this provider in your account security settings.':
+    'いつもの方法でサインインしてから、アカウントのセキュリティ設定でこのプロバイダーを接続してください。',
+  'Could not sign in with this provider': 'このプロバイダーではサインインできませんでした',
+  'Try again, or sign in another way.': 'もう一度試すか、別の方法でサインインしてください。',
   "Once you sign in via GitHub, you'll see it here.":
     'GitHub でサインインすると、ここに表示されます。',
   'Password must be at least 8 characters':

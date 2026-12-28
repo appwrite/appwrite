@@ -33,6 +33,7 @@ import {
   signInWithPasskey,
 } from '@/lib/passkeys'
 import { useAccountBlockedToast } from '@/hooks/use-account-blocked-toast'
+import { useSignInErrorToast } from '@/hooks/use-sign-in-error-toast'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 import { pageTitle } from '@/lib/utils/page-title'
@@ -125,6 +126,7 @@ function SignInPage() {
   const router = useRouter()
   const queryClient = useQueryClient()
   const showBlocked = useAccountBlockedToast(search.error)
+  useSignInErrorToast(search.error)
   const [oauthLoading, setOauthLoading] = useState<OAuthLoginMethod | null>(
     null,
   )
