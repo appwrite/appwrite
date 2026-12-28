@@ -86,10 +86,19 @@ impl<'a> ActionContext<'a> {
     }
 
     /// [`super::Hooks::user_created`]: the edition's check of a user `Users\Base::createUser` just
-    /// inserted into `db`.
+    /// inserted into `db`. A user it refuses is not announced.
     pub async fn user_created(&mut self, db: &Database, user: &Document) -> Result<()> {
         let hooks = self.0.state.hooks.clone();
-        hooks.user_created(&*self.0, db, user).await
+        let checked = hooks.user_created(&*self.0, db, user).await;
+        if checked.is_err() {
+            self.forget_user(user.id());
+        }
+        checked
+    }
+
+    /// Leaves out the `users.[userId].create` event of a user the request created and removed again.
+    pub fn forget_user(&mut self, id: &str) {
+        self.0.listened.lock().unwrap_or_else(|e| e.into_inner()).users.retain(|created| created.id() != id);
     }
 
     /// [`Context::dispatch`]: runs the listeners of `event`.
