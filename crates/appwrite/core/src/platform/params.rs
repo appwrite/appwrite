@@ -459,15 +459,17 @@ impl<'a> ActionContext<'a> {
     }
 
     /// Publish once after a committed write. An error may follow broker acceptance,
-    /// so never retry, and answer only a full queue in the broker's words.
+    /// so never retry, and answer only a full queue in the broker's words. While the
+    /// queue is known to be disconnected the job is not kept for the next connection.
     pub async fn enqueue_required<T: Serialize>(&self, queue: &str, message: &T) -> Result<()> {
-        Ok(self.0.state.publisher.publish(queue, message).await?)
+        Ok(self.0.state.publisher.publish_required(queue, message).await?)
     }
 
-    /// Synchronous cleanup for actions where a publisher exception fails the request.
+    /// Synchronous cleanup for actions where a publisher exception fails the request. What it cleans up
+    /// after is already deleted, so the job may be kept for the next connection.
     pub async fn enqueue_delete_required(&self, kind: &str, document: Value) -> Result<()> {
         let message = crate::event::delete_message(&self.project().message_payload(), kind, document);
-        self.enqueue_required(&self.0.state.config.queue_deletes, &message).await
+        Ok(self.0.state.publisher.publish(&self.0.state.config.queue_deletes, &message).await?)
     }
 
     pub fn event_param(&mut self, key: &str, value: impl Into<String>) {
