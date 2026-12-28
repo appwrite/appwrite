@@ -13,6 +13,7 @@ use futures_util::StreamExt;
 use super::super::transactions::{AfterCommit, ContextState, PurgeEvent};
 use super::super::{Database, METADATA, TTL, warning};
 use super::cached::{create_document_cache_token, random_hex, text};
+use super::repeats::{self, Purge};
 use crate::cache::{Mutation, Target, Tokens};
 use crate::document::Document;
 use crate::error::{Error, Result};
@@ -20,6 +21,12 @@ use crate::event::{Domain, Event};
 use crate::permission::PermissionType;
 use crate::validator::authorization::Input;
 use crate::value::{Array, ArrayKey, Ext, Str, Value, from_plain_ref, to_plain};
+
+/// The written documents whose purge failed, with the first failure.
+pub(crate) struct Unpurged {
+    pub(crate) error: Error,
+    pub(crate) purges: Vec<Purge>,
+}
 
 /// Whether a loaded cache value is a miss (`false` or `null`).
 fn missing(value: &Option<php_std::Value>) -> bool {
@@ -130,6 +137,7 @@ impl Database {
         let scoped = collection != METADATA && context.is_some();
         let blocked = scoped
             && context
+                .as_ref()
                 .is_some_and(|c| ContextState::get(&c.state().document_cache_mutations, &collection_key).is_some());
         let purged = if blocked {
             self.cache().purge(&document_key, "").await.map(|_| ()).map_err(Error::from)
@@ -145,6 +153,19 @@ impl Database {
             .await
         };
         if let Err(error) = purged {
+            // Outside a scope nothing purges the document again, and it may be written already.
+            if context.is_none() {
+                let definition_key =
+                    if collection == METADATA { None } else { self.definition_cache_key(collection).await.ok() };
+                let timeout = self.cache_writer_timeout();
+                repeats::repeat(vec![Purge::new(
+                    self.cache(),
+                    &document_key,
+                    &collection_key,
+                    definition_key.as_deref(),
+                    timeout,
+                )]);
+            }
             if !scoped {
                 return Err(error);
             }
@@ -202,11 +223,8 @@ impl Database {
         &self,
         documents: &[(String, String)],
         definitions: &[(String, String)],
-    ) -> Result<()> {
-        if documents.is_empty() {
-            return Ok(());
-        }
-        let mut failure: Option<Error> = None;
+    ) -> Option<Unpurged> {
+        let mut failure: Option<Unpurged> = None;
         let mut retired: Vec<&str> = Vec::new();
         let mut reachable = true;
         for (document_key, collection_key) in documents {
@@ -228,18 +246,18 @@ impl Database {
             };
             let Err(error) = purged else { continue };
             reachable = false;
-            let Some(definition_key) = ContextState::get(definitions, collection_key) else {
-                failure.get_or_insert(error);
+            let definition_key = ContextState::get(definitions, collection_key);
+            if let Some(definition_key) = definition_key
+                && self.advance_document_cache_epoch(collection_key, definition_key).await.is_ok()
+            {
+                retired.push(collection_key);
                 continue;
-            };
-            match self.advance_document_cache_epoch(collection_key, definition_key).await {
-                Ok(_) => retired.push(collection_key),
-                Err(_) => {
-                    failure.get_or_insert(error);
-                }
             }
+            let timeout = self.cache_writer_timeout();
+            let purge = Purge::new(self.cache(), document_key, collection_key, definition_key, timeout);
+            failure.get_or_insert_with(|| Unpurged { error, purges: Vec::new() }).purges.push(purge);
         }
-        failure.map_or(Ok(()), Err)
+        failure
     }
 
     /// Blocks a collection's document cache for a write, activating at once
