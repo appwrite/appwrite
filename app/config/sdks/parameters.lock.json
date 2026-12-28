@@ -574,21 +574,9 @@
             "secret"
         ],
         "integrity.createPlayIntegrityToken": [],
-        "integrity.createProofOfWorkToken": [],
-        "integrity.createRecaptchaToken": [
-            "token",
-            "action"
-        ],
-        "integrity.createTurnstileToken": [
-            "token"
-        ],
         "integrity.updatePlayIntegrityToken": [
             "challengeId",
             "token"
-        ],
-        "integrity.updateProofOfWorkToken": [
-            "challengeId",
-            "answer"
         ],
         "locale.get": [],
         "locale.listCodes": [
@@ -3978,11 +3966,6 @@
             "platformId",
             "name",
             "hostname"
-        ],
-        "project.updateWebPlatformIntegrity": [
-            "platformId",
-            "provider",
-            "secret"
         ],
         "project.updateWindowsPlatform": [
             "platformId",
@@ -8579,11 +8562,6 @@
             "platformId",
             "name",
             "hostname"
-        ],
-        "project.updateWebPlatformIntegrity": [
-            "platformId",
-            "provider",
-            "secret"
         ],
         "project.updateWindowsPlatform": [
             "platformId",
