@@ -985,7 +985,7 @@ async fn an_edition_sees_a_list_the_database_stopped() {
 }
 
 /// A list over a transaction's staged rows is stopped by the database as any other, and the edition
-/// is told of it as of the others, as PHP's `XList` is for every list it reads.
+/// is told of it as of the others.
 #[utopia_async::test]
 async fn an_edition_sees_a_transaction_list_the_database_stopped() {
     let pools = support::pools("stopped-in-transaction").await;
