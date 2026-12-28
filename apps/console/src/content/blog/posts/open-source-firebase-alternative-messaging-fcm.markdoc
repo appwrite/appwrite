@@ -97,7 +97,7 @@ FCM itself has no direct per-message charge, but it ties your app into Firebase'
 | --- | --- | --- |
 | Built-in push without Firebase | Yes (Appwrite Push, zero credentials) | No (requires Firebase and Google Cloud) |
 | Messaging channels | Push, email, and SMS (15 providers) | Push notifications only |
-| Offline message replay | Up to 7 days built in | Limited TTL queue |
+| Device token setup | Not required (uses Appwrite session) | Required per device |
 | Topics, targeting, and scheduling | Built-in with Console previews | Basic topics and console campaigns |
 | SDK support | Web, Flutter, React Native, Android, Apple, and 13+ server runtimes | Android, iOS, Web, Flutter |
 | Data privacy | GDPR, CCPA, and HIPAA compliant, self-hostable | Google Cloud only |

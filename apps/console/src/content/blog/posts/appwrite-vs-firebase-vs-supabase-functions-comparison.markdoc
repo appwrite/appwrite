@@ -77,7 +77,7 @@ Supabase Edge Functions run TypeScript on a Deno-compatible runtime. They connec
 **Limitations:**
 
 - **TypeScript only:** No native support for Python, Go, PHP, Ruby, Dart, .NET, or Rust. If you need Python for AI or another backend language, you have to deploy and pay for a separate worker platform.
-- **No built-in delayed executions or async job queue:** Longer or delayed workflows require wiring up extra database triggers or external queues.
+- **Extra setup for delayed or long-running jobs:** Scheduling delayed runs or longer background work requires wiring up a separate Postgres queue or external worker instead of working out of the box.
 - **Missing stack pieces:** Supabase has no built-in frontend hosting or push notifications, so production apps still connect and pay for separate services.
 
 # Firebase Cloud Functions
@@ -109,7 +109,7 @@ Firebase Cloud Functions run JavaScript, TypeScript, or Python on Google Cloud i
 | --- | --- | --- | --- |
 | Supported languages | 13+ (JS/TS, Python, Go, Dart, PHP, Ruby, .NET, Rust, Java, Swift, Kotlin, C++) | TypeScript only | JavaScript, TypeScript, Python |
 | Available runtimes | Node.js, Bun, Deno, Python, Python ML, Go, Dart, PHP, Ruby, .NET, Rust, and more | Deno | Node.js, Python |
-| Async background jobs | Yes (up to 15 min) | No | Yes |
+| Built-in async executions | Yes (up to 15 min) | Requires queue setup | Yes |
 | Delayed executions | Yes | No | No |
 | Scheduled executions (Cron) | Yes | Yes | Yes |
 | Event triggers | Yes (all services) | Yes (webhooks) | Yes |
