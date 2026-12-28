@@ -276,16 +276,23 @@ final class EncryptionTest extends TestCase
             ],
             collections: ['projects', 'buckets', 'bucket_3'],
         );
-        $pauses = [];
+        $task = new class () extends Encryption {
+            /** @var list<int> */
+            public array $pauses = [];
 
-        new Encryption()->action('true', '', 2, 'files', 'current-version', 250, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device, function (int $milliseconds) use (&$pauses): void {
-            $pauses[] = $milliseconds;
-        });
+            #[\Override]
+            protected function wait(int $milliseconds): void
+            {
+                $this->pauses[] = $milliseconds;
+            }
+        };
+
+        $task->action('true', '', 2, 'files', 'current-version', 250, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
 
         // Three files in batches of two: one full batch rewritten, so one wait. The console and the project
         // share this double, so its files are walked twice
         $this->assertCount(3, $database->stored['bucket_3']);
-        $this->assertSame([250, 250], $pauses);
+        $this->assertSame([250, 250], $task->pauses);
     }
 
     /**
