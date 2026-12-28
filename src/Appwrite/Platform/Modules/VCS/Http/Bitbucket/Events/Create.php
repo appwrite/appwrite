@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Bitbucket\Events;
 
+use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Publisher\Review as ReviewPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -53,7 +54,7 @@ class Create extends Action
             ->inject('authorization')
             ->inject('bus')
             ->inject('getProjectDB')
-            ->inject('deploymentsFactory')
+            ->inject('deployments')
             ->inject('platform')
             ->inject('publisherForReviews')
             ->callback($this->action(...));
@@ -68,7 +69,7 @@ class Create extends Action
         Authorization $authorization,
         Bus $bus,
         callable $getProjectDB,
-        callable $deploymentsFactory,
+        Deployments $deployments,
         array $platform,
         ReviewPublisher $publisherForReviews,
     ) {
@@ -103,8 +104,8 @@ class Create extends Action
             }
 
             match ($event) {
-                'repo:push' => $this->handlePushEvent($parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
-                'pullrequest:created', 'pullrequest:updated', 'pullrequest:fulfilled', 'pullrequest:rejected' => $this->handlePullRequestEvent($parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
+                'repo:push' => $this->handlePushEvent($parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments),
+                'pullrequest:created', 'pullrequest:updated', 'pullrequest:fulfilled', 'pullrequest:rejected' => $this->handlePullRequestEvent($parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments),
                 default => null,
             };
         }
@@ -157,7 +158,7 @@ class Create extends Action
         Bus $bus,
         callable $getProjectDB,
         array $platform,
-        callable $deploymentsFactory,
+        Deployments $deployments,
     ) {
         $providerBranchDeleted = $parsedPayload['branchDeleted'] ?? false;
         $providerBranch = $parsedPayload['branch'] ?? '';
@@ -198,7 +199,7 @@ class Create extends Action
 
             $providerInstallationId = $repository->getAttribute('installationId', '');
 
-            $this->createGitDeployments($adapter, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory);
+            $this->createGitDeployments($adapter, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments);
         }
 
         if (!empty($errors)) {
@@ -215,7 +216,7 @@ class Create extends Action
         Bus $bus,
         callable $getProjectDB,
         array $platform,
-        callable $deploymentsFactory,
+        Deployments $deployments,
     ) {
         $action = $parsedPayload['action'] ?? '';
 
@@ -272,7 +273,7 @@ class Create extends Action
                     ...array_filter(array_column($prFiles, 'previous_filename')),
                 ];
 
-                $this->createGitDeployments($adapter, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthor, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, $providerPullRequestId, $providerAffectedFiles, $external, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory);
+                $this->createGitDeployments($adapter, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthor, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, $providerPullRequestId, $providerAffectedFiles, $external, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deployments);
             }
 
             if (!empty($errors)) {

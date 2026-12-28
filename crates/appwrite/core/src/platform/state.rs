@@ -5,22 +5,24 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use utopia_cache::Cache;
-use utopia_cache::redis::aio::ConnectionManager;
+use utopia_cache::redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use utopia_database::adapter::mongo::Mongo;
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::driver::Config as DriverConfig;
 use utopia_database::adapter::sql::{Engine, Sql};
 
-use super::Hooks;
 use super::pwned::Pwned;
+use super::{Hooks, Route, Timelimit};
+use crate::assets;
 use crate::bus::Bus;
 use crate::config::{Config, DatabaseDsn, RedisDsn, RedisServers};
 use crate::database::project::ProjectStore;
-use crate::database::{Connections, Databases};
+use crate::database::{Connections, Databases, Product, Project};
 use crate::geo::Geo;
 use crate::locale::Translations;
 use crate::shadow::{Blocked, ReadOnlyCache, Shadow};
 use crate::telemetry::HttpInstruments;
+use utopia_database::{Authorization, Database};
 use utopia_telemetry::{Counter, NoTelemetry, Telemetry};
 
 pub(super) async fn check_pubsub_health(pubsub: Option<ConnectionManager>) -> crate::Result<()> {
@@ -71,6 +73,7 @@ pub struct State {
     /// Redis for the abuse limits (PHP's `timelimit` pool); `None` for a
     /// `none://` connection, which counts nothing (PHP's `TimeLimit\None`).
     pub abuse: Option<ConnectionManager>,
+    timelimit: Option<Timelimit>,
     pub translations: Translations,
     pub(crate) phone_codes: Option<Vec<crate::locale::phones::CallingCode>>,
     pub(crate) country_codes: Option<Vec<String>>,
@@ -79,11 +82,15 @@ pub struct State {
     pub(crate) locale_currencies: Option<Vec<crate::locale::currencies::Currency>>,
     pub(crate) locale_languages: Option<Vec<crate::locale::languages::Language>>,
     pub(crate) runtime_stages: crate::runtimes::Stages,
+    pub(crate) compute: Option<crate::compute::Catalogs>,
     pub(crate) organization_scopes: Option<Vec<crate::console::Scope>>,
     pub(crate) avatars: crate::avatars::Catalogs,
     pub(crate) console_variables: Option<crate::console::variables::Settings>,
-    pub(crate) project_scopes: Option<Vec<crate::console::Scope>>,
+    pub project_scopes: Option<Vec<crate::console::Scope>>,
     pub(crate) locale_codes: Option<Vec<crate::locale::codes::Code>>,
+    /// The video codecs this instance encodes.
+    pub(crate) video_codecs: Vec<String>,
+    pub switches: crate::switches::Switches,
     pub dictionary: HashSet<String>,
     pub geo: Geo,
     pub pwned: Pwned,
@@ -133,6 +140,7 @@ pub struct State {
     pub runtime_delay: Option<crate::telemetry::RuntimeDelay>,
     /// How long the cache's connection takes next to a spare one ([`crate::telemetry::CacheConnections`]).
     pub cache_connections: Option<crate::telemetry::CacheConnections>,
+    pub(crate) cache_health: Option<crate::cache_health::Connections>,
     /// The executions of functions and sites (`executionStore`), in the ClickHouse of
     /// `config.executions_dsn`.
     pub executions: crate::executions::Store,
@@ -161,6 +169,24 @@ pub struct Backends {
 }
 
 impl State {
+    /// Open the acting project's database for a request or its shutdown hooks.
+    pub fn request_database(
+        &self,
+        route: &Route,
+        project: &Project,
+        authorization: Arc<Authorization>,
+    ) -> crate::Result<Database> {
+        if self.hooks.use_platform_database(route, project, &self.config.region) {
+            return self.databases.platform_for_project(authorization);
+        }
+        self.databases.project(project, authorization)
+    }
+
+    /// Subscription patterns available to function writes on this server.
+    pub fn function_event_catalog(&self) -> Option<&serde_json::Map<String, serde_json::Value>> {
+        self.compute.as_ref()?.events.as_ref()
+    }
+
     /// Counts an execution's job that could not be published, by the `step` it belongs to.
     pub(crate) fn execution_publish_failed(&self, step: &'static str) {
         tracing::error!(step, "execution publish failed");
@@ -173,6 +199,7 @@ impl State {
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         // The API signs tokens, so it does not start without a signing key.
         crate::config::signing_keys(&utopia_system::env_raw)?;
+        assets::verify(&config.asset(""))?;
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
         let telemetry = crate::telemetry::from_config(&config);
         let timed = match (&redis.cache, unless_none(&config.redis.cache)) {
@@ -213,13 +240,39 @@ impl State {
             pools.insert(format!("database_{}", dsn.name), connections);
         }
         let console = console.ok_or("no database configured")?;
+        let mut products = HashMap::new();
+        for product in &config.product_databases {
+            for dsn in &product.databases {
+                let name = format!("{}_{}", product.name, dsn.name);
+                let engine = backend_of(&dsn.scheme).ok_or_else(|| {
+                    format!("database '{name}' uses '{}', which the Rust API does not support", dsn.scheme)
+                })?;
+                products.insert(
+                    name.clone(),
+                    Product {
+                        connections: lazy(dsn, &name, engine, config.db_pool_size, &*telemetry)?,
+                        schema: (engine == Backend::Mongo && !dsn.database.is_empty()).then(|| dsn.database.clone()),
+                        shared_tables: product.shared_tables.contains(&name),
+                        schemaless: product.name == "documentsdb",
+                        warm: Default::default(),
+                    },
+                );
+            }
+        }
         pools.insert("console".to_owned(), console);
 
         let mut dedicated = None;
+        let mut cache_health = None;
         let backends = Backends {
             cache: match redis.cache {
                 Some(connection) => {
-                    let connection = crate::telemetry::CountedConnection::new(connection, &*telemetry);
+                    let (connection, health) = crate::telemetry::CountedConnection::pool(
+                        connection.connections(),
+                        &config.redis.cache.host,
+                        config.redis.cache.port,
+                        telemetry.clone(),
+                    );
+                    cache_health = Some(health);
                     let writer = utopia_cache::AnyCodec::named(&config.cache_codec)?;
                     if shadow.is_none() {
                         dedicated = dedicated_cache(connection.clone(), writer, &config);
@@ -238,7 +291,9 @@ impl State {
         if let Some(dedicated) = dedicated {
             let _ = state.databases.dedicated_cache.set(dedicated);
         }
+        let _ = state.databases.products.set(products);
         let mut state = state.with_telemetry(telemetry);
+        state.cache_health = cache_health;
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
         state.cache_connections = timed
@@ -246,10 +301,18 @@ impl State {
         Ok(state)
     }
 
-    /// Records the cache's, requests' and shadow mode's metrics with `telemetry`; pools take theirs in
+    /// The ordinary limiter store. Clones share the same circuit across requests.
+    pub fn timelimit(&self) -> Option<Timelimit> {
+        self.timelimit.clone()
+    }
+
+    /// Records the cache's, limiter's, requests' and shadow mode's metrics with `telemetry`; pools take theirs in
     /// [`State::new`].
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
+        if let Some(store) = &self.timelimit {
+            store.set_telemetry(telemetry.clone());
+        }
         if let Some(cache) = self.databases.dedicated_cache.get() {
             cache.set_telemetry(telemetry.clone());
         }
@@ -328,21 +391,21 @@ impl State {
         // The email domain lists are embedded in utopia-emails: parse them
         // now rather than on the first request that needs them.
         let _ = utopia_emails::Lists::global();
-        let translations = Translations::load(&config.asset("app/config/locale/translations")).await;
-        let dictionary = crate::validators::load_dictionary(&config.asset("app/assets/security/10k-common-passwords"));
+        let translations = Translations::load(&config.asset(assets::TRANSLATIONS)).await;
+        let dictionary = crate::validators::load_dictionary(&config.asset(assets::PASSWORDS));
         let geo = match &config.geo_endpoint {
             Some(endpoint) => Geo::service(endpoint.as_str(), config.geo_secret.clone()),
             None => Geo::embedded(),
         };
         let runtime_stages = crate::runtimes::Stages::load(
             &config.runtime_stages,
-            &config.asset("app/config/runtime-stages.json"),
+            &config.asset(assets::RUNTIME_STAGES),
             &config.runtime_stages_overrides,
         )
         .await?;
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
-        let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
+        let executions = crate::executions::Store::new(&config.executions_dsn, config.executions_retention);
         let usage_health = usage_health_client(&config);
         let engines = connection_engines(&pools).await;
         let hostnames =
@@ -377,26 +440,35 @@ impl State {
             }),
         );
 
+        let mut projects = ProjectStore::new(&config.region);
+        if let Some((_, platform)) = databases.pools().find(|(name, _)| *name == "console") {
+            projects = projects.with_pool(platform.pool.clone());
+        }
+
         Ok(Self {
             databases,
-            projects: ProjectStore::new(&config.region),
+            projects,
             cache,
             publisher,
             pubsub,
             lock,
+            timelimit: abuse.as_ref().map(|redis| Timelimit::new(redis.clone(), hooks.timelimit_breaker())),
             abuse,
-            phone_codes: crate::locale::phones::load(&config.asset("app/config/locale/phones.json")).await,
-            country_codes: crate::locale::places::load(&config.asset("app/config/locale/countries.json")).await,
-            eu_codes: crate::locale::places::load_eu(&config.asset("app/config/locale/eu.json")).await,
-            continent_codes: crate::locale::places::load(&config.asset("app/config/locale/continents.json")).await,
-            locale_currencies: crate::locale::catalog::load(&config.asset("app/config/locale/currencies.json")).await,
+            phone_codes: crate::locale::phones::load(&config.asset(assets::PHONES)).await,
+            country_codes: crate::locale::places::load(&config.asset(assets::COUNTRIES)).await,
+            eu_codes: crate::locale::places::load_eu(&config.asset(assets::EUROPEAN_UNION)).await,
+            continent_codes: crate::locale::places::load(&config.asset(assets::CONTINENTS)).await,
+            locale_currencies: crate::locale::catalog::load(&config.asset(assets::CURRENCIES)).await,
             runtime_stages,
-            locale_languages: crate::locale::catalog::load(&config.asset("app/config/locale/languages.json")).await,
-            organization_scopes: crate::console::load(&config.asset("app/config/scopes/organization.json")).await,
+            compute: crate::compute::Catalogs::load(&config, hooks.as_ref()).await,
+            locale_languages: crate::locale::catalog::load(&config.asset(assets::LANGUAGES)).await,
+            organization_scopes: crate::console::load(&config.asset(assets::ORGANIZATION_SCOPES)).await,
             avatars: crate::avatars::Catalogs::load(&config).await,
             console_variables: crate::console::variables::Settings::load(&config),
-            project_scopes: crate::console::load(&config.asset("app/config/scopes/project.json")).await,
-            locale_codes: crate::locale::catalog::load(&config.asset("app/config/locale/codes.json")).await,
+            project_scopes: crate::console::load(&config.asset(assets::PROJECT_SCOPES)).await,
+            locale_codes: crate::locale::catalog::load(&config.asset(assets::LOCALES)).await,
+            video_codecs: crate::videos::enabled_codecs(&config.asset(assets::VIDEO_CODECS)).await,
+            switches: crate::switches::Switches::load(&config, &*hooks).await,
             translations,
             dictionary,
             geo,
@@ -425,6 +497,7 @@ impl State {
             profiler: None,
             runtime_delay: None,
             cache_connections: None,
+            cache_health: None,
             executions,
             usage_health,
         })
@@ -445,6 +518,16 @@ impl State {
         }
         let Some(mut pubsub) = self.pubsub.clone() else { return Ok(()) };
         utopia_cache::redis::cmd("PUBLISH").arg(channel).arg(message).query_async::<i64>(&mut pubsub).await.map(drop)
+    }
+
+    /// A connection of its own to the pub/sub server, for a process that subscribes. None with
+    /// a `none://` server, which publishes nothing.
+    pub async fn subscriber(&self) -> Option<utopia_cache::redis::RedisResult<utopia_cache::redis::aio::PubSub>> {
+        let server = unless_none(&self.config.redis.pubsub)?;
+        Some(match redis_client(&server.url()) {
+            Ok(client) => client.get_async_pubsub().await,
+            Err(error) => Err(error),
+        })
     }
 
     /// The platform's hostnames: the edition's ([`crate::platform::Hooks::platform_hostnames`]), else CE's.
@@ -508,10 +591,12 @@ fn redis_cache<C>(connection: C, writer: utopia_cache::AnyCodec, grace_ms: i64) 
 where
     C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
 {
-    Arc::new(
-        utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer))
-            .with_lease_grace_window(grace_ms),
-    )
+    let adapter = utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer))
+        .with_lease_grace_window(grace_ms);
+    // Shared and dedicated adapters can use the same connections but have
+    // independent failure windows. Only dedicated adapters have a grace period.
+    let key = if grace_ms > 0 { "dedicated-cache" } else { "cache" };
+    Arc::new(adapter.with_circuit_breaker(key))
 }
 
 /// Dedicated databases can serve point reads from replicas. Reuse the cache
@@ -546,11 +631,11 @@ impl RedisConnections {
     /// Connects to each server with TCP_NODELAY, as phpredis does. The
     /// cache's server gets `count` multiplexed connections and the cache
     /// spreads its commands over them ([`utopia_cache::RoundRobin`]), so a
-    /// slow one slows only its share; the locks and abuse limits use the
-    /// first. Pub/sub and the queues get a connection of their own, also on
-    /// a server they share with the cache, locks or abuse limits (one
-    /// server, `_APP_REDIS_*`, holds them all unless Cloud's connection
-    /// variables split them). Any other server gets one connection.
+    /// slow one slows only its share. Pub/sub and the queues share a
+    /// connection of their own, also on the cache's server (one server,
+    /// `_APP_REDIS_*`, holds every concern unless Cloud's connection variables
+    /// split them); the locks and the abuse limits get one each
+    /// ([`short_wait_connection`]).
     ///
     /// The cache, the abuse limits and pub/sub may be `none://`, as in PHP:
     /// no connection is opened for them.
@@ -566,21 +651,16 @@ impl RedisConnections {
         }
         let queue = servers.queue.is_redis().then_some(&servers.queue);
         let cache = unless_none(&servers.cache).map(RedisDsn::url);
-        let first: Vec<String> = [unless_none(&servers.cache), unless_none(&servers.abuse), Some(&servers.locks)]
-            .into_iter()
-            .flatten()
-            .map(RedisDsn::url)
-            .collect();
-        let last: Vec<String> =
+        let others: Vec<String> =
             [unless_none(&servers.pubsub), queue].into_iter().flatten().map(RedisDsn::url).collect();
 
         let mut opened: HashMap<String, Vec<ConnectionManager>> = HashMap::new();
-        for url in first.iter().chain(&last) {
+        for url in cache.iter().chain(&others) {
             if opened.contains_key(url) {
                 continue;
             }
-            let ours = if cache.as_ref() == Some(url) { count.max(1) } else { 1 };
-            let theirs = usize::from(first.contains(url) && last.contains(url));
+            let ours = if cache.as_ref() == Some(url) { count.max(1) } else { 0 };
+            let theirs = usize::from(others.contains(url));
             let client = redis_client(url)?;
             let mut connections = Vec::new();
             for _ in 0..ours + theirs {
@@ -588,23 +668,32 @@ impl RedisConnections {
             }
             opened.insert(url.clone(), connections);
         }
-        let pick = |dsn: &RedisDsn, last: bool| {
-            let connections = &opened[&dsn.url()];
-            connections[if last { connections.len() - 1 } else { 0 }].clone()
-        };
+        let other = |dsn: &RedisDsn| opened[&dsn.url()].last().expect("a connection for each server").clone();
         let cache = cache.map(|url| {
             let connections = &opened[&url];
-            let theirs = usize::from(last.contains(&url));
+            let theirs = usize::from(others.contains(&url));
             utopia_cache::RoundRobin::new(connections[..connections.len() - theirs].to_vec())
         });
         Ok(Self {
             cache,
-            abuse: unless_none(&servers.abuse).map(|dsn| pick(dsn, false)),
-            locks: pick(&servers.locks, false),
-            pubsub: unless_none(&servers.pubsub).map(|dsn| pick(dsn, true)),
-            queue: queue.map(|dsn| pick(dsn, true)),
+            abuse: unless_none(&servers.abuse).map(short_wait_connection).transpose()?,
+            locks: short_wait_connection(&servers.locks)?,
+            pubsub: unless_none(&servers.pubsub).map(other),
+            queue: queue.map(other),
         })
     }
+}
+
+/// The connection of a concern whose request goes on, or fails, without its server: the abuse
+/// limits and the locks. The first command opens it. It waits as long as PHP's settings say for
+/// a connection and for a reply, and a lost connection gets one attempt per command, not the
+/// manager's default of seven with growing pauses, which every request in between waits for.
+fn short_wait_connection(dsn: &RedisDsn) -> utopia_cache::redis::RedisResult<ConnectionManager> {
+    let config = ConnectionManagerConfig::new()
+        .set_connection_timeout(dsn.connect_timeout)
+        .set_response_timeout(dsn.read_timeout)
+        .set_number_of_retries(0);
+    ConnectionManager::new_lazy_with_config(redis_client(&dsn.url())?, config)
 }
 
 /// A client for `url` whose connections set TCP_NODELAY: redis-rs leaves
@@ -701,10 +790,8 @@ fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
 /// A pool named `name` of `size` connections to `dsn`, as `app/init/registers.php` builds a
 /// `database` pool: the engine's adapter over [`driver_config`], on the DSN's
 /// database, waiting up to 10 seconds for a connection (`_APP_CONNECTIONS_TIMEOUT`'s default)
-/// unless the pool is stuck ([`utopia_pools::Pool::fail_fast`]). Waits up to 30 seconds for the server, answers ahead what every
-/// connection answers alike ([`Pool::warm`]), then opens the rest of the pool
-/// ([`fill`]) before the server listens.
-async fn connect(
+/// unless the pool is stuck ([`utopia_pools::Pool::fail_fast`]). It opens no connection yet.
+fn lazy(
     dsn: &DatabaseDsn,
     name: &str,
     backend: Backend,
@@ -733,6 +820,19 @@ async fn connect(
         telemetry,
     )?;
     pool.fail_fast();
+    Ok(Connections { pool })
+}
+
+/// [`lazy`], open before the server listens. Waits up to 30 seconds for the server, answers ahead
+/// what every connection answers alike ([`Pool::warm`]), then opens the rest of the pool ([`fill`]).
+async fn connect(
+    dsn: &DatabaseDsn,
+    name: &str,
+    backend: Backend,
+    size: usize,
+    telemetry: &dyn Telemetry,
+) -> Result<Connections, BootError> {
+    let Connections { pool } = lazy(dsn, name, backend, size, telemetry)?;
     let mut attempt = 0;
     loop {
         match Pool::new(pool.clone()).warm().await {
@@ -863,6 +963,8 @@ mod tests {
             port: 6379,
             user: None,
             password: None,
+            connect_timeout: Some(Duration::from_secs(3)),
+            read_timeout: Some(Duration::from_secs(3)),
         }
     }
 
@@ -1284,9 +1386,8 @@ mod tests {
         drop(timed);
     }
 
-    /// With the default of one cache connection, the cache, locks and abuse
-    /// limits share it and pub/sub still has its own, as when the count
-    /// defaulted to the CPUs (of which only the first and last were used).
+    /// With the default of one cache connection, the locks and pub/sub
+    /// still have their own on the same server.
     #[utopia_async::test]
     async fn one_cache_connection_still_leaves_pubsub_its_own() {
         let received = Received::default();
@@ -1306,10 +1407,10 @@ mod tests {
         let mut locks = redis.locks;
         utopia_cache::redis::cmd("SET").arg("lock").arg("1").query_async::<()>(&mut locks).await.unwrap();
         let cache = senders(&received, "HGET");
-        assert_eq!(senders(&received, "SET"), cache, "the locks share the cache's connection");
+        assert_ne!(senders(&received, "SET"), cache, "the locks have their own");
         assert_ne!(senders(&received, "PUBLISH"), cache, "pub/sub has its own");
         let opened: HashSet<usize> = received.lock().unwrap().iter().map(|(n, _)| *n).collect();
-        assert_eq!(opened.len(), 2);
+        assert_eq!(opened.len(), 3);
     }
 
     /// Each failed command of the cache counts once by its reason, a pipeline's too; one the cache

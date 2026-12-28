@@ -1,14 +1,15 @@
 use appwrite_core::platform::params::Uid;
-use appwrite_core::platform::{Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
 use crate::http::databases::transactions::GROUPS;
+use crate::http::databases::transactions::delete::delete;
 use crate::write::DELETE_LIMITS;
+use crate::{Api, PRODUCT_LABELS};
 
-params! { spec Params {
-    param!("transactionId", Uid, "Transaction ID."),
+params! { Params {
+    transaction_id: param!("transactionId", Uid, "Transaction ID."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -18,7 +19,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "deleteTransaction",
     scopes: &["vectorsdb.documents.write"],
     groups: GROUPS,
-    labels: Labels { abuse: DELETE_LIMITS, ..LABELS },
+    labels: Labels { abuse: DELETE_LIMITS, ..PRODUCT_LABELS },
     summary: "Delete transaction",
     description: "/docs/references/vectorsdb/delete-transaction.md",
     group: "transactions",
@@ -26,5 +27,9 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "",
     params: Params,
     responses: &[(204, "none")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    delete(context, Api::Vectors, &params.transaction_id).await
+}

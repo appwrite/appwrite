@@ -1,5 +1,6 @@
 use crate::http::teams::get::team_or_404;
 use appwrite_core::database::documents::{self, Membership, Team, User};
+use appwrite_core::database::reported;
 use appwrite_core::platform::params::Uid;
 use appwrite_core::platform::{ActionContext, Audit, Route};
 use appwrite_core::response::MembershipModel;
@@ -54,7 +55,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 
     context.commit();
     let removed = remove_member(context, &db, &team, &membership, &profile).await?;
-    db.purge_cached_document("users", &profile.id).await?;
+    reported(db.purge_cached_document("users", &profile.id)).await?;
     context.event_param("teamId", team.id.clone());
     context.event_param("userId", profile.id.clone());
     context.event_param("membershipId", removed.id.clone());
@@ -110,6 +111,7 @@ async fn remove_member(
             if locked.user_internal_id.as_deref() == Some(current.user_internal_id.as_str()) {
                 replace_primary(db, &locked).await?;
             }
+            db.silent(db.purge_cached_document("users", &profile.id)).await?;
             Ok(Ok(current))
         })
     }))

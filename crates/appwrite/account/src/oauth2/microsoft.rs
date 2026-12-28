@@ -86,7 +86,7 @@ impl Provider for Microsoft {
     }
 
     /// A secret that is no JSON object leaves the tenant and prompt empty here, where PHP fails.
-    fn login_url(&self) -> String {
+    fn login_url(&self, _signing_key: &str) -> String {
         let tenant = self.tenant().unwrap_or_default();
         let prompt = self.prompt().unwrap_or_default();
         let state = self.base.state_json();
@@ -171,14 +171,14 @@ mod tests {
     fn the_login_url_names_the_tenant() {
         let secret = r#"{"clientSecret":"cs","tenantID":"common"}"#;
         let microsoft = Microsoft::new("app", secret, "https://cb", Map::new(), &[]);
-        let url = microsoft.login_url();
+        let url = microsoft.login_url("test");
         assert!(url.starts_with(
             "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=app&redirect_uri=https%3A%2F%2Fcb&state="
         ));
         assert!(url.ends_with("&scope=offline_access+user.read&response_type=code&response_mode=query"), "{url}");
         assert_eq!(microsoft.client_secret().unwrap(), "cs");
         let prompted = Microsoft::new("app", r#"{"tenantID":"t","prompt":["login"]}"#, "", Map::new(), &[]);
-        assert!(prompted.login_url().ends_with("&prompt=login"));
+        assert!(prompted.login_url("test").ends_with("&prompt=login"));
         assert_eq!(prompted.client_secret().unwrap(), "");
         assert!(matches!(Microsoft::new("", "plain", "", Map::new(), &[]).tenant(), Err(Failure::Server(_))));
     }

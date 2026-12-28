@@ -1,0 +1,2 @@
+<!-- An import behind an escape -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><style>@\69mport "http://evil.test/a.css"; @im\port url(http://evil.test/b.css); @i\6d port "http://evil.test/c.css";</style><rect class="a" id="a" width="99" height="99"/><text y="50">x</text></svg>

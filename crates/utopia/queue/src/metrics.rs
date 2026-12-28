@@ -7,7 +7,8 @@
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter};
+use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter, UpDownCounter};
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 /// `Server::DURATION_BUCKETS`, in seconds.
 const DURATION_BUCKETS: [f64; 24] = [
@@ -99,6 +100,43 @@ impl Failures {
     pub(crate) fn published(&self, queue: &str, messages: usize, failed: bool) {
         let failed = if failed { messages as u64 } else { 0 };
         self.0.add(failed, &[KeyValue::new("messaging.destination.name", queue.to_owned())]);
+    }
+}
+
+/// The publishes waiting for a connection, counted and bounded.
+pub(crate) struct Waiters {
+    places: Semaphore,
+    waiting: UpDownCounter<i64>,
+}
+
+impl Waiters {
+    pub(crate) fn new(meter: &Meter, places: usize) -> Self {
+        Self {
+            places: Semaphore::new(places),
+            waiting: meter
+                .i64_up_down_counter("messaging.publish.waiting")
+                .with_unit("{publish}")
+                .with_description("Publishes waiting for a connection")
+                .build(),
+        }
+    }
+
+    /// A place to wait in until it is dropped, if one is left.
+    pub(crate) fn enter(&self) -> Option<Waiter<'_>> {
+        let place = self.places.try_acquire().ok()?;
+        self.waiting.add(1, &[]);
+        Some(Waiter { _place: place, waiting: &self.waiting })
+    }
+}
+
+pub(crate) struct Waiter<'a> {
+    _place: SemaphorePermit<'a>,
+    waiting: &'a UpDownCounter<i64>,
+}
+
+impl Drop for Waiter<'_> {
+    fn drop(&mut self) {
+        self.waiting.add(-1, &[]);
     }
 }
 

@@ -2,6 +2,7 @@
 use super::{Context, Input, Queries, StaticQueryList};
 use crate::database::{Databases, collections::StaticSchema, cursor, documents};
 use crate::{Error, ErrorType, Result};
+use std::collections::HashMap;
 use std::sync::Arc;
 use utopia_cache::Cache;
 use utopia_database::{Collection, Database, Document, Query, adapter::memory::Memory, database::BATCH_SIZE};
@@ -10,6 +11,14 @@ use utopia_database::{Collection, Database, Document, Query, adapter::memory::Me
 pub struct StaticList {
     schema: &'static StaticSchema,
     queries: Queries,
+}
+
+struct Id(String);
+
+impl From<&Document> for Id {
+    fn from(row: &Document) -> Self {
+        Self(row.id().to_owned())
+    }
 }
 
 impl Input for StaticQueryList {
@@ -24,6 +33,28 @@ impl Input for StaticQueryList {
 impl StaticList {
     pub fn is_unfiltered(&self) -> bool {
         self.queries.0.is_empty()
+    }
+
+    /// The matching `items`, each found by the `$id` of its `document`, which holds only what can be queried.
+    pub async fn page<T>(
+        self,
+        items: Vec<T>,
+        total: bool,
+        document: fn(&T) -> utopia_database::Result<Document>,
+    ) -> Result<(Vec<T>, i64)> {
+        if self.is_unfiltered() {
+            let size = items.len() as i64;
+            return Ok((items, if total { size } else { 0 }));
+        }
+
+        let rows = items.iter().map(document).collect::<utopia_database::Result<Vec<_>>>()?;
+        let mut items: HashMap<String, T> = rows.iter().map(|row| row.id().to_owned()).zip(items).collect();
+        let (page, total) = self.find_page::<Id>(rows, total).await?;
+        let page = page
+            .into_iter()
+            .map(|Id(id)| items.remove(&id).ok_or_else(|| Error::new(ErrorType::GeneralServerError)))
+            .collect::<Result<_>>()?;
+        Ok((page, total))
     }
 
     /// Preserve config order and return the entire list unless the caller limits it.

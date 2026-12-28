@@ -423,11 +423,17 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     support::remove_databases(test);
 }
 
-/// A commit reads one of its rows back after the answer. One that holds only bulk writes counts as
-/// skipped, and a rollback counts nothing.
+/// A commit reads one of its rows back after the answer and logs the result once. One that holds
+/// only bulk writes counts as skipped, and a rollback counts and logs nothing.
 #[utopia_async::test]
 async fn a_committed_transaction_reads_one_row_back() {
     support::set_encryption_key();
+    let log = ReadbackLog::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    // With a single subscriber, another test's thread could turn a log line off for this one too.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let test = "readback-commit";
     let pools = support::pools(test).await;
     let seeded = support::seed(&pools).await;
@@ -554,6 +560,20 @@ async fn a_committed_transaction_reads_one_row_back() {
         }
         assert_eq!(points("databases.creates.eligible"), checked, "{id}");
         assert_eq!(points("databases.creates.readback"), checked, "{id}");
+        let logs = std::mem::take(&mut *log.0.lock().unwrap());
+        let logs = String::from_utf8(logs).unwrap();
+        let lines: Vec<_> = logs.lines().filter(|line| line.contains("database transaction committed")).collect();
+        let Some((word, reason)) = outcome else {
+            assert!(lines.is_empty(), "{id}: {lines:?}");
+            continue;
+        };
+        let [line] = lines[..] else { panic!("{id}: {lines:?}") };
+        let expected = format!(
+            "route=\"updateTransaction\" project_sequence={} operations={} word=\"{word}\" reason=\"{reason}\"",
+            seeded.project,
+            operations.len()
+        );
+        assert!(line.ends_with(&expected), "{id}: {line}");
     }
     stop.send(()).unwrap();
     server.await.unwrap().unwrap();

@@ -1,0 +1,45 @@
+{
+  "format": {
+    "duration": "64.5"
+  },
+  "streams": [
+    {
+      "codec_type": "video",
+      "index": 0,
+      "codec_name": "h264",
+      "width": 1920,
+      "height": 1080,
+      "avg_frame_rate": "25/1",
+      "r_frame_rate": "25/1"
+    },
+    {
+      "codec_type": "audio",
+      "index": 1,
+      "codec_name": "aac",
+      "tags": {
+        "language": "eng"
+      }
+    },
+    {
+      "codec_type": "audio",
+      "index": 2,
+      "codec_name": "aac",
+      "tags": {
+        "language": "fra"
+      }
+    },
+    {
+      "codec_type": "audio",
+      "index": 3,
+      "codec_name": "aac",
+      "tags": {
+        "language": "x,y"
+      }
+    },
+    {
+      "codec_type": "subtitle",
+      "index": 4,
+      "codec_name": "subrip"
+    }
+  ]
+}

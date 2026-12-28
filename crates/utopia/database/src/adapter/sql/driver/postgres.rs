@@ -63,6 +63,10 @@ impl Conn {
     /// by default), over TLS when `config.tls` is set (requires the
     /// `postgres-tls` feature).
     pub(crate) async fn connect(config: &Config) -> Result<Conn> {
+        Self::connect_at(config, None).await
+    }
+
+    pub(super) async fn connect_at(config: &Config, address: Option<std::net::IpAddr>) -> Result<Conn> {
         let user = config.user.clone().unwrap_or_else(|| "postgres".to_owned());
         let mut pg = tokio_postgres::Config::new();
         pg.host(config.server())
@@ -70,6 +74,9 @@ impl Conn {
             .dbname(config.database.as_deref().filter(|d| !d.is_empty()).unwrap_or(&user))
             .user(&user)
             .connect_timeout(config.timeout);
+        if let Some(address) = address {
+            pg.hostaddr(address);
+        }
         if let Some(password) = &config.password {
             pg.password(password);
         }

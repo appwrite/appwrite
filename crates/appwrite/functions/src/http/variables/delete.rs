@@ -1,13 +1,15 @@
+use appwrite_compute::variables::Owner;
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
+use appwrite_core::platform::{ActionContext, Audit, Labels, Reply, Route};
+use appwrite_core::{Result, params};
 use utopia_http::Method;
 
+use crate::http::find_function;
 use crate::{GROUPS, LABELS};
 
-params! { spec Params {
-    param!("functionId", ProjectUid, "Function unique ID."),
-    param!("variableId", ProjectUid, "Variable unique ID."),
+params! { Params {
+    function_id: param!("functionId", ProjectUid, "Function unique ID."),
+    variable_id: param!("variableId", ProjectUid, "Variable unique ID."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -27,5 +29,13 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "",
     params: Params,
     responses: &[(204, "none")],
-    serve: Php,
+    serve: Rust(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+    let Params { function_id, variable_id } = params;
+    let function = find_function(&context.db()?, &function_id).await?;
+    let owner = Owner { collection: "functions", kind: "function", resource: &function };
+
+    owner.delete(context, &variable_id).await
+}

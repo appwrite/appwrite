@@ -119,11 +119,20 @@ pub fn decrypt_fields(fields: Map<String, Value>, keys: impl Fn(&str) -> Option<
 /// ([`decode`]d as PHP reads it): the exact bytes, which need not be UTF-8. `None` when it does
 /// not open.
 pub fn open_with_project_key(key: &[u8; 32], data: &str, iv: &[u8; 12], tag: &[u8; 16]) -> Option<Vec<u8>> {
-    let mut buffer = decode(data.as_bytes())?;
+    open_bytes_with_project_key(key, decode(data.as_bytes())?, iv, tag)
+}
+
+/// [`open_with_project_key`] of raw `sealed` bytes.
+pub fn open_bytes_with_project_key(
+    key: &[u8; 32],
+    mut sealed: Vec<u8>,
+    iv: &[u8; 12],
+    tag: &[u8; 16],
+) -> Option<Vec<u8>> {
     Aes256Gcm::new(key.into())
-        .decrypt_in_place_detached(Nonce::from_slice(iv), b"", &mut buffer, Tag::from_slice(tag))
+        .decrypt_in_place_detached(Nonce::from_slice(iv), b"", &mut sealed, Tag::from_slice(tag))
         .ok()?;
-    Some(buffer)
+    Some(sealed)
 }
 
 /// `Wrapper\Env::unwrap()`: the project key sealed in `wrapped` (base64 of IV, ciphertext and

@@ -90,6 +90,31 @@ impl Lifecycle {
 pub struct Stages(HashMap<String, Lifecycle>);
 
 impl Stages {
+    /// Called only in enabled mode, for new functions and changes of runtime.
+    pub fn check_function_runtime(&self, runtime: &str, at: Timestamp) -> Result<()> {
+        let Some(lifecycle) = self.0.get(runtime) else {
+            return Ok(());
+        };
+        let stage = lifecycle.stage(at);
+        if stage == "supported" {
+            return Ok(());
+        }
+        let since = STAGES
+            .iter()
+            .position(|(name, _)| *name == stage)
+            .and_then(|i| lifecycle.dates[i])
+            .and_then(|date| time::OffsetDateTime::from_unix_timestamp(date.unix()).ok())
+            .map(|date| format!(" since {} {}, {}", date.month(), date.day(), date.year()))
+            .unwrap_or_default();
+        let example = lifecycle.replacement.as_ref().map(|name| format!(r#", such as "{name}""#)).unwrap_or_default();
+        Err(Error::with_message(
+            ErrorType::FunctionRuntimeDeprecated,
+            format!(
+                r#"Runtime "{runtime}" is {stage}{since} because it has reached its end of life. Pick a supported version instead{example}. See https://appwrite.io/docs/products/functions/runtimes/lifecycle"#
+            ),
+        ))
+    }
+
     /// Fails on an unknown mode, a missing file or an invalid schedule, so that a bad configuration
     /// stops the server from starting, as it stops PHP.
     pub async fn load(mode: &str, file: &Path, overrides: &str) -> std::result::Result<Self, BootError> {

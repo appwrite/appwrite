@@ -81,6 +81,14 @@ class Update extends Action
             throw new Exception(Exception::PROVIDER_INCORRECT_TYPE);
         }
 
+        $credentials = $provider->getAttribute('credentials');
+        if ($credentials === false) {
+            if (\is_null($isEuRegion) || empty($apiKey) || empty($domain)) {
+                throw new Exception(Exception::GENERAL_UNKNOWN, "The provider's stored credentials can't be decrypted.", 500);
+            }
+            $credentials = [];
+        }
+
         if (!empty($name)) {
             $provider->setAttribute('name', $name);
         }
@@ -104,8 +112,6 @@ class Update extends Action
         }
 
         $provider->setAttribute('options', $options);
-
-        $credentials = $provider->getAttribute('credentials');
 
         if (!\is_null($isEuRegion)) {
             $credentials['isEuRegion'] = $isEuRegion;

@@ -1,4 +1,13 @@
+use super::{RedirectUrl, ResourceType, StatusCode};
 use crate::http::proxy::*;
+
+params! { spec CreateRedirect {
+    param!("domain", Domain, "Domain name."),
+    param!("url", RedirectUrl, "Target URL of redirection"),
+    param!("statusCode", StatusCode, "Status code of redirection"),
+    param!("resourceId", ProjectUid, "ID of parent resource."),
+    param!("resourceType", ResourceType, "Type of parent resource."),
+} }
 
 pub const ROUTE: Route = route!(
     Method::POST, "/v1/proxy/rules/redirect",

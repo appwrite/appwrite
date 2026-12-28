@@ -1397,14 +1397,6 @@
                 "question": ""
             },
             {
-                "name": "_APP_CONNECTIONS_STORAGE_CODE_FALLBACK",
-                "description": "DSN of a second storage device for function and site code, for moving it to another bucket without downtime. Files are written to the device in use and looked up on this one when missing there; deleting removes them from both. First set it to the new bucket, then swap it with _APP_CONNECTIONS_STORAGE_CODE once every container has it, and empty it when all code is copied. Both must be object storage and hold files at the same paths, so _APP_STORAGE_S3_ENDPOINT, which puts the bucket name in the path, cannot be used.",
-                "introduction": "2.9.0",
-                "default": "",
-                "required": false,
-                "question": ""
-            },
-            {
                 "name": "_APP_CONNECTIONS_STORAGE_CACHE",
                 "description": "DSN of the storage device for cached API responses, such as s3://key:secret@host/bucket?region=us-east-1. Empty keeps them on the local filesystem.",
                 "introduction": "2.8.0",
@@ -2115,7 +2107,7 @@
         "variables": [
             {
                 "name": "_APP_MAINTENANCE_INTERVAL",
-                "description": "How often, in seconds, the maintenance process runs system cleanups, and how often the scheduler runs maintenance for each project accessed in the last 30 days. Those projects are spread across five-minute slices like inactive ones, so use a multiple of 300. The default value is 86400 seconds (1 day).",
+                "description": "How often, in seconds, the maintenance process runs system cleanups, and how often the scheduler runs maintenance for each project accessed in the last 30 days. Each of those projects has its own moment in the interval. The default value is 86400 seconds (1 day).",
                 "introduction": "0.7.0",
                 "default": "86400",
                 "required": false,

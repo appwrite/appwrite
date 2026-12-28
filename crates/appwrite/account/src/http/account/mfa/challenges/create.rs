@@ -163,11 +163,16 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
                     _ => ErrorType::UserEmailNotFound,
                 }));
             };
-            if let Some(sms) = sms {
-                context.enqueue(&context.config().queue_messaging, &sms).await;
-            }
-            if let Some(mail) = mail {
-                context.enqueue_mail(&mail).await;
+            let queued = match (&sms, &mail) {
+                (Some(sms), _) => context.enqueue_required(&context.config().queue_messaging, sms).await,
+                (_, Some(mail)) => context.enqueue_mail_required(mail).await,
+                _ => Ok(()),
+            };
+            if let Err(e) = queued {
+                // A code that could not be sent is not kept.
+                db.delete_document("challenges", stored.id()).await?;
+                db.purge_cached_document("users", &user.id).await?;
+                return Err(e);
             }
             stored
         }

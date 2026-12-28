@@ -26,8 +26,23 @@ use crate::{Compat, Redis};
 ///   `connectTimeout` and `readTimeout` query parameters (seconds).
 ///
 /// Error messages never echo DSN credentials.
-#[cfg_attr(not(feature = "redis"), allow(unused_variables))]
 pub async fn connect(dsn: &str, writer: AnyCodec) -> Result<Cache> {
+    open(dsn, writer, None).await
+}
+
+/// Like [`connect`], with a separate circuit breaker for each Redis adapter.
+/// Disabled and in-memory caches keep their usual behavior.
+#[cfg(feature = "redis")]
+pub async fn connect_with_breaker(
+    dsn: &str,
+    writer: AnyCodec,
+    telemetry: Arc<dyn utopia_telemetry::Telemetry>,
+) -> Result<Cache> {
+    open(dsn, writer, Some(telemetry)).await
+}
+
+#[cfg_attr(not(feature = "redis"), allow(unused_variables))]
+async fn open(dsn: &str, writer: AnyCodec, telemetry: Option<Arc<dyn utopia_telemetry::Telemetry>>) -> Result<Cache> {
     let trimmed = dsn.trim();
     if trimmed.is_empty() {
         return Ok(Cache::from_dyn(Arc::new(NoCache)));
@@ -41,7 +56,7 @@ pub async fn connect(dsn: &str, writer: AnyCodec) -> Result<Cache> {
         #[cfg(feature = "redis")]
         "redis" | "redis-multiplexing" => {
             let target = build_redis_target(&parsed)?;
-            connect_redis(&target, writer).await
+            connect_redis(&target, writer, telemetry).await
         }
         other => Err(Error::InvalidArgument(format!("Unsupported cache DSN scheme '{other}'"))),
     }
@@ -126,7 +141,11 @@ fn parse_timeout_param(parsed: &Dsn, key: &str) -> Result<Option<Duration>> {
 }
 
 #[cfg(feature = "redis")]
-async fn connect_redis(target: &RedisTarget, writer: AnyCodec) -> Result<Cache> {
+async fn connect_redis(
+    target: &RedisTarget,
+    writer: AnyCodec,
+    telemetry: Option<Arc<dyn utopia_telemetry::Telemetry>>,
+) -> Result<Cache> {
     use redis::IntoConnectionInfo;
     use redis::aio::ConnectionManagerConfig;
     use redis::io::tcp::TcpSettings;
@@ -149,7 +168,13 @@ async fn connect_redis(target: &RedisTarget, writer: AnyCodec) -> Result<Cache> 
 
     let manager = client.get_connection_manager_with_config(cfg).await.map_err(|err| Error::Redis(err.to_string()))?;
 
-    Ok(Cache::from_dyn(Arc::new(Redis::with_codec(manager, Compat::new(writer)))))
+    let adapter = Redis::with_codec(manager, Compat::new(writer));
+    let Some(telemetry) = telemetry else {
+        return Ok(Cache::from_dyn(Arc::new(adapter)));
+    };
+    let cache = Cache::from_dyn(Arc::new(adapter.with_circuit_breaker("cache")));
+    cache.set_telemetry(telemetry);
+    Ok(cache)
 }
 
 #[cfg(test)]
