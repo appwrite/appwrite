@@ -4,7 +4,7 @@
 //! is reused verbatim instead of being re-serialised for every queue.
 
 use php_std::json::Flags;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use utopia_database::datetime::Timestamp;
 pub use utopia_queue::json::Text;
@@ -863,20 +863,36 @@ pub fn realtime_message<'a>(
         user_id: Option<&'a str>,
         data: Data<'a>,
     }
-    let message = Message {
-        project: project_id,
-        roles: &target.roles,
-        permissions_changed: target.permissions_changed,
-        user_id,
-        data: Data {
-            events,
-            channels: &target.channels,
-            timestamp: Timestamp::now().format_tz(),
-            payload: &payload.into(),
-        },
+    let timestamp = Timestamp::now().format_tz();
+    let message = |payload: &Text| {
+        let message = Message {
+            project: project_id,
+            roles: &target.roles,
+            permissions_changed: target.permissions_changed,
+            user_id,
+            data: Data { events, channels: &target.channels, timestamp: timestamp.clone(), payload },
+        };
+        php_std::json::to_vec(&message, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec())
     };
-    Some(php_std::json::to_vec(&message, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()))
+    let payload = payload.into();
+    let whole = message(&payload);
+    let deletes_team = events.iter().any(|event| event.starts_with("teams.") && event.ends_with(".delete"));
+    if !(target.permissions_changed || deletes_team) || utopia_queue::json::nesting(&whole) <= REALTIME_DEPTH {
+        return Some(whole);
+    }
+    /// What the server knows the message by, with its events.
+    #[derive(Serialize, Deserialize)]
+    struct Id {
+        #[serde(rename = "$id", skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    }
+    let id = serde_json::from_str(&payload.get()).unwrap_or(Id { id: None });
+    tracing::warn!("a realtime message is too deep for the server, so it is sent with its id alone");
+    Some(serde_json::value::to_raw_value(&id).map_or(whole, |id| message(&id.into())))
 }
+
+/// The levels of JSON `json_decode()` reads with its default depth.
+const REALTIME_DEPTH: usize = 511;
 
 /// Deletes queue message (`Message\Delete::toArray`).
 pub fn delete_message(project: &Value, kind: &str, document: Value) -> Value {
@@ -1300,6 +1316,27 @@ mod tests {
             !realtime_target("users.[userId].update.mfa.recovery-codes", &ids(), None).unwrap().permissions_changed
         );
         assert!(!realtime_target("users.[userId].delete.mfa", &ids(), None).unwrap().permissions_changed);
+
+        // A payload too deep for the server leaves its `$id`.
+        let deep = |levels: usize| {
+            let data = format!("{}1{}", r#"{"a":"#.repeat(levels), "}".repeat(levels));
+            format!(r#"{{"$id":"x1","data":{data}}}"#)
+        };
+        let sent = |pattern: &str, event: &str, levels: usize| {
+            let payload = Text::new(&deep(levels)).unwrap();
+            let target = realtime_target(pattern, &ids(), None).unwrap();
+            let sent = realtime_message("p1", &target, Some("u1"), &[event.to_owned()], &payload).unwrap();
+            let sent = crate::answer::read(&sent).unwrap();
+            assert_eq!(sent["data"]["events"], json!([event]));
+            sent["data"]["payload"].to_string()
+        };
+        for (pattern, event) in
+            [("teams.[teamId].create", "teams.t1.create"), ("teams.[teamId].delete", "teams.t1.delete")]
+        {
+            assert_eq!(sent(pattern, event, 508), deep(508));
+            assert_eq!(sent(pattern, event, 509), r#"{"$id":"x1"}"#);
+        }
+        assert_eq!(sent("users.[userId].update.name", "users.u1.update.name", 509), deep(509));
     }
 
     #[test]
