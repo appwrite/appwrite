@@ -1550,6 +1550,12 @@ function RowEditDrawer({
       if (!colKey || String(colKey).startsWith('$')) return
 
       const fieldKey = String(colKey)
+      if (columnInfo.type === 'bigint') {
+        const v = payload[fieldKey]
+        if (v === '-') payload[fieldKey] = null
+        if (Array.isArray(v))
+          payload[fieldKey] = v.map((item) => (item === '-' ? null : item))
+      }
       const currentValue = payload[fieldKey]
       const fieldType = getFieldType(
         fieldKey,
