@@ -483,7 +483,7 @@ class Create extends Base
         if ($current) {
             $currentDocument = $dbForProject->getDocument('sessions', $current);
             if (!$currentDocument->isEmpty()) {
-                $dbForProject->deleteDocument('sessions', $currentDocument->getId());
+                User::endSessions($dbForProject, $user->getId(), [$currentDocument->getId()]);
             }
         }
 

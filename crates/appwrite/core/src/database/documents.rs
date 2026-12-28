@@ -1047,6 +1047,21 @@ pub fn query_text(value: &utopia_query::Value) -> String {
 }
 
 impl User {
+    /// `User::endSessions`: deletes the user's `sessions` and clears the cached user, which
+    /// lists them, in one transaction.
+    pub async fn end_sessions(db: &Database, id: &str, sessions: &[&str]) -> utopia_database::Result<()> {
+        Box::pin(db.with_transaction(|| {
+            let db = db.clone();
+            async move {
+                for session in sessions {
+                    db.delete_document("sessions", session).await?;
+                }
+                db.silent(db.purge_cached_document("users", id)).await
+            }
+        }))
+        .await
+    }
+
     /// `User::revokeCredentials($dbForProject, $user, $project, $proven)`: every
     /// way into the account but the address just proven revoked (password,
     /// sessions, tokens, MFA factors, passkeys, identities, the console's

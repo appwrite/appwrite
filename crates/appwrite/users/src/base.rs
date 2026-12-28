@@ -11,6 +11,7 @@ use utopia_database::{Database, Document, Kind, Query, Value};
 
 use appwrite_core::database::documents::{self, Attributes, User, text};
 use appwrite_core::database::filters;
+use appwrite_core::database::reported;
 use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -73,7 +74,9 @@ pub async fn store_user(db: &Database, id: &str, updates: Document, keep: &[&str
 /// [`update_user`] under the user lock that recovery requests take: the
 /// user's recovery tokens are deleted and the update made in one
 /// transaction, so no recovery lands between the two
-/// (`User::deleteRecoveryTokens`).
+/// (`User::deleteRecoveryTokens`). The user's sessions and challenges are
+/// deleted in it too, unless the project keeps them
+/// (`User::invalidateAuthentication`).
 pub async fn update_password(
     context: &mut ActionContext<'_>,
     user: &User,
@@ -84,8 +87,9 @@ pub async fn update_password(
     let skipped = skipped(&[]);
     let id = user.id.clone();
     let sequence = user.sequence.to_string();
+    let invalidate = context.project().auth_bool("invalidateSessions", true);
     context.commit();
-    let mut updated = Box::pin(db.with_transaction(|| {
+    let updated = Box::pin(reported(db.with_transaction(|| {
         let db = db.clone();
         let id = id.clone();
         let sequence = sequence.clone();
@@ -103,16 +107,33 @@ pub async fn update_password(
                 None,
             )
             .await?;
-            db.skip_filters(Some(skipped.as_slice()), db.update_document("users", &id, updates)).await
+            let mut updated =
+                db.skip_filters(Some(skipped.as_slice()), db.update_document("users", &id, updates)).await?;
+            if updated.is_empty() {
+                return Ok(updated);
+            }
+            for filter in keep {
+                let value = filters::sub_query(&db, filter, &updated).await?;
+                updated.put(sub_query_attribute(filter), value);
+            }
+            if invalidate {
+                db.delete_documents(
+                    "challenges",
+                    vec![utopia_database::Query::equal("userInternalId", [sequence.as_str()])],
+                    utopia_database::database::BATCH_SIZE,
+                    None,
+                )
+                .await?;
+                let user = User::from(&updated);
+                let sessions: Vec<&str> = user.sessions.iter().map(|session| session.id.as_str()).collect();
+                User::end_sessions(&db, &id, &sessions).await?;
+            }
+            Ok(updated)
         }
-    }))
+    })))
     .await?;
     if updated.is_empty() {
         return Err(Error::new(ErrorType::UserNotFound));
-    }
-    for filter in keep {
-        let value = filters::sub_query(&db, filter, &updated).await?;
-        updated.put(sub_query_attribute(filter), value);
     }
     Ok(User::from(&updated))
 }

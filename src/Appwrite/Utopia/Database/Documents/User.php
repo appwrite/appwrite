@@ -345,26 +345,42 @@ class User extends Document
         return \array_find($this->getAttribute('sessions', []), static fn (Document $session): bool => $session->getId() === $sessionId);
     }
 
+    /**
+     * Delete sessions of a user and clear the cached user, which lists them, in one transaction.
+     *
+     * @param array<string> $sessionIds
+     */
+    public static function endSessions(Database $dbForProject, string $userId, array $sessionIds): void
+    {
+        $dbForProject->withTransaction(function () use ($dbForProject, $userId, $sessionIds) {
+            foreach ($sessionIds as $sessionId) {
+                $dbForProject->deleteDocument('sessions', $sessionId);
+            }
+
+            $dbForProject->silent(fn () => $dbForProject->purgeCachedDocument('users', $userId));
+        });
+    }
+
+    /**
+     * Delete the user's MFA challenges, and end their sessions but the one to keep. Call it in a transaction.
+     */
     public static function invalidateAuthentication(Database $dbForProject, Document $user, ?string $keepSessionId = null): void
     {
-        foreach ($user->getAttribute('sessions', []) as $session) {
-            if (!$session instanceof Document) {
-                continue;
-            }
-            if ($keepSessionId !== null && $session->getId() === $keepSessionId) {
-                continue;
-            }
-            $dbForProject->deleteDocument('sessions', $session->getId());
-        }
-
         $sequence = $user->getSequence();
-        if ($sequence === '' || $sequence === null) {
-            return;
+        if ($sequence !== '' && $sequence !== null) {
+            $dbForProject->deleteDocuments('challenges', [
+                Query::equal('userInternalId', [$sequence]),
+            ]);
         }
 
-        $dbForProject->deleteDocuments('challenges', [
-            Query::equal('userInternalId', [$sequence]),
-        ]);
+        $sessionIds = [];
+        foreach ($user->getAttribute('sessions', []) as $session) {
+            if ($session instanceof Document && ($keepSessionId === null || $session->getId() !== $keepSessionId)) {
+                $sessionIds[] = $session->getId();
+            }
+        }
+
+        self::endSessions($dbForProject, $user->getId(), $sessionIds);
     }
 
     /**

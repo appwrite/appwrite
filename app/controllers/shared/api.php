@@ -945,10 +945,8 @@ Http::shutdown()
             return;
         }
 
-        for ($i = 0; $i < ($count - $sessionLimit); $i++) {
-            $session = array_shift($sessions);
-            $dbForProject->deleteDocument('sessions', $session->getId());
-        }
+        $excess = \array_slice($sessions, 0, $count - $sessionLimit);
+        User::endSessions($dbForProject, $userId, \array_map(fn (Document $session): string => $session->getId(), $excess));
 
         $dbForProject->purgeCachedDocument('users', $userId);
 
