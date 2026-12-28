@@ -117,9 +117,7 @@ impl Job {
         Databases::scope(&db, &self.scope);
         // A console route acts on the project named in its path.
         let project = if self.project.is_console() {
-            let Some((_, id)) = self.params.iter().find(|(name, id)| name == "projectId" && !id.is_empty()) else {
-                return;
-            };
+            let Some(id) = self.managed_project.as_deref().filter(|id| !id.is_empty()) else { return };
             match self.state.projects.get(&db, id).await {
                 Ok(Some(project)) if !done(&project) => project,
                 _ => return,

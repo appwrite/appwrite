@@ -84,6 +84,8 @@ pub(in crate::platform) struct Job {
     has_user: bool,
     privileged: bool,
     params: Vec<(String, String)>,
+    /// The project a console route names in its path.
+    managed_project: Option<String>,
     /// The event an action set (`setEvent()`), over the route's.
     event: Option<String>,
     payload: Bytes,
@@ -218,6 +220,13 @@ pub(in crate::platform) fn prepare(
             (user.id.clone(), Bytes::from(payload))
         })
         .collect();
+    let managed_project = context
+        .path_params
+        .iter()
+        .filter(|_| context.project.is_console())
+        .find(|(name, _)| name == "projectId")
+        .and_then(|(_, id)| id.as_str())
+        .map(str::to_owned);
     let privileged = context.is_privileged();
     let abuse_trusted = context.is_key() || privileged;
     let abuse_multiplier =
@@ -243,6 +252,7 @@ pub(in crate::platform) fn prepare(
         has_user: context.user.is_some(),
         privileged,
         params: context.events.params,
+        managed_project,
         event: context.events.event,
         payload,
         sensitive: context.events.sensitive,
