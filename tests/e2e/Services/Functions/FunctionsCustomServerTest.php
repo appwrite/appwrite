@@ -804,6 +804,33 @@ final class FunctionsCustomServerTest extends Scope
         $this->deleteFunction($functionId);
     }
 
+    public function testUpdateFunctionRefusesSwitchingToARuntimeThatIsNotEnabled(): void
+    {
+        $enabled = \array_filter(\explode(',', (string) System::getEnv('_APP_FUNCTIONS_RUNTIMES', '')));
+        $disabled = \array_values(\array_diff(['node-16.0', 'ruby-3.0', 'php-8.0', 'python-3.9'], $enabled))[0] ?? null;
+        if ($enabled === [] || $disabled === null) {
+            $this->markTestSkipped('Needs a catalog runtime outside _APP_FUNCTIONS_RUNTIMES.');
+        }
+
+        $settings = [
+            'name' => 'Test Runtime Switch',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+        ];
+        $functionId = $this->setupFunction([...$settings, 'functionId' => ID::unique()]);
+
+        $function = $this->updateFunction($functionId, [...$settings, 'runtime' => $disabled]);
+        $this->assertEquals(400, $function['headers']['status-code']);
+        $this->assertSame(Exception::FUNCTION_RUNTIME_UNSUPPORTED, $function['body']['type']);
+        $this->assertSame('node-22', $this->getFunction($functionId)['body']['runtime']);
+
+        // Resending the stored runtime is not a switch.
+        $function = $this->updateFunction($functionId, $settings);
+        $this->assertEquals(200, $function['headers']['status-code']);
+
+        $this->deleteFunction($functionId);
+    }
+
     public function testUpdateVariableDescription(): void
     {
         $settings = [
