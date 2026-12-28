@@ -291,7 +291,7 @@ class Encryption extends Action
                 $left[] = \count($keyless) . ' projects have no key, nothing of theirs was moved: ' . \implode(', ', $keyless) . '. ' . \ucfirst(self::CREATE_KEYS) . '.';
             }
             if ($this->skipped !== []) {
-                $left[] = \array_sum($this->skipped) . ' rows were skipped and stay on the server key: ' . $this->list($this->skipped) . '. Each is logged above as `skipped`: repair it, then run this again.';
+                $left[] = \array_sum($this->skipped) . ' rows were skipped, nothing in them was moved: ' . $this->list($this->skipped) . '. Each is logged above as `skipped`: repair it, then run this again.';
             }
             if ($this->unowned !== []) {
                 $left[] = \array_sum($this->unowned) . ' values have no owning project and stay on the server key: ' . $this->list($this->unowned) . '.';
@@ -410,6 +410,12 @@ class Encryption extends Action
             foreach ($documents as $raw) {
                 [$stale, $values] = $this->stale($raw, $keys, $version);
                 if ($stale === []) {
+                    $plain = $commit && $moving ? $this->unencrypted($raw, $keys) : null;
+                    // A platform row is read on the console's walk too: only its owner's walk tells of it
+                    if ($plain !== null && ($owner === null || $this->owner($database, $collection, [$plain], $raw) === $owner)) {
+                        Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $plain . ' does not decrypt, skipped');
+                        $this->skipped[$collection] = ($this->skipped[$collection] ?? 0) + 1;
+                    }
                     continue;
                 }
 
@@ -674,6 +680,17 @@ class Encryption extends Action
         $values = \array_filter(\array_combine($keys, \array_map(fn (string $key) => $this->withoutProjectKey($raw->getAttribute($key)), $keys)));
 
         return [\array_keys($values), \array_sum($values)];
+    }
+
+    /**
+     * The first attribute of a raw row that holds a value which is not encrypted, or null. An empty one stored as it
+     * is does not count.
+     *
+     * @param list<string> $keys
+     */
+    private function unencrypted(Document $raw, array $keys): ?string
+    {
+        return \array_find($keys, fn (string $key) => !$this->decrypts($raw->getAttribute($key), projectRow: true, stale: false));
     }
 
     /**
