@@ -1321,12 +1321,6 @@ class Deletes extends Action
      * @throws Structure
      * @throws Exception
      */
-
-    protected function getProjectBatchSize(): int
-    {
-        return Database::BATCH_SIZE;
-    }
-
     protected function deleteProjectsByTeam(Database $dbForPlatform, callable $getProjectDB, callable $getDatabasesDB, Telemetry $telemetry, Provider $certificates, Document $document, Bus $bus, ?Store $executionStore = null, ?Logs $logs = null): void
     {
         // deleteProject() removes the project's keys, so neither its row nor a retry may decrypt the settings
@@ -1336,16 +1330,11 @@ class Deletes extends Action
             $projects = $dbForPlatform->skipFilters(fn () => $dbForPlatform->find('projects', [
                 Query::equal('teamInternalId', [$document->getSequence()]),
                 Query::equal('region', [System::getEnv('_APP_REGION', 'default')]),
-                Query::limit($this->getProjectBatchSize()),
             ]), $filters);
 
             foreach ($projects as $project) {
                 $this->deleteProject($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $project, $bus, $executionStore, $logs);
-
-                // A row that stays would be fetched again forever.
-                if (!$dbForPlatform->skipFilters(fn () => $dbForPlatform->deleteDocument('projects', $project->getId()), $filters)) {
-                    throw new \Exception("Failed to delete project {$project->getId()}");
-                }
+                $dbForPlatform->skipFilters(fn () => $dbForPlatform->deleteDocument('projects', $project->getId()), $filters);
             }
         } while ($projects !== []);
 

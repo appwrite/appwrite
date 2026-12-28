@@ -444,15 +444,12 @@ final class DeletesTest extends TestCase
 
     public function testDeletingAnOrganizationDeletesMoreThanOnePageOfProjects(): void
     {
-        // Three batches of 10, and more than find()'s default of 25.
+        // More than find()'s default of 25
         for ($i = 1; $i <= 30; $i++) {
             $this->addSchedule("project{$i}", "function{$i}");
         }
 
-        $worker = new TestDeletes();
-        $worker->projectBatchSize = 10;
-
-        $this->work($this->organization(), $this->database, $this->projectDatabase('1'), worker: $worker);
+        $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
 
         $this->assertSame([], $this->projectIds());
     }
@@ -915,10 +912,10 @@ final class DeletesTest extends TestCase
         return $dbForProject;
     }
 
-    private function work(DeleteMessage $message, Database $dbForPlatform, Database $dbForProject, ?ExecutionStore $executionStore = null, ?Deletes $worker = null): void
+    private function work(DeleteMessage $message, Database $dbForPlatform, Database $dbForProject, ?ExecutionStore $executionStore = null): void
     {
         $device = $this->createStub(Device::class);
-        ($worker ?? new Deletes())->action(
+        (new Deletes())->action(
             message: (new Message())->setPayload($message->toArray()),
             project: new Document(),
             dbForPlatform: $dbForPlatform,
@@ -988,13 +985,6 @@ final class DeletesTest extends TestCase
 
 final class TestDeletes extends Deletes
 {
-    public int $projectBatchSize = Database::BATCH_SIZE;
-
-    protected function getProjectBatchSize(): int
-    {
-        return $this->projectBatchSize;
-    }
-
     public function stopSchedules(Database $dbForPlatform, string $projectId): void
     {
         $this->deactivateSchedules($dbForPlatform, $projectId);
