@@ -262,8 +262,13 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     let started = Instant::now();
     let state = platform.state.clone();
     let unmatched = std::ptr::eq(Arc::as_ptr(&route), Arc::as_ptr(&platform.routes.wildcard));
-    if !route.has_group(Group::Api) && !route.has_group(Group::S3) && request.has_invalid_form_encoding() {
-        return decline(&state, &route, unported::InvalidFormEncoding, crate::ErrorType::GeneralBadRequest);
+    if !route.has_group(Group::Api) && !route.has_group(Group::S3) {
+        if request.has_invalid_form_encoding() {
+            return decline(&state, &route, unported::InvalidFormEncoding, crate::ErrorType::GeneralBadRequest);
+        }
+        if !unmatched && request.has_infinite_number() {
+            return decline(&state, &route, unported::InfiniteNumber, crate::ErrorType::GeneralArgumentInvalid);
+        }
     }
     let mut context = Context::new(state.clone(), request, route, params);
     if unmatched {
@@ -473,6 +478,13 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
         return Err(crate::Error::with_message(
             crate::ErrorType::GeneralBadRequest,
             unported::InvalidFormEncoding.message(),
+        ));
+    }
+    if matched && context.request.has_infinite_number() {
+        unported::decline(context, unported::InfiniteNumber);
+        return Err(crate::Error::with_message(
+            crate::ErrorType::GeneralArgumentInvalid,
+            unported::InfiniteNumber.message(),
         ));
     }
     // An update may have entered before the cache stopped answering.
