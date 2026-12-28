@@ -186,7 +186,7 @@ ripemd = "0.1"
 rustix = { version = "1", default-features = false, features = ["std", "fs", "system"] }
 ryu = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["raw_value", "preserve_order", "float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["raw_value", "preserve_order", "float_roundtrip", "unbounded_depth"] }
 sha1 = "0.10"
 sha2 = "0.10"
 # Firebase's modified scrypt (utopia-auth): AES-256 in CTR mode, and wiping derived keys.
