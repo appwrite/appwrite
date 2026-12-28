@@ -27,6 +27,36 @@ final class MappingTest extends TestCase
         yield 'country' => [Resource::TYPE_ANALYTICS_COUNTRIES, 'EE', 'EE'];
         yield 'page' => [Resource::TYPE_ANALYTICS_PAGES, '/Blog', '/Blog'];
         yield 'utm source' => [Resource::TYPE_ANALYTICS_UTM_SOURCES, 'Google', 'Google'];
+        yield 'utm content' => [Resource::TYPE_ANALYTICS_UTM_CONTENTS, 'Hero_Button', 'Hero_Button'];
+        yield 'unset utm content' => [Resource::TYPE_ANALYTICS_UTM_CONTENTS, '(not set)', ''];
+        yield 'utm term' => [Resource::TYPE_ANALYTICS_UTM_TERMS, 'Open Source', 'Open Source'];
+        yield 'unset utm term' => [Resource::TYPE_ANALYTICS_UTM_TERMS, '(not set)', ''];
+        yield 'hostname' => [Resource::TYPE_ANALYTICS_HOSTNAMES, 'docs.example.com', 'docs.example.com'];
+        yield 'unset hostname' => [Resource::TYPE_ANALYTICS_HOSTNAMES, '(none)', ''];
+
+        foreach ([
+            'Direct' => 'direct',
+            'Organic Search' => 'search',
+            'AI Assistants' => 'ai',
+            'Organic Social' => 'social',
+            'Organic Video' => 'social',
+            'Email' => 'email',
+            'Cross-network' => 'paid',
+            'Display' => 'paid',
+            'Paid Other' => 'paid',
+            'Paid Search' => 'paid',
+            'Paid Shopping' => 'paid',
+            'Paid Social' => 'paid',
+            'Paid Video' => 'paid',
+            'Affiliates' => 'referral',
+            'Organic Shopping' => 'referral',
+            'Referral' => 'referral',
+            'Audio' => 'direct',
+            'Mobile Push Notifications' => 'direct',
+            'SMS' => 'direct',
+        ] as $channel => $expected) {
+            yield $channel.' channel' => [Resource::TYPE_ANALYTICS_CHANNELS, $channel, $expected];
+        }
     }
 
     #[DataProvider('values')]
