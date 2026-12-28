@@ -9,18 +9,59 @@ use std::sync::Arc;
 
 use appwrite_core::crypto;
 use appwrite_core::database::{filters, project_keys};
+use async_trait::async_trait;
 use serde_json::Value as Json;
 use utopia_cache::{Cache, Memory};
 use utopia_database::adapter::Adapter;
 use utopia_database::adapter::sql::driver::Config;
 use utopia_database::adapter::sql::{Engine, Sql};
+use utopia_database::database::Filter;
 use utopia_database::filter::Callback;
 use utopia_database::value::to_text;
-use utopia_database::{Attribute, Collection, Database, Document, Value};
+use utopia_database::{Attribute, Collection, Database, Document, Error, Kind, Query, Value};
 
 const FIXTURE: &str = include_str!("../../../../tests/resources/encryption/project-key-vectors.json");
 
 const PLATFORM: &str = "_console";
+
+/// `encrypt` under a name of its own: a group of an attribute with the `encrypt` filter may be refused.
+struct Sealed;
+
+#[async_trait]
+impl Filter for Sealed {
+    async fn encode(
+        &self,
+        value: Value,
+        document: &Document,
+        database: &Database,
+        _attribute: &str,
+        collection: &str,
+    ) -> utopia_database::Result<Value> {
+        project_keys::encrypt(to_text(&value).as_bytes(), database, collection, document)
+            .await
+            .map(|stored| Value::from(stored.as_str()))
+            .map_err(|message| Error::new(Kind::Runtime, message))
+    }
+
+    async fn decode(
+        &self,
+        value: Value,
+        document: &Document,
+        database: &Database,
+        attribute: &str,
+        collection: &str,
+    ) -> utopia_database::Result<Value> {
+        let fields: Json = serde_json::from_str(&to_text(&value)).unwrap();
+        project_keys::decrypt(fields.as_object().unwrap(), database, collection, document, attribute)
+            .await
+            .map(|plain| Value::Str(plain.into()))
+            .map_err(|message| Error::new(Kind::Runtime, message))
+    }
+
+    fn signature(&self) -> String {
+        "sealed".to_owned()
+    }
+}
 
 fn cache() -> Arc<Cache> {
     Arc::new(Cache::from_dyn(Arc::new(Memory::new())))
@@ -262,7 +303,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     assert_eq!(read(&platform, "users", "admin", "password").await, Ok(Value::from("hash")));
 
     // A bulk update's one document stands for every row, so on the platform it names no project: rows of several
-    // projects are refused, and the console's are written when it names their collection.
+    // projects are refused, and the console's, such as a user's pending invites, are written with its key.
     collection(&platform, "webhooks", vec![Attribute::string("projectInternalId", 64), encrypted("signatureKey")])
         .await;
     for (id, project) in [("hook-alpha", &sequence), ("hook-beta", &beta_sequence)] {
@@ -278,10 +319,45 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
         .to_string();
     assert!(refused.contains("No owning project"), "{refused}");
     assert_eq!(read(&platform, "webhooks", "hook-alpha", "signatureKey").await, Ok(Value::Null));
-    let updates = doc(&[("$collection", Value::from("users")), ("password", Value::from(""))]);
-    platform.authorization().skip(platform.update_documents("users", updates, vec![], 100, None)).await.unwrap();
-    assert_eq!(key_of(&stored(&platform, "users", "admin", "password").await), "console:1");
-    assert_eq!(read(&platform, "users", "admin", "password").await, Ok(Value::from("")));
+    collection(&platform, "memberships", vec![encrypted("secret")]).await;
+    for id in ["one", "two"] {
+        write(&platform, "memberships", id, "secret", "before").await.unwrap();
+    }
+    let voided = doc(&[("secret", Value::from(""))]);
+    platform.authorization().skip(platform.update_documents("memberships", voided, vec![], 100, None)).await.unwrap();
+    for id in ["one", "two"] {
+        assert_eq!(key_of(&stored(&platform, "memberships", id, "secret").await), "console:1");
+        assert_eq!(read(&platform, "memberships", id, "secret").await, Ok(Value::from("")));
+    }
+
+    // A group read through a join decodes with the joined collection: `teams` has no owner of its own.
+    Database::add_filter("sealed", Arc::new(Sealed));
+    let mut code = Attribute::string("code", 4096);
+    code.filters.push("sealed".to_owned());
+    collection(&platform, "teams", vec![Attribute::string("name", 64)]).await;
+    collection(&platform, "sessions", vec![Attribute::string("teamId", 64), code]).await;
+    for (table, row) in [
+        ("teams", doc(&[("$id", Value::from("team")), ("name", Value::from("Team"))])),
+        (
+            "sessions",
+            doc(&[("$id", Value::from("one")), ("teamId", Value::from("team")), ("code", Value::from("1234"))]),
+        ),
+    ] {
+        platform.authorization().skip(platform.create_document(table, row)).await.unwrap();
+    }
+    let session = Query::join("sessions", "session", vec![Query::on("$id", "teamId", "=")]).unwrap();
+    let queries = vec![Query::count("*", "total"), session, Query::group_by(["session.code"])];
+    let groups = platform.authorization().skip(platform.aggregate("teams", queries)).await.unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].get_str("session.code"), Some(&Value::from("1234")));
+
+    // A bulk update's document of `projects` is no new project's row: an empty value is refused, not stored.
+    for empty in ["", "[]", "{}"] {
+        let updates = doc(&[("secret", Value::from(empty))]);
+        let refused =
+            platform.authorization().skip(platform.update_documents("projects", updates, vec![], 100, None)).await;
+        assert!(refused.is_err_and(|e| e.to_string().contains("No owning project")), "{empty:?}");
+    }
 
     // A new project's row has no internal id to bind a key to: any empty value is stored as it is.
     for (id, empty) in [("new-text", ""), ("new-list", "[]"), ("new-object", "{}")] {

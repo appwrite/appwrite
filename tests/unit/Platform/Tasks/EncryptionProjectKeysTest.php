@@ -61,6 +61,9 @@ final class EncryptionProjectKeysTest extends TestCase
     /** @var list<int> */
     private array $pauses = [];
 
+    /** @var list<string> What the last run said of values it can never move */
+    private array $warnings = [];
+
     protected function setUp(): void
     {
         foreach (self::VARIABLES as $name) {
@@ -695,6 +698,44 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame('one', $this->dbForProject->getDocument('variables', 'first')->getAttribute('value'));
     }
 
+    /**
+     * No key is left for them, so they are told and do not fail the run.
+     */
+    public function testValuesOfADeletedProjectAreCountedAndDoNotFailTheRun(): void
+    {
+        $elsewhere = $this->raw($this->dbForPlatform, 'projects', ['$id' => 'elsewhere', 'region' => 'other', 'encryptionKeyVersion' => 1]);
+        foreach ([
+            'first' => ['999', $this->legacy('one')],
+            'second' => ['998', $this->legacy('two')],
+            'third' => ['999', $this->legacy('three')],
+            // Moved before its project was deleted, or without a value: nothing is under the server key
+            'keyed' => ['999', $this->keyed()],
+            'none' => ['999', null],
+            // Its own region moves it
+            'elsewhere' => [$elsewhere->getSequence(), $this->legacy('four')],
+        ] as $id => [$project, $value]) {
+            $this->raw($this->dbForPlatform, 'webhooks', ['$id' => $id, 'projectInternalId' => $project, 'httpPass' => $value]);
+        }
+        $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'owned', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => $this->legacy('five')]);
+        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'gone', 'resourceType' => 'function', 'projectId' => 'gone', 'projectInternalId' => '999', 'region' => 'default', 'data' => $this->legacy('{}')]);
+        $told = ['4 values belong to deleted projects and stay on the server key: schedules 1, webhooks 3.'];
+        $before = $this->stored();
+
+        // In batches smaller than the rows, and in a dry run too
+        $this->assertSame(1, $this->move(commit: false, batch: 2));
+        $this->assertEqualsCanonicalizing($told, $this->warnings);
+        $this->assertSame($before, $this->stored());
+
+        $this->assertSame(1, $this->move(commit: true));
+        $this->assertEqualsCanonicalizing($told, $this->warnings);
+
+        // One project alone, or a resumed run, does not walk the other platform rows
+        $this->move(commit: false, projectId: 'project');
+        $this->assertSame([], $this->warnings);
+        $this->move(commit: false, after: 'project');
+        $this->assertSame([], $this->warnings);
+    }
+
     private function assertIncomplete(string $message, bool $commit = true): void
     {
         try {
@@ -714,10 +755,19 @@ final class EncryptionProjectKeysTest extends TestCase
         $sleep ??= function (int $milliseconds): void {
             $this->pauses[] = $milliseconds;
         };
-        $task = new class ($sleep) extends Encryption {
-            public function __construct(private readonly \Closure $sleep)
+        $this->warnings = [];
+        $warn = function (string $message): void {
+            $this->warnings[] = $message;
+        };
+        $task = new class ($sleep, $warn) extends Encryption {
+            public function __construct(private readonly \Closure $sleep, private readonly \Closure $warn)
             {
                 parent::__construct();
+            }
+
+            protected function warn(string $message): void
+            {
+                ($this->warn)($message);
             }
 
             protected function wait(int $milliseconds): void

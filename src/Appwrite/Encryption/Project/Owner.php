@@ -50,12 +50,36 @@ final class Owner
     }
 
     /**
+     * Whether a row of `$collection` is a project's own `projects` row, of any project or only of `$project`,
+     * an internal id.
+     */
+    public static function isProjectRow(string $collection, Document $document, ?string $project = null): bool
+    {
+        return $collection === 'projects' && ($project === null || $document->getSequence() === $project);
+    }
+
+    /**
+     * Whether a row being written is a project's own `projects` row before it has a key: it has no internal id
+     * until it is created, and is at version 0 until `migrate` gives it one. The document of a bulk update is no
+     * row: it stands for every row it matches, which may have keys, and has no `$id`, where a new row has one.
+     */
+    public static function isUnkeyedProjectRow(string $collection, Document $document): bool
+    {
+        if (!self::isProjectRow($collection, $document) || $document->getId() === '') {
+            return false;
+        }
+
+        return ($document->getSequence() ?? '') === '' || (int) $document->getAttribute('encryptionKeyVersion', 0) < 1;
+    }
+
+    /**
      * Internal id of the project that owns the encrypted values of a document read or written through `$database`.
      *
      * Shared tables belong to the tenant, a platform row to the console or to the
      * project the row names, and own tables to the project of their `_<internal id>`
-     * namespace. Only a platform row needs its `$collection`: the document of a bulk
-     * update names none. A handle is the platform's when it has no shared tables and
+     * namespace. `$collection` is the one the row is stored in, as the library gives it to
+     * a filter: the document of a bulk update or of an aggregate's group names none, or
+     * the join's alias. A handle is the platform's when it has no shared tables and
      * the platform's namespace and pool. When the owner cannot be told this
      * throws, so a value is never encrypted for the wrong project or for none.
      *

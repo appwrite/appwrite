@@ -61,6 +61,9 @@ class Encryption extends Action
     /** @var array<string, int> Values left on the global key because no project owns their row, per collection */
     private array $unowned = [];
 
+    /** @var array<string, int> Values left on the global key because their row's project was deleted, per collection */
+    private array $orphaned = [];
+
     /** @var array<string, int> Rows that could not be rewritten safely, per collection */
     private array $skipped = [];
 
@@ -113,6 +116,7 @@ class Encryption extends Action
         $this->dbForPlatform = $dbForPlatform;
         $this->pause = (int) $pause;
         $this->unowned = [];
+        $this->orphaned = [];
         $this->skipped = [];
 
         $unit = $moving ? ' values' : ' documents';
@@ -293,6 +297,11 @@ class Encryption extends Action
                 $left[] = \array_sum($this->unowned) . ' values have no owning project and stay on the server key: ' . $this->list($this->unowned) . '.';
             }
 
+            // No key is left to move them onto, so running it again would not help: told, but no failure
+            if ($this->orphaned !== []) {
+                $this->warn(\array_sum($this->orphaned) . ' values belong to deleted projects and stay on the server key: ' . $this->list($this->orphaned) . '.');
+            }
+
             $summary = ($commit ? 'Moved ' : 'Found ') . $total . ' values without a project key';
             if ($left !== []) {
                 Console::warning($summary . ', not complete');
@@ -317,6 +326,11 @@ class Encryption extends Action
     private function list(array $counts): string
     {
         return \implode(', ', \array_map(fn (string $collection, int $count) => $collection . ' ' . $count, \array_keys($counts), $counts));
+    }
+
+    protected function warn(string $message): void
+    {
+        Console::warning($message);
     }
 
     protected function wait(int $milliseconds): void
@@ -383,6 +397,8 @@ class Encryption extends Action
 
         do {
             $written = 0;
+            // On the console's walk, which reads every platform row: the values of this batch that a project owns
+            $projects = [];
             $queries = [...$owned, Query::orderAsc('$sequence'), Query::limit($batch)];
             if ($cursor !== null) {
                 $queries[] = Query::cursorAfter($cursor);
@@ -406,6 +422,8 @@ class Encryption extends Action
                     $belongsTo = $this->owner($database, $collection, $stale, $raw);
                     if ($belongsTo === null) {
                         $unowned += $values;
+                    } elseif ($owner === Owner::CONSOLE_PROJECT && $belongsTo !== $owner) {
+                        $projects[$belongsTo] = ($projects[$belongsTo] ?? 0) + $values;
                     }
                     if ($belongsTo !== $owner) {
                         continue;
@@ -429,7 +447,7 @@ class Encryption extends Action
 
                     // A value to write whose key is gone would stay as it is, and any value that is not encrypted would throw
                     foreach ($keys as $key) {
-                        if (!$this->decrypts($locked->getAttribute($key), $collection, \in_array($key, $stale, true))) {
+                        if (!$this->decrypts($locked->getAttribute($key), Owner::isProjectRow($collection, $locked), \in_array($key, $stale, true))) {
                             Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $key . ' does not decrypt, skipped');
                             $this->skipped[$collection] = ($this->skipped[$collection] ?? 0) + 1;
                             return 0;
@@ -466,11 +484,18 @@ class Encryption extends Action
                 }
             }
 
+            $orphaned = $this->orphans($projects);
+            if ($orphaned > 0) {
+                $this->orphaned[$collection] = ($this->orphaned[$collection] ?? 0) + $orphaned;
+            }
+
             if ($written > 0 && $this->pause > 0) {
                 $this->wait($this->pause);
             }
 
-            $cursor = \end($documents) ?: null;
+            // Only what the order reads: a query encodes its cursor, and the encrypt filter refuses a row without a project or a key
+            $last = \end($documents);
+            $cursor = $last ? new Document(['$id' => $last->getId(), '$sequence' => $last->getSequence(), '$collection' => $collection]) : null;
         } while (\count($documents) === $batch);
 
         if ($count > 0) {
@@ -506,6 +531,29 @@ class Encryption extends Action
         } catch (\RuntimeException) {
             return null;
         }
+    }
+
+    /**
+     * How many of the values belong to a project that no longer exists, in one read of the `projects` ids.
+     *
+     * @param array<int|string, int> $values Values per project internal id
+     */
+    private function orphans(array $values): int
+    {
+        if ($values === []) {
+            return 0;
+        }
+
+        $projects = $this->dbForPlatform->find('projects', [
+            Query::equal('$sequence', \array_map(\strval(...), \array_keys($values))),
+            Query::select(['$sequence']),
+            Query::limit(\count($values)),
+        ]);
+        foreach ($projects as $project) {
+            unset($values[$project->getSequence()]);
+        }
+
+        return \array_sum($values);
     }
 
     /**
@@ -662,13 +710,13 @@ class Encryption extends Action
      * a project key is left to the encrypt filter. One that is not encrypted does not, but for an empty value in a
      * project's row, which the filter reads as it is. A value that is not to be written only has to be encrypted.
      */
-    private function decrypts(mixed $value, string $collection, bool $stale): bool
+    private function decrypts(mixed $value, bool $projectRow, bool $stale): bool
     {
         if (\is_array($value)) {
-            return \array_all($value, fn (mixed $item) => $this->decrypts($item, $collection, $stale));
+            return \array_all($value, fn (mixed $item) => $this->decrypts($item, $projectRow, $stale));
         }
 
-        if ($value === null || ($collection === 'projects' && \in_array($value, ['', '[]', '{}'], true))) {
+        if ($value === null || ($projectRow && \in_array($value, ['', '[]', '{}'], true))) {
             return true;
         }
 

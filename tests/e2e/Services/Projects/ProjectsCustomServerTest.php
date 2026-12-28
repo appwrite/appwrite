@@ -139,11 +139,13 @@ final class ProjectsCustomServerTest extends Scope
         $this->assertSame(1, $version);
         $this->assertCount(1, $keys);
         $this->assertSame(1, $keys[0]->getAttribute('version'));
-        // Every encrypted attribute is stored under that key, the empty ones too
+        // Every encrypted attribute with a value is stored under that key, the empty ones too. One an extending schema adds may be null
         $this->assertArrayHasKey('smtp', $encrypted);
         $this->assertArrayHasKey('oAuthProviders', $encrypted);
         foreach ($encrypted as $attribute => $value) {
-            $this->assertSame($sequence . ':1', $value['key'] ?? null, $attribute);
+            if ($value !== null || \in_array($attribute, ['smtp', 'oAuthProviders'], true)) {
+                $this->assertSame($sequence . ':1', $value['key'] ?? null, $attribute);
+            }
         }
         $this->assertSame($project['$id'], $keys[0]->getAttribute('projectId'));
         $this->assertSame('active', $keys[0]->getAttribute('status'));
