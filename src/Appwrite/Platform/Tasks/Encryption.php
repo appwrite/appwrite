@@ -411,8 +411,8 @@ class Encryption extends Action
                 [$stale, $values] = $this->stale($raw, $keys, $version);
                 if ($stale === []) {
                     $plain = $commit && $moving ? $this->unencrypted($raw, $keys) : null;
-                    // A platform row is read on the console's walk too: only its owner's walk tells of it
-                    if ($plain !== null && ($owner === null || $this->owner($database, $collection, [$plain], $raw) === $owner)) {
+                    // A platform row is read on the console's walk too: only its owner's walk tells of it, or the console's when it has none
+                    if ($plain !== null && ($owner === null || ($this->owner($database, $collection, [$plain], $raw) ?? Owner::CONSOLE_PROJECT) === $owner)) {
                         Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $plain . ' does not decrypt, skipped');
                         $this->skipped[$collection] = ($this->skipped[$collection] ?? 0) + 1;
                     }

@@ -619,8 +619,10 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->raw($this->dbForProject, 'variables', ['$id' => 'sound', 'value' => $this->legacy('two')]);
         // A platform row is read on the console's walk and on its project's, and counted once
         $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'plain', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => 'plain']);
+        // One without an owning project is only read on the console's
+        $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'unowned', 'projectInternalId' => null, 'httpPass' => 'plain']);
 
-        $this->assertIncomplete('3 rows were skipped, nothing in them was moved: webhooks 1, variables 2.');
+        $this->assertIncomplete('4 rows were skipped, nothing in them was moved: webhooks 2, variables 2.');
 
         $this->assertSame('plain', $this->envelopeRaw($this->dbForProject, 'variables', 'plain', 'value'));
         $this->assertSame($broken, $this->envelopeRaw($this->dbForProject, 'variables', 'broken', 'value'));
