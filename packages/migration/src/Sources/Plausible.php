@@ -79,7 +79,8 @@ class Plausible extends Source
         UtmMediums::class => 'visit:utm_medium',
         UtmCampaigns::class => 'visit:utm_campaign',
         Countries::class => 'visit:country',
-        Regions::class => 'visit:region',
+        // Live stores region names, not codes
+        Regions::class => 'visit:region_name',
         Cities::class => 'visit:city_name',
         Devices::class => 'visit:device',
         Browsers::class => 'visit:browser',

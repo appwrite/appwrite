@@ -39,6 +39,8 @@ class Mapping
         'reddit' => 'reddit.com',
         'github' => 'github.com',
         'youtube' => 'youtube.com',
+        'chatgpt' => 'chatgpt.com',
+        'gmail' => 'mail.google.com',
     ];
 
     /**
@@ -66,14 +68,16 @@ class Mapping
 
     public function map(string $type, string $value): string
     {
+        // Live stores an unset value as ''
+        if ($value === '(not set)') {
+            return '';
+        }
+
         return match ($type) {
             Resource::TYPE_ANALYTICS_DEVICES => self::DEVICES[\strtolower($value)] ?? \strtolower($value),
             Resource::TYPE_ANALYTICS_SOURCES => self::SOURCES[\strtolower($value)] ?? \strtolower($value),
             Resource::TYPE_ANALYTICS_CHANNELS => self::CHANNELS[\strtolower($value)] ?? \strtolower($value),
-            // Live stores an unset value as ''
             Resource::TYPE_ANALYTICS_HOSTNAMES => $value === '(none)' ? '' : $value,
-            Resource::TYPE_ANALYTICS_UTM_CONTENTS,
-            Resource::TYPE_ANALYTICS_UTM_TERMS => $value === '(not set)' ? '' : $value,
             default => $value,
         };
     }
