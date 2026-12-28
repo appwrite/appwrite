@@ -899,6 +899,87 @@ impl appwrite_core::platform::Hooks for Slowed {
     }
 }
 
+/// Times out the first list of `table` as [`TimesOut`] does, and records what
+/// `Hooks::query_timeout` and `Hooks::after_query` are given.
+struct Stopped {
+    times_out: std::sync::Arc<TimesOut>,
+    timeouts: std::sync::Mutex<Vec<(String, String, &'static str, i64, usize)>>,
+    listed: std::sync::atomic::AtomicUsize,
+}
+
+impl appwrite_core::platform::Hooks for Stopped {
+    fn databases_db<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+        database: &'a utopia_database::Document,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+        Box::pin(async move {
+            let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
+            let opened = context.state.databases.tenant(&dsn, &context.project, context.authorization.clone())?;
+            if let Some(db) = &opened {
+                db.add_hook(utopia_database::database::Hook::lifecycle(self.times_out.clone()))?;
+            }
+            Ok(opened)
+        })
+    }
+
+    fn after_query(
+        &self,
+        _context: &appwrite_core::platform::Context,
+        _query: &appwrite_core::platform::ListedQuery<'_>,
+    ) {
+        self.listed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn query_timeout(
+        &self,
+        _context: &appwrite_core::platform::Context,
+        query: &appwrite_core::platform::TimedOutQuery<'_>,
+    ) {
+        let stopped = (
+            query.database.id().to_owned(),
+            query.collection.id().to_owned(),
+            query.stage,
+            query.timeout_ms,
+            query.queries.len(),
+        );
+        self.timeouts.lock().unwrap().push(stopped);
+    }
+}
+
+/// An edition is told of a list the database stopped at its time limit, with the database, the
+/// collection, the limit and the queries, and only of that: a list that finished is `after_query`'s.
+#[utopia_async::test]
+async fn an_edition_sees_a_list_the_database_stopped() {
+    let pools = support::pools("stopped").await;
+    let seeded = support::seed(&pools).await;
+    let hooks = std::sync::Arc::new(Stopped {
+        times_out: std::sync::Arc::new(TimesOut { table: seeded.books.clone(), left: 1.into() }),
+        timeouts: Default::default(),
+        listed: Default::default(),
+    });
+    let redis = support::fake_redis(support::Commands::default());
+    let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+    let platform = support::platform_with(&pools, cache, redis, None, "self-hosted", hooks.clone())
+        .await
+        .module(&appwrite_databases::Databases);
+    let key = key(&["documents.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+
+    let answer = support::get(&platform, &with(BOOKS, &[Query::limit(1)]), &keyed).await;
+    assert_eq!((answer.status, answer.kind()), (408, "database_timeout"), "{}", answer.raw);
+    // The limit is the adapter's: these SQLite files have none, so it is 0 here.
+    assert_eq!(*hooks.timeouts.lock().unwrap(), [("legacy".to_owned(), "books".to_owned(), "page", 0, 1)]);
+    assert_eq!(hooks.listed.load(std::sync::atomic::Ordering::SeqCst), 0, "a stopped list was not read");
+
+    // The next list finishes: the edition hears of it as before, and of no timeout.
+    let answer = support::get(&platform, &with(BOOKS, &[Query::limit(1)]), &keyed).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert_eq!(hooks.timeouts.lock().unwrap().len(), 1);
+    assert_eq!(hooks.listed.load(std::sync::atomic::Ordering::SeqCst), 1);
+    remove_databases("stopped");
+}
+
 /// Once three of a table's lists timed out, the next still answers its page and total, read one
 /// after the other, and PHP is asked for none of them.
 #[utopia_async::test]

@@ -12,6 +12,7 @@ use serde_json::Value as Json;
 use utopia_async::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use utopia_database::adapter::{ExtraConnection, Spare};
 use utopia_database::database::Hook;
+use utopia_database::event::Event;
 use utopia_database::query::ParsedQuery;
 use utopia_database::{Document, Kind as Failure, PermissionType, Query};
 use utopia_http::{Method as HttpMethod, Response};
@@ -21,7 +22,7 @@ use utopia_validators::object::Range;
 use appwrite_core::database::cursor::{cursor_id, set_cursor};
 use appwrite_core::database::{LIMIT_COUNT, server};
 use appwrite_core::platform::params::{Bool, Input, Parameter, ProjectUid, SdkOptions, Uid};
-use appwrite_core::platform::{ActionContext, Context, Labels, ListedQuery, Route};
+use appwrite_core::platform::{ActionContext, Context, Labels, ListedQuery, Route, TimedOutQuery};
 use appwrite_core::telemetry::ListTimeoutStage as Stage;
 use appwrite_core::unported::Reason as _;
 use appwrite_core::{Error, ErrorType, Result, ok, params};
@@ -323,6 +324,20 @@ pub(crate) async fn list(
     };
     let read = || read(&databases_db, &parents, &queries, parsed.is_aggregation(), selects);
     let count = || databases_db.count(&parents.table, queries.clone(), Some(LIMIT_COUNT));
+    // The edition hears of a page or count the database stopped at its time limit (`Hooks::query_timeout`).
+    let timeout_ms = databases_db.adapter().timeouts().map_or(0, |timeouts| timeouts.timeout(Event::All));
+    let timed_out = |context: &ActionContext<'_>, error: &utopia_database::Error, stage: &'static str| {
+        if error.kind() == Failure::Timeout {
+            context.query_timeout(&TimedOutQuery {
+                duration_ms: started.elapsed().as_secs_f64() * 1000.0,
+                timeout_ms,
+                stage,
+                database: &parents.database,
+                collection: &parents.collection,
+                queries: &queries,
+            });
+        }
+    };
 
     // A list within a transaction is never cached (`XList.php`).
     let (documents, total, reads) = if let Some(staged) = staged {
@@ -367,7 +382,10 @@ pub(crate) async fn list(
                 if let Some(in_flight) = &in_flight {
                     in_flight.reading();
                 }
-                let documents = read().await.map_err(|e| tagged(context, api, Stage::Page, fail(e)))?;
+                let documents = read().await.map_err(|e| {
+                    timed_out(context, &e, "page");
+                    tagged(context, api, Stage::Page, fail(e))
+                })?;
                 let counts = counts(&documents);
                 if saves && !documents.is_empty() {
                     let fields = vec![
@@ -385,7 +403,10 @@ pub(crate) async fn list(
             match list_cache::cached_total(cache.load(&total_field, ttl, version).await) {
                 Some(total) => total,
                 None => {
-                    let total = count().await.map_err(|e| tagged(context, api, Stage::Count, fail(e)))?;
+                    let total = count().await.map_err(|e| {
+                        timed_out(context, &e, "count");
+                        tagged(context, api, Stage::Count, fail(e))
+                    })?;
                     if saves {
                         cache.save(vec![(total_field, list_cache::total_value(total))], version).await;
                     }
@@ -407,9 +428,10 @@ pub(crate) async fn list(
         }
         let page = read().map_err(|e| (Stage::Page, e));
         let total = total.map(|future| future.map_err(|e| (Stage::Count, e)));
-        let (documents, total) = page_and_total(page, total, extra.is_some())
-            .await
-            .map_err(|(stage, e)| tagged(context, api, stage, fail(e)))?;
+        let (documents, total) = page_and_total(page, total, extra.is_some()).await.map_err(|(stage, e)| {
+            timed_out(context, &e, if matches!(stage, Stage::Count) { "count" } else { "page" });
+            tagged(context, api, stage, fail(e))
+        })?;
         drop(extra);
         let reads = counts(&documents).iter().sum();
         (documents, total, reads)
