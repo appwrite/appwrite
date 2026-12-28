@@ -111,6 +111,8 @@ pub use breaker::CircuitBreaker;
 pub use cache::{Cache, Purges};
 pub use codec::{AnyCodec, Codec, Compat, Igbinary, Json, MessagePack};
 pub use connect::connect;
+#[cfg(feature = "redis")]
+pub use connect::connect_with_breaker;
 pub use decoded::set_enabled as set_decoded_cache_enabled;
 pub use envelope::Envelope;
 pub use error::{Error, Result};

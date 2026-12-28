@@ -33,10 +33,7 @@ pub(crate) struct Catalogs {
 impl Catalogs {
     pub(crate) async fn load(config: &Config) -> Self {
         Self {
-            font: utopia_async::fs::read(config.asset("app/assets/fonts/inter-v8-latin-regular.ttf"))
-                .await
-                .ok()
-                .map(Into::into),
+            font: utopia_async::fs::read(config.asset(crate::assets::FONT)).await.ok().map(Into::into),
             flags: Catalog::load(config, "flags").await,
             browsers: Catalog::load(config, "browsers").await,
             cards: Catalog::load(config, "credit-cards").await,
@@ -56,7 +53,7 @@ impl Catalog {
             path: String,
         }
 
-        let root = config.asset("app/config/avatars");
+        let root = config.asset(crate::assets::AVATARS);
         let bytes = utopia_async::fs::read(root.join(format!("{set}.json"))).await.ok()?;
         let entries: serde_json::Map<String, Value> = serde_json::from_slice(&bytes).ok()?;
         if entries.is_empty() {

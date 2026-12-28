@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-22",
+  "asOf": "2026-12-23",
   "catalog": "appwrite/runtimes 0.20.9",
   "schedule": {
     "frozenAfterMonths": 2,
@@ -546,12 +546,12 @@
         {
           "key": "ruby-3.4",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": null
+          "eol": "2028-03-31"
         },
         {
           "key": "ruby-4.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": null
+          "eol": "2029-03-31"
         }
       ]
     },
@@ -644,7 +644,7 @@
         {
           "key": "java-22",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2024-09-30"
+          "eol": "2024-09-17"
         },
         {
           "key": "java-25",
@@ -655,7 +655,7 @@
         {
           "key": "java-27",
           "architectures": ["x86", "arm64"],
-          "eol": "2027-03-31"
+          "eol": "2027-03-09"
         }
       ]
     },

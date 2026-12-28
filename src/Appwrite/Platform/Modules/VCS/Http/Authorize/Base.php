@@ -13,6 +13,7 @@ use Appwrite\SDK\MethodType;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
+use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\State;
 use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
 use Utopia\Client\Client;
@@ -77,7 +78,7 @@ abstract class Base extends Action
             ))
             ->param('success', '', fn ($redirectValidator) => $redirectValidator, 'URL to redirect back to console after a successful installation attempt.', true, ['redirectValidator'])
             ->param('failure', '', fn ($redirectValidator) => $redirectValidator, 'URL to redirect back to console after a failed installation attempt.', true, ['redirectValidator'])
-            ->inject('vcsConfigured')
+            ->inject('vcsFactory')
             ->inject('response')
             ->inject('project')
             ->inject('platform')
@@ -88,7 +89,7 @@ abstract class Base extends Action
     public function action(
         string $success,
         string $failure,
-        callable $vcsConfigured,
+        VcsFactory $vcsFactory,
         Response $response,
         Document $project,
         array $platform,
@@ -96,7 +97,7 @@ abstract class Base extends Action
     ) {
         $key = static::getProvider();
 
-        if (!$vcsConfigured($key)) {
+        if (!$vcsFactory->isConfigured($key)) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, static::getProviderName() . ' provider is not configured. Please configure VCS (Version Control System) variables in .env file.');
         }
 

@@ -7,6 +7,7 @@ use Appwrite\Deployment\GitAction;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Extend\Exception as AppwriteException;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Usage\Build as BuildUsage;
 use Appwrite\Usage\Context;
 use Appwrite\Vcs\Checkout;
@@ -292,6 +293,15 @@ class Builds extends Action
         $phaseStart = \microtime(true);
 
         try {
+            // Deployments::submit() refuses a frozen runtime too, but only after a
+            // template has been pushed into the repository, so refuse it before.
+            $sites = $resource->getCollection() === 'sites';
+            RuntimeStages::current()->assertBuildable(
+                $resource->getAttribute($sites ? 'buildRuntime' : 'runtime', ''),
+                new \DateTimeImmutable(),
+                $sites ? 'sites' : 'functions',
+            );
+
             // VCS and VCS+Temaplte
             $tmpDirectory = '/tmp/builds/' . $deploymentId . '/code';
             $rootDirectory = $resource->getAttribute('providerRootDirectory', '');

@@ -1,11 +1,22 @@
-# Build context for apps/worker-webhooks/Dockerfile: only the root Cargo
-# manifest (inherited by crates/*), the workspace crates, the webhook failure
-# email template, and this app.
 *
 !Cargo.toml
-!Cargo.lock
 !rust-toolchain.toml
-!crates
-!app/config/locale/templates/email-webhook-failed.tpl
+!crates/appwrite/logging
+!crates/appwrite/worker
+!crates/utopia/async
+!crates/utopia/cache
+!crates/utopia/circuit-breaker
+!crates/utopia/client
+!crates/utopia/config
+!crates/utopia/database
+!crates/utopia/dsn
+!crates/utopia/php-std
+!crates/utopia/pools
+!crates/utopia/queue
+!crates/utopia/span
+!crates/utopia/system
+!crates/utopia/telemetry
+!crates/utopia/validators
 !apps/worker-webhooks
+!app/config/locale/templates/email-webhook-failed.tpl
 **/target

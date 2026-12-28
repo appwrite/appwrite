@@ -57,6 +57,10 @@ services:
     image: hazelcast/hazelcast:5.3.7
     environment:
       HZ_NETWORK_MEMCACHEPROTOCOL_ENABLED: "true"
+      # One node has no cluster to find, and looking for one on a cloud runner
+      # can hold its start past the health check.
+      HZ_NETWORK_JOIN_AUTODETECTION_ENABLED: "false"
+      HZ_NETWORK_JOIN_MULTICAST_ENABLED: "false"
     ports:
       - "15701:5701"
     # The node reports ACTIVE before it serves the Memcached protocol, so the

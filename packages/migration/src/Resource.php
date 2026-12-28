@@ -105,6 +105,23 @@ abstract class Resource implements \JsonSerializable
     // Backups
     public const TYPE_BACKUP_POLICY = 'backup-policy';
 
+    // Analytics: one resource is one day of one dimension
+    public const TYPE_ANALYTICS_VISITORS = 'analytics-visitors';
+    public const TYPE_ANALYTICS_PAGES = 'analytics-pages';
+    public const TYPE_ANALYTICS_ENTRY_PAGES = 'analytics-entry-pages';
+    public const TYPE_ANALYTICS_EXIT_PAGES = 'analytics-exit-pages';
+    public const TYPE_ANALYTICS_SOURCES = 'analytics-sources';
+    public const TYPE_ANALYTICS_UTM_SOURCES = 'analytics-utm-sources';
+    public const TYPE_ANALYTICS_UTM_MEDIUMS = 'analytics-utm-mediums';
+    public const TYPE_ANALYTICS_UTM_CAMPAIGNS = 'analytics-utm-campaigns';
+    public const TYPE_ANALYTICS_COUNTRIES = 'analytics-countries';
+    public const TYPE_ANALYTICS_REGIONS = 'analytics-regions';
+    public const TYPE_ANALYTICS_CITIES = 'analytics-cities';
+    public const TYPE_ANALYTICS_DEVICES = 'analytics-devices';
+    public const TYPE_ANALYTICS_BROWSERS = 'analytics-browsers';
+    public const TYPE_ANALYTICS_OPERATING_SYSTEMS = 'analytics-operating-systems';
+    public const TYPE_ANALYTICS_EVENT_NAMES = 'analytics-event-names';
+
     // legacy terminologies
     public const TYPE_DOCUMENT = 'document';
     public const TYPE_ATTRIBUTE = 'attribute';
@@ -156,6 +173,7 @@ abstract class Resource implements \JsonSerializable
         self::TYPE_SUBSCRIBER,
         self::TYPE_MESSAGE,
         self::TYPE_BACKUP_POLICY,
+        ...Transfer::GROUP_ANALYTICS_RESOURCES,
 
         // legacy
         self::TYPE_DOCUMENT,

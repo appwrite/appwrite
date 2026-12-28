@@ -17,10 +17,12 @@ use Appwrite\Event\Publisher\Screenshot as ScreenshotPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
+use Appwrite\Locking\Locks;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Usage\Build as BuildUsage;
 use Appwrite\Usage\Context as UsageContext;
-use Appwrite\Utopia\Response\Model\Deployment;
+use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 use Appwrite\Vcs\Factory as VcsFactory;
 use OpenRuntimes\Orchestrator\Callback\JobArtifact;
 use OpenRuntimes\Orchestrator\Callback\JobExit;
@@ -189,7 +191,7 @@ class Jobs extends Action
         Device $deviceForSites,
         VcsFactory $vcsFactory,
         Cache $cache,
-        callable $locks,
+        Locks $locks,
         array $platform,
         array $plan,
         Bus $bus,
@@ -324,7 +326,7 @@ class Jobs extends Action
         };
 
         try {
-            $locks(Deployments::lock($project->getSequence(), $deploymentId), self::LOCK_TTL, $apply, self::LOCK_TIMEOUT);
+            $locks->withLock(Deployments::lock($project->getSequence(), $deploymentId), self::LOCK_TTL, $apply, self::LOCK_TIMEOUT);
         } catch (Contention) {
             $this->requeue($publisherForJobs, $event);
             return;
@@ -368,7 +370,7 @@ class Jobs extends Action
         Realtime $queueForRealtime,
         VcsFactory $vcsFactory,
         Cache $cache,
-        callable $locks,
+        Locks $locks,
         array $platform,
         string $deploymentId,
     ): void {
@@ -395,7 +397,7 @@ class Jobs extends Action
                     return; // appended along with another callback's lines
                 }
 
-                $locks($key, self::LOCK_TTL, function () use ($key, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $platform, $deploymentId, $fingerprint): void {
+                $locks->withLock($key, self::LOCK_TTL, function () use ($key, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $platform, $deploymentId, $fingerprint): void {
                     $pending = $this->logs[$key] ?? [];
 
                     $chunks = [];
@@ -1322,7 +1324,7 @@ class Jobs extends Action
             ->setEvent(self::event($deployment))
             ->setParam(self::resourceParam($deployment), $deployment->getAttribute('resourceId'))
             ->setParam('deploymentId', $deployment->getId())
-            ->setPayload((new Deployment())->payload($deployment));
+            ->setPayload((new Model(Response::MODEL_DEPLOYMENT))->payload($deployment));
 
         $queueForWebhooks->from($update)->trigger();
 

@@ -113,6 +113,18 @@ final class SpritesheetTest extends TestCase
         $this->assertEqualsWithDelta(4.0, $tile->every(7200), PHP_FLOAT_EPSILON);
     }
 
+    public function testAnIntervalWidensOnceASourceNeedsTooManyThumbnails(): void
+    {
+        foreach ([new Tile(), new Tile()->interval(1.0)] as $tile) {
+            foreach ([5000.0, 5001.0, 200000.0, 6000000.0] as $duration) {
+                $this->assertLessThanOrEqual(Tile::LIMIT, \ceil($duration / $tile->every($duration)));
+            }
+        }
+
+        $this->assertEqualsWithDelta(1.0, new Tile()->interval(1.0)->every(5000.0), PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(1.001, new Tile()->interval(1.0)->every(5001.0), PHP_FLOAT_EPSILON);
+    }
+
     public function testTileDefaults(): void
     {
         $tile = new Tile();

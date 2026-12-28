@@ -22,6 +22,7 @@ use Appwrite\Platform\Modules\Videos\Base as VideosBase;
 use Appwrite\Reference\Renderer;
 use Appwrite\SDK\Method;
 use Appwrite\Usage\Context;
+use Appwrite\Utopia\Cache\ResponseCache;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
@@ -67,7 +68,8 @@ Http::init()
     ->inject('lock')
     ->inject('impersonatorUser')
     ->inject('targetUser')
-    ->action(function (Route $route, Request $request, Response $response, Database $dbForPlatform, Database $dbForProject, AuditContext $auditContext, Document $project, string $projectIdFromPath, User $user, ?Document $session, array $servers, string $mode, Document $team, ?Key $apiKey, Authorization $authorization, Lock $lock, Document $impersonatorUser, User $targetUser) {
+    ->inject('utopia')
+    ->action(function (Route $route, Request $request, Response $response, Database $dbForPlatform, Database $dbForProject, AuditContext $auditContext, Document $project, string $projectIdFromPath, User $user, ?Document $session, array $servers, string $mode, Document $team, ?Key $apiKey, Authorization $authorization, Lock $lock, Document $impersonatorUser, User $targetUser, Http $utopia) {
 
         /**
          * Handle user authentication and session validation.
@@ -142,6 +144,9 @@ Http::init()
 
         // Step 4: Get scopes for the role
         $scopes = $roles[$role]['scopes'];
+
+        // An API key replaces the user below, so note first whether the request is signed in as one
+        $isSignedIn = ! $user->isEmpty();
 
         // Step 5: API Key Authentication
         if ($request->getHeaderLine('x-appwrite-key') !== '' && $apiKey === null) {
@@ -333,23 +338,9 @@ Http::init()
             // Base scopes for admin users to allow listing teams and projects.
             // Useful for those who have project-specific roles but don't have team-wide role.
             $scopes = ['teams.read', 'projects.read'];
-            foreach ($adminRoles as $adminRole) {
-                $isTeamWideRole = ! str_starts_with($adminRole, 'project-');
-                // Role names carry no '-', so everything before the last '-' must be exactly
-                // 'project-{projectId}': a prefix match would leak a grant on project 'app2' to project 'app'.
-                $isProjectSpecificRole = $projectId !== 'console'
-                    && ! $isTeamWideRole
-                    && \substr($adminRole, 0, (int) \strrpos($adminRole, '-')) === 'project-' . $projectId;
-
-                if ($isTeamWideRole || $isProjectSpecificRole) {
-                    $role = match (str_starts_with($adminRole, 'project-')) {
-                        true => substr($adminRole, strrpos($adminRole, '-') + 1),
-                        false => $adminRole,
-                    };
-                    $roleScopes = $roles[$role]['scopes'] ?? [];
-                    $scopes = \array_merge($scopes, $roleScopes);
-                    $authorization->addRole($role);
-                }
+            foreach (User::getOrganizationRoles($adminRoles, $projectId, $roles) as $role) {
+                $scopes = \array_merge($scopes, $roles[$role]['scopes']);
+                $authorization->addRole($role);
             }
 
             /**
@@ -364,6 +355,15 @@ Http::init()
                 // Otherwise, disable authorization checks.
                 $authorization->setStatus(false);
             }
+        }
+        // A console route acts on a project whose organization cannot be found
+        elseif (
+            $project->getId() === 'console'
+            && ! $user->isEmpty()
+            && str_starts_with($route->getPath(), '/v1/projects/:projectId')
+            && ! $authorization->skip(fn () => $dbForPlatform->getDocument('projects', (string) ($utopia->match($request)?->params['projectId'] ?? '')))->isEmpty()
+        ) {
+            throw new Exception(Exception::USER_UNAUTHORIZED);
         }
 
         $scopes = \array_unique($scopes);
@@ -547,6 +547,18 @@ Http::init()
                 }
             }
 
+            // Account changes are refused in admin mode on a project, unless the route's label allows them.
+            if (
+                $isSignedIn
+                && $project->getId() !== 'console'
+                && $mode === APP_MODE_ADMIN
+                && $namespace === 'account'
+                && $route->getMethod() !== Request::METHOD_GET
+                && $route->getLabel('adminMode', null) !== 'allow'
+            ) {
+                throw new Exception(Exception::GENERAL_BAD_REQUEST, 'Admin mode is not allowed for account changes');
+            }
+
             // DocumentsDB runs only on MongoDB and VectorsDB only on PostgreSQL, while an
             // installation deploys just the engine backing the platform, so neither is on
             // until an operator provisions that engine and says so. Closed to everyone --
@@ -660,9 +672,10 @@ Http::init()
             $shouldCheckAbuse = $abuseEnabled && $limit->counts($trusted);
 
             try {
-                $isRateLimited = $timelimit($limit->key($values), $max, $limit->seconds, function (TimeLimit $timeLimit) use ($response, $shouldCheckAbuse, &$closestLimit): bool {
-                    // A failure limit's hit is reserved here too, atomically, and given back if the request succeeds.
-                    $result = $shouldCheckAbuse ? $timeLimit->check() : $timeLimit->peek();
+                $isRateLimited = $timelimit($limit->key($values), $max, $limit->seconds, function (TimeLimit $timeLimit) use ($response, $shouldCheckAbuse, $limit, &$closestLimit): bool {
+                    // A failure limit's hit is reserved here too, atomically, and given back if the request succeeds. A
+                    // success limit is only read here, and takes its hit once the request succeeded.
+                    $result = $shouldCheckAbuse && ! $limit->successes ? $timeLimit->check() : $timeLimit->peek();
                     if ($result->limit && ($result->remaining < $closestLimit || is_null($closestLimit))) {
                         $closestLimit = $result->remaining;
                         $response->addHeader('X-RateLimit-Limit', (string) $result->limit)
@@ -719,7 +732,7 @@ Http::init()
     ->inject('responseCache')
     ->inject('impersonatorUser')
     ->inject('targetUser')
-    ->action(function (Route $route, Request $request, Response $response, Document $project, User $user, Event $queueForEvents, AuditContext $auditContext, Context $usage, FunctionPublisher $publisherForFunctions, Database $dbForProject, string $mode, ?Key $apiKey, Telemetry $telemetry, array $platform, Authorization $authorization, callable $responseCache, Document $impersonatorUser, User $targetUser) {
+    ->action(function (Route $route, Request $request, Response $response, Document $project, User $user, Event $queueForEvents, AuditContext $auditContext, Context $usage, FunctionPublisher $publisherForFunctions, Database $dbForProject, string $mode, ?Key $apiKey, Telemetry $telemetry, array $platform, Authorization $authorization, ResponseCache $responseCache, Document $impersonatorUser, User $targetUser) {
 
         $response->setUser($targetUser);
         $response->setImpersonatorUser($impersonatorUser);
@@ -785,7 +798,7 @@ Http::init()
             $negotiated = ! empty($request->getNegotiatedParams());
             Span::add('storage.cache.key', $key);
             $cacheLog = $authorization->skip(fn () => $dbForProject->getDocument('cache', $key));
-            [$cache, $fallback] = $responseCache($key);
+            [$cache, $fallback] = $responseCache->get($key);
             Span::add('storage.cache.device', $fallback !== null);
             $timestamp = 60 * 60 * 24 * 180; // Temporarily increase the TTL to 180 day to ensure files in the cache are still fetched.
             $data = $cache->load($key, $timestamp);
@@ -939,10 +952,8 @@ Http::shutdown()
             return;
         }
 
-        for ($i = 0; $i < ($count - $sessionLimit); $i++) {
-            $session = array_shift($sessions);
-            $dbForProject->deleteDocument('sessions', $session->getId());
-        }
+        $excess = \array_slice($sessions, 0, $count - $sessionLimit);
+        User::endSessions($dbForProject, $userId, \array_map(fn (Document $session): string => $session->getId(), $excess));
 
         $dbForProject->purgeCachedDocument('users', $userId);
 
@@ -1034,7 +1045,8 @@ Http::shutdown()
     ->inject('params')
     ->action(function (Route $route, Request $request, Document $project, User $user, callable $timelimit, Authorization $authorization, array $pathParams) {
         // Shutdown hooks run only when the request did not throw, so it is not a failure: give back the hits its
-        // failure limits reserved on arrival. A request that failed never gets here and keeps them.
+        // failure limits reserved on arrival, and count it against its success limits. A request that failed never
+        // gets here: it keeps its failure hits and costs its success limits nothing.
         if (System::getEnv('_APP_OPTIONS_ABUSE', 'enabled') === 'disabled') {
             return;
         }
@@ -1045,7 +1057,9 @@ Http::shutdown()
         // Only the limits init counted for this caller reserved anything, so only those have a hit to give back.
         /** @var list<Limit> $limits */
         $limits = \array_filter($route->getLabel('abuse', []), fn (Limit $limit): bool => $limit->failures && $limit->counts($trusted));
-        if ($limits === []) {
+        /** @var list<Limit> $successes */
+        $successes = \array_filter($route->getLabel('abuse', []), fn (Limit $limit): bool => $limit->successes && $limit->counts($trusted));
+        if ($limits === [] && $successes === []) {
             return;
         }
 
@@ -1058,6 +1072,17 @@ Http::shutdown()
                 $timelimit($limit->key($values), $limit->limit, $limit->seconds, fn (TimeLimit $timeLimit) => $timeLimit->release());
             } catch (\Throwable $th) {
                 // The response is already decided; a limiter outage must not turn it into a 500.
+                \error_log((string) $th);
+            }
+        }
+
+        // The request succeeded, so its success limits take their hit now.
+        $increasedLimitProjects = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_OPTIONS_ABUSE_INCREASED_LIMIT_PROJECTS', ''))));
+        $multiplier = \in_array($project->getId(), $increasedLimitProjects, true) ? 100 : 1;
+        foreach ($successes as $limit) {
+            try {
+                $timelimit($limit->key($values), $limit->limit * $multiplier, $limit->seconds, fn (TimeLimit $timeLimit) => $timeLimit->check());
+            } catch (\Throwable $th) {
                 \error_log((string) $th);
             }
         }
@@ -1139,7 +1164,7 @@ Http::shutdown()
     ->inject('dbForProject')
     ->inject('authorization')
     ->inject('responseCache')
-    ->action(function (Route $route, array $params, Request $request, Response $response, Document $project, User $user, Database $dbForProject, Authorization $authorization, callable $responseCache) {
+    ->action(function (Route $route, array $params, Request $request, Response $response, Document $project, User $user, Database $dbForProject, Authorization $authorization, ResponseCache $responseCache) {
         if (! $route->getLabel('cache', false)) {
             return;
         }
@@ -1151,7 +1176,7 @@ Http::shutdown()
         }
 
         $key = $request->cacheIdentifier();
-        [$cache, $fallback] = $responseCache($key);
+        [$cache, $fallback] = $responseCache->get($key);
         $signature = md5($data['payload']);
         $now = DateTime::now();
         $cacheLog = $authorization->skip(fn () => $dbForProject->getDocument('cache', $key));
@@ -1206,7 +1231,7 @@ Http::shutdown()
         // expiry counted from the last write doesn't take out everything copied on the same day.
         $rewrite = $stale && ($fallback === null || \crc32($key) % 15 === \intdiv(\time(), 86400) % 15);
         $missed = \in_array('miss', $response->getHeaders()['x-appwrite-cache'] ?? [], true);
-        if ($rewrite || $missed || $signature !== $cacheLog->getAttribute('signature')) {
+        if ($rewrite || $missed || !\hash_equals((string) $cacheLog->getAttribute('signature', ''), $signature)) {
             $cache->save($key, $data['payload']);
         }
     });

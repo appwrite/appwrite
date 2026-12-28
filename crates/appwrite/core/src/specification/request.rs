@@ -480,16 +480,7 @@ pub fn validator_catalogs(config: &std::path::Path) -> io::Result<Map<String, Va
     }
     let runtimes = appwrite_runtimes::RuntimeRegistry::all_keys().map(Value::String).collect();
     catalogs.insert("ComputeRuntime".into(), runtimes);
-    // PHP's default timezone_identifiers_list excludes backward compatibility aliases.
-    let mut timezones = Vec::new();
-    for name in php_std::datetime::identifiers() {
-        let zone = php_std::datetime::TzInfo::get(name)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("Invalid bundled timezone {name}")))?;
-        if zone.data().bc {
-            timezones.push(Value::String(name.to_owned()));
-        }
-    }
-    catalogs.insert("Timezone".into(), Value::Array(timezones));
+    catalogs.insert("Timezone".into(), json!(crate::validators::timezones()));
     // Preserve the declaration order of the Reviews Strength and Alert Severity enums.
     catalogs.insert("ReviewStrength".into(), json!(REVIEW_STRENGTH));
     catalogs.insert("MonitorSeverity".into(), json!(["info", "warning", "error", "critical"]));

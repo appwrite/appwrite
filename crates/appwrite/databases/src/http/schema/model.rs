@@ -1,14 +1,14 @@
 //! Public schema fields in Response\\Model order. Attribute models are selected by
 //! type and format both for standalone reads and inside collections.
 
-use appwrite_core::Result;
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::database::filters::decode_format_options;
 use appwrite_core::platform::ActionContext;
 use appwrite_core::response::rules::{
     Content, Default::*, Model, Plain, Rule, array, key, optional, output, rule, unfiltered,
 };
-use utopia_database::value::to_plain;
+use appwrite_core::{Error, Result};
+use utopia_database::value::{to_long, to_plain};
 use utopia_database::{Collection, Database, Document, Value};
 
 use crate::Api;
@@ -88,7 +88,7 @@ const fn index_rules(field: &'static str) -> [Rule; 11] {
 
 fn fields(api: Api) -> &'static str {
     match api {
-        Api::Collections => "attributes",
+        Api::Collections | Api::Documents | Api::Vectors => "attributes",
         Api::Tables => "columns",
     }
 }
@@ -110,27 +110,68 @@ pub(super) fn index(api: Api, doc: &Document) -> Result<Content> {
 }
 
 pub(super) fn collection(context: &mut ActionContext<'_>, db: &Database, api: Api, doc: &Document) -> Result<Content> {
-    let mut out = output(&COLLECTION, doc, false, &[])?;
-    let security = if api == Api::Tables { "rowSecurity" } else { "documentSecurity" };
-    out.set(key(security), Plain::Bool(doc.boolean("documentSecurity").unwrap_or(false)));
-    let attributes = doc
-        .documents("attributes")?
-        .into_iter()
-        .map(|item| attribute(context, api, item).map(Plain::Array))
-        .collect::<Result<Vec<_>>>()?;
-    let indexes =
-        doc.documents("indexes")?.iter().map(|item| index(api, item).map(Plain::Array)).collect::<Result<Vec<_>>>()?;
-    out.set(key(fields(api)), Plain::Array(Content::from_list(attributes)));
-    out.set(key("indexes"), Plain::Array(Content::from_list(indexes)));
-    let width = Collection::from_document(doc)
-        .and_then(|c| db.adapter().attribute_width(&c))
-        .map_err(|_| context.refuse(Unported::SchemaModel))?;
+    let mut out = unmeasured_collection(context, api, doc)?;
+    let width = width(context, db, doc)?;
     out.set(key("bytesMax"), Plain::Int(db.adapter().limits().document_size));
     out.set(key("bytesUsed"), Plain::Int(width));
     Ok(out)
 }
 
-pub(super) fn attribute(context: &mut ActionContext<'_>, api: Api, mut doc: Document) -> Result<Content> {
+/// The bytes a row of the collection takes (`getAttributeWidth()`).
+pub(super) fn width(context: &mut ActionContext<'_>, db: &Database, doc: &Document) -> Result<i64> {
+    Collection::from_document(doc)
+        .and_then(|c| db.adapter().attribute_width(&c))
+        .map_err(|_| context.refuse(Unported::SchemaModel))
+}
+
+/// A collection without `addRowBytesInfo()`, its bytes the model's defaults.
+pub(super) fn unmeasured_collection(context: &mut ActionContext<'_>, api: Api, doc: &Document) -> Result<Content> {
+    let attributes =
+        doc.documents("attributes")?.into_iter().map(|item| attribute(context, api, item)).collect::<Result<_>>()?;
+    described(api, doc, attributes)
+}
+
+/// The answer of a write, which hands nothing over: its attributes and `width` were shown
+/// before the write.
+pub(super) fn written_collection(db: &Database, api: Api, doc: &Document, width: Option<i64>) -> Result<Content> {
+    let attributes =
+        doc.documents("attributes")?.into_iter().map(|item| written_attribute(api, item)).collect::<Result<_>>()?;
+    let mut out = described(api, doc, attributes)?;
+    if let Some(width) = width {
+        out.set(key("bytesMax"), Plain::Int(db.adapter().limits().document_size));
+        out.set(key("bytesUsed"), Plain::Int(width));
+    }
+    Ok(out)
+}
+
+fn described(api: Api, doc: &Document, attributes: Vec<Content>) -> Result<Content> {
+    let mut out = output(&COLLECTION, doc, false, &[])?;
+    let security = if api == Api::Tables { "rowSecurity" } else { "documentSecurity" };
+    out.set(key(security), Plain::Bool(doc.boolean("documentSecurity").unwrap_or(false)));
+    let attributes = attributes.into_iter().map(Plain::Array).collect::<Vec<_>>();
+    let indexes =
+        doc.documents("indexes")?.iter().map(|item| index(api, item).map(Plain::Array)).collect::<Result<Vec<_>>>()?;
+    out.set(key(fields(api)), Plain::Array(Content::from_list(attributes)));
+    out.set(key("indexes"), Plain::Array(Content::from_list(indexes)));
+    out.set(key("bytesMax"), Plain::Int(0));
+    out.set(key("bytesUsed"), Plain::Int(0));
+    if api == Api::Vectors {
+        out.set(key("dimension"), Plain::Int(doc.get("dimension").map(to_long).unwrap_or_default()));
+    }
+    Ok(out)
+}
+
+pub(super) fn attribute(context: &mut ActionContext<'_>, api: Api, doc: Document) -> Result<Content> {
+    shown(api, doc)?.ok_or_else(|| context.refuse(Unported::SchemaModel))
+}
+
+/// The attribute in the answer of a write, which hands nothing over: it was shown before the write.
+pub(super) fn written_attribute(api: Api, doc: Document) -> Result<Content> {
+    shown(api, doc)?.ok_or_else(|| Error::internal("The attribute changed while it was written."))
+}
+
+/// The attribute's model, or none for one this process does not show.
+fn shown(api: Api, mut doc: Document) -> Result<Option<Content>> {
     decode_format_options(&mut doc);
     if doc.string("type").as_deref() == Some("biginteger") {
         doc.put("type", Value::from("bigint"));
@@ -158,7 +199,7 @@ pub(super) fn attribute(context: &mut ActionContext<'_>, api: Api, mut doc: Docu
                 let name = if name == "relatedCollection" && api == Api::Tables { "relatedTable" } else { name };
                 out.set(key(name), value);
             }
-            return Ok(out);
+            return Ok(Some(out));
         }
         "integer" | "bigint" | "double" | "float" => {
             out.set(key("min"), field("min"));
@@ -167,7 +208,7 @@ pub(super) fn attribute(context: &mut ActionContext<'_>, api: Api, mut doc: Docu
         "string" if matches!(format.as_str(), "ip" | "url" | "email" | "enum") => {
             if format == "enum" {
                 if !matches!(doc.get("elements"), Some(Value::Array(_))) {
-                    return Err(context.refuse(Unported::SchemaModel));
+                    return Ok(None);
                 }
                 out.set(key("elements"), field("elements"));
             }
@@ -180,14 +221,19 @@ pub(super) fn attribute(context: &mut ActionContext<'_>, api: Api, mut doc: Docu
             out.set(key("default"), field("default"));
             let encrypt = doc.strings("filters").iter().any(|f| f == "encrypt");
             out.set(key("encrypt"), Plain::Bool(encrypt));
-            return Ok(out);
+            return Ok(Some(out));
         }
         "datetime" => {
             out.set(key("format"), doc.get("format").map(to_plain).unwrap_or_else(|| Plain::from("datetime")));
         }
         "boolean" | "point" | "linestring" | "polygon" => {}
-        _ => return Err(context.refuse(Unported::SchemaModel)),
+        "object" if api == Api::Vectors => return Ok(Some(out)),
+        "vector" if api == Api::Vectors => {
+            out.set(key("size"), doc.get("size").map(to_plain).unwrap_or(Plain::Int(0)));
+            return Ok(Some(out));
+        }
+        _ => return Ok(None),
     }
     out.set(key("default"), field("default"));
-    Ok(out)
+    Ok(Some(out))
 }

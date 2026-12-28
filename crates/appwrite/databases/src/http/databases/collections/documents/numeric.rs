@@ -132,6 +132,23 @@ impl Input for Bound {
     }
 }
 
+/// [`Bound`] whose validator PHP does not wrap in `Nullable`.
+pub struct ProductBound(pub &'static str);
+
+impl Parameter for ProductBound {
+    fn metadata(&self) -> Json {
+        Field::AttributeBound(self.0).metadata()
+    }
+}
+
+impl Input for ProductBound {
+    type Output = <Bound as Input>::Output;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        Bound(self.0).read(context, name)
+    }
+}
+
 pub(crate) struct Mutation {
     pub database_id: String,
     pub collection_id: String,
@@ -151,7 +168,7 @@ pub(crate) async fn change(
     let Mutation { database_id, collection_id, document_id, key, value, bound, transaction_id } = mutation;
     let db = context.db()?;
     let (param, label) = match api {
-        Api::Collections => ("attribute", "Attribute"),
+        Api::Collections | Api::Documents | Api::Vectors => ("attribute", "Attribute"),
         Api::Tables => ("column", "Column"),
     };
     let parents = write::checked_parents(context, api, &db, &database_id, &collection_id).await?;
@@ -162,7 +179,7 @@ pub(crate) async fn change(
         if transaction.is_empty() {
             return Err(invalid());
         }
-        let max = staging::check(context, &transaction, id, 1, invalid)?;
+        let max = staging::check(context, api, &transaction, id, 1, invalid)?;
         let action = match change {
             Change::Increment => "increment",
             Change::Decrement => "decrement",
@@ -204,7 +221,7 @@ pub(crate) async fn change(
         &store,
         mutation,
         |doc| Some(doc),
-        None,
+        Default::default(),
         commit.observer(context, slot.is_ok()),
     );
     let (result, snapshot) = if slot.is_ok() {
@@ -212,12 +229,13 @@ pub(crate) async fn change(
     } else {
         (write.await, None)
     };
-    let pick = |document, row| if api == Api::Collections { document } else { row };
+    let pick = |document, row| if api != Api::Tables { document } else { row };
     let mut document = match result {
         Ok(document) => document,
         Err(e) if e.is_a(Kind::Conflict) => {
             return Err(Error::new(pick(ErrorType::DocumentUpdateConflict, ErrorType::RowUpdateConflict)));
         }
+        Err(e) if write::lost_lock(&e) => return Err(Error::contention(&e)),
         Err(e) if e.is_a(Kind::NotFound) || e.is_a(Kind::Authorization) => {
             // Read as the caller so an unreadable record also looks missing.
             if store.get_document(table, &document_id, Vec::new(), false).await?.is_empty() {
@@ -250,9 +268,11 @@ pub(crate) async fn change(
         }
         Err(e) => return Err(e.into()),
     };
+    // PHP would change the value a second time.
+    context.commit();
     document.put("$databaseId", Value::from(parents.database.id()));
     document.put(api.context_attribute(), Value::from(collection_id.as_str()));
-    context.resource_metric(write::METRIC_WRITES, 1, "database", parents.database.id(), &parents.database_sequence());
+    context.resource_metric(api.writes_metric(), 1, "database", parents.database.id(), &parents.database_sequence());
     let (mut response, payload) = model::render_written(context.render(), api, document)?;
     commit.schedule(&mut response, slot, snapshot.filter(|row| row.is_target(&parents.table, &document_id)));
     context.events().payload = Some(payload);

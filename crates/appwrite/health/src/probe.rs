@@ -96,7 +96,10 @@ mod tests {
 
     #[test]
     fn connection_refused_is_unhealthy() {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        // Bound but not listening, so that no other process gets the port.
+        let reserved = tokio::net::TcpSocket::new_v4().unwrap();
+        reserved.bind(([127, 0, 0, 1], 0).into()).unwrap();
+        let port = reserved.local_addr().unwrap().port();
         assert!(!healthy(port, TIMEOUT));
     }
 

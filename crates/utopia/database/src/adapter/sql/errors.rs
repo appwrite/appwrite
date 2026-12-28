@@ -8,7 +8,7 @@ use php_std::pcre;
 
 use super::{Engine, Sql};
 use crate::adapter::Adapter;
-use crate::error::{Error, Kind, UNIQUE_MESSAGE};
+use crate::error::{Error, Kind, Mark, UNIQUE_MESSAGE};
 use crate::storage;
 
 /// `MariaDB::INVALID_REGEX_ERRORS`: ER_REGEXP_ERROR, for a pattern PCRE
@@ -68,9 +68,10 @@ fn contains_ci(haystack: &str, needle: &str) -> bool {
     haystack.to_ascii_lowercase().contains(&needle.to_ascii_lowercase())
 }
 
-/// `MariaDB::getViolatedKey()`: the key a duplicate entry names.
+/// `MariaDB::getViolatedKey()`: the key a duplicate entry names, at the end of the message: the value
+/// before it is printed unescaped, so it may hold the same words.
 pub(crate) fn violated_key(message: &str) -> Option<String> {
-    first_group(br"/for key '(?:[^'.]*\.)?([^']+)'/", message.as_bytes())
+    first_group(br"/for key '(?:[^'.]*\.)?([^']+)'$/D", message.as_bytes())
         .map(|g| String::from_utf8_lossy(&g).into_owned())
 }
 
@@ -233,9 +234,26 @@ impl Sql {
             }
         };
         match found {
-            Some((kind, text)) => Error::new(kind, text).with_string_code(state.as_bytes()).with_previous(e),
+            Some((kind, text)) => {
+                let mut error = Error::new(kind, text).with_string_code(state.as_bytes()).with_previous(e);
+                if kind == Kind::Duplicate && self.names_document_key(&message) {
+                    error.mark(Mark::Identifier);
+                }
+                error
+            }
             None => e,
         }
+    }
+
+    /// Whether a duplicate's `message` names the document key as the one it collided on. One that
+    /// names no key the crate can read does not.
+    fn names_document_key(&self, message: &str) -> bool {
+        let columns = match self.engine {
+            Engine::MariaDb | Engine::MySql => return violated_key(message).as_deref() == Some(storage::UID),
+            Engine::Postgres => postgres_violated_columns(message),
+            Engine::Sqlite => sqlite_violated_columns(message),
+        };
+        columns.is_some() && is_document_key(&columns)
     }
 
     /// `MariaDB::processException()`'s mappings, with MySQL's
@@ -426,6 +444,47 @@ mod tests {
             mapped(&sqlite, driver("HY000", 1, "SQLSTATE[HY000]: General error: 1 integer overflow")),
             (Kind::Limit, "Value out of range".to_owned())
         );
+    }
+
+    /// PHP: `EngineErrorMappingTest::testADuplicateNamesTheDocumentIdOnlyWhenTheEngineDoes`.
+    #[utopia_async::test]
+    async fn a_duplicate_names_the_document_id_only_when_the_engine_does() {
+        let entry = |key: &str| driver("23000", 1062, &format!("Duplicate entry 'a' for key {key}"));
+        let detail = |columns: &str| driver("23505", 7, &format!("DETAIL:  Key ({columns})=(a) already exists."));
+        let constraint = |columns: &str| driver("23000", 19, &format!("19 UNIQUE constraint failed: {columns}"));
+        let mut cases = Vec::new();
+        for engine in [Engine::MariaDb, Engine::MySql] {
+            cases.extend([
+                (engine, entry("'orders._uid'"), Kind::Duplicate, true),
+                (engine, entry("'_uid'"), Kind::Duplicate, true),
+                (engine, entry("'orders.PRIMARY'"), Kind::Duplicate, false),
+                (engine, entry("'orders_perms._index1'"), Kind::Duplicate, false),
+                (engine, entry("'orders.slug'"), Kind::Unique, false),
+                (
+                    engine,
+                    driver("23000", 1062, "Duplicate entry 'for key '_uid'' for key 'orders.slug'"),
+                    Kind::Unique,
+                    false,
+                ),
+                (engine, entry("?"), Kind::Duplicate, false),
+            ]);
+        }
+        cases.extend([
+            (Engine::Postgres, detail("_uid"), Kind::Duplicate, true),
+            (Engine::Postgres, detail("_uid, _tenant"), Kind::Duplicate, true),
+            (Engine::Postgres, detail("slug"), Kind::Unique, false),
+            (Engine::Postgres, driver("23505", 7, "duplicate key"), Kind::Duplicate, false),
+            (Engine::Sqlite, constraint("orders._uid"), Kind::Duplicate, true),
+            (Engine::Sqlite, constraint("orders._uid, orders._tenant"), Kind::Duplicate, true),
+            (Engine::Sqlite, constraint("orders.slug"), Kind::Unique, false),
+            (Engine::Sqlite, driver("23000", 19, "19 constraint failed"), Kind::Duplicate, false),
+        ]);
+        for (engine, error, kind, identifier) in cases {
+            let context = format!("{engine:?}: {}", error.message());
+            let mapped = adapter(engine).await.process_exception(error);
+            assert_eq!((mapped.kind(), mapped.is_marked(Mark::Identifier)), (kind, identifier), "{context}");
+            assert_eq!(mapped.php_class().ends_with("\\Identifier"), identifier, "{context}");
+        }
     }
 
     /// PHP 10.5.4 `MariaDB::executeUpsertBatch()`: a subquery of two rows is

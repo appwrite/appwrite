@@ -10,6 +10,8 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Storage\Device;
+use Utopia\Storage\Device\DOSpaces;
+use Utopia\Storage\Device\Fallback;
 
 final class StorageTest extends TestCase
 {
@@ -155,6 +157,118 @@ final class StorageTest extends TestCase
 
             $this->assertSame($root, $device->getRoot());
             $this->assertTrue($this->refuses($device, 'outside/x'));
+        });
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function roots(): iterable
+    {
+        yield 'functions' => ['/storage/functions/app-project', 'code'];
+        yield 'sites' => ['/storage/sites/app-project', 'code'];
+        yield 'builds' => ['/storage/builds/app-project', 'code'];
+        yield 'every build' => ['/storage/builds', 'code'];
+        yield 'uploads' => ['/storage/uploads/app-project', 'files'];
+        yield 'imports' => ['/storage/imports/app-project', 'files'];
+        yield 'videos' => ['/storage/videos/app-project', 'files'];
+        yield 'a folder that starts like builds' => ['/storage/builds-old/app-project', 'files'];
+    }
+
+    #[DataProvider('roots')]
+    public function testCodeConnectionHoldsCodeOnly(string $root, string $bucket): void
+    {
+        $environment = [
+            ...$this->environment('s3', 'http://storage.invalid', 'files'),
+            '_APP_CONNECTIONS_STORAGE_CODE' => 's3://key:secret@host/code?region=us-east-1',
+        ];
+
+        $this->withEnvironment($environment, function () use ($root, $bucket): void {
+            $this->assertSame($bucket . $root, getDevice($root)->getRoot());
+        });
+
+        // Without a connection of its own, code stays with every other file.
+        $this->withEnvironment([...$environment, '_APP_CONNECTIONS_STORAGE_CODE' => ''], function () use ($root): void {
+            $this->assertSame('files' . $root, getDevice($root)->getRoot());
+        });
+    }
+
+    public function testExplicitConnectionWinsOverTheCodeConnection(): void
+    {
+        $environment = [
+            ...$this->environment('s3', 'http://storage.invalid', 'files'),
+            '_APP_CONNECTIONS_STORAGE_CODE' => 's3://key:secret@host/code?region=us-east-1',
+        ];
+
+        $this->withEnvironment($environment, function (): void {
+            $device = getDevice('/storage/builds/app-project', 's3://key:secret@host/other?region=us-east-1');
+
+            $this->assertSame('other/storage/builds/app-project', $device->getRoot());
+        });
+    }
+
+    public function testCodeFallbackCoversCodeOnly(): void
+    {
+        $environment = [
+            ...$this->environment('local', ''),
+            '_APP_CONNECTIONS_STORAGE' => 'dospaces://key:secret@host/files?region=fra1',
+            '_APP_CONNECTIONS_STORAGE_CODE' => '',
+            '_APP_CONNECTIONS_STORAGE_CODE_FALLBACK' => 'dospaces://key:secret@host/code?region=fra1',
+        ];
+
+        $this->withEnvironment($environment, function (): void {
+            foreach (['functions', 'sites', 'builds'] as $folder) {
+                $device = getDevice("/storage/{$folder}/app-project");
+
+                $this->assertInstanceOf(Fallback::class, $device);
+                $this->assertInstanceOf(DOSpaces::class, $device->getDevice());
+                $this->assertSame("/storage/{$folder}/app-project", $device->getRoot());
+            }
+
+            $this->assertInstanceOf(DOSpaces::class, getDevice('/storage/uploads/app-project'));
+            $this->assertInstanceOf(DOSpaces::class, getDevice('/storage/builds/app-project', 'dospaces://key:secret@host/other?region=fra1'));
+        });
+    }
+
+    public function testCodeFallbackRefusesLocalStorage(): void
+    {
+        $environment = [
+            ...$this->environment('local', ''),
+            '_APP_CONNECTIONS_STORAGE_CODE' => '',
+            '_APP_CONNECTIONS_STORAGE_CODE_FALLBACK' => 'dospaces://key:secret@host/code?region=fra1',
+        ];
+
+        $this->withEnvironment($environment, function (): void {
+            $this->expectExceptionMessage('_APP_CONNECTIONS_STORAGE_CODE_FALLBACK');
+            getDevice('/storage/builds/app-project');
+        });
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, string}>
+     */
+    public static function buildOutputs(): iterable
+    {
+        $files = 'dospaces://key:secret@host/files?region=fra1';
+
+        yield 'shared connection' => [['_APP_CONNECTIONS_STORAGE' => $files, '_APP_CONNECTIONS_STORAGE_CODE' => ''], 'files'];
+        yield 'path-style shared connection' => [['_APP_STORAGE_S3_ENDPOINT' => 'http://storage.invalid', '_APP_CONNECTIONS_STORAGE' => 's3://key:secret@host/files?region=us-east-1', '_APP_CONNECTIONS_STORAGE_CODE' => ''], 'files'];
+        yield 'code connection' => [['_APP_CONNECTIONS_STORAGE' => $files, '_APP_CONNECTIONS_STORAGE_CODE' => 'dospaces://key:secret@host/code?region=fra1'], 'code'];
+        yield 'code connection beside S3 settings' => [['_APP_STORAGE_DEVICE' => 's3', '_APP_CONNECTIONS_STORAGE_CODE' => 'dospaces://key:secret@host/code?region=fra1'], 'code'];
+        yield 'code connection with a fallback' => [['_APP_CONNECTIONS_STORAGE' => $files, '_APP_CONNECTIONS_STORAGE_CODE' => 'dospaces://key:secret@host/code?region=fra1', '_APP_CONNECTIONS_STORAGE_CODE_FALLBACK' => $files], 'code'];
+        yield 'path-style code connection' => [['_APP_STORAGE_DEVICE' => 's3', '_APP_STORAGE_S3_ENDPOINT' => 'http://storage.invalid', '_APP_CONNECTIONS_STORAGE_CODE' => 's3://key:secret@host/code?region=us-east-1'], 'code'];
+    }
+
+    /**
+     * The sidecar uploads a build by this URL and Appwrite reads it back through the builds device.
+     *
+     * @param  array<string, string>  $environment
+     */
+    #[DataProvider('buildOutputs')]
+    public function testBuildsUploadToTheBucketTheirDeviceReads(array $environment, string $bucket): void
+    {
+        $this->withEnvironment([...$this->environment('local', ''), ...$environment], function () use ($bucket): void {
+            $this->assertSame("s3://{$bucket}/storage/builds/app-project/deployment/code.tar.gz", Storage::output('project', 'deployment'));
         });
     }
 }

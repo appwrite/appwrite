@@ -6,7 +6,9 @@ mod support;
 use std::sync::Arc;
 
 use serde_json::json;
-use support::{ADA, ADMIN, BOB, CY, Commands, DEVICE, fake_redis, get, platform, pools, remove_databases, seed, send};
+use support::{
+    ADA, ADMIN, BOB, CY, Commands, DEVICE, fake_redis, get, key, platform, pools, remove_databases, seed, send,
+};
 use utopia_cache::Memory;
 
 /// A platform over the databases of `test`, with project `p1`'s `auths`.
@@ -130,6 +132,12 @@ async fn a_session_reads_its_identities_memberships_passkeys_and_factors() {
     assert_eq!(passkeys.body["total"], 1);
     assert_eq!(passkeys.body["passkeys"][0]["$id"], "k1");
     assert_eq!(get(&platform, "/v1/account/passkeys/k1", &[ADA]).await.body["$id"], "k1");
+    // A project key is no user, so it owns none of either.
+    let key = key(&["account"]);
+    for route in ["identities", "passkeys"] {
+        let keyed = get(&platform, &format!("/v1/account/{route}"), &[("x-appwrite-key", &key)]).await;
+        assert_eq!((keyed.status, &keyed.body), (200, &json!({"total": 0, route: []})));
+    }
     for id in ["k2", "k3", "t1", "missing"] {
         let answer = get(&platform, &format!("/v1/account/passkeys/{id}"), &[ADA]).await;
         assert_eq!((answer.status, answer.kind()), (404, "user_passkey_not_found"), "{id}");

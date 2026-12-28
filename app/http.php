@@ -354,7 +354,7 @@ $http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorke
         if (\is_dir(\dirname($consoleFeatures))) {
             try {
                 $features = [
-                    'providers' => $container->get('vcsProviders')(),
+                    'providers' => $container->get('vcsFactory')->getProviders(),
                     'reviews' => System::getEnv('_APP_REVIEWS_SECRET', '') !== '',
                 ];
                 $temporary = $consoleFeatures . '.tmp';

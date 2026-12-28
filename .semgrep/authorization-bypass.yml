@@ -1,0 +1,47 @@
+rules:
+  - id: rust.appwrite.authorization-bypass
+    message: >
+      Document permissions are turned off for a caller who may not be
+      privileged. set_status(false), disable() and Databases::unchecked()
+      drop them for everything that follows, and an unconditional
+      Authorization::skip() around get_document / find / find_one of a named
+      collection outside the allowlist returns rows the caller cannot read.
+      Skip one load, behind context.is_key() / context.is_privileged(), or
+      load with document permissions. Allowlisted: the collections of
+      skip-ungated-load. Request hooks (crates/appwrite/core) are out of scope.
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: correctness
+      technology: [rust]
+    paths:
+      include:
+        - "**/crates/appwrite/**"
+      exclude:
+        - "**/crates/appwrite/core/**"
+    patterns:
+      - pattern-either:
+          - pattern: $AUTH.set_status(false)
+          - pattern: $AUTH.disable()
+          - patterns:
+              - pattern: $DATABASES::unchecked()
+              - metavariable-regex:
+                  metavariable: $DATABASES
+                  regex: ^(?:[\w:]+::)?Databases$
+          - patterns:
+              - pattern: $AUTH.skip(<... $DB.$LOAD($COLLECTION, ...) ...>)
+              - metavariable-regex:
+                  metavariable: $LOAD
+                  regex: ^(?:get_document|find|find_one)$
+              - metavariable-regex:
+                  metavariable: $COLLECTION
+                  regex: ^"(?!(?:databases|collections|attributes|indexes|tables|columns|projects|projectKeys|platforms|keys|webhooks|monitors|monitorAlerts|escalations|rules|ruleRecords|buckets|functions|deployments|sites|builds|installations|repositories|vcsComments|reviews|reviewChats|reviewFindings|reviewLearnings|reviewUsage|schedules|variables|migrations|executions|topics|messages|providers|logs|cache|certificates|transactionLogs|notifications|transfers|users|teams|memberships|identities|targets|subscribers|sessions|devices|tokens|challenges|authenticators|insights|resourceTokens|pushLedger|videosProfiles|videosRenditions|videosCaptions|videosTimelines|videosRenditionsSegments|videosCaptionsSegments)"|bucket_|database_)
+              - pattern-not-inside: |
+                  if $CONTEXT.is_key() { ... <... $AUTH.skip(<... $DB.$LOAD($COLLECTION, ...) ...>) ...>; ... }
+              - pattern-not-inside: |
+                  if $CONTEXT.is_privileged() { ... <... $AUTH.skip(<... $DB.$LOAD($COLLECTION, ...) ...>) ...>; ... }
+              - pattern-not-inside: |
+                  if $CONTEXT.is_key() || $CONTEXT.is_privileged() { ... <... $AUTH.skip(<... $DB.$LOAD($COLLECTION, ...) ...>) ...>; ... }
+              - pattern-not-inside: |
+                  if $CONTEXT.is_privileged() || $CONTEXT.is_key() { ... <... $AUTH.skip(<... $DB.$LOAD($COLLECTION, ...) ...>) ...>; ... }
+      - pattern-not-inside: mod tests { ... }

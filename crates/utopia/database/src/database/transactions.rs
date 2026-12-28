@@ -15,6 +15,7 @@ use crate::capability::Capability;
 use crate::document::Document;
 use crate::error::{Error, Kind, Mark, Result};
 use crate::event::{Domain, Event};
+use crate::hook::Lifecycle;
 use crate::value::Value;
 
 /// The state of an open invalidation scope: what its writes blocked and
@@ -85,6 +86,9 @@ pub(crate) enum AfterCommit {
     /// A document purge to announce, also after a commit that could not be
     /// confirmed.
     Purge(PurgeEvent),
+    /// A document update to hand to the hooks that waited for the commit, also after one that
+    /// could not be confirmed.
+    Update { tenant: Value, event: Box<Domain>, listeners: Vec<Arc<dyn Lifecycle>> },
     /// A callback run only after a confirmed commit.
     Confirmed(Box<dyn FnOnce() + Send + Sync>),
 }
@@ -351,6 +355,12 @@ impl Database {
         for callback in queued {
             let event = match callback {
                 AfterCommit::Purge(event) => event,
+                AfterCommit::Update { tenant, event, listeners } => {
+                    if let Err(e) = self.with_tenant(tenant, self.dispatch(&event, &listeners)).await {
+                        failure.get_or_insert(e);
+                    }
+                    continue;
+                }
                 AfterCommit::Confirmed(callback) => {
                     if confirmed {
                         callback();
@@ -506,7 +516,7 @@ impl Database {
 
     /// Whether `error` was raised after its outermost transaction committed
     /// (`failedAfterCommit()`).
-    pub(crate) fn failed_after_commit(&self, error: &Error) -> bool {
+    pub fn failed_after_commit(&self, error: &Error) -> bool {
         error.is_marked(Mark::Committed)
     }
 

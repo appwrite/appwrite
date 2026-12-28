@@ -45,7 +45,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let Some(user) = context.user().cloned() else {
         return Err(Error::new(ErrorType::UserNotFound));
     };
-    check_current(&user, &password).await?;
+    check_current(context, &user, &password).await?;
     let first = !has_password(&user);
     let pwned = match first {
         true => first_password_policies(context, &user, &password, Some(&email), user.phone.as_deref()).await?,
@@ -75,6 +75,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));
     }
 
+    context.commit();
     let user = match change_address(&db, &user, &password, "email", &email, updates, first).await {
         Ok(user) => user?,
         Err(e) if e.is_a(utopia_database::Kind::Duplicate) => return Err(Error::new(ErrorType::GeneralBadRequest)),

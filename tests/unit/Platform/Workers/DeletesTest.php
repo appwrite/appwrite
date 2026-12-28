@@ -15,6 +15,7 @@ use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Execution\Store as ExecutionStore;
+use Appwrite\Locking\Locks;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Workers\Deletes;
 use Appwrite\Schedule\Source\Functions as FunctionSchedules;
@@ -23,6 +24,7 @@ use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Appwrite\Messaging\Adapter\Fakes\RecordingPubSub;
+use Tests\Unit\Locking\FakeLocks;
 use Utopia\Bus\Bus;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
@@ -590,7 +592,7 @@ final class DeletesTest extends TestCase
         $redis->method('eval')->willReturnOnConsecutiveCalls(1, 0);
         $lock = (new Distributed($redis, 'upload'))->adopt('token');
 
-        $this->runMaintenance($device, fn (string $key, int $ttl, callable $callback) => $callback($lock));
+        $this->runMaintenance($device, new FakeLocks(fn (string $key, int $ttl, callable $callback) => $callback($lock)));
 
         $this->assertFalse($this->database->getDocument($collection, 'failing')->isEmpty(), 'a resumed upload keeps its row and bytes');
     }
@@ -760,7 +762,7 @@ final class DeletesTest extends TestCase
         );
     }
 
-    private function runMaintenance(Device $deviceForFiles, ?callable $locks = null): void
+    private function runMaintenance(Device $deviceForFiles, ?Locks $locks = null): void
     {
         $project = new Document(['$id' => 'project', '$sequence' => '1']);
         (new Deletes())->action(

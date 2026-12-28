@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use super::super::filters::key_text;
 use super::super::transactions::AfterCommit;
@@ -11,14 +12,15 @@ use super::super::{Callback, Database, internal_attributes};
 use super::create::php_empty;
 use super::joins::batch_size;
 use super::numeric::document_security;
-use super::update::{keep_stored, undecoded};
+use super::read::empty;
+use super::update::{decode_failed, is_as_read, keep_stored, undecoded};
 use crate::adapter::Adapter;
 use crate::attribute::Attribute;
 use crate::cache::Target;
 use crate::change::Change;
 use crate::collection::Collection;
 use crate::document::{self, Document};
-use crate::error::{Error, Kind, Result};
+use crate::error::{Error, Kind, Mark, Result};
 use crate::event::{Domain, Event, Written};
 use crate::operator::Operator;
 use crate::permission::PermissionType;
@@ -30,6 +32,10 @@ use crate::value::{Ext, Str, Value, to_text};
 /// How many times a batch whose create collided with a concurrent write runs
 /// again (`CREATE_RETRIES`).
 const CREATE_RETRIES: usize = 2;
+
+/// How many times a locking read that no transaction encloses runs again
+/// after a deadlock (`DEADLOCK_RETRIES`).
+const DEADLOCK_RETRIES: u64 = 2;
 
 /// The most documents one locking read asks for (`LOCK_BATCH_SIZE`). For more, MariaDB scans and
 /// locks the whole table even when told which index to read.
@@ -155,6 +161,15 @@ type Committed = Arc<Mutex<Option<(Working, HashSet<usize>)>>>;
 /// of each document the batch created (`Exception\Collision`).
 type Collided = (Error, HashSet<String>);
 
+/// Whether a create of which no document is found stored any more collided with one deleted since,
+/// so that it can run again (`mayCreateAgain()`): only when the engine named the document id as the
+/// colliding key, and no two of the created ids differ only in case, as those collide with each
+/// other.
+fn may_create_again(duplicate: &Error, created: &HashSet<String>) -> bool {
+    let folded: HashSet<String> = created.iter().map(|key| key.to_ascii_lowercase()).collect();
+    duplicate.is_marked(Mark::Identifier) && folded.len() == created.len()
+}
+
 /// A document an upsert prepared (`prepareUpsert()`'s result).
 enum Prepared {
     /// The change to write.
@@ -169,6 +184,31 @@ enum Merged {
     Changed(Document),
     /// The document as compared, which leaves the stored one unchanged.
     Unchanged(Document),
+}
+
+/// Runs a locking read that no transaction encloses, and runs it again after
+/// a deadlock or a serialization failure, at most [`DEADLOCK_RETRIES`] times
+/// (`repeatOnDeadlock()`). A lock wait timeout is returned at once, as it
+/// already waited the engine's limit.
+async fn repeat_on_deadlock<T, F, Fut>(mut read: F) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    let mut attempt = 0;
+    loop {
+        match read().await {
+            Err(error)
+                if attempt < DEADLOCK_RETRIES
+                    && error.kind() == Kind::Contention
+                    && matches!(error.state(), Some("40001" | "40P01")) =>
+            {
+                attempt += 1;
+                utopia_async::sleep(Duration::from_millis(50 * attempt)).await;
+            }
+            result => return result,
+        }
+    }
 }
 
 impl Database {
@@ -537,13 +577,15 @@ impl Database {
     /// (`upsertBatch()`). A document with no stored document is created, and
     /// a concurrent write that created it first fails the batch: when the
     /// failed write ran in a transaction, which rolls the whole batch back,
-    /// the batch runs again, finding it stored, at most [`CREATE_RETRIES`]
-    /// times. Without a transaction the writes before it stay applied, so
-    /// running them again could apply an increase twice: the failure is
-    /// returned instead.
+    /// the batch runs again, at most [`CREATE_RETRIES`] times. It then finds
+    /// the document stored, or, when it was deleted meanwhile and no
+    /// transaction encloses the upsert, creates it. Without a transaction the
+    /// writes before it stay applied, so running them again could apply an
+    /// increase twice: the failure is returned instead.
     ///
     /// Fails ([`crate::Kind::Duplicate`]) when the create collided with
-    /// nothing a locked read finds stored, or on its last attempt.
+    /// nothing a locked read finds stored and may not run again
+    /// ([`may_create_again`]), or on its last attempt.
     async fn upsert_batch(
         &self,
         upsert: &Upsert<'_>,
@@ -555,10 +597,16 @@ impl Database {
         let mut attempt = 0;
         loop {
             // Populated from the locked rows instead
-            let find = self.find_documents_to_upsert(upsert.collection, input, failure.is_some());
-            let stored = self.skip_relationships(find).await?;
+            let lock = failure.is_some();
+            let find = || self.skip_relationships(self.find_documents_to_upsert(upsert.collection, input, lock));
+            let stored = if lock && !upsert.adapter.in_transaction() {
+                Box::pin(repeat_on_deadlock(find)).await?
+            } else {
+                find().await?
+            };
             if let Some((duplicate, created)) = failure.take()
                 && !stored.iter().any(|(key, _)| created.contains(key))
+                && (upsert.adapter.in_transaction() || !may_create_again(&duplicate, &created))
             {
                 return Err(duplicate);
             }
@@ -761,10 +809,11 @@ impl Database {
             keep_permissions = stored == given;
         }
 
-        let changed = !extracted.operators.is_empty()
+        let changed = old.is_empty()
+            || !extracted.operators.is_empty()
             || upsert.increase.is_some_and(|increase| !increase.is_empty())
             || !keep_permissions
-            || changes_stored(old, &updates, upsert);
+            || changes_stored(old, &updates, upsert)?;
 
         // Checked before the unchanged skip below: otherwise a caller without permission could
         // tell an unchanged copy of a document it cannot read (skipped) from any other payload
@@ -793,7 +842,7 @@ impl Database {
         } else {
             crate::datetime::now_after(old.updated_at().filter(|updated_at| !updated_at.is_empty()))?
         };
-        let id = if document.id().is_empty() { crate::id::unique()? } else { document.id().to_owned() };
+        let id = if empty(document.id()) { crate::id::unique()? } else { document.id().to_owned() };
         document
             .put(document::ID, Value::Str(Str::from(id)))
             .put(document::COLLECTION, Value::Str(Str::from(collection.id())))
@@ -1118,20 +1167,29 @@ fn keep_stored_relationship(document: &mut Document, row: &Document, attribute: 
 
 /// Whether an upsert's `updates` differ from the stored document's
 /// attributes (`changesStored()`). Omitted declared attributes keep their
-/// stored values, so only omitted undeclared ones are removals.
-fn changes_stored(old: &Document, updates: &[(String, Value)], upsert: &Upsert<'_>) -> bool {
+/// stored values, so only omitted undeclared ones are removals. What was read
+/// of a value that does not decode only equals itself: an empty value given
+/// for it replaces it.
+fn changes_stored(old: &Document, updates: &[(String, Value)], upsert: &Upsert<'_>) -> Result<bool> {
     let stored = old.attributes();
-    let differs = updates.iter().any(|(key, value)| {
+    for (key, value) in updates {
         let previous = stored.get_str(key).cloned().unwrap_or(Value::Null);
-        !previous.loose_eq(value)
-    });
-    differs
-        || stored.keys().any(|key| {
-            let key = key_text(&key);
-            !upsert.internal.contains(&key.as_str())
-                && !upsert.attributes.iter().any(|declared| declared.key == key)
-                && !updates.iter().any(|(updated, _)| *updated == key)
-        })
+        let declared = upsert.attributes.iter().find(|declared| declared.key == *key);
+        let same = if declared.is_some_and(|attribute| decode_failed(attribute, &previous)) {
+            is_as_read(key, value, &previous)?
+        } else {
+            previous.loose_eq(value)
+        };
+        if !same {
+            return Ok(true);
+        }
+    }
+    Ok(stored.keys().any(|key| {
+        let key = key_text(&key);
+        !upsert.internal.contains(&key.as_str())
+            && !upsert.attributes.iter().any(|declared| declared.key == key)
+            && !updates.iter().any(|(updated, _)| *updated == key)
+    }))
 }
 
 /// Names each operator `document` holds that names no attribute after the

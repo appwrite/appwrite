@@ -107,6 +107,12 @@ impl ReceiptLog {
         (log, tracing::subscriber::set_default(subscriber))
     }
 
+    /// What follows `message` in each line that has it.
+    fn fields(&self, message: &str) -> Vec<String> {
+        let log = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        log.lines().filter_map(|line| line.split_once(message)).map(|(_, fields)| fields.trim().to_owned()).collect()
+    }
+
     fn lines(&self) -> Vec<String> {
         String::from_utf8(self.0.lock().unwrap().clone())
             .unwrap()
@@ -959,13 +965,10 @@ async fn rows_are_created_and_updated() {
     assert_eq!(updated.status, 200, "{}", updated.raw);
     assert_eq!(updated.body["name"], "Grace Hopper");
     let lines = log.lines();
-    assert_eq!(lines.len(), 2, "{lines:?}");
-    assert!(lines[0].contains("createRow") && lines[1].contains("updateRow"), "{lines:?}");
-    let target = |line: &str| {
-        line.split_whitespace().filter(|part| part.contains("_sequence=")).map(str::to_owned).collect::<Vec<_>>()
-    };
-    assert_eq!(target(&lines[0]).len(), 4, "{lines:?}");
-    assert_eq!(target(&lines[0]), target(&lines[1]));
+    // The committed update is counted, not logged.
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("createRow"), "{lines:?}");
+    assert_eq!(lines[0].split_whitespace().filter(|part| part.contains("_sequence=")).count(), 4, "{lines:?}");
     remove_databases("rows-write");
 }
 
@@ -1251,6 +1254,7 @@ async fn upsert_defaults_inherits_and_checks_only_supplied_permissions() {
 
 #[utopia_async::test]
 async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
+    let (log, _guard) = ReceiptLog::capture();
     let stack = stack("numeric-changes").await;
     let document = format!("{BOOKS}/b1");
     let row = "/v1/tablesdb/legacy/tables/books/rows/b1";
@@ -1295,6 +1299,27 @@ async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
     assert_eq!(denied.kind(), "user_unauthorized", "{}", denied.raw);
     let unreadable = call(&stack, "PATCH", &increment, &[], json!({})).await;
     assert_eq!(unreadable.kind(), "document_not_found", "{}", unreadable.raw);
+
+    let gone = keyed(&stack, "PATCH", &format!("{BOOKS}/absent/pages/decrement"), json!({})).await;
+    assert_eq!(gone.kind(), "document_not_found", "{}", gone.raw);
+
+    // Every refusal is logged with its reason, and nothing else of the request.
+    let documents = "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute";
+    let rows = "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column";
+    let refusals = [
+        (documents, "increment", 400, "attribute_limit_exceeded"),
+        (rows, "decrement", 400, "column_limit_exceeded"),
+        (rows, "increment", 400, "attribute_type_invalid"),
+        (rows, "increment", 404, "column_not_found"),
+        (rows, "decrement", 400, "general_argument_invalid"),
+        (documents, "increment", 401, "user_unauthorized"),
+        (documents, "increment", 404, "document_not_found"),
+        (documents, "decrement", 404, "document_not_found"),
+    ];
+    let expected = refusals.map(|(route, change, status, error)| {
+        format!("method=\"PATCH\" route=\"{route}/{change}\" project=\"p1\" request_mode=\"default\" status={status} error=\"{error}\"")
+    });
+    assert_eq!(log.fields("request refused"), expected);
 
     support::transaction_collections(&stack.seeded.db).await;
     let tx = keyed(&stack, "POST", "/v1/databases/transactions", json!({})).await;
