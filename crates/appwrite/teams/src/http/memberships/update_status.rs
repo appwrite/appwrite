@@ -234,6 +234,7 @@ async fn accept(
                     db.create_document("sessions", document).await?;
                 }
             }
+            db.silent(db.purge_cached_document("users", &user.id)).await?;
             Ok(Ok(Acceptance { confirmed: Membership::from(&updated), claimed, verified_email }))
         })
     }))
