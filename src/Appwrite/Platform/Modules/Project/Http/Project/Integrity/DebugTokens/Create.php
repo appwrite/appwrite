@@ -42,7 +42,7 @@ class Create extends Action
                 group: 'integrity',
                 name: 'createIntegrityDebugToken',
                 description: <<<EOT
-                Create a debug token, so an app on a simulator, an emulator or a CI runner, which cannot pass Play Integrity or App Attest, can still get integrity tokens. The app exchanges the secret with [Create debug token](/docs/references/cloud/client-web/integrity#createDebugToken). The secret is returned only once, here. Requests from debug tokens are counted apart from verified ones. Never ship a debug token in a released app; delete it when it is no longer needed.
+                Create a debug token, so an app on a simulator, an emulator or a CI runner, which cannot pass Play Integrity or App Attest, can still get integrity tokens. The app exchanges the secret with [Create debug token](/docs/references/cloud/client-android/integrity#createDebugToken). The secret is returned only once, here. Requests from debug tokens are counted apart from verified ones. Never ship a debug token in a released app; delete it when it is no longer needed.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
