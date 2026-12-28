@@ -102,18 +102,12 @@ fn configured_host(setting: &str) -> String {
     if value.contains("://") { host(value) } else { host(&format!("http://{value}")) }.to_lowercase()
 }
 
+/// Hosts of this deployment a caller may name as a source. The internal migration host is left out:
+/// only the worker, which fills it in itself, reaches the API over the internal network.
 pub(super) fn deployment(host: &str) -> bool {
-    let mut hosts = Vec::new();
     let domain = configured_host("_APP_DOMAIN");
-    if !domain.is_empty() {
-        hosts.push(format!("*.{domain}"));
-        hosts.push(domain);
-    }
-    let internal = configured_host("_APP_MIGRATION_HOST");
-    if !internal.is_empty() {
-        hosts.push(internal);
-    }
-    !hosts.is_empty() && Hostname::new(hosts).is_valid(&Value::String(host.to_lowercase()))
+    !domain.is_empty()
+        && Hostname::new(vec![format!("*.{domain}"), domain]).is_valid(&Value::String(host.to_lowercase()))
 }
 
 pub(super) async fn public(host: &str) -> Result<()> {

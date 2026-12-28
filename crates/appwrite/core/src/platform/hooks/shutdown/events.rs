@@ -9,14 +9,13 @@ use bytes::Bytes;
 use futures_util::TryStreamExt;
 use php_std::json::Flags;
 use serde_json::Value;
-use serde_json::value::RawValue;
 use utopia_database::{Database, PermissionType, Query};
 
 use super::{Job, raw};
 use crate::database::Databases;
 use crate::database::documents::Attributes;
 use crate::database::memberships::PRIVACY as MEMBERSHIP_PRIVACY;
-use crate::event::{self, FunctionMessage, WebhookMessage};
+use crate::event::{self, FunctionMessage, Text, WebhookMessage};
 use crate::platform::hooks::resources::database_listeners::function_events_key;
 
 /// For both tries of the functions events lookup together.
@@ -28,7 +27,7 @@ impl Job {
         events: &[String],
         pattern: &str,
         params: &[(String, String)],
-        payload: &RawValue,
+        payload: &Text<'_>,
     ) {
         let Some(first) = events.first() else { return };
         // Rules, migrations, monitors, deployments, a database's columns, attributes and indexes,
@@ -53,13 +52,12 @@ impl Job {
         }
         // The member comes from the payload as rendered, before the fields
         // realtime leaves out (`fromPayload()` reads the whole payload).
-        let member = serde_json::from_slice::<Value>(&self.payload)
-            .ok()
-            .and_then(|p| p.get("userId").and_then(Value::as_str).map(str::to_owned));
+        let member =
+            crate::answer::read(&self.payload).and_then(|p| p.get("userId").and_then(Value::as_str).map(str::to_owned));
         let target = match (&self.database, &self.bucket) {
             (Some(database), _) => {
                 // `fromPayload()` reads the payload as rendered, before the sensitive keys go.
-                let payload = serde_json::from_slice::<Value>(&self.payload).unwrap_or(Value::Null);
+                let payload = crate::answer::read(&self.payload).unwrap_or(Value::Null);
                 event::database_realtime_target(
                     first,
                     &database.id,
@@ -69,15 +67,15 @@ impl Job {
                 )
             }
             (None, Some(bucket)) => {
-                let payload = serde_json::from_slice::<Value>(&self.payload).unwrap_or(Value::Null);
+                let payload = crate::answer::read(&self.payload).unwrap_or(Value::Null);
                 event::bucket_realtime_target(first, &payload, &bucket.read, bucket.file_security)
             }
             (None, None) if first.starts_with("functions.") => {
-                let payload = serde_json::from_slice(&self.payload).unwrap_or(Value::Null);
+                let payload = crate::answer::read(&self.payload).unwrap_or(Value::Null);
                 event::execution_realtime_target(first, &self.project.id, &payload)
             }
             (None, None) if pattern.starts_with("presences.") => {
-                let payload = serde_json::from_slice(&self.payload).unwrap_or(Value::Null);
+                let payload = crate::answer::read(&self.payload).unwrap_or(Value::Null);
                 event::presence_realtime_target(pattern, params, &payload)
             }
             (None, None) if pattern.starts_with("reports.") => {
@@ -107,8 +105,10 @@ impl Job {
             } else {
                 // `Realtime::getRealtimePayload()`: the sensitive keys, and the
                 // membership fields the project's privacy policy hides, left out.
-                let mut trimmed: serde_json::Map<String, Value> =
-                    serde_json::from_slice(&self.payload).unwrap_or_default();
+                let mut trimmed = match crate::answer::read(&self.payload) {
+                    Some(Value::Object(fields)) => fields,
+                    _ => serde_json::Map::new(),
+                };
                 trimmed.retain(|k, _| !self.sensitive.iter().any(|s| s == k) && !hidden.contains(&k.as_str()));
                 // A payload left with no key is PHP's empty array.
                 let bytes = if trimmed.is_empty() {

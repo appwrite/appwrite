@@ -582,6 +582,34 @@ fn migration_report() -> Model {
         0,
         180,
     );
+    model.required(
+        "analytics-hostnames",
+        "integer",
+        "Number of days of analytics hostname breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-channels",
+        "integer",
+        "Number of days of analytics channel breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-utm-contents",
+        "integer",
+        "Number of days of analytics UTM content breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-utm-terms",
+        "integer",
+        "Number of days of analytics UTM term breakdowns to be imported.",
+        0,
+        180,
+    );
     model
 }
 

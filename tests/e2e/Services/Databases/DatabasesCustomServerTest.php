@@ -1496,6 +1496,22 @@ final class DatabasesCustomServerTest extends Scope
                 $this->assertSame($cleared['body'], $stored['body']);
             }
         }
+
+        $runtimes = [[$this->php, $key], [$this->rust, $key + ['x-appwrite-fallback' => '1']]];
+        foreach (['/databases', '/tablesdb'] as $path) {
+            foreach ($runtimes as [$writer, $headers]) {
+                $id = Id::unique();
+                $created = $this->php->call(Client::METHOD_POST, $path, $key, ['databaseId' => $id, 'name' => 'Removable']);
+                $this->assertSame(201, $created['headers']['status-code']);
+                $deleted = $writer->call(Client::METHOD_DELETE, "$path/$id", $headers, followRedirects: false);
+                $this->assertSame(204, $deleted['headers']['status-code']);
+                foreach ($runtimes as [$reader, $credentials]) {
+                    $gone = $reader->call(Client::METHOD_GET, "$path/$id", $credentials, followRedirects: false);
+                    $this->assertSame(404, $gone['headers']['status-code']);
+                    $this->assertSame('database_not_found', $gone['body']['type']);
+                }
+            }
+        }
     }
 
     #[Group('rustReads')]

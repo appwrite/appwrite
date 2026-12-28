@@ -81,9 +81,12 @@ class Update extends Action
             throw new Exception(Exception::PROVIDER_INCORRECT_TYPE);
         }
 
-        // Every update stores the credentials again, which would lose the ones that can't be decrypted.
-        if ($provider->getAttribute('credentials') === false) {
-            throw new Exception(Exception::GENERAL_UNKNOWN, "The provider's stored credentials can't be decrypted.", 500);
+        $credentials = $provider->getAttribute('credentials');
+        if ($credentials === false) {
+            if (\is_null($isEuRegion) || empty($apiKey) || empty($domain)) {
+                throw new Exception(Exception::GENERAL_UNKNOWN, "The provider's stored credentials can't be decrypted.", 500);
+            }
+            $credentials = [];
         }
 
         if (!empty($name)) {
@@ -109,8 +112,6 @@ class Update extends Action
         }
 
         $provider->setAttribute('options', $options);
-
-        $credentials = $provider->getAttribute('credentials');
 
         if (!\is_null($isEuRegion)) {
             $credentials['isEuRegion'] = $isEuRegion;

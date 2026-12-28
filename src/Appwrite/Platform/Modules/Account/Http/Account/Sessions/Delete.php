@@ -112,22 +112,24 @@ class Delete extends Action
                 continue;
             }
 
-            $dbForProject->deleteDocument('sessions', $session->getId());
+            $dbForProject->withTransaction(function () use ($dbForProject, $user, $session) {
+                // If the session was the active one on an account switching device, the device is
+                // left with no active session. The caller picks one again with updateDeviceSession.
+                $deviceId = $session->getAttribute('deviceId', '');
+                if (!empty($deviceId)) {
+                    $dbForProject->getAuthorization()->skip(function () use ($dbForProject, $deviceId, $session) {
+                        $device = $dbForProject->getDocument('devices', $deviceId);
+                        if (!$device->isEmpty() && $device->getAttribute('activeSessionId') === $session->getId()) {
+                            $dbForProject->updateDocument('devices', $deviceId, new Document([
+                                'activeSessionId' => '',
+                                'activeSessionInternalId' => '',
+                            ]));
+                        }
+                    });
+                }
 
-            // If the session was the active one on an account switching device, the device is
-            // left with no active session. The caller picks one again with updateDeviceSession.
-            $deviceId = $session->getAttribute('deviceId', '');
-            if (!empty($deviceId)) {
-                $dbForProject->getAuthorization()->skip(function () use ($dbForProject, $deviceId, $session) {
-                    $device = $dbForProject->getDocument('devices', $deviceId);
-                    if (!$device->isEmpty() && $device->getAttribute('activeSessionId') === $session->getId()) {
-                        $dbForProject->updateDocument('devices', $deviceId, new Document([
-                            'activeSessionId' => '',
-                            'activeSessionInternalId' => '',
-                        ]));
-                    }
-                });
-            }
+                User::endSessions($dbForProject, $user->getId(), [$session->getId()]);
+            });
 
             unset($sessions[$key]);
 

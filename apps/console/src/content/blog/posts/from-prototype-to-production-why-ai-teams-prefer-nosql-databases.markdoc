@@ -3,20 +3,21 @@ layout: post
 title: "From prototype to production: Why AI teams prefer NoSQL databases"
 description: Learn why AI teams prefer NoSQL databases when scaling from prototype to production, covering data velocity, schema flexibility, horizontal scaling, and real-world use cases.
 date: 2026-04-03
+lastUpdated: 2026-12-28
 cover: /images/blog/from-prototype-to-production-why-ai-teams-prefer-nosql-databases/cover.avif
-timeToRead: 5
+timeToRead: 6
 author: aditya-oberai
 category: products
 featured: false
 faqs:
   - question: "Why do AI teams prefer NoSQL databases over relational ones?"
-    answer: "AI data structures change constantly as models, prompts, and pipelines evolve. NoSQL document stores let teams add new fields and store nested data without schema migrations, which keeps iteration fast. Relational databases can handle JSON columns, but they were not designed for the level of schema churn that AI products generate."
+    answer: "AI data structures change constantly as models, prompts, and pipelines evolve. Document databases let teams add new fields and store nested data without constant schema migrations, keeping iteration fast."
   - question: "Is NoSQL faster than SQL for AI workloads?"
-    answer: "NoSQL is not inherently faster, but it is better suited to the patterns AI workloads create: high write throughput, semi-structured logs, and horizontal scaling. For relational, transactional data, well tuned SQL is often faster. The right answer is usually both, used for different layers of the stack."
+    answer: "NoSQL is not inherently faster, but it is well suited to high write throughput and semi-structured logs. For structured transactional data, relational SQL is often faster. Many production AI apps use both inside the same platform."
   - question: "When should I still use a relational database in an AI system?"
-    answer: "Use SQL for billing, payments, audit logs, compliance reporting, and any data that is strictly relational and transactional. ACID guarantees, mature tooling, and predictable query performance still make relational databases the right tool for those layers. Most production AI systems run SQL and NoSQL together."
-  - question: "Can I use MongoDB with Appwrite?"
-    answer: "Yes. Appwrite's self hosted, open source version supports MongoDB as a database backend. During installation you can choose MongoDB and Appwrite will configure and manage it automatically, with no changes to the API or SDKs you already use."
+    answer: "Use relational tables or SQL for billing, payments, user records, and structured reporting. Most production AI systems combine document, vector, and SQL databases rather than forcing one engine to do everything."
+  - question: "How does Appwrite support document, vector, and SQL databases?"
+    answer: "On Appwrite Cloud, a single project includes [Appwrite DocumentsDB](/docs/products/databases/documentsdb) for flexible documents, [Appwrite VectorsDB](/docs/products/databases/vectorsdb) for built-in vector search, [Appwrite TablesDB](/docs/products/databases/tablesdb) for structured tables with joins and aggregations, and [Managed PostgreSQL 19](/products/postgres) for direct SQL and pgvector. Self-hosted Appwrite is also BSD 3-Clause open source."
   - question: "What kinds of AI data fit document databases best?"
     answer: "Prompts and responses, tool call traces, model outputs, embeddings metadata, user feedback, and observability logs all fit document storage well. They are nested, variable in shape, and frequently change as the product evolves, which is exactly what document databases optimize for."
   - question: "How do NoSQL databases handle horizontal scaling?"
@@ -84,22 +85,19 @@ NoSQL databases aren't the right tool for every layer of an AI system, and the t
 
 The pattern in most mature AI products isn't NoSQL replacing SQL, it's both, used deliberately. A relational database handles the structured, transactional core. A NoSQL database handles the dynamic, high-velocity AI layer on top. Teams should not force a single database to do everything.
 
-# MongoDB as the NoSQL foundation for AI workloads
+# Combining DocumentsDB, VectorsDB, TablesDB, and Managed PostgreSQL in Appwrite
 
-Among NoSQL databases, [MongoDB](https://mongodb.com) has become one of the most widely adopted for production AI systems, and for good reason. Its document model maps naturally to the variable, nested data AI pipelines generate. It handles high write throughput out of the box, scales horizontally through sharding, and lets teams add new fields or change data structures without migrations or downtime.
+You should not have to choose between a document store, a standalone vector database, and a relational database, or pay separate vendors to run them side by side. **Appwrite** gives AI teams all four inside one project:
 
-Key reasons AI teams reach for MongoDB at scale:
+- **[Appwrite DocumentsDB](/docs/products/databases/documentsdb):** Store prompts, tool traces, nested model outputs, and telemetry with flexible document schemas.
+- **[Appwrite VectorsDB](/docs/products/databases/vectorsdb):** Store embeddings and run similarity search for RAG and semantic retrieval right next to your app data, with Auth-linked permissions.
+- **[Appwrite TablesDB](/docs/products/databases/tablesdb):** Model structured application tables with server-side joins, aggregations, and simple table and row permissions.
+- **[Managed PostgreSQL 19](/products/postgres) on Appwrite Cloud:** Spin up dedicated PostgreSQL with direct SQL, connection pooling, database branches, point-in-time recovery, and `pgvector` whenever you need full SQL.
 
-- **Flexible document model.** Store prompts, model outputs, embeddings, and metadata as nested documents without a fixed schema, exactly how AI data is shaped in practice.
-- **High write throughput.** Handles the continuous, write-heavy workloads that fraud detection, recommendation engines, and AI logging pipelines demand.
-- **Horizontal scalability.** Sharding distributes data across nodes as workloads grow, without hitting the ceiling of a single vertically scaled server.
-- **High availability.** Replica sets keep multiple copies of data in sync, with automatic failover so infrastructure events don't become service outages.
-- **Schema flexibility.** New model versions and pipeline changes can be stored immediately, without coordinating a database migration across the team.
-
-For teams building on Appwrite, MongoDB support is now available in the open-source, self-hosted version. When you set up a new self-hosted instance, Appwrite's installation wizard lets you choose MongoDB as your database backend, it spins up and manages its own MongoDB instance automatically, with no manual configuration required. Your API and SDK behavior stays exactly the same. Only the storage engine changes.
+Every Appwrite Pro plan (`$25/mo`) includes `$10/mo` in database compute credits, covering one Starter dedicated database at no extra cost.
 
 # Final thoughts
 
-Moving from prototype to production is where AI projects get hard, and the database is one of the first places the friction shows up. NoSQL databases give AI teams the flexibility to evolve data structures as the product grows, the throughput to handle high-velocity AI workloads, and the scalability to absorb growth without a complete infrastructure overhaul.
+Moving from prototype to production is where AI projects get hard, and forcing every workload into one rigid database or stitching together five separate cloud vendors slows your team down fast.
 
-Building a production AI system also means handling auth, APIs, storage, and real-time capabilities alongside the database, and that infrastructure adds up fast. Appwrite is an open-source backend platform built for exactly this: everything an AI team needs to go from prototype to production, without the overhead of building and maintaining it yourself. If you're scaling an AI product and want to move faster, [self-host Appwrite with MongoDB configured](/integrations/self-hosted-mongodb).
+Building a production AI system also means handling auth, file storage, 13+ function runtimes (including Python and Node.js), realtime updates, and frontend hosting alongside your data. [Appwrite Cloud](https://cloud.appwrite.io) puts [DocumentsDB](/docs/products/databases/documentsdb), [VectorsDB](/docs/products/databases/vectorsdb), [TablesDB](/docs/products/databases/tablesdb), and [Managed PostgreSQL 19](/products/postgres) together with the rest of your backend in one BSD 3-Clause open-source platform, so your team ships from prototype to production without switching stacks.

@@ -9,7 +9,7 @@ pub const ROUTE: Route = route!(
     summary: "Update token",
     description: "Update a token by its unique ID. Use this endpoint to update a token's expiry date.",
     group: "tokens", auth: AUTH, params: Update, responses: &[ok!("resourceToken")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Update) -> Result<Reply> {

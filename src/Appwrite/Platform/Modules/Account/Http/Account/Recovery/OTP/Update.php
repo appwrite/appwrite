@@ -156,7 +156,8 @@ class Update extends Base
         $sessions = $profile->getAttribute('sessions', []);
 
         $claimed = false;
-        $recoveryDocument = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $verifiedToken, $profile, $project, $newPassword, $history, $passwordPwned, $proofForPassword, &$claimed, $mqtt) {
+        $invalidate = $project->getAttribute('auths', default: [])['invalidateSessions'] ?? true;
+        $recoveryDocument = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $verifiedToken, $profile, $project, $newPassword, $history, $passwordPwned, $proofForPassword, &$claimed, $mqtt, $invalidate) {
             $claimed = false; // A retried attempt starts over
             $document = $dbForProject->getDocument('tokens', $verifiedToken->getId());
             if (!$dbForProject->deleteDocument('tokens', $verifiedToken->getId())) {
@@ -187,6 +188,9 @@ class Update extends Base
             if (!$guarded) {
                 $updates['emailVerification'] = true;
             }
+            if ($invalidate) {
+                User::invalidateAuthentication($dbForProject, $profile);
+            }
             $dbForProject->updateDocument('users', $profile->getId(), new Document($updates));
 
             return $document;
@@ -200,11 +204,6 @@ class Update extends Base
         $profile = $dbForProject->getDocument('users', $profile->getId());
         $profile->setAttribute('sessions', $sessions);
         $user->setAttributes($profile->getArrayCopy());
-
-        $invalidate = $project->getAttribute('auths', default: [])['invalidateSessions'] ?? true;
-        if ($invalidate) {
-            User::invalidateAuthentication($dbForProject, $profile);
-        }
 
         $dbForProject->purgeCachedDocument('users', $profile->getId());
 

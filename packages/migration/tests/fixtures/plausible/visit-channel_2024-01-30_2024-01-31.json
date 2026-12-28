@@ -1,0 +1,96 @@
+{
+  "results": [
+    {
+      "dimensions": [
+        "2024-01-30",
+        "Organic Search"
+      ],
+      "metrics": [
+        6,
+        7,
+        14,
+        15,
+        50,
+        40
+      ]
+    },
+    {
+      "dimensions": [
+        "2024-01-30",
+        "Paid Search"
+      ],
+      "metrics": [
+        3,
+        3,
+        6,
+        6,
+        0,
+        60
+      ]
+    },
+    {
+      "dimensions": [
+        "2024-01-30",
+        "Paid Social"
+      ],
+      "metrics": [
+        2,
+        2,
+        2,
+        2,
+        100,
+        0
+      ]
+    },
+    {
+      "dimensions": [
+        "2024-01-30",
+        "Direct"
+      ],
+      "metrics": [
+        2,
+        2,
+        5,
+        5,
+        50,
+        30
+      ]
+    }
+  ],
+  "meta": {},
+  "query": {
+    "site_id": "example.com",
+    "metrics": [
+      "visitors",
+      "visits",
+      "pageviews",
+      "events",
+      "bounce_rate",
+      "visit_duration"
+    ],
+    "date_range": [
+      "2024-01-30T00:00:00+00:00",
+      "2024-01-31T23:59:59+00:00"
+    ],
+    "dimensions": [
+      "time:day",
+      "visit:channel"
+    ],
+    "filters": [],
+    "order_by": [
+      [
+        "time:day",
+        "asc"
+      ],
+      [
+        "visitors",
+        "desc"
+      ]
+    ],
+    "include": {},
+    "pagination": {
+      "limit": 10000,
+      "offset": 0
+    }
+  }
+}

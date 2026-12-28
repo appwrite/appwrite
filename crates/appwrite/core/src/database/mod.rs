@@ -53,6 +53,20 @@ const CONSOLE_PROJECT: &str = "console";
 /// `APP_LIMIT_COUNT`.
 pub const LIMIT_COUNT: i64 = 5000;
 
+utopia_async::task_local! {
+    static REPORTED: ();
+}
+
+/// Runs `write`, whose purges an edition's hooks return the result of ([`is_reported`]).
+pub async fn reported<F: Future>(write: F) -> F::Output {
+    REPORTED.scope((), write).await
+}
+
+/// Whether the write under way asked for the result of its purges ([`reported`]).
+pub fn is_reported() -> bool {
+    REPORTED.try_with(|()| ()).is_ok()
+}
+
 /// `ID::unique()`. In a dry run ([`crate::shadow::DryRun`]), the ids PHP generated first.
 pub fn unique_id() -> String {
     utopia_database::id::unique().unwrap_or_default()

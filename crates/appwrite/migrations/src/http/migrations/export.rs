@@ -95,8 +95,8 @@ pub(super) async fn create(
         return Err(Error::with_message(ErrorType::GeneralQueryInvalid, validator.description()));
     }
     let scopes = grants::authorize(ctx, &[], Some(grants::data_scopes(family, true)))?;
-    options["queries"] = json!(queries);
-    options["userInternalId"] = json!(ctx.user().map_or("", |user| user.sequence.as_str()));
+    options["userInternalId"] =
+        json!(ctx.user().map(|user| user.sequence.as_str()).filter(|sequence| !sequence.is_empty()));
     options["scopes"] = json!(scopes);
     let row = Document::from_pairs([
         ("$id", Attribute::from(unique_id().as_str())),

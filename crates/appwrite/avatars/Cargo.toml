@@ -12,6 +12,7 @@ publish = false
 any_ascii.workspace = true
 appwrite-core.workspace = true
 bytes.workspace = true
+flate2.workspace = true
 hex.workspace = true
 # Only its tokenizer: the icons a page links.
 html5ever.workspace = true

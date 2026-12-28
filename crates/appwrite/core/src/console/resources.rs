@@ -53,7 +53,7 @@ impl RuleDomains {
         Self { validator, denied }
     }
 
-    pub(crate) fn validate(&self, domain: &str, hostnames: &[String]) -> Result<()> {
+    pub fn validate(&self, domain: &str, hostnames: &[String]) -> Result<()> {
         if !self.validator.is_valid(&Value::from(domain)) || hostnames.iter().chain(&self.denied).any(|s| s == domain) {
             return Err(Error::with_message(
                 ErrorType::GeneralArgumentInvalid,

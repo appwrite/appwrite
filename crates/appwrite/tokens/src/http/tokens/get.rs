@@ -6,7 +6,7 @@ pub const ROUTE: Route = route!(
     scopes: &["tokens.read"], groups: GROUPS, labels: Labels::NONE,
     summary: "Get token", description: "Get a token by its unique ID.",
     group: "tokens", auth: AUTH, params: ById, responses: &[ok!("resourceToken")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: ById) -> Result<Reply> {
