@@ -86,6 +86,16 @@ pub trait Broker: Send + Sync + 'static {
         Box::pin(async move { self.publish(queue, &payload).await })
     }
 
+    /// [`Broker::publish_owned`] for a caller that reports the failure: the job is not kept
+    /// for the broker's next connection.
+    fn publish_required<'a>(
+        &'a self,
+        queue: &'a str,
+        payload: serde_json::Value,
+    ) -> BoxFuture<'a, Result<(), PublishError>> {
+        self.publish_owned(queue, payload)
+    }
+
     /// Whether the broker sends to `queue`, for an action to ask before it writes what the job is about.
     fn accepts(&self, _queue: &str) -> bool {
         true
@@ -136,8 +146,22 @@ impl Publisher {
         self.publish_value(queue, serde_json::to_value(payload).map_err(|e| e.to_string())?).await
     }
 
+    /// [`Publisher::publish`] for a caller that reports the failure ([`Broker::publish_required`]).
+    pub async fn publish_required<T: serde::Serialize + ?Sized>(
+        &self,
+        queue: &str,
+        payload: &T,
+    ) -> Result<(), PublishError> {
+        self.refuse_shadow(queue)?;
+        self.send(queue, serde_json::to_value(payload).map_err(|e| e.to_string())?, true).await
+    }
+
     /// [`Publisher::publish`] of a payload already in JSON.
     pub async fn publish_value(&self, queue: &str, payload: serde_json::Value) -> Result<(), PublishError> {
+        self.send(queue, payload, false).await
+    }
+
+    async fn send(&self, queue: &str, payload: serde_json::Value, required: bool) -> Result<(), PublishError> {
         // First, before anything reaches a broker: no broker can publish from a shadow process.
         self.refuse_shadow(queue)?;
         // A dry run records the job it would have published.
@@ -149,7 +173,10 @@ impl Publisher {
             return Err("Cannot create queue with empty name.".into());
         }
         let broker = self.broker.as_ref().map_err(Clone::clone)?;
-        broker.publish_owned(queue, payload).await
+        match required {
+            true => broker.publish_required(queue, payload).await,
+            false => broker.publish_owned(queue, payload).await,
+        }
     }
 
     /// [`Broker::accepts`]; no queue without a broker.
