@@ -169,6 +169,15 @@ final class PlausibleTest extends TestCase
         $this->assertSame(['' => 8, 'open source' => 2], $terms);
     }
 
+    public function testRegionsAreReadByName(): void
+    {
+        $exported = $this->export($this->source(), [Resource::TYPE_ANALYTICS_REGIONS]);
+
+        $this->assertSame(['time:day', 'visit:region_name'], $this->query($this->server->getRequests()[0])['dimensions']);
+        $regions = \array_column($exported[Resource::TYPE_ANALYTICS_REGIONS]['2024-01-30'], 'visitors', 'value');
+        $this->assertSame(['California' => 8, 'Hesse' => 2], $regions);
+    }
+
     public function testEntryPagesCarrySessionMetricsWithoutEventMetrics(): void
     {
         $exported = $this->export($this->source(), [Resource::TYPE_ANALYTICS_ENTRY_PAGES]);
