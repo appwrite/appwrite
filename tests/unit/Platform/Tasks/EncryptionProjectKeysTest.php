@@ -512,7 +512,7 @@ final class EncryptionProjectKeysTest extends TestCase
 
     public function testEmptyValuesStoredAsTheyAreAreNotLegacyValues(): void
     {
-        // Such as a new project's defaults: not an envelope, so it stays as it is until its row is next updated
+        // Such as a project's settings saved before `migrate` gave it a key: not an envelope, so it stays as it is until its row is next updated
         $this->setSmtp('[]');
         $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'empty', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => '']);
         $this->raw($this->dbForProject, 'variables', ['$id' => 'empty', 'value' => '{}']);
