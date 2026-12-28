@@ -148,6 +148,13 @@ trait MessagingBase
                 'apiKey' => 'KEY0123456789ABCDEF',
                 'from' => '+123456789',
             ],
+            'mailtrap' => [
+                'providerId' => Id::unique(),
+                'name' => 'Mailtrap1',
+                'apiKey' => 'my-apikey',
+                'fromName' => 'sender name',
+                'fromEmail' => 'sender-email@my-domain.com',
+            ],
         ];
         $providers = [];
 
@@ -254,6 +261,10 @@ trait MessagingBase
                 'name' => 'Telnyx2',
                 'apiKey' => 'KEY0123456789ABCDEF',
                 'from' => '+123456789',
+            ],
+            'mailtrap' => [
+                'name' => 'Mailtrap2',
+                'apiKey' => 'my-apikey',
             ],
         ];
 
@@ -893,6 +904,13 @@ trait MessagingBase
                 'apiKey' => 'KEY0123456789ABCDEF',
                 'from' => '+123456789',
             ],
+            'mailtrap' => [
+                'providerId' => Id::unique(),
+                'name' => 'Mailtrap1',
+                'apiKey' => 'my-apikey',
+                'fromName' => 'sender name',
+                'fromEmail' => 'sender-email@my-domain.com',
+            ],
         ];
 
         foreach ($providersParams as $key => $params) {
@@ -1352,6 +1370,10 @@ trait MessagingBase
                 'name' => 'Telnyx2',
                 'apiKey' => 'KEY0123456789ABCDEF',
                 'from' => '+123456789',
+            ],
+            'mailtrap' => [
+                'name' => 'Mailtrap2',
+                'apiKey' => 'my-apikey',
             ],
         ];
 
@@ -1974,6 +1996,94 @@ trait MessagingBase
         $this->assertEquals('provider_incorrect_type', $smsThroughEmail['body']['type']);
 
         foreach ([$providerId, $enabledResponse['body']['$id'], $smsResponse['body']['$id']] as $id) {
+            $deleteResponse = $this->client->call(Client::METHOD_DELETE, '/messaging/providers/' . $id, $headers);
+            $this->assertEquals(204, $deleteResponse['headers']['status-code']);
+        }
+    }
+
+    public function testMailtrapProvider(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        // Create with an API key but no fromEmail, so the provider stays disabled.
+        $response = $this->client->call(Client::METHOD_POST, '/messaging/providers/mailtrap', $headers, [
+            'providerId' => Id::unique(),
+            'name' => 'Mailtrap1',
+            'apiKey' => 'my-apikey',
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals('Mailtrap1', $response['body']['name']);
+        $this->assertEquals('mailtrap', $response['body']['provider']);
+        $this->assertEquals('email', $response['body']['type']);
+        $this->assertEquals(false, $response['body']['enabled']);
+        $this->assertArrayNotHasKey('apiKey', $response['body']['credentials']);
+        $this->assertFalse($response['body']['credentials']['isEuRegion']);
+
+        $providerId = $response['body']['$id'];
+
+        // Create enabled: the API key plus fromEmail present.
+        $enabledResponse = $this->client->call(Client::METHOD_POST, '/messaging/providers/mailtrap', $headers, [
+            'providerId' => Id::unique(),
+            'name' => 'Mailtrap-enabled',
+            'apiKey' => 'my-apikey',
+            'isEuRegion' => true,
+            'fromName' => 'Sender Name',
+            'fromEmail' => 'sender-email@my-domain.com',
+            'replyToEmail' => 'reply-to@my-domain.com',
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(201, $enabledResponse['headers']['status-code']);
+        $this->assertEquals(true, $enabledResponse['body']['enabled']);
+        $this->assertTrue($enabledResponse['body']['credentials']['isEuRegion']);
+        $this->assertEquals('Sender Name', $enabledResponse['body']['options']['fromName']);
+        $this->assertEquals('sender-email@my-domain.com', $enabledResponse['body']['options']['fromEmail']);
+        $this->assertEquals('reply-to@my-domain.com', $enabledResponse['body']['options']['replyToEmail']);
+
+        // Enabling while fromEmail is still empty must be rejected, not silently enabled.
+        $enableWithoutFromEmail = $this->client->call(Client::METHOD_PATCH, '/messaging/providers/mailtrap/' . $providerId, $headers, [
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(400, $enableWithoutFromEmail['headers']['status-code']);
+        $this->assertEquals('provider_missing_credentials', $enableWithoutFromEmail['body']['type']);
+
+        // Enable once fromEmail is supplied; the stored API key is kept.
+        $enableResponse = $this->client->call(Client::METHOD_PATCH, '/messaging/providers/mailtrap/' . $providerId, $headers, [
+            'name' => 'Mailtrap2',
+            'fromEmail' => 'sender-email@my-domain.com',
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(200, $enableResponse['headers']['status-code']);
+        $this->assertEquals('Mailtrap2', $enableResponse['body']['name']);
+        $this->assertEquals(true, $enableResponse['body']['enabled']);
+
+        // Sparse update: change only the region, the options must be preserved.
+        $updateResponse = $this->client->call(Client::METHOD_PATCH, '/messaging/providers/mailtrap/' . $providerId, $headers, [
+            'isEuRegion' => true,
+        ]);
+
+        $this->assertEquals(200, $updateResponse['headers']['status-code']);
+        $this->assertTrue($updateResponse['body']['credentials']['isEuRegion']);
+        $this->assertEquals('sender-email@my-domain.com', $updateResponse['body']['options']['fromEmail']);
+        $this->assertEquals(true, $updateResponse['body']['enabled']);
+
+        // Another provider's route must refuse a Mailtrap provider.
+        $throughResend = $this->client->call(Client::METHOD_PATCH, '/messaging/providers/resend/' . $providerId, $headers, [
+            'name' => 'Resend',
+        ]);
+
+        $this->assertEquals(400, $throughResend['headers']['status-code']);
+        $this->assertEquals('provider_incorrect_type', $throughResend['body']['type']);
+
+        foreach ([$providerId, $enabledResponse['body']['$id']] as $id) {
             $deleteResponse = $this->client->call(Client::METHOD_DELETE, '/messaging/providers/' . $id, $headers);
             $this->assertEquals(204, $deleteResponse['headers']['status-code']);
         }
