@@ -205,6 +205,8 @@ class Update extends Base
         $profile->setAttribute('sessions', $sessions);
         $user->setAttributes($profile->getArrayCopy());
 
+        $dbForProject->purgeCachedDocument('users', $profile->getId());
+
         // A claimed account is one whose unverified email this recovery just verified
         if ($claimed) {
             $bus->dispatch(new EmailVerified(user: $user->getArrayCopy(), project: $project->getArrayCopy()));

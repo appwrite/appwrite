@@ -159,6 +159,7 @@ class Update extends Action
 
             return $dbForProject->updateDocument('users', $user->getId(), $updates);
         });
+        $dbForProject->purgeCachedDocument('users', $user->getId());
 
         try {
             $mqtt->revoke($project->getId(), $user->getId());

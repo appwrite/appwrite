@@ -121,6 +121,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     if stored.is_empty() {
         return Err(Error::new(ErrorType::UserNotFound));
     }
+    reported(db.purge_cached_document("users", &user.id)).await?;
     context.mqtt_revoke(&user.id).await;
     let user = documents::User::from(&stored);
     updated(context, &user).await

@@ -77,12 +77,7 @@ pub async fn store_user(db: &Database, id: &str, updates: Document, keep: &[&str
 /// (`User::deleteRecoveryTokens`). The user's sessions and challenges are
 /// deleted in it too, unless the project keeps them
 /// (`User::invalidateAuthentication`).
-pub async fn update_password(
-    context: &mut ActionContext<'_>,
-    user: &User,
-    updates: Document,
-    keep: &[&str],
-) -> Result<User> {
+pub async fn update_password(context: &mut ActionContext<'_>, user: &User, updates: Document) -> Result<User> {
     let db = context.db()?;
     let skipped = skipped(&[]);
     let id = user.id.clone();
@@ -112,7 +107,7 @@ pub async fn update_password(
             if updated.is_empty() {
                 return Ok(updated);
             }
-            for filter in keep {
+            for filter in [TARGETS, SESSIONS] {
                 let value = filters::sub_query(&db, filter, &updated).await?;
                 updated.put(sub_query_attribute(filter), value);
             }
@@ -135,6 +130,7 @@ pub async fn update_password(
     if updated.is_empty() {
         return Err(Error::new(ErrorType::UserNotFound));
     }
+    reported(db.purge_cached_document("users", &user.id)).await?;
     Ok(User::from(&updated))
 }
 

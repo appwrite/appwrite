@@ -75,7 +75,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         updates.put("password", DbValue::from(""));
         updates.put("passwordPwned", DbValue::Null);
         updates.put("passwordUpdate", Timestamp::now().into());
-        let user = base::update_password(context, &user, updates, &[base::TARGETS, base::SESSIONS]).await?;
+        let user = base::update_password(context, &user, updates).await?;
         context.event_param("userId", user.id.clone());
         return Ok(context.ok(&UserModel { user: &user, render: context.render() }));
     }
@@ -116,7 +116,7 @@ async fn finish_password(
     updates.put("passwordUpdate", Timestamp::now().into());
     updates.put("hash", DbValue::from(proof.name()));
     updates.put("hashOptions", base::hash_options(proof.as_ref()));
-    let updated = base::update_password(context, user, updates, &[base::TARGETS, base::SESSIONS]).await?;
+    let updated = base::update_password(context, user, updates).await?;
     context.mqtt_revoke(&updated.id).await;
     Ok(updated)
 }

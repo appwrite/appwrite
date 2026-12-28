@@ -398,7 +398,7 @@ class Create extends Base
             // Under the user row lock: put back what the sign-in changed on the account and the address it reserved
             $authorization->skip(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $snapshot, $changes, $target, $session) {
                 User::revertSignIn($dbForProject, $snapshot, $changes, $target);
-                $dbForProject->deleteDocument('sessions', $session->getId());
+                User::endSessions($dbForProject, $snapshot->getId(), [$session->getId()]);
             }));
             $conflict = Exception::GENERAL_BAD_REQUEST;
         }

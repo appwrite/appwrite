@@ -357,7 +357,9 @@ class User extends Document
                 $dbForProject->deleteDocument('sessions', $sessionId);
             }
 
-            $dbForProject->silent(fn () => $dbForProject->purgeCachedDocument('users', $userId));
+            if ($userId !== '') {
+                $dbForProject->silent(fn () => $dbForProject->purgeCachedDocument('users', $userId));
+            }
         });
     }
 

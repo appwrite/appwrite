@@ -219,6 +219,7 @@ pub(crate) async fn reset(
     let stored = db.get_document("users", &user.id, Vec::new(), false).await?;
     let mut fresh = User::from(&stored);
     fresh.sessions = user.sessions.clone();
+    reported(db.purge_cached_document("users", &fresh.id)).await?;
     if claimed {
         // The recovery verified the address it claimed the account with.
         context.dispatch(&EmailVerified { user: fresh.clone() }).await;

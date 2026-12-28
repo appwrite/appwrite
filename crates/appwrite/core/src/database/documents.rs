@@ -1056,6 +1056,9 @@ impl User {
                 for session in sessions {
                     db.delete_document("sessions", session).await?;
                 }
+                if id.is_empty() {
+                    return Ok(());
+                }
                 db.silent(db.purge_cached_document("users", id)).await
             }
         }))
