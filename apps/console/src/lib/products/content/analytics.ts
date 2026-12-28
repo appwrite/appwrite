@@ -100,7 +100,7 @@ export const analyticsProductContent: ProductPageContent = {
     {
       question: 'How long is data kept, and how do I delete it?',
       answer:
-        'Reports cover the last 30 days on Free and 90 days on Start and Pro. Enterprise plans can set a custom period. Data older than 180 days is removed automatically. Deleting a property permanently purges all of its events.',
+        'Reports go back 30 days on Free, one year on Start, and two years on Pro. Enterprise plans can set a custom period. Individual events are deleted after 180 days, and reports on older days use daily totals, which are kept for up to five years. Deleting a property permanently purges all of its data.',
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
     {

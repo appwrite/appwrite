@@ -503,7 +503,7 @@ export const comparisonTables: ComparisonTable[] = [
                     free: '50K / month',
                     pro: '100K / month',
                     enterprise: 'Custom',
-                    info: 'Pageviews and custom events across all properties in the organization.'
+                    info: 'Pageviews and custom events across all properties, counted per organization on Free and per project on paid plans.'
                 },
                 {
                     title: 'Additional events',
@@ -520,7 +520,7 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Data retention',
                     free: '30 days',
-                    pro: '90 days',
+                    pro: '730 days',
                     enterprise: 'Custom'
                 }
             ]

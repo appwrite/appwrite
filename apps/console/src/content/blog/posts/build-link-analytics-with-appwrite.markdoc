@@ -3,6 +3,7 @@ layout: post
 title: "Build link analytics like Bitly or Dub with Appwrite"
 description: Build per-link click analytics like Bitly or Dub with Appwrite. Track every click, see where it came from, and show each customer the stats for their own links.
 date: 2026-11-30
+lastUpdated: 2026-12-28
 cover: /images/blog/build-link-analytics-with-appwrite/cover.avif
 timeToRead: 5
 author: atharva
@@ -190,7 +191,7 @@ export async function getLinkStats(slug, dateRange = '7d') {
 - Redirect time: the Function waits for `createEvent` before redirecting because Functions cannot run work after the response. Create the project in the region closest to your customers' audience.
 - Billing: every API-key event counts toward the monthly quota, bots included, so skip known preview bots before calling `createEvent` if customers do not need them. Free includes 50K events a month per organization; Start includes 50K and Pro 100K per project, then $3 per additional 100K.
 - Rate limit: 10,000 events per minute per property; above that, the API returns `429`.
-- History: 30 days on Free, 90 days on Start and Pro, and up to 180 days on Enterprise. For longer history, save daily totals to a table with a scheduled Function.
+- History: 30 days on Free, 365 days on Start, 730 days on Pro, and custom on Enterprise. Breakdowns by event prop and most filters, including the per-link stats in this tutorial, cover the last 180 days at most. To keep per-link stats for longer, save daily totals to a table with a scheduled Function.
 
 # Conclusion
 

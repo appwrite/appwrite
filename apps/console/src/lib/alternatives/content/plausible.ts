@@ -48,7 +48,7 @@ export const plausibleAlternativeContent: AlternativeContent = {
         { label: 'Funnels and user journeys', appwrite: false, competitor: { value: true, note: 'Business plan and up' } },
         {
           label: 'Data history',
-          appwrite: { value: 'Up to 180 days', note: '30 days on Free, 90 on Start and Pro' },
+          appwrite: { value: 'Up to 2 years', note: '30 days on Free, 1 year on Start, 2 years on Pro' },
           competitor: { value: '3 to 5 years', note: 'Depending on plan' },
         },
       ],
@@ -84,7 +84,7 @@ export const plausibleAlternativeContent: AlternativeContent = {
     description:
       'Plausible set the bar for privacy-friendly analytics, and both products count visitors the same cookieless way. Plausible may suit you better if these apply.',
     points: [
-      'You need years of history, not months.',
+      'You need more than two years of history.',
       'You rely on funnels, goals, ecommerce revenue attribution, or Search Console in the dashboard.',
       'Your policy requires analytics hosted only in the EU on European-owned infrastructure.',
       {
