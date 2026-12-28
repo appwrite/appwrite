@@ -4,7 +4,7 @@ title: "Utopia for Rust benchmarks against PHP, Laravel and Symfony"
 description: We benchmarked utopia-http, the Rust framework behind Appwrite, against Utopia PHP, Laravel in PHP, Rust and Go, and Symfony. See throughput, CPU and memory.
 date: 2026-12-28
 cover: /images/blog/utopia-for-rust-benchmarks/cover.avif
-timeToRead: 9
+timeToRead: 8
 author: aditya-oberai
 category: performance, comparisons
 featured: false
@@ -17,8 +17,6 @@ faqs:
     answer: "utopia-http served 3.4 to 13.7 times the requests per second of Symfony, depending on the route and on whether Symfony ran on Swoole or FrankenPHP. It served 27 to 35 times the requests of Laravel PHP on Octane, and 69 to 77 times Laravel PHP on PHP-FPM."
   - question: "Did the benchmark include a database?"
     answer: "No. The four routes measure framework overhead: routing, middleware, validation and serialization. Real endpoints add database and network time, which narrows the gaps in latency but not in CPU per request."
-  - question: "How much faster are the Utopia for Rust crates than the PHP libraries they replace?"
-    answer: "In the December 16, 2026 run, Rust was faster in 177 of 184 benchmarks across 30 crates, and the median crate was 4.0 times faster. The full results are on [utopia-rs.dev](https://utopia-rs.dev/vs-php)."
 ---
 
 `utopia-http` is the HTTP framework at the center of [Utopia for Rust](/blog/post/introducing-utopia-for-rust), and the one Appwrite's new Rust server runs on. Calling a Rust framework fast is easy. Showing how fast, and against what, takes a benchmark.
@@ -243,69 +241,6 @@ This table lists the same results:
 
 Laravel Go is the one server that uses less at rest, 4.7 MiB, but it peaks at 2.2 times the memory of `utopia-http`. Both Rust servers use mimalloc, which reserves memory ahead of use. The PHP numbers include every worker process, while each compiled server is a single process.
 
-## Crate by crate, against the PHP libraries they replace
-
-`utopia-http` is one of the crates in Utopia for Rust, and each crate replaces a Utopia PHP library. Utopia for Rust times every crate against its PHP library, both doing the same work in their own process on one machine. The latest run, on December 16, covers 30 crates and 184 benchmarks:
-
-- Rust is faster in 177 of the 184 benchmarks. The other 7 are at or near parity with PHP.
-- The median crate is 4.0 times faster than its PHP library.
-- The geometric mean across all benchmarks is 3.6 times. It leaves out benchmarks that time a PHP-compatibility codec no Rust hot path uses.
-
-This chart shows the five crates with the largest gains, the five with the smallest, and `utopia-http`:
-
-{% only_light %}
-![Bar chart of how many times faster each crate is than its PHP library: utopia-emails 42, utopia-telemetry 24, utopia-dns 14, utopia-smtp 9.1, utopia-mqtt 7.5, utopia-http 2.9, utopia-cache 1.7, utopia-lock 1.7, utopia-storage 1.5, utopia-database 1.5, utopia-queue 1.4](/images/blog/utopia-for-rust-benchmarks/crates.avif)
-{% /only_light %}
-{% only_dark %}
-![Bar chart of how many times faster each crate is than its PHP library: utopia-emails 42, utopia-telemetry 24, utopia-dns 14, utopia-smtp 9.1, utopia-mqtt 7.5, utopia-http 2.9, utopia-cache 1.7, utopia-lock 1.7, utopia-storage 1.5, utopia-database 1.5, utopia-queue 1.4](/images/blog/utopia-for-rust-benchmarks/dark/crates.avif)
-{% /only_dark %}
-
-This table lists the same results:
-
-| Crate | Faster than its PHP library |
-| --- | --- |
-| `utopia-emails` | 42× |
-| `utopia-telemetry` | 24× |
-| `utopia-dns` | 14× |
-| `utopia-smtp` | 9.1× |
-| `utopia-mqtt` | 7.5× |
-| `utopia-http` | 2.9× |
-| `utopia-cache` | 1.7× |
-| `utopia-lock` | 1.7× |
-| `utopia-storage` | 1.5× |
-| `utopia-database` | 1.5× |
-| `utopia-queue` | 1.4× |
-
-The smallest gains come from crates whose work includes waiting. Many of the `utopia-database` benchmarks include a real `INSERT` or `SELECT` round trip, and a faster language doesn't make the database answer sooner.
-
-Each crate keeps the API of its PHP library, which is what makes the comparison fair. This PHP code parses a user agent with `utopia-php/user-agent`:
-
-```php
-use Utopia\UserAgent\UserAgent;
-
-$agent = UserAgent::parse('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.127 Safari/537.36');
-$client = $agent->client();
-
-var_dump($client->isBrowser()); // bool(true)
-echo $client->name, "\n";       // Chrome
-```
-
-The Rust crate, `utopia-user-agent`, does the same with the same calls:
-
-```rust
-use utopia_user_agent::UserAgent;
-
-let agent = UserAgent::parse(
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.127 Safari/537.36",
-);
-let client = agent.client();
-
-assert!(client.is_browser());
-assert_eq!(client.name.as_deref(), Some(&b"Chrome"[..]));
-```
-
-Appwrite already runs 31 of its 53 Utopia libraries on Rust, fully or in part. A PHP extension serves the PHP classes from the crates, so Appwrite's PHP code keeps calling the same classes while Rust answers them. That extension is also why Utopia PHP in the framework benchmark runs its router and validators in Rust.
-
 # Utopia for Rust benchmark results at a glance
 
 Across the four routes and nine servers, this is how `utopia-http` compares:
@@ -316,10 +251,9 @@ Across the four routes and nine servers, this is how `utopia-http` compares:
 - **Against Symfony**, it serves 3.4 to 5.8 times the requests on Swoole, and 11.0 to 13.7 times on FrankenPHP.
 - **Against Laravel PHP**, it serves 27 to 35 times the requests on Octane, and 69 to 77 times on PHP-FPM.
 - **On memory**, `utopia-http` has the lowest peak of the nine servers, 29.6 MiB. At rest, Laravel Go uses less, 4.7 MiB against 11.4 MiB.
-- **Crate by crate**, the Rust crates beat the PHP libraries they replace in 177 of 184 benchmarks, and the median crate is 4.0 times faster.
 
 # Utopia for Rust already powers Appwrite
 
-Utopia for Rust powers a growing number of Appwrite's services. As we shared when [Appwrite started moving from PHP to Rust](/blog/post/appwrite-is-moving-from-php-to-rust), each service moves to Rust one at a time, and every service that moves is built on these crates. [Appwrite Cloud](/sign-up) is already seeing the gains in production, and we look forward to developers trying the crates out for themselves.
+Utopia for Rust powers a growing number of Appwrite's services. As we shared when [Appwrite started moving from PHP to Rust](/blog/post/appwrite-is-moving-from-php-to-rust), each service moves to Rust one at a time, and every service that moves is built on its crates. [Appwrite Cloud](/sign-up) is already seeing the gains in production, and we look forward to developers trying the crates out for themselves.
 
-If you want to build with Utopia for Rust, every crate is open source and published on crates.io. [utopia-rs.dev](https://utopia-rs.dev) has a getting-started guide, the full API and runnable examples for each crate, and its [Rust vs PHP page](https://utopia-rs.dev/vs-php) lists every crate benchmark with its CPU and memory. For the full list of crates and how they fit together, read [Introducing Utopia for Rust](/blog/post/introducing-utopia-for-rust).
+If you want to build with Utopia for Rust, every crate is open source and published on crates.io. [utopia-rs.dev](https://utopia-rs.dev) has a getting-started guide, the full API and runnable examples for each crate. For the full list of crates and how they fit together, read [Introducing Utopia for Rust](/blog/post/introducing-utopia-for-rust).

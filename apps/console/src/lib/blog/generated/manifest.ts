@@ -25,7 +25,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "description": "We benchmarked utopia-http, the Rust framework behind Appwrite, against Utopia PHP, Laravel in PHP, Rust and Go, and Symfony. See throughput, CPU and memory.",
     "date": "2026-12-28",
     "lastUpdated": "2026-12-28",
-    "timeToRead": 9,
+    "timeToRead": 8,
     "author": "aditya-oberai",
     "category": "performance, comparisons",
     "featured": false,
