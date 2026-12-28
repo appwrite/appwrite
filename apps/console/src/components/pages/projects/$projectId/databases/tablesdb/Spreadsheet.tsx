@@ -619,6 +619,10 @@ function normalizeValueForColumn(
 ): string | number | bigint | boolean | unknown[] | null {
   if (value === null || value === undefined) return null
   const col = columnInfo as { array?: boolean; type?: string } | undefined
+  if (col?.type === 'bigint') {
+    if (value === '-') return null
+    if (Array.isArray(value)) return value.map((v) => (v === '-' ? null : v))
+  }
   if (!col?.array) return value as string | number | boolean | null
   if (Array.isArray(value)) return value
   if (typeof value === 'string') {

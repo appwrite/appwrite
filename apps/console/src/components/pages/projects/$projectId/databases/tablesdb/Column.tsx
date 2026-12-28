@@ -545,7 +545,9 @@ export function ColumnDrawer({
       if (formData.required || formData.array) {
         submitData.xdefault = null
       }
-
+      if (formData.type === 'bigint' && submitData.xdefault === '-') {
+        submitData.xdefault = null
+      }
       // For spatial types, array is not supported
       if (['point', 'linestring', 'polygon'].includes(formData.type)) {
         submitData.array = false
