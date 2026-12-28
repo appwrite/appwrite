@@ -959,7 +959,8 @@ const graph: Graph = {
 }
 write('graph.json', graph)
 
-const on = summaries.filter((l) => l.php && l.status !== 'planned' && l.status !== 'unplanned')
-console.log(`generate: ${on.length} of ${summaries.filter((l) => l.php).length} libraries on Rust, ${index.classes.rust} PHP classes served, ${summaries.reduce((n, l) => n + l.counts.items, 0)} documented items → ${relative(root, out)}`)
+const moving = summaries.filter((l) => l.php && l.status !== 'unplanned')
+const on = moving.filter((l) => l.status !== 'planned')
+console.log(`generate: ${on.length} of ${moving.length} libraries on Rust, ${index.classes.rust} PHP classes served, ${summaries.reduce((n, l) => n + l.counts.items, 0)} documented items → ${relative(root, out)}`)
 // Keep the timestamp of a failed run from hiding stale data.
 if (!statSync(join(out, 'index.json')).size) throw new Error('generate: wrote an empty index')
