@@ -10,7 +10,7 @@ pub const ROUTE: Route = route!(
     group: "installations", auth: &["Admin"],
     preview_only: true, method_type: "webAuth", content_type: "text/html",
     params: Authorize, responses: &[(301, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(

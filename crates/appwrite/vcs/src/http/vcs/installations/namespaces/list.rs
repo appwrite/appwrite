@@ -13,7 +13,7 @@ pub const ROUTE: Route = route!(
     description: "List provider namespaces available to a VCS installation. This can include the user personal namespace and any groups or organizations the installation can browse.",
     group: "namespaces", auth: &["Admin"],
     params: Namespaces, responses: &[ok!("vcsNamespaceList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 use appwrite_core::database::documents::Attributes;
