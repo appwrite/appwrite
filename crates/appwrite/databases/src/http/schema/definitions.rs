@@ -7,7 +7,7 @@ use appwrite_core::platform::ActionContext;
 use appwrite_core::validators::LIMIT_ARRAY_PARAMS_SIZE;
 use appwrite_core::{Error, ErrorType, Result};
 use php_std::types::ArrayKey;
-use php_std::value::truthy;
+use php_std::value::{loose_str_eq, truthy};
 use serde_json::Value as Json;
 use utopia_database::database::{LENGTH_KEY, MAX_ARRAY_INDEX_LENGTH};
 use utopia_database::validator::datetime::Datetime;
@@ -205,7 +205,7 @@ fn check_attribute(
     let Some(key) = key.as_str().filter(|key| validator.accepts(key.as_bytes())) else {
         return Err(format!("Invalid key for attribute at index {index}: {}", validator.description()));
     };
-    if keys.iter().any(|known| known == key) {
+    if keys.iter().any(|known| loose_str_eq(known.as_bytes(), key.as_bytes())) {
         return Err(format!("Duplicate attribute key: {key}"));
     }
     if RESERVED.contains(&key) {
@@ -423,7 +423,7 @@ fn check_index(position: &str, definition: &Json, keys: &[String]) -> std::resul
     if !validator.accepts(key.as_bytes()) {
         return Err(format!("Invalid key for index at position {position}: {}", validator.description()));
     }
-    if keys.iter().any(|known| known == key) {
+    if keys.iter().any(|known| loose_str_eq(known.as_bytes(), key.as_bytes())) {
         return Err(format!("Duplicate index key: {key}"));
     }
     if !["key", "fulltext", "unique", "spatial", "trigram"].contains(&kind) {

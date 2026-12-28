@@ -1681,7 +1681,12 @@ jobs:
         DELETE /v1/vectorsdb/:databaseId/collections/:collectionId/indexes/:key,
         POST /v1/vectorsdb/transactions,
         DELETE /v1/vectorsdb/transactions/:transactionId,
-        POST /v1/vectorsdb/transactions/:transactionId/operations
+        POST /v1/vectorsdb/transactions/:transactionId/operations,
+        DELETE /v1/webhooks/:webhookId,
+        PATCH /v1/proxy/rules/:ruleId/function,
+        PATCH /v1/proxy/rules/:ruleId/redirect,
+        GET /v1/vcs/installations,
+        GET /v1/vcs/installations/:installationId
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
       - name: Checkout repository
@@ -1793,6 +1798,7 @@ jobs:
             /v1/vcs/gitea/authorize /v1/vcs/bitbucket/authorize \
             /v1/vcs/origin/authorize /v1/vcs/entire/authorize \
             /v1/vcs/installations /v1/vcs/installations/unknown /v1/vcs/installations/unknown/namespaces \
+            /v1/videos /v1/videos/codecs /v1/videos/unknown /v1/videos/unknown/renditions /v1/videos/unknown/captions \
             /v1/webhooks /v1/webhooks/unknown /v1/projects/unknown/webhooks /v1/projects/unknown/webhooks/unknown \
             /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets \
             /v1/reports /v1/reports/unknown /v1/reports/unknown/insights /v1/reports/unknown/insights/unknown \
@@ -2063,14 +2069,24 @@ jobs:
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Users \
             --exclude-group abuseEnabled
 
-      - name: Run proxy rule reads on Rust
+      - name: Run proxy rule reads and updates on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
         run: |
+          timeout 180 bash -c 'until docker logs exc1 2>&1 | grep -q "Executor is ready."; do sleep 1; done'
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Proxy \
-            --filter 'testGetRule|testListRules' --fail-on-skipped --fail-on-empty-test-suite
+            --filter 'testGetRule|testListRules|testUpdateFunctionRule|testUpdateRedirectRule' --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run VCS installation reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/VCSGitea/VCSGiteaConsoleClientTest.php \
+            --filter '/::test(ListInstallations|InstallationOrganizationUrl)$/' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Account suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2100,6 +2116,10 @@ jobs:
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Webhooks \
             --filter 'testGetWebhook|testListWebhooks|testDeleteWebhook|testWebhookOldPaths|testWebhookSignIns|testWebhookSecretNotExposed|testWebhookAuthPasswordNotExposed|testReadOnlyKey' --fail-on-skipped --fail-on-empty-test-suite
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Webhooks \
+            --filter '/::testDeleteWebhook$/' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run static Avatar reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2170,7 +2190,7 @@ jobs:
             /usr/src/code/tests/e2e/Services/Functions/FunctionsConsoleClientTest.php \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomClientTest.php \
             /usr/src/code/tests/e2e/Services/FunctionsSchedule/FunctionsScheduleCustomServerTest.php \
-            --filter '/::test(CreateExecutionWithJWT|BinaryResponseIsRefusedWithoutAJSONAcceptHeader|DeleteFunction|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership|DeleteScheduledExecution|DeleteScheduledExecutionRequiresOwnership|CreateFunctionVariable|UpdateVariable|DeleteVariable)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+            --filter '/::test(CreateFunction|UpdateFunction|UpdateFunctionPreservesOmittedSettings|ScopesWithinKey|CreateExecutionWithJWT|BinaryResponseIsRefusedWithoutAJSONAcceptHeader|DeleteFunction|DeleteDeployment|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership|DeleteScheduledExecution|DeleteScheduledExecutionRequiresOwnership|CreateFunctionVariable|UpdateVariable|DeleteVariable)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2357,6 +2377,7 @@ jobs:
           # Scheduled executions are created by PHP. The scheduled cancel tests create one each.
           EXPECTED: |-
             /v1/ping first-ping
+            /v1/proxy/rules/function ruleVerification
             /v1/functions/:functionId/executions executionForm
             /v1/databases/:databaseId/collections/:collectionId/documents bulk
             /v1/tablesdb/:databaseId/tables/:tableId/rows bulk

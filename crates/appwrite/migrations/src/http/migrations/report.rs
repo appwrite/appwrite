@@ -160,6 +160,10 @@ fn defaults() -> Value {
         "analytics-browsers",
         "analytics-operating-systems",
         "analytics-event-names",
+        "analytics-hostnames",
+        "analytics-channels",
+        "analytics-utm-contents",
+        "analytics-utm-terms",
     ];
     let mut report = json!({"version":""});
     for field in fields {

@@ -19,7 +19,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     event: Some("databases.[databaseId].delete"),
     audit: Some(Audit { event: "database.delete", resource: "database/{request.databaseId}" }),
     groups: &[Group::Api, Group::Database, Group::Schema],
-    labels: Labels { usage_resource: "database/{request.databaseId}", before_auth: Some(schema::database_route), ..LABELS },
+    labels: Labels { usage_resource: "database/{request.databaseId}", ..LABELS },
     summary: "Delete database",
     description: "/docs/references/databases/delete.md",
     group: "databases",
@@ -29,7 +29,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     responses: &[(204, "none")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.delete" },
     sdk_aliases: &[],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

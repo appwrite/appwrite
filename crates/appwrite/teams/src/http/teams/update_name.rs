@@ -32,16 +32,14 @@ pub const ROUTE: Route = route!(
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    let Params {
-        // The path ID also supplies the search prefix.
-        team_id,
-        name,
-    } = params;
+    update_name(context, &params.team_id, &params.name).await
+}
 
-    let team = team_or_404(context, &team_id).await?;
+pub async fn update_name(context: &mut ActionContext<'_>, team_id: &str, name: &str) -> Result<Response> {
+    let team = team_or_404(context, team_id).await?;
 
     let mut changes = Document::default();
-    changes.put("name", Value::from(name.as_str()));
+    changes.put("name", Value::from(name));
     changes.put("search", Value::from(format!("{team_id} {name}").as_str()));
 
     let team = update_team(context, &team.id, changes).await?;

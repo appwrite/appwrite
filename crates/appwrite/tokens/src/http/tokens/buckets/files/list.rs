@@ -7,7 +7,7 @@ pub const ROUTE: Route = route!(
     summary: "List tokens",
     description: "List all the tokens created for a specific file or bucket. You can use the query params to filter your results.",
     group: "files", auth: AUTH, params: List, responses: &[ok!("resourceTokenList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 struct Row(Document);

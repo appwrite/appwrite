@@ -18,6 +18,7 @@
 !crates/utopia/queue
 !crates/utopia/span
 !crates/utopia/storage
+!crates/utopia/system
 !crates/utopia/telemetry
 !crates/utopia/validators
 !apps/worker-screenshots

@@ -37,6 +37,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use utopia_system::MEMORY_FREEZE_RATIO;
 
 use crate::Failure;
 
@@ -104,10 +105,6 @@ pub(crate) const MEMORY_TICK: Duration = Duration::from_secs(1);
 /// Working-set memory ratio (`(current - inactive_file) / max`) above which `slow_start` exits
 /// so memory-heavy workers probe gently (+1/window) rather than doubling into an OOMKill.
 const MEMORY_SLOW_START_CAP_RATIO: f64 = 0.50;
-
-/// Working-set memory ratio above which concurrency growth is frozen (level-triggered until
-/// memory drops below this threshold).
-const MEMORY_FREEZE_RATIO: f64 = 0.75;
 
 /// Working-set memory ratio above which concurrency backs off multiplicatively.
 const MEMORY_BACKOFF_RATIO: f64 = 0.85;
@@ -795,57 +792,11 @@ fn median(values: &mut [f64]) -> f64 {
 /// Reads container working-set memory ratio (`(current - inactive_file) / limit`) from Linux
 /// cgroupfs (v2, with v1 fallback). Returns `None` on non-Linux hosts, under unit tests, or in
 /// unlimited containers.
-#[cfg(all(target_os = "linux", not(test)))]
 pub(crate) fn cgroup_memory_ratio() -> Option<f64> {
-    if let (Ok(current), Ok(max)) =
-        (std::fs::read_to_string("/sys/fs/cgroup/memory.current"), std::fs::read_to_string("/sys/fs/cgroup/memory.max"))
-    {
-        let stat = std::fs::read_to_string("/sys/fs/cgroup/memory.stat").unwrap_or_default();
-        if let Some(ratio) = parse_cgroup_memory(&current, &max, &stat, "inactive_file") {
-            return Some(ratio);
-        }
-    }
-    if let (Ok(current), Ok(max)) = (
-        std::fs::read_to_string("/sys/fs/cgroup/memory/memory.usage_in_bytes"),
-        std::fs::read_to_string("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
-    ) {
-        let stat = std::fs::read_to_string("/sys/fs/cgroup/memory/memory.stat").unwrap_or_default();
-        return parse_cgroup_memory(&current, &max, &stat, "total_inactive_file");
-    }
-    None
-}
-
-#[cfg(not(all(target_os = "linux", not(test))))]
-pub(crate) fn cgroup_memory_ratio() -> Option<f64> {
-    None
-}
-
-/// Sentinel limit used by cgroup v1 to represent "unlimited" (~8 EiB).
-#[cfg(any(target_os = "linux", test))]
-const CGROUP_UNLIMITED_SENTINEL: u64 = 1 << 60;
-
-/// Parses cgroup memory files into working-set ratio (`(current - inactive_file) / max`),
-/// matching Kubernetes `container_memory_working_set_bytes`.
-#[cfg(any(target_os = "linux", test))]
-fn parse_cgroup_memory(current: &str, max: &str, stat: &str, inactive_key: &str) -> Option<f64> {
-    let max_trimmed = max.trim();
-    if max_trimmed == "max" {
+    if cfg!(test) {
         return None;
     }
-    let limit: u64 = max_trimmed.parse().ok()?;
-    if limit == 0 || limit >= CGROUP_UNLIMITED_SENTINEL {
-        return None;
-    }
-    let usage: u64 = current.trim().parse().ok()?;
-    let inactive_file = stat
-        .lines()
-        .find_map(|line| {
-            let (key, val) = line.split_once(' ')?;
-            (key == inactive_key).then(|| val.trim().parse::<u64>().ok())?
-        })
-        .unwrap_or(0);
-    let working_set = usage.saturating_sub(inactive_file);
-    Some(working_set as f64 / limit as f64)
+    utopia_system::cgroup_memory().map(|memory| memory.used as f64 / memory.limit as f64)
 }
 
 #[cfg(test)]
@@ -1270,24 +1221,6 @@ mod tests {
         cold.apply_hint(Hint { version: HINT_VERSION, limit: f64::NAN, long_rtt_secs: 0.02, broker_rtt_secs: None });
         cold.apply_hint(Hint { version: HINT_VERSION, limit: 20.0, long_rtt_secs: 0.0, broker_rtt_secs: None });
         assert_eq!(cold.limit(), 1);
-    }
-
-    #[test]
-    fn parses_cgroup_v2_and_v1_working_set_memory_ratios() {
-        use super::parse_cgroup_memory;
-
-        // cgroup v2: 400 MiB current - 100 MiB inactive_file = 300 MiB working set / 500 MiB max = 0.60.
-        let stat = "anon 280000000\nfile 120000000\ninactive_file 100000000\n";
-        let ratio = parse_cgroup_memory("400000000\n", "500000000\n", stat, "inactive_file").unwrap();
-        assert!((ratio - 0.60).abs() < 1e-6, "got {ratio}");
-
-        // Unlimited cgroup v2 ("max") and cgroup v1 sentinel return None.
-        assert!(parse_cgroup_memory("1000", "max\n", "", "inactive_file").is_none());
-        assert!(parse_cgroup_memory("1000", "9223372036854771712\n", "", "total_inactive_file").is_none());
-
-        // inactive_file exceeding current saturates cleanly at 0.0.
-        assert_eq!(parse_cgroup_memory("100", "1000", "inactive_file 200\n", "inactive_file"), Some(0.0));
-        assert!(parse_cgroup_memory("bad", "1000", "", "inactive_file").is_none());
     }
 
     #[test]

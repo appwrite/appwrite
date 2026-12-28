@@ -12,7 +12,7 @@ use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::database::documents::{self, Attributes, Session, User};
 use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::platform::{ActionContext, BoxFuture, Context, Labels, Route};
-use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
+use appwrite_core::response::{SESSION_SENSITIVE, SessionModel, UserModel};
 use appwrite_core::{Error, ErrorType, Result, params};
 
 use super::{DEFAULT_FAILURE, DEFAULT_SUCCESS, ProviderName, callback::CallbackText, no_cache, protocol, redirect};
@@ -760,6 +760,9 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
                 }
             }
             let created = db.create_document("sessions", record).await?;
+            if replaced.is_some() {
+                db.silent(db.purge_cached_document("users", &user.id)).await?;
+            }
             Ok(Stored::Created { created, linked, target, replaced })
         }
     }))
@@ -805,7 +808,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
                         restored.remove("$collection");
                         db.create_document("sessions", restored).await?;
                     }
-                    Ok(())
+                    db.silent(db.purge_cached_document("users", snapshot_doc.id())).await
                 }
             })))
             .await?;
@@ -836,6 +839,11 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
         context.events().event = Some("users.[userId].tokens.[tokenId].create".to_owned());
         context.event_param("userId", user.id.clone());
         context.event_param("tokenId", created.id().to_owned());
+        // PHP's event has no payload of its own and takes the last one rendered: the new account.
+        if let Some(document) = &new_user_document {
+            let new_user = User::from(document);
+            context.event_payload(&UserModel { user: &new_user, render: context.render() });
+        }
         // The account can hold several identities with this provider: the token names the one
         // that signed in.
         let identity = db

@@ -55,10 +55,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     if authenticator.verified == Some(true) {
         return Err(Error::new(ErrorType::UserAuthenticatorAlreadyVerified));
     }
-    // PHP's action takes a `Document $session`: without one it fails, here before the code is
-    // spent.
+    // The factors belong to a session, which a JWT without one does not name.
     let Some(session) = context.session().cloned() else {
-        return Err(Error::internal("The request has no session"));
+        return Err(Error::new(ErrorType::UserUnauthorized));
     };
     let db = context.db()?;
     let Some(step) = totp::step(&db, &user, &otp, true).await? else {

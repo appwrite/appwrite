@@ -574,8 +574,14 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
         Attribute::string("domain", 256),
         Attribute::string("projectId", 64),
         Attribute::string("projectInternalId", 64),
+        Attribute::string("certificateId", 64),
+        filtered("records", "subQueryRuleRecords"),
     ];
     platform.create_collection(collection("rules", rules)).await.unwrap();
+    let records =
+        vec![Attribute::string("ruleInternalId", 64), Attribute::string("type", 16), Attribute::boolean("required")];
+    platform.create_collection(collection("ruleRecords", records)).await.unwrap();
+    platform.create_collection(collection("certificates", vec![Attribute::datetime("issueDate")])).await.unwrap();
     let fields = [
         ("name", Value::from("Account")),
         ("database", Value::from("database_db_main")),

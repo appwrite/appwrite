@@ -423,7 +423,11 @@ struct Failure {
     measured: std::sync::Mutex<Vec<(u16, Option<&'static str>)>>,
 }
 impl appwrite_core::queue::Broker for Failure {
-    fn publish<'a>(&'a self, queue: &'a str, message: &'a Value) -> BoxFuture<'a, Result<(), String>> {
+    fn publish<'a>(
+        &'a self,
+        queue: &'a str,
+        message: &'a Value,
+    ) -> BoxFuture<'a, Result<(), appwrite_core::queue::PublishError>> {
         self.calls.lock().unwrap().push(queue.to_owned());
         self.messages.lock().unwrap().push(message.clone());
         Box::pin(async move { if queue == self.at { Err("no acknowledgement".into()) } else { Ok(()) } })

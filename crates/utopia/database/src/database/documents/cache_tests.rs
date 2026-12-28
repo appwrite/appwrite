@@ -250,6 +250,13 @@ fn purge_cached_document_purges_the_document_and_fires_the_event() {
         assert_eq!(recorder.purged(), ["posts/first"]);
         assert!(cache.keys().iter().all(|k| *k != document_key.to_lowercase() || cache.raw(k, "field").is_none()));
         assert_eq!(db.cache().load(&document_key, 60, "field").await.unwrap(), None);
+        cache.on_purge(|_, _| {
+            Some(Err(utopia_cache::Error::Unavailable { message: "Cache purge failed".to_owned(), previous: None }))
+        });
+        let (_, document_key) = db.cache_base_keys("posts", Some("second")).await.unwrap();
+        assert!(db.purge_cached_document("posts", "second").await.is_err());
+        assert_eq!(recorder.purged(), ["posts/first", "posts/second"]);
+        assert!(super::super::repeats::waits(&document_key), "the failed purge is made again");
     });
 }
 

@@ -93,12 +93,19 @@ pub(in crate::platform) async fn action_limit(
     }
     let result = verdict(store, key, limit, seconds, count, Timestamp::now().unix())
         .await
-        .map_err(|_| Error::new(ErrorType::GeneralServerError))?;
+        .map_err(|_| Error::new(ErrorType::GeneralUnknown))?;
     rate_headers(context, &result);
     if count && result.limited {
         return Err(Error::new(ErrorType::GeneralRateLimitExceeded));
     }
     Ok(())
+}
+
+impl Context {
+    /// [`action_limit`], for a route served with the whole context.
+    pub async fn check_action_limit(&mut self, key: String, limit: i64, seconds: i64) -> Result<()> {
+        action_limit(self, key, limit, seconds).await
+    }
 }
 
 /// The verdict of a limit of `limit` hits per `seconds` on `key` at `now`:

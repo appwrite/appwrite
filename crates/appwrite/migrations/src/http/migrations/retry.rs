@@ -13,7 +13,7 @@ pub const ROUTE: Route = route!(
     summary: "Update retry migration",
     description: "/docs/references/migrations/retry-migration.md",
     auth: &["Key", "Admin"], params: ById, responses: &[(202, "migration")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: ById) -> Result<Reply> {

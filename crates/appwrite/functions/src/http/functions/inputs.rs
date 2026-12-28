@@ -6,7 +6,7 @@ use appwrite_core::Result;
 use appwrite_core::config::env_int;
 use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::platform::{ActionContext, Context};
-use appwrite_core::validators::LIMIT_ARRAY_PARAMS_SIZE;
+use appwrite_core::validators::{self, LIMIT_ARRAY_PARAMS_SIZE};
 use php_std::value::truthy;
 use serde_json::Value;
 use utopia_database::validator::roles::{ROLES, Roles};
@@ -145,6 +145,15 @@ pub(super) enum StringList {
     Patterns,
 }
 
+/// Reads a list. An update's default is null, which its validator then names as allowed, as in PHP.
+fn list(context: &Context, name: &str, default: Value, validator: impl Validator) -> Result<Value> {
+    if default.is_null() {
+        context.optional(name, default, &Nullable(validator))
+    } else {
+        context.optional(name, default, &validator)
+    }
+}
+
 impl StringList {
     fn field(self) -> Field {
         match self {
@@ -159,24 +168,22 @@ impl StringList {
         let value = match self {
             Self::Execute => {
                 let allowed = ROLES.iter().map(|role| (*role).to_owned()).collect();
-                context.optional(name, default, &Roles::new(LIMIT_ARRAY_PARAMS_SIZE as i64, allowed))?
+                list(context, name, default, Roles::new(LIMIT_ARRAY_PARAMS_SIZE as i64, allowed))?
             }
             Self::Events => {
                 let Some(events) = context.state.function_event_catalog() else {
                     return Err(appwrite_core::unported::refuse(context, appwrite_core::compute::Unavailable));
                 };
-                context.optional(name, default, &ArrayList::new(FunctionEvent(events), LIMIT_ARRAY_PARAMS_SIZE))?
+                list(context, name, default, ArrayList::new(FunctionEvent(events), LIMIT_ARRAY_PARAMS_SIZE))?
             }
             Self::Scopes => {
                 let Some(catalog) = context.state.project_scopes.as_deref() else {
                     return Err(appwrite_core::unported::refuse(context, MissingScopes));
                 };
                 let names: Vec<_> = catalog.iter().map(|scope| scope.id()).collect();
-                context.optional(name, default, &ArrayList::new(WhiteList::strict(&names), 200))?
+                list(context, name, default, ArrayList::new(WhiteList::strict(&names), 200))?
             }
-            Self::Patterns => {
-                context.optional(name, default, &ArrayList::new(Text::new(128), LIMIT_ARRAY_PARAMS_SIZE))?
-            }
+            Self::Patterns => list(context, name, default, ArrayList::new(Text::new(128), LIMIT_ARRAY_PARAMS_SIZE))?,
         };
         // PHP arrays may have string keys. Keep the entries in request order.
         let items = match value {
@@ -376,49 +383,6 @@ impl Input for UpdatedSpecification {
 
 pub(super) struct Cron;
 
-impl Cron {
-    /// PHP requires both CronExpression and the scheduler to accept a nonempty expression.
-    /// Check the extra API constraints here and leave calendar arithmetic to the scheduler.
-    fn accepts(expression: &str) -> bool {
-        if matches!(expression, "" | "0") {
-            return true;
-        }
-        if expression.starts_with('@') {
-            return expression.trim() == expression && utopia_schedule::Cron::new(expression).is_ok();
-        }
-        let fields: Vec<_> = expression.split_ascii_whitespace().take(6).collect();
-        let [_, _, day, _, weekday] = fields.as_slice() else {
-            return false;
-        };
-        if (*day == "?" && *weekday == "?")
-            || day.contains(['l', 'w'])
-            || (day.contains(',') && day.contains(['L', 'W']))
-            || day.strip_prefix("L-").is_some_and(|offset| offset.bytes().all(|b| b == b'0'))
-            || weekday.split(',').any(|part| part.ends_with('l'))
-        {
-            return false;
-        }
-        for item in fields.iter().flat_map(|field| field.split(',')) {
-            if let Some((base, step)) = item.split_once('/')
-                && (base.bytes().all(|b| b.is_ascii_digit()) || step.starts_with('0') || step.parse::<i64>().is_err())
-            {
-                return false;
-            }
-        }
-        utopia_schedule::Cron::new(expression).is_ok()
-    }
-}
-
-impl Validator for Cron {
-    fn description(&self) -> String {
-        "String must be a valid cron expression".to_owned()
-    }
-
-    fn is_valid(&self, value: &Value) -> bool {
-        value.as_str().is_some_and(Self::accepts)
-    }
-}
-
 impl Parameter for Cron {
     fn metadata(&self) -> Value {
         Field::Schedule.metadata()
@@ -429,7 +393,7 @@ impl Input for Cron {
     type Output = String;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
-        Ok(context.optional_str(name, "", self)?.unwrap_or_default())
+        Ok(context.optional_str(name, "", &validators::Cron)?.unwrap_or_default())
     }
 }
 
@@ -445,7 +409,7 @@ impl Input for UpdatedCron {
     type Output = Option<String>;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
-        let value = context.optional(name, Value::Null, &Nullable(Cron))?;
+        let value = context.optional(name, Value::Null, &Nullable(validators::Cron))?;
         Ok(value.as_str().map(str::to_owned))
     }
 }

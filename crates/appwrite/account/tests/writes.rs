@@ -202,6 +202,17 @@ async fn a_passkey_is_renamed_and_deleted() {
     let unnamed = stack.send("PATCH", "/v1/account/passkeys/k1", &[ADA], json!({})).await;
     assert_eq!(unnamed.body["message"], "Param \"name\" is not optional.");
 
+    // A token that names no session has no recent sign-in to show.
+    let token = support::bearer("u1", "");
+    let sessionless =
+        send(&stack.platform, "DELETE", "/v1/account/passkeys/k1", &[("x-appwrite-jwt", token.as_str())]).await;
+    assert_eq!(refused(&sessionless), (401, "user_reauthentication_required"));
+    // Nor one that changes the factors of a session.
+    let factors = json!({"mfa": true});
+    let sessionless = stack.send("PATCH", "/v1/account/mfa", &[("x-appwrite-jwt", token.as_str())], factors).await;
+    assert_eq!(refused(&sessionless), (401, "user_unauthorized"));
+    assert!(!stack.document("authenticators", "k1").await.is_empty());
+
     // An unverified passkey is deleted too.
     let deleted = send(&stack.platform, "DELETE", "/v1/account/passkeys/k2", &[ADA]).await;
     assert_eq!((deleted.status, &deleted.body), (204, &Json::Null));
@@ -453,6 +464,38 @@ async fn jwt_issuance_reports_the_credential_that_failed() {
     assert_jwt_refused(&stack, &[unknown], "user_unauthorized").await;
     assert_jwt_refused(&stack, &[unknown, ADA], "user_unauthorized").await;
     remove_databases("jwt-auth");
+}
+
+#[utopia_async::test]
+async fn a_contested_domain_is_served_only_once_issued_a_certificate() {
+    let stack = support::stack_configured("contested", "{}", |config| config.router_protection = true).await;
+    let certificates: [(&str, &[(&str, Value)]); 2] =
+        [("pending", &[]), ("issued", &[("issueDate", Value::from("2026-01-01T00:00:00.000+00:00"))])];
+    for (id, fields) in certificates {
+        stack.console.create_document("certificates", support::document(id, &[], fields)).await.unwrap();
+    }
+    for (id, certificate, served) in [("none", "", false), ("pending", "pending", false), ("issued", "issued", true)] {
+        let host = format!("{id}.example.com");
+        let rule = [
+            ("domain", Value::from(host.as_str())),
+            ("type", Value::from("api")),
+            ("status", Value::from("created")),
+            ("projectId", Value::from("p1")),
+            ("certificateId", Value::from(certificate)),
+        ];
+        let rule = stack.console.create_document("rules", support::document(id, &[], &rule)).await.unwrap();
+        let record = [
+            ("ruleInternalId", Value::from(rule.sequence_text().as_str())),
+            ("type", Value::from("TXT")),
+            ("required", Value::Bool(true)),
+        ];
+        stack.console.create_document("ruleRecords", support::document(id, &[], &record)).await.unwrap();
+
+        let response = send(&stack.platform, "POST", "/v1/account/jwts", &[("host", &host)]).await;
+        let refused = response.body.as_str().is_some_and(|html| html.contains("general_access_forbidden"));
+        assert_eq!(refused, !served, "{id}: {}", response.body);
+    }
+    remove_databases("contested");
 }
 
 #[utopia_async::test]

@@ -176,6 +176,17 @@ fn every_route_is_its_php_action() {
         let api = if route.namespace() == "tablesDB" { Api::Tables } else { Api::Collections };
         let group = api.group_param();
         let spec = route.spec();
+        let field = [
+            "/v1/databases/:databaseId/collections/:collectionId/attributes/",
+            "/v1/tablesdb/:databaseId/tables/:tableId/columns/",
+        ]
+        .iter()
+        .find_map(|fields| route.path().strip_prefix(fields));
+        let field_write = match route.method().as_str() {
+            "POST" => field.is_some_and(|kind| !kind.contains('/')),
+            "PATCH" => field.and_then(|kind| kind.strip_suffix("/:key")).is_some_and(|kind| !kind.contains('/')),
+            _ => false,
+        };
         let params: Vec<&str> = match route.method().as_str() {
             "GET" if matches!(sdk, "listTransactions" | "getTransaction") => {
                 let spec = spec.as_ref().expect("transaction reads declare their SDK contract");
@@ -190,7 +201,35 @@ fn every_route_is_its_php_action() {
                 assert_eq!(spec["responses"][0]["model"], model, "{at}");
                 spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
             }
-            "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
+            "PUT" if matches!(sdk, "updateCollection" | "updateTable") => {
+                let spec = spec.as_ref().expect("collection and table updates declare SDK contracts");
+                let project = matches!(action.namespace, "databases" | "tablesDB");
+                let params = spec["params"].as_array().unwrap();
+                let field = |name: &str| params.iter().find(|p| p["name"] == name).unwrap();
+                assert_eq!(field("name")["optional"], project, "{at}");
+                assert_eq!(field("permissions")["nullable"], project, "{at}");
+                let security = field(if sdk == "updateTable" { "rowSecurity" } else { "documentSecurity" });
+                assert_eq!(security["loose"], true, "{at}");
+                assert_eq!(field("enabled")["loose"], false, "{at}");
+                if action.namespace == "vectorsDB" {
+                    assert_eq!(field("dimension")["max"], 16000, "{at}");
+                } else {
+                    assert_eq!(field("purge")["default"], false, "{at}");
+                }
+                let model = match action.namespace {
+                    "tablesDB" => "table",
+                    "vectorsDB" => "vectorsdbCollection",
+                    _ => "collection",
+                };
+                assert_eq!(spec["responses"][0]["code"], 200, "{at}");
+                assert_eq!(spec["responses"][0]["model"], model, "{at}");
+                params.iter().map(|param| param["name"].as_str().unwrap()).collect()
+            }
+            "POST" | "PUT" | "PATCH" | "DELETE"
+                if !route.is_rust()
+                    || field_write
+                    || matches!(sdk, "create" | "update" | "delete" | "createCollection" | "createTable") =>
+            {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
                 if matches!(
                     sdk,
@@ -339,20 +378,6 @@ fn every_route_is_its_php_action() {
                             assert_eq!(param["validator"], "JSONObject", "{at}");
                             assert_eq!(param["arrayMax"], 100, "{at}");
                         }
-                    }
-                } else if matches!(sdk, "updateCollection" | "updateTable") {
-                    let project = matches!(action.namespace, "databases" | "tablesDB");
-                    let params = spec["params"].as_array().unwrap();
-                    let field = |name: &str| params.iter().find(|p| p["name"] == name).unwrap();
-                    assert_eq!(field("name")["optional"], project, "{at}");
-                    assert_eq!(field("permissions")["nullable"], project, "{at}");
-                    let security = field(if sdk == "updateTable" { "rowSecurity" } else { "documentSecurity" });
-                    assert_eq!(security["loose"], true, "{at}");
-                    assert_eq!(field("enabled")["loose"], false, "{at}");
-                    if action.namespace == "vectorsDB" {
-                        assert_eq!(field("dimension")["max"], 16000, "{at}");
-                    } else {
-                        assert_eq!(field("purge")["default"], false, "{at}");
                     }
                 } else if sdk == "createDocument" {
                     let methods = spec["sdkMethods"].as_array().unwrap();

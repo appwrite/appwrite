@@ -1,11 +1,12 @@
 use super::super::update_rule;
+use super::target;
 use crate::http::proxy::{AUTH, Branch, GROUPS};
 use crate::model::belongs_to_project;
-use appwrite_core::database::documents::{Attributes, is_text, resource_internal_id};
+use appwrite_core::database::documents::{Attributes, is_text};
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Audit, Labels, Reply, Route};
 use appwrite_core::{Error, ErrorType, Result, ok, params, route};
-use utopia_database::{Document, Query, Value};
+use utopia_database::{Document, Value};
 use utopia_http::Method;
 
 params! { Params {
@@ -23,7 +24,7 @@ pub const ROUTE: Route = route!(
     summary: "Update function rule",
     description: "Update the function and VCS branch a function proxy rule executes. The rule domain cannot be changed.",
     group: "rules", auth: AUTH, params: Params, responses: &[ok!("proxyRule")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
@@ -42,29 +43,14 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     if function.is_empty() {
         return Err(Error::new(ErrorType::RuleResourceNotFound));
     }
-    let deployment = if branch.is_empty() {
-        db.get_document("deployments", &function.string_or_empty("deploymentId"), Vec::new(), false).await?
-    } else {
-        let queries = vec![
-            Query::equal("resourceType", ["functions"]),
-            resource_internal_id(&function),
-            Query::equal("providerBranch", [branch.as_str()]),
-            Query::equal("status", ["ready"]),
-            Query::is_not_null("installationId"),
-            Query::not_equal("installationId", ""),
-            Query::order_desc("$createdAt", None),
-            Query::order_desc("$sequence", None),
-        ];
-        let deployment = db.find_one("deployments", queries).await?;
-        // A serving rule must keep its target when the selected branch has no ready build.
-        if deployment.is_empty() {
-            return Err(Error::with_message(
-                ErrorType::DeploymentNotFound,
-                format!("No ready deployment found for branch: {branch}"),
-            ));
-        }
-        deployment
-    };
+    let deployment = target(&db, &function, &branch).await?;
+    // A serving rule must keep its target when the selected branch has no ready build.
+    if !branch.is_empty() && deployment.is_empty() {
+        return Err(Error::with_message(
+            ErrorType::DeploymentNotFound,
+            format!("No ready deployment found for branch: {branch}"),
+        ));
+    }
 
     let mut fields = Document::empty();
     fields.put("deploymentId", Value::from(deployment.id()));
