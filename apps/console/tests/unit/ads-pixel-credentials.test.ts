@@ -97,19 +97,34 @@ describe('ads pixels on a page whose URL carries a link credential', () => {
   })
 
   test('holds a send until the Console leaves the credential URL', async () => {
-    visit('/organizations/o1')
-    let sent = false
-    await pageUrlWithoutCredential().then(() => (sent = true))
-    expect(sent).toBe(true)
+    const ticks: (() => void)[] = []
+    const realSetInterval = window.setInterval
+    window.setInterval = ((tick: () => void) => {
+      ticks.push(tick)
+      return 1
+    }) as typeof window.setInterval
 
-    visit('/join?userId=u1&secret=abc')
-    sent = false
-    const waiting = pageUrlWithoutCredential().then(() => (sent = true))
-    await Bun.sleep(1100)
-    expect(sent).toBe(false)
+    try {
+      visit('/organizations/o1')
+      let sent = false
+      await pageUrlWithoutCredential().then(() => (sent = true))
+      expect(sent).toBe(true)
+      expect(ticks).toHaveLength(0)
 
-    visit('/organizations/o1')
-    await waiting
-    expect(sent).toBe(true)
+      visit('/join?userId=u1&secret=abc')
+      sent = false
+      const waiting = pageUrlWithoutCredential().then(() => (sent = true))
+      expect(ticks).toHaveLength(1)
+      ticks[0]()
+      await Promise.resolve()
+      expect(sent).toBe(false)
+
+      visit('/organizations/o1')
+      ticks[0]()
+      await waiting
+      expect(sent).toBe(true)
+    } finally {
+      window.setInterval = realSetInterval
+    }
   })
 })
