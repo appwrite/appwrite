@@ -9,7 +9,7 @@ use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter, Uid};
 use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::JwtModel;
-use appwrite_core::validators::KeywordId;
+use appwrite_core::validators::{KeywordId, MAX_UID};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::WRITE;
@@ -49,8 +49,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     } else {
         user.sessions.iter().find(|s| s.id == session_id)
     };
+    // A JWT that expires as it is issued cannot be signed.
     if duration <= 0 {
-        return Err(Error::internal("Invalid maxAge"));
+        return Err(Error::invalid_param("duration", "Value must be a valid range between 1 and 3,600"));
     }
     let token = context.session_jwt(&user.id, session.map(|s| s.id.as_str()).unwrap_or_default(), duration);
     Ok(context.created(&JwtModel { jwt: &token }))
@@ -70,7 +71,7 @@ impl Input for SessionId {
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         // The V27 filter rewrites the bare recent keyword from older clients.
         Ok(context
-            .optional_str(name, Self::RECENT, &KeywordId(Self::RECENT))?
+            .optional_str(name, Self::RECENT, &KeywordId(Self::RECENT, MAX_UID))?
             .unwrap_or_else(|| Self::RECENT.to_owned()))
     }
 }

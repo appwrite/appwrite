@@ -56,7 +56,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
     let (bucket_id, key) = parts(&context.request);
 
     if bucket_id.is_empty() {
-        authorize(context, &["buckets.read"])?;
+        authorize(context, &["buckets.read"]).await?;
         if is_head {
             return Ok(Response::with_body(StatusCode::OK, "", Bytes::new()));
         }
@@ -71,7 +71,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             || has_query(&context.request, "acl")
             || has_query(&context.request, "location")
             || unsupported_subresource(&context.request);
-        authorize(context, &[if bucket_op { "buckets.read" } else { "files.read" }])?;
+        authorize(context, &[if bucket_op { "buckets.read" } else { "files.read" }]).await?;
         let db = context.db()?;
         let bucket_doc = bucket(&db, &bucket_id).await?;
 
@@ -135,7 +135,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
         ));
     }
 
-    authorize(context, &["files.read"])?;
+    authorize(context, &["files.read"]).await?;
     let db = context.db()?;
     let bucket_doc = bucket(&db, &bucket_id).await?;
 
@@ -151,36 +151,43 @@ async fn route(context: &mut Context) -> S3Result<Response> {
     let is_unsupported = unsupported_subresource(&context.request);
     let if_none_match = context.request.header_line_or("if-none-match", "");
     let if_match = context.request.header_line_or("if-match", "");
-    let lock_key = object_lock_key(&context.project.id, bucket_doc.id(), &key);
 
     for attempt in 0..=1 {
-        let (file, local_body) = with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
-            let file = get_object(&db, &bucket_doc, &key).await?;
-            let path = file.string_or_empty(file_attr::PATH);
-            let size = int_attr(&file, file_attr::SIZE_ORIGINAL, 0);
-            let range = parse_range(&context.request, size);
-            let etag = format!("\"{}\"", file.string_or_empty(file_attr::SIGNATURE));
+        // Local storage opens the file inside the per-object lock so an overwrite cannot unlink
+        // it before the handle opens. Remote object stores (S3) never read inside the lock and
+        // already handle concurrent version replacement via the retry loop below, so skip the
+        // distributed Redis lock on non-Local devices to avoid serializing reads and 2 Redis RTTs.
+        let (file, local_body) = if storage.kind() == DeviceType::Local {
+            let lock_key = object_lock_key(&context.project.id, bucket_doc.id(), &key);
+            with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
+                let file = get_object(&db, &bucket_doc, &key).await?;
+                let path = file.string_or_empty(file_attr::PATH);
+                let size = int_attr(&file, file_attr::SIZE_ORIGINAL, 0);
+                let range = parse_range(&context.request, size);
+                let etag = format!("\"{}\"", file.string_or_empty(file_attr::SIGNATURE));
 
-            let body = if storage.kind() == DeviceType::Local
-                && !is_head
-                && !is_acl
-                && !is_unsupported
-                && if_none_match != etag
-                && (if_match.is_empty() || if_match == etag)
-                && !matches!(range, RangeOutcome::Invalid)
-            {
-                let (offset, length) = match range {
-                    RangeOutcome::None => (0, None),
-                    RangeOutcome::Valid(start, end) => (start as u64, Some((end - start + 1) as u64)),
-                    RangeOutcome::Invalid => unreachable!(),
+                let body = if !is_head
+                    && !is_acl
+                    && !is_unsupported
+                    && if_none_match != etag
+                    && (if_match.is_empty() || if_match == etag)
+                    && !matches!(range, RangeOutcome::Invalid)
+                {
+                    let (offset, length) = match range {
+                        RangeOutcome::None => (0, None),
+                        RangeOutcome::Valid(start, end) => (start as u64, Some((end - start + 1) as u64)),
+                        RangeOutcome::Invalid => unreachable!(),
+                    };
+                    Some(storage.read(&path, offset, length, None, None).await?)
+                } else {
+                    None
                 };
-                Some(storage.read(&path, offset, length, None, None).await?)
-            } else {
-                None
-            };
-            Ok((file, body))
-        })
-        .await?;
+                Ok((file, body))
+            })
+            .await?
+        } else {
+            (get_object(&db, &bucket_doc, &key).await?, None)
+        };
 
         if is_acl {
             return Ok(send_xml(xml::access_control_policy(), StatusCode::OK));
@@ -282,6 +289,10 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             None => size,
         };
 
+        // S3 returns the stored object representation verbatim (never HTTP-compressed by CompressionLayer),
+        // including HEAD so Content-Length reflects the raw object size even with Accept-Encoding: gzip.
+        response.disable_compression();
+
         if is_head {
             if context.request.method() == "HEAD" {
                 response.add_header("Content-Length", length.to_string());
@@ -293,9 +304,6 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             response.stage(Bytes::new());
             return Ok(response);
         }
-
-        // S3 returns the stored object representation verbatim (never HTTP-compressed by CompressionLayer).
-        response.disable_compression();
 
         let delivery = deliver_object(storage.clone(), &captured_path, local_body, valid_range, length).await;
         match delivery {

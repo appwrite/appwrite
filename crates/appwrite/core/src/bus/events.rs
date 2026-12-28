@@ -19,6 +19,15 @@ pub struct EmailVerified {
 
 impl Event for EmailVerified {}
 
+/// An execution was deleted while it waited for its schedule: its worker must not store it.
+pub struct ExecutionCancelled {
+    /// The project as the execution's job carries it.
+    pub project: Value,
+    pub execution: Value,
+}
+
+impl Event for ExecutionCancelled {}
+
 /// An execution ended: completed, failed or timed out.
 pub struct ExecutionCompleted {
     /// The project as the execution's job carries it.

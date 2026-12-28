@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import { AiSection } from '@/components/pages/home/AiSection'
+import { HomeProducts } from '@/components/pages/home/HomeProducts'
 import { InitSection } from '@/components/pages/home/InitSection'
 import { NetworkSection } from '@/components/pages/home/NetworkSection'
 import { PricingSection } from '@/components/pages/home/PricingSection'
@@ -22,18 +23,19 @@ import { TestimonialsSection } from '@/components/pages/home/TestimonialsSection
 import { ConsoleSection } from '@/components/pages/home/ConsoleSection'
 import { FactoryHero } from '@/components/pages/home/FactoryHero'
 import { HomeAgentZeroFlow } from '@/components/pages/home/HomeAgentZeroFlow'
-import { ProductBoardSection } from '@/components/pages/home/ProductBoardSection'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { Button } from '@/components/ui/button'
 import { SpriteIcon } from '@/components/ui/sprite-icon'
 import {
   HOME_HERO_TEST,
+  HOME_PRODUCTS_TEST,
   claimAbTestExposure,
   getAbTestControl,
-  getAbTestReportedId,
+  isAbTestRunning,
   useAbTestOverride,
+  type AbTest,
 } from '@/lib/ab-tests'
-import { setAnalyticsPageProps } from '@/lib/analytics'
+import { setAnalyticsPageProps, type AnalyticsProps } from '@/lib/analytics'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useAnalytics } from '@/hooks/use-analytics'
 import { getEnglishCatalog, useI18n } from '@/lib/i18n'
@@ -134,49 +136,63 @@ function getHeroTitle(homeCopy: HomeCopy, hero: string) {
 }
 
 /**
- * The hero title of the homepage test (`HOME_HERO_TEST`): a variant picked in
- * Debug → A/B tests, else the guest's (from the `/` loader), else control. A
- * guest in the test reports the exposure once per session, and every event the
- * page sends carries the test and variant.
+ * The variant of a homepage test: one picked in Debug → A/B tests, else the
+ * guest's (from the `/` loader), else control. A guest in the test reports the
+ * exposure once per session.
  */
-function useHomeHero(assigned: string | undefined) {
-  const override = useAbTestOverride(HOME_HERO_TEST.id)
-  const hero = override ?? assigned ?? getAbTestControl(HOME_HERO_TEST)
+function useHomeTest(test: AbTest, assigned: string | undefined) {
+  const override = useAbTestOverride(test.id)
   const { track } = useAnalytics()
 
   useEffect(() => {
-    if (!assigned) return
-    const experiment = getAbTestReportedId(HOME_HERO_TEST)
-    if (experiment === 'none') return
-    setAnalyticsPageProps({ experiment, variant: hero })
-    return () => setAnalyticsPageProps(null)
-  }, [assigned, hero])
-
-  useEffect(() => {
-    if (!assigned || !claimAbTestExposure(HOME_HERO_TEST)) return
+    if (!assigned || !claimAbTestExposure(test)) return
     // Plausible groups custom events by `action`, not by name.
     track('Experiment Exposed', {
       action: 'experiment-exposed',
-      experiment: HOME_HERO_TEST.id,
+      experiment: test.id,
       variant: assigned,
     })
-  }, [assigned, track])
+  }, [test, assigned, track])
 
-  return hero
+  return override ?? assigned ?? getAbTestControl(test)
+}
+
+/**
+ * While a guest has the homepage open, every event it sends carries the running
+ * tests: `experiment` and `variant` for the hero title, and `products_variant`
+ * for the products section, since an event holds one value per prop.
+ */
+function useHomeTestProps(isGuest: boolean, hero: string, products: string) {
+  useEffect(() => {
+    if (!isGuest) return
+    const props: AnalyticsProps = {}
+    if (isAbTestRunning(HOME_HERO_TEST)) {
+      props.experiment = HOME_HERO_TEST.id
+      props.variant = hero
+    }
+    if (isAbTestRunning(HOME_PRODUCTS_TEST)) props.products_variant = products
+    setAnalyticsPageProps(props)
+    return () => setAnalyticsPageProps(null)
+  }, [isGuest, hero, products])
 }
 
 export function View({
   variant = 'default',
   hero: assignedHero,
+  products: assignedProducts,
 }: {
   variant?: HomeVariant
   /** The guest's `HOME_HERO_TEST` variant; only `/` runs the test. */
   hero?: string
+  /** The guest's `HOME_PRODUCTS_TEST` variant; only `/` runs the test. */
+  products?: string
 }) {
   const { catalog } = useI18n()
   const homeCopy = catalog.website.home
   const factory = variant === 'factory'
-  const hero = useHomeHero(assignedHero)
+  const hero = useHomeTest(HOME_HERO_TEST, assignedHero)
+  const products = useHomeTest(HOME_PRODUCTS_TEST, assignedProducts)
+  useHomeTestProps(Boolean(assignedHero), hero, products)
   const [heroTitleLineOne, heroTitleLineTwo] = getHeroTitle(homeCopy, hero)
   const securityItems = useMemo(
     () => getSecurityItems(homeCopy),
@@ -311,7 +327,7 @@ export function View({
 
         {/* Top customer logos - hidden for now. Restore from git history when needed. */}
 
-        <ProductBoardSection />
+        <HomeProducts variant={products} />
 
         <AiSection />
 

@@ -1,0 +1,289 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "metric": {
+            "title": "Metric",
+            "type": "object",
+            "properties": {
+                "value": {
+                    "description": "The value of this metric at the timestamp.",
+                    "type": "integer",
+                    "default": -1,
+                    "examples": [1]
+                },
+                "date": {
+                    "description": "The date at which this metric was aggregated in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": ["value", "date"]
+        },
+        "metricList": {
+            "title": "Metric List",
+            "type": "object",
+            "x-appwrite": {
+                "public": false
+            },
+            "properties": {
+                "total": {
+                    "description": "Total number of metrics that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "metrics": {
+                    "description": "List of metrics.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/metric"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "metrics"]
+        },
+        "metricBreakdown": {
+            "title": "Metric Breakdown",
+            "type": "object",
+            "properties": {
+                "resourceId": {
+                    "description": "Resource ID.",
+                    "type": ["string", "null"],
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "name": {
+                    "description": "Resource name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Documents"]
+                },
+                "value": {
+                    "description": "The value of this metric at the timestamp.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "estimate": {
+                    "description": "The estimated value of this metric at the end of the period.",
+                    "type": ["number", "null"],
+                    "default": 0,
+                    "examples": [1]
+                }
+            },
+            "required": ["name", "value"]
+        },
+        "usageDataPoint": {
+            "title": "usageDataPoint",
+            "type": "object",
+            "properties": {
+                "time": {
+                    "description": "Bucket start timestamp in ISO 8601. Omitted for flat dimension aggregates.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2026-04-09T12:00:00.000+00:00"]
+                },
+                "value": {
+                    "description": "Aggregated value for the point.",
+                    "type": "number",
+                    "default": 0,
+                    "examples": [5000]
+                },
+                "path": {
+                    "description": "Value when broken down by `path`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["/v1/storage/files"]
+                },
+                "method": {
+                    "description": "Value when broken down by `method`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["POST"]
+                },
+                "status": {
+                    "description": "Value when broken down by `status`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["201"]
+                },
+                "service": {
+                    "description": "Value when broken down by `service`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["storage"]
+                },
+                "country": {
+                    "description": "Value when broken down by `country`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["us"]
+                },
+                "region": {
+                    "description": "Value when broken down by `region`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "hostname": {
+                    "description": "Value when broken down by `hostname`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["app.example.com"]
+                },
+                "ip": {
+                    "description": "Value when broken down by `ip`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["192.0.2.44"]
+                },
+                "protocol": {
+                    "description": "Value when broken down by `protocol`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["https"]
+                },
+                "accept": {
+                    "description": "Value when broken down by `accept`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["application/json"]
+                },
+                "acceptLanguage": {
+                    "description": "Value when broken down by `acceptLanguage`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["en-US"]
+                },
+                "queryKeys": {
+                    "description": "Value when broken down by `queryKeys`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["project,mode"]
+                },
+                "osName": {
+                    "description": "Value when broken down by `osName`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["iOS"]
+                },
+                "clientType": {
+                    "description": "Value when broken down by `clientType`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["browser"]
+                },
+                "clientName": {
+                    "description": "Value when broken down by `clientName`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["Chrome"]
+                },
+                "sdk": {
+                    "description": "Value when broken down by `sdk`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["web"]
+                },
+                "sdkVersion": {
+                    "description": "Value when broken down by `sdkVersion`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["14.0.0"]
+                },
+                "deviceName": {
+                    "description": "Value when broken down by `deviceName`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["smartphone"]
+                },
+                "resourceId": {
+                    "description": "Value when broken down by `resourceId`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["abc123"]
+                },
+                "resourceType": {
+                    "description": "Value when broken down by `resourceType`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["bucket"]
+                },
+                "ordinal": {
+                    "description": "Value when broken down by `ordinal`.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["0"]
+                }
+            },
+            "required": ["value"]
+        },
+        "usageMetric": {
+            "title": "usageMetric",
+            "type": "object",
+            "properties": {
+                "metric": {
+                    "description": "Metric key this series describes.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["files.storage"]
+                },
+                "points": {
+                    "description": "Data points in the requested order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/usageDataPoint"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["metric", "points"]
+        },
+        "usageEventList": {
+            "title": "usageEventList",
+            "type": "object",
+            "properties": {
+                "interval": {
+                    "description": "Requested interval, or an empty string for a flat aggregate.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1h"]
+                },
+                "metrics": {
+                    "description": "One series per requested event metric.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/usageMetric"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["interval", "metrics"]
+        },
+        "usageGaugeList": {
+            "title": "usageGaugeList",
+            "type": "object",
+            "properties": {
+                "interval": {
+                    "description": "Requested interval, or an empty string for a flat aggregate.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1h"]
+                },
+                "metrics": {
+                    "description": "One series per requested gauge metric.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/usageMetric"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["interval", "metrics"]
+        }
+    }
+}

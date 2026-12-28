@@ -86,6 +86,7 @@ pub async fn action(context: &mut ActionContext<'_>, _params: Params) -> Result<
     // Stored under the user lock the phone update takes, so a code is never issued for a
     // number that just changed. The SMS is queued once the token is committed.
     let db = context.db()?;
+    context.commit();
     let stored = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let token = token.clone();

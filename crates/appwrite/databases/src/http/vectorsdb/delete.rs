@@ -1,12 +1,13 @@
-use crate::LABELS;
-use appwrite_core::platform::Group;
 use appwrite_core::platform::params::Uid;
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-params! { spec Params {
-    param!("databaseId", Uid, "Database ID."),
+use crate::http::schema;
+use crate::{Api, PRODUCT_LABELS};
+
+params! { Params {
+    database_id: param!("databaseId", Uid, "Database ID."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -18,7 +19,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     event: Some("databases.[databaseId].delete"),
     audit: Some(Audit { event: "database.delete", resource: "database/{request.databaseId}" }),
     groups: &[Group::Api, Group::Database, Group::Schema],
-    labels: Labels { usage_resource: "database/{request.databaseId}", ..LABELS },
+    labels: Labels { usage_resource: "database/{request.databaseId}", before_auth: Some(schema::database_route), ..PRODUCT_LABELS },
     summary: "Delete database",
     description: "/docs/references/vectorsdb/delete.md",
     group: "vectorsdb",
@@ -26,5 +27,9 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "",
     params: Params,
     responses: &[(204, "none")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    schema::databases::delete(context, Api::Vectors, &params.database_id).await
+}

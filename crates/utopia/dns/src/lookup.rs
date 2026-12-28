@@ -1,9 +1,11 @@
 //! Finding the addresses a hostname points to.
 
 use std::future::Future;
+use std::net::IpAddr;
 use std::time::Duration;
 
 use php_std::filter::{FILTER_VALIDATE_IP, Options, Value};
+use utopia_client::{Destinations, PublicInternet};
 
 use crate::Error;
 use crate::client::Client;
@@ -57,14 +59,18 @@ impl Recursive {
 
     async fn ask(&self, host: &str, port: u16, hostname: &str) -> Option<Vec<String>> {
         let client = Client::new(host, port, Duration::from_secs(5), true).ok()?;
-        let mut addresses: Vec<String> = Vec::new();
-        for ty in [Record::TYPE_A, Record::TYPE_AAAA] {
-            let query = Message::query(Question::new(hostname, ty), None, true);
-            let response = client.query(&query).await.ok()?;
-            let code = response.header().response_code;
-            if code != RCODE_NOERROR && code != RCODE_NXDOMAIN {
-                return None;
+        let family = |ty| {
+            let client = &client;
+            async move {
+                let response = client.query(&Message::query(Question::new(hostname, ty), None, true)).await.ok()?;
+                let code = response.header().response_code;
+                (code == RCODE_NOERROR || code == RCODE_NXDOMAIN).then_some((ty, response))
             }
+        };
+        // Each query has a connection of its own, so neither waits for the other.
+        let (a, aaaa) = utopia_async::join!(family(Record::TYPE_A), family(Record::TYPE_AAAA));
+        let mut addresses: Vec<String> = Vec::new();
+        for (ty, response) in [a?, aaaa?] {
             for record in response.answers() {
                 if record.ty() == ty {
                     let address = String::from_utf8_lossy(record.rdata()).into_owned();
@@ -86,6 +92,71 @@ impl Lookup for Recursive {
             }
         }
         Vec::new()
+    }
+}
+
+/// Validates hostnames and IP literals against a [`PublicInternet`] SSRF destination policy using
+/// a [`Lookup`] resolver (by default [`Recursive`], which queries
+/// explicit upstream DNS servers over TCP and bypasses `/etc/hosts` and cluster search domains).
+#[derive(Debug, Clone)]
+pub struct PublicHostname<L = Recursive> {
+    destinations: PublicInternet,
+    lookup: L,
+}
+
+impl<L: Lookup> PublicHostname<L> {
+    /// Creates a validator enforcing `destinations` over addresses returned by `lookup`.
+    pub fn new(destinations: PublicInternet, lookup: L) -> Self {
+        Self { destinations, lookup }
+    }
+
+    /// Returns every address `host` resolves to (may be empty if not resolvable yet), failing if
+    /// `host` is empty or resolves to any disallowed address.
+    pub async fn addresses(&self, host: &str) -> std::result::Result<Vec<IpAddr>, String> {
+        let normalized = host.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\0' | '\x0B' | '[' | ']'));
+        let normalized = normalized.to_ascii_lowercase();
+        if normalized.is_empty() {
+            return Err("Hostname is empty.".to_owned());
+        }
+
+        let (is_literal, addresses) = match normalized.parse::<IpAddr>() {
+            Ok(ip) => (true, vec![ip]),
+            Err(_) => {
+                let resolved = self
+                    .lookup
+                    .addresses(&normalized)
+                    .await
+                    .into_iter()
+                    .filter_map(|raw| raw.parse::<IpAddr>().ok())
+                    .collect();
+                (false, resolved)
+            }
+        };
+
+        for &addr in &addresses {
+            if !self.destinations.allows(addr) {
+                return Err(if is_literal {
+                    format!("Address {normalized} is in a private or reserved range.")
+                } else {
+                    format!("Hostname {normalized} resolves to private or reserved address {addr}.")
+                });
+            }
+        }
+
+        Ok(addresses)
+    }
+
+    /// Returns the first allowed address for `host`, failing if it does not resolve or resolves
+    /// to any disallowed address.
+    pub async fn address(&self, host: &str) -> std::result::Result<IpAddr, String> {
+        let addresses = self.addresses(host).await?;
+        let Some(&first) = addresses.first() else {
+            let normalized = host
+                .trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\0' | '\x0B' | '[' | ']'))
+                .to_ascii_lowercase();
+            return Err(format!("Hostname {normalized} does not resolve."));
+        };
+        Ok(first)
     }
 }
 

@@ -1,0 +1,43 @@
+rules:
+  - id: rust.appwrite.forwarded-header-read
+    message: >
+      Do not read proxy-forwarded client headers (X-Forwarded-For,
+      X-Forwarded-IP, X-Real-IP, Forwarded, CF-Connecting-IP, True-Client-IP,
+      Fastly-Client-IP, X-Forwarded-Host / -Proto / -Port) directly. Any
+      client can send them. Use context.ip() or context.client_ip(), which
+      check _APP_TRUSTED_PROXIES and _APP_TRUSTED_HEADERS, and
+      context.forwarded(...) for the host and port. Allowlisted: a proxy
+      that relays X-Forwarded-For with the socket address appended.
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: correctness
+      technology: [rust]
+    paths:
+      include:
+        - "**/crates/appwrite/**"
+        - "**/apps/**"
+      exclude:
+        - "**/crates/appwrite/core/src/network.rs"
+        - "**/crates/appwrite/core/src/platform/context.rs"
+    patterns:
+      - pattern-either:
+          - pattern: $REQUEST.$READ($HEADER)
+          - pattern: $REQUEST.header_line_or($HEADER, ...)
+          - pattern: $HEADERS[$HEADER]
+      - metavariable-regex:
+          metavariable: $HEADER
+          regex: (?i)^(?:[\w:]+\()?"(?:x-forwarded-(?:for|ip|host|proto|port|server)|x-real-ip|x-client-ip|x-cluster-client-ip|x-originating-ip|x-remote-(?:ip|addr)|forwarded(?:-for)?|cf-connecting-ip|true-client-ip|fastly-client-ip)"\)?$
+      - pattern-not: $CONTEXT.forwarded($HEADER)
+      - pattern-not-inside: mod tests { ... }
+      # A proxy relaying the chain: the header is read only to be sent on with the socket address appended.
+      - pattern-not-inside: |
+          let client = $REQUEST.header_line("x-forwarded-for");
+          let socket = $REQUEST.remote_addr().map(...);
+          let chain = match (client, socket) {
+            (Some(client), Some(socket)) => Some(format!("{client}, {socket}")),
+            (client, socket) => client.or(socket),
+          };
+          if let Some(chain) = chain {
+            $OUT = $OUT.header("x-forwarded-for", header_value(&chain)?);
+          }

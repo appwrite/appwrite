@@ -14,15 +14,15 @@ use utopia_database::value::to_plain;
 use utopia_database::{Database, Document, Value};
 use utopia_http::Response;
 
-use crate::{model, transaction};
+use crate::{Api, model, transaction};
 
 pub(crate) const GROUPS: &[Group] = &[Group::Api, Group::Database, Group::Transactions];
 
 /// The transaction `transactionId` as `Get.php` and `Delete.php` find it: with the caller's own
 /// permissions, refused as not found when missing or of a type the API does not serve.
-async fn find(db: &Database, id: &str) -> Result<Document> {
+async fn find(db: &Database, api: Api, id: &str) -> Result<Document> {
     let found = db.get_document("transactions", id, Vec::new(), false).await?;
-    if found.is_empty() || transaction::mismatch(&found) {
+    if found.is_empty() || transaction::mismatch(api, &found) {
         return Err(Error::with_params(ErrorType::TransactionNotFound, &[id]));
     }
     Ok(found)

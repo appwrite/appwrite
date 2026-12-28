@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import * as realAuth from '@/lib/react-query/hooks/auth'
-import { AB_TESTS_PREFS_KEY, HOME_HERO_TEST } from '@/lib/ab-tests'
+import {
+  AB_TESTS_PREFS_KEY,
+  HOME_HERO_TEST,
+  HOME_PRODUCTS_TEST,
+} from '@/lib/ab-tests'
 import {
   readVisitorAbTestPicks,
   recordVisitorAbTests,
@@ -64,6 +68,22 @@ describe('recording the visitor tests a new account saw', () => {
         organization: 'org-1',
         [AB_TESTS_PREFS_KEY]: JSON.stringify({ [HOME_HERO_TEST.id]: 'team' }),
       },
+    ])
+  })
+
+  test('a new account saves every homepage test it saw, side by side', async () => {
+    useCookie(`${COOKIE}; ab_${HOME_PRODUCTS_TEST.id}=spines`)
+    const picks = {
+      [HOME_HERO_TEST.id]: 'team',
+      [HOME_PRODUCTS_TEST.id]: 'spines',
+    }
+    expect(readVisitorAbTestPicks()).toEqual(picks)
+    await recordVisitorAbTests({
+      $createdAt: new Date().toISOString(),
+      prefs: {},
+    })
+    expect(writes.saved).toEqual([
+      { organization: 'org-1', [AB_TESTS_PREFS_KEY]: JSON.stringify(picks) },
     ])
   })
 

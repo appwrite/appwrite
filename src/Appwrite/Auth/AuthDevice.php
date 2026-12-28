@@ -6,6 +6,7 @@ use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Utopia\Database\Documents\Project;
+use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Auth\Proofs\Token as ProofsToken;
@@ -62,7 +63,7 @@ class AuthDevice
 
             // Replaced, not signed out by the caller: the request's own event is the new session's
             // create, so like the session-limit prune this fires no delete event for the old one.
-            $authorization->skip(fn () => $dbForProject->deleteDocument('sessions', $held->getId()));
+            $authorization->skip(fn () => User::endSessions($dbForProject, $userId, [$held->getId()]));
             $replaced = true;
 
             $publisherForDeletes->enqueue(new DeleteMessage(

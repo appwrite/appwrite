@@ -1,0 +1,2 @@
+<?xml-stylesheet type="text/xsl" href="#s"?>
+<svg xmlns="http://www.w3.org/2000/svg"><xsl:stylesheet id="s" version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/"><script xmlns="http://www.w3.org/1999/xhtml">alert(1)</script></xsl:template></xsl:stylesheet></svg>

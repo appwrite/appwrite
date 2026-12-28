@@ -80,6 +80,8 @@ class StaticList
             $total = $includeTotal ? $database->count($this->collection, Query::groupByType($queries)->filters, APP_LIMIT_COUNT) : 0;
         } catch (OrderException $error) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$error->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
+        } catch (QueryException $error) {
+            throw new Exception(Exception::GENERAL_QUERY_INVALID, $error->getMessage());
         }
 
         return ['documents' => $documents, 'total' => $total];

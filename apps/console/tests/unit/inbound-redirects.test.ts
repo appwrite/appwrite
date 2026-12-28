@@ -26,6 +26,11 @@ describe('legacy redirects that already existed', () => {
     )
   })
 
+  test('sends the old coupon page to the main page', () => {
+    expect(target('/apply-credit')).toBe('/')
+    expect(target('/apply-credit/', '?campaign=jsmastery')).toBe('/')
+  })
+
   test('does not redirect live pages', () => {
     expect(target('/pricing')).toBeNull()
     expect(target('/docs/products/auth')).toBeNull()
