@@ -144,6 +144,8 @@ final class ProjectsCustomServerTest extends Scope
         $this->assertArrayHasKey('oAuthProviders', $encrypted);
         foreach ($encrypted as $attribute => $value) {
             if ($value !== null || \in_array($attribute, ['smtp', 'oAuthProviders'], true)) {
+                // Without the json filter a skipped read returns the stored string
+                $value = \is_string($value) ? \json_decode($value, true) : $value;
                 $this->assertSame($sequence . ':1', $value['key'] ?? null, $attribute);
             }
         }
