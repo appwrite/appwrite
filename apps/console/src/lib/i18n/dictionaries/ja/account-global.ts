@@ -295,6 +295,7 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Login with GitHub': 'GitHub でログイン',
   'Login with GitLab': 'GitLab でログイン',
   'Sign in with Google': 'Google でログイン',
+  'Sign in with ChatGPT': 'ChatGPT でサインイン',
   'New Password': '新しいパスワード',
   'Or continue with': 'または次で続行',
   'Password is required': 'パスワードは必須です',
@@ -316,6 +317,7 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Sign in': 'サインイン',
   'Sign up': 'サインアップ',
   'Sign up with Bitbucket': 'Bitbucket でサインアップ',
+  'Sign up with ChatGPT': 'ChatGPT でサインアップ',
   'Sign up with GitHub': 'GitHub でサインアップ',
   'Sign up with GitLab': 'GitLab でサインアップ',
   'Sign up with Google': 'Google でサインアップ',
@@ -750,6 +752,7 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'By continuing, you agree to our': '続行すると、次に同意したことになります',
   'Failed to initiate Bitbucket login':
     'Bitbucket ログインの開始に失敗しました',
+  'Failed to initiate ChatGPT login': 'ChatGPT ログインの開始に失敗しました',
   'Failed to initiate GitHub login': 'GitHub ログインの開始に失敗しました',
   'Failed to initiate GitLab login': 'GitLab ログインの開始に失敗しました',
   'Failed to initiate Google login': 'Google ログインの開始に失敗しました',

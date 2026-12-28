@@ -407,6 +407,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Login with GitHub': 'התחברות עם GitHub',
   'Login with GitLab': 'התחברות עם GitLab',
   'Sign in with Google': 'התחברות עם Google',
+  'Sign in with ChatGPT': 'התחברות עם ChatGPT',
   Login: 'התחברות',
   'New Password': 'סיסמה חדשה',
   'No verification methods are available for this account. Contact support if you need help signing in.':
@@ -434,6 +435,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Sign in': 'התחברות',
   'Sign up': 'הירשמו',
   'Sign up with Bitbucket': 'הרשמה עם Bitbucket',
+  'Sign up with ChatGPT': 'הרשמה עם ChatGPT',
   'Sign up with GitHub': 'הרשמה עם GitHub',
   'Sign up with GitLab': 'הרשמה עם GitLab',
   'Sign up with Google': 'הרשמה עם Google',
@@ -1147,6 +1149,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'By clicking continue, you agree to our': 'בלחיצה על המשך, אתם מקבלים את',
   'By continuing, you agree to our': 'בהמשך התהליך, אתם מקבלים את',
   'Failed to initiate Bitbucket login': 'התחלת ההתחברות עם Bitbucket נכשלה',
+  'Failed to initiate ChatGPT login': 'התחלת ההתחברות עם ChatGPT נכשלה',
   'Failed to initiate GitHub login': 'התחלת ההתחברות עם GitHub נכשלה',
   'Failed to initiate GitLab login': 'התחלת ההתחברות עם GitLab נכשלה',
   'Failed to initiate Google login': 'התחלת ההתחברות עם Google נכשלה',
