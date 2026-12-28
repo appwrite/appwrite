@@ -45,6 +45,7 @@
         "ext-pdo": "*",
         "ext-pdo_pgsql": "*",
         "ext-pdo_sqlite": "*",
+        "swoole/ide-helper": "^6.0",
         "vlucas/phpdotenv": "5.*"
     },
     "config": {
