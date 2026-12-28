@@ -917,7 +917,7 @@ final class DatabasesCustomServerTest extends Scope
             return null;
         }
         $box = json_decode($value, true, flags: JSON_THROW_ON_ERROR);
-        // PHP writes with the project's key; the Rust API still writes with the server key
+        // PHP and the Rust API write with the project's key; a value stored before is under the server key
         if (array_key_exists('key', $box)) {
             [$project, $collection] = explode('_', substr($table, 1), 2);
             return (new Cipher(new Keys($this->platform(), new Env())))->decrypt($box, $project, $collection, 'secret');
