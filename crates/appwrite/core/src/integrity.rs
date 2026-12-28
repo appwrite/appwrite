@@ -37,9 +37,6 @@ impl Mode {
 /// `Provider`: who vouches for a client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
-    ProofOfWork,
-    Turnstile,
-    ReCaptcha,
     PlayIntegrity,
     /// A debug token the project created, for a device that cannot pass its platform's check.
     Debug,
@@ -49,9 +46,6 @@ impl Provider {
     /// `Provider::tryFrom($name)`.
     fn named(name: &str) -> Option<Self> {
         match name {
-            "proof-of-work" => Some(Provider::ProofOfWork),
-            "turnstile" => Some(Provider::Turnstile),
-            "recaptcha" => Some(Provider::ReCaptcha),
             "play-integrity" => Some(Provider::PlayIntegrity),
             "debug" => Some(Provider::Debug),
             _ => None,

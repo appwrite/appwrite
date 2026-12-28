@@ -344,7 +344,6 @@ fn platform_web() -> Model {
     );
     platform_fields(&mut model);
     model.required("hostname", "string", "Web app hostname. Empty string for other platforms.", "", "app.example.com");
-    model.required("integrity", "string", "Provider that verifies requests from this web app: proof-of-work, turnstile or recaptcha. Empty when none is set up.", "", "proof-of-work");
     model.required(
         "key",
         "string",

@@ -88,7 +88,6 @@ pub(crate) const ROUTES: &[Route] = &[
     platforms::windows::create::ROUTE,
     platforms::linux::create::ROUTE,
     platforms::web::update::ROUTE,
-    platforms::web::integrity::update::ROUTE,
     platforms::apple::update::ROUTE,
     platforms::android::update::ROUTE,
     platforms::android::integrity::update::ROUTE,

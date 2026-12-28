@@ -429,15 +429,19 @@ fn integrity_challenge() -> Model {
         "",
         "bb8ea5c16897e9",
     );
-    model.required("challenge", "string", "Play Integrity only: the value to attest. Pass its hex SHA-256 as the requestHash of the Play Integrity token. Empty for proof-of-work.", "", "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08");
-    model.required("cloudProjectNumber", "string", "Play Integrity only: the Google Cloud project number to prepare the standard Play Integrity request with. Empty for proof-of-work.", "", "123456789012");
-    model.required("nonce", "string", "Proof-of-work only: the nonce to hash. The answer is a string where the SHA-256 of nonce, a colon and the answer starts with at least `difficulty` zero bits. Empty for Play Integrity.", "", "5e5ea5c16897e5e5e3b4e9a3c7f0d2a1");
     model.required(
-        "difficulty",
-        "integer",
-        "Proof-of-work only: leading zero bits the hash must have. 0 for Play Integrity.",
-        0,
-        18,
+        "challenge",
+        "string",
+        "The value to attest. Pass its hex SHA-256 as the requestHash of the Play Integrity token.",
+        "",
+        "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    );
+    model.required(
+        "cloudProjectNumber",
+        "string",
+        "Google Cloud project number to prepare the standard Play Integrity request with.",
+        "",
+        "123456789012",
     );
     model.required("expire", "datetime", "Challenge expiration date in ISO 8601 format.", "", DATETIME);
     model

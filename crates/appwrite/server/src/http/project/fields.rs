@@ -53,8 +53,6 @@ pub(super) enum Field {
     Identifier,
     Fingerprints,
     UpdatedFingerprints,
-    WebIntegrityProvider,
-    CaptchaSecret,
     ServiceAccount,
     CloudProjectNumber,
     DeviceIntegrity,
@@ -206,10 +204,6 @@ impl Parameter for Field {
             Self::UpdatedFingerprints => {
                 json!({"validator":"Fingerprint","default":null,"optional":true,"nullable":true,"arrayMax":100})
             }
-            Self::WebIntegrityProvider => {
-                json!({"validator":"WhiteList","default":"","nullable":true,"values":["proof-of-work","turnstile","recaptcha"],"strict":true,"enum":{"name":"WebIntegrityProvider"}})
-            }
-            Self::CaptchaSecret => json!({"validator":"Text","default":"","optional":true,"max":512}),
             Self::ServiceAccount => json!({"validator":"Text","default":"","optional":true,"nullable":true,"max":8192}),
             Self::CloudProjectNumber => {
                 json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":32})
