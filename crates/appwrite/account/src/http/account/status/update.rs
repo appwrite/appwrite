@@ -6,6 +6,7 @@ use utopia_http::Response;
 use appwrite_core::Result;
 use appwrite_core::params;
 use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::response::AccountModel;
 
 use crate::http::account;
 use crate::{ACCOUNT, audit};
@@ -38,6 +39,13 @@ pub async fn action(context: &mut ActionContext<'_>, _params: Params) -> Result<
     let user = account::update(context, updates).await?;
     context.mqtt_revoke(&user.id).await;
     context.delete_presences(&user).await;
+    let extension = context.account_model(&user).await?;
+    context.event_payload(&AccountModel {
+        user: &user,
+        render: context.render(),
+        impersonator_user_id: None,
+        extension: &extension,
+    });
     let mut response = account::updated(context, &user).await?;
     context.clear_fallback_cookies(&mut response);
     context.clear_session_cookies(&mut response);

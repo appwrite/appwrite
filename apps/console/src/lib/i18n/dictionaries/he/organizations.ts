@@ -581,6 +581,46 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Failed to update WHOIS privacy': 'עדכון פרטיות WHOIS נכשל',
   'Could not load this setting. Try again later.':
     'לא ניתן לטעון את ההגדרה. נסו שוב מאוחר יותר.',
+  'Turning it on takes a few hours. Your domain keeps working.':
+    'ההפעלה אורכת כמה שעות. הדומיין ממשיך לפעול.',
+  'Turning on': 'בתהליך הפעלה',
+  'This takes a few hours. Your domain keeps working.':
+    'זה אורך כמה שעות. הדומיין ממשיך לפעול.',
+  'Turn it off before you delete this domain, transfer it out or change its nameservers. Turning it off takes at least a day.':
+    'יש להשבית לפני מחיקת הדומיין, העברתו לרשם אחר או שינוי שרתי השמות. ההשבתה אורכת יום לפחות.',
+  'Turning off': 'בתהליך השבתה',
+  "This can take a day or more. Until it is off, you can't delete this domain, transfer it out or change its nameservers.":
+    'זה עשוי לארוך יום או יותר. עד להשבתה לא ניתן למחוק את הדומיין, להעביר אותו לרשם אחר או לשנות את שרתי השמות.',
+  'DNSSEC is turning on': 'DNSSEC בתהליך הפעלה',
+  'DNSSEC is turning off': 'DNSSEC בתהליך השבתה',
+  'Failed to update DNSSEC': 'עדכון DNSSEC נכשל',
+  "Sign this domain's DNS records, so that forged DNS answers can be detected and rejected.":
+    'חתימה על רשומות ה-DNS של הדומיין, כדי שניתן יהיה לזהות ולדחות תשובות DNS מזויפות.',
+  'Domain Protection': 'הגנה על הדומיין',
+  'Protect visitors from being sent to a fake copy of your site. Includes DNSSEC, which signs your DNS records.':
+    'הגנה על המבקרים מפני הפניה לעותק מזויף של האתר. כולל DNSSEC, שחותם על רשומות ה-DNS.',
+  'Charged now until this domain expires, then every year with it.':
+    'החיוב כעת הוא עד לתפוגת הדומיין, ולאחר מכן מדי שנה יחד איתו.',
+  'Renews every year with this domain.': 'מתחדש מדי שנה יחד עם הדומיין.',
+  'It stays on until this domain renews. DNSSEC then turns off in steps that keep your domain working.':
+    'ההגנה נשארת פעילה עד לחידוש הדומיין. לאחר מכן DNSSEC מושבת בשלבים, והדומיין ממשיך לפעול.',
+  'It stays on until this domain renews, and is not charged again. DNSSEC then turns off in steps that keep your domain working.':
+    'ההגנה נשארת פעילה עד לחידוש הדומיין, ללא חיוב נוסף. לאחר מכן DNSSEC מושבת בשלבים, והדומיין ממשיך לפעול.',
+  'You pay now for the time until this domain expires. After that, it is charged every year when the domain renews.':
+    'התשלום כעת הוא עבור התקופה עד לתפוגת הדומיין. לאחר מכן החיוב הוא מדי שנה, עם חידוש הדומיין.',
+  'Enable Domain Protection': 'הפעלת הגנה על הדומיין',
+  'Cancel Domain Protection': 'ביטול ההגנה על הדומיין',
+  'Domain Protection has been enabled': 'ההגנה על הדומיין הופעלה',
+  'Domain Protection stays on': 'ההגנה על הדומיין נשארת פעילה',
+  'Domain Protection will end when this domain renews':
+    'ההגנה על הדומיין תסתיים עם חידוש הדומיין',
+  'The payment was cancelled': 'התשלום בוטל',
+  'Cancel payment': 'ביטול התשלום',
+  'Cancel add-on': 'ביטול התוסף',
+  '{price}/year': '{price} לשנה',
+  'Enable DNSSEC': 'הפעלת DNSSEC',
+  'Available when this domain uses Appwrite nameservers.':
+    'זמין כשהדומיין משתמש בשרתי השמות של Appwrite.',
   'WHOIS privacy': 'פרטיות WHOIS',
   'WHOIS privacy has been disabled': 'פרטיות WHOIS הושבתה',
   'WHOIS privacy has been enabled': 'פרטיות WHOIS הופעלה',

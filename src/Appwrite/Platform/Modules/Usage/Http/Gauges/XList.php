@@ -249,6 +249,13 @@ class XList extends Action
                 ? Query::orderDesc($effectiveOrderBy)
                 : Query::orderAsc($effectiveOrderBy);
 
+            // Groups can share a value or a bucket. Order them by the rest of
+            // their key too, so a page holds the same rows every time.
+            $groupKeys = ['metric', ...($interval !== null ? ['time'] : []), ...$dimensions];
+            foreach (\array_diff($groupKeys, [$effectiveOrderBy]) as $key) {
+                $queries[] = Query::orderAsc($key);
+            }
+
             $queries[] = Query::limit($foldsLevel ? static::MAX_BUCKETS : $limit);
 
             if (!$foldsLevel && $offset > 0) {

@@ -7,7 +7,10 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::{PLAYERS, Race, Upsert, after_existence_read, assert_stored, document, player, race, reads, seed, string};
+use super::{
+    Interleaving, PLAYERS, Race, Upsert, after_existence_read, assert_stored, document, player, race, reads, seed,
+    string,
+};
 use crate::adapter::Adapter;
 use crate::database::readback::{Verdict, capture};
 use crate::database::testing::block_on;
@@ -308,6 +311,195 @@ fn a_retried_batch_asks_for_at_most_500_documents_per_locking_read() {
                 "enclosed {enclosed}: the retry asks for every id, then for the 500 it missed, then locks the one found"
             );
             assert_stored(&database, "rookie0", 1, "banned", None, "merged").await;
+        }
+    });
+}
+
+/// Has the peer create `rookie` right after the upsert's existence read, and fails the locking reads
+/// that follow the collision with `error`, `times` times. Returns how many it failed.
+///
+/// PHP: `UpsertRaceTest::failLockingRead()`.
+fn fail_locking_read(engine: &Interleaving, peer: Database, error: Error, times: usize) -> Arc<AtomicUsize> {
+    let failures = Arc::new(AtomicUsize::new(0));
+    let failed = failures.clone();
+    let created = AtomicBool::new(false);
+    engine.after_find(move |reads| {
+        let read = reads.last()?;
+        if read.collection != PLAYERS {
+            return None;
+        }
+        if !created.swap(true, Ordering::SeqCst) {
+            let peer = peer.clone();
+            return Some(Box::pin(async move { peer.upsert_document(PLAYERS, banned("rookie")).await.map(drop) }));
+        }
+        if !read.locking || failed.load(Ordering::SeqCst) >= times {
+            return None;
+        }
+        failed.fetch_add(1, Ordering::SeqCst);
+        let error = error.clone();
+        Some(Box::pin(async move { Err(error) }))
+    });
+    failures
+}
+
+fn contention(message: &str, state: &str) -> Error {
+    Error::new(Kind::Contention, message.to_owned()).with_string_code(state.as_bytes())
+}
+
+/// PHP: `UpsertRaceTest::testALockingReadIsRepeatedAfterADeadlock`.
+#[test]
+fn a_locking_read_is_repeated_after_a_deadlock() {
+    block_on(async {
+        for state in ["40001", "40P01"] {
+            let Race { database, engine, peer } = race(false).await;
+            let failures = fail_locking_read(&engine, peer, contention("Deadlock detected", state), 2);
+
+            upsert_many(&database, vec![player("rookie", 1)], BATCH_SIZE).await.expect("the read succeeds at last");
+
+            assert_eq!(failures.load(Ordering::SeqCst), 2, "{state}: the read failed twice");
+            assert_eq!(engine.upserts(), 2, "{state}: the create collided, and the retry updated the document once");
+            assert_stored(&database, "rookie", 1, "banned", None, state).await;
+        }
+    });
+}
+
+/// PHP: `UpsertRaceTest::testALockingReadThatKeepsFailingOrTimesOutFailsTheUpsert`.
+#[test]
+fn a_locking_read_that_keeps_failing_or_times_out_fails_the_upsert() {
+    block_on(async {
+        for (message, state, times) in [("Deadlock detected", "40001", 3), ("Lock wait timeout exceeded", "HY000", 1)] {
+            let Race { database, engine, peer } = race(false).await;
+            let failures = fail_locking_read(&engine, peer, contention(message, state), times);
+
+            let error = upsert_many(&database, vec![player("rookie", 1)], BATCH_SIZE)
+                .await
+                .expect_err("The upsert fails with the error of the read");
+
+            assert_eq!((error.kind(), error.message(), error.state()), (Kind::Contention, message, Some(state)));
+            assert_eq!(failures.load(Ordering::SeqCst), times, "{message}");
+            assert_eq!(engine.upserts(), 1, "{message}: nothing is written after the read failed");
+        }
+    });
+}
+
+/// PHP: `UpsertRaceTest::testALockingReadInAnOuterTransactionIsNotRepeatedOnItsOwn`.
+#[test]
+fn a_locking_read_in_an_outer_transaction_is_not_repeated_on_its_own() {
+    block_on(async {
+        let Race { database, engine, peer } = race(false).await;
+        let failures = fail_locking_read(&engine, peer, contention("Deadlock detected", "40001"), 1);
+        let outcomes = Mutex::new(Vec::new());
+
+        database
+            .with_transaction(|| async {
+                let written = upsert_many(&database, vec![active("rookie", 1)], BATCH_SIZE).await;
+                let outcome =
+                    written.as_ref().map_or_else(|error| error.message().to_owned(), |_| "written".to_owned());
+                outcomes.lock().unwrap().push(outcome);
+                written
+            })
+            .await
+            .expect("the outer transaction runs again");
+
+        assert_eq!(failures.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            *outcomes.lock().unwrap(),
+            ["Deadlock detected", "written"],
+            "The upsert fails at once, and the outer transaction runs again as a whole"
+        );
+        assert_stored(&database, "rookie", 1, "active", None, "enclosed").await;
+    });
+}
+
+/// Has the peer create the rookie right after the upsert looked for it, among the players of `ids`,
+/// and delete it once the collision rolled the upsert back.
+///
+/// PHP: `UpsertRaceTest::collideAndDelete()`.
+fn collide_and_delete(engine: &Interleaving, peer: Database, ids: &'static [&'static str]) -> Arc<AtomicBool> {
+    let deleted = Arc::new(AtomicBool::new(false));
+    let flag = deleted.clone();
+    let armed = AtomicBool::new(true);
+    let interleaved = engine.clone();
+    engine.after_find(move |reads| {
+        let read = reads.last()?;
+        if read.collection != PLAYERS || read.ids != ids || !armed.swap(false, Ordering::SeqCst) {
+            return None;
+        }
+        let (peer, flag, interleaved) = (peer.clone(), flag.clone(), interleaved.clone());
+        Some(Box::pin(async move {
+            peer.upsert_document(PLAYERS, banned("rookie")).await?;
+            interleaved.after_rollback(Box::pin(async move {
+                let authorization = peer.authorization();
+                let gone = authorization.skip(peer.delete_document(PLAYERS, "rookie")).await?;
+                flag.store(gone, Ordering::SeqCst);
+                Ok(())
+            }));
+            Ok(())
+        }))
+    });
+    deleted
+}
+
+/// PHP: `UpsertRaceTest::testAnUpsertCreatesADocumentWhoseCollidingOneWasDeletedMeanwhile`.
+#[test]
+fn an_upsert_creates_a_document_whose_colliding_one_was_deleted_meanwhile() {
+    block_on(async {
+        for upsert in Upsert::ALL {
+            let context = format!("{upsert:?}");
+            let Race { database, engine, peer } = race(false).await;
+            let deleted = collide_and_delete(&engine, peer, &["rookie"]);
+
+            upsert.run(&database, PLAYERS, active("rookie", 1)).await.expect("the retry creates the document");
+
+            assert!(deleted.load(Ordering::SeqCst), "{context}: the other writer deleted the document it created");
+            assert_eq!(engine.upserts(), 2, "{context}: the create collided once and then succeeded");
+            assert_stored(&database, "rookie", 1, "active", None, &context).await;
+        }
+    });
+}
+
+/// PHP: `UpsertRaceTest::testAnIncreaseIsAppliedOnceWhenTheCollidingDocumentWasDeletedMeanwhile`.
+#[test]
+fn an_increase_is_applied_once_when_the_colliding_document_was_deleted_meanwhile() {
+    block_on(async {
+        let Race { database, engine, peer } = race(false).await;
+        seed(&database, &["player"]).await;
+        let deleted = collide_and_delete(&engine, peer, &["rookie"]);
+
+        increase_score(&database, vec![player("player", 1), active("rookie", 1)]).await.expect("upserted");
+
+        assert!(deleted.load(Ordering::SeqCst));
+        assert_eq!(engine.upserts(), 2);
+        assert_stored(&database, "player", 2, "active", None, "increased").await;
+        assert_stored(&database, "rookie", 1, "active", None, "created").await;
+    });
+}
+
+/// Creates the rookie in each write's own transaction, so that the rollback removes it before the
+/// next read.
+fn always_collide(engine: Interleaving, peer: Database) -> super::Write {
+    Box::pin(async move {
+        peer.create_document(PLAYERS, banned("rookie")).await?;
+        engine.before_upsert(always_collide(engine.clone(), peer));
+        Ok(())
+    })
+}
+
+/// PHP: `UpsertRaceTest::testAnUpsertWhoseCollidingDocumentIsAlwaysGoneFailsAsADuplicate`.
+#[test]
+fn an_upsert_whose_colliding_document_is_always_gone_fails_as_a_duplicate() {
+    block_on(async {
+        for (enclosed, expected) in [(false, 3), (true, 1)] {
+            let Race { database, engine, peer } = race(false).await;
+            engine.before_upsert(always_collide(engine.clone(), peer));
+
+            let upsert = || upsert_many(&database, vec![player("rookie", 1)], BATCH_SIZE);
+            let written = if enclosed { database.with_transaction(upsert).await } else { upsert().await };
+            let error = written.expect_err("The collision reaches the caller");
+
+            assert_eq!((error.kind(), error.message()), (Kind::Duplicate, "Document already exists"));
+            assert_eq!(engine.upserts(), expected, "enclosed: {enclosed}");
+            assert!(!is_stored(&database, "rookie").await);
         }
     });
 }

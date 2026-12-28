@@ -159,7 +159,7 @@ final class GitDeploymentsTest extends TestCase
             bus: $this->createStub(Bus::class),
             getProjectDB: static fn () => $dbForProject,
             platform: ['apiHostname' => 'localhost', 'consoleUrl' => 'https://console.localhost', 'consoleHostname' => 'console.localhost'],
-            deploymentsFactory: static fn () => throw new \LogicException('A comment pass must not deploy'),
+            deployments: $this->idle(),
         );
 
         $this->assertSame([], $this->deployments, 'The comment pass must not deploy');
@@ -262,7 +262,7 @@ final class GitDeploymentsTest extends TestCase
             bus: $this->createStub(Bus::class),
             getProjectDB: static fn () => $dbForProject,
             platform: ['apiHostname' => 'localhost', 'consoleUrl' => 'https://console.localhost', 'consoleHostname' => 'console.localhost'],
-            deploymentsFactory: static fn () => throw new \LogicException('A comment pass must not deploy'),
+            deployments: $this->idle(),
         );
 
         $this->assertStringContainsString('_Ready_', $comment, 'The comment must show the state the build finished in');
@@ -336,7 +336,7 @@ final class GitDeploymentsTest extends TestCase
         $publisherForBuilds = $this->createStub(BuildPublisher::class);
         // The deployment is persisted and refused before it is queued, so the push is
         // observable through the deployments it made without a build running.
-        $deploymentsFactory = static fn (Database $dbForProject, Document $project): Deployments => new readonly class (new Jobs($client), $dbForProject, $project, $platform, $publisherForBuilds) extends Deployments {
+        $deployments = new readonly class (new Jobs($client), $dbForPlatform, new Document(), $platform, $publisherForBuilds) extends Deployments {
             protected function admit(Document $resource, Document $deployment): void
             {
                 throw new Exception(Exception::GENERAL_RATE_LIMIT_EXCEEDED, 'Deployment limit reached');
@@ -365,8 +365,16 @@ final class GitDeploymentsTest extends TestCase
             bus: $this->createStub(Bus::class),
             getProjectDB: static fn () => $dbForProject,
             platform: $platform,
-            deploymentsFactory: $deploymentsFactory,
+            deployments: $deployments,
         );
+    }
+
+    private function idle(): Deployments
+    {
+        $deployments = $this->createStub(Deployments::class);
+        $deployments->method('for')->willThrowException(new \LogicException('A comment pass must not deploy'));
+
+        return $deployments;
     }
 
     private function assertRefusedPush(): void
@@ -438,7 +446,7 @@ final class GitDeploymentsTest extends TestCase
         $platform = ['apiHostname' => 'localhost', 'consoleUrl' => 'https://console.localhost', 'consoleHostname' => 'console.localhost'];
         $client = $this->createStub(ClientInterface::class);
         $publisherForBuilds = $this->createStub(BuildPublisher::class);
-        $deploymentsFactory = static fn (Database $dbForProject, Document $project): Deployments => new readonly class (new Jobs($client), $dbForProject, $project, $platform, $publisherForBuilds) extends Deployments {
+        $deployments = new readonly class (new Jobs($client), $dbForPlatform, new Document(), $platform, $publisherForBuilds) extends Deployments {
             protected function admit(Document $resource, Document $deployment): void
             {
                 throw new Exception(Exception::GENERAL_RATE_LIMIT_EXCEEDED, 'Deployment limit reached');
@@ -467,7 +475,7 @@ final class GitDeploymentsTest extends TestCase
             bus: $this->createStub(Bus::class),
             getProjectDB: static fn () => $dbForProject,
             platform: $platform,
-            deploymentsFactory: $deploymentsFactory,
+            deployments: $deployments,
         );
 
         $this->assertSame(['failure'], $commitStates, 'The commit must be reported as failed');

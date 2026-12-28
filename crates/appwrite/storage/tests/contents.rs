@@ -571,6 +571,16 @@ async fn stateless_resource_tokens() {
     let replay = get(&platform, &format!("{closed}/download?token={valid_console}"), &[]).await;
     assert_eq!((replay.status, replay.kind()), (401, "user_unauthorized".to_owned()));
 
+    // A token with a row of its own, sent without a project, is refused as no token.
+    let mut row = serde_json::Map::new();
+    row.insert("tokenId".into(), "t1".into());
+    let row = appwrite_core::auth::jwt::encode(OPENSSL_KEY, row, 900);
+    let export = "/v1/storage/buckets/default/files/export1/view";
+    let without = get(&platform, export, &[("x-appwrite-project", "")]).await;
+    let lost = get(&platform, &format!("{export}?token={row}"), &[("x-appwrite-project", "")]).await;
+    assert_eq!((lost.status, lost.kind()), (404, "storage_file_not_found".to_owned()));
+    assert_eq!((lost.status, lost.kind()), (without.status, without.kind()));
+
     cleanup("contents-stateless-tokens");
 }
 

@@ -109,6 +109,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         true => Value::Null,
         false => documents::internal_id(&document.sequence_text()),
     };
+    context.commit();
     let written = match &reused {
         None => {
             let mut target = Document::default();

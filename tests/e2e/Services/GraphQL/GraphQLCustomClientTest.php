@@ -708,6 +708,22 @@ final class GraphQLCustomClientTest extends Scope
         $this->assertEquals('GET requests only support GraphQL query operations.', $response['body']['message']);
     }
 
+    public function testAdminModeChangesNoAccount(): void
+    {
+        $response = $this->client->call(Client::METHOD_POST, '/graphql', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-mode' => 'admin',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ], [
+            'query' => $this->getQuery(self::UPDATE_ACCOUNT_NAME),
+            'variables' => ['name' => 'Renamed'],
+        ]);
+
+        $this->assertSame('Admin mode is not allowed for account changes', $response['body']['errors'][0]['message'] ?? null, \json_encode($response['body']));
+    }
+
     public function testArrayBatchedQueries()
     {
         $projectId = $this->getProject()['$id'];

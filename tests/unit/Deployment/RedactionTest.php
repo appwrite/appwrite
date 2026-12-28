@@ -57,6 +57,10 @@ final class RedactionTest extends TestCase
             "DB_PASSWORD=***\nconnecting with *** to db\nSTRIPE=***\nbuild ok",
             Redaction::redact($logs, ['hunter2', 'sk_live_project']),
         );
+
+        $key = "-----BEGIN KEY-----\nMIIEvQIBADANBg\nkqhkiG9w0BAQEF\n-----END KEY-----";
+        $this->assertSame('KEY=***', Redaction::redact("KEY={$key}", [$key]));
+        $this->assertSame("***\nbuild ok", Redaction::redact("kqhkiG9w0BAQEF\nbuild ok", [$key]), 'A line that arrives in its own batch is masked');
     }
 
     public function testLongestSecretIsMaskedWhole(): void

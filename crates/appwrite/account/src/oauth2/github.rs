@@ -29,34 +29,8 @@ impl Github {
         implode(self.base.app_secret_object().get("prompt"))
     }
 
-    /// `parseTokens($response)`: JSON, else a query string; an `error` in it, or no access
-    /// token, is a `400`.
     fn parse_tokens(response: &str) -> Outcome<Map<String, Json>> {
-        let tokens = match super::assoc(response) {
-            Some(tokens) => tokens,
-            None => match php_std::types::Value::Array(php_std::encoding::parse_str(response.as_bytes())).to_json() {
-                Json::Object(map) => map,
-                Json::Array(items) => items.into_iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect(),
-                _ => Map::new(),
-            },
-        };
-        if tokens.get("error").is_some_and(|error| !error.is_null()) {
-            let encoded = php_std::json::to_string(&Json::Object(tokens.clone()), php_std::json::Flags::NONE)
-                .unwrap_or_else(|_| "{}".to_owned());
-            return Err(Exception::new(&encoded, 400).into());
-        }
-        if empty(tokens.get("access_token")) {
-            let encoded = php_std::json::to_string(
-                &serde_json::json!({
-                    "error": "access_token_missing",
-                    "error_description": "GitHub did not return an access token.",
-                }),
-                php_std::json::Flags::NONE,
-            )
-            .unwrap_or_default();
-            return Err(Exception::new(&encoded, 400).into());
-        }
-        Ok(tokens)
+        super::tokens::parse_tokens(response, "GitHub")
     }
 
     /// `getUser($accessToken)`: the user, with its primary verified address (else its last
@@ -112,7 +86,7 @@ impl Provider for Github {
         &mut self.base
     }
 
-    fn login_url(&self) -> String {
+    fn login_url(&self, _signing_key: &str) -> String {
         let scope = self.base.scope();
         let state = self.base.state_json();
         let prompt = self.prompt();
@@ -198,7 +172,7 @@ mod tests {
     #[test]
     fn the_login_url_prompts_only_when_the_secret_asks() {
         let github = Github::new("app", "secret", "https://cb", Map::new(), &[]);
-        let url = github.login_url();
+        let url = github.login_url("test");
         assert!(
             url.starts_with(
                 "https://github.com/login/oauth/authorize?client_id=app&redirect_uri=https%3A%2F%2Fcb&scope=user%3Aemail&state="
@@ -208,7 +182,7 @@ mod tests {
         assert!(!url.contains("prompt"));
         let github =
             Github::new("app", r#"{"clientSecret":"s","prompt":["select_account"]}"#, "https://cb", Map::new(), &[]);
-        assert!(github.login_url().ends_with("&prompt=select_account"));
+        assert!(github.login_url("test").ends_with("&prompt=select_account"));
         assert_eq!(github.base.client_secret(), "s");
     }
 

@@ -134,6 +134,8 @@ pub struct User {
     pub email_is_canonical: Option<bool>,
     pub password_pwned: Option<bool>,
     pub impersonator: Option<bool>,
+    /// The photo the user uploaded, or the placeholder a deletion stored.
+    pub photo_id: Option<String>,
     pub targets: Nested<Target>,
     pub sessions: Sessions,
     pub memberships: Vec<Membership>,
@@ -175,6 +177,7 @@ impl From<&Document> for User {
             email_is_canonical: d.boolean("emailIsCanonical"),
             password_pwned: d.boolean("passwordPwned"),
             impersonator: d.boolean("impersonator"),
+            photo_id: d.string("photoId"),
             targets: Nested::of(d, "targets"),
             sessions: Nested::of(d, "sessions"),
             memberships: d.nested("memberships").into_iter().map(Membership::from).collect(),
@@ -543,9 +546,9 @@ pub const MFA_RECENT: i64 = 1800;
 impl Session {
     /// Append newly verified factors without rebuilding the stored list from the response model.
     pub fn with_factors(&self, additions: &[&str]) -> Value {
-        let mut factors = entries(&self.document, "factors");
-        for &factor in additions {
-            let value = Value::from(factor);
+        let mut factors = Vec::new();
+        for value in entries(&self.document, "factors").into_iter().chain(additions.iter().map(|&factor| factor.into()))
+        {
             if !factors.contains(&value) {
                 factors.push(value);
             }
@@ -1044,6 +1047,24 @@ pub fn query_text(value: &utopia_query::Value) -> String {
 }
 
 impl User {
+    /// `User::endSessions`: deletes the user's `sessions` and clears the cached user, which
+    /// lists them, in one transaction.
+    pub async fn end_sessions(db: &Database, id: &str, sessions: &[&str]) -> utopia_database::Result<()> {
+        Box::pin(db.with_transaction(|| {
+            let db = db.clone();
+            async move {
+                for session in sessions {
+                    db.delete_document("sessions", session).await?;
+                }
+                if id.is_empty() {
+                    return Ok(());
+                }
+                db.silent(db.purge_cached_document("users", id)).await
+            }
+        }))
+        .await
+    }
+
     /// `User::revokeCredentials($dbForProject, $user, $project, $proven)`: every
     /// way into the account but the address just proven revoked (password,
     /// sessions, tokens, MFA factors, passkeys, identities, the console's
@@ -1052,7 +1073,15 @@ impl User {
     /// owner of an address claiming an account that was registered with it and
     /// never verified, so nobody else keeps access. `proven` is the channel of
     /// the proven address: `email` (`MESSAGE_TYPE_EMAIL`) or `sms`.
-    pub async fn revoke_credentials(&mut self, db: &Database, console: bool, proven: &str) -> Result<()> {
+    ///
+    /// Fails with the database's own error, by which an enclosing transaction tells a deadlock
+    /// and runs again.
+    pub async fn revoke_credentials(
+        &mut self,
+        db: &Database,
+        console: bool,
+        proven: &str,
+    ) -> utopia_database::Result<()> {
         let user = self;
         if user.sequence.is_empty() || user.status == Some(false) {
             return Ok(());
@@ -1124,8 +1153,7 @@ impl User {
                         utopia_database::Query::not_equal("providerType", proven.as_str()),
                     ],
                 ))
-                .await
-                .map_err(|e| utopia_database::Error::new(utopia_database::Kind::Exception, e.message.into_owned()))?;
+                .await?;
                 db.update_document("users", &id, attributes).await?;
                 Ok(())
             }
@@ -1228,7 +1256,7 @@ mod tests {
         user.update_history(&mut updates, "new", 1);
         assert_eq!(updates.get("passwordHistory"), Some(&list(["new".into()])));
 
-        row.put("factors", list([Value::Int(7), "email".into()]));
+        row.put("factors", list([Value::Int(7), "email".into(), "email".into()]));
         let session = Session::from(&row);
         assert_eq!(session.with_factors(&["email", "phone"]), list([Value::Int(7), "email".into(), "phone".into()]));
     }

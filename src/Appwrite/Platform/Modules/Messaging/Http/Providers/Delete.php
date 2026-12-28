@@ -31,7 +31,7 @@ class Delete extends Action
             ->desc('Delete provider')
             ->groups(['api', 'messaging'])
             ->label('audits.event', 'provider.delete')
-            ->label('audits.resource', 'provider/{request.$providerId}')
+            ->label('audits.resource', 'provider/{request.providerId}')
             ->label('event', 'providers.[providerId].delete')
             ->label('scope', 'providers.write')
             ->label('resourceType', RESOURCE_TYPE_PROVIDERS)

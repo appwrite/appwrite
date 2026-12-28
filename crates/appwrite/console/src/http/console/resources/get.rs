@@ -1,7 +1,7 @@
 use appwrite_core::console::resources::{ResourceKind, ResourceType};
 use appwrite_core::platform::params::RequiredText;
 use appwrite_core::platform::{ActionContext, Group, Labels, Limit, Part, Reply, Route};
-use appwrite_core::{Error, ErrorType, Result, params, route};
+use appwrite_core::{Result, params, route};
 use utopia_http::Method;
 
 params! { Params {
@@ -28,10 +28,6 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         value,
         kind,
     } = params;
-
-    if !ctx.project().is_console() {
-        return Err(Error::new(ErrorType::GeneralAccessForbidden));
-    }
 
     match kind {
         ResourceType::Rules => ctx.check_rule_domain(&value).await?,

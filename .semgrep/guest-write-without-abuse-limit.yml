@@ -4,9 +4,9 @@ rules:
       State-changing route (POST/PUT/PATCH/DELETE) reachable with a
       ROLE_GUESTS scope has no ->label('abuse', [...]). Without one the
       shared api hook applies no limit. Declare Limit::attempts(...) or
-      Limit::failures(...), or narrow the scope. Allowlisted: mock routes and VCS
-      provider webhook receivers (/v1/vcs/*/events), which verify a
-      provider signature instead.
+      Limit::failures(...), or narrow the scope. Allowlisted: mock routes, receivers
+      that verify a signature (/v1/vcs/*/events, JobsSecret::verify), and
+      the redirect-only OAuth2 callback.
     languages: [php]
     severity: WARNING
     metadata:
@@ -34,3 +34,51 @@ rules:
       - pattern-not-regex: ->label\(\s*['"]abuse['"]
       - pattern-not-regex: ->groups\(\s*\[[^\]]*['"]mock['"]
       - pattern-not-regex: setHttpPath\(\s*['"]/v1/vcs/[a-z]+/events['"]
+      # A route whose callback is an action() that throws on a failed jobs signature.
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: $ROUTE->callback(...)
+                  - pattern: $ROUTE->action(...)
+              - pattern-not-inside: |
+                  class $CLASS extends $PARENT {
+                    ...
+                    function action(...) {
+                      ...
+                      if (!JobsSecret::verify(...)) {
+                        throw new Exception(...);
+                      }
+                      ...
+                    }
+                    ...
+                  }
+          - patterns:
+              - pattern-either:
+                  - pattern: $ROUTE->callback(...)
+                  - pattern: $ROUTE->action(...)
+              - pattern-not-regex: ->callback\(\$this->action\(\.\.\.\)\)
+      # OAuth2 form_post callbacks whose action() is injected only the request and response, so can only
+      # redirect: nothing else injected in the route chain or in a separate statement of the class.
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: $ROUTE->callback(...)
+                  - pattern: $ROUTE->action(...)
+              - pattern-not-regex: (?s)\$this(?:(?!->inject\(\s*['"](?!request['"]|response['"]))[^;])*?setHttpPath\(\s*['"]/v1/account/sessions/oauth2/callback/(?:(?!->inject\(\s*['"](?!request['"]|response['"]))[^;])*?->callback\(\$this->action\(\.\.\.\)\)
+          - patterns:
+              - pattern-either:
+                  - pattern: $ROUTE->callback(...)
+                  - pattern: $ROUTE->action(...)
+              - pattern-inside: |
+                  class $CLASS extends $PARENT {
+                    ...
+                    function $FN(...) {
+                      ...
+                      <... $OBJ->inject($DEP) ...>;
+                      ...
+                    }
+                    ...
+                  }
+              - metavariable-regex:
+                  metavariable: $DEP
+                  regex: ^(?!['"](?:request|response)['"]$)

@@ -11,7 +11,9 @@ use crate::adapter::Adapter;
 #[cfg(feature = "mongo")]
 use crate::adapter::mongo::{Mongo, from_client};
 #[cfg(any(feature = "mariadb", feature = "postgres", feature = "sqlite"))]
-use crate::adapter::sql::driver::{Config as SqlConfig, Driver};
+use crate::adapter::sql::driver::Config as SqlConfig;
+#[cfg(any(feature = "mariadb", feature = "postgres"))]
+use crate::adapter::sql::driver::Driver;
 #[cfg(any(feature = "mariadb", feature = "postgres", feature = "sqlite"))]
 use crate::adapter::sql::{Engine, Sql};
 use crate::error::{Error, Kind, Result};

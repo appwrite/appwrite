@@ -15,7 +15,7 @@ use support::{
 };
 use utopia_telemetry::NoTelemetry;
 
-const READS: [&str; 8] = [
+const READS: [&str; 11] = [
     "/v1/functions/fn1",
     "/v1/functions",
     "/v1/functions/fn1/deployments/d1",
@@ -24,6 +24,9 @@ const READS: [&str; 8] = [
     "/v1/functions/fn1/executions",
     "/v1/functions/fn1/variables/v1",
     "/v1/functions/fn1/variables",
+    "/v1/functions/frameworks",
+    "/v1/functions/specifications",
+    "/v1/functions/templates",
 ];
 
 const WRITES: [(&str, &str); 4] = [

@@ -1,0 +1,267 @@
+{
+  "node-14.5": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "node-26"
+  },
+  "node-16.0": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "node-26"
+  },
+  "node-18.0": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "node-26"
+  },
+  "node-19.0": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "node-26"
+  },
+  "node-20.0": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "node-26"
+  },
+  "node-21.0": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "node-26"
+  },
+  "node-22": {
+    "deprecatedAt": "2027-04-30",
+    "frozenAt": "2027-06-30",
+    "migratedAt": "2027-08-31",
+    "replacement": "node-26"
+  },
+  "node-23": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "node-26"
+  },
+  "node-24": {
+    "deprecatedAt": "2028-04-30",
+    "frozenAt": "2028-06-30",
+    "migratedAt": "2028-08-31",
+    "replacement": "node-26"
+  },
+  "node-25": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "node-26"
+  },
+  "node-26": {
+    "deprecatedAt": "2029-04-30",
+    "frozenAt": "2029-06-30",
+    "migratedAt": "2029-08-31"
+  },
+  "python-3.8": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "python-3.15"
+  },
+  "python-3.9": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "python-3.15"
+  },
+  "python-3.10": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "python-3.15"
+  },
+  "python-3.11": {
+    "deprecatedAt": "2027-10-31",
+    "frozenAt": "2027-12-31",
+    "migratedAt": "2028-02-29",
+    "replacement": "python-3.15"
+  },
+  "python-3.12": {
+    "deprecatedAt": "2028-10-31",
+    "frozenAt": "2028-12-31",
+    "migratedAt": "2029-02-28",
+    "replacement": "python-3.15"
+  },
+  "python-3.13": {
+    "deprecatedAt": "2029-10-31",
+    "frozenAt": "2029-12-31",
+    "migratedAt": "2030-02-28",
+    "replacement": "python-3.15"
+  },
+  "python-3.14": {
+    "deprecatedAt": "2030-10-31",
+    "frozenAt": "2030-12-31",
+    "migratedAt": "2031-02-28",
+    "replacement": "python-3.15"
+  },
+  "python-3.15": {
+    "deprecatedAt": "2031-10-31",
+    "frozenAt": "2031-12-31",
+    "migratedAt": "2032-02-29"
+  },
+  "python-ml-3.11": {
+    "deprecatedAt": "2027-10-31",
+    "frozenAt": "2027-12-31",
+    "migratedAt": "2028-02-29"
+  },
+  "python-ml-3.12": {
+    "deprecatedAt": "2028-10-31",
+    "frozenAt": "2028-12-31",
+    "migratedAt": "2029-02-28"
+  },
+  "python-ml-3.13": {
+    "deprecatedAt": "2029-10-31",
+    "frozenAt": "2029-12-31",
+    "migratedAt": "2030-02-28"
+  },
+  "php-8.0": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "php-8.4"
+  },
+  "php-8.1": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "php-8.4"
+  },
+  "php-8.2": {
+    "deprecatedAt": "2026-12-31",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "php-8.4"
+  },
+  "php-8.3": {
+    "deprecatedAt": "2027-12-31",
+    "frozenAt": "2028-02-29",
+    "migratedAt": "2028-04-30",
+    "replacement": "php-8.4"
+  },
+  "php-8.4": {
+    "deprecatedAt": "2028-12-31",
+    "frozenAt": "2029-02-28",
+    "migratedAt": "2029-04-30"
+  },
+  "ruby-3.0": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "ruby-4.0"
+  },
+  "ruby-3.1": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "ruby-4.0"
+  },
+  "ruby-3.2": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "ruby-4.0"
+  },
+  "ruby-3.3": {
+    "deprecatedAt": "2027-03-31",
+    "frozenAt": "2027-05-31",
+    "migratedAt": "2027-07-31",
+    "replacement": "ruby-4.0"
+  },
+  "ruby-3.4": {
+    "deprecatedAt": "2028-03-31",
+    "frozenAt": "2028-05-31",
+    "migratedAt": "2028-07-31",
+    "replacement": "ruby-4.0"
+  },
+  "ruby-4.0": {
+    "deprecatedAt": "2029-03-31",
+    "frozenAt": "2029-05-31",
+    "migratedAt": "2029-07-31"
+  },
+  "dotnet-6.0": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "dotnet-10"
+  },
+  "dotnet-7.0": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "dotnet-10"
+  },
+  "dotnet-8.0": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "dotnet-10"
+  },
+  "dotnet-10": {
+    "deprecatedAt": "2028-11-14",
+    "frozenAt": "2029-01-31",
+    "migratedAt": "2029-03-31"
+  },
+  "dotnet-11": {
+    "deprecatedAt": "2028-11-14",
+    "frozenAt": "2029-01-31",
+    "migratedAt": "2029-03-31"
+  },
+  "java-8.0": {
+    "deprecatedAt": "2032-12-31",
+    "frozenAt": "2033-02-28",
+    "migratedAt": "2033-04-30",
+    "replacement": "java-25"
+  },
+  "java-11.0": {
+    "deprecatedAt": "2032-01-31",
+    "frozenAt": "2032-03-31",
+    "migratedAt": "2032-05-31",
+    "replacement": "java-25"
+  },
+  "java-17.0": {
+    "deprecatedAt": "2029-01-31",
+    "frozenAt": "2029-03-31",
+    "migratedAt": "2029-05-31",
+    "replacement": "java-25"
+  },
+  "java-18.0": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "java-25"
+  },
+  "java-21.0": {
+    "deprecatedAt": "2031-09-30",
+    "frozenAt": "2031-11-30",
+    "migratedAt": "2032-01-31",
+    "replacement": "java-25"
+  },
+  "java-22": {
+    "deprecatedAt": "2026-12-22",
+    "frozenAt": "2027-02-28",
+    "migratedAt": "2027-04-30",
+    "replacement": "java-25"
+  },
+  "java-25": {
+    "deprecatedAt": "2033-09-30",
+    "frozenAt": "2033-11-30",
+    "migratedAt": "2034-01-31"
+  },
+  "java-27": {
+    "deprecatedAt": "2027-03-09",
+    "frozenAt": "2027-05-31",
+    "migratedAt": "2027-07-31"
+  }
+}

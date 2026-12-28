@@ -74,6 +74,7 @@ import {
   useSettingsRedeployPending,
 } from '@/lib/utils/settings-redeploy-alert'
 import { useReviewsAccess } from '../reviews/_components/useReviewsAccess'
+import { RuntimeLifecycleBanner } from '@/components/global/shared/RuntimeLifecycleBanner'
 
 /** When provided, Deployments view renders this below the header (filter + create). */
 export const DeploymentsToolbarContext =
@@ -603,12 +604,18 @@ function SiteLayoutContent() {
                 : undefined
             }
             contentAfterBorder={
-              buildingAlert || configAlert ? (
-                <div>
-                  {buildingAlert}
-                  {configAlert}
-                </div>
-              ) : undefined
+              <div>
+                {buildingAlert}
+                {configAlert}
+                {site ? (
+                  <RuntimeLifecycleBanner
+                    resource="sites"
+                    projectId={projectId!}
+                    siteId={siteId!}
+                    runtime={site.buildRuntime}
+                  />
+                ) : null}
+              </div>
             }
           />
         </div>

@@ -2,6 +2,7 @@
 use crate::Result;
 use crate::platform::params::{Input, Parameter};
 use crate::platform::{Context, State};
+use crate::response::Render;
 use crate::template::Template;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -80,21 +81,63 @@ impl Input for TemplateLocale {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EmailTemplate {
-    template_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    template_id: Option<String>,
     locale: String,
     message: String,
     sender_name: &'static str,
     sender_email: &'static str,
-    reply_to_email: &'static str,
-    reply_to_name: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to_email: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to_name: Option<&'static str>,
     subject: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    r#type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to: Option<&'static str>,
+}
+
+impl EmailTemplate {
+    /// PHP's V23 response filter appends the old field names after the subject.
+    pub fn rendered(mut self, render: Render) -> Self {
+        if render.before(1, 9, 2) {
+            self.r#type = self.template_id.take();
+            self.reply_to = self.reply_to_email.take();
+            self.reply_to_name = None;
+        }
+        self
+    }
+}
+
+/// The built-in texts of a template in one language.
+pub struct Texts {
+    pub subject: String,
+    pub message: String,
 }
 
 pub(crate) async fn render(state: &State, template_id: String, locale: String) -> Option<EmailTemplate> {
+    let Texts { subject, message } = texts(state, &template_id, &locale, false).await?;
+    Some(EmailTemplate {
+        template_id: Some(template_id),
+        locale,
+        message,
+        sender_name: "",
+        sender_email: "",
+        reply_to_email: Some(""),
+        reply_to_name: Some(""),
+        r#type: None,
+        reply_to: None,
+        subject,
+    })
+}
+
+/// The Console leaves the magic link's security phrase out, a project's own templates keep it.
+pub(crate) async fn texts(state: &State, template_id: &str, locale: &str, magic_phrase: bool) -> Option<Texts> {
     if !state.translations.has(crate::locale::FALLBACK) {
         return None;
     }
-    let (file, placeholders): (&str, &[&str]) = match template_id.as_str() {
+    let (file, placeholders): (&str, &[&str]) = match template_id {
         "magicSession" => {
             ("email-magic-url.tpl", &["optionButton", "buttonText", "optionUrl", "clientInfo", "securityPhrase"])
         }
@@ -110,21 +153,12 @@ pub(crate) async fn render(state: &State, template_id: String, locale: String) -
     let path = state.config.asset(&format!("app/config/locale/templates/{file}"));
     let content = utopia_async::fs::read_to_string(path).await.ok()?;
     let mut template = Template::from_string(content).ok()?;
-    let text = |key: &str| state.translations.text(&locale, &format!("emails.{template_id}.{key}"), None);
+    let text = |key: &str| state.translations.text(locale, &format!("emails.{template_id}.{key}"), None);
     for key in placeholders.iter().copied().chain(["hello", "thanks", "signature"]) {
         let escape = !matches!(key, "clientInfo" | "body" | "footer" | "description");
-        let value = if template_id == "magicSession" && key == "securityPhrase" { String::new() } else { text(key) };
+        let hidden = !magic_phrase && template_id == "magicSession" && key == "securityPhrase";
+        let value = if hidden { String::new() } else { text(key) };
         template = template.param(&format!("{{{{{key}}}}}"), &value, escape);
     }
-    let subject = text("subject");
-    Some(EmailTemplate {
-        template_id,
-        locale,
-        message: template.render_content(),
-        sender_name: "",
-        sender_email: "",
-        reply_to_email: "",
-        reply_to_name: "",
-        subject,
-    })
+    Some(Texts { subject: text("subject"), message: template.render_content() })
 }

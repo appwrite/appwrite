@@ -42,25 +42,31 @@ export type AbTest = {
 }
 
 /**
- * Which ways into the upgrade page a Free organization gets. Its scheduled
+ * Which way into the upgrade page a Free organization gets beside the
+ * account menu's Upgrade button, which both variants keep. It follows
+ * `upgrade-entry-2026-12` (December 6 to 20, 2026: header, column or both),
+ * where the column variant had no button in the account menu. Its scheduled
  * report recomputes each account's variant with the same hash in SQL, so
  * change `id` or the variants only together with it.
  */
-export const UPGRADE_ENTRY_TEST: AbTest = {
-  id: 'upgrade-entry-2026-12',
-  name: 'Upgrade entry',
+export const UPGRADE_COLUMN_TEST: AbTest = {
+  id: 'upgrade-column-2026-12',
+  name: 'Upgrade column',
   description:
-    'Free organizations whose members can see billing: the header Upgrade button, the plan usage column beside the projects list, or both.',
+    'Free organizations whose members can see billing: the header Upgrade button, or the plan usage column beside the projects list. Both keep the Upgrade button in the account menu.',
   variants: [
-    { id: 'header', description: 'Header Upgrade button only, as before.' },
+    {
+      id: 'header',
+      description: 'Header Upgrade button and the account menu one, as before.',
+    },
     {
       id: 'column',
-      description: 'Plan usage column only; no header Upgrade button.',
+      description:
+        'Plan usage column and the account menu Upgrade button; no header Upgrade button.',
     },
-    { id: 'both', description: 'Header Upgrade button and usage column.' },
   ],
-  startsAt: '2026-12-06T14:00:00Z',
-  endsAt: '2026-12-20T14:00:00Z',
+  startsAt: '2026-12-23T20:00:00Z',
+  endsAt: '2027-01-06T20:00:00Z',
   report: 'ab-tests-dashboard',
 }
 
@@ -98,6 +104,55 @@ export const HOME_HERO_TEST: AbTest = {
 }
 
 /**
+ * The homepage products section guests see. It runs beside `HOME_HERO_TEST` on
+ * the same page: each picks its variant on its own, so every hero title is
+ * spread evenly over these designs. Its scheduled report reads the variant new
+ * accounts recorded in their prefs (`console.abTests`) and follows them to
+ * activation, usage and payment, so change `id` or the variant ids only
+ * together with it.
+ */
+export const HOME_PRODUCTS_TEST: AbTest = {
+  id: 'home-products-2026-12',
+  name: 'Homepage products section',
+  description:
+    'Guests on the homepage: the design of the products section. New accounts record their variant, which the report follows to activation, usage and payment.',
+  unit: 'visitor',
+  variants: [
+    {
+      id: 'board',
+      description: 'The bento with one tile per product, as before.',
+    },
+    {
+      id: 'corners',
+      description:
+        'Categories in the four corners, one large piece of the product in the middle.',
+    },
+    {
+      id: 'stack',
+      description:
+        'The platform as four stacked layers, with the product lifted out of its layer.',
+    },
+    {
+      id: 'spines',
+      description: 'A shelf of thirteen spines that slide open.',
+    },
+    {
+      id: 'anatomy',
+      description: 'One online shop, with the part the product runs lit up.',
+    },
+    { id: 'terminal', description: 'A terminal interface with a menu.' },
+    {
+      id: 'phone',
+      description:
+        'Large product names, with a phone that follows the pointer.',
+    },
+  ],
+  startsAt: '2026-12-24T21:30:00Z',
+  endsAt: '2027-01-23T21:30:00Z',
+  report: 'ab-tests-dashboard',
+}
+
+/**
  * What earns credits in the onboarding flow. Accounts created in the window
  * are split, and keep their variant after it so credits offered stay offered;
  * accounts created outside it get control. Cloud pays either group
@@ -128,8 +183,9 @@ export const ONBOARDING_CREDITS_TEST: AbTest = {
 
 /** Every A/B test, running or not. Keep ended ones until their code is gone. */
 export const AB_TESTS: readonly AbTest[] = [
-  UPGRADE_ENTRY_TEST,
+  UPGRADE_COLUMN_TEST,
   HOME_HERO_TEST,
+  HOME_PRODUCTS_TEST,
   ONBOARDING_CREDITS_TEST,
 ]
 

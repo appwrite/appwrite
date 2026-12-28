@@ -19,7 +19,9 @@ serde_json.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-http.workspace = true
 utopia-query.workspace = true
+utopia-schedule = { path = "../../utopia/schedule" }
 utopia-validators = { workspace = true, features = ["object"] }
+utopia-vcs = { path = "../../utopia/vcs" }
 
 [dev-dependencies]
 http-body-util.workspace = true

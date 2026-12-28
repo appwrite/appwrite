@@ -1,6 +1,7 @@
 import { canTrackAnalytics } from '@/lib/cookie-consent/consent-state'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { isScreenshotModeActive } from '@/lib/screenshot-mode'
+import { pageUrlCarriesCredential } from '@/lib/url-credentials'
 
 /** The X pixel of ads account `18ce54yzksc`. */
 const X_ADS_PIXEL_ID = 'o798a'
@@ -32,12 +33,15 @@ let xAdsPixelLoaded = false
 
 /**
  * X pixel: page views for site retargeting, and the base for conversions.
- * Cloud-only; skipped in screenshot mode and until analytics consent.
+ * Cloud-only; skipped in screenshot mode, until analytics consent and while
+ * the page URL carries a link credential.
  */
 export function loadXAdsPixel() {
   if (typeof window === 'undefined') return
   if (!isCloudProfile() || isScreenshotModeActive()) return
   if (!canTrackAnalytics()) return
+  // The pixel sends the full page URL; a later call loads it.
+  if (pageUrlCarriesCredential()) return
   if (xAdsPixelLoaded) return
 
   xAdsPixelLoaded = true
@@ -69,6 +73,7 @@ export function measureXAds(
 ) {
   loadXAdsPixel()
   if (!xAdsPixelLoaded || !window.twq) return
+  if (pageUrlCarriesCredential()) return
 
   window.twq('event', X_ADS_EVENTS[event], {
     conversion_id: conversion.id,
