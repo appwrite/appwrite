@@ -74,7 +74,7 @@ async fn a_key_creates_a_document() {
 }
 
 #[utopia_async::test]
-async fn invalid_form_text_without_fallback_neither_creates_nor_updates() {
+async fn an_unrepresentable_body_without_fallback_neither_creates_nor_updates() {
     let stack = stack("form-text").await;
     let key = write_key();
     let headers = [("x-appwrite-key", key.as_str())];
@@ -86,6 +86,14 @@ async fn invalid_form_text_without_fallback_neither_creates_nor_updates() {
         let sent = support::send_raw(&stack.platform, method, path, &headers, form, body).await;
         assert_eq!(sent.status, 400, "{}", sent.raw);
         assert_eq!(sent.headers["x-appwrite-unported-reason"], "invalidFormEncoding");
+    }
+    for (method, path, body) in [
+        ("POST", BOOKS, &br#"{"documentId":"b3","data":{"title":"Emma","price":1e999}}"#[..]),
+        ("PATCH", update.as_str(), br#"{"data":{"title":"Emma","price":-1e999}}"#),
+    ] {
+        let sent = support::send_raw(&stack.platform, method, path, &headers, "application/json", body).await;
+        assert_eq!(sent.status, 400, "{}", sent.raw);
+        assert_eq!(sent.headers["x-appwrite-unported-reason"], "infiniteNumber");
     }
     assert_eq!(stack.get(&format!("{BOOKS}/b3"), &headers).await.status, 404);
     assert_eq!(stack.get(&update, &headers).await.body["title"], "Dune");

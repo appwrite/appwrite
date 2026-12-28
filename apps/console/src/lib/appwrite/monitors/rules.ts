@@ -225,6 +225,29 @@ function readHttp(rules: string[]): ProbeCondition | null {
   return { ...DEFAULT_PROBE_CONDITION, statusCodes: codes, certificateDays }
 }
 
+/**
+ * The values of a check's variable that pass, or null when the rules do not
+ * come down to one condition on it that names them. Mirrors the server's
+ * wording in alert emails.
+ */
+export function expectedValues(
+  rules: string[],
+  attribute: 'statusCode' | 'answer',
+): { values: string[]; range: boolean } | null {
+  if (rules.length !== 1) return null
+  const rule = decode(rules[0])
+  const branches = rule?.method === 'or' ? rule.values.map(read) : [rule]
+  const conditions = branches.filter((entry) => entry?.attribute === attribute)
+  const condition = conditions.length === 1 ? conditions[0] : null
+  if (condition?.method !== 'notEqual' && condition?.method !== 'notBetween') {
+    return null
+  }
+  return {
+    values: condition.values.map(String),
+    range: condition.method === 'notBetween',
+  }
+}
+
 const isEmptyAnswer = (query: Decoded | null) =>
   query?.method === 'equal' &&
   query.attribute === 'answers' &&
