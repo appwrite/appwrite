@@ -438,7 +438,7 @@ class Appwrite extends Source
 
     /**
      * Whether the callback finished within the timeout. One that did not is left
-     * behind, and stops when it makes its next request.
+     * behind, stops when it makes its next request, and then lifts the deadline.
      *
      * @param callable(): void $callback
      *
@@ -451,22 +451,22 @@ class Appwrite extends Source
 
         $outcome = new Channel(1);
         \go(function () use ($callback, $outcome): void {
+            $result = true;
+
             try {
                 $callback();
-                $outcome->push(true);
             } catch (\Throwable $e) {
-                $outcome->push($e);
+                $result = $e;
             }
+
+            $this->client->setDeadline(null);
+            $outcome->push($result);
         });
 
         $result = $outcome->pop($timeout);
 
         if ($result instanceof \Throwable && \microtime(true) < $deadline) {
             throw $result;
-        }
-
-        if ($result === true) {
-            $this->client->setDeadline(null);
         }
 
         return $result === true;
