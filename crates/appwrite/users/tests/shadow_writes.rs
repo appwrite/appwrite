@@ -9,11 +9,12 @@
 //! live one makes, and writes nothing: the databases, the cache, Redis and the broker are as
 //! they were, and no guard had anything to refuse.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::bus::{Event, EventType, Listener, event};
@@ -799,6 +800,7 @@ async fn platform(
         queue: Some(redis),
         pools: pools.clone(),
     };
+    let _turn = platform_turn();
     let state = State::with_backends(config, Arc::new(Supplying(jobs)), shadow, backends).await.unwrap();
     let state = state.with_telemetry(metrics);
     Platform::new(Arc::new(state)).module(&appwrite_users::Users)
@@ -1808,6 +1810,7 @@ async fn an_update_writes_the_encrypted_password_back_exactly() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY: set once, before this test reads the environment; no other test encrypts.
     ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", FIXTURE_KEY) });
+    hold_platform();
     let rig = Rig::new("encrypted-password").await;
     // The shadowed state started last, so key reads went through its guard, which refuses the
     // first write's key row: one state per process reads them in production.
@@ -1842,6 +1845,26 @@ async fn an_update_writes_the_encrypted_password_back_exactly() {
     rig.done();
 }
 
+/// Project keys are read from one platform database per process, the last one named.
+static PLATFORM: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    static HELD: RefCell<Option<MutexGuard<'static, ()>>> = const { RefCell::new(None) };
+}
+
+/// Lets no other test name its platform database until this test's thread ends: one that
+/// encrypts reads its keys throughout.
+fn hold_platform() {
+    HELD.with_borrow_mut(|held| {
+        held.get_or_insert_with(|| PLATFORM.lock().unwrap_or_else(|e| e.into_inner()));
+    });
+}
+
+/// Waits to name a platform database, unless this test holds it.
+fn platform_turn() -> Option<MutexGuard<'static, ()>> {
+    HELD.with_borrow(Option::is_none).then(|| PLATFORM.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// What the `encrypt` filter writes with: the `projectKeys` collection, the master key its rows
 /// are wrapped with, and the platform database they are read from until the state starts and
 /// names its own.
@@ -1867,5 +1890,6 @@ async fn project_keys(platform: &Database) {
     attributes.push(Attribute::integer("version"));
     platform.create_collection(collection("projectKeys", attributes, vec![])).await.unwrap();
     let reader = platform.clone();
+    let _turn = platform_turn();
     appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(reader.clone())));
 }

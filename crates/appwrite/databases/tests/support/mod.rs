@@ -6,11 +6,12 @@
 
 #![allow(dead_code)]
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
@@ -477,6 +478,7 @@ pub async fn state_configured(
         queue: Some(redis),
         pools: pools.clone(),
     };
+    let _turn = platform_turn();
     State::with_backends(config, hooks, shadow, backends).await.unwrap()
 }
 
@@ -1232,10 +1234,32 @@ pub async fn grant(seeded: &Seeded, id: &str, permissions: &[&str]) {
     seeded.db.update_collection(&format!("{catalog}_collection_{sequence}"), update).await.unwrap();
 }
 
+/// Project keys are read from one platform database per process, the last one named.
+static PLATFORM: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    static HELD: RefCell<Option<MutexGuard<'static, ()>>> = const { RefCell::new(None) };
+}
+
+/// Lets no other test name its platform database until this test's thread ends: one that
+/// encrypts reads its keys throughout.
+#[allow(dead_code)]
+fn hold_platform() {
+    HELD.with_borrow_mut(|held| {
+        held.get_or_insert_with(|| PLATFORM.lock().unwrap_or_else(|e| e.into_inner()));
+    });
+}
+
+/// Waits to name a platform database, unless this test holds it.
+fn platform_turn() -> Option<MutexGuard<'static, ()>> {
+    HELD.with_borrow(Option::is_none).then(|| PLATFORM.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// Sets `_APP_OPENSSL_KEY_V1`, which the `encrypt` filter encrypts and decrypts with, before
-/// anything reads it.
+/// anything reads it, and holds the platform database its keys are read from.
 #[allow(dead_code)]
 pub fn set_encryption_key() {
+    hold_platform();
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY: set once, before this test starts anything that reads the environment.
     ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", OPENSSL_KEY) });
@@ -1306,5 +1330,6 @@ async fn project_keys(platform: &Database) {
     attributes.push(Attribute::integer("version"));
     platform.create_collection(collection("projectKeys", attributes)).await.unwrap();
     let reader = platform.clone();
+    let _turn = platform_turn();
     appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(reader.clone())));
 }
