@@ -56,6 +56,8 @@ const EMPTY_CONFIG: RuntimeConfig = {
   databasePitrRestore: '',
   usageStats: '',
   preLaunch: '',
+  consoleOrigin: '',
+  websiteOrigin: '',
 }
 
 /**
