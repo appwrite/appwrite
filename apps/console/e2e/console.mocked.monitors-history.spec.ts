@@ -293,6 +293,25 @@ function alerts({ checkoutDown = false } = {}) {
         null,
         {
           result: 'status_mismatch',
+          code: 503,
+          checkedAt: ago(14 * MINUTE),
+          rules: [
+            JSON.stringify({
+              method: 'or',
+              values: [
+                {
+                  method: 'notEqual',
+                  attribute: 'statusCode',
+                  values: [200],
+                },
+                {
+                  method: 'lessThan',
+                  attribute: 'certificateDays',
+                  values: [7],
+                },
+              ],
+            }),
+          ],
         },
       ),
     )
@@ -651,6 +670,32 @@ test.describe('alert links (mocked API)', () => {
     await expect(page).toHaveURL(
       new RegExp(`/projects/${PROJECT_ID}/monitors/monitor00000000000000002$`),
     )
+  })
+
+  test('leads with what the failing check found', async ({ page }) => {
+    await setup(page, { checkoutDown: true })
+    await page.goto(
+      `/projects/${PROJECT_ID}/monitors/alerts?alert=alert000000000000000099`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    const drawer = page.getByRole('dialog')
+    await expect(
+      drawer.getByRole('heading', { name: 'Returned 503, expected 200' }),
+    ).toBeVisible({ timeout: 30_000 })
+    await expect(
+      drawer.getByText('The server reported an error.'),
+    ).toBeVisible()
+    await attachScreenshot(page, 'alert-status-code')
+
+    // An alert from before the code was recorded still says what it found.
+    await page.goto(
+      `/projects/${PROJECT_ID}/monitors/alerts?alert=${MAIL_ALERT}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    await expect(
+      drawer.getByRole('heading', { name: 'Connection timed out' }),
+    ).toBeVisible({ timeout: 30_000 })
+    await expect(drawer.getByText(/undefined|null|NaN/)).toHaveCount(0)
   })
 
   test('says when a linked alert is gone', async ({ page }) => {
