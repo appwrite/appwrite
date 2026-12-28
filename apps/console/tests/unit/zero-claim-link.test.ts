@@ -153,7 +153,7 @@ describe('resolveMagicUrlRedirect', () => {
     )
   })
 
-  test('falls back to the home page for anything but a same-origin path', () => {
+  test('falls back to the Console entry for anything but a same-origin path', () => {
     for (const redirect of [
       null,
       undefined,
@@ -167,7 +167,7 @@ describe('resolveMagicUrlRedirect', () => {
       '/sign-in',
       '/auth/magic-url?userId=a&secret=b',
     ]) {
-      expect(resolveMagicUrlRedirect(redirect)).toBe('/')
+      expect(resolveMagicUrlRedirect(redirect)).toBe('/console')
     }
   })
 })

@@ -39,7 +39,7 @@ function AuthorizeContributorPage() {
 
   useEffect(() => {
     if (hasRequiredParams) return
-    navigate({ to: '/', replace: true })
+    navigate({ to: '/console', replace: true })
   }, [hasRequiredParams, navigate])
 
   if (!hasRequiredParams) {

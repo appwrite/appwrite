@@ -17,8 +17,8 @@ function resolvePathname(
 }
 
 /**
- * Pre-2.0 console URLs (`/console`, `/console/...`, typed resource segments).
- * Exact `/console` is not a live route (Vite SSR 404s it); it 302s to `/`.
+ * Pre-2.0 console URLs (`/console/...`, typed resource segments). Exact
+ * `/console` is the Console entry route and is served as is.
  */
 export const legacyConsolePathMiddleware = createMiddleware({
   type: 'request',

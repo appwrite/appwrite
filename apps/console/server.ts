@@ -1047,8 +1047,8 @@ async function initializeServer() {
           },
         }),
 
-      // Legacy console URLs (pre-2.0 served the console under /console)
-      '/console': redirectLegacyConsolePath,
+      // Legacy console URLs (pre-2.0 served the console under /console).
+      // `/console` itself is the Console entry route and falls through to the app.
       '/console/*': redirectLegacyConsolePath,
 
       // MCP / agent discovery (SEP-1649 Server Card + ARD manifest). Excluded from

@@ -49,12 +49,19 @@ const AUTH_PATHS = new Map([
 ])
 
 /**
+ * The Console entry route (`CONSOLE_ENTRY_PATH`). Written out here because
+ * `server.ts` loads this file without the `@/` alias.
+ */
+const CONSOLE_ENTRY = '/console'
+
+/**
  * Returns true when the pathname looks like a legacy console deep link that
- * should be redirected before the SPA handles it.
+ * should be redirected before the SPA handles it. `/console` itself is the
+ * Console entry route, not a legacy link.
  */
 export function isLegacyConsolePath(pathname: string): boolean {
   const normalized = pathname.replace(/\/+$/, '') || '/'
-  if (normalized === '/console' || normalized.startsWith('/console/')) {
+  if (normalized.startsWith(`${CONSOLE_ENTRY}/`)) {
     return true
   }
 
@@ -82,13 +89,13 @@ export function rewriteLegacyConsolePath(
   let path = pathname
   let wasConsolePrefixed = false
 
-  if (path === '/console' || path.startsWith('/console/')) {
-    path = path.slice('/console'.length)
+  if (path === CONSOLE_ENTRY || path.startsWith(`${CONSOLE_ENTRY}/`)) {
+    path = path.slice(CONSOLE_ENTRY.length)
     wasConsolePrefixed = true
   }
 
   if (path === '' || path === '/') {
-    return '/'
+    return wasConsolePrefixed ? CONSOLE_ENTRY : '/'
   }
 
   // The GitHub Student Developer Pack and the marketing site send students to
@@ -106,7 +113,7 @@ export function rewriteLegacyConsolePath(
     wasConsolePrefixed &&
     (path === '/onboarding' || path.startsWith('/onboarding/'))
   ) {
-    return '/'
+    return CONSOLE_ENTRY
   }
 
   const authSegment = wasConsolePrefixed ? (path.split('/')[1] ?? '') : ''

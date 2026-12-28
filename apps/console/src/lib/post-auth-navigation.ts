@@ -12,6 +12,7 @@ import {
 } from '@/lib/legacy-console-path'
 import { isZeroAccount } from '@/lib/zero/session'
 import { isValidRelativeRedirect } from '@/lib/relative-redirect'
+import { CONSOLE_ENTRY_PATH } from '@/lib/root-guest-redirect'
 
 export { isValidRelativeRedirect }
 
@@ -71,14 +72,15 @@ export function isOAuth2FlowRedirect(redirect?: string): boolean {
 
 /**
  * Returns a post-auth redirect only for console destinations. Marketing pages,
- * auth pages, and `/` fall back to the default org console route.
+ * auth pages, and `/` return none, and the caller falls back to the Console
+ * entry (`CONSOLE_ENTRY_PATH`).
  */
 export function resolvePostAuthRedirect(redirect?: string): string | undefined {
   if (isPreLaunchModeEnabled()) return '/init'
   if (!redirect || !isValidRelativeRedirect(redirect)) return undefined
 
   const pathname = normalizeRedirectPathname(redirect)
-  if (pathname === '/') return undefined
+  if (pathname === '/' || pathname === CONSOLE_ENTRY_PATH) return undefined
   if (isAuthPagePath(pathname)) return undefined
   if (isMarketingPagePath(pathname)) return undefined
 
@@ -86,10 +88,10 @@ export function resolvePostAuthRedirect(redirect?: string): string | undefined {
 }
 
 /**
- * Destination after a magic URL sign-in, `/` when the link names none or an
- * unsafe one. Links may carry a legacy `/console/...` path, which the server
- * only rewrites on a document load, so it is rewritten here. A fragment is
- * dropped: route navigation carries only the path and query.
+ * Destination after a magic URL sign-in, the Console entry when the link names
+ * none or an unsafe one. Links may carry a legacy `/console/...` path, which
+ * the server only rewrites on a document load, so it is rewritten here. A
+ * fragment is dropped: route navigation carries only the path and query.
  */
 export function resolveMagicUrlRedirect(redirect?: string | null): string {
   let destination = redirect || undefined
@@ -99,7 +101,7 @@ export function resolveMagicUrlRedirect(redirect?: string | null): string {
       ? `${rewriteLegacyConsolePath(url.pathname, url.search)}${url.search}`
       : destination.split('#')[0]
   }
-  return resolvePostAuthRedirect(destination) ?? '/'
+  return resolvePostAuthRedirect(destination) ?? CONSOLE_ENTRY_PATH
 }
 
 /**

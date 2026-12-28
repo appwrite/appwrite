@@ -181,7 +181,7 @@ export function View({
         navigate({ to: '/organizations/$orgId', params: { orgId } })
         return
       }
-      navigate({ to: '/' })
+      navigate({ to: '/console' })
     },
     [navigate, orgId, simulated],
   )

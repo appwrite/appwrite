@@ -4,7 +4,7 @@
 
 import { Navigate } from '@tanstack/react-router'
 
-// Redirect to root which will handle org selection
+// Redirect to the Console entry, which handles org selection
 export function ConsoleLayout() {
-  return <Navigate to="/" />
+  return <Navigate to="/console" />
 }

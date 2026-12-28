@@ -15,4 +15,10 @@ class Get extends Base
     {
         return '/';
     }
+
+    protected function getTarget(string $path, array $params): string
+    {
+        // The console's root is its marketing homepage where it serves one, for a signed in user too
+        return '/console';
+    }
 }

@@ -18,6 +18,7 @@ import {
   isHttpProjectAccessError,
 } from '@/lib/utils/error-formatting'
 import { isMarketingPage } from '@/lib/marketing/is-marketing-page'
+import { isConsoleRedirectHopPath } from '@/lib/root-guest-redirect'
 import {
   INITIAL_LOADER_SHELL_GATE,
   getProjectIdFromPathname,
@@ -109,8 +110,7 @@ export function shouldShowInitialLoaderForPath(
 ): boolean {
   return (
     !skipStaticLoader &&
-    pathname !== '/' &&
-    pathname !== '/app' &&
+    !isConsoleRedirectHopPath(pathname) &&
     LOADER_ROUTE_PREFIXES.some((prefix) => pathname.startsWith(prefix))
   )
 }
@@ -181,14 +181,13 @@ export function useInitialLoader() {
   const skipStaticLoader =
     isAuthRoute || isInstantPublicRoute || isMarketingRoute
 
-  // `/` (and legacy `/app`) are redirect hops: never show the branded overlay.
-  // Do not treat them as skipStaticLoader, or the first console paint after
-  // the hop would skip the overlay too.
+  // The Console entry, `/` and legacy `/app` are redirect hops: never show the
+  // branded overlay. Do not treat them as skipStaticLoader, or the first
+  // console paint after the hop would skip the overlay too.
   const shouldShowLoader = useMemo(
     () =>
       !skipStaticLoader &&
-      location.pathname !== '/' &&
-      location.pathname !== '/app' &&
+      !isConsoleRedirectHopPath(location.pathname) &&
       (location.pathname.startsWith('/protected') ||
         location.pathname.startsWith('/marketplace') ||
         location.pathname.startsWith('/organizations') ||
@@ -276,12 +275,12 @@ export function useInitialLoader() {
     }
 
     if (!shouldShowLoader) {
-      // Stay on `/` until the destination route decides. Completing here
-      // would hide the console overlay after `/` → org.
+      // Stay on the hop until the destination route decides. Completing here
+      // would hide the console overlay after the Console entry → org.
       // Marketing/auth pages must not mark the console initial load complete,
       // or homepage → console never shows the branded overlay.
       if (
-        location.pathname !== '/' &&
+        !isConsoleRedirectHopPath(location.pathname) &&
         !skipStaticLoader &&
         routerStatus === 'idle' &&
         isFetching === 0 &&

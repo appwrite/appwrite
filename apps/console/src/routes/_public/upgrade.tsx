@@ -33,7 +33,7 @@ export const Route = createFileRoute('/_public/upgrade')({
   head: () => ({ meta: [{ title: pageTitle('Upgrade') }] }),
   beforeLoad: () => {
     if (!getActiveProfileFeatures().billing) {
-      throw redirect({ to: '/', replace: true })
+      throw redirect({ to: '/console', replace: true })
     }
   },
   loader: async ({ context, location }) => {

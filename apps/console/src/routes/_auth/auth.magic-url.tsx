@@ -146,7 +146,7 @@ function MagicUrlPage() {
               pending: isSwitchingAccount,
               error: switchError,
               onContinue: () => void switchAccount(),
-              onCancel: () => navigate({ to: '/', replace: true }),
+              onCancel: () => navigate({ to: '/console', replace: true }),
             }
           : undefined
       }

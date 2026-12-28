@@ -6,6 +6,7 @@ import {
 
 describe('account menu section', () => {
   test('matches the marketing home page', () => {
+    expect(getActiveAccountMenuSection('/')).toBe('home')
     expect(getActiveAccountMenuSection('/home')).toBe('home')
     expect(getActiveAccountMenuSection('/home/')).toBe('home')
     expect(getActiveAccountMenuSection('/home#pricing')).toBe('home')
@@ -27,7 +28,7 @@ describe('account menu section', () => {
   })
 
   test('leaves console and unrelated marketing pages unmatched', () => {
-    expect(getActiveAccountMenuSection('/')).toBeNull()
+    expect(getActiveAccountMenuSection('/console')).toBeNull()
     expect(getActiveAccountMenuSection('/organizations/abc')).toBeNull()
     expect(getActiveAccountMenuSection('/account')).toBeNull()
     expect(getActiveAccountMenuSection('/pricing')).toBeNull()

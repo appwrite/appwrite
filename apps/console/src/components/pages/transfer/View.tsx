@@ -265,7 +265,7 @@ export function ClaimProjectTransfer({
               : null
 
   const switchAccount = useAuthAccountSwitch()
-  const goToDashboard = () => navigate({ to: '/' })
+  const goToDashboard = () => navigate({ to: '/console' })
 
   return (
     <main id="main-content" className="h-[100dvh] max-h-[100dvh]">

@@ -1,6 +1,6 @@
 import { createMiddleware } from '@tanstack/react-start'
 import {
-  isRootConsoleHopRequest,
+  isRootHomeRequest,
   isRootRedirectPath,
   resolveRootGuestRedirect,
   rootRedirectLocationPath,
@@ -8,13 +8,13 @@ import {
 import { applyNoIndexResponseHeaders } from '@/lib/seo/indexing'
 
 /**
- * SSR handling for `/` on production hosts: guests get the server-rendered
- * marketing homepage (or a redirect to /init / sign-in). A console session
- * cookie keeps `/` as a client-only hop, where the client calls `account.get`
- * (HttpOnly cookies are not visible to JS). Localhost always uses the client
- * hop in `routes/_marketing/index.tsx` (`cookieFallback`).
+ * SSR handling for `/`: everyone gets the server-rendered marketing homepage,
+ * signed in or not. With marketing off or pre-launch on, production hosts
+ * redirect a guest to sign-in or /init, and what is left is a client-only hop
+ * to the Console entry (`routes/_marketing/index.tsx`).
  *
- * The response varies by cookie, and the console hop HTML is noindexed.
+ * The response varies by cookie (debug profile, hero test, session), and the
+ * hop HTML is noindexed.
  */
 export const rootGuestRedirectMiddleware = createMiddleware({
   type: 'request',
@@ -35,9 +35,9 @@ export const rootGuestRedirectMiddleware = createMiddleware({
   }
 
   const { response } = result
-  const headers = isRootConsoleHopRequest(request)
-    ? applyNoIndexResponseHeaders(response.headers)
-    : new Headers(response.headers)
+  const headers = isRootHomeRequest(request)
+    ? new Headers(response.headers)
+    : applyNoIndexResponseHeaders(response.headers)
   headers.append('Vary', 'Cookie')
   return {
     ...result,

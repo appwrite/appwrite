@@ -72,6 +72,20 @@ export function getApiEndpoint(region?: string): string {
   return `${protocol}//${subdomain}${hostWithPort}/v1`
 }
 
+/**
+ * Origin of the API when it is not the page's own (Cloud: the Console is on
+ * `appwrite.io`, the API on `cloud.appwrite.io`), for a `preconnect` hint.
+ * `null` when it is the same origin or not configured.
+ */
+export function getCrossOriginApiOrigin(siteOrigin: string): string | null {
+  try {
+    const origin = new URL(getApiEndpoint()).origin
+    return origin === siteOrigin ? null : origin
+  } catch {
+    return null
+  }
+}
+
 /** Compact endpoint label: host (with port when non-default) and path, without protocol. */
 export function formatApiEndpointDisplay(endpoint: string): string {
   if (!endpoint) return ''

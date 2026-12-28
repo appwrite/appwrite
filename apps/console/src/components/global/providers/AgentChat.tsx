@@ -4459,7 +4459,7 @@ export function AgentPanelContent({
       })
       return
     }
-    void navigate({ to: '/', replace: false })
+    void navigate({ to: '/console', replace: false })
   }, [navigate, pageOrgId])
 
   const handleCloseChat = useCallback(() => {

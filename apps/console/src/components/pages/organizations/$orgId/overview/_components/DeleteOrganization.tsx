@@ -191,7 +191,7 @@ export function DeleteOrganization({
           replace: true,
         })
       } else {
-        navigate({ to: '/', replace: true })
+        navigate({ to: '/console', replace: true })
       }
     },
     onError: (deleteError) => {

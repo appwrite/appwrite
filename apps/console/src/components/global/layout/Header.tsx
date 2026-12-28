@@ -886,7 +886,7 @@ export function ConsoleHeader({
     })
   }, [inUpgradeExperiment, upgradeVariant, track])
   const showChangelogBadge = useChangelogNavBadge((account as Models.User | undefined)?.$id)
-  // Cloud: in-app `/home` (signed-in `/` is the console). Self-hosted: appwrite.io.
+  // Cloud: in-app marketing pages. Self-hosted: appwrite.io.
   const accountMenuMarketingLocal = features.marketing && !preLaunch
   const docsHref = getMarketingPageUrl('/docs', accountMenuMarketingLocal)
   const changelogHref = getMarketingPageUrl(
@@ -1032,9 +1032,7 @@ export function ConsoleHeader({
             const logoDestination = preLaunch
               ? ({ to: '/init' } as const)
               : showMarketingNav
-                ? headerAuthenticated
-                  ? ({ to: '/home' } as const)
-                  : ({ to: '/' } as const)
+                ? ({ to: '/' } as const)
                 : showGuestHeader && features.init
                   ? ({ to: '/init' } as const)
                   : linkOrgId
@@ -1042,7 +1040,7 @@ export function ConsoleHeader({
                         to: '/organizations/$orgId',
                         params: { orgId: linkOrgId },
                       } as const)
-                    : ({ to: '/' } as const)
+                    : ({ to: '/console' } as const)
             const logoLink = (childClassName?: string) => (
               <Link
                 {...logoDestination}
@@ -1129,7 +1127,7 @@ export function ConsoleHeader({
               className="hidden h-9 shrink-0 gap-1.5 px-2.5 text-[13px] @[850px]:inline-flex"
             >
               {backOrganizationRefused ? (
-                <Link to="/">
+                <Link to="/console">
                   <ArrowLeft className="h-4 w-4" />
                   {headerCopy.actions.backToOrganization}
                 </Link>
@@ -2156,6 +2154,29 @@ export function ConsoleHeader({
                 />
               ) : null}
 
+              {/* Console - `/` is the homepage for a signed-in visitor too, so
+                  marketing pages keep the way into the Console in view. */}
+              {showMarketingNav && !preLaunch ? (
+                <Button
+                  asChild
+                  size="sm"
+                  variant="brandCta"
+                  className="h-9 shrink-0 px-2 text-[13px] @[390px]:px-3"
+                >
+                  <Link
+                    {...(orgId
+                      ? {
+                          to: '/organizations/$orgId',
+                          params: { orgId },
+                        }
+                      : { to: '/console' })}
+                    {...analyticsAttrs('header-console-button')}
+                  >
+                    {headerCopy.actions.console}
+                  </Link>
+                </Button>
+              ) : null}
+
               {/* User Menu */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -2234,7 +2255,7 @@ export function ConsoleHeader({
                                 to: '/organizations/$orgId',
                                 params: { orgId },
                               }
-                            : { to: '/' })}
+                            : { to: '/console' })}
                           className={ACCOUNT_MENU_ITEM_CLASS}
                           {...analyticsAttrs('header-console')}
                         >

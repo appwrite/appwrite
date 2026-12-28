@@ -161,7 +161,10 @@ export async function discoverConsoleTargets(
   let orgId = env.E2E_ORG_ID ?? ''
 
   if (!orgId) {
-    await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 45_000 })
+    await page.goto('/console', {
+      waitUntil: 'domcontentloaded',
+      timeout: 45_000,
+    })
     await acceptCookieBannerIfPresent(page)
     await page.waitForURL(/\/organizations\/[^/?#]+/, { timeout: 45_000 })
     const match = new URL(page.url()).pathname.match(

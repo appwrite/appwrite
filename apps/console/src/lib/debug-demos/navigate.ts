@@ -123,7 +123,7 @@ export function navigateToDemoTarget(
     return
   }
   if (demo.type === 'fullscreen-loader' || demo.type === 'community-wizard') {
-    navigate({ to: '/', replace })
+    navigate({ to: '/console', replace })
   }
 }
 
