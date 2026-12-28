@@ -57,9 +57,23 @@ async fn action(ctx: &mut ActionContext<'_>, params: Reuse) -> Result<Reply> {
             ("provider", Value::from("github")),
             ("organization", Value::from(source.string_or_empty("organization").as_str())),
         ])?;
+        let project_id = project.id.clone();
+        let team = project.team_internal_id.clone();
         ctx.commit();
-        installation = match platform.create_document("installations", row).await {
-            Ok(document) => document,
+        // A transfer claim holds the project's row and removes its installations. Without the lock one made
+        // meanwhile would survive it, in the new owner's project.
+        let transaction = platform.with_transaction(|| async {
+            let owner = vec![Query::select(["teamInternalId"])];
+            let locked =
+                platform.authorization().skip(platform.get_document("projects", &project_id, owner, true)).await?;
+            if locked.is_empty() || locked.string_or_empty("teamInternalId") != team {
+                return Ok(None);
+            }
+            platform.create_document("installations", row.clone()).await.map(Some)
+        });
+        installation = match transaction.await {
+            Ok(Some(document)) => document,
+            Ok(None) => return Err(Error::new(ErrorType::ProjectNotFound)),
             Err(error) if error.is_a(Kind::Duplicate) => {
                 platform.get_document("installations", &id, Vec::new(), false).await?
             }
