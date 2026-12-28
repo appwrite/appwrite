@@ -73,21 +73,22 @@ impl crate::platform::ActionContext<'_> {
 }
 
 impl Job {
-    pub(super) async fn onboarding(&self) {
-        if !self.status.is_success() || self.project.is_console() {
-            return;
+    /// The stages this request completes, whether its project has them already or not.
+    pub(super) fn stages(&self) -> Vec<String> {
+        let mut methods: Vec<String> = Vec::new();
+        if !self.status.is_success() {
+            return methods;
         }
         // The route's SDK method, and the CLI or MCP install named by the
         // client's SDK headers.
-        let mut methods: Vec<String> = Vec::new();
         let sdk = self.request.sdk_name.as_str();
         let cli = matches!(sdk, "cli" | "Command Line") || self.request.sdk_language == "cli";
         // A request from the project's own app or server code: the same callers that count
         // towards the project's requests (`network.requests` in the usage hook), so not the
         // Console team.
-        let app_request = !self.privileged;
+        let app_request = !self.project.is_console() && !self.privileged;
         if !app_request && self.route.namespace().is_empty() && sdk != "mcp" && !cli {
-            return;
+            return methods;
         }
         let method = format!("{}.{}", self.route.namespace(), self.route.sdk_method());
         if ONBOARDING.contains(&method.as_str()) {
@@ -104,17 +105,30 @@ impl Job {
         if app_request && ONBOARDING.contains(&"app.request") {
             methods.push("app.request".to_owned());
         }
-        if methods.is_empty() {
+        methods
+    }
+
+    pub(super) async fn onboarding(&self, methods: Vec<String>) {
+        let done = |project: &Project| project.onboarding.is_none() || pending(project, &methods).is_empty();
+        if methods.is_empty() || (!self.project.is_console() && done(&self.project)) {
             return;
         }
-        if self.project.onboarding.is_none() || pending(&self.project, &methods).is_empty() {
-            return;
-        }
-        let actor_type = actor_type(self.key_kind, self.has_user, self.mode);
-        let at = Timestamp::now().format();
         let Ok(db) = self.state.databases.platform(Databases::unchecked()) else { return };
         Databases::scope(&db, &self.scope);
-        let project = self.project.clone();
+        // A console route acts on the project named in its path.
+        let project = if self.project.is_console() {
+            let Some((_, id)) = self.params.iter().find(|(name, id)| name == "projectId" && !id.is_empty()) else {
+                return;
+            };
+            match self.state.projects.get(&db, id).await {
+                Ok(Some(project)) if !done(&project) => project,
+                _ => return,
+            }
+        } else {
+            self.project.clone()
+        };
+        let actor_type = actor_type(self.key_kind, self.has_user, self.mode);
+        let at = Timestamp::now().format();
         let state = self.state.clone();
         let lock_key = format!("lock:platform:{}:onboarding", project.sequence);
         let _ = self

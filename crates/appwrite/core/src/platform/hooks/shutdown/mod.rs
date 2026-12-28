@@ -16,7 +16,9 @@
 //! write and cache purge land as the request completes; at the end of the
 //! background task they waited behind every other step and could land after
 //! the next request began. It writes only the first time a stage completes,
-//! and nothing else here orders against it.
+//! and nothing else here orders against it. On a console route, where it
+//! completes a stage of the project in the path, it is a background task of
+//! its own: the answer does not wait for it.
 
 mod abuse_reset;
 mod audits;
@@ -363,7 +365,13 @@ impl Job {
         }
         self.response_size = response_size;
         if !self.committed_only {
-            self.onboarding().await;
+            let stages = self.stages();
+            if !self.project.is_console() {
+                self.onboarding(stages).await;
+            } else if !stages.is_empty() {
+                let job = self.clone();
+                self.state.jobs.spawn(async move { job.onboarding(stages).await });
+            }
             // The response cache is written before the response goes out, as PHP's
             // shutdown writes it in the request: a purge that follows the response
             // (an overwrite's) must not be undone by a write still pending.
