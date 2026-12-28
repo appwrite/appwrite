@@ -288,8 +288,11 @@ async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
     project.put("name", Value::from("Shadow"));
     project.put("database", Value::from("database_db_main"));
     project.put("region", Value::from("default"));
+    project.put("encryptionKeyVersion", Value::Int(1));
     let project = platform.create_document("projects", project).await.unwrap();
     let sequence = project.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    // Its key, made with it.
+    appwrite_core::database::project_keys::create(&platform, &sequence, "p1", 1).await.unwrap();
     let mut key = Document::default();
     key.put("$id", Value::from("k1"));
     key.put("resourceType", Value::from("projects"));
@@ -1812,8 +1815,8 @@ async fn an_update_writes_the_encrypted_password_back_exactly() {
     ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", FIXTURE_KEY) });
     hold_platform();
     let rig = Rig::new("encrypted-password").await;
-    // The shadowed state started last, so key reads went through its guard, which refuses the
-    // first write's key row: one state per process reads them in production.
+    // The shadowed state started last, so keys were read through its guard: one state per process
+    // reads them in production.
     let platform = rig.platform_db.clone();
     appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(platform.clone())));
     let db = &rig.project_db;
@@ -1889,6 +1892,8 @@ async fn project_keys(platform: &Database) {
     .collect();
     attributes.push(Attribute::integer("version"));
     platform.create_collection(collection("projectKeys", attributes, vec![])).await.unwrap();
+    // The console's key, made on install.
+    appwrite_core::database::project_keys::create(platform, "console", "console", 1).await.unwrap();
     let reader = platform.clone();
     let _turn = platform_turn();
     appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(reader.clone())));
