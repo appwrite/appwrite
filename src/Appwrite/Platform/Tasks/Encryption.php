@@ -427,10 +427,9 @@ class Encryption extends Action
                         return 0;
                     }
 
-                    // A value whose key is gone would decrypt to false and be re-encrypted as garbage, and one that is not
-                    // encrypted would throw
+                    // A value to write whose key is gone would stay as it is, and any value that is not encrypted would throw
                     foreach ($keys as $key) {
-                        if (!$this->decrypts($locked->getAttribute($key), $collection)) {
+                        if (!$this->decrypts($locked->getAttribute($key), $collection, \in_array($key, $stale, true))) {
                             Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $key . ' does not decrypt, skipped');
                             $this->skipped[$collection] = ($this->skipped[$collection] ?? 0) + 1;
                             return 0;
@@ -441,8 +440,10 @@ class Encryption extends Action
                     // The same row only decrypted. Without a name, skipFilters() would skip `encrypt` too
                     $decrypted = $others === [] ? $document : $database->skipFilters(fn () => $database->getDocument($collection, $raw->getId(), forUpdate: true), $others);
 
-                    // The whole row is encoded again, so a value its other filters do not give back would be stored as another
-                    foreach ($keys as $key) {
+                    // The whole row is encoded again, so a value its other filters do not give back would be stored as another.
+                    // One that does not decrypt is written back as it is stored, so it does not hold up the rest of its row
+                    $kept = \array_diff(\array_keys($document->getUndecoded()), $stale);
+                    foreach (\array_diff($keys, $kept) as $key) {
                         if ($this->isLost($decrypted->getAttribute($key), $document->getAttribute($key))) {
                             Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $key . ' holds a value that would not be written back as it is, skipped');
                             $this->skipped[$collection] = ($this->skipped[$collection] ?? 0) + 1;
@@ -659,12 +660,12 @@ class Encryption extends Action
     /**
      * Whether a raw value, and every item of an array value, decrypts with the key of its recorded version. One under
      * a project key is left to the encrypt filter. One that is not encrypted does not, but for an empty value in a
-     * project's row, which the filter reads as it is.
+     * project's row, which the filter reads as it is. A value that is not to be written only has to be encrypted.
      */
-    private function decrypts(mixed $value, string $collection): bool
+    private function decrypts(mixed $value, string $collection, bool $stale): bool
     {
         if (\is_array($value)) {
-            return \array_all($value, fn (mixed $item) => $this->decrypts($item, $collection));
+            return \array_all($value, fn (mixed $item) => $this->decrypts($item, $collection, $stale));
         }
 
         if ($value === null || ($collection === 'projects' && \in_array($value, ['', '[]', '{}'], true))) {
@@ -676,6 +677,10 @@ class Encryption extends Action
             $decoded = \is_string($value) ? \json_decode($value, true) : null;
 
             return \is_array($decoded) && \array_key_exists('key', $decoded);
+        }
+
+        if (!$stale) {
+            return true;
         }
 
         $key = EncryptionKey::get((string) $envelope['version']);

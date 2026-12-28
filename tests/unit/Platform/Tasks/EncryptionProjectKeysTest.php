@@ -642,6 +642,46 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame('token', $this->dbForProject->getDocument('identities', 'text')->getAttribute('token'));
     }
 
+    public function testRotatingKeepsAValueThatDoesNotDecryptAndWritesTheRestOfItsRow(): void
+    {
+        $this->collection($this->dbForProject, 'identities', [
+            Attribute::string(key: 'token', size: 16384, filters: ['encrypt']),
+            Attribute::string(key: 'refresh', size: 16384, filters: ['encrypt']),
+            Attribute::string(key: 'secrets', size: 16384, filters: ['json', 'encrypt']),
+        ]);
+        $token = $this->legacy('token');
+        $damaged = (string) \json_encode(['tag' => \str_repeat('0', 32), 'version' => '3'] + (array) \json_decode($token, true), JSON_UNESCAPED_SLASHES);
+        $this->identity('row', ['token' => $token, 'refresh' => $damaged, 'secrets' => $damaged]);
+
+        \putenv('_APP_OPENSSL_KEY_CURRENT=3');
+        $this->assertSame(1, $this->move(commit: true, to: Encryption::TO_CURRENT_VERSION));
+
+        $this->assertNotSame($token, $this->envelopeRaw($this->dbForProject, 'identities', 'row', 'token'));
+        $this->assertSame('token', $this->dbForProject->getDocument('identities', 'row')->getAttribute('token'));
+        $this->assertSame($damaged, $this->envelopeRaw($this->dbForProject, 'identities', 'row', 'refresh'));
+        $this->assertSame($damaged, $this->envelopeRaw($this->dbForProject, 'identities', 'row', 'secrets'));
+    }
+
+    public function testRotatingSkipsARowThatAlsoHoldsAnUnencryptedValue(): void
+    {
+        // Reading the row throws on the plain value, which would end the run before the rows after it
+        $this->collection($this->dbForProject, 'identities', [
+            Attribute::string(key: 'token', size: 16384, filters: ['encrypt']),
+            Attribute::string(key: 'refresh', size: 16384, filters: ['encrypt']),
+        ]);
+        $token = $this->legacy('token');
+        $this->identity('plain', ['token' => $token, 'refresh' => '']);
+        $this->identity('sound', ['token' => $token]);
+
+        \putenv('_APP_OPENSSL_KEY_CURRENT=3');
+        $this->assertSame(1, $this->move(commit: true, to: Encryption::TO_CURRENT_VERSION));
+
+        $this->assertSame($token, $this->envelopeRaw($this->dbForProject, 'identities', 'plain', 'token'));
+        $this->assertSame('', $this->envelopeRaw($this->dbForProject, 'identities', 'plain', 'refresh'));
+        $this->assertNotSame($token, $this->envelopeRaw($this->dbForProject, 'identities', 'sound', 'token'));
+        $this->assertSame('token', $this->dbForProject->getDocument('identities', 'sound')->getAttribute('token'));
+    }
+
     public function testValuesWithoutAnOwningProjectFailTheRun(): void
     {
         $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'orphan', 'projectInternalId' => null, 'httpPass' => $legacy = $this->legacy('pass')]);
@@ -739,6 +779,19 @@ final class EncryptionProjectKeysTest extends TestCase
             'openSSLVersion' => $version,
             'metadata' => ['encryption' => ['key' => \base64_encode($cipher->wrap($master === '' ? 'not-this-servers-key' : $master)), 'version' => $version]],
         ])));
+    }
+
+    /**
+     * A row of `identities` whose attributes are stored exactly as given, past every filter.
+     *
+     * @param array<string, string> $attributes
+     */
+    private function identity(string $id, array $attributes): void
+    {
+        $this->raw($this->dbForProject, 'identities', ['$id' => $id]);
+        $adapter = $this->dbForProject->getAdapter();
+        $collection = $this->dbForProject->getCollection('identities');
+        $adapter->updateDocument($collection, $id, new Document([...$adapter->getDocument($collection, $id)->getArrayCopy(), ...$attributes]), true);
     }
 
     private function envelopeRaw(Database $database, string $collection, string $id, string $attribute): mixed
