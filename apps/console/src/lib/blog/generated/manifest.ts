@@ -19,6 +19,20 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "introducing-utopia-for-rust",
+    "href": "/blog/post/introducing-utopia-for-rust",
+    "title": "Introducing Utopia for Rust",
+    "description": "Utopia for Rust is the set of open-source crates Appwrite's new Rust server is built from. What is in the release, how the crates become services and products, and what they do in production.",
+    "date": "2026-12-28",
+    "lastUpdated": "2026-12-28",
+    "timeToRead": 9,
+    "author": "eldad-fux",
+    "category": "announcements, open-source, performance",
+    "featured": true,
+    "cover": "/images/blog/introducing-utopia-for-rust/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "utopia-for-rust-benchmarks",
     "href": "/blog/post/utopia-for-rust-benchmarks",
     "title": "Utopia for Rust benchmarks against PHP, Laravel and Symfony",
