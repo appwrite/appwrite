@@ -444,10 +444,14 @@ final class DeletesTest extends TestCase
 
     public function testDeletingAnOrganizationDeletesMoreThanOnePageOfProjects(): void
     {
+        $tenants = [];
         // More than find()'s default of 25
         for ($i = 1; $i <= 30; $i++) {
             $this->addSchedule("project{$i}", "function{$i}");
+            $tenants[] = $this->sequence("project{$i}");
         }
+
+        $this->assertSame($tenants, (new TestDeletes())->tenants($this->database, $this->organization()));
 
         $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
 
@@ -988,5 +992,13 @@ final class TestDeletes extends Deletes
     public function stopSchedules(Database $dbForPlatform, string $projectId): void
     {
         $this->deactivateSchedules($dbForPlatform, $projectId);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function tenants(Database $dbForPlatform, DeleteMessage $message): array
+    {
+        return $this->usageTenants($message->type, $message->document, $dbForPlatform);
     }
 }
