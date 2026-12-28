@@ -314,6 +314,16 @@ if (!function_exists('checkForProjectUsage')) {
     }
 }
 
+// Allows overriding
+if (!function_exists('checkForFirewall')) {
+    /**
+     * Runs as a connection opens, with its resources. Throw to refuse the connection.
+     */
+    function checkForFirewall(Container $connectionContainer): void
+    {
+    }
+}
+
 $realtime = getRealtime();
 $presenceState = new PresenceState();
 $usage = new Usage(triggerStats(...));
@@ -965,6 +975,8 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
         if ($isRateLimited) {
             throw new Exception(Exception::REALTIME_TOO_MANY_MESSAGES, 'Too many requests');
         }
+
+        checkForFirewall($connectionContainer);
 
         $usage->add([
             METRIC_REALTIME_INBOUND => $rawSize,
