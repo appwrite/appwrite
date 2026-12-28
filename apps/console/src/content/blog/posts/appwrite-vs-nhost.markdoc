@@ -58,7 +58,7 @@ Teams that move from Nhost to Appwrite usually want more choice and fewer outsid
 | File storage | Buckets with permissions, image transformations, encryption, and adaptive streaming through Appwrite Videos | Buckets with role-based permissions, image transformations, and CDN |
 | Messaging | Email, SMS, and push | Auth emails and SMS only |
 | Frontend hosting | Appwrite Sites (static and SSR) | Not included |
-| AI features | VectorsDB, pgvector, MCP server, Appwrite Zero | Graphite add-on, auto-embeddings, MCP server in the CLI |
+| AI features | VectorsDB, pgvector, MCP server, Appwrite Zero | pgvector, Graphite add-on, auto-embeddings, MCP server in the CLI
 | Official SDKs | Web, Flutter, Apple, Android, React Native, and server SDKs | JavaScript/TypeScript and Dart/Flutter |
 | Pricing | Free plan, Pro from $25/month | Free Starter, Pro from $25/month, Team from $599/month |
 
