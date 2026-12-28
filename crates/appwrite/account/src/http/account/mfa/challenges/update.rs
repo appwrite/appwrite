@@ -71,10 +71,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let Some(user) = context.user().cloned() else {
         return Err(Error::new(ErrorType::UserInvalidToken));
     };
-    // PHP's action takes a `Document $session`: without one it fails, here before anything is
-    // spent.
+    // The factors belong to a session, which a JWT without one does not name.
     let Some(mut session) = context.session().cloned() else {
-        return Err(Error::internal("The request has no session"));
+        return Err(Error::new(ErrorType::UserUnauthorized));
     };
     let step = match kind.as_str() {
         totp::TOTP => totp::step(&db, &user, &otp, false).await?,
