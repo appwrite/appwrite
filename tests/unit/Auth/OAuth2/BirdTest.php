@@ -13,6 +13,7 @@ use Utopia\Client\Client;
 final class BirdTest extends TestCase
 {
     private const TOKEN_URL = 'https://platform.bird.com/v1/oauth/token';
+    private const USER_URL = 'https://platform.bird.com/v1/auth/me';
     private const WORKSPACE_URL = 'https://platform.bird.com/v1/workspace';
 
     protected function setUp(): void
@@ -77,7 +78,45 @@ final class BirdTest extends TestCase
         $this->assertSame('current-refresh', $tokens['refresh_token']);
     }
 
-    public function testIdentityIsTheWorkspaceTheGrantIsFor(): void
+    public function testIdentityIsTheUserWhoApprovedTheGrant(): void
+    {
+        $bird = new FakeBird([
+            self::TOKEN_URL => ['access_token' => 'bt_eu1_access-token', 'workspace_id' => 'ws_01m782jkzsegy9m4bsh89p4y6w'],
+            self::USER_URL => ['id' => 'usr_01h2xcejqtf2nbrexx3vqjhp41', 'email' => 'user@example.com'],
+        ]);
+
+        $accessToken = $bird->getAccessToken('authorization-code');
+
+        $this->assertSame('usr_01h2xcejqtf2nbrexx3vqjhp41', $bird->getUserID($accessToken));
+        $this->assertSame(['Authorization: Bearer bt_eu1_access-token'], $bird->headers[self::USER_URL]);
+    }
+
+    public function testAnUnnamedUserFallsBackToTheWorkspace(): void
+    {
+        $bird = new FakeBird([
+            self::TOKEN_URL => ['access_token' => 'bt_eu1_access-token', 'workspace_id' => 'ws_01m782jkzsegy9m4bsh89p4y6w'],
+            self::USER_URL => ['id' => null],
+        ]);
+
+        $this->assertSame('ws_01m782jkzsegy9m4bsh89p4y6w', $bird->getUserID($bird->getAccessToken('authorization-code')));
+    }
+
+    public function testAnOutageNeverFallsBackToTheWorkspace(): void
+    {
+        foreach ([429, 503] as $status) {
+            $bird = new FakeBird([self::TOKEN_URL => ['access_token' => 'bt_eu1_access-token', 'workspace_id' => 'ws_01m782jkzsegy9m4bsh89p4y6w']], $status);
+            $accessToken = $bird->getAccessToken('authorization-code');
+
+            try {
+                $bird->getUserID($accessToken);
+                $this->fail('Expected the outage to surface');
+            } catch (Exception $exception) {
+                $this->assertSame($status, $exception->getCode());
+            }
+        }
+    }
+
+    public function testIdentityIsTheWorkspaceWhenTheUserIsRefused(): void
     {
         $bird = new FakeBird([
             self::TOKEN_URL => [
@@ -98,9 +137,9 @@ final class BirdTest extends TestCase
         $this->assertSame(['Authorization: Bearer bt_eu1_access-token'], $bird->headers[self::WORKSPACE_URL]);
     }
 
-    public function testWorkspaceIdentityIsLinkOnly(): void
+    public function testIdentityIsLinkOnly(): void
     {
-        // Every member of the workspace gets the same ID, so it must never sign anyone in
+        // The ID can be the workspace's, which every member shares, so it must never sign anyone in
         $this->assertTrue((new FakeBird([]))->isLinkOnly());
     }
 
@@ -132,9 +171,9 @@ final class FakeBird extends Bird
     public array $payloads = [];
 
     /**
-     * @param array<string, array<string, mixed>> $responses JSON body per URL; any other URL answers 403
+     * @param array<string, array<string, mixed>> $responses JSON body per URL; any other URL answers $refusal
      */
-    public function __construct(private readonly array $responses)
+    public function __construct(private readonly array $responses, private readonly int $refusal = 403)
     {
         parent::__construct(new Client(new CurlAdapter()), 'client-id', 'client-secret', 'https://example.com/callback');
     }
@@ -145,7 +184,7 @@ final class FakeBird extends Bird
         $this->payloads[$url] = $payload;
 
         if (!isset($this->responses[$url])) {
-            throw new Exception('{"error":{"type":"permission_error","message":"You do not have permission to perform this action."}}', 403);
+            throw new Exception('{"error":{"type":"permission_error","message":"You do not have permission to perform this action."}}', $this->refusal);
         }
 
         return \json_encode($this->responses[$url], JSON_THROW_ON_ERROR);
