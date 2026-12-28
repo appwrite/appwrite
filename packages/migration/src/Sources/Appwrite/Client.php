@@ -60,7 +60,7 @@ class Client extends Base
     /**
      * Refuses every request started after this Unix timestamp.
      */
-    public function setDeadline(?float $deadline): static
+    public function setDeadline(float $deadline): static
     {
         $this->deadline = $deadline;
 

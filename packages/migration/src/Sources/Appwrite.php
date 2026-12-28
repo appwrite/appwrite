@@ -160,15 +160,7 @@ class Appwrite extends Source
             ->setConnectTimeout(static::CONNECT_TIMEOUT)
             ->setTimeout(static::REQUEST_TIMEOUT);
 
-        $this->users = new Users($this->client);
-        $this->teams = new Teams($this->client);
-        $this->storage = new Storage($this->client);
-        $this->functions = new Functions($this->client);
-        $this->messaging = new Messaging($this->client);
-        $this->sites = new Sites($this->client);
-        $this->project = new Project($this->client);
-        $this->webhooks = new Webhooks($this->client);
-        $this->proxy = new Proxy($this->client);
+        $this->connect();
 
         $this->headers['x-appwrite-project'] = $this->projectId;
         $this->headers['x-appwrite-key'] = $this->key;
@@ -177,7 +169,6 @@ class Appwrite extends Source
 
         switch ($this->source) {
             case static::SOURCE_API:
-                $this->reader = new APIReader(new TablesDB($this->client), $this->client);
                 break;
 
             case static::SOURCE_DATABASE:
@@ -193,6 +184,32 @@ class Appwrite extends Source
 
             default:
                 throw new \Exception('Unknown source', Exception::CODE_VALIDATION);
+        }
+    }
+
+    /**
+     * A copy talks to the source over its own connection.
+     */
+    public function __clone(): void
+    {
+        $this->client = clone $this->client;
+        $this->connect();
+    }
+
+    private function connect(): void
+    {
+        $this->users = new Users($this->client);
+        $this->teams = new Teams($this->client);
+        $this->storage = new Storage($this->client);
+        $this->functions = new Functions($this->client);
+        $this->messaging = new Messaging($this->client);
+        $this->sites = new Sites($this->client);
+        $this->project = new Project($this->client);
+        $this->webhooks = new Webhooks($this->client);
+        $this->proxy = new Proxy($this->client);
+
+        if ($this->source === static::SOURCE_API) {
+            $this->reader = new APIReader(new TablesDB($this->client), $this->client);
         }
     }
 
@@ -392,20 +409,20 @@ class Appwrite extends Source
             $resources = $this->getSupportedResources();
         }
 
-        $collect = function () use ($resources, &$report, $resourceIds): void {
+        $collect = function (self $source) use ($resources, &$report, $resourceIds): void {
             try {
-                $this->reportAuth($resources, $report, $resourceIds);
-                $this->reportDatabases($resources, $report, $resourceIds);
-                $this->reportStorage($resources, $report, $resourceIds);
-                $this->reportFunctions($resources, $report, $resourceIds);
-                $this->reportMessaging($resources, $report, $resourceIds);
-                $this->reportSites($resources, $report, $resourceIds);
-                $this->reportIntegrations($resources, $report, $resourceIds);
-                $this->reportBackups($resources, $report, $resourceIds);
-                $this->reportProjects($resources, $report, $resourceIds);
-                $this->reportDomains($resources, $report, $resourceIds);
+                $source->reportAuth($resources, $report, $resourceIds);
+                $source->reportDatabases($resources, $report, $resourceIds);
+                $source->reportStorage($resources, $report, $resourceIds);
+                $source->reportFunctions($resources, $report, $resourceIds);
+                $source->reportMessaging($resources, $report, $resourceIds);
+                $source->reportSites($resources, $report, $resourceIds);
+                $source->reportIntegrations($resources, $report, $resourceIds);
+                $source->reportBackups($resources, $report, $resourceIds);
+                $source->reportProjects($resources, $report, $resourceIds);
+                $source->reportDomains($resources, $report, $resourceIds);
 
-                $report['version'] = $this->call(
+                $report['version'] = $source->call(
                     'GET',
                     '/health/version',
                     [
@@ -423,7 +440,7 @@ class Appwrite extends Source
         };
 
         if ($timeout === null) {
-            $collect();
+            $collect($this);
         } elseif (!$this->finishes($collect, $timeout)) {
             $report['incomplete'] = \array_values(\array_filter(
                 $resources,
@@ -437,30 +454,27 @@ class Appwrite extends Source
     }
 
     /**
-     * Whether the callback finished within the timeout. One that did not is left
-     * behind, stops when it makes its next request, and then lifts the deadline.
+     * Whether the callback finished within the timeout. It runs on a copy of the
+     * source, so one that did not can be left to stop at its next request.
      *
-     * @param callable(): void $callback
+     * @param callable(self): void $callback
      *
      * @throws \Throwable
      */
     private function finishes(callable $callback, float $timeout): bool
     {
         $deadline = \microtime(true) + $timeout;
-        $this->client->setDeadline($deadline);
+        $source = clone $this;
+        $source->client->setDeadline($deadline);
 
         $outcome = new Channel(1);
-        \go(function () use ($callback, $outcome): void {
-            $result = true;
-
+        \go(function () use ($callback, $source, $outcome): void {
             try {
-                $callback();
+                $callback($source);
+                $outcome->push(true);
             } catch (\Throwable $e) {
-                $result = $e;
+                $outcome->push($e);
             }
-
-            $this->client->setDeadline(null);
-            $outcome->push($result);
         });
 
         $result = $outcome->pop($timeout);
