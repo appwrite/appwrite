@@ -212,9 +212,11 @@ export function VerifyEmail({
           <AuthFlowDescription>
             {status === 'confirming'
               ? t('Please wait while we confirm your email address.')
-              : t(
-                  "We've sent a verification link to your email address. Click the link to verify your account and access the console.",
-                )}
+              : isEmailMissing
+                ? t('This account has no email address yet.')
+                : t(
+                    "We've sent a verification link to your email address. Click the link to verify your account and access the console.",
+                  )}
           </AuthFlowDescription>
         </div>
         {status === 'pending' && (

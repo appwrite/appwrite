@@ -333,6 +333,8 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Enter the right address and your password. We will send a new verification link there.':
     '正しいメールアドレスとパスワードを入力してください。そのアドレスに新しい確認リンクを送信します。',
   'Wrong email?': 'メールアドレスが間違っていますか?',
+  'This account has no email address yet.':
+    'このアカウントにはメールアドレスがまだ登録されていません。',
   'Add your email': 'メールアドレスを追加',
   'Add email': 'メールアドレスを追加',
   'Your account has no email address yet. Enter one and choose a password. We will send a verification link there.':

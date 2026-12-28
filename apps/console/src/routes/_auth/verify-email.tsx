@@ -372,7 +372,7 @@ function VerifyEmailPage() {
       accountSwitcher={<AuthFlowAccountSwitcher />}
     >
       <VerifyEmail
-        onResend={sendVerification}
+        onResend={isEmailMissing ? undefined : sendVerification}
         onChangeEmail={
           hasConsoleImpersonationSessionTarget()
             ? undefined

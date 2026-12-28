@@ -454,6 +454,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Enter the right address and your password. We will send a new verification link there.':
     'הזינו את הכתובת הנכונה ואת הסיסמה שלכם. נשלח אליה קישור אימות חדש.',
   'Wrong email?': 'האימייל שגוי?',
+  'This account has no email address yet.': 'לחשבון הזה עדיין אין כתובת אימייל.',
   'Add your email': 'הוסיפו את האימייל שלכם',
   'Add email': 'הוספת אימייל',
   'Your account has no email address yet. Enter one and choose a password. We will send a verification link there.':
