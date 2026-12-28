@@ -75,7 +75,7 @@ impl Mail {
     /// Queues the mail, now. A mail that can't be queued fails the request.
     pub async fn enqueue_required(&self, context: &Context) -> Result<()> {
         let message = self.message(&context.project, &platform(context));
-        context.state.publisher.publish(&context.state.config.queue_mails, &message).await?;
+        context.state.publisher.publish_required(&context.state.config.queue_mails, &message).await?;
         Ok(())
     }
 }
