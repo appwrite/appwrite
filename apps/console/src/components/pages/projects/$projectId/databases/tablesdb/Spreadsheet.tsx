@@ -3,6 +3,7 @@ import type { TableColumn } from '@/lib/utils/database-columns'
 // Table spreadsheet UI (rows, columns, indexes, security, settings) for this database product.
 import { cn } from '@/lib/utils'
 import {
+  dropLoneMinus,
   buildSparseRowUpdatePayload,
   payloadForRowSave,
   resolveRowSaveTarget,
@@ -1550,11 +1551,8 @@ function RowEditDrawer({
       if (!colKey || String(colKey).startsWith('$')) return
 
       const fieldKey = String(colKey)
-      if (columnInfo.type === 'bigint') {
-        const v = payload[fieldKey]
-        if (v === '-') payload[fieldKey] = null
-        if (Array.isArray(v))
-          payload[fieldKey] = v.map((item) => (item === '-' ? null : item))
+      if (columnInfo.type === 'bigint' && fieldKey in payload) {
+        payload[fieldKey] = dropLoneMinus(payload[fieldKey])
       }
       const currentValue = payload[fieldKey]
       const fieldType = getFieldType(
