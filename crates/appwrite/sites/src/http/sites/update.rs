@@ -108,6 +108,18 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
         crate::http::check_credentials(context, &connection.installation)?;
     }
 
+    // Switching images removes the old build cache. Leave the entire update to PHP
+    // when this service cannot do that, before disconnecting a repository.
+    let stale_image =
+        image(&stored_runtime).zip(image(&build_runtime)).filter(|(old, new)| old != new).map(|(old, _)| old);
+    if stale_image.is_some()
+        && (context.is_shadow()
+            || appwrite_core::shadow::dry_run().is_some()
+            || !appwrite_core::device::code_configured())
+    {
+        return Err(context.refuse(Unported::BuildCache));
+    }
+
     let kept = |value: &Option<String>, key: &str, default: &str| {
         value.clone().or_else(|| site.string(key)).unwrap_or_else(|| default.to_owned())
     };
@@ -221,9 +233,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
         ("scopes", list(&params.scopes, "scopes")),
     ])?;
     let site = db.update_document("sites", site.id(), update).await?;
-    if let (Some(stale), Some(image)) = (image(&stored_runtime), image(&build_runtime))
-        && stale != image
-    {
+    if let Some(stale) = stale_image {
         cache::delete(context, site.id(), &stale).await;
     }
     context.event_param("siteId", site.id());
