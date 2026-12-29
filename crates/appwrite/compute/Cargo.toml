@@ -13,27 +13,39 @@ default = ["api"]
 # Everything but the rows of the executions table.
 api = [
     "dep:appwrite-core",
+    "dep:appwrite-executor",
     "dep:appwrite-runtimes",
+    "dep:async-trait",
+    "dep:bytes",
     "dep:futures-util",
     "dep:serde",
+    "dep:tracing",
+    "dep:utopia-async",
     "dep:utopia-clickhouse",
     "dep:utopia-http",
+    "dep:utopia-storage",
     "dep:utopia-validators",
     "utopia-database/engine",
 ]
 
 [dependencies]
 appwrite-core = { workspace = true, optional = true }
+appwrite-executor = { workspace = true, optional = true }
 appwrite-runtimes = { path = "../runtimes", optional = true }
+async-trait = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 php-std.workspace = true
+serde = { workspace = true, optional = true }
+serde_json.workspace = true
+tracing = { workspace = true, optional = true }
+utopia-async = { workspace = true, optional = true }
 utopia-clickhouse = { workspace = true, default-features = false, optional = true }
 utopia-database = { workspace = true, default-features = false }
 utopia-http = { workspace = true, optional = true }
 utopia-query.workspace = true
+utopia-storage = { workspace = true, optional = true }
 utopia-validators = { workspace = true, features = ["object"], optional = true }
-serde = { workspace = true, optional = true }
-serde_json.workspace = true
 
 [lints]
 workspace = true

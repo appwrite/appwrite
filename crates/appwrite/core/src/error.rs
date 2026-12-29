@@ -251,6 +251,7 @@ error_types! {
     FunctionRuntimeUnsupported => ("function_runtime_unsupported", 404, "The requested runtime is either inactive or unsupported. Please check the value of the _APP_FUNCTIONS_RUNTIMES environment variable."),
     FunctionSynchronousTimeout => ("function_synchronous_timeout", 408, "Synchronous function execution timed out. Use asynchronous execution instead, or ensure the execution duration doesn't exceed 30 seconds."),
     BuildNotReady => ("build_not_ready", 400, "Build with the requested ID is building and not ready for execution."),
+    BuildAlreadyCompleted => ("build_already_completed", 400, "Build with the requested ID is already completed and cannot be canceled."),
     FunctionAlreadyExists => ("function_already_exists", 409, "Function with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
     FunctionNotFound => ("function_not_found", 404, "Function with the requested ID could not be found."),
     InstallationNotFound => ("installation_not_found", 404, "Installation with the requested ID could not be found. Check to see if the ID is correct, or create the installation."),

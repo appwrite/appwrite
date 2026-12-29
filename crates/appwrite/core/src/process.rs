@@ -20,6 +20,29 @@ use utopia_http::{Body, Request, ServerOptions};
 // Linked for `mi_option_set`: the binary makes it the global allocator.
 use mimalloc as _;
 
+/// `memory_get_peak_usage()`, which downloads send as `X-Peak`: here the process's peak resident
+/// memory, in bytes.
+pub fn peak() -> i64 {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: `getrusage` fills the struct it is given, which is zeroed and sized for it.
+    let usage = unsafe {
+        if libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) != 0 {
+            return 0;
+        }
+        usage.assume_init()
+    };
+    let rss = (usage.ru_maxrss as i64).max(0);
+    // macOS reports `ru_maxrss` in bytes; Linux reports KiB.
+    #[cfg(target_os = "macos")]
+    {
+        rss
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        rss.saturating_mul(1024)
+    }
+}
+
 /// mysql_async's shared packet buffers (`MYSQL_ASYNC_BUFFER_POOL_CAP` and
 /// `MYSQL_ASYNC_BUFFER_SIZE_CAP`, read once when the first connection opens):
 /// how many it keeps for reuse, and the size each is shrunk to when handed back.
