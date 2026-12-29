@@ -259,7 +259,7 @@ impl Bench {
 
     /// The payloads published to `v1-errors`, oldest first.
     pub fn queued(&self) -> Vec<Json> {
-        let key = format!("utopia-queue.queue.{}", appwrite_errors::event::QUEUE);
+        let key = "utopia-queue.queue.v1-errors";
         let sent = self.sent.lock().unwrap();
         sent.iter()
             .filter(|args| args.len() == 3 && args[0].eq_ignore_ascii_case("LPUSH") && args[1] == key)
