@@ -3,6 +3,7 @@
 //! PHP: `Tests\Unit\StoredValueCacheTest`.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use php_std::encoding::{base64_decode, base64_encode};
 
@@ -20,6 +21,7 @@ use crate::document::Document;
 use crate::error::Result;
 use crate::permission::PermissionType;
 use crate::query::Query;
+use crate::state::inherit;
 use crate::validator::authorization::Authorization;
 use crate::value::{Value, list, string as s};
 
@@ -679,6 +681,73 @@ fn a_caller_owned_cache_holds_no_encrypted_value() {
         };
         fixture.db.with_cache("own-token", token, Some("")).await.unwrap();
         assert!(!fixture.holds("own-token#"));
+    });
+}
+
+#[test]
+fn a_caller_owned_cache_holds_no_encrypted_value_read_through_another_handle() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        let fixture = Fixture::new().await;
+        for name in ["parents", "teams"] {
+            // `read()` opens a handle.
+            let read = || async { Ok(Value::from(fixture.read(name, "p1").await)) };
+            fixture.db.with_cache(&format!("own-{name}"), read, Some("")).await.unwrap();
+            assert!(!fixture.holds(&format!("own-{name}#")), "{name}");
+        }
+    });
+}
+
+/// Caches a document under `key` through a handle of its own, read through another `before` ms in
+/// and returned `after` ms later.
+async fn cache_slowly(
+    fixture: Arc<Fixture>,
+    key: &'static str,
+    (collection, id): (&'static str, &'static str),
+    before: u64,
+    after: u64,
+) {
+    let read = || async {
+        utopia_async::sleep(Duration::from_millis(before)).await;
+        let document = fixture.read(collection, id).await;
+        utopia_async::sleep(Duration::from_millis(after)).await;
+        Ok(Value::from(document))
+    };
+    fixture.other().with_cache(key, read, Some("")).await.unwrap();
+}
+
+#[test]
+fn caller_owned_caches_of_other_tasks_are_apart() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        let fixture = Arc::new(Fixture::new().await);
+        // `early` decodes while `plain` is open, `late` once `plain` has ended.
+        let tasks = [
+            utopia_async::spawn(cache_slowly(fixture.clone(), "late", ("children", "c1"), 120, 1)),
+            utopia_async::spawn(cache_slowly(fixture.clone(), "plain", ("plain", "x"), 1, 60)),
+            utopia_async::spawn(cache_slowly(fixture.clone(), "early", ("children", "c2"), 30, 60)),
+        ];
+        for task in tasks {
+            task.await.unwrap();
+        }
+        assert!(fixture.holds("plain#"));
+        assert!(!fixture.holds("early#"));
+        assert!(!fixture.holds("late#"));
+    });
+}
+
+#[test]
+fn a_caller_owned_cache_holds_no_encrypted_value_read_in_an_inheriting_task() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let read = || async {
+            let other = fixture.other();
+            let child = async move { other.get_document("children", "c1", Vec::new(), false).await };
+            Ok(utopia_async::spawn(inherit(child)).await.unwrap()?.get("token").cloned().unwrap())
+        };
+        assert_eq!(fixture.db.with_cache("child", read, Some("")).await.unwrap(), s("child-one"));
+        assert!(!fixture.holds("child#"));
     });
 }
 

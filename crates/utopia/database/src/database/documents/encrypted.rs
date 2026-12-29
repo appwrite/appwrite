@@ -8,7 +8,7 @@
 //! PHP: `Utopia\Database\Cache\Encrypted`, and `decrypt()` of `Database`.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use super::super::Database;
 use super::cached::{assoc, text};
@@ -16,6 +16,7 @@ use crate::collection::Collection;
 use crate::document::{self, Document};
 use crate::error::{Error, Result};
 use crate::filter::Filter;
+use crate::state::Scoped;
 use crate::value::{Array, ArrayKey, Ext, Value};
 
 /// The filter whose values the cache holds as stored.
@@ -28,6 +29,12 @@ const ATTRIBUTES: &str = "attributes";
 const FILTERS: &str = "filters";
 /// Whether an attribute is a list.
 const ARRAY: &str = "array";
+
+/// Told when the callback of a `withCache()` decodes encrypted values, `None` outside one. Shared
+/// by every database, as the callback may read through another one; each task has its own.
+///
+/// PHP: `Database::$decryptedReads`.
+pub(super) static DECRYPTED_READS: LazyLock<Scoped<Option<Arc<Encrypted>>>> = LazyLock::new(|| Scoped::new(None));
 
 /// An attribute held as stored.
 #[derive(Debug, Clone, PartialEq)]
@@ -408,7 +415,7 @@ impl Database {
     /// (`decrypt()`).
     pub(crate) async fn decrypt(&self, collection: &str, mut document: Document, places: &[Place]) -> Result<Document> {
         if !places.is_empty()
-            && let Some(reads) = self.inner.toggles.decrypted_reads.get()
+            && let Some(reads) = DECRYPTED_READS.get()
         {
             reads.prevent_caching();
         }

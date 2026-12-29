@@ -13,6 +13,7 @@ use futures_util::StreamExt;
 use super::super::transactions::{AfterCommit, ContextState, PurgeEvent};
 use super::super::{Database, METADATA, TTL, warning};
 use super::cached::{VERSION, create_document_cache_token, random_hex, text};
+use super::encrypted::DECRYPTED_READS;
 use super::repeats::{self, Purge};
 use crate::cache::{Mutation, Target, Tokens};
 use crate::document::Document;
@@ -573,9 +574,8 @@ impl Database {
             }
         };
 
-        let decrypted_reads = &self.inner.toggles.decrypted_reads;
-        let reads = decrypted_reads.get().unwrap_or_default();
-        let value = decrypted_reads.with(Some(reads.clone()), Box::pin(callback())).await?;
+        let reads = DECRYPTED_READS.get().unwrap_or_default();
+        let value = DECRYPTED_READS.with(Some(reads.clone()), Box::pin(callback())).await?;
 
         if !matches!(value, Value::Bool(false))
             && reads.is_cacheable()
