@@ -1,11 +1,9 @@
 <?php
 
-namespace Appwrite\Platform\Modules\Integrity\Http\Tokens\PlayIntegrity;
+namespace Appwrite\Platform\Modules\Integrity\Http\Integrity\Tokens\Android;
 
 use Appwrite\Abuse\Limit;
-use Appwrite\Extend\Exception;
 use Appwrite\Integrity\Challenge;
-use Appwrite\Integrity\Provider;
 use Appwrite\Platform\Modules\Integrity\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -25,15 +23,15 @@ class Create extends Base
 
     public static function getName(): string
     {
-        return 'createPlayIntegrityToken';
+        return 'createAndroidToken';
     }
 
     public function __construct()
     {
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST)
-            ->setHttpPath('/v1/integrity/tokens/play-integrity')
-            ->desc('Create Play Integrity token')
+            ->setHttpPath('/v1/integrity/tokens/android')
+            ->desc('Create Android token')
             ->groups(['api', 'integrity'])
             ->label('scope', 'public')
             // Clients call this to get the token, so it cannot require one
@@ -42,9 +40,9 @@ class Create extends Base
             ->label('sdk', new Method(
                 namespace: 'integrity',
                 group: 'tokens',
-                name: 'createPlayIntegrityToken',
+                name: 'createAndroidToken',
                 description: <<<EOT
-                Start a Play Integrity check, when the request's Android platform uses Play Integrity. Prepare a standard Play Integrity request with the returned `cloudProjectNumber`, request a token with the hex SHA-256 of `challenge` as its `requestHash`, then call [Update Play Integrity token](/docs/references/cloud/client-android/integrity#updatePlayIntegrityToken) with the challenge ID and the Play Integrity token to receive an integrity token. The challenge expires after 5 minutes and can be answered once.
+                Start a Play Integrity check, when the request's Android platform uses Play Integrity. Prepare a standard Play Integrity request with the returned `googleProjectNumber`, request a token with the hex SHA-256 of `challenge` as its `requestHash`, then call [Update Android token](/docs/references/cloud/client-android/integrity#updateAndroidToken) with the challenge ID and the Play Integrity token to receive an integrity token. The challenge expires after 5 minutes and can be answered once.
                 EOT,
                 auth: [AuthType::SESSION],
                 responses: [
@@ -68,10 +66,6 @@ class Create extends Base
         Cache $cache,
     ): void {
         $platform = $this->getPlatform($project, $request);
-        if ($platform === null || $this->getProvider($platform) !== Provider::PlayIntegrity) {
-            throw new Exception(Exception::INTEGRITY_PLATFORM_UNSUPPORTED, 'The request\'s platform does not use Play Integrity.');
-        }
-
         $challenge = \bin2hex(\random_bytes(32));
 
         $challengeId = Id::unique();
@@ -82,7 +76,7 @@ class Create extends Base
             ->dynamic(new Document([
                 '$id' => $challengeId,
                 'challenge' => $challenge,
-                'cloudProjectNumber' => ($platform->getAttribute('integrity') ?? [])['cloudProjectNumber'] ?? '',
+                'googleProjectNumber' => ($platform->getAttribute('integrity') ?? [])['googleProjectNumber'] ?? '',
                 'expire' => DateTime::addSeconds(new \DateTime(), Challenge::TTL),
             ]), Response::MODEL_INTEGRITY_CHALLENGE);
     }

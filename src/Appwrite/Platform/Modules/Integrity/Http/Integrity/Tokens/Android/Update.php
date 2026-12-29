@@ -1,6 +1,6 @@
 <?php
 
-namespace Appwrite\Platform\Modules\Integrity\Http\Tokens\PlayIntegrity;
+namespace Appwrite\Platform\Modules\Integrity\Http\Integrity\Tokens\Android;
 
 use Appwrite\Abuse\Limit;
 use Appwrite\Extend\Exception;
@@ -17,8 +17,10 @@ use Psr\Http\Client\ClientExceptionInterface;
 use Utopia\Abuse\Challenge\Nonce;
 use Utopia\Abuse\PlayIntegrity;
 use Utopia\Cache\Cache;
+use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
@@ -30,15 +32,15 @@ class Update extends Base
 
     public static function getName(): string
     {
-        return 'updatePlayIntegrityToken';
+        return 'updateAndroidToken';
     }
 
     public function __construct()
     {
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_PUT)
-            ->setHttpPath('/v1/integrity/tokens/play-integrity')
-            ->desc('Update Play Integrity token')
+            ->setHttpPath('/v1/integrity/tokens/android')
+            ->desc('Update Android token')
             ->groups(['api', 'integrity'])
             ->label('scope', 'public')
             // Clients call this to get the token, so it cannot require one
@@ -47,9 +49,9 @@ class Update extends Base
             ->label('sdk', new Method(
                 namespace: 'integrity',
                 group: 'tokens',
-                name: 'updatePlayIntegrityToken',
+                name: 'updateAndroidToken',
                 description: <<<EOT
-                Complete a Play Integrity check started with [Create Play Integrity token](/docs/references/cloud/client-android/integrity#createPlayIntegrityToken). Pass the challenge ID and the token from the Play Integrity API. Appwrite has Google decode it and requires the challenge's request hash, an app recognized by Google Play, the platform's package name, the device level the platform asks for, a token under 5 minutes old and, when the platform lists fingerprints, a matching signing certificate. Send the integrity token in the X-Appwrite-Integrity header until it expires, then start a new check. Each challenge can only be answered once.
+                Complete a Play Integrity check started with [Create Android token](/docs/references/cloud/client-android/integrity#createAndroidToken). Pass the challenge ID and the token from the Play Integrity API. Appwrite has Google decode it and requires the challenge's request hash, an app recognized by Google Play, the platform's package name, the device level the platform asks for, a token under 5 minutes old and, when the platform lists fingerprints, a matching signing certificate. Send the integrity token in the X-Appwrite-Integrity header until it expires, then start a new check. Each challenge can only be answered once.
                 EOT,
                 auth: [AuthType::SESSION],
                 responses: [
@@ -59,13 +61,15 @@ class Update extends Base
                     )
                 ],
             ))
-            ->param('challengeId', '', new UID(), 'Challenge ID returned by createPlayIntegrityToken.')
+            ->param('challengeId', '', new UID(), 'Challenge ID returned by createAndroidToken.')
             ->param('token', '', new Text(16384, requireNonBlank: true), 'Token returned by the Play Integrity API for the challenge.')
             ->inject('request')
             ->inject('response')
             ->inject('project')
             ->inject('nonces')
             ->inject('cache')
+            ->inject('dbForPlatform')
+            ->inject('authorization')
             ->callback($this->action(...));
     }
 
@@ -77,11 +81,10 @@ class Update extends Base
         Document $project,
         Nonce $nonces,
         Cache $cache,
+        Database $dbForPlatform,
+        Authorization $authorization,
     ): void {
         $platform = $this->getPlatform($project, $request);
-        if ($platform === null || $this->getProvider($platform) !== Provider::PlayIntegrity) {
-            throw new Exception(Exception::INTEGRITY_PLATFORM_UNSUPPORTED, 'The request\'s platform does not use Play Integrity.');
-        }
 
         $challenge = $cache->load(Challenge::key($project->getId(), $challengeId), Challenge::TTL);
         if (!\is_string($challenge)) {
@@ -118,14 +121,13 @@ class Update extends Base
             throw new Exception(Exception::INTEGRITY_VERIFICATION_FAILED);
         }
 
-        $ttl = $project->getAttribute('auths', [])['integrityDuration'] ?? Token::DURATION;
+        $expire = \time() + ($project->getAttribute('auths', [])['integrityDuration'] ?? Token::DURATION);
 
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)
             ->dynamic(new Document([
-                'token' => Token::sign($project->getId(), $platform->getId(), Provider::PlayIntegrity, $ttl),
-                'expire' => DateTime::addSeconds(new \DateTime(), $ttl),
-                'ttl' => $ttl,
+                'token' => $this->getIssuer($project, $dbForPlatform, $authorization)->issue($project->getId(), $platform->getId(), Provider::PlayIntegrity, $expire),
+                'expire' => DateTime::format(new \DateTime('@' . $expire)),
             ]), Response::MODEL_INTEGRITY_TOKEN);
     }
 }
