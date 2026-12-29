@@ -13,9 +13,10 @@ publish.workspace = true
 jwt = ["dep:hmac", "dep:serde", "dep:serde_json", "dep:thiserror"]
 # Hashing, proofs, session stores, JWTs, OAuth2 values and passkeys as Rust values, for
 # Appwrite's Rust services. The PHP extension builds the checks alone.
-service = ["jwt", "dep:rand", "dep:hex", "dep:indexmap", "dep:num-bigint", "dep:num-integer", "dep:p256", "dep:rsa"]
+service = ["jwt", "dep:aws-lc-rs", "dep:rand", "dep:hex", "dep:indexmap", "dep:num-bigint", "dep:num-integer", "dep:p256", "dep:rsa"]
 
 [dependencies]
+aws-lc-rs = { workspace = true, optional = true }
 rand = { workspace = true, optional = true }
 hex = { workspace = true, optional = true }
 hmac = { workspace = true, optional = true }

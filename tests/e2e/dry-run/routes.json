@@ -143,6 +143,11 @@
         "aliases": []
     },
     {
+        "method": "POST",
+        "path": "/v1/account/sessions/id-token",
+        "aliases": []
+    },
+    {
         "method": "PUT",
         "path": "/v1/account/sessions/magic-url",
         "aliases": []
@@ -170,6 +175,16 @@
         "aliases": [
             "/v1/account/sessions/phone"
         ]
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/tokens/passkey",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/tokens/passkey",
+        "aliases": []
     },
     {
         "method": "PATCH",
