@@ -67,9 +67,19 @@ final class RelatedCollectionsTest extends TestCase
         yield 'second hop' => ['posts', ['author' => ['publisher' => ['name' => 'a']]], ['publishers'], 'publishers'];
         yield 'link stored on the document' => ['posts', ['author' => 'alice'], ['authors'], null];
         yield 'link stored on the related document' => ['authors', ['posts' => ['first']], ['posts'], 'posts'];
+        yield 'cleared list of links stored on the related documents' => ['authors', ['posts' => []], ['posts'], 'posts'];
+        yield 'cleared link stored on the related document' => ['authors', ['posts' => null], ['posts'], 'posts'];
+        yield 'link stored on the related document, not sent' => ['authors', ['name' => 'a'], ['posts'], null];
         yield 'link stored in a junction' => ['posts', ['tags' => ['php']], ['tags'], null];
         yield 'nested document in a list' => ['posts', ['tags' => ['php', ['name' => 'new']]], ['tags'], 'tags'];
         yield 'nothing related' => ['posts', ['title' => 'a', 'author' => null, 'tags' => []], ['authors', 'tags'], null];
+    }
+
+    public function testANewDocumentHasNoLinkToClear(): void
+    {
+        $authors = $this->collection('authors');
+        $this->assertRefusal(null, fn (RelatedCollections $related) => $related->assertData($authors, ['posts' => []], creates: true), ['posts']);
+        $this->assertRefusal('posts', fn (RelatedCollections $related) => $related->assertData($authors, ['posts' => ['first']], creates: true), ['posts']);
     }
 
     public function testDocumentsOfADisabledCollectionAreLeftOut(): void

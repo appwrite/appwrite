@@ -71,17 +71,26 @@ final class RelatedCollections
 
     /**
      * Refuses data that creates or changes a document of a disabled related collection: a nested document at any
-     * depth, or an ID whose link is stored on the related document.
+     * depth, or a link that is stored on the related document. Clearing such a link changes the documents it is
+     * stored on, except for a document being created, which has none.
      *
      * @param  array<string, mixed>  $data
+     * @param  bool  $creates  Whether the data is of a new document
      *
      * @throws Exception
      */
-    public function assertData(Document $collection, array $data): void
+    public function assertData(Document $collection, array $data, bool $creates = false): void
     {
         foreach (Attribute::relationships($collection) as $key => $relationship) {
-            $value = $data[$key] ?? null;
+            if (!\array_key_exists($key, $data)) {
+                continue;
+            }
+
+            $value = $data[$key];
             if (empty($value)) {
+                if (!$creates && $this->linksOnRelated($relationship)) {
+                    $this->enabled($relationship);
+                }
                 continue;
             }
 

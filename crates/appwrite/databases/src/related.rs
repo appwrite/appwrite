@@ -52,17 +52,25 @@ pub(crate) fn check_queries<'x>(
 }
 
 /// `assertData()`: refuses data that creates or changes a document of a disabled related
-/// collection: a nested document at any depth, or an ID whose link is stored on the related
-/// document.
+/// collection: a nested document at any depth, or a link that is stored on the related document.
+/// Clearing such a link changes the documents it is stored on, except for a document being
+/// created (`creates`), which has none.
 pub(crate) fn check_data<'x>(
     api: Api,
     collection: Document,
     data: &'x Array,
+    creates: bool,
     catalog: &'x mut Catalog<'_>,
 ) -> BoxFuture<'x, Result<()>> {
     Box::pin(async move {
         for (name, relationship) in relationships(&collection) {
-            let Some(value) = data.get_str(&name).filter(|value| value.truthy()) else { continue };
+            let Some(value) = data.get_str(&name) else { continue };
+            if !value.truthy() {
+                if !creates && links_on_related(&relationship) {
+                    enabled(api, &relationship, catalog).await?;
+                }
+                continue;
+            }
             let relations: Vec<&Value> = match value {
                 Value::Array(items) if items.is_list() => items.values().collect(),
                 other => vec![other],
@@ -71,7 +79,7 @@ pub(crate) fn check_data<'x>(
                 match relation {
                     Value::Array(nested) => {
                         let related = enabled(api, &relationship, catalog).await?;
-                        check_data(api, related, nested, catalog).await?;
+                        check_data(api, related, nested, false, catalog).await?;
                     }
                     _ if links_on_related(&relationship) => {
                         enabled(api, &relationship, catalog).await?;

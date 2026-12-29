@@ -308,7 +308,7 @@ class Create extends Action
 
             // Assign a unique ID if needed, otherwise use the provided ID.
             $document['$id'] = $sourceId === CustomId::UNIQUE ? Id::unique() : $sourceId;
-            $related?->assertData($collection, $document);
+            $related?->assertData($collection, $document, creates: true);
             $document = $this->prepareRelationships($document, $collection, $dbForProject, $database, $isAPIKey || $isPrivilegedUser, $transactionId !== null);
             $document = $this->removeReadonlyAttributes($document, $isAPIKey || $isPrivilegedUser);
             $document = new Document($document);

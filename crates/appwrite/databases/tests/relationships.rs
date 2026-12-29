@@ -268,9 +268,19 @@ async fn a_disabled_collection_is_not_written_through_a_relationship() {
     enable(&stack, "editors", true).await;
     enable(&stack, "drafts", false).await;
     let e1 = format!("{EDITORS}/e1");
-    assert_refused(&call("PATCH", &e1, json!({"data": {"drafts": ["d1"]}})).await, "drafts");
+    for (method, drafts) in [("PATCH", json!(["d1"])), ("PATCH", json!([])), ("PATCH", Json::Null), ("PUT", json!([]))]
+    {
+        let body = json!({"data": {"name": "Unlinked", "drafts": drafts}});
+        assert_refused(&call(method, &e1, body).await, "drafts");
+    }
     let answer = call("PATCH", &e1, json!({"data": {"name": "Renamed"}})).await;
     assert_eq!((answer.status, &answer.body["drafts"]), (200, &json!([])), "{}", answer.raw);
+    let answer = call("PUT", &e1, json!({"data": {"name": "Replaced"}})).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    let answer = call("POST", EDITORS, json!({"documentId": "e4", "data": {"name": "New", "drafts": []}})).await;
+    assert_eq!(answer.status, 201, "a new document has no link to clear: {}", answer.raw);
+    let linked = keyed(&stack, &select(&e1, &["*", "drafts.*"])).await;
+    assert_eq!(linked.body["drafts"].as_array().map(Vec::len), Some(1), "the link is kept: {}", linked.raw);
     remove_databases("disabled-write");
 }
 

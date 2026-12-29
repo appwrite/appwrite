@@ -242,7 +242,7 @@ class Create extends Action
 
                     if (\in_array($operation['action'], ['create', 'update', 'upsert']) && \is_array($operation['data'] ?? null)) {
                         $related[$database->getId()] ??= new RelatedCollections($dbForProject, $database, $this->getParentNotFoundException());
-                        $related[$database->getId()]->assertData($collection, $operation['data']);
+                        $related[$database->getId()]->assertData($collection, $operation['data'], creates: $operation['action'] === 'create');
                     }
 
                     if ($operation['action'] !== 'delete') {

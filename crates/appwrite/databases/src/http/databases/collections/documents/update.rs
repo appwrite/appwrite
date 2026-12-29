@@ -193,7 +193,7 @@ async fn save_document(
     }
     let mut catalog = Catalog::new(&db, &parents);
     if !privileged {
-        related::check_data(api, parents.collection.clone(), &data, &mut catalog).await?;
+        related::check_data(api, parents.collection.clone(), &data, false, &mut catalog).await?;
     }
     write::prepare(api, &mut data, parents.collection.clone(), &mut catalog, privileged).await?;
     write::remove_readonly(api, &mut data, privileged);

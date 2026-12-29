@@ -218,7 +218,7 @@ pub(crate) async fn create(context: &mut ActionContext<'_>, api: Api, creation: 
     data.set(key("$id"), Value::from(id.as_str()));
     let mut catalog = Catalog::new(&db, &parents);
     if !privileged {
-        related::check_data(api, parents.collection.clone(), &data, &mut catalog).await?;
+        related::check_data(api, parents.collection.clone(), &data, true, &mut catalog).await?;
     }
     write::prepare(api, &mut data, parents.collection.clone(), &mut catalog, privileged).await?;
     write::remove_readonly(api, &mut data, privileged);
