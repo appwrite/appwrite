@@ -22,7 +22,7 @@ class PlatformAndroid extends PlatformBase
         // Settings are shown; the service account stays on the server
         $integrity = $document->getAttribute('integrity') ?? [];
         $document->setAttribute('integrity', $integrity['provider'] ?? '');
-        $document->setAttribute('cloudProjectNumber', $integrity['cloudProjectNumber'] ?? '');
+        $document->setAttribute('googleProjectNumber', $integrity['googleProjectNumber'] ?? '');
         $document->setAttribute('deviceIntegrity', $integrity['deviceIntegrity'] ?? 'none');
         $document->setAttribute('allowUnrecognizedVersion', $integrity['allowUnrecognizedVersion'] ?? false);
 
