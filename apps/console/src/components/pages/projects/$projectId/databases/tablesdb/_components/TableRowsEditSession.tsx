@@ -188,7 +188,8 @@ export function TableRowsEditSessionProvider({
       originalValue: RowCellValue,
     ) => {
       const key = makePendingEditKey(tableId, rowId, columnKey)
-      return pendingEdits.get(key)?.value ?? originalValue
+      const edit = pendingEdits.get(key)
+      return edit ? edit.value : originalValue
     },
     [pendingEdits],
   )

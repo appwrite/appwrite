@@ -1894,6 +1894,10 @@ function RowEditDrawer({
                               </Label>
                               <DateTimePicker
                                 id={key}
+                                disabled={
+                                  !isCreateMode &&
+                                  (key === '$createdAt' || key === '$updatedAt')
+                                }
                                 value={(currentValue as string | null) ?? null}
                                 onChange={(val) => handleFieldChange(key, val)}
                                 triggerRef={(el) => {
@@ -2259,7 +2263,6 @@ function RowEditDrawer({
                                                     autoFocus={
                                                       shouldFocus && index === 0
                                                     }
-                                                    disabled={isNull}
                                                     onFocus={focusGuard}
                                                     onChange={(e) => {
                                                       const v = e.target.value
@@ -4012,7 +4015,15 @@ export function RowsSpreadsheet({
         if (!Object.prototype.hasOwnProperty.call(data, key)) continue
         data[key] = toRelationshipPayloadValue(data[key], columnInfoByKey.get(key))
       }
-      return createProjectTableRow(projectId, databaseId, DB_KIND, tableId, data)
+      return createProjectTableRow(
+        projectId,
+        databaseId,
+        DB_KIND,
+        tableId,
+        data,
+        undefined,
+        row.$permissions,
+      )
     },
     onSuccess: async () => {
       await queryClient.refetchQueries({

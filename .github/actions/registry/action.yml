@@ -17,4 +17,6 @@ runs:
         {
           echo "GCRUNNER_REGISTRY=localhost:5000"
           echo "GCRUNNER_REGISTRY_PULL=localhost:5000"
+          # Some of these runners already have 443 in use; the tests reach Traefik over the Docker network.
+          echo "_APP_HTTPS_PORT=9523"
         } >> "${GITHUB_ENV}"

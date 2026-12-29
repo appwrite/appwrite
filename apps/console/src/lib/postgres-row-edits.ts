@@ -358,14 +358,20 @@ export function parseAndValidatePostgresCellInput(
     )
   }
 
-  if (meta.length != null && trimmed.length > meta.length) {
+  const value =
+    meta.typeId === 'text' ||
+    meta.typeId === 'varchar' ||
+    meta.typeId === 'char'
+      ? raw
+      : trimmed
+  if (meta.length != null && value.length > meta.length) {
     return {
       ok: false,
       error: translate('Maximum length is {count} characters.').replace('{count}', String(meta.length)),
     }
   }
 
-  return { ok: true, value: trimmed }
+  return { ok: true, value }
 }
 
 export function parseAndValidatePostgresArrayInput(

@@ -381,6 +381,48 @@ mod join_condition_columns {
         assert_eq!(v.description(), "Invalid query: Cannot query encrypted attribute: secret");
     }
 
+    /// An aggregate of an encrypted attribute is computed from ciphertext, so only
+    /// `count` reads one.
+    #[test]
+    fn encrypted_attribute_cannot_be_aggregated_but_counted() {
+        let v = documents(false);
+        for (aggregate, attribute) in [
+            (Query::min("secret", ""), "secret"),
+            (Query::max("secret", "top"), "secret"),
+            (Query::sum("secret", ""), "secret"),
+            (Query::avg("secret", ""), "secret"),
+            (Query::count_distinct("secret", ""), "secret"),
+            (Query::min("note.secret", ""), "note.secret"),
+            (Query::max("note.secret", ""), "note.secret"),
+        ] {
+            let mut queries = vec![note(), aggregate];
+            if attribute == "secret" {
+                queries.remove(0);
+            }
+            assert!(!v.check(&queries), "{attribute} was aggregated");
+            assert_eq!(v.description(), format!("Invalid query: Cannot aggregate encrypted attribute: {attribute}"));
+        }
+        for counted in [vec![Query::count("secret", "")], vec![note(), Query::count("note.secret", "")]] {
+            assert!(v.check(&counted), "{}", v.description());
+        }
+        assert!(v.check(&[note(), Query::max("note.body", "")]), "{}", v.description());
+    }
+
+    /// An encrypted value is stored with a random IV, so a group of one would be a
+    /// group of its document: the collection's and a join's are refused, a plain one is not.
+    #[test]
+    fn encrypted_attribute_cannot_be_grouped_by() {
+        let v = documents(false);
+        for (queries, attribute) in [
+            (vec![Query::group_by(["secret"]), Query::count("*", "")], "secret"),
+            (vec![note(), Query::group_by(["note.secret"]), Query::count("*", "")], "note.secret"),
+        ] {
+            assert!(!v.check(&queries), "{attribute} was grouped by");
+            assert_eq!(v.description(), format!("Invalid query: Cannot group by encrypted attribute: {attribute}"));
+        }
+        assert!(v.check(&[note(), Query::group_by(["note.body"]), Query::count("secret", "")]), "{}", v.description());
+    }
+
     #[test]
     fn aggregate_alias_names_one_column_of_the_result() {
         let grouped = |alias: &str, attribute: &str| {

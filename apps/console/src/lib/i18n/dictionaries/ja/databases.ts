@@ -1492,6 +1492,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Failed to refresh': '更新に失敗しました',
   'Created 50': '50 件を作成しました',
   'Required fields': '必須フィールド',
+  'Enter a valid number': '有効な数値を入力してください',
   'duplicated': '複製しました',
   'has been updated': 'を更新しました',
   'Generated': '生成しました',
