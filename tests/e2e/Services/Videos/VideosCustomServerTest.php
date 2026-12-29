@@ -1834,6 +1834,7 @@ final class VideosCustomServerTest extends Scope
     {
         yield 'encrypted' => ['none'];
         yield 'encrypted and zstd compressed' => ['zstd'];
+        yield 'encrypted and gzip compressed' => ['gzip'];
     }
 
     /**
@@ -1893,6 +1894,72 @@ final class VideosCustomServerTest extends Scope
         $this->assertEventually(function () use ($videoId) {
             $this->assertSame([], $this->videoTmpJobs($videoId), 'Scratch kept a decrypted source');
         });
+    }
+
+    /**
+     * An encrypted upload is stored as ciphertext. Download decrypts it, and
+     * an uncompressed file can be read across a 64 KiB segment boundary.
+     * Compressed files are decrypted whole, then decompressed, and still come
+     * back as the bytes that were uploaded.
+     */
+    #[DataProvider('encodedSources')]
+    public function testAnEncryptedSourceDownloadsAsUploaded(string $compression): void
+    {
+        $source = __DIR__ . '/../../../resources/disk-a/small-video.mp4';
+        $plain = (string) \file_get_contents($source);
+        $bucket = $this->client->call(Client::METHOD_POST, '/storage/buckets', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'bucketId' => Id::unique(),
+            'name' => 'Encrypted downloads (' . $compression . ')',
+            'fileSecurity' => false,
+            'encryption' => true,
+            'compression' => $compression,
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ],
+        ]);
+        $this->assertEquals(201, $bucket['headers']['status-code']);
+        $bucketId = $bucket['body']['$id'];
+
+        $uploaded = $this->uploadVideoTo($bucketId);
+        $file = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucketId . '/files/' . $uploaded['$id'], [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+        $this->assertEquals(200, $file['headers']['status-code']);
+        $this->assertTrue($file['body']['encryption'], 'the source was stored unencrypted');
+        $this->assertSame($compression, $file['body']['compression']);
+        $this->assertSame(\strlen($plain), (int) $file['body']['sizeOriginal']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $path = '/storage/buckets/' . $bucketId . '/files/' . $uploaded['$id'] . '/download';
+        $download = $this->client->call(Client::METHOD_GET, $path, $this->headers());
+        $this->assertEquals(200, $download['headers']['status-code']);
+        $this->assertSame(\md5($plain), \md5((string) $download['body']));
+        $this->assertSame($plain, (string) $download['body']);
+
+        if ($compression === 'none') {
+            $this->assertGreaterThan(65536, \strlen($plain));
+            $boundary = 65536 - 10;
+            $range = $this->client->call(Client::METHOD_GET, $path, [...$this->headers(), 'Range' => 'bytes=' . $boundary . '-' . ($boundary + 19)]);
+            $this->assertEquals(206, $range['headers']['status-code']);
+            $this->assertSame(\substr($plain, $boundary, 20), (string) $range['body']);
+        }
+
+        /**
+         * Test for FAILURE
+         */
+        $missing = $this->client->call(Client::METHOD_GET, $path, [
+            'content-type' => 'application/json',
+        ]);
+        $this->assertEquals(404, $missing['headers']['status-code']);
     }
 
     /**

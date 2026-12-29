@@ -60,6 +60,10 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
         })
         .await?;
 
+    if !device::code_configured() {
+        return Err(context.refuse(Unported::DeploymentAccess));
+    }
+
     let is_source = kind == "source";
     let (folder, path) = if is_source { (Code::Sites, "sourcePath") } else { (Code::Builds, "buildPath") };
     let path = deployment.string_or_empty(path);

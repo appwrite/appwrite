@@ -20,7 +20,7 @@ pub(crate) fn build(info: &Info, ladder: &Ladder, dir: &str) -> Result<(Vec<Stri
         return Err(Error::unsupported("The source has nothing that the ladder asks for"));
     }
     let mut arguments = job.maps();
-    arguments.extend(metadata(info));
+    arguments.extend(metadata(info, true));
     arguments.extend(job.streams());
     let target = match &ladder.output {
         Output::Hls(hls) => {
@@ -43,20 +43,24 @@ pub(crate) fn build(info: &Info, ladder: &Ladder, dir: &str) -> Result<(Vec<Stri
 /// Whoever made the source wrote its metadata. The dash muxer copies some of it into
 /// the manifest without escaping it, where it could add segments of its own, and the
 /// rest may hold what is not meant to be published, such as where a video was shot.
-pub(crate) fn metadata(info: &Info) -> Vec<String> {
+///
+/// Without `sound` the output has no audio streams to name a language on.
+pub(crate) fn metadata(info: &Info, sound: bool) -> Vec<String> {
     let mut arguments = vec!["-map_metadata".to_owned(), "-1".to_owned()];
-    for (track, language) in info.languages().enumerate().filter(|(_, language)| !language.is_empty()) {
+    let languages = info.languages().enumerate().filter(|_| sound);
+    for (track, language) in languages.filter(|(_, language)| !language.is_empty()) {
         arguments.extend([format!("-metadata:s:a:{track}"), format!("language={language}")]);
     }
     arguments
 }
 
 /// Representations that produce a video stream.
-fn rungs<'a>(info: &Info, ladder: &'a Ladder) -> Vec<&'a Representation> {
+pub(crate) fn rungs<'a>(info: &Info, ladder: &'a Ladder) -> Vec<&'a Representation> {
     ladder.representations.iter().filter(|rung| info.video.is_some() && rung.scaled()).collect()
 }
 
-fn check(ladder: &Ladder) -> Result<()> {
+/// Refuses a ladder no packager could make a package of.
+pub(crate) fn check(ladder: &Ladder) -> Result<()> {
     let Ladder { format, representations, output } = ladder;
     if representations.is_empty() {
         return Err(Error::unsupported("At least one representation is required"));
@@ -280,7 +284,7 @@ impl Job<'_> {
 
 /// How the names one output stream is given by a DASH `pattern` start: everything up
 /// to the first part that is not the same in all of them.
-fn start(pattern: &str, stream: usize) -> String {
+pub(crate) fn start(pattern: &str, stream: usize) -> String {
     let mut start = String::new();
     for (at, piece) in pattern.split('$').enumerate() {
         match (at % 2 == 1, piece) {
