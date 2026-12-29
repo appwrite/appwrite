@@ -87,7 +87,7 @@ pub(crate) async fn consume(context: &mut ActionContext<'_>, id: &str, ceremony:
     let passkey = challenge.json("passkey").unwrap_or_default();
     if challenge.is_empty()
         || challenge.string("type").as_deref() != Some(AUTHENTICATION)
-        || challenge.string("userInternalId").is_some()
+        || !matches!(challenge.get("userInternalId"), None | Some(Value::Null))
         || challenge.datetime("expire").is_none_or(|expire| expire < Timestamp::now())
         || passkey.get("version").and_then(Json::as_i64) != Some(VERSION)
         || passkey.get("binding") != Some(&json!([]))

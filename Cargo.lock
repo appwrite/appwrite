@@ -6551,6 +6551,7 @@ name = "utopia-auth"
 version = "0.1.1"
 dependencies = [
  "aes 0.8.4",
+ "aws-lc-rs",
  "getrandom 0.3.4",
  "hex",
  "hmac 0.12.1",
