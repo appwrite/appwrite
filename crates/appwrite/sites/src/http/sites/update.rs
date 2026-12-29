@@ -93,7 +93,8 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     let stored_runtime = site.string_or_empty("buildRuntime");
     let build_runtime =
         if params.build_runtime.is_empty() { stored_runtime.clone() } else { params.build_runtime.clone() };
-    if build_runtime != stored_runtime {
+    let runtime_changed = build_runtime != stored_runtime;
+    if runtime_changed {
         sites::check_runtime(&build_runtime, &context.config().sites_runtimes, context.runtime_stages())?;
     }
     check_owner(context, &given)?;
@@ -140,7 +141,8 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
         ("framework", &params.framework),
     ]
     .into_iter()
-    .all(|(key, value)| is_text(&site, key, value));
+    .all(|(key, value)| is_text(&site, key, value))
+        && !runtime_changed;
 
     context.commit();
 
