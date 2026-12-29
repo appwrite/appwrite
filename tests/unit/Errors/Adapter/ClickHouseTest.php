@@ -21,7 +21,7 @@ final class ClickHouseTest extends TestCase
         $this->store($client)->setup();
 
         $bodies = $this->bodies($client);
-        $this->assertCount(6, $bodies);
+        $this->assertCount(8, $bodies);
         $this->assertStringContainsString('CREATE DATABASE IF NOT EXISTS `appwrite`', $bodies[0]);
         $this->assertStringContainsString('SELECT engine FROM system.databases', $bodies[1]);
         $this->assertStringContainsString('CREATE TABLE IF NOT EXISTS `appwrite`.`errors_events`', $bodies[2]);
@@ -31,7 +31,7 @@ final class ClickHouseTest extends TestCase
         $this->assertStringContainsString('ORDER BY (`projectId`, `issueId`, `timestamp`, `eventId`)', $bodies[2]);
         $this->assertStringContainsString('`retentionDays` UInt16 DEFAULT 30', $bodies[2]);
         $this->assertStringContainsString('TTL toDateTime(`timestamp`) + toIntervalDay(`retentionDays`) WHERE `retentionDays` > 0', $bodies[2]);
-        $this->assertStringContainsString('ttl_only_drop_parts = 0', $bodies[2]);
+        $this->assertStringContainsString('SETTINGS ttl_only_drop_parts = 0, non_replicated_deduplication_window = 1000', $bodies[2]);
         $this->assertStringContainsString('MODIFY COLUMN `retentionDays` UInt16 DEFAULT 30', $bodies[3]);
     }
 
@@ -46,8 +46,11 @@ final class ClickHouseTest extends TestCase
         $this->assertStringContainsString('ENGINE = AggregatingMergeTree', $bodies[4]);
         $this->assertStringContainsString('ORDER BY (`projectId`, `issueId`, `hour`, `environment`, `release`)', $bodies[4]);
         $this->assertStringContainsString('TTL `hour` + INTERVAL 400 DAY', $bodies[4]);
-        $this->assertStringContainsString('CREATE MATERIALIZED VIEW IF NOT EXISTS `appwrite`.`errors_issue_hourly_mv` TO `appwrite`.`errors_issue_hourly`', $bodies[5]);
-        $this->assertStringContainsString('FROM `appwrite`.`errors_events`', $bodies[5]);
+        $this->assertStringContainsString('SETTINGS ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000', $bodies[4]);
+        $this->assertStringContainsString('ALTER TABLE `appwrite`.`errors_events` MODIFY SETTING non_replicated_deduplication_window = 1000', $bodies[5]);
+        $this->assertStringContainsString('ALTER TABLE `appwrite`.`errors_issue_hourly` MODIFY SETTING non_replicated_deduplication_window = 1000', $bodies[6]);
+        $this->assertStringContainsString('CREATE MATERIALIZED VIEW IF NOT EXISTS `appwrite`.`errors_issue_hourly_mv` TO `appwrite`.`errors_issue_hourly`', $bodies[7]);
+        $this->assertStringContainsString('FROM `appwrite`.`errors_events`', $bodies[7]);
     }
 
     public function testSetupCreatesReplicatedTablesInAReplicatedDatabase(): void
@@ -62,6 +65,7 @@ final class ClickHouseTest extends TestCase
         $bodies = $this->bodies($client);
         $this->assertStringContainsString('ENGINE = ReplicatedMergeTree', $bodies[2]);
         $this->assertStringContainsString('ENGINE = ReplicatedAggregatingMergeTree', $bodies[4]);
+        $this->assertStringNotContainsString('non_replicated_deduplication_window', \implode("\n", $bodies));
     }
 
     public function testSetupClampsRetentionToTheColumnRange(): void
