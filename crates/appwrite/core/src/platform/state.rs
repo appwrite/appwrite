@@ -57,6 +57,15 @@ fn usage_health_client(config: &Config) -> Option<utopia_clickhouse::Client> {
     utopia_clickhouse::Client::from_dsn(&dsn).ok()
 }
 
+fn errors_client(dsn: &str) -> Option<utopia_clickhouse::Client> {
+    if dsn.is_empty() {
+        return None;
+    }
+    utopia_clickhouse::Client::from_dsn(dsn)
+        .inspect_err(|e| tracing::warn!(reason = %e, "the errors store is unavailable"))
+        .ok()
+}
+
 /// Shared state, created once at startup.
 pub struct State {
     pub config: Config,
@@ -147,6 +156,8 @@ pub struct State {
     pub executions: crate::executions::Store,
     /// Reuse the usage HTTP pool across probes without sharing execution storage settings.
     pub(super) usage_health: Option<utopia_clickhouse::Client>,
+    /// The ClickHouse of `config.errors_dsn`, read by the Errors routes; `None` without one.
+    pub(super) errors: Option<utopia_clickhouse::Client>,
 }
 
 pub type BootError = Box<dyn std::error::Error + Send + Sync>;
@@ -410,6 +421,7 @@ impl State {
 
         let executions = crate::executions::Store::new(&config.executions_dsn, config.executions_retention);
         let usage_health = usage_health_client(&config);
+        let errors = errors_client(&config.errors_dsn);
         let engines = connection_engines(&pools).await;
         let hostnames =
             if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
@@ -504,6 +516,7 @@ impl State {
             cache_health: None,
             executions,
             usage_health,
+            errors,
         })
     }
 

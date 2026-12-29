@@ -2,6 +2,7 @@
 
 mod account;
 mod databases;
+mod errors;
 pub use databases::{ObserveWrite, WriteObservation};
 mod executions;
 mod notifications;
@@ -997,6 +998,15 @@ pub struct Slice {
 impl Slice {
     pub fn of<T>(&self, items: Vec<T>) -> Vec<T> {
         items.into_iter().skip(self.offset).take(self.limit).collect()
+    }
+
+    pub fn offset(&self) -> usize {
+        self.offset
+    }
+
+    /// The most items asked for, when the caller set a limit.
+    pub fn limit(&self) -> Option<usize> {
+        (self.limit != usize::MAX).then_some(self.limit)
     }
 }
 

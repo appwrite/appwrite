@@ -232,6 +232,10 @@ class Exception extends \Exception
 
     /** Errors */
     public const string ERRORS_EVENT_TOO_LARGE = 'errors_event_too_large';
+    public const string ERRORS_EVENT_NOT_FOUND = 'errors_event_not_found';
+    public const string ERRORS_ISSUE_NOT_FOUND = 'errors_issue_not_found';
+    public const string ERRORS_RELEASE_NOT_FOUND = 'errors_release_not_found';
+    public const string ERRORS_RELEASE_ALREADY_EXISTS = 'errors_release_already_exists';
 
     /** Presence */
     public const string PRESENCE_NOT_FOUND = 'presence_not_found';

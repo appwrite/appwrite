@@ -1,0 +1,1 @@
+Update an issue's status, assignee or notes. Resolve it, optionally in a release so only events of that release or a later one reopen it. Ignore it until a date or until a number of new events arrive, or mute it so it never reopens.

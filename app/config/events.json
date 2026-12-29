@@ -749,6 +749,17 @@
             "$description": "This event triggers when a video is deleted."
         }
     },
+    "issues": {
+        "$model": "errorIssue",
+        "$resource": true,
+        "$description": "This event triggers on any error issue event.",
+        "update": {
+            "$description": "This event triggers when an error issue is updated."
+        },
+        "delete": {
+            "$description": "This event triggers when an error issue is deleted."
+        }
+    },
     "projects": {
         "$model": "project",
         "$resource": true,

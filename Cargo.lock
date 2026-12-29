@@ -443,9 +443,11 @@ dependencies = [
  "tower",
  "utopia-async",
  "utopia-cache",
+ "utopia-clickhouse",
  "utopia-database",
  "utopia-http",
  "utopia-pools",
+ "utopia-query",
  "utopia-validators",
 ]
 

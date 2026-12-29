@@ -1,14 +1,24 @@
 //! Appwrite Errors: error and crash events from Appwrite SDKs, grouped into issues by
 //! `worker-errors`.
 //!
-//! Without the default `http` feature only the event model is built, for the worker.
+//! Without the default `http` feature only the event model and the issue workflow are built, for
+//! the worker.
 
 pub mod event;
+pub mod issue;
 
 #[cfg(feature = "http")]
 mod http {
     pub mod events;
+    mod inputs;
+    pub mod issues;
+    pub mod releases;
+    pub mod usage;
 }
+#[cfg(feature = "http")]
+mod model;
+#[cfg(feature = "http")]
+mod store;
 
 #[cfg(feature = "http")]
 pub use module::Errors;
@@ -25,7 +35,13 @@ mod module {
         }
 
         fn routes(&self) -> Vec<Route> {
-            crate::http::events::ROUTES.to_vec()
+            [
+                crate::http::events::ROUTES,
+                crate::http::issues::ROUTES,
+                crate::http::releases::ROUTES,
+                crate::http::usage::ROUTES,
+            ]
+            .concat()
         }
     }
 }
