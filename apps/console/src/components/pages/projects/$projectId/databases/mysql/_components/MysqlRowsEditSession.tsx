@@ -176,7 +176,8 @@ export function MysqlRowsEditSessionProvider({
       originalValue: RowCellValue,
     ) => {
       const key = makeMysqlPendingEditKey(editTableId, rowKey, columnKey)
-      return pendingEdits.get(key)?.value ?? originalValue
+      const edit = pendingEdits.get(key)
+      return edit ? edit.value : originalValue
     },
     [pendingEdits],
   )

@@ -1,5 +1,6 @@
-//! Bird and Resend share the same PKCE form exchange and JSON state. Bird links a
-//! workspace to an existing account. Resend identifies the grant by its subject.
+//! Bird and Resend share the same PKCE form exchange and JSON state. Bird links a user, or
+//! the workspace when it names no user, to an existing account. Resend identifies the grant by
+//! its subject.
 use super::{Failure, GET, OAuth2, Outcome, POST, Provider, assoc, empty, field, pkce, query};
 use appwrite_core::Error;
 use async_trait::async_trait;
@@ -63,6 +64,19 @@ impl Adapter {
             };
         }
         Ok(&self.workspace)
+    }
+}
+
+/// The user in Bird's `/v1/auth/me` answer, `None` when Bird names none or refuses the token: the
+/// workspace is the identity then. An outage is not a refusal: falling back on it would link the
+/// workspace for someone who has a user ID. A request that never reached Bird has an empty answer,
+/// and an empty ID.
+fn bird_user(answer: Outcome<String>) -> Outcome<Option<String>> {
+    match answer {
+        Ok(answer) if answer.is_empty() => Ok(Some(String::new())),
+        Ok(answer) => Ok(assoc(&answer).filter(|user| !empty(user.get("id"))).map(|user| field(&user, "id"))),
+        Err(Failure::Provider(refusal)) if refusal.code < 500 && refusal.code != 429 => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -131,10 +145,18 @@ impl Provider for Adapter {
 
     async fn user_id(&mut self, access_token: &str) -> Outcome<String> {
         match self.service {
-            Service::Bird if self.tokens.get("workspace_id").is_some_and(|id| !id.is_null()) => {
-                Ok(field(&self.tokens, "workspace_id"))
+            Service::Bird => {
+                let bearer = format!("Bearer {access_token}");
+                let headers = [("Authorization", bearer.as_str())];
+                let answer = self.base.request(GET, "https://platform.bird.com/v1/auth/me", &headers, "").await;
+                if let Some(id) = bird_user(answer)? {
+                    return Ok(id);
+                }
+                if self.tokens.get("workspace_id").is_some_and(|id| !id.is_null()) {
+                    return Ok(field(&self.tokens, "workspace_id"));
+                }
+                Ok(field(self.workspace(access_token).await?, "id"))
             }
-            Service::Bird => Ok(field(self.workspace(access_token).await?, "id")),
             Service::Resend => {
                 let claims = access_token
                     .split('.')
@@ -157,5 +179,26 @@ impl Provider for Adapter {
             Service::Bird => Ok(field(self.workspace(access_token).await?, "name")),
             Service::Resend => Ok(String::new()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Exception;
+    use super::*;
+
+    #[test]
+    fn bird_names_the_user_unless_it_refuses_the_token() {
+        let user = |answer: &str| bird_user(Ok(answer.to_owned())).ok().flatten();
+        assert_eq!(user(r#"{"id":"usr_1"}"#).as_deref(), Some("usr_1"));
+        assert_eq!(user(r#"{"id":null}"#), None);
+        assert_eq!(user("{}"), None);
+        assert_eq!(user("").as_deref(), Some(""));
+
+        let refused = |status| bird_user(Err(Exception::new("{}", status).into()));
+        assert!(matches!(refused(401), Ok(None)));
+        assert!(matches!(refused(403), Ok(None)));
+        assert!(matches!(refused(429), Err(Failure::Provider(_))));
+        assert!(matches!(refused(503), Err(Failure::Provider(_))));
     }
 }

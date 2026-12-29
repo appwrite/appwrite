@@ -31,8 +31,8 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -41,6 +41,7 @@ use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
+use opentelemetry::metrics::Counter;
 use tower::Service;
 use utopia_async::hyper::Io;
 use utopia_async::net::TcpListener;
@@ -359,6 +360,28 @@ impl Drop for Held<'_> {
     }
 }
 
+/// Counts a failed or dropped body read before the request can reach the application.
+struct BodyRead {
+    incomplete: bool,
+}
+
+impl Drop for BodyRead {
+    fn drop(&mut self) {
+        if self.incomplete {
+            static INCOMPLETE: OnceLock<Counter<u64>> = OnceLock::new();
+            INCOMPLETE
+                .get_or_init(|| {
+                    opentelemetry::global::meter("utopia-http")
+                        .u64_counter("http.server.request.body.incomplete")
+                        .with_unit("{request}")
+                        .with_description("Request body reads that ended before completion.")
+                        .build()
+                })
+                .add(1, &[]);
+        }
+    }
+}
+
 /// The body, read within `max_body`, the server-wide body memory and
 /// `body_read_timeout`.
 async fn collect_body(body: &mut Incoming, options: &ServerOptions, held: &mut Held<'_>) -> Collected {
@@ -367,6 +390,7 @@ async fn collect_body(body: &mut Incoming, options: &ServerOptions, held: &mut H
     if hyper::body::Body::is_end_stream(body) {
         return Collected::Body(Bytes::new());
     }
+    let mut reading = BodyRead { incomplete: true };
     let mut collected = Vec::new();
     let read = async {
         loop {
@@ -387,11 +411,13 @@ async fn collect_body(body: &mut Incoming, options: &ServerOptions, held: &mut H
             }
         }
     };
-    match utopia_async::timeout(options.body_read_timeout, read).await {
+    let result = match utopia_async::timeout(options.body_read_timeout, read).await {
         Ok(Collected::Body(_)) => Collected::Body(Bytes::from(collected)),
         Ok(other) => other,
         Err(_) => Collected::Failed,
-    }
+    };
+    reading.incomplete = matches!(result, Collected::Failed);
+    result
 }
 
 /// Reads and drops what is left of a rejected body, `read` bytes in, until

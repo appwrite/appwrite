@@ -770,7 +770,7 @@ abstract class Action extends DatabasesAction
                  * @var array<string> $attributes
                  */
                 $attributes = $index->getAttribute('attributes', []);
-                $found = \array_search($key, $attributes);
+                $found = \array_search($key, $attributes, true);
 
                 if ($found !== false) {
                     $attributes[$found] = $newKey;

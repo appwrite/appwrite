@@ -43,6 +43,7 @@ task-schedule-alerts = ["dep:task-schedule-alerts"]
 task-schedule-executions = ["dep:task-schedule-executions"]
 task-schedule-functions = ["dep:task-schedule-functions"]
 task-stats-resources = ["dep:task-stats-resources"]
+worker-functions = ["dep:worker-functions"]
 utopia-abuse = ["dep:utopia-abuse"]
 utopia-async = ["dep:utopia-async"]
 utopia-auth = ["dep:utopia-auth"]
@@ -137,6 +138,7 @@ task-schedule-alerts = { path = "../../../apps/task-schedule-alerts", optional =
 task-schedule-executions = { path = "../../../apps/task-schedule-executions", optional = true, default-features = false }
 task-schedule-functions = { path = "../../../apps/task-schedule-functions", optional = true, default-features = false }
 task-stats-resources = { path = "../../../apps/task-stats-resources", optional = true }
+worker-functions = { path = "../../../apps/worker-functions", optional = true }
 utopia-abuse = { workspace = true, optional = true, default-features = true }
 utopia-async = { workspace = true, optional = true }
 utopia-auth = { workspace = true, optional = true }

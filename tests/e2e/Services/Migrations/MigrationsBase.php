@@ -450,6 +450,7 @@ trait MigrationsBase
             ]);
             $this->assertSame(200, $report['headers']['status-code'], \json_encode($report['body']));
             $this->assertGreaterThanOrEqual(1, $report['body'][Resource::TYPE_USER]);
+            $this->assertSame([], $report['body']['incomplete']);
 
             $migration = $this->performMigrationSync([
                 'resources' => [Resource::TYPE_USER],

@@ -486,7 +486,7 @@ async fn file(
     db.create_document(collection, document(id, permissions, &fields)).await.unwrap();
 }
 
-/// Seeds the databases, outside shadow mode.
+/// Seeds the databases, outside shadow mode. `p1` is at key version 1, whose row each test makes.
 pub async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
     let databases =
@@ -499,10 +499,18 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) 
         Attribute::string("region", 128),
         Attribute::string("teamInternalId", 64),
         Attribute::datetime("accessedAt"),
+        Attribute::integer("encryptionKeyVersion"),
         filtered("auths", "json"),
         filtered("keys", "subQueryKeys"),
     ];
     platform.create_collection(collection("projects", projects, None, true)).await.unwrap();
+    let mut project_keys: Vec<Attribute> =
+        ["projectInternalId", "projectId", "wrappedKey", "wrapper", "wrapperVersion", "algorithm", "status"]
+            .into_iter()
+            .map(|key| Attribute::string(key, 1024))
+            .collect();
+    project_keys.extend([Attribute::integer("version"), Attribute::datetime("retiredAt")]);
+    platform.create_collection(collection("projectKeys", project_keys, None, true)).await.unwrap();
     let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
     platform.create_collection(collection("keys", keys, None, true)).await.unwrap();
     let rules = vec![
@@ -516,6 +524,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) 
         ("database", Value::from("database_db_main")),
         ("region", Value::from("default")),
         ("auths", Value::from("{}")),
+        ("encryptionKeyVersion", Value::Int(1)),
     ];
     let project = platform.create_document("projects", document("p1", &readers(&["any"]), &fields)).await.unwrap();
 
@@ -546,6 +555,18 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) 
     file(&db, ("secure", &secure), "theirs", "theirs.png", &readers(&["user:u2"]), &[]).await;
     file(&db, ("closed", &closed), "c", "c.png", &readers(&["any"]), &[]).await;
     file(&db, ("disabled", &disabled), "d", "d.png", &[], &[]).await;
+    (platform, db)
+}
+
+/// [`seed`], with version 1 of `p1`'s key, so that files can be uploaded to its encrypted buckets.
+pub async fn seed_with_key(pools: &HashMap<String, Connections>) -> (Database, Database) {
+    static KEY: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before anything in this process reads it. 32 bytes in base64.
+    KEY.call_once(|| unsafe {
+        std::env::set_var("_APP_OPENSSL_KEY_V3", "c3RvcmFnZS10ZXN0LXByb2plY3QtbWFzdGVyLWtleSE=")
+    });
+    let (platform, db) = seed(pools).await;
+    appwrite_core::database::project_keys::create(&platform, "1", "p1", 1).await.unwrap();
     (platform, db)
 }
 
