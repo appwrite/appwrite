@@ -375,3 +375,72 @@ async fn an_outer_join_tells_unmatched_rows_of_an_encrypted_selection_apart() {
     ];
     assert_eq!(rows, expected);
 }
+
+/// How [`Upserting`] writes to `customers` when it decodes.
+#[derive(Clone, Copy, Debug)]
+enum Upsert {
+    Nothing,
+    One,
+    Many,
+}
+
+struct Upserting(Upsert);
+
+#[async_trait]
+impl Filter for Upserting {
+    async fn encode(&self, _: Value, _: &Document, _: &Database, _: &str, _: &str) -> utopia_database::Result<Value> {
+        Ok(Value::Null)
+    }
+
+    async fn decode(
+        &self,
+        _: Value,
+        _: &Document,
+        database: &Database,
+        _: &str,
+        _: &str,
+    ) -> utopia_database::Result<Value> {
+        let mut customer = Document::default();
+        customer.put("$id", Value::from("c1"));
+        customer.put("name", Value::from("changed"));
+        match self.0 {
+            Upsert::Nothing => {}
+            Upsert::One => drop(database.upsert_document("customers", customer).await?),
+            Upsert::Many => drop(database.upsert_documents("customers", vec![customer], 100, None, None).await?),
+        }
+        Ok(Value::Null)
+    }
+
+    fn signature(&self) -> String {
+        "upserting:upserting".to_owned()
+    }
+
+    fn populates(&self) -> bool {
+        true
+    }
+}
+
+#[utopia_async::test]
+async fn a_filter_cannot_upsert_into_a_collection_with_encrypted_attributes() {
+    let (reader, _writer) = databases().await;
+    Database::add_filter("upserting", Arc::new(Upserting(Upsert::Nothing)));
+    let mut attribute = Attribute::string("customer", 64);
+    attribute.filters.push("upserting".to_owned());
+    let audits = Collection::create("audits", "audits", vec![attribute], vec![], None, false, Default::default());
+    reader.create_collection(audits.unwrap()).await.unwrap();
+    let mut audit = Document::default();
+    audit.put("$id", Value::from("a1"));
+    reader.create_document("audits", audit).await.unwrap();
+
+    for upsert in [Upsert::One, Upsert::Many] {
+        Database::add_filter("upserting", Arc::new(Upserting(upsert)));
+        let refused = reader.get_document("audits", "a1", vec![], false).await.unwrap_err();
+        assert_eq!(refused.kind(), Kind::Database, "{upsert:?}: {refused}");
+        assert_eq!(
+            refused.to_string(),
+            "Cannot write to collection \"customers\" while a filter decodes a document: attribute \"secret\" is encrypted. Write after the read has returned."
+        );
+        let customer = reader.get_document("customers", "c1", vec![], false).await.unwrap();
+        assert_eq!(customer.get("name"), Some(&Value::from("ann")));
+    }
+}

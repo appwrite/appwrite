@@ -39,6 +39,7 @@ impl Database {
             self.assert_create_tenancy(collection)?;
 
             let collection = self.silent(self.get_collection(collection)).await?;
+            self.assert_writable(&collection)?;
 
             self.check_nesting(&collection, &document).await?;
             let document = self.prepare_document(&collection, document).await?;
@@ -159,6 +160,7 @@ impl Database {
         }
 
         let collection = self.silent(self.get_collection(collection)).await?;
+        self.assert_writable(&collection)?;
         if collection.id() != METADATA {
             self.authorize_permissions(
                 PermissionType::Create,
@@ -351,6 +353,7 @@ impl Database {
     /// validation.
     pub async fn prepare_create(&self, collection: &Collection, document: Document) -> Result<Document> {
         self.assert_create_tenancy(collection.id())?;
+        self.assert_writable(collection)?;
 
         self.prepare_document(collection, document).await
     }

@@ -143,8 +143,8 @@ impl Database {
             }
 
             let collection = self.silent(self.get_collection(collection)).await?;
+            self.assert_writable(&collection)?;
             self.check_nesting(&collection, &document).await?;
-            let document = Box::pin(self.decode_read_as_stored(&collection, document, id)).await?;
             let preparation = self.nested_preparation(None, true);
             let new_updated_at = document.updated_at().map(str::to_owned);
             let target = metadata_target(&collection, id);
@@ -272,7 +272,7 @@ impl Database {
                                 undecoded.push(key);
                             }
                         }
-                        let mut document = self.encode_decoded(collection, document, true, &skipped).await?;
+                        let mut document = self.encode_skipping(collection, document, true, &skipped).await?;
                         self.keep_undecoded(collection, &old, &mut document, &undecoded).await?;
 
                         if self.is_validating() {
@@ -526,6 +526,7 @@ impl Database {
         }
 
         let collection = self.silent(self.get_collection(collection)).await?;
+        self.assert_writable(&collection)?;
 
         let mut updates = updates;
         for key in self.round_operators(&collection, &mut updates)? {
@@ -599,9 +600,8 @@ impl Database {
         };
         updates.put(document::UPDATED_AT, Value::Str(Str::from(updated_at)));
 
-        let updates = Box::pin(self.decode_read_as_stored(&collection, updates, "")).await?;
         let decoded_updates = updates.clone();
-        let mut updates = self.encode_decoded(&collection, updates, false, &[]).await?;
+        let mut updates = self.encode(&collection, updates, false).await?;
 
         if self.is_validating() {
             let validator = PartialStructure::new(collection.document().clone(), self.profile());
@@ -655,8 +655,7 @@ impl Database {
             // In an enclosing transaction the callback checks the original timestamp.
             // Keep the entire batch stable from this read through the write.
             let read = self.fetch_read(&collection, new, PermissionType::Update, false, self.adapter().locks_rows());
-            let read = Box::pin(self.silent(self.skip_query_hooks(read)));
-            let batch = self.with_decoded_reads(read).await?.documents;
+            let batch = self.silent(self.skip_query_hooks(read)).await?.documents;
 
             if batch.is_empty() {
                 break;
@@ -706,7 +705,7 @@ impl Database {
                             self.assert_not_updated_after_request(document.updated_at(), true)?;
 
                             let undecoded = undecoded(collection, document, &new)?;
-                            let mut encoded = self.encode_decoded(collection, new, true, &[]).await?;
+                            let mut encoded = self.encode(collection, new, true).await?;
                             self.keep_undecoded(collection, document, &mut encoded, &undecoded).await?;
                             written.push(self.cast_before(collection, encoded)?);
                         }

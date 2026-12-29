@@ -65,8 +65,6 @@ pub(crate) struct Deferred {
 struct Read {
     held: Held,
     stored: Value,
-    /// The document it was read with.
-    document: Document,
 }
 
 #[derive(Debug, Default)]
@@ -128,11 +126,8 @@ impl Encrypted {
         let mut reads = self.reads();
         let values = reads.values.entry((collection.to_owned(), id)).or_default();
         for held in attributes {
-            values.push(Read {
-                held: held.clone(),
-                stored: document.get_str(&held.key).cloned().unwrap_or(Value::Null),
-                document: Document::from_array_unchecked(document.clone()),
-            });
+            values
+                .push(Read { held: held.clone(), stored: document.get_str(&held.key).cloned().unwrap_or(Value::Null) });
         }
     }
 
@@ -145,25 +140,6 @@ impl Encrypted {
                 self.keep(&String::from_utf8_lossy(collection.as_bytes()), node, &place.attributes);
             }
         }
-    }
-
-    /// Where `value` was read as stored, with the collection of each read: only at `attribute` of
-    /// the document `id` of `collection` when it was read there, else everywhere.
-    fn sources_of(&self, value: &Value, collection: &str, id: &str, attribute: &str) -> Vec<(String, Read)> {
-        let holds = |stored: &Value| match stored {
-            Value::Array(values) => values.values().any(|stored| stored == value),
-            stored => stored == value,
-        };
-        let mut sources = Vec::new();
-        for ((name, document), reads) in &self.reads().values {
-            for read in reads.iter().filter(|read| holds(&read.stored)) {
-                if name == collection && document == id && read.held.key == attribute {
-                    return vec![(name.clone(), read.clone())];
-                }
-                sources.push((name.clone(), read.clone()));
-            }
-        }
-        sources
     }
 
     /// Keeps the document that is read from being cached: it may embed values that are decoded.
@@ -224,7 +200,7 @@ impl Reads {
         };
         let name = String::from_utf8_lossy(collection.as_bytes()).into_owned();
         let mut attributes: Vec<Held> = Vec::new();
-        for Read { held, stored, .. } in self.values.get(&(name, id)).into_iter().flatten() {
+        for Read { held, stored } in self.values.get(&(name, id)).into_iter().flatten() {
             if row.get_str(&held.key) == Some(stored) && !attributes.iter().any(|a| a.key == held.key) {
                 attributes.push(held.clone());
             }
@@ -343,72 +319,23 @@ impl Database {
         places.iter().flat_map(|place| &place.attributes).flat_map(|held| &held.filters).all(known)
     }
 
-    /// `document`, which is to be written, with what it holds as stored because a running filter
-    /// read it so decoded (`decodeReadAsStored()`). The write would encode it once more, and see
-    /// it as a change. `id` is the document written to.
-    pub(crate) async fn decode_read_as_stored(
-        &self,
-        collection: &Collection,
-        mut document: Document,
-        id: &str,
-    ) -> Result<Document> {
-        let toggles = &self.inner.toggles;
-        let Some(encrypted) = toggles.deferral.get().or_else(|| toggles.read_as_stored.get()) else {
-            return Ok(document);
-        };
-        for attribute in collection.attributes()? {
-            if !attribute.filters.iter().any(|filter| filter == ENCRYPT) {
-                continue;
-            }
-            match document.raw(&attribute.key).cloned() {
-                Some(Value::Array(mut values)) if attribute.array => {
-                    for key in values.keys().map(|key| key.to_owned()).collect::<Vec<_>>() {
-                        if let Some(value) = values.get(&key)
-                            && let Some(decoded) =
-                                self.decode_source(&encrypted, value, collection.id(), id, &attribute.key).await?
-                        {
-                            values.set(key, decoded);
-                        }
-                    }
-                    document.put(attribute.key.as_str(), Value::Array(values));
-                }
-                Some(value) => {
-                    if let Some(decoded) =
-                        self.decode_source(&encrypted, &value, collection.id(), id, &attribute.key).await?
-                    {
-                        document.put(attribute.key.as_str(), decoded);
-                    }
-                }
-                None => {}
-            }
+    /// Refuses a write to a collection with encrypted attributes while a filter decodes a document
+    /// (`assertWritable()`): what the filter read holds these values as stored, and the write would
+    /// encode them once more.
+    ///
+    /// Fails ([`crate::Kind::Database`]).
+    pub(super) fn assert_writable(&self, collection: &Collection) -> Result<()> {
+        if self.inner.toggles.deferral.get().is_none() {
+            return Ok(());
         }
-        Ok(document)
-    }
-
-    async fn decode_source(
-        &self,
-        encrypted: &Encrypted,
-        value: &Value,
-        collection: &str,
-        id: &str,
-        attribute: &str,
-    ) -> Result<Option<Value>> {
-        if !matches!(value, Value::Str(_)) {
-            return Ok(None);
+        match collection.attributes()?.iter().find(|a| a.filters.iter().any(|filter| filter == ENCRYPT)) {
+            None => Ok(()),
+            Some(attribute) => Err(Error::database(format!(
+                "Cannot write to collection \"{}\" while a filter decodes a document: attribute \"{}\" is encrypted. Write after the read has returned.",
+                collection.id(),
+                attribute.key
+            ))),
         }
-        let mut decoded = None;
-        for (name, read) in encrypted.sources_of(value, collection, id, attribute) {
-            encrypted.prevent_caching();
-            let decode = Box::pin(self.decode_all(&read.held, value.clone(), &read.document, &name));
-            let next = self.inner.toggles.deferral.with(None, decode).await?;
-            if decoded.as_ref().is_some_and(|decoded| *decoded != next) {
-                return Err(Error::database(format!(
-                    "The value for attribute \"{attribute}\" was read from several documents that decode it differently."
-                )));
-            }
-            decoded = Some(next);
-        }
-        Ok(decoded)
     }
 
     /// `document`, of `collection`, with the values it holds as stored at `places` decoded

@@ -378,6 +378,7 @@ impl Database {
         }
 
         let collection = self.silent(self.get_collection(collection)).await?;
+        self.assert_writable(&collection)?;
         let time = crate::datetime::now();
         let mut created = 0;
         let mut updated = 0;
@@ -403,8 +404,6 @@ impl Database {
         let preparation = if has_relationships { self.nested_preparation(None, false) } else { None };
         let mut input: Vec<(usize, Document)> = Vec::with_capacity(documents.len());
         for (position, document) in documents.into_iter().enumerate() {
-            let id = document.id().to_owned();
-            let document = Box::pin(self.decode_read_as_stored(&collection, document, &id)).await?;
             input.push((position, self.prepare_nested_copy(&collection, document, preparation.as_ref()).await?));
         }
 
@@ -560,8 +559,8 @@ impl Database {
     async fn check_upsert(&self, upsert: &Upsert<'_>, input: &[(usize, Document)], batch_size: usize) -> Result<()> {
         let mut identities: Vec<String> = Vec::with_capacity(input.len());
         for batch in input.chunks(batch_size) {
-            let find = Box::pin(self.find_documents_to_upsert(upsert.collection, batch, false));
-            let stored: HashMap<String, Document> = self.with_decoded_reads(find).await?.into_iter().collect();
+            let stored: HashMap<String, Document> =
+                self.find_documents_to_upsert(upsert.collection, batch, false).await?.into_iter().collect();
             for (_, document) in batch {
                 let old = stored.get(&self.upsert_key(document)).cloned().unwrap_or_default();
                 identities.push(self.document_identity(if old.is_empty() { document } else { &old }));
@@ -900,7 +899,7 @@ impl Database {
         }
 
         let undecoded = undecoded(collection, old, &document)?;
-        let mut document = self.encode_decoded(collection, document, true, &[]).await?;
+        let mut document = self.encode(collection, document, true).await?;
         self.keep_undecoded(collection, old, &mut document, &undecoded).await?;
 
         if self.is_validating() {
