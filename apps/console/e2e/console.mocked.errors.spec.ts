@@ -215,15 +215,27 @@ function corsHeaders(route: Route): Record<string, string> {
   }
 }
 
-type Calls = { updates: Record<string, unknown>[]; listUrls: URL[] }
+type Calls = {
+  updates: Record<string, unknown>[]
+  listUrls: URL[]
+  releases: Record<string, unknown>[]
+}
 
 /** Every `/v1` call, on any host, is answered here; the app itself is served live. */
 async function mockAppwriteApi(
   page: Page,
-  { scopes, issues }: { scopes: Models.Roles['scopes']; issues: unknown[] },
+  {
+    scopes,
+    issues,
+    releases,
+  }: {
+    scopes: Models.Roles['scopes']
+    issues: unknown[]
+    releases: Record<string, unknown>[]
+  },
 ): Promise<Calls> {
   const localOrigin = new URL(String(test.info().project.use.baseURL)).origin
-  const calls: Calls = { updates: [], listUrls: [] }
+  const calls: Calls = { updates: [], listUrls: [], releases: [] }
   const stored = new Map(
     (issues as { $id: string }[]).map((item) => [item.$id, item]),
   )
@@ -248,6 +260,28 @@ async function mockAppwriteApi(
     const [, service, resource, issueId, child, childId] = apiPath.split('/')
     if (service === 'errors') {
       if (resource === 'usage') return json(200, USAGE)
+      if (resource === 'releases' && request.method() === 'POST') {
+        const input = request.postDataJSON() as Record<string, unknown>
+        calls.releases.push(input)
+        const release = {
+          $id: input.releaseId,
+          $createdAt: ago(0),
+          $updatedAt: ago(0),
+          environment: '',
+          deploymentId: '',
+          commit: '',
+          url: '',
+          dateReleased: ago(0),
+          ordinal: releases.length + 1,
+          status: 'active',
+          notes: '',
+          ...input,
+        }
+        releases.unshift(release)
+        return json(201, release)
+      }
+      if (resource === 'releases')
+        return json(200, { total: releases.length, releases })
       if (resource === 'issues' && !issueId) {
         calls.listUrls.push(url)
         const list = [...stored.values()]
@@ -317,7 +351,11 @@ async function mockAppwriteApi(
 
 async function setup(
   page: Page,
-  options: { scopes?: Models.Roles['scopes']; issues?: unknown[] } = {},
+  options: {
+    scopes?: Models.Roles['scopes']
+    issues?: unknown[]
+    releases?: Record<string, unknown>[]
+  } = {},
 ) {
   // Cloud keeps the section off for now; the tests turn it on.
   await page.addInitScript(() => {
@@ -330,6 +368,7 @@ async function setup(
   return await mockAppwriteApi(page, {
     scopes: options.scopes ?? OWNER_SCOPES,
     issues: options.issues ?? ISSUES,
+    releases: options.releases ?? [],
   })
 }
 
@@ -447,5 +486,65 @@ test.describe('errors (mocked API)', () => {
       page.getByRole('button', { name: 'Resolve', exact: true }),
     ).toHaveCount(0)
     await expect(page.getByRole('tab', { name: 'Settings' })).toHaveCount(0)
+  })
+
+  test('creates a release', async ({ page }) => {
+    const calls = await setup(page)
+    await page.goto(`/projects/${PROJECT_ID}/errors/releases`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await expect(page.getByText('No releases yet')).toBeVisible({
+      timeout: 30_000,
+    })
+    await page.getByRole('button', { name: 'Create release' }).first().click()
+    await page.locator('#release-version').fill('1.5.0')
+    await page.locator('#release-environment').fill('production')
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
+
+    await expect
+      .poll(() => calls.releases.at(-1))
+      .toMatchObject({
+        version: '1.5.0',
+        environment: 'production',
+        status: 'active',
+      })
+    await expect(page.getByRole('cell', { name: '1.5.0' })).toBeVisible()
+    await attachScreenshot(page, 'releases')
+  })
+
+  test('keeps release changes from members who cannot change issues', async ({
+    page,
+  }) => {
+    await setup(page, {
+      scopes: READER_SCOPES,
+      releases: [
+        {
+          $id: 'release0000000000000001',
+          $createdAt: ago(DAY),
+          $updatedAt: ago(DAY),
+          version: '1.4.0',
+          environment: 'production',
+          deploymentId: '',
+          commit: 'a1b2c3d4e5f6a7b8',
+          url: '',
+          dateReleased: ago(DAY),
+          ordinal: 1,
+          status: 'active',
+          notes: '',
+        },
+      ],
+    })
+    await page.goto(`/projects/${PROJECT_ID}/errors/releases`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await expect(page.getByRole('cell', { name: '1.4.0' })).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(
+      page.getByRole('button', { name: 'Create release' }).first(),
+    ).toBeDisabled()
+    await expect(page.getByRole('button', { name: /actions/i })).toHaveCount(0)
   })
 })
