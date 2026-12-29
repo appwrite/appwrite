@@ -82,8 +82,8 @@ final readonly class EncryptedRows
     }
 
     /**
-     * A hash of what is encrypted and where rows nest, so rows read under another schema of any of the collections are
-     * never decrypted by this one. Rust computes the same (crates/appwrite/databases/src/encrypted_rows.rs).
+     * A hash of each collection's attributes, which are encrypted and where rows nest, so rows read under another schema
+     * of any of the collections are never served by this one. Rust computes the same (crates/appwrite/databases/src/encrypted_rows.rs).
      */
     public function getSchema(): string
     {
@@ -92,6 +92,7 @@ final readonly class EncryptedRows
             $schema[$id] = [
                 \array_map(static fn (Attribute $attribute): string => $attribute->key, self::encrypted($collection)),
                 \array_map(static fn (string $key, string $related): array => [$key, $related], \array_keys(self::relationships($collection)), self::relationships($collection)),
+                \array_map(static fn (Attribute $attribute): string => $attribute->key, $collection->attributes()),
             ];
         }
         \ksort($schema, SORT_STRING);

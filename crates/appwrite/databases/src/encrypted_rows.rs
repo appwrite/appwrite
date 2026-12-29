@@ -87,8 +87,8 @@ impl EncryptedRows {
         Ok(true)
     }
 
-    /// `getSchema()`: a hash of what is encrypted and where rows nest, so rows read under another
-    /// schema of any of the collections are never decrypted by this one.
+    /// `getSchema()`: a hash of each collection's attributes, which are encrypted and where rows nest,
+    /// so rows read under another schema of any of the collections are never served by this one.
     pub fn schema(&self) -> Result<String> {
         let text = |text: &str| Value::from(text);
         let mut schema = Array::new();
@@ -98,7 +98,8 @@ impl EncryptedRows {
                 .into_iter()
                 .map(|(key, related)| Value::Array(Array::from_list(vec![text(&key), text(&related)])))
                 .collect();
-            let entry = vec![Value::Array(Array::from_list(keys)), Value::Array(Array::from_list(related))];
+            let attributes = collection.attributes()?.iter().map(|a| text(&a.key)).collect();
+            let entry = [keys, related, attributes].map(|list| Value::Array(Array::from_list(list))).to_vec();
             schema.set(ArrayKey::from(id.as_str()), Value::Array(Array::from_list(entry)));
         }
         Ok(md5(&json(&Value::Array(schema))))

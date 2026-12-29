@@ -171,10 +171,9 @@ async fn a_cached_list_holds_encrypted_values_as_stored() {
     // The field names the schema as PHP hashes it (tests/unit/Databases/EncryptedRowsTest.php).
     let keepers = &stack.seeded.db.get_collection(&table).await.unwrap();
     let keepers = keepers.attributes().unwrap().iter().find_map(|a| a.relationship.clone()).unwrap().related_collection;
-    let nested = format!(
-        r#"{{"{keepers}":[["pin"],[["vaults","{table}"]]],"{table}":[["secret","codes"],[["keeper","{keepers}"]]]}}"#
-    );
-    let alone = format!(r#"{{"{table}":[["secret","codes"],[["keeper","{keepers}"]]]}}"#);
+    let own = format!(r#"[["secret","codes"],[["keeper","{keepers}"]],["title","secret","codes","keeper"]]"#);
+    let nested = format!(r#"{{"{keepers}":[["pin"],[["vaults","{table}"]],["name","pin","vaults"]],"{table}":{own}}}"#);
+    let alone = format!(r#"{{"{table}":{own}}}"#);
     let definition =
         db.get_document(&format!("database_{}", stack.seeded.legacy), "vaults", Vec::new(), false).await.unwrap();
     for (related, schema) in [(true, nested), (false, alone)] {

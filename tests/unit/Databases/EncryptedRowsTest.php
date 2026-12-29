@@ -188,15 +188,16 @@ final class EncryptedRowsTest extends TestCase
         $this->assertSame($nested, $this->rows(true)->getSchema());
 
         $this->database->createAttribute(self::KEEPERS, Attribute::string(key: 'note', size: 1024));
-        $this->assertSame($nested, $this->rows(true)->getSchema(), 'A plain attribute decrypts nothing');
+        $noted = $this->rows(true)->getSchema();
+        $this->assertNotSame($nested, $noted, 'A cached row does not have the new attribute');
 
         $this->database->createAttribute(self::KEEPERS, Attribute::string(key: 'phrase', size: 1024, filters: ['encrypt']));
         $encrypted = $this->rows(true)->getSchema();
-        $this->assertNotSame($nested, $encrypted);
+        $this->assertNotSame($noted, $encrypted);
         $this->assertSame($alone, $this->rows(false)->getSchema(), 'A list without nested rows reads only its own collection');
 
         $this->database->deleteAttribute(self::KEEPERS, 'phrase');
-        $this->assertSame($nested, $this->rows(true)->getSchema());
+        $this->assertSame($noted, $this->rows(true)->getSchema());
     }
 
     /**
@@ -204,8 +205,8 @@ final class EncryptedRowsTest extends TestCase
      */
     public function testTheSchemaIsTheOneRustComputes(): void
     {
-        $this->assertSame(\md5('{"database_1_collection_1":[["secret","codes"],[["keeper","database_1_collection_2"]]],"database_1_collection_2":[["pin"],[["vaults","database_1_collection_1"]]]}'), $this->rows(true)->getSchema());
-        $this->assertSame(\md5('{"database_1_collection_1":[["secret","codes"],[["keeper","database_1_collection_2"]]]}'), $this->rows(false)->getSchema());
+        $this->assertSame(\md5('{"database_1_collection_1":[["secret","codes"],[["keeper","database_1_collection_2"]],["title","secret","codes","opened","settings","keeper"]],"database_1_collection_2":[["pin"],[["vaults","database_1_collection_1"]],["name","pin","vaults"]]}'), $this->rows(true)->getSchema());
+        $this->assertSame(\md5('{"database_1_collection_1":[["secret","codes"],[["keeper","database_1_collection_2"]],["title","secret","codes","opened","settings","keeper"]]}'), $this->rows(false)->getSchema());
     }
 
     public function testACollectionWithoutEncryptedValuesNeedsNone(): void
