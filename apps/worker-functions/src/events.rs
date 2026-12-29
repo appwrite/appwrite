@@ -898,7 +898,8 @@ impl Publishers {
         let executions = get_or_connect(executions_dsn).await?;
         let usage = get_or_connect(usage_dsn).await?;
         let webhooks = get_or_connect(webhooks_dsn).await?;
-        let errors = get_or_connect(errors_dsn).await?;
+        // Disabled capture never publishes, so its broker need not be reachable.
+        let errors = if config.errors() { get_or_connect(errors_dsn).await? } else { functions.clone() };
 
         let pubsub = match config.resolve_pubsub_dsn() {
             Some(pubsub_url) => {
