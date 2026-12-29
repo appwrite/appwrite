@@ -695,6 +695,56 @@ fn a_value_that_is_stored_by_another_document_is_decoded_once() {
     });
 }
 
+/// Writes `c2` when it decodes. The encode filter of that write then writes the token of `c1`, which
+/// was read here, back.
+struct WriteWithin(Arc<Mutex<Option<Value>>>);
+
+#[async_trait::async_trait]
+impl Filter for WriteWithin {
+    async fn encode(&self, value: Value, document: &Document, db: &Database, key: &str, name: &str) -> Result<Value> {
+        let token = self.0.lock().unwrap().take();
+        if let Some(token) = token {
+            db.update_document("children", "c1", doc(vec![("parent", s("moved")), ("token", token)])).await?;
+        }
+        Tag.encode(value, document, db, key, name).await
+    }
+
+    async fn decode(&self, value: Value, document: &Document, db: &Database, key: &str, name: &str) -> Result<Value> {
+        if key != "children" {
+            return Tag.decode(value, document, db, key, name).await;
+        }
+        let child = db.get_document("children", "c1", Vec::new(), false).await?;
+        *self.0.lock().unwrap() = child.raw("token").cloned();
+        db.update_document("children", "c2", doc(vec![("token", s("new"))])).await?;
+        Ok(Value::Null)
+    }
+
+    fn signature(&self) -> String {
+        "tag:tag".to_owned()
+    }
+
+    fn populates(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_write_in_an_encode_filter_writes_back_what_was_read() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        Database::add_filter(ENCRYPT, Arc::new(Tag));
+        let fixture = Fixture::new().await;
+        let token = Arc::new(Mutex::new(None));
+        Database::add_filter(ENCRYPT, Arc::new(WriteWithin(token.clone())));
+        Database::add_filter("children", Arc::new(WriteWithin(token)));
+        fixture.read("teams", "p1").await;
+        let definition = fixture.db.get_collection("children").await.unwrap();
+        let row = fixture.engine.get_document(&definition, "c1", Vec::new(), false).await.unwrap();
+        assert_eq!(row.get("parent"), Some(&s("moved")));
+        assert_eq!(row.get("token"), Some(&s("E:child-one")));
+    });
+}
+
 #[test]
 fn an_equal_stored_value_is_decoded_as_the_document_it_is_written_to() {
     let _filters = Filters::new(Gives::Children);

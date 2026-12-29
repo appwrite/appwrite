@@ -187,13 +187,17 @@ impl Database {
     /// <name> not found`), and ([`crate::Kind::Database`]) with a filter's
     /// message when it fails.
     pub async fn encode(&self, collection: &Collection, document: Document, apply_defaults: bool) -> Result<Document> {
+        let id = document.id().to_owned();
+        let document = Box::pin(self.decode_read_as_stored(collection, document, &id)).await?;
         self.encode_inner(collection, document, apply_defaults, &[], false).await
     }
 
-    /// [`Database::encode`], leaving attributes in `skip_encode` untouched (used by
+    /// [`Database::encode`], of a document `decode_read_as_stored` was called for (`encodeDecoded()`):
+    /// a second pass could take a decoded value for the stored one of another document. It leaves
+    /// attributes in `skip_encode` untouched (used by
     /// `update_document` so unmodified attributes whose filters were skipped on read stay as
     /// stored instead of being re-encoded or failing on unregistered filters).
-    pub(crate) async fn encode_skipping(
+    pub(crate) async fn encode_decoded(
         &self,
         collection: &Collection,
         document: Document,
@@ -214,6 +218,8 @@ impl Database {
         document: Document,
         apply_defaults: bool,
     ) -> Result<Document> {
+        let id = document.id().to_owned();
+        let document = Box::pin(self.decode_read_as_stored(collection, document, &id)).await?;
         self.encode_inner(collection, document, apply_defaults, &[], true).await
     }
 
@@ -225,8 +231,7 @@ impl Database {
         skip_encode: &[String],
         respect_filter_settings: bool,
     ) -> Result<Document> {
-        let id = document.id().to_owned();
-        let mut document = Box::pin(self.decode_read_as_stored(collection, document, &id)).await?;
+        let mut document = document;
         let attributes = collection.attributes_with(self.internal_attributes())?;
         let mut known: Vec<&str> = Vec::with_capacity(attributes.len());
         let filtering = !respect_filter_settings || self.is_filtering();

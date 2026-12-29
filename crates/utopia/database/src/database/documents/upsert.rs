@@ -900,7 +900,7 @@ impl Database {
         }
 
         let undecoded = undecoded(collection, old, &document)?;
-        let mut document = self.encode_decoded(Box::pin(self.encode(collection, document, true))).await?;
+        let mut document = self.encode_decoded(collection, document, true, &[]).await?;
         self.keep_undecoded(collection, old, &mut document, &undecoded).await?;
 
         if self.is_validating() {

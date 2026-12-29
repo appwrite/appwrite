@@ -8,7 +8,6 @@
 //! PHP: `Utopia\Database\Cache\Encrypted`, and `decrypt()` of `Database`.
 
 use std::collections::{HashMap, HashSet};
-use std::future::Future;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use super::super::Database;
@@ -384,17 +383,6 @@ impl Database {
             }
         }
         Ok(document)
-    }
-
-    /// Runs `encode`, of a document [`Database::decode_read_as_stored`] was called for
-    /// (`encodeDecoded()`). A second pass could take a decoded value for the stored one of another
-    /// document.
-    pub(super) async fn encode_decoded(&self, encode: impl Future<Output = Result<Document>>) -> Result<Document> {
-        let toggles = &self.inner.toggles;
-        if toggles.deferral.get().or_else(|| toggles.read_as_stored.get()).is_none() {
-            return encode.await;
-        }
-        toggles.deferral.with(None, Box::pin(toggles.read_as_stored.with(None, encode))).await
     }
 
     async fn decode_source(

@@ -272,9 +272,7 @@ impl Database {
                                 undecoded.push(key);
                             }
                         }
-                        let mut document = self
-                            .encode_decoded(Box::pin(self.encode_skipping(collection, document, true, &skipped)))
-                            .await?;
+                        let mut document = self.encode_decoded(collection, document, true, &skipped).await?;
                         self.keep_undecoded(collection, &old, &mut document, &undecoded).await?;
 
                         if self.is_validating() {
@@ -603,7 +601,7 @@ impl Database {
 
         let updates = Box::pin(self.decode_read_as_stored(&collection, updates, "")).await?;
         let decoded_updates = updates.clone();
-        let mut updates = self.encode_decoded(Box::pin(self.encode(&collection, updates, false))).await?;
+        let mut updates = self.encode_decoded(&collection, updates, false, &[]).await?;
 
         if self.is_validating() {
             let validator = PartialStructure::new(collection.document().clone(), self.profile());
@@ -707,7 +705,7 @@ impl Database {
                             self.assert_not_updated_after_request(document.updated_at(), true)?;
 
                             let undecoded = undecoded(collection, document, &new)?;
-                            let mut encoded = self.encode_decoded(Box::pin(self.encode(collection, new, true))).await?;
+                            let mut encoded = self.encode_decoded(collection, new, true, &[]).await?;
                             self.keep_undecoded(collection, document, &mut encoded, &undecoded).await?;
                             written.push(self.cast_before(collection, encoded)?);
                         }
