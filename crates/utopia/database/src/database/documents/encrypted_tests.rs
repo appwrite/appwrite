@@ -584,9 +584,9 @@ fn a_filter_writes_what_it_read() {
     let _filters = Filters::new(Gives::Children);
     block_on(async {
         let fixture = Fixture::new().await;
-        // The rows it reads are there now.
+        // Only now, as it writes a row of the fixture.
         Database::add_filter("children", Arc::new(Embed(Gives::WrittenBack)));
-        assert_eq!(tokens(&fixture.read("teams", "p1").await), [s("child-two")]);
+        assert_eq!(tokens(&fixture.read("teams", "p1").await), [s("child-one"), s("child-two")]);
         assert!(fixture.fields("teams", "p1").is_empty());
         let definition = fixture.db.get_collection("children").await.unwrap();
         let row = fixture.engine.get_document(&definition, "c1", Vec::new(), false).await.unwrap();
@@ -670,11 +670,13 @@ fn a_caller_owned_cache_holds_no_encrypted_value() {
     block_on(async {
         let fixture = Fixture::new().await;
         for (name, id, cached) in [("parents", "p1", false), ("teams", "p1", false), ("plain", "x", true)] {
-            let read = || async { Ok(Value::from(fixture.read(name, id).await)) };
+            let read = || async { Ok(Value::from(fixture.db.get_document(name, id, Vec::new(), false).await?)) };
             fixture.db.with_cache(&format!("own-{name}"), read, Some("")).await.unwrap();
             assert_eq!(fixture.holds(&format!("own-{name}#")), cached, "{name}");
         }
-        let token = || async { Ok(fixture.read("children", "c1").await.get("token").cloned().unwrap()) };
+        let token = || async {
+            Ok(fixture.db.get_document("children", "c1", Vec::new(), false).await?.get("token").cloned().unwrap())
+        };
         fixture.db.with_cache("own-token", token, Some("")).await.unwrap();
         assert!(!fixture.holds("own-token#"));
     });
