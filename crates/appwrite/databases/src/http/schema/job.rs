@@ -95,7 +95,8 @@ impl Job<'_> {
             "database": copy(self.database),
             "events": context.event_names()?,
         });
-        Ok(context.publisher().publish(&queue.0, &message).await?)
+        // Waits out a broker that is away, as PHP does, rather than failing a job it still holds.
+        Ok(context.publisher().publish_required(&queue.0, &message).await?)
     }
 }
 
