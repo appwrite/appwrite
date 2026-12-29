@@ -96,3 +96,31 @@ async fn a_success_and_other_routes_audit_no_failure() {
     assert!(failed(&audits).is_empty(), "{audits:?}");
     remove_databases("failed_none");
 }
+
+#[utopia_async::test]
+async fn a_wrong_recovery_secret_names_the_account_and_an_unknown_one_a_hash() {
+    let stack = stack_counted("failed_recovery", "{}", |config| config.openssl_key_v1 = SECRET.to_owned()).await;
+    sign_up(&stack, "neo", "neo@example.com").await;
+    stack.audit_messages().await;
+
+    let wrong = json!({"userId": "neo", "secret": "not-the-secret", "password": "another horse battery"});
+    assert_eq!(refused(&stack.send("PUT", "/v1/account/recovery", &[], wrong).await), (401, "user_invalid_token"));
+    let unknown = json!({"userId": "nobody", "secret": "not-the-secret", "password": "another horse battery"});
+    assert_eq!(refused(&stack.send("PUT", "/v1/account/recovery", &[], unknown).await), (401, "user_invalid_token"));
+
+    let audits = stack.audit_messages().await;
+    let failed = failed(&audits);
+    assert_eq!(failed.len(), 2, "{audits:?}");
+    assert_eq!(failed[0]["event"], "recovery.update.failed");
+    assert_eq!(failed[0]["resource"], "user/neo");
+    assert_eq!(failed[0]["user"]["$id"], "neo");
+    assert_eq!(failed[0]["data"]["error"], "user_invalid_token");
+    assert_eq!(failed[0]["data"]["identifierType"], "userId");
+    let identifier = failed[1]["data"]["identifier"].as_str().unwrap();
+    assert_eq!(failed[1]["event"], "recovery.update.failed");
+    assert_eq!(failed[1]["resource"], format!("identifier/{identifier}"));
+    assert_eq!(failed[1]["user"]["type"], "guest");
+    let queued = Json::Array(audits.clone()).to_string();
+    assert!(!queued.contains("not-the-secret") && !queued.contains("another horse battery"), "{queued}");
+    remove_databases("failed_recovery");
+}
