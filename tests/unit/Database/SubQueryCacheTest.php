@@ -113,6 +113,14 @@ final class SubQueryCacheTest extends TestCase
         [$related, $link] = self::READS[$filter];
         $database = $set === 'console' ? $this->dbForPlatform : $this->project();
 
+        // First what the filter reads: it also runs for the document created below
+        $collections = Config::getParam('collections', []);
+        $schema = $collections[$set][$related] ?? $collections['projects'][$related];
+        $this->create($database, $related, $schema['attributes']);
+        if ($filter === 'subQueryTopicTargets') {
+            $this->create($database, 'subscribers', $collections[$set]['subscribers']['attributes']);
+        }
+
         // Only the attribute under test: the collection's other filters would read collections of their own
         $this->create($database, $collection, [
             Attribute::string(key: $key, size: 16384, filters: [$filter]),
@@ -125,9 +133,6 @@ final class SubQueryCacheTest extends TestCase
             $this->key((string) $parent->getSequence());
         }
 
-        $collections = Config::getParam('collections', []);
-        $schema = $collections[$set][$related] ?? $collections['projects'][$related];
-        $this->create($database, $related, $schema['attributes']);
         $row = ['$id' => 'child', ...\array_map(fn (string $value): string => $value === self::PARENT ? (string) $parent->getSequence() : $value, $link)];
         if ($filter === 'subQueryVariables') {
             $row['resourceType'] = \substr($collection, 0, -1);
@@ -142,7 +147,6 @@ final class SubQueryCacheTest extends TestCase
         // The row's other required attributes do not matter here
         $child = $database->skipValidation(fn (): Document => $database->createDocument($related, new Document([...$row, ...$encrypted])));
         if ($filter === 'subQueryTopicTargets') {
-            $this->create($database, 'subscribers', $collections[$set]['subscribers']['attributes']);
             $database->skipValidation(fn (): Document => $database->createDocument('subscribers', new Document([
                 '$id' => 'subscriber',
                 'topicInternalId' => $parent->getSequence(),

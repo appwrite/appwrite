@@ -160,6 +160,13 @@ async fn check(files: &[&str], console: bool, collection: &str, key: &str, filte
         database("_7").await
     };
 
+    // First what the filter reads: it also runs for the document created below.
+    let schema = attributes(&[files[0], files[1], "projects"], related);
+    create(&db, related, schema.clone()).await;
+    if filter == "subQueryTopicTargets" {
+        create(&db, "subscribers", attributes(files, "subscribers")).await;
+    }
+
     // Only the attribute under test: the collection's other filters would read collections of their own.
     let mut nesting = Attribute::string(key, 16384);
     nesting.filters.push(filter.to_owned());
@@ -177,8 +184,6 @@ async fn check(files: &[&str], console: bool, collection: &str, key: &str, filte
         project_keys::create(&platform, &sequence, "parent", 1).await.unwrap();
     }
 
-    let schema = attributes(&[files[0], files[1], "projects"], related);
-    create(&db, related, schema.clone()).await;
     let mut fields: Vec<(&str, Value)> = link
         .iter()
         .map(|(key, value)| (*key, Value::from(if *value == PARENT { sequence.as_str() } else { *value })))
@@ -195,7 +200,6 @@ async fn check(files: &[&str], console: bool, collection: &str, key: &str, filte
     // The row's other required attributes do not matter here.
     let child = db.skip_validation(db.create_document(related, document("child", &fields))).await.unwrap();
     if filter == "subQueryTopicTargets" {
-        create(&db, "subscribers", attributes(files, "subscribers")).await;
         let subscriber = [
             ("topicInternalId", Value::from(sequence.as_str())),
             ("targetInternalId", child.sequence().cloned().unwrap()),
