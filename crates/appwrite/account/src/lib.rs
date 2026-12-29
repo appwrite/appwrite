@@ -123,8 +123,10 @@ macro_rules! route {
 
 mod base;
 mod changes;
+#[doc(hidden)]
+pub mod directory;
 mod http;
-mod id_token;
+pub mod id_token;
 mod identities;
 mod links;
 pub mod mock;

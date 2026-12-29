@@ -200,7 +200,7 @@ impl Parameter for UniqueUserId {
     }
 }
 
-pub(crate) struct RedirectUrl(pub bool);
+pub struct RedirectUrl(pub bool);
 impl Input for RedirectUrl {
     type Output = String;
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
