@@ -573,8 +573,10 @@ fn a_joined_value_is_not_cached() {
         assert!(fixture.fields("teams", "p1").is_empty());
 
         let read = || async { Ok(Value::from(joined(&fixture.db).await?)) };
-        fixture.db.with_cache("own-joined", read, Some("")).await.unwrap();
+        let nested = || fixture.db.with_cache("own-joined", read, Some(""));
+        fixture.db.with_cache("outer-joined", nested, Some("")).await.unwrap();
         assert!(!fixture.holds("own-joined#"));
+        assert!(!fixture.holds("outer-joined#"));
     });
 }
 
@@ -599,18 +601,16 @@ fn a_null_that_is_not_recorded_is_a_miss() {
 
 #[test]
 fn a_caller_owned_cache_of_another_version_is_not_served() {
-    let _filters = Filters::new(Gives::Children);
-    let child = r#"{"$id":"c1","$collection":"children","token":"older-value"}"#;
     block_on(async {
         let fixture = Fixture::new().await;
         fixture.db.with_cache("own", || async { Ok(s("first")) }, Some("")).await.unwrap();
         let key = fixture.cache.keys().into_iter().find(|k| k.starts_with("own#") && !k.ends_with("#epoch")).unwrap();
-        let documents = format!(r#"{{"collection":"children","type":"documents","value":[{child}]}}"#);
-        for entry in [format!(r#"{{"value":{child}}}"#), documents] {
-            fixture.cache.put(&key, "", decode(&entry));
-            let read = fixture.db.with_cache("own", || async { Ok(s("read again")) }, Some("")).await.unwrap();
-            assert_eq!(read, s("read again"), "{entry}");
-        }
+        let older = key.strip_suffix("2:").expect("a key of this version");
+        fixture.db.cache().purge(&key, "").await.unwrap();
+        fixture.cache.put(older, "", decode(r#"{"value":[{"$id":"x","child.token":"older-value"}]}"#));
+
+        let read = fixture.db.with_cache("own", || async { Ok(s("read again")) }, Some("")).await.unwrap();
+        assert_eq!(read, s("read again"));
     });
 }
 

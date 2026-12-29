@@ -13,7 +13,7 @@ use futures_util::StreamExt;
 
 use super::super::transactions::{AfterCommit, ContextState, PurgeEvent};
 use super::super::{Database, METADATA, TTL, warning};
-use super::cached::{create_document_cache_token, random_hex, text};
+use super::cached::{VERSION, create_document_cache_token, random_hex, text};
 use super::encrypted::Encrypted;
 use super::repeats::{self, Purge};
 use crate::cache::{Mutation, Target, Tokens};
@@ -545,7 +545,7 @@ impl Database {
             }
         };
 
-        let physical_key = format!("{key}#{epoch}:{hash}");
+        let physical_key = format!("{key}#{epoch}:{VERSION}:{hash}");
         let cached = match cache.load(&physical_key, TTL, "").await {
             Ok(c) => c,
             Err(e) => {
@@ -572,7 +572,14 @@ impl Database {
         };
 
         let joined = Arc::new(Encrypted::default());
-        let value = self.inner.toggles.joined_reads.with(Some(joined.clone()), callback()).await?;
+        let value = self.inner.toggles.joined_reads.with(Some(joined.clone()), callback()).await;
+        if !joined.is_cacheable()
+            && let Some(outer) = self.inner.toggles.joined_reads.get()
+        {
+            // The callback of an enclosing call may return these values too.
+            outer.prevent_caching();
+        }
+        let value = value?;
 
         if !matches!(value, Value::Bool(false))
             && joined.is_cacheable()
@@ -603,10 +610,6 @@ impl Database {
             return Ok(None);
         };
         if matches!(value, php_std::Value::Bool(false)) {
-            return Ok(None);
-        }
-        // Saved by a version that cached decoded values.
-        if self.has_encrypted(value).await? {
             return Ok(None);
         }
         let collection_id = match cached.get_str("collection") {
