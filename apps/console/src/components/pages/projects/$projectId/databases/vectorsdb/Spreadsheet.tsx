@@ -2262,7 +2262,6 @@ function RowEditDrawer({
                                                     autoFocus={
                                                       shouldFocus && index === 0
                                                     }
-                                                    disabled={isNull}
                                                     onFocus={focusGuard}
                                                     onChange={(e) => {
                                                       const v = e.target.value
