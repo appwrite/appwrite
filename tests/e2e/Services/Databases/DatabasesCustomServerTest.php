@@ -4277,7 +4277,27 @@ final class DatabasesCustomServerTest extends Scope
 
         $served = $this->read($reader, $target, $headers);
         $this->assertSame(200, $served['headers']['status-code'], $case . ': ' . \json_encode($served['body']));
-        $this->assertSame($empty ? 'miss' : 'hit', $served['headers']['x-appwrite-cache'] ?? null, $case);
+        // A miss leaves the reader's own fields beside the writer's: the difference tells what they disagree on.
+        $found = ['writer' => \array_keys($fields), 'both' => \array_keys($this->fields($collectionId)), 'version' => $this->version($collectionId)];
+        if (!$empty && ($served['headers']['x-appwrite-cache'] ?? null) !== 'hit') {
+            // Again once the cache saves the collection's schema: purging it stops that for a second.
+            \sleep(2);
+            $this->redis->del($key);
+            $late = $this->read($writer, $target, $headers)['headers']['x-appwrite-cache'] ?? null;
+            $found['later'] = [$late, $this->read($reader, $target, $headers)['headers']['x-appwrite-cache'] ?? null, \array_keys($this->fields($collectionId))];
+            // And with each runtime reading the schema from the database.
+            foreach (['writer' => $writer, 'reader' => $reader] as $name => $client) {
+                foreach ([$key, ...($this->redis->keys('*:collection:*:' . $collectionId) ?: [])] as $cached) {
+                    $this->redis->del($cached);
+                }
+                $this->read($client, $target, $headers);
+                $found["{$name} alone"] = \array_keys($this->fields($collectionId));
+                foreach ($this->redis->keys('*:collection:*:' . $collectionId) ?: [] as $cached) {
+                    $found["{$name} schema"] = \array_map(fn (string $value): string => (string) \hex2bin($value), $this->fieldsOf($cached));
+                }
+            }
+        }
+        $this->assertSame($empty ? 'miss' : 'hit', $served['headers']['x-appwrite-cache'] ?? null, $case . ' ' . \json_encode($found, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES));
         $this->assertSame($written['body'], $served['body'], $case);
         // Served from what the writer cached: the reader looked up the same fields, total included.
         $this->assertSame($fields, $this->fields($collectionId), $case);
@@ -4373,7 +4393,14 @@ final class DatabasesCustomServerTest extends Scope
     private function fields(string $collectionId): array
     {
         $key = $this->keyOf($collectionId);
-        $fields = $key === null ? [] : ($this->redis->hGetAll($key) ?: []);
+
+        return $key === null ? [] : $this->fieldsOf($key);
+    }
+
+    /** @return array<string, string> */
+    private function fieldsOf(string $key): array
+    {
+        $fields = $this->redis->hGetAll($key) ?: [];
         $fields = \array_diff_key($fields, \array_flip(self::REDIS_FIELDS));
         \ksort($fields);
 
