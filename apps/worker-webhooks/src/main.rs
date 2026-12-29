@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use appwrite_logging::Logging;
+use appwrite_worker::outcome::{self, Outcome};
 use serde_json::Value;
 use utopia_cache::{AnyCodec, Cache, Compat, Redis as RedisCache};
 use utopia_client::PublicInternet;
@@ -355,6 +356,9 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
             .and_then(|u| u.get("$id"))
             .map(val_to_string)
             .unwrap_or_default();
+        if !user_id.is_empty() {
+            message_span.set("user.id", user_id.as_str());
+        }
 
         let event_id = obj.get("eventId").and_then(Value::as_str).unwrap_or("");
 
@@ -371,6 +375,8 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
             if project_id.is_empty() {
                 message_span.set("webhooks.skipped", "project_not_found");
             }
+            let reason = if project_id.is_empty() { "project_not_found" } else { "console" };
+            outcome::record(&message_span, Outcome::Skipped, Some(reason));
             message_span.finish();
             return Ok(());
         }
@@ -379,6 +385,7 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
             Ok(Some(project)) => {
                 if !expected_seq.is_empty() && project.sequence != expected_seq {
                     message_span.set("webhooks.skipped", "project_not_found");
+                    outcome::record(&message_span, Outcome::Skipped, Some("project_not_found"));
                     message_span.finish();
                     return Ok(());
                 }
@@ -386,6 +393,7 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
             }
             Ok(None) => {
                 message_span.set("webhooks.skipped", "project_not_found");
+                outcome::record(&message_span, Outcome::Skipped, Some("project_not_found"));
                 message_span.finish();
                 return Ok(());
             }
@@ -427,6 +435,7 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
                 continue;
             }
 
+            outcome::security(&message_span, "webhook.delivery");
             let delivery_id = redelivery.id(&webhook.id);
             let outcome = deliver_http(DeliveryRequest {
                 destinations: self.destinations.clone(),
@@ -451,6 +460,8 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
         }
 
         if worker_errors.is_empty() && errors.is_empty() {
+            message_span.set("webhooks.delivered", delivered.len() as i64);
+            outcome::record(&message_span, Outcome::Success, None);
             message_span.finish();
             return Ok(());
         }
@@ -524,6 +535,13 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
 }
 
 fn finish_retry(span: Span, kind: &str, message: impl Into<String>) -> Result<(), queue::Failure> {
+    let reason = match kind {
+        "Database" => "database",
+        "Worker" => "worker",
+        WEBHOOK_DELIVERY_FAILED => "delivery_failed",
+        _ => "invalid_payload",
+    };
+    outcome::record(&span, Outcome::Retry, Some(reason));
     span.finish_with(Some(Level::Error), Some(Failure::new(kind, message.into())));
     Err(queue::Failure::Retry)
 }
@@ -550,6 +568,7 @@ mod tests {
 
     use super::{
         BoxFuture, Config, EventSink, PausedWebhook, PlatformStore, WEBHOOK_DELIVERY_FAILED, WebhookRunner, exporters,
+        finish_retry,
     };
     use crate::alert::{METRIC_WEBHOOKS_FAILED, METRIC_WEBHOOKS_SENT, OwnerUser, ProjectRecord, WebhookRecord};
     use crate::delivery::{sign_sha1, sign_sha256};
@@ -964,6 +983,18 @@ mod tests {
         db_fail.set("level", "error");
         db_fail.set_error(utopia_span::Failure::new("Database", "connection lost"));
         assert!(sentry.sample(&db_fail), "real worker/DB errors must still alert Sentry");
+    }
+
+    #[test]
+    fn a_retried_message_records_its_outcome_and_reason() {
+        for (kind, reason) in
+            [(WEBHOOK_DELIVERY_FAILED, "delivery_failed"), ("Database", "database"), ("Error", "invalid_payload")]
+        {
+            let span = Span::new("worker.webhooks");
+            assert!(finish_retry(span.clone(), kind, "boom").is_err());
+            assert_eq!(span.get("outcome").as_str(), Some("retry"), "{kind}");
+            assert_eq!(span.get("reason").as_str(), Some(reason), "{kind}");
+        }
     }
 
     #[tokio::test]

@@ -129,7 +129,22 @@ try {
     });
 
     $worker->shutdown()->action(function () {
-        Span::current()?->finish();
+        $span = Span::current();
+        if ($span === null) {
+            return;
+        }
+
+        // One outcome per message. Workers mark a message with nothing to do under `skipped`
+        // or `message.skipped`, which stay for one release.
+        if ($span->get('outcome') === null) {
+            $skipped = $span->get('skipped') ?? $span->get('message.skipped');
+            $span->set('outcome', $skipped === null ? 'success' : 'skipped');
+            if ($skipped !== null) {
+                $span->set('reason', $skipped);
+            }
+        }
+
+        $span->finish();
     });
 
     $container->set('bus', function ($register) use ($worker) {
@@ -180,6 +195,8 @@ $worker
     ->action(function (Throwable $error) use ($workerName) {
         // Initialization can fail before the message span or project is available.
         $span = Span::current() ?? Span::init("worker.{$workerName}");
+        // A failed job moves to the failed list; only `queue-retry` delivers it again.
+        $span->set('outcome', 'failed');
         $span->finish(error: $error);
     });
 

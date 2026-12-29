@@ -7,6 +7,7 @@
 
 mod config;
 mod metrics;
+pub mod outcome;
 mod span;
 
 pub use config::{Config, load};

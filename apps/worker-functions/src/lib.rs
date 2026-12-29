@@ -247,9 +247,17 @@ async fn handle_delivery(state: &AppState, policy: &impl RunPolicy, delivery: &D
     span.set("message.attempt", (delivery.attempts + 1) as i64);
 
     let result = process_message(state, policy, delivery, &span).await;
+    // `outcome` and `reason` as `appwrite_worker::outcome` writes them; `execution.skipped` stays for one release.
     match &result {
-        Ok(()) => span.finish(),
+        Ok(()) => {
+            match span.get("execution.skipped").as_str().map(str::to_owned) {
+                Some(reason) => span.set("outcome", "skipped").set("reason", reason),
+                None => span.set("outcome", "success"),
+            };
+            span.finish();
+        }
         Err((failure, err_msg)) => {
+            span.set("outcome", if *failure == QueueFailure::Retry { "retry" } else { "failed" });
             span.finish_with(None, Some(Failure::new("worker.functions", err_msg.clone())));
             return Err(*failure);
         }
@@ -292,6 +300,7 @@ async fn process_message(
         return Ok(());
     }
     if msg.project.is_console() {
+        span.set("execution.skipped", "console");
         return Ok(());
     }
 
