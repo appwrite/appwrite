@@ -10,6 +10,10 @@ import {
 } from '@/lib/i18n/date-format'
 import { createInstantCellFormatter } from '@/lib/spreadsheet-cell-formatting'
 import { getSupportHoursInLocalTime } from '@/lib/support'
+import {
+  formatColumnNumericDisplay,
+  formatColumnRangeDisplay,
+} from '@/lib/utils/database-columns'
 import { formatBitrate } from '@/lib/utils/video-format'
 
 const DATE = new Date(2026, 11, 28, 15, 5)
@@ -58,7 +62,7 @@ describe('brazilian portuguese formats', () => {
   })
 })
 
-describe("times in the reader's own convention", () => {
+describe('formats that follow the selected language', () => {
   const globals = globalThis as { window?: unknown; localStorage?: unknown }
   const originalWindow = globals.window
   const originalLocalStorage = globals.localStorage
@@ -97,5 +101,20 @@ describe("times in the reader's own convention", () => {
         .display,
     ).toBe('28/12/2026, 15:05')
     expect(getSupportHoursInLocalTime().startLocal).toMatch(/^\d{2}:\d{2}$/)
+  })
+
+  test('column defaults and ranges use portuguese digits but copy raw ones', () => {
+    selectLanguage('pt-br')
+
+    const long = formatColumnNumericDisplay(12_345_678, 'integer')
+    expect(long?.label).toBe('1,23e+7')
+    expect(long?.entries?.[0]).toMatchObject({
+      detail: '12.345.678',
+      copyValue: '12345678',
+    })
+    expect(formatColumnRangeDisplay(0, 1500, 'integer')?.label).toBe(
+      '0 – 1.500',
+    )
+    expect(formatColumnRangeDisplay(0.5, null, 'double')?.label).toBe('≥ 0,5')
   })
 })

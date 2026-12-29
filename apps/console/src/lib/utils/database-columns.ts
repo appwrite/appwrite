@@ -360,7 +360,7 @@ function formatIntegerLikeCellPart(
   const abbreviated = shouldAbbreviateIntegerLike(value, columnType)
   if (abbreviated) {
     return {
-      label: formatScientificIntegerLike(value),
+      label: localizeDigits(formatScientificIntegerLike(value)),
       detail: grouped,
       copyValue,
       abbreviated: true,
@@ -429,8 +429,8 @@ function formatRangeCellPart(
   abbreviated: boolean
 } {
   if (!isIntegerLikeColumnType(columnType)) {
-    const label = String(value)
-    return { label, copyValue: label, abbreviated: false }
+    const copyValue = String(value)
+    return { label: localizeDigits(copyValue), copyValue, abbreviated: false }
   }
   return formatIntegerLikeCellPart(value, columnType)
 }
