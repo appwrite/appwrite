@@ -1,15 +1,41 @@
-//! The origins a project's users may sign in with a passkey from (`Passkey\Ceremony::getOrigins()`).
-use appwrite_core::database::Project;
-use appwrite_core::database::project::map_platform_type;
+//! A project's passkey ceremonies and the origins they may come from (`Appwrite\Auth\Passkey\Ceremony`).
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
+use utopia_auth::passkeys::{Ceremony, RelyingParty};
 
-/// Seconds a registration may take (`Passkey\Ceremony::TIMEOUT`).
-pub(crate) const TIMEOUT: i64 = 300;
-pub(crate) const LOCALHOST: &str = "localhost";
+use crate::database::Project;
+use crate::database::project::map_platform_type;
 
-pub(crate) fn origins(project: &Project) -> Vec<String> {
+pub use utopia_auth::passkeys::TIMEOUT;
+
+pub const LOCALHOST: &str = "localhost";
+
+/// `Ceremony::fromProject()`: the ceremonies a request from `origin` may run, `None` when the
+/// project has no relying party or no origin for it. A request from localhost runs for localhost
+/// when that is a web platform.
+pub fn ceremony(project: &Project, origin: &str) -> Option<Ceremony> {
+    let mut id = project.auth("passkeyRpId").and_then(Value::as_str).unwrap_or_default();
+    let stored = project.auth_strings("passkeyOrigins");
+    let origins = if stored.is_empty() {
+        let host = php_std::url::parse_url(origin.as_bytes()).and_then(|url| url.host().map(|host| host.into_owned()));
+        if host.as_deref() == Some(LOCALHOST.as_bytes()) && hostnames(project).any(|hostname| hostname == LOCALHOST) {
+            id = LOCALHOST;
+        }
+        match id {
+            "" => Vec::new(),
+            LOCALHOST => localhost(project),
+            id => relying_party(id, project),
+        }
+    } else {
+        stored
+    };
+    (!id.is_empty() && !origins.is_empty())
+        .then(|| Ceremony::new(RelyingParty::new(id, project.name.as_str(), origins)))
+}
+
+/// `Ceremony::getOrigins()`: the origins a project's users may sign in with a passkey from.
+pub fn origins(project: &Project) -> Vec<String> {
     let stored = project.auth_strings("passkeyOrigins");
     if !stored.is_empty() {
         return stored;
@@ -20,11 +46,17 @@ pub(crate) fn origins(project: &Project) -> Vec<String> {
         "" | LOCALHOST => Vec::new(),
         id => relying_party(id, project),
     };
-    if hostnames(project).any(|hostname| hostname == LOCALHOST) {
-        origins.extend([format!("http://{LOCALHOST}"), format!("https://{LOCALHOST}")]);
-    }
+    origins.extend(localhost(project));
 
     origins
+}
+
+fn localhost(project: &Project) -> Vec<String> {
+    if hostnames(project).any(|hostname| hostname == LOCALHOST) {
+        vec![format!("http://{LOCALHOST}"), format!("https://{LOCALHOST}")]
+    } else {
+        Vec::new()
+    }
 }
 
 /// The web platforms on the ID or one of its subdomains, wildcards included. Apple apps sign in from the

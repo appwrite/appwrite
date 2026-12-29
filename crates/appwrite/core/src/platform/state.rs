@@ -362,12 +362,13 @@ impl State {
     /// given) wraps the cache adapter (under the cache namespace), the
     /// databases and the publisher, then the static data is loaded.
     pub async fn with_backends(
-        config: Config,
+        mut config: Config,
         hooks: Arc<dyn Hooks>,
         shadow: Option<Arc<Shadow>>,
         backends: Backends,
     ) -> Result<Self, BootError> {
         let Backends { cache, abuse, locks, pubsub, queue, pools } = backends;
+        crate::runtimes::fill_enabled(&mut config).await?;
         if shadow.is_some() {
             tracing::warn!("shadow mode: serving GET and HEAD, and dry runs of writes, with every write refused");
         }
