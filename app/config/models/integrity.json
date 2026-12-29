@@ -10,7 +10,7 @@
                     "type": "string",
                     "format": "password",
                     "default": "",
-                    "examples": ["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"]
+                    "examples": ["eyJ0eXAiOiJpbnRlZ3JpdHkrand0IiwiYWxnIjoiUlMyNTYifQ.eyJzdWIiOiI1ZTVlYTVjMTY4OTdlIn0.c2lnbmF0dXJl"]
                 },
                 "expire": {
                     "description": "Token expiration date in ISO 8601 format.",
@@ -18,15 +18,9 @@
                     "format": "date-time",
                     "default": "",
                     "examples": ["2020-10-15T06:38:00.000+00:00"]
-                },
-                "ttl": {
-                    "description": "Token lifetime in seconds, so a client can refresh it without relying on its own clock.",
-                    "type": "integer",
-                    "default": 0,
-                    "examples": [3600]
                 }
             },
-            "required": ["token", "expire", "ttl"]
+            "required": ["token", "expire"]
         },
         "integrityChallenge": {
             "title": "Integrity Challenge",
@@ -44,7 +38,7 @@
                     "default": "",
                     "examples": ["9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"]
                 },
-                "cloudProjectNumber": {
+                "googleProjectNumber": {
                     "description": "Google Cloud project number to prepare the standard Play Integrity request with.",
                     "type": "string",
                     "default": "",
@@ -58,7 +52,7 @@
                     "examples": ["2020-10-15T06:38:00.000+00:00"]
                 }
             },
-            "required": ["$id", "challenge", "cloudProjectNumber", "expire"]
+            "required": ["$id", "challenge", "googleProjectNumber", "expire"]
         },
         "integrityDebugToken": {
             "title": "Integrity Debug Token",
@@ -83,15 +77,22 @@
                     "default": "",
                     "examples": ["Android emulator"]
                 },
-                "secret": {
-                    "description": "Debug token secret, returned only when the token is created. Empty everywhere else.",
+                "expire": {
+                    "description": "Debug token expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "token": {
+                    "description": "Integrity token to send in the X-Appwrite-Integrity header, returned only when the debug token is created. Empty everywhere else.",
                     "type": "string",
                     "format": "password",
                     "default": "",
-                    "examples": ["9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"]
+                    "examples": ["eyJ0eXAiOiJpbnRlZ3JpdHkrand0IiwiYWxnIjoiUlMyNTYifQ.eyJzdWIiOiI1ZTVlYTVjMTY4OTdlIn0.c2lnbmF0dXJl"]
                 }
             },
-            "required": ["$id", "$createdAt", "name", "secret"]
+            "required": ["$id", "$createdAt", "name", "expire", "token"]
         },
         "integrityDebugTokenList": {
             "title": "Integrity Debug Tokens List",

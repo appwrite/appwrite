@@ -1399,7 +1399,7 @@
     },
     "integrity_platform_unsupported": {
         "name": "integrity_platform_unsupported",
-        "description": "The platform has no integrity provider. Set one up in the Android platform's integrity settings, or use monitor mode when the project has web, Windows or Linux platforms.",
+        "description": "The platform has no integrity provider. Set up Play Integrity on the Android platform, or use monitor mode when the project has web, Windows or Linux platforms.",
         "code": 400
     },
     "integrity_provider_unavailable": {

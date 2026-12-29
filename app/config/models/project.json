@@ -3379,7 +3379,7 @@
                     "default": "",
                     "examples": ["play-integrity"]
                 },
-                "cloudProjectNumber": {
+                "googleProjectNumber": {
                     "description": "Number of the Google Cloud project the app requests Play Integrity tokens with. Empty when Play Integrity is not set up.",
                     "type": "string",
                     "default": "",
@@ -3401,7 +3401,7 @@
                     "const": "android"
                 }
             },
-            "required": ["applicationId", "fingerprints", "integrity", "cloudProjectNumber", "deviceIntegrity", "allowUnrecognizedVersion"]
+            "required": ["applicationId", "fingerprints", "integrity", "googleProjectNumber", "deviceIntegrity", "allowUnrecognizedVersion"]
         },
         "platformWindows": {
             "title": "Platform Windows",
