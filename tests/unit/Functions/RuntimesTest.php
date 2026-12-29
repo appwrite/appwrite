@@ -24,26 +24,21 @@ final class RuntimesTest extends TestCase
         $this->assertSame(['static-1', 'node-24'], Runtimes::allowList(' static-1, node-24 ,'));
     }
 
-    public function testEnabledReadsTheFileForAnEmptyAllowList(): void
+    public function testEnabledReadsTheFileInsteadOfTheAllowLists(): void
     {
         $file = \tempnam(\sys_get_temp_dir(), 'runtimes');
         \file_put_contents($file, '{"functions": {"node": ["22", "24"], "bun": ["1.3"]}, "sites": {"static": ["1"]}}');
 
         try {
-            $this->assertSame(['functions' => [], 'sites' => []], Runtimes::enabled('', '', ''));
+            $this->assertSame(['functions' => ['node-26'], 'sites' => []], Runtimes::enabled('node-26', '', ''));
             $this->assertSame(
                 ['functions' => ['node-22', 'node-24', 'bun-1.3'], 'sites' => ['static-1']],
-                Runtimes::enabled('', '', $file),
+                Runtimes::enabled('node-26', 'static-1', $file),
             );
-            $this->assertSame(
-                ['functions' => ['node-26'], 'sites' => ['static-1']],
-                Runtimes::enabled('node-26', '', $file),
-            );
-            $this->assertSame(['functions' => ['node-26'], 'sites' => ['static-1']], Runtimes::enabled('node-26', 'static-1', '/nonexistent'));
 
             \file_put_contents($file, '{"functions": {"node": ["22"]}}');
             $this->expectException(\RuntimeException::class);
-            Runtimes::enabled('', '', $file);
+            Runtimes::enabled('node-26', 'static-1', $file);
         } finally {
             \unlink($file);
         }

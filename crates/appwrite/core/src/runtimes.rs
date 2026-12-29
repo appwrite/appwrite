@@ -15,17 +15,20 @@ use crate::platform::BootError;
 use crate::platform::params::StaticList;
 use crate::{Error, ErrorType, Result};
 
-/// Fills each of `functions_runtimes` and `sites_runtimes` that `_APP_*_RUNTIMES` left empty from
-/// `_APP_COMPUTE_RUNTIMES_FILE`, as PHP's `Runtimes::enabled()` does. An empty list enables every
-/// runtime, so a file that can't be read or lists nothing for one stops the server from starting.
+/// Replaces `functions_runtimes` and `sites_runtimes` with the lists in `_APP_COMPUTE_RUNTIMES_FILE` when it is set,
+/// as PHP's `Runtimes::enabled()` does. An empty list enables every runtime, so a file that can't be read or lists
+/// nothing for one stops the server from starting.
 pub async fn fill_enabled(config: &mut crate::config::Config) -> std::result::Result<(), BootError> {
     if config.runtimes_file.is_empty() {
         return Ok(());
     }
     let file = Path::new(&config.runtimes_file);
-    let unset = |ids: &[String]| ids.iter().all(|id| matches!(id.trim(), "" | "0"));
-    if !unset(&config.functions_runtimes) && !unset(&config.sites_runtimes) {
-        return Ok(());
+    let set = |ids: &[String]| ids.iter().any(|id| !matches!(id.trim(), "" | "0"));
+    if set(&config.functions_runtimes) || set(&config.sites_runtimes) {
+        tracing::warn!(
+            file = %file.display(),
+            "_APP_COMPUTE_RUNTIMES_FILE is set, so _APP_FUNCTIONS_RUNTIMES and _APP_SITES_RUNTIMES are ignored"
+        );
     }
     let contents = utopia_async::fs::read_to_string(file)
         .await
@@ -33,9 +36,7 @@ pub async fn fill_enabled(config: &mut crate::config::Config) -> std::result::Re
     let lists: Value =
         serde_json::from_str(&contents).map_err(|error| format!("{} is not valid JSON: {error}", file.display()))?;
     for (kind, ids) in [("functions", &mut config.functions_runtimes), ("sites", &mut config.sites_runtimes)] {
-        if unset(ids) {
-            *ids = enabled_in(&lists, kind).map_err(|reason| format!("{} {reason}", file.display()))?;
-        }
+        *ids = enabled_in(&lists, kind).map_err(|reason| format!("{} {reason}", file.display()))?;
     }
     Ok(())
 }

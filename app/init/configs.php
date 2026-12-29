@@ -3,6 +3,7 @@
 use Appwrite\Functions\Runtimes;
 use Appwrite\Functions\RuntimeStages;
 use Utopia\Config\Config;
+use Utopia\Console\Console;
 use Utopia\System\System;
 
 $json = static fn (string $file): array => \json_decode((string) \file_get_contents(__DIR__ . '/../config/' . $file), true, 512, JSON_THROW_ON_ERROR);
@@ -10,11 +11,13 @@ $json = static fn (string $file): array => \json_decode((string) \file_get_conte
 require_once __DIR__ . '/../config/storage/resource_limits.php';
 
 Config::setParam('runtimes', include __DIR__ . '/../config/runtimes.php');
-Config::setParam('runtimes-enabled', Runtimes::enabled(
-    System::getEnv('_APP_FUNCTIONS_RUNTIMES', ''),
-    System::getEnv('_APP_SITES_RUNTIMES', ''),
-    System::getEnv('_APP_COMPUTE_RUNTIMES_FILE', ''),
-));
+$runtimesFile = System::getEnv('_APP_COMPUTE_RUNTIMES_FILE', '');
+$functionsRuntimes = System::getEnv('_APP_FUNCTIONS_RUNTIMES', '');
+$sitesRuntimes = System::getEnv('_APP_SITES_RUNTIMES', '');
+if ($runtimesFile !== '' && (Runtimes::allowList($functionsRuntimes) !== [] || Runtimes::allowList($sitesRuntimes) !== [])) {
+    Console::warning("_APP_COMPUTE_RUNTIMES_FILE is set, so _APP_FUNCTIONS_RUNTIMES and _APP_SITES_RUNTIMES are ignored; the enabled runtimes come from {$runtimesFile}.");
+}
+Config::setParam('runtimes-enabled', Runtimes::enabled($functionsRuntimes, $sitesRuntimes, $runtimesFile));
 Config::setParam('runtimes-v2', include __DIR__ . '/../config/runtimes-v2.php');
 Config::setParam('template-runtimes', include __DIR__ . '/../config/template-runtimes.php');
 Config::setParam('runtime-stages', RuntimeStages::load(

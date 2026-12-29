@@ -17,17 +17,16 @@ final class Runtimes
     }
 
     /**
-     * The runtimes each allowlist enables or, when one is empty, the ones the JSON file at
-     * `$file` lists for it: `{"functions": {"node": ["22", "24"]}, "sites": {"static": ["1"]}}`.
-     * An empty list enables every runtime, so a file that can't give one is an error.
+     * The runtimes the JSON file at `$file` enables, `{"functions": {"node": ["22", "24"]}, "sites": {"static": ["1"]}}`,
+     * or without a file the ones each allowlist enables. An empty list enables every runtime, so a file that can't
+     * give one is an error.
      *
      * @return array{functions: list<string>, sites: list<string>}
      */
     public static function enabled(string $functions, string $sites, string $file): array
     {
-        $enabled = ['functions' => self::allowList($functions), 'sites' => self::allowList($sites)];
-        if ($file === '' || ($enabled['functions'] !== [] && $enabled['sites'] !== [])) {
-            return $enabled;
+        if ($file === '') {
+            return ['functions' => self::allowList($functions), 'sites' => self::allowList($sites)];
         }
 
         $contents = \is_readable($file) ? \file_get_contents($file) : false;
@@ -36,10 +35,8 @@ final class Runtimes
         }
         $lists = \json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
 
-        foreach ($enabled as $kind => $list) {
-            if ($list !== []) {
-                continue;
-            }
+        $enabled = ['functions' => [], 'sites' => []];
+        foreach (\array_keys($enabled) as $kind) {
             $runtimes = \is_array($lists) ? ($lists[$kind] ?? null) : null;
             if (!\is_array($runtimes) || $runtimes === []) {
                 throw new \RuntimeException("{$file} must map \"{$kind}\" to each runtime's enabled versions.");

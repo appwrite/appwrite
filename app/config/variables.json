@@ -1492,7 +1492,7 @@
             },
             {
                 "name": "_APP_COMPUTE_RUNTIMES_FILE",
-                "description": "Path to a JSON file of the enabled runtime versions, used for _APP_FUNCTIONS_RUNTIMES or _APP_SITES_RUNTIMES when that variable is empty. It maps \"functions\" and \"sites\" to each runtime's versions, for example {\"functions\": {\"node\": [\"22\", \"24\"]}, \"sites\": {\"static\": [\"1\"]}}. Appwrite refuses to start when the file can't be read or lists nothing for a type it is used for. Empty by default.",
+                "description": "Path to a JSON file of the enabled runtime versions. When set, it replaces _APP_FUNCTIONS_RUNTIMES and _APP_SITES_RUNTIMES, which are then ignored. It maps \"functions\" and \"sites\" to each runtime's versions, for example {\"functions\": {\"node\": [\"22\", \"24\"]}, \"sites\": {\"static\": [\"1\"]}}. Appwrite refuses to start when the file can't be read or lists nothing for either type. Empty by default.",
                 "introduction": "2.9.0",
                 "default": "",
                 "required": false,
