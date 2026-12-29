@@ -384,7 +384,7 @@ abstract class Base extends TestCase
         $domain = $this->generateRandomString() . '.' . $this->getDefaultTld();
 
         try {
-            $result = $this->getRegistrar()->transfer($domain, 'test-auth-code');
+            $result = $this->getRegistrar()->transfer($domain, 'test-auth-code', contacts: $this->getPurchaseContact());
 
             $this->assertNotEmpty($result);
         } catch (\Exception $e) {

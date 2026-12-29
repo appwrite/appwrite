@@ -448,9 +448,10 @@ class NameCom extends Adapter
      * @param string $domain The domain name to transfer
      * @param string $authCode Authorization code for the transfer
      * @param float|null $purchasePrice Required if domain is premium
+     * @param array|Contact $contacts Registrant details; the registrar's account defaults apply when empty
      * @return string Order ID
      */
-    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null): string
+    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null, array|Contact $contacts = []): string
     {
         try {
             $data = [
@@ -461,6 +462,10 @@ class NameCom extends Adapter
 
             if ($purchasePrice !== null) {
                 $data['purchasePrice'] = $purchasePrice;
+            }
+
+            if ($contacts !== []) {
+                $data['contacts'] = $this->sanitizeContacts(\is_array($contacts) ? $contacts : [$contacts]);
             }
 
             $result = $this->send('POST', '/core/v1/transfers', $data);
@@ -482,6 +487,9 @@ class NameCom extends Adapter
 
                 case self::ERROR_INVALID_AUTH_CODE:
                     throw new InvalidAuthCodeException($message, $code, $e);
+
+                case self::ERROR_INVALID_CONTACT:
+                    throw new InvalidContactException($message, $code, $e);
 
                 case self::ERROR_DOMAIN_DOES_NOT_EXIST:
                     throw new DomainNotTransferableException($message, $code, $e);
