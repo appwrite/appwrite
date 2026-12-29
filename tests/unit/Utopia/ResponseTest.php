@@ -166,6 +166,8 @@ final class ResponseTest extends TestCase
         // Match the JSON round trip performed by SDK clients. Empty objects on
         // the wire decode to associative arrays in the generated PHP SDK.
         $decoded = \json_decode(\json_encode($project, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+        // The pinned SDK predates the errors service.
+        $decoded['services'] = \array_values(\array_filter($decoded['services'], static fn (array $service) => $service['$id'] !== 'errors'));
         $generated = GeneratedProject::from($decoded);
 
         foreach ([

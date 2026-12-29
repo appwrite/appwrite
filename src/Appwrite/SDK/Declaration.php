@@ -30,6 +30,7 @@ use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Request\Validator\File;
 use Utopia\Config\Config;
 use Utopia\Database\PermissionType;
+use Utopia\Database\Validator\Datetime as DatetimeValidator;
 use Utopia\Database\Validator\Key;
 use Utopia\Database\Validator\Permissions;
 use Utopia\Database\Validator\UID;
@@ -39,6 +40,7 @@ use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\HexColor;
+use Utopia\Validator\JSON;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
@@ -129,7 +131,11 @@ final class Declaration
             'Timezone' => new WhiteList(\timezone_identifiers_list()),
             'ImageFormat' => new WhiteList([...\array_keys(Config::getParam('storage-outputs')), Request::NEGOTIATE_AUTO], true),
             'Permissions' => new Permissions($param['max'], \array_map(PermissionType::from(...), $param['allowed'])),
-            'Text' => new Text($param['max'], $param['min'] ?? 1),
+            'Text' => isset($param['arrayMax'])
+                ? new ArrayList(new Text($param['max'], $param['min'] ?? 1), $param['arrayMax'])
+                : new Text($param['max'], $param['min'] ?? 1),
+            'Datetime' => new DatetimeValidator(),
+            'JSON' => new JSON(),
             default => throw new \LogicException('Unknown GraphQL parameter validator: ' . (string) $param['validator']),
         };
         if ($param['nullable'] ?? false) {
