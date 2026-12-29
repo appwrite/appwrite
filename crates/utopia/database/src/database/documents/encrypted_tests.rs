@@ -639,6 +639,7 @@ fn a_null_that_is_not_recorded_is_a_miss() {
 
 #[test]
 fn a_caller_owned_cache_of_another_version_is_not_served() {
+    let _filters = Filters::new(Gives::Children);
     block_on(async {
         let fixture = Fixture::new().await;
         fixture.cache.put("own#epoch", "", php_std::Value::Str("older".into()));
