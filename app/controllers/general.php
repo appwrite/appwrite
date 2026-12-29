@@ -197,9 +197,13 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
         }
 
         /**
-         * Set project.id on the span, since x-appwrite-project is not available when executing custom domain function
+         * The domain's project, kept apart from project.id: when the router falls through to the API,
+         * the API serves the project the request names and project.id is set to that one.
+         * Until then the domain's project serves the request, as x-appwrite-project is not sent to a custom domain.
          */
+        Span::add('project.domain_id', $project->getId());
         Span::add('project.id', $project->getId());
+        Span::add('project.source', 'domain');
     }
 
     if (array_key_exists('proxy', $project->getAttribute('services', []))) {
@@ -1021,17 +1025,26 @@ Http::init()
     ->inject('executionsRetentionCount')
     ->inject('lock')
     ->inject('params')
-    ->action(function (Http $utopia, SwooleRequest $swooleRequest, Request $request, Response $response, Document $project, Database $dbForPlatform, callable $getProjectDB, Locale $locale, array $localeCodes, Geo $geo, Event $queueForEvents, Bus $bus, Executor $executor, array $platform, callable $getIsResourceBlocked, string $previewHostname, ?Key $apiKey, Cors $cors, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock, array $params) {
+    ->inject('projectSource')
+    ->action(function (Http $utopia, SwooleRequest $swooleRequest, Request $request, Response $response, Document $project, Database $dbForPlatform, callable $getProjectDB, Locale $locale, array $localeCodes, Geo $geo, Event $queueForEvents, Bus $bus, Executor $executor, array $platform, callable $getIsResourceBlocked, string $previewHostname, ?Key $apiKey, Cors $cors, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock, array $params, string $projectSource) {
         /*
         * Appwrite Router
         */
         $hostname = $request->getHostname();
         $platformHostnames = $platform['hostnames'] ?? [];
         // Only run Router when external domain
+        $routed = false;
         if (!\in_array($hostname, $platformHostnames) || !empty($previewHostname)) {
-            if (router($utopia, $dbForPlatform, $getProjectDB, $swooleRequest, $request, $response, $queueForEvents, $bus, $executor, $geo, $getIsResourceBlocked, $platform, $previewHostname, $authorization, $apiKey, $publisherForDeletes, $executionsRetentionCount, $lock)) {
+            $routed = router($utopia, $dbForPlatform, $getProjectDB, $swooleRequest, $request, $response, $queueForEvents, $bus, $executor, $geo, $getIsResourceBlocked, $platform, $previewHostname, $authorization, $apiKey, $publisherForDeletes, $executionsRetentionCount, $lock);
+            if ($routed) {
                 $utopia->match($request)?->route->label('router', true);
             }
+        }
+
+        // The API serves the request unless the router did: attribute it to the project the request names.
+        if (!$routed) {
+            Span::add('project.id', $project->getId());
+            Span::add('project.source', $projectSource);
         }
 
         /*
@@ -1401,7 +1414,8 @@ Http::error()
     ->inject('bus')
     ->inject('authorization')
     ->inject('localeCodes')
-    ->action(function (Throwable $error, Http $utopia, Request $request, Response $response, Document $project, Bus $bus, Authorization $authorization, array $localeCodes) {
+    ->inject('projectSource')
+    ->action(function (Throwable $error, Http $utopia, Request $request, Response $response, Document $project, Bus $bus, Authorization $authorization, array $localeCodes, string $projectSource) {
         $version = System::getEnv('_APP_VERSION', 'UNKNOWN');
         $route = $utopia->match($request)?->route;
         $class = \get_class($error);
@@ -1477,6 +1491,7 @@ Http::error()
         }
         if (Span::current()?->get('project.id') === null) {
             Span::add('project.id', $project->getId());
+            Span::add('project.source', $projectSource);
         }
 
         try {

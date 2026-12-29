@@ -663,6 +663,20 @@ return function (Container $context): void {
         return $projectId;
     }, ['request', 'utopia', 'projectIdFromPath']);
 
+    /**
+     * Where the request named the project the API serves it for, recorded as `project.source` on its span:
+     * `console` when it names none or the console, `path` for a deprecated project alias path, else
+     * `header` (the X-Appwrite-Project header or the `project` query parameter that stands in for it).
+     * A custom domain's router records `domain` itself.
+     */
+    $context->set('projectSource', function (Request $request, string $projectId): string {
+        return match (true) {
+            $projectId === '' || $projectId === 'console' => 'console',
+            $projectId === $request->getProject() => 'header',
+            default => 'path',
+        };
+    }, ['request', 'projectId']);
+
     $context->set('project', function (string $projectId, Database $dbForPlatform, Document $console, Authorization $authorization) {
         if ($projectId === '' || $projectId === 'console') {
             return $console;
