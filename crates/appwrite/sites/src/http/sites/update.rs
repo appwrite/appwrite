@@ -6,7 +6,7 @@ use appwrite_compute::inputs::{
 };
 use appwrite_compute::model::{self, SITE};
 use appwrite_compute::specifications::DEFAULT_SITE_BUILD;
-use appwrite_core::database::documents::{Attributes, is_text, resource_internal_id, sequence_text, strings};
+use appwrite_core::database::documents::{Attributes, is_text, resource_internal_id, sequence_text, strings, text};
 use appwrite_core::platform::params::{ProjectUid, RequiredText};
 use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
 use appwrite_core::{Error, Result, params, sites};
@@ -189,7 +189,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
         ("outputDirectory", output_directory.as_str().into()),
         ("installationId", connection.installation.id().into()),
         ("installationInternalId", internal_id(&connection.installation)),
-        ("providerRepositoryId", connection.provider_repository_id.as_str().into()),
+        ("providerRepositoryId", text(connection.provider_repository_id.as_deref())),
         ("repositoryId", connection.repository_id.as_str().into()),
         ("repositoryInternalId", connection.repository_internal_id.as_str().into()),
         ("providerBranch", connection.branch.as_str().into()),
@@ -217,7 +217,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
 /// The repository a site is linked to once updated.
 struct Connection {
     installation: Document,
-    provider_repository_id: String,
+    provider_repository_id: Option<String>,
     repository_id: String,
     repository_internal_id: String,
     branch: String,
@@ -233,8 +233,8 @@ struct Connection {
 async fn connection(db: &Database, site: &Document, given: Document, params: &Params) -> Result<Connection> {
     let linked = site.string_or_empty("providerRepositoryId");
     let is_linked = !linked.is_empty();
-    let requested = params.provider_repository_id.clone();
-    let connects = !is_linked && requested.as_ref().is_some_and(|id| !id.is_empty());
+    let requested = params.provider_repository_id.as_deref();
+    let connects = !is_linked && requested.is_some_and(|id| !id.is_empty());
     // Unlinking turns silent mode on, so a new link starts without it.
     let silent_mode = params
         .provider_silent_mode
@@ -242,7 +242,7 @@ async fn connection(db: &Database, site: &Document, given: Document, params: &Pa
 
     let mut connection = Connection {
         installation: given,
-        provider_repository_id: requested.clone().unwrap_or_default(),
+        provider_repository_id: params.provider_repository_id.clone(),
         repository_id: site.string_or_empty("repositoryId"),
         repository_internal_id: site.string_or_empty("repositoryInternalId"),
         branch: params.provider_branch.clone(),
@@ -255,10 +255,10 @@ async fn connection(db: &Database, site: &Document, given: Document, params: &Pa
         return Ok(connection);
     }
 
-    match requested.as_deref() {
+    match requested {
         // An update that does not name the repository keeps the link.
         None => {
-            connection.provider_repository_id = linked;
+            connection.provider_repository_id = Some(linked);
             if connection.branch.is_empty() {
                 connection.branch = site.string_or_empty("providerBranch");
             }
@@ -282,10 +282,13 @@ async fn connection(db: &Database, site: &Document, given: Document, params: &Pa
         Some(_) => {}
     }
 
-    if !connection.repository_id.is_empty() && !connection.installation.is_empty() {
+    if let Some(repository_id) = &connection.provider_repository_id
+        && !connection.repository_id.is_empty()
+        && !connection.installation.is_empty()
+    {
         let repository = db.get_document("repositories", &connection.repository_id, Vec::new(), false).await?;
         connection.needs_provider = !repository.is_empty()
-            && is_text(&repository, "providerRepositoryId", &connection.provider_repository_id)
+            && is_text(&repository, "providerRepositoryId", repository_id)
             && !is_text(&repository, "installationInternalId", &sequence_text(&connection.installation));
     }
     Ok(connection)
