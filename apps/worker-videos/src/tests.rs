@@ -781,7 +781,15 @@ async fn a_source_that_is_not_a_video_says_so() {
 async fn an_encode_is_billed_to_the_team_that_holds_the_project() {
     let path = format!("{}/../../app/config/collections/platform.json", env!("CARGO_MANIFEST_DIR"));
     let collections: Json = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let platform = database(&[("projects", &collections["projects"])]).await;
+    let written = ["teamId", "teamInternalId", "database"];
+    let attributes_of_row: Vec<&Json> = collections["projects"]["attributes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|attribute| written.contains(&attribute["key"].as_str().unwrap_or_default()))
+        .collect();
+    let projects = json!({"attributes": attributes_of_row});
+    let platform = database(&[("projects", &projects)]).await;
     let row = json!({"$id": "p1", "teamId": "t1", "teamInternalId": "41", "database": "database_db_main"});
     platform.create_document("projects", attributes(&row)).await.unwrap();
 
