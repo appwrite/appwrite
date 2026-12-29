@@ -4243,6 +4243,74 @@ final class DatabasesCustomServerTest extends Scope
         $this->assertSame('hit', $this->read($php, $target, $key)['headers']['x-appwrite-cache'] ?? null);
     }
 
+    #[Group('rustReads')]
+    public function testEachRuntimeReadsTheDocumentsTheOtherCached(): void
+    {
+        $this->setUpListCacheRust();
+
+        $project = $this->getProject();
+        $key = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        // An encrypted value of the document itself.
+        $databaseId = $this->create($key, $this->getApiBasePath(), ['databaseId' => Id::unique(), 'name' => 'Documents']);
+        $collectionId = $this->create($key, $this->getContainerUrl($databaseId), [
+            'collectionId' => Id::unique(),
+            'name' => 'Vaults',
+            'permissions' => [Permission::read(Role::any())],
+        ]);
+        $this->create($key, $this->getSchemaUrl($databaseId, $collectionId, 'string'), ['key' => 'secret', 'size' => 256, 'required' => false, 'encrypt' => true]);
+        $this->waitForAttribute($databaseId, $collectionId, 'secret');
+        $documentId = $this->create($key, $this->getRecordUrl($databaseId, $collectionId), ['documentId' => Id::unique(), 'data' => ['secret' => 'own plaintext']]);
+
+        // One of a row nested in it: a function's variable.
+        $functionId = $this->create($key, '/functions', ['functionId' => Id::unique(), 'name' => 'Cached', 'runtime' => 'node-22', 'entrypoint' => 'index.js']);
+        $this->create($key, "/functions/{$functionId}/variables", ['variableId' => Id::unique(), 'key' => 'TOKEN', 'value' => 'nested plaintext', 'secret' => false]);
+
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
+        foreach ([[$php, $this->rust], [$this->rust, $php]] as [$writer, $reader]) {
+            $case = $writer === $php ? 'PHP writes' : 'Rust writes';
+            $document = $this->crossReadDocument($this->getRecordUrl($databaseId, $collectionId, $documentId), $documentId, $key, $writer, $reader, $case);
+            $this->assertSame('own plaintext', $document['secret'], $case);
+            $function = $this->crossReadDocument("/functions/{$functionId}", $functionId, $key, $writer, $reader, $case);
+            $this->assertSame('nested plaintext', $function['vars'][0]['value'] ?? null, $case);
+        }
+    }
+
+    /**
+     * `$writer` reads the document into an empty cache key, with its encrypted values as they are stored, and
+     * `$reader` serves it from there: it stores nothing of its own.
+     */
+    private function crossReadDocument(string $path, string $documentId, array $headers, Client $writer, Client $reader, string $case): array
+    {
+        $case .= " {$path}";
+        $keys = fn (): array => \array_values($this->redis->keys('*:collection:*:' . $documentId) ?: []);
+        foreach ($keys() as $stale) {
+            $this->redis->del($stale);
+        }
+
+        $written = $this->read($writer, $path, $headers);
+        $this->assertSame(200, $written['headers']['status-code'], $case . ': ' . \json_encode($written['body']));
+        $cached = $keys();
+        $this->assertCount(1, $cached, $case);
+        $fields = $this->stored($cached[0]);
+        $this->assertNotEmpty($fields, $case);
+        foreach ($fields as $value) {
+            $this->assertStringNotContainsString(\bin2hex('plaintext'), $value, $case);
+            $this->assertStringContainsString(\bin2hex('"iv":'), $value, $case);
+        }
+
+        $served = $this->read($reader, $path, $headers);
+        $this->assertSame(200, $served['headers']['status-code'], $case . ': ' . \json_encode($served['body']));
+        $this->assertSame($written['body'], $served['body'], $case);
+        $this->assertSame($fields, $this->stored($cached[0]), $case);
+
+        return $served['body'];
+    }
+
     /**
      * `$writer` reads the list into an empty hash, `$reader` serves it from there, the same; then
      * the other way around.
@@ -4373,7 +4441,18 @@ final class DatabasesCustomServerTest extends Scope
     private function fields(string $collectionId): array
     {
         $key = $this->keyOf($collectionId);
-        $fields = $key === null ? [] : ($this->redis->hGetAll($key) ?: []);
+
+        return $key === null ? [] : $this->stored($key);
+    }
+
+    /**
+     * {@see self::fields()} of any cache key.
+     *
+     * @return array<string, string>
+     */
+    private function stored(string $key): array
+    {
+        $fields = $this->redis->hGetAll($key) ?: [];
         $fields = \array_diff_key($fields, \array_flip(self::REDIS_FIELDS));
         \ksort($fields);
 
