@@ -1545,6 +1545,15 @@ class Appwrite extends Destination
             }
         }
 
+        $lengths = [];
+
+        if (
+            $dbForDatabases->getAdapter()->supports(Capability::DefinedAttributes)
+            && !$this->validateFieldsForIndexes($resource, $table, $lengths)
+        ) {
+            return false;
+        }
+
         $count = $this->dbForProject->count(self::META_INDEXES, [
             Query::equal('collectionInternalId', [$table->getSequence()]),
             Query::equal('databaseInternalId', [$database->getSequence()])
@@ -1558,15 +1567,6 @@ class Appwrite extends Destination
                 resourceId: $resource->getId(),
                 message: 'Index limit reached for table',
             ));
-            return false;
-        }
-
-        $lengths = [];
-
-        if (
-            $dbForDatabases->getAdapter()->supports(Capability::DefinedAttributes)
-            && !$this->validateFieldsForIndexes($resource, $table, $lengths)
-        ) {
             return false;
         }
 
