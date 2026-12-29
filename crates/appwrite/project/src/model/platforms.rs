@@ -89,7 +89,7 @@ enum Details {
 #[serde(rename_all = "camelCase")]
 struct Integrity {
     integrity: String,
-    cloud_project_number: String,
+    google_project_number: String,
     device_integrity: String,
     allow_unrecognized_version: bool,
 }
@@ -101,7 +101,7 @@ impl From<&Document> for Integrity {
 
         Self {
             integrity: text("provider", ""),
-            cloud_project_number: text("cloudProjectNumber", ""),
+            google_project_number: text("googleProjectNumber", ""),
             device_integrity: text("deviceIntegrity", "none"),
             allow_unrecognized_version: stored
                 .get("allowUnrecognizedVersion")

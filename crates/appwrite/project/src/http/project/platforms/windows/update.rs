@@ -1,5 +1,5 @@
 use crate::http::project::inputs::{Identifier, PlatformName};
-use crate::http::project::platforms::store;
+use crate::http::project::platforms::store::{self, PlayIntegrity};
 use crate::http::project::*;
 use crate::model::Platform;
 use appwrite_core::Result;
@@ -30,7 +30,16 @@ pub const ROUTE: Route = route!(
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { platform_id, name, package_identifier_name } = params;
 
-    let platform = store::update_app(ctx, "windows", &platform_id, &name, &package_identifier_name, None).await?;
+    let platform = store::update_app(
+        ctx,
+        "windows",
+        &platform_id,
+        &name,
+        &package_identifier_name,
+        None,
+        PlayIntegrity::default(),
+    )
+    .await?;
 
     Ok(ctx.ok(&Platform::new(&platform, ctx.render())))
 }

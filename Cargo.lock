@@ -584,6 +584,7 @@ dependencies = [
  "hex",
  "serde",
  "serde_json",
+ "utopia-auth",
  "utopia-database",
  "utopia-domains",
  "utopia-emails",

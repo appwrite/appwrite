@@ -14,6 +14,7 @@ hex.workspace = true
 php-std.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+utopia-auth = { workspace = true, features = ["service"] }
 utopia-database.workspace = true
 utopia-domains = { workspace = true, features = ["validators"] }
 utopia-emails = { workspace = true, features = ["service"] }

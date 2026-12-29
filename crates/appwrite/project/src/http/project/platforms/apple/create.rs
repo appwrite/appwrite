@@ -37,6 +37,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         key: &bundle_identifier,
         hostname: "",
         fingerprints: None,
+        integrity: None,
     };
     let platform = store::create(ctx, platform).await?;
 

@@ -511,6 +511,23 @@ impl Input for OptionalSize {
     }
 }
 
+/// The device level Play Integrity must report. Null keeps the stored one.
+pub(super) struct DeviceIntegrity;
+
+impl Parameter for DeviceIntegrity {
+    fn metadata(&self) -> Value {
+        Field::DeviceIntegrity.metadata()
+    }
+}
+
+impl Input for DeviceIntegrity {
+    type Output = Option<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        nullable(context, name, WhiteList::strict(&["none", "basic", "device", "strong"]))
+    }
+}
+
 /// Null keeps the stored list, an empty one clears it.
 pub(super) struct DenyList;
 
