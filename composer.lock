@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "74740125419dbb8104400841dff75b05",
+    "content-hash": "4f581bfd8cb78b8e9e9d2ed158d6e89f",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4248,16 +4248,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.6.8",
+            "version": "dev-feat-cache-stored-values",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "683403ef0d2a09e39546ca5a87abde309b1eb991"
+                "reference": "a8a1e47c3188c01353eb2ea11f8e0fb93840f0c0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/683403ef0d2a09e39546ca5a87abde309b1eb991",
-                "reference": "683403ef0d2a09e39546ca5a87abde309b1eb991",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/a8a1e47c3188c01353eb2ea11f8e0fb93840f0c0",
+                "reference": "a8a1e47c3188c01353eb2ea11f8e0fb93840f0c0",
                 "shasum": ""
             },
             "require": {
@@ -4315,10 +4315,9 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.6.8"
+                "source": "https://github.com/utopia-php/database/tree/feat-cache-stored-values"
             },
-            "time": "2026-12-28T11:19:17+00:00",
-            "published-time": "2026-12-28T11:19:46+00:00"
+            "time": "2026-12-29T02:09:46+00:00"
         },
         {
             "name": "utopia-php/fetch",
@@ -7784,9 +7783,18 @@
             "published-time": "2026-12-21T08:00:16+00:00"
         }
     ],
-    "aliases": [],
+    "aliases": [
+        {
+            "package": "utopia-php/database",
+            "version": "dev-feat-cache-stored-values",
+            "alias": "10.6.8",
+            "alias_normalized": "10.6.8.0"
+        }
+    ],
     "minimum-stability": "dev",
-    "stability-flags": {},
+    "stability-flags": {
+        "utopia-php/database": 20
+    },
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
