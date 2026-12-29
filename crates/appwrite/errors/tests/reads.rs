@@ -16,7 +16,7 @@ fn event_row() -> Json {
         "environment": "production", "release": "1.4.2", "deploymentId": "", "resourceType": "", "resourceId": "",
         "executionId": "", "userId": "u1", "userEmail": "", "ip": "", "country": "US", "os": "Android",
         "osVersion": "15", "browser": "Chrome", "browserVersion": "131.0", "device": "", "appVersion": "",
-        "tags": {"runtime": "node"}, "exception": "[{\"type\":\"TypeError\"}]", "breadcrumbs": "[]",
+        "tags": {"runtime": "node"}, "exception": "[{\"type\":\"TypeError\"}]", "breadcrumbs": "[{\"timestamp\":\"2026-12-20T10:00:00Z\"},{\"timestamp\":1766224800.5}]",
         "request": "{\"url\":\"https://example.com\"}", "contexts": "{}", "extra": "{}"
     })
 }
@@ -58,6 +58,9 @@ async fn an_issues_events_are_listed_newest_first() {
     assert_eq!(event["handled"], false);
     assert_eq!(event["tags"], json!({"runtime": "node"}));
     assert_eq!(event["exception"][0]["type"], "TypeError");
+    // SDKs send a breadcrumb's timestamp as ISO 8601 or as float seconds; both come back as sent.
+    assert_eq!(event["breadcrumbs"][0]["timestamp"], "2026-12-20T10:00:00Z");
+    assert_eq!(event["breadcrumbs"][1]["timestamp"], 1_766_224_800.5);
     let received = clickhouse.received();
     assert!(received[0].sql.contains("ORDER BY `timestamp` DESC"));
     assert_eq!(received[0].params["issueId"], "i1");
