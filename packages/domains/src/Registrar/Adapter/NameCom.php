@@ -478,6 +478,7 @@ class NameCom extends Adapter
     public function transfer(string $domain, string $authCode, ?float $purchasePrice = null, array|Contact $contacts = []): string
     {
         $contacts = \is_array($contacts) ? $contacts : [$contacts];
+        $sanitized = $contacts === [] ? [] : $this->sanitizeContacts($contacts);
         $this->validateRegistrant($domain, $contacts[self::CONTACT_TYPE_REGISTRANT]
             ?? $contacts[self::CONTACT_TYPE_OWNER]
             ?? $contacts[0]
@@ -494,8 +495,8 @@ class NameCom extends Adapter
                 $data['purchasePrice'] = $purchasePrice;
             }
 
-            if ($contacts !== []) {
-                $data['contacts'] = $this->sanitizeContacts($contacts);
+            if ($sanitized !== []) {
+                $data['contacts'] = $sanitized;
             }
 
             $result = $this->send('POST', '/core/v1/transfers', $data);
