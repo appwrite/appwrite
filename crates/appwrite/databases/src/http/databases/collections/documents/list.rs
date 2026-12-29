@@ -277,16 +277,20 @@ pub(crate) async fn list(
     databases_db.add_hook(Hook::decorator(metadata.clone()))?;
 
     // The edition hears of a read the database stopped at its time limit (`Hooks::query_timeout`).
-    let timeout_ms = databases_db.adapter().timeouts().map_or(0, |timeouts| timeouts.timeout(Event::All));
     let stopped = |context: &ActionContext<'_>,
                    error: &utopia_database::Error,
                    stage: &'static str,
                    since: Instant,
                    queries: &[Query]| {
         if error.kind() == Failure::Timeout {
+            let event = match stage {
+                "cursor" => Event::DocumentRead,
+                "count" => Event::DocumentCount,
+                _ => Event::DocumentFind,
+            };
             context.query_timeout(&TimedOutQuery {
                 duration_ms: since.elapsed().as_secs_f64() * 1000.0,
-                timeout_ms,
+                timeout_ms: databases_db.adapter().timeouts().map_or(0, |timeouts| timeouts.timeout(event)),
                 stage,
                 database: &parents.database,
                 collection: &parents.collection,
