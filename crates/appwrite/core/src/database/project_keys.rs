@@ -360,6 +360,36 @@ pub async fn file_key(
     .ok_or_else(failed)
 }
 
+/// `Storage\Encryption::wrap()`: the envelope of a new file key, sealed with the current key of the
+/// project `project_internal_id`, read from `platform`. Fails with PHP's messages when the project
+/// has no key; never falls back to the server key.
+pub async fn new_file_key(platform: &Database, project_internal_id: &str) -> Result<Value, String> {
+    let unreadable = |e: String| format!("Unable to load the project key: {e}");
+    let version = current(platform, project_internal_id).await.map_err(unreadable)?;
+    let project_key = key(platform, project_internal_id, version).await.map_err(unreadable)?;
+    let file_key = Zeroizing::new(
+        <[u8; FILE_KEY_LENGTH]>::try_from(utopia_auth::random_bytes(FILE_KEY_LENGTH).as_slice())
+            .map_err(|_| "Key is not 32 bytes.")?,
+    );
+    let iv = <[u8; FILE_IV_LENGTH]>::try_from(utopia_auth::random_bytes(FILE_IV_LENGTH).as_slice())
+        .map_err(|_| "IV is not 12 bytes.")?;
+    file_envelope(&project_key, &iv, &file_key, project_internal_id, version)
+}
+
+/// The envelope PHP stores for `file_key` sealed with `iv` and version `version` of `project`'s `key`.
+fn file_envelope(
+    key: &[u8; 32],
+    iv: &[u8; FILE_IV_LENGTH],
+    file_key: &[u8; FILE_KEY_LENGTH],
+    project: &str,
+    version: u64,
+) -> Result<Value, String> {
+    Ok(serde_json::json!({
+        "key": crypto::wrap_key_iv(key, iv, file_key, "")?,
+        "projectKey": format!("{project}:{version}"),
+    }))
+}
+
 /// `Storage\Encryption`'s lengths of a wrapped file key.
 const FILE_IV_LENGTH: usize = 12;
 const FILE_KEY_LENGTH: usize = 32;
@@ -400,6 +430,7 @@ mod tests {
     use super::*;
 
     const VECTORS: &str = include_str!("../../../../../tests/resources/encryption/project-key-vectors.json");
+    const FILE_VECTORS: &str = include_str!("../../../../../tests/resources/encryption/file-key-vectors.json");
 
     /// For the key, IV, and plain text PHP used, the stored JSON is PHP's, byte for byte:
     /// the same fields, in the same order, with the same encoding.
@@ -422,6 +453,24 @@ mod tests {
             let iv: [u8; 12] = hex::decode(text("iv")).unwrap().try_into().unwrap();
             let stored = seal(&key, &iv, text("plaintext").as_bytes(), text("projectInternalId"), version);
             assert_eq!(stored, php, "{}", text("name"));
+        }
+    }
+
+    /// For the project key, IV and file key of each shared vector, the envelope is the vector's.
+    #[test]
+    fn wraps_every_file_key_vector_byte_for_byte() {
+        let fixture: Value = serde_json::from_str(FILE_VECTORS).unwrap();
+        let project_key = &fixture["projectKeys"][0];
+        let key: [u8; 32] = hex::decode(project_key["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+        let vectors = fixture["vectors"].as_array().unwrap();
+        assert!(!vectors.is_empty());
+        for vector in vectors {
+            let text = |key: &str| vector[key].as_str().unwrap();
+            assert_eq!(vector["projectInternalId"], project_key["projectInternalId"]);
+            let iv: [u8; 12] = hex::decode(text("iv")).unwrap().try_into().unwrap();
+            let file_key: [u8; 32] = hex::decode(text("fileKey")).unwrap().try_into().unwrap();
+            let envelope = file_envelope(&key, &iv, &file_key, text("projectInternalId"), 1).unwrap();
+            assert_eq!(envelope, vector["envelope"], "{}", text("name"));
         }
     }
 

@@ -3482,7 +3482,7 @@ export async function createProjectTableRow(
       collectionId: tableId,
       documentId: id,
       data: payload,
-      ...(permissions && permissions.length > 0 ? { permissions } : {}),
+      ...(permissions ? { permissions } : {}),
     })
     return flattenDocumentForTableRow(created)
   }
@@ -3493,7 +3493,7 @@ export async function createProjectTableRow(
       collectionId: tableId,
       documentId: id,
       data: payload,
-      ...(permissions && permissions.length > 0 ? { permissions } : {}),
+      ...(permissions ? { permissions } : {}),
     })
     return flattenDocumentForTableRow(created)
   }
@@ -3503,7 +3503,7 @@ export async function createProjectTableRow(
     tableId,
     rowId: id,
     data: payload,
-    ...(permissions && permissions.length > 0 ? { permissions } : {}),
+    ...(permissions ? { permissions } : {}),
   })
 }
 

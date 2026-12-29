@@ -1,6 +1,6 @@
 //! A file whose key is wrapped by its project's key (`metadata.encryption` is
 //! `{key, projectKey}`), from the vector PHP wrote
-//! (`tests/resources/encryption/file-key-vectors.json`): download, view, a range and a preview
+//! (`tests/resources/encryption/file-key-vectors.json`) and as an upload stores it: download, view, a range and a preview
 //! open it, a chunked upload resumes under it, and the envelope opens for any file of its project
 //! and in no other project. PHP's reader is `Appwrite\Storage\Encryption::unwrap()`.
 //!
@@ -87,14 +87,6 @@ async fn put_stored(
 
 /// The platform's `projectKeys` rows, as `Project\Keys::create()` stores them.
 async fn project_keys(platform: &Database, fixture: &Json) {
-    let mut attributes: Vec<Attribute> = ["projectInternalId", "wrappedKey", "wrapper", "wrapperVersion", "algorithm"]
-        .into_iter()
-        .map(|key| Attribute::string(key, 1024))
-        .collect();
-    attributes.push(Attribute::integer("version"));
-    let definition =
-        Collection::create("projectKeys", "projectKeys", attributes, vec![], None, false, Default::default());
-    platform.create_collection(definition.unwrap()).await.unwrap();
     for row in fixture["projectKeys"].as_array().unwrap() {
         let mut document = Document::default();
         document.put("$id", Value::from(format!("{}-{}", text(row, "projectInternalId"), row["version"]).as_str()));
@@ -273,7 +265,7 @@ async fn a_chunked_upload_resumes_under_a_project_key_envelope() {
     // SAFETY: set before anything in this process reads them.
     unsafe {
         std::env::set_var(text(&fixture["masterKey"], "variable"), text(&fixture["masterKey"], "value"));
-        std::env::set_var("_APP_RUST_STORAGE_UPLOADS", directory(&format!("{test}-uploads")));
+        std::env::set_var("_APP_RUST_STORAGE_UPLOADS", directory("uploads"));
         std::env::set_var("_APP_STORAGE_LIMIT", "5368709120");
     }
     let pools = pools(test).await;
@@ -317,9 +309,9 @@ async fn a_chunked_upload_resumes_under_a_project_key_envelope() {
         Some(json) => json,
         None => Json::Null,
     };
-    // A new upload's key is wrapped by the master key.
-    assert_eq!(metadata["encryption"]["version"], "1");
-    assert_eq!(metadata["encryption"].get("projectKey"), None);
+    // A new upload's key is wrapped by the project's key.
+    assert_eq!(metadata["encryption"]["projectKey"], "1:1");
+    assert_ne!(metadata["encryption"], vector["envelope"]);
     metadata["encryption"] = vector["envelope"].clone();
     let mut patch = Document::empty();
     patch.put("metadata", Value::from(metadata.to_string().as_str()));
@@ -351,7 +343,6 @@ async fn a_chunked_upload_resumes_under_a_project_key_envelope() {
     assert_eq!(metadata["encryption"], vector["envelope"]);
 
     remove_databases(test);
-    let _ = std::fs::remove_dir_all(directory(&format!("{test}-uploads")));
 }
 
 /// An unfinished upload whose key does not open fails before anything is written: the stored part and
@@ -439,4 +430,228 @@ async fn a_chunk_under_a_key_that_does_not_open_writes_nothing() {
     assert!(tried.iter().all(|after| after.iter().any(|command| command.contains("\"del\""))), "{commands:?}");
     drop(commands);
     cleanup(test);
+}
+
+/// `metadata` of file `id` of bucket `public`.
+async fn metadata(db: &Database, id: &str) -> Json {
+    let file = db.get_document("bucket_1", id, Vec::new(), false).await.unwrap();
+    match file.json("metadata") {
+        Some(Json::String(text)) => serde_json::from_str(&text).unwrap(),
+        Some(json) => json,
+        None => Json::Null,
+    }
+}
+
+/// A platform whose `public` bucket takes any file, encrypted unless `encryption` is off, and stores
+/// uploads in its own directory. Project `p1` is at key version `version`, and has key 1 when `keyed`.
+async fn uploading(test: &str, version: i64, keyed: bool, encryption: bool) -> (Platform, Database, Database) {
+    let fixture = fixture();
+    // SAFETY: set before anything in this process reads them.
+    unsafe {
+        std::env::set_var(text(&fixture["masterKey"], "variable"), text(&fixture["masterKey"], "value"));
+        std::env::set_var("_APP_RUST_STORAGE_UPLOADS", directory("uploads"));
+        std::env::set_var("_APP_STORAGE_LIMIT", "5368709120");
+    }
+    let pools = pools(test).await;
+    let (platform_db, db) = seed(&pools).await;
+    cache_collection(&db).await;
+    if keyed {
+        project_keys(&platform_db, &fixture).await;
+    }
+    set(&platform_db, "projects", "p1", &[("encryptionKeyVersion", Value::Int(version))]).await;
+    let fields = [
+        ("allowedFileExtensions", list(std::iter::empty::<Value>())),
+        ("encryption", Value::Bool(encryption)),
+        ("compression", Value::from("none")),
+    ];
+    set(&db, "buckets", "public", &fields).await;
+    let app = platform_cloud(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default())).await;
+    (app, platform_db, db)
+}
+
+async fn set(db: &Database, collection: &str, id: &str, fields: &[(&str, Value)]) {
+    let mut patch = Document::empty();
+    for (field, value) in fields {
+        patch.put(*field, value.clone());
+    }
+    db.update_document(collection, id, patch).await.unwrap();
+}
+
+/// Updates bucket `public` as a client does, so the platform's cached copy goes too.
+async fn update_bucket(app: &Platform, fields: &Json) {
+    let write = key(&["buckets.write"]);
+    let headers = [("x-appwrite-key", write.as_str())];
+    let answer = support::send_json(app, "PUT", "/v1/storage/buckets/public", &headers, fields).await;
+    assert_eq!(answer.status, 200, "{:?}", answer.body);
+}
+
+/// What the tests' uploads directory holds under a name starting with `id`.
+fn stored(id: &str) -> Vec<PathBuf> {
+    let (mut found, mut directories) = (Vec::new(), vec![directory("uploads")]);
+    while let Some(next) = directories.pop() {
+        for path in std::fs::read_dir(next).unwrap().map(|entry| entry.unwrap().path()) {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            if name.starts_with(id) || name.starts_with(&format!("tmp_{id}")) {
+                found.push(path);
+            } else if path.is_dir() {
+                directories.push(path);
+            }
+        }
+    }
+    found
+}
+
+/// Sends `bytes` of file `id` as the bytes from `start` of `total`, or whole without a `range`.
+async fn upload(app: &Platform, id: &str, name: &str, bytes: &[u8], range: Option<(usize, usize)>) -> support::Answer {
+    let write = key(&["files.write"]);
+    let range = range.map(|(start, total)| format!("bytes {start}-{}/{total}", start + bytes.len() - 1));
+    let mut headers = vec![("x-appwrite-key", write.as_str())];
+    if let Some(range) = &range {
+        headers.push(("content-range", range));
+        headers.push(("x-appwrite-id", id));
+    }
+    let file = Some(("file", name, "application/octet-stream", bytes));
+    send_multipart(app, FILES, &headers, &[("fileId", id)], file).await
+}
+
+async fn download(app: &Platform, id: &str) -> Raw {
+    raw(app, "GET", &format!("{FILES}/{id}/download"), &[("x-appwrite-key", &key(&["files.read"]))]).await
+}
+
+fn assert_wrapped_by_the_project_key(envelope: &Json) {
+    let envelope = envelope.as_object().unwrap();
+    assert_eq!(envelope.keys().map(String::as_str).collect::<Vec<_>>(), ["key", "projectKey"]);
+    assert_eq!(envelope["projectKey"], "1:1");
+    let key = php_std::encoding::base64_decode(envelope["key"].as_str().unwrap().as_bytes(), true).unwrap();
+    assert_eq!(key.len(), 12 + 32 + 16);
+}
+
+/// `Encryption::create()`: an upload stores `{key, projectKey}` and no server key version, and the file is served.
+#[utopia_async::test]
+async fn an_upload_is_stored_under_the_project_key() {
+    let test = "project-key-upload";
+    let (app, _, db) = uploading(test, 1, true, true).await;
+    let plain = image();
+    for (id, compression) in [("whole", "none"), ("compressed", "gzip")] {
+        update_bucket(&app, &serde_json::json!({ "name": "Public", "compression": compression })).await;
+        let created = upload(&app, id, "photo.png", &plain, None).await;
+        assert_eq!(created.status, 201, "{id}: {:?}", created.body);
+        assert_eq!(created.body["compression"], compression);
+
+        assert_wrapped_by_the_project_key(&metadata(&db, id).await["encryption"]);
+        let file = db.get_document("bucket_1", id, Vec::new(), false).await.unwrap();
+        assert_eq!(file.string_or_empty("openSSLCipher"), Cipher::NAME, "{id}");
+        assert_eq!(file.string_or_empty("openSSLVersion"), "", "{id}");
+        assert!(!std::fs::read(file.string_or_empty("path")).unwrap().windows(8).any(|bytes| bytes == &plain[..8]));
+
+        assert_eq!(download(&app, id).await.body, plain, "{id}");
+        let preview = get(&app, &format!("{FILES}/{id}/preview?width=32&output=png")).await;
+        assert_eq!(preview.status, 200, "{id}: {}", String::from_utf8_lossy(&preview.body));
+    }
+    assert_ne!(metadata(&db, "whole").await["encryption"], metadata(&db, "compressed").await["encryption"]);
+    remove_databases(test);
+}
+
+/// Every chunk is sealed under the envelope the first one stored, a server key's too, which needs no project key.
+#[utopia_async::test]
+async fn a_resumed_upload_keeps_its_envelope() {
+    let test = "project-key-kept";
+    let (app, platform_db, db) = uploading(test, 1, true, true).await;
+    let (first, last) = (vec![b'A'; CHUNK], b"the last chunk".to_vec());
+    let total = first.len() + last.len();
+    for id in ["project", "server"] {
+        let part = upload(&app, id, "photo.bin", &first, Some((0, total))).await;
+        assert_eq!(part.status, 201, "{id}: {:?}", part.body);
+        let mut started = metadata(&db, id).await;
+        assert_wrapped_by_the_project_key(&started["encryption"]);
+        if id == "server" {
+            // As an older server left it: the part and the envelope under a server key.
+            let cipher = Cipher::generate();
+            let file = db.get_document("bucket_1", id, Vec::new(), false).await.unwrap();
+            let path = PathBuf::from(file.string_or_empty("path"));
+            let parts = path.parent().unwrap().join(format!("tmp_{}", path.file_name().unwrap().to_str().unwrap()));
+            let part = std::fs::read_dir(parts).unwrap().next().unwrap().unwrap().path();
+            std::fs::write(part, cipher.encrypt(&first, 0, false).unwrap()).unwrap();
+            let wrapped = php_std::encoding::base64_encode(&cipher.wrap(OPENSSL_KEY.as_bytes()).unwrap());
+            started["encryption"] = serde_json::json!({ "key": wrapped, "version": "1" });
+            set(&db, "bucket_1", id, &[("metadata", Value::from(started.to_string().as_str()))]).await;
+            set(&platform_db, "projects", "p1", &[("encryptionKeyVersion", Value::Int(0))]).await;
+        }
+        let done = upload(&app, id, "photo.bin", &last, Some((CHUNK, total))).await;
+        assert_eq!(done.status, 201, "{id}: {:?}", done.body);
+        assert_eq!(metadata(&db, id).await["encryption"], started["encryption"], "{id}");
+        let downloaded = download(&app, id).await;
+        assert!(downloaded.body[..CHUNK] == first[..] && downloaded.body[CHUNK..] == last[..], "{id}");
+    }
+    remove_databases(test);
+}
+
+/// An upload for a project at version 0, or whose key row is missing, is refused with nothing stored and
+/// no key made.
+#[utopia_async::test]
+async fn an_upload_without_a_project_key_stores_nothing() {
+    for (test, version) in [("project-key-none", 0), ("project-key-lost", 1)] {
+        let (app, platform_db, db) = uploading(test, version, false, true).await;
+        for range in [None, Some((0, CHUNK + 4))] {
+            let bytes = vec![b'A'; CHUNK];
+            let refused = upload(&app, "refused", "photo.bin", &bytes, range).await;
+            assert_eq!((refused.status, refused.kind()), (500, "general_server_error"), "{test}: {:?}", refused.body);
+            assert!(db.get_document("bucket_1", "refused", Vec::new(), false).await.unwrap().is_empty(), "{test}");
+            assert_eq!(stored("refused"), Vec::<PathBuf>::new(), "{test}");
+        }
+        assert!(platform_db.get_document("projectKeys", "1-1", Vec::new(), false).await.unwrap().is_empty());
+        remove_databases(test);
+    }
+}
+
+/// An upload begun in an unencrypted bucket that is encrypted before its last chunk gets its key then.
+/// Refused without one, it can be finished once the project has its key.
+#[utopia_async::test]
+async fn an_upload_encrypted_on_completion_waits_for_the_project_key() {
+    let test = "project-key-late";
+    let (app, platform_db, db) = uploading(test, 0, false, false).await;
+    let (first, last) = (vec![b'A'; CHUNK], b"the last chunk".to_vec());
+    let total = first.len() + last.len();
+    let part = upload(&app, "late", "photo.bin", &first, Some((0, total))).await;
+    assert_eq!(part.status, 201, "{:?}", part.body);
+    update_bucket(&app, &serde_json::json!({ "name": "Public", "encryption": true })).await;
+
+    let refused = upload(&app, "late", "photo.bin", &last, Some((CHUNK, total))).await;
+    assert_eq!((refused.status, refused.kind()), (500, "general_server_error"), "{:?}", refused.body);
+
+    project_keys(&platform_db, &fixture()).await;
+    set(&platform_db, "projects", "p1", &[("encryptionKeyVersion", Value::Int(1))]).await;
+    let done = upload(&app, "late", "photo.bin", &last, Some((CHUNK, total))).await;
+    assert_eq!(done.status, 201, "{:?}", done.body);
+    assert_wrapped_by_the_project_key(&metadata(&db, "late").await["encryption"]);
+    let downloaded = download(&app, "late").await;
+    assert!(downloaded.body[..CHUNK] == first[..] && downloaded.body[CHUNK..] == last[..]);
+    remove_databases(test);
+}
+
+/// The console's files keep the server key, as in PHP, even once the console has a key.
+#[utopia_async::test]
+async fn the_consoles_files_keep_the_server_key() {
+    let test = "project-key-console";
+    let (app, platform_db, _) = uploading(test, 1, true, true).await;
+    support::collections(&platform_db).await;
+    let open = vec!["create(\"any\")".to_owned(), "read(\"any\")".to_owned()];
+    let bucket = support::bucket(&platform_db, "default", open, true, false).await;
+    let console = [("x-appwrite-project", "console")];
+    let file = Some(("file", "photo.png", "image/png", &image()[..]));
+    let target = "/v1/storage/buckets/default/files";
+    let created = send_multipart(&app, target, &console, &[("fileId", "console")], file).await;
+    assert_eq!(created.status, 201, "{:?}", created.body);
+
+    let stored = platform_db.get_document(&bucket, "console", Vec::new(), false).await.unwrap();
+    let stored: Json = match stored.json("metadata") {
+        Some(Json::String(text)) => serde_json::from_str(&text).unwrap(),
+        Some(json) => json,
+        None => Json::Null,
+    };
+    assert_eq!(stored["encryption"]["version"], "1");
+    assert_eq!(stored["encryption"].get("projectKey"), None);
+    let downloaded = raw(&app, "GET", &format!("{target}/console/download"), &console).await;
+    assert_eq!(downloaded.body, image());
+    remove_databases(test);
 }
