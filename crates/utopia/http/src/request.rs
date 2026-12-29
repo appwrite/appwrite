@@ -73,6 +73,7 @@ pub struct Request {
     time: f64,
     /// `setServer()` values and keys this adapter does not model.
     server: IndexMap<String, String>,
+    incoming_size: usize,
     headers: Headers,
     cookie_lines: Vec<String>,
     body: Bytes,
@@ -112,6 +113,7 @@ impl Clone for Request {
             server_port: self.server_port,
             time: self.time,
             server: self.server.clone(),
+            incoming_size: self.incoming_size,
             headers: self.headers.clone(),
             cookie_lines: self.cookie_lines.clone(),
             body: self.body.clone(),
@@ -164,7 +166,7 @@ impl Request {
         if !matches!(method, "POST" | "PUT" | "PATCH" | "DELETE") {
             form = Form::None;
         }
-        Self {
+        let mut request = Self {
             method: method_name(method),
             uri,
             query_string,
@@ -174,6 +176,7 @@ impl Request {
             server_port: None,
             time: now(),
             server: IndexMap::new(),
+            incoming_size: 0,
             headers: map,
             cookie_lines,
             body,
@@ -184,7 +187,9 @@ impl Request {
             infinite: OnceLock::new(),
             post: OnceLock::new(),
             cookies: OnceLock::new(),
-        }
+        };
+        request.incoming_size = request.size();
+        request
     }
 
     /// A request from hyper's request parts, its body and the client's
@@ -817,6 +822,11 @@ impl Request {
     }
 
     // -- size and ranges ---------------------------------------------------
+
+    /// The request's [size](Self::size) before middleware adds or replaces headers.
+    pub fn incoming_size(&self) -> usize {
+        self.incoming_size
+    }
 
     /// The size of the request in bytes: its header lines (`name: v1, v2`,
     /// joined by `\n`) and its raw body.

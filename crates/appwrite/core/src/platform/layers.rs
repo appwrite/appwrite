@@ -503,7 +503,7 @@ where
         let start = Instant::now();
         let method = request.method().to_owned();
         let scheme = request.protocol();
-        let request_size = request.size();
+        let request_size = request.incoming_size();
         let auth = telemetry::auth_scheme(|name| request.header(name).is_some_and(|value| !value.is_empty()));
         let access = self.access.clone().map(|log| {
             let arrived = log.arrived(&request);
