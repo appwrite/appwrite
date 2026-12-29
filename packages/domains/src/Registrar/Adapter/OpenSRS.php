@@ -240,6 +240,9 @@ class OpenSRS extends Adapter
         }
     }
 
+    /**
+     * @param array<Contact>|Contact $contacts Registrant details; the registrar's account defaults apply when empty
+     */
     public function transfer(string $domain, string $authCode, ?float $purchasePrice = null, array|Contact $contacts = []): string
     {
         $regType = Registrar::REG_TYPE_TRANSFER;

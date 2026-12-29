@@ -221,7 +221,7 @@ abstract class Adapter extends DomainsAdapter
      * Transfer a domain
      *
      * @param  float|null  $purchasePrice Required if domain is premium
-     * @param array|Contact $contacts Registrant details; the registrar's account defaults apply when empty
+     * @param array<Contact>|Contact $contacts Registrant details; the registrar's account defaults apply when empty
      * @return string Order ID
      */
     abstract public function transfer(string $domain, string $authCode, ?float $purchasePrice = null, array|Contact $contacts = []): string;

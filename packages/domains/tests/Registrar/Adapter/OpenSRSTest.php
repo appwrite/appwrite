@@ -164,6 +164,11 @@ XML;
         $stored = $this->nodes($xml, '//item[@key="contact_set"]/dt_assoc/item[@key="owner"]/dt_assoc/item[@key="last_name"]');
         $this->assertCount(1, $stored);
         $this->assertSame($lastName, (string) $stored[0]);
+
+        $this->adapter($client)->transfer('example.net', 'auth-code', contacts: $this->contacts($lastName));
+
+        $stored = $this->nodes($this->parse((string) $client->last()->getBody()), '//item[@key="contact_set"]/dt_assoc/item/dt_assoc/item[@key="last_name"]');
+        $this->assertSame(array_fill(0, 4, $lastName), array_map(strval(...), $stored));
     }
 
     public function testUpdateNameserversEscapesMarkup(): void

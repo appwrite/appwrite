@@ -348,7 +348,7 @@ class Mock extends Adapter
      * Transfer a domain
      *
      * @param float|null $purchasePrice Required if domain is premium
-     * @param array|Contact $contacts Registrant details; the registrar's account defaults apply when empty
+     * @param array<Contact>|Contact $contacts Registrant details; the registrar's account defaults apply when empty
      * @return string Order ID
      * @throws DomainTakenException
      */
