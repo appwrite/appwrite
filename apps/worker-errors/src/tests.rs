@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 use std::time::Instant;
 
-use appwrite_errors::event::{Client, Event, Exception, Project};
+use appwrite_errors::event::{Breadcrumb, Client, Event, Exception, Project};
 use async_nats::jetstream::{self, Context, consumer};
 use serde_json::{Value as Json, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -325,6 +325,34 @@ async fn an_event_already_stored_or_repeated_is_written_once() {
 
     let requests = requests.lock().unwrap().clone();
     assert_eq!(event_ids(&requests[1].1), [format!("{:0>32}", 2)]);
+}
+
+#[tokio::test]
+async fn breadcrumb_times_are_stored_as_sent_either_iso_or_seconds() {
+    let config = config();
+    let db = database().await;
+    let projects = Projects(Some(db.clone()));
+    let (clickhouse, requests) = clickhouse(&[(200, ""); 3]).await;
+    let state = State {
+        config: &config,
+        clickhouse: &clickhouse,
+        store: &projects,
+        issues: Issues::default(),
+        releases: Releases::default(),
+    };
+    let mut sent = message("1", "boom", "");
+    sent.event.breadcrumbs = vec![
+        Breadcrumb { timestamp: json!("2026-12-29T10:00:00.000Z"), ..Breadcrumb::default() },
+        Breadcrumb { timestamp: json!(1_798_538_400.25), ..Breadcrumb::default() },
+    ];
+
+    assert_eq!(flush(&state, vec![held(sent)]).await, Ok(Vec::new()));
+
+    let requests = requests.lock().unwrap().clone();
+    let row: Json = serde_json::from_str(requests[1].1.trim()).unwrap();
+    let breadcrumbs: Json = serde_json::from_str(row["breadcrumbs"].as_str().unwrap()).unwrap();
+    assert_eq!(breadcrumbs[0]["timestamp"], json!("2026-12-29T10:00:00.000Z"));
+    assert_eq!(breadcrumbs[1]["timestamp"], json!(1_798_538_400.25));
 }
 
 #[tokio::test]
