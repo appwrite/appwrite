@@ -148,7 +148,8 @@ export function isColumnInlineEditable(
   columnInfo: unknown,
   columnKey?: string,
 ): boolean {
-  if (columnKey && isSystemDateColumnKey(columnKey)) return true
+  // Row updates never send system dates.
+  if (columnKey && isSystemDateColumnKey(columnKey)) return false
   const col = getColumnMeta(columnInfo)
   if (col.array) return false
   if (col.type && NON_INLINE_EDITABLE_TYPES.has(col.type)) return false

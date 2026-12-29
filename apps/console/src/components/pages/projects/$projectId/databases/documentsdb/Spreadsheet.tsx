@@ -2230,6 +2230,10 @@ function RowEditDrawer({
                             ) : fieldType === 'datetime' ? (
                               <DateTimePicker
                                 id={key}
+                                disabled={
+                                  !isCreateMode &&
+                                  (key === '$createdAt' || key === '$updatedAt')
+                                }
                                 value={(currentValue as string | null) ?? null}
                                 onChange={(val) => handleFieldChange(key, val)}
                                 triggerRef={(el) => {
