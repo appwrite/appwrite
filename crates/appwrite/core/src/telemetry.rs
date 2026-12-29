@@ -17,6 +17,9 @@ use crate::cache_socket::CacheSocket;
 use crate::config::Config;
 use crate::database::documents::User;
 
+mod security;
+pub use security::SecurityInstruments;
+
 /// utopia-php/http's `http.server.request.duration` buckets, in seconds.
 const DURATION_BUCKETS: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0];
 
@@ -71,6 +74,8 @@ pub struct HttpInstruments {
     unauthorized: Counter,
     /// Where a write's time went ([`WritePart`]), by method and route. Not in PHP.
     write_parts: Histogram,
+    /// Credentials, refusals, sign-in attempts and abuse limits, under PHP's names.
+    security: SecurityInstruments,
     pub(crate) list_timeouts: Option<utopia_telemetry::Counter>,
 }
 
@@ -178,6 +183,7 @@ impl HttpInstruments {
             response_body_size: telemetry.histogram("http.server.response.body.size", Some("By"), None, None),
             unauthorized: telemetry.counter("http.server.unauthorized", Some("{request}"), None),
             write_parts: telemetry.histogram("http.server.write.part.duration", Some("s"), None, Some(&PART_BUCKETS)),
+            security: SecurityInstruments::new(telemetry),
         }
     }
 
@@ -234,6 +240,12 @@ impl HttpInstruments {
             attributes.push(("auth.scheme", Value::from(served.auth)));
             self.unauthorized.add(1, &attributes);
         }
+    }
+
+    /// Records the security counters of a request this process answered, with the error type it
+    /// was answered with ([`SecurityInstruments::answered`]).
+    pub fn security(&self, served: &Served<'_>, error: Option<ErrorKind>) {
+        self.security.answered(served, error);
     }
 
     /// Records where a write's time went ([`write_parts`]): a `POST`, `PUT`, `PATCH` or
