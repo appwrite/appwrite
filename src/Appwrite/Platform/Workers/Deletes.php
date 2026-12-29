@@ -3123,9 +3123,17 @@ class Deletes extends Action
 
     /**
      * Records a failure the delete continues past; the span is then written as a warning.
+     * The first ten messages are kept, one per line, and `warning.count` counts them all.
      */
     private static function warn(string $message): void
     {
-        Span::add('warning.message', $message);
+        $span = Span::current();
+        $count = (int) ($span?->get('warning.count') ?? 0) + 1;
+        $previous = $span?->get('warning.message');
+
+        Span::add('warning.count', $count);
+        if ($count <= 10) {
+            Span::add('warning.message', $previous === null ? $message : $previous . "\n" . $message);
+        }
     }
 }

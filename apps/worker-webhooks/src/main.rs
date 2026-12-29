@@ -459,8 +459,8 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
             }
         }
 
+        message_span.set("webhooks.delivered", delivered.len() as i64);
         if worker_errors.is_empty() && errors.is_empty() {
-            message_span.set("webhooks.delivered", delivered.len() as i64);
             outcome::record(&message_span, Outcome::Success, None);
             message_span.finish();
             return Ok(());

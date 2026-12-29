@@ -197,6 +197,7 @@ $worker
         $span = Span::current() ?? Span::init("worker.{$workerName}");
         // A failed job moves to the failed list; only `queue-retry` delivers it again.
         $span->set('outcome', 'failed');
+        $span->set('reason', 'exception');
         $span->finish(error: $error);
     });
 

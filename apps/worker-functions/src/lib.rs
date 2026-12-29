@@ -250,14 +250,21 @@ async fn handle_delivery(state: &AppState, policy: &impl RunPolicy, delivery: &D
     // `outcome` and `reason` as `appwrite_worker::outcome` writes them; `execution.skipped` stays for one release.
     match &result {
         Ok(()) => {
-            match span.get("execution.skipped").as_str().map(str::to_owned) {
-                Some(reason) => span.set("outcome", "skipped").set("reason", reason),
-                None => span.set("outcome", "success"),
-            };
+            // A subscriber failed but its redelivery could not be recorded, so the message is acknowledged.
+            if !span.get("event.subscriber.failure").is_null() {
+                span.set("outcome", "failed").set("reason", "subscriber_failed");
+            } else if let Some(reason) = span.get("execution.skipped").as_str().map(str::to_owned) {
+                span.set("outcome", "skipped").set("reason", reason);
+            } else {
+                span.set("outcome", "success");
+            }
             span.finish();
         }
         Err((failure, err_msg)) => {
-            span.set("outcome", if *failure == QueueFailure::Retry { "retry" } else { "failed" });
+            match failure {
+                QueueFailure::Retry => span.set("outcome", "retry").set("reason", "exception"),
+                QueueFailure::Permanent => span.set("outcome", "failed").set("reason", "invalid_message"),
+            };
             span.finish_with(None, Some(Failure::new("worker.functions", err_msg.clone())));
             return Err(*failure);
         }
