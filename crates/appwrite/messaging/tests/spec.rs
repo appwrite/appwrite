@@ -61,6 +61,8 @@ fn every_route_is_its_php_action() {
         ("Providers/Smtp/Update.php", "RESOURCE_TYPE_PROVIDERS"),
         ("Providers/Bird/Email/Create.php", "RESOURCE_TYPE_PROVIDERS"),
         ("Providers/Bird/Email/Update.php", "RESOURCE_TYPE_PROVIDERS"),
+        ("Providers/Mailtrap/Create.php", "RESOURCE_TYPE_PROVIDERS"),
+        ("Providers/Mailtrap/Update.php", "RESOURCE_TYPE_PROVIDERS"),
         ("Providers/Msg91/Create.php", "RESOURCE_TYPE_PROVIDERS"),
         ("Providers/Msg91/Update.php", "RESOURCE_TYPE_PROVIDERS"),
         ("Providers/Telesign/Create.php", "RESOURCE_TYPE_PROVIDERS"),

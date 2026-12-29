@@ -72,6 +72,7 @@ pub const ONBOARDING: &[&str] = &[
     "messaging.createSmtpProvider",
     "messaging.createSMTPProvider",
     "messaging.createBirdEmailProvider",
+    "messaging.createMailtrapProvider",
     "messaging.createMsg91Provider",
     "messaging.createTelesignProvider",
     "messaging.createTextmagicProvider",

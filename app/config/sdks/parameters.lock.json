@@ -2528,6 +2528,17 @@
             "replyToEmail",
             "enabled"
         ],
+        "messaging.createMailtrapProvider": [
+            "providerId",
+            "name",
+            "apiKey",
+            "isEuRegion",
+            "fromName",
+            "fromEmail",
+            "replyToName",
+            "replyToEmail",
+            "enabled"
+        ],
         "messaging.createMsg91Provider": [
             "providerId",
             "name",
@@ -2825,6 +2836,17 @@
             "domain",
             "isEuRegion",
             "enabled",
+            "fromName",
+            "fromEmail",
+            "replyToName",
+            "replyToEmail"
+        ],
+        "messaging.updateMailtrapProvider": [
+            "providerId",
+            "name",
+            "enabled",
+            "apiKey",
+            "isEuRegion",
             "fromName",
             "fromEmail",
             "replyToName",
@@ -7149,6 +7171,17 @@
             "replyToEmail",
             "enabled"
         ],
+        "messaging.createMailtrapProvider": [
+            "providerId",
+            "name",
+            "apiKey",
+            "isEuRegion",
+            "fromName",
+            "fromEmail",
+            "replyToName",
+            "replyToEmail",
+            "enabled"
+        ],
         "messaging.createMsg91Provider": [
             "providerId",
             "name",
@@ -7446,6 +7479,17 @@
             "domain",
             "isEuRegion",
             "enabled",
+            "fromName",
+            "fromEmail",
+            "replyToName",
+            "replyToEmail"
+        ],
+        "messaging.updateMailtrapProvider": [
+            "providerId",
+            "name",
+            "enabled",
+            "apiKey",
+            "isEuRegion",
             "fromName",
             "fromEmail",
             "replyToName",

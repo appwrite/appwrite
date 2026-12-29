@@ -1886,6 +1886,7 @@ jobs:
             "POST /v1/messaging/providers/bird-email" "PATCH /v1/messaging/providers/bird-email/unknown" \
             "POST /v1/messaging/providers/fcm" "PATCH /v1/messaging/providers/fcm/unknown" \
             "POST /v1/messaging/providers/mailgun" "PATCH /v1/messaging/providers/mailgun/unknown" \
+            "POST /v1/messaging/providers/mailtrap" "PATCH /v1/messaging/providers/mailtrap/unknown" \
             "POST /v1/messaging/providers/resend" "PATCH /v1/messaging/providers/resend/unknown" \
             "POST /v1/messaging/providers/sendgrid" "PATCH /v1/messaging/providers/sendgrid/unknown" \
             "POST /v1/messaging/providers/ses" "PATCH /v1/messaging/providers/ses/unknown" \

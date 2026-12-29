@@ -14,6 +14,10 @@ pub mod mailgun {
     pub mod create;
     pub mod update;
 }
+pub mod mailtrap {
+    pub mod create;
+    pub mod update;
+}
 pub mod resend {
     pub mod create;
     pub mod update;

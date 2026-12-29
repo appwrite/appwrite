@@ -43,6 +43,7 @@
     "messaging.createSmtpProvider": true,
     "messaging.createSMTPProvider": true,
     "messaging.createBirdEmailProvider": true,
+    "messaging.createMailtrapProvider": true,
     "messaging.createMsg91Provider": true,
     "messaging.createTelesignProvider": true,
     "messaging.createTextmagicProvider": true,

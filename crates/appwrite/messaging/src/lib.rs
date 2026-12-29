@@ -118,6 +118,13 @@ mod tests {
                 "updateBirdEmailProvider",
                 "updateBirdEmailProvider",
             ),
+            ("POST", "/v1/messaging/providers/mailtrap", "createMailtrapProvider", "createMailtrapProvider"),
+            (
+                "PATCH",
+                "/v1/messaging/providers/mailtrap/:providerId",
+                "updateMailtrapProvider",
+                "updateMailtrapProvider",
+            ),
             ("POST", "/v1/messaging/providers/msg91", "createMsg91Provider", "createMsg91Provider"),
             ("PATCH", "/v1/messaging/providers/msg91/:providerId", "updateMsg91Provider", "updateMsg91Provider"),
             ("POST", "/v1/messaging/providers/telesign", "createTelesignProvider", "createTelesignProvider"),

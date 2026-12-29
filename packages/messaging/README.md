@@ -134,6 +134,7 @@ $messaging->send($message);
 - [x] [Mailgun](https://www.mailgun.com/)
 - [x] [Resend](https://resend.com/)
 - [x] [Bird](https://bird.com/) (formerly MessageBird and SparkPost)
+- [x] [Mailtrap](https://mailtrap.io/)
 - [ ] [Mailjet](https://www.mailjet.com/)
 - [ ] [Mailchimp](https://www.mailchimp.com/)
 - [ ] [Postmark](https://postmarkapp.com/)

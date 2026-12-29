@@ -37,6 +37,7 @@ impl Kind {
     pub const FCM: Self = Self::new("fcm", PUSH, &["serviceAccountJSON"], &[]);
     pub const MAILGUN: Self =
         Self::new("mailgun", EMAIL, &["isEuRegion", "apiKey", "domain"], &["fromEmail"]).with_empty_sender();
+    pub const MAILTRAP: Self = Self::new("mailtrap", EMAIL, &["isEuRegion", "apiKey"], &["fromEmail"]);
     pub const MSG91: Self = Self::new("msg91", SMS, &["templateId", "senderId", "authKey"], &[]);
     pub const RESEND: Self = Self::new("resend", EMAIL, &["apiKey"], &["fromEmail"]).with_empty_sender();
     pub const SENDGRID: Self = Self::new("sendgrid", EMAIL, &["apiKey"], &["fromEmail"]).with_empty_sender();
@@ -67,7 +68,7 @@ impl Kind {
     }
 }
 
-/// `false` is an answer: Mailgun's region.
+/// `false` is an answer: Mailgun's and Mailtrap's region.
 fn filled(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => false,

@@ -10,6 +10,7 @@ use Utopia\DSN\DSN;
 use Utopia\Messaging\Adapter\Email as EmailAdapter;
 use Utopia\Messaging\Adapter\Email\Bird as BirdEmail;
 use Utopia\Messaging\Adapter\Email\Mailgun;
+use Utopia\Messaging\Adapter\Email\Mailtrap;
 use Utopia\Messaging\Adapter\Email\Resend;
 use Utopia\Messaging\Adapter\Email\Sendgrid;
 use Utopia\Messaging\Adapter\Email\SES;
@@ -132,6 +133,10 @@ class Provider
             'mailgun' => new Mailgun(
                 $apiKey,
                 $credentials['domain'] ?? '',
+                $credentials['isEuRegion'] ?? false
+            ),
+            'mailtrap' => new Mailtrap(
+                $apiKey,
                 $credentials['isEuRegion'] ?? false
             ),
             'sendgrid' => new Sendgrid($apiKey),

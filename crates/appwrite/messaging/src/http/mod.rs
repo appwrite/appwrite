@@ -21,6 +21,8 @@ pub const ROUTES: &[Route] = &[
     providers::smtp::update::ROUTE,
     providers::bird_email::create::ROUTE,
     providers::bird_email::update::ROUTE,
+    providers::mailtrap::create::ROUTE,
+    providers::mailtrap::update::ROUTE,
     providers::msg91::create::ROUTE,
     providers::msg91::update::ROUTE,
     providers::telesign::create::ROUTE,
