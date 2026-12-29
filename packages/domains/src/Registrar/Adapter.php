@@ -10,6 +10,7 @@ use Utopia\Client\Client;
 use Utopia\Domains\Adapter as DomainsAdapter;
 use Utopia\Domains\Cache;
 use Utopia\Domains\Registrar;
+use Utopia\Domains\Registrar\Exception\InvalidContactException;
 
 abstract class Adapter extends DomainsAdapter
 {
@@ -216,6 +217,16 @@ abstract class Adapter extends DomainsAdapter
      * Renew a domain
      */
     abstract public function renew(string $domain, int $periodYears): Renewal;
+
+    /**
+     * Check that the registrar accepts this registrant for the domain, without calling its API
+     *
+     * @param Contact|null $registrant Null when the registrar's account defaults would apply
+     * @throws InvalidContactException
+     */
+    public function validateRegistrant(string $domain, ?Contact $registrant): void
+    {
+    }
 
     /**
      * Transfer a domain
