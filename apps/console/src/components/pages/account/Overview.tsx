@@ -53,8 +53,21 @@ import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDia
 import { bumpUserPhotoVersion } from '@/lib/user-photo'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { AuthenticatorType, AuthenticationFactor } from '@appwrite.io/console'
-import { Link } from '@tanstack/react-router'
-import type { Models } from '@appwrite.io/console'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
+import type { Models, OAuthProvider } from '@appwrite.io/console'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { hasConsoleImpersonationSessionTarget } from '@/lib/console-impersonation'
+import {
+  OAUTH_LOGIN_METHODS,
+  type OAuthLoginMethod,
+} from '@/lib/utils/auth-storage'
+import { CONSOLE_OAUTH_PROVIDERS } from '@/lib/utils/console-oauth'
 import {
   fetchAuthenticatedImageBlobUrl,
   revokeAuthenticatedImageBlobUrl,
@@ -567,10 +580,7 @@ export function UpdatePasswordSection() {
               />
             </div>
             <div className="text-sm">
-              <Link
-                to="/recovery"
-                className="link-neutral text-[13px]"
-              >
+              <Link to="/recovery" className="link-neutral text-[13px]">
                 {t('Forgot your password?')}
               </Link>
             </div>
@@ -601,6 +611,17 @@ export function UpdatePasswordSection() {
 // IDENTITIES SECTION
 // ============================================================================
 
+/** Names the provider in the URL a connect round trip returns to. */
+const CONNECT_PROVIDER_PARAM = 'connectProvider'
+
+const CONNECT_PROVIDER_NAMES: Record<OAuthLoginMethod, string> = {
+  google: 'Google',
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  bitbucket: 'Bitbucket',
+  chatgpt: 'ChatGPT',
+}
+
 export function IdentitiesSection({
   initialData,
 }: {
@@ -615,6 +636,91 @@ export function IdentitiesSection({
   const [identityToDelete, setIdentityToDelete] =
     useState<Models.Identity | null>(null)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const { features } = useConsoleProfile()
+  const isZeroAccount = useIsZeroAccount()
+  const search = useSearch({ strict: false }) as Record<string, unknown>
+  const navigate = useNavigate()
+  const [isConnecting, setIsConnecting] = useState(false)
+  const connectableProviders = OAUTH_LOGIN_METHODS.filter(
+    (method) => !identities.some((identity) => identity.provider === method),
+  )
+  // Linking changes the account, so an impersonator cannot do it for the target.
+  const canConnect =
+    features.accountOAuth &&
+    !isZeroAccount &&
+    !hasConsoleImpersonationSessionTarget() &&
+    connectableProviders.length > 0
+
+  const returnedProvider = OAUTH_LOGIN_METHODS.find(
+    (method) => method === search[CONNECT_PROVIDER_PARAM],
+  )
+  const isReturnedProviderLinked = identities.some(
+    (identity) => identity.provider === returnedProvider,
+  )
+  const returnedErrorType = (search.error as { type?: unknown } | undefined)
+    ?.type
+
+  // Report the outcome once, then drop what the round trip added to the URL,
+  // including the one-time login token that linking does not use.
+  useEffect(() => {
+    if (!returnedProvider || !hasResolvedData) return
+    const name = CONNECT_PROVIDER_NAMES[returnedProvider]
+    if (returnedErrorType === 'user_already_exists') {
+      toast.error(
+        t(
+          'This {provider} account belongs to another Appwrite account',
+        ).replace('{provider}', name),
+        { id: 'connect-provider' },
+      )
+    } else if (returnedErrorType || !isReturnedProviderLinked) {
+      toast.error(
+        t('Failed to connect {provider}').replace('{provider}', name),
+        {
+          id: 'connect-provider',
+        },
+      )
+    } else {
+      toast.success(t('{provider} connected').replace('{provider}', name), {
+        id: 'connect-provider',
+      })
+    }
+    navigate({ to: '/account/security', replace: true })
+  }, [
+    returnedProvider,
+    returnedErrorType,
+    isReturnedProviderLinked,
+    hasResolvedData,
+    navigate,
+    t,
+  ])
+
+  const connectProvider = async (provider: OAuthLoginMethod) => {
+    setIsConnecting(true)
+    try {
+      const returnUrl = new URL('/account/security', window.location.origin)
+      returnUrl.searchParams.set(CONNECT_PROVIDER_PARAM, provider)
+      // The token flow links the provider and keeps the current session.
+      const url = await sdk.forConsole.account.createOAuth2Token({
+        provider: CONSOLE_OAUTH_PROVIDERS[provider] as OAuthProvider,
+        success: returnUrl.toString(),
+        failure: returnUrl.toString(),
+      })
+      if (typeof url === 'string') {
+        window.location.href = url
+      }
+    } catch (error: unknown) {
+      setIsConnecting(false)
+      toast.error(
+        getErrorMessage(
+          error,
+          t('Failed to connect {provider}').replace(
+            '{provider}',
+            CONNECT_PROVIDER_NAMES[provider],
+          ),
+        ),
+      )
+    }
+  }
 
   const deleteIdentityMutation = useMutation({
     mutationFn: async (identityId: string) => {
@@ -645,6 +751,7 @@ export function IdentitiesSection({
       cursor: 'cursor-ai.svg',
       gitlab: 'gitlab.svg',
       bitbucket: 'bitbucket.svg',
+      chatgpt: 'chatgpt.svg',
       resend: 'resend.svg',
       bird: 'bird.svg',
     }
@@ -660,6 +767,7 @@ export function IdentitiesSection({
       cursor: 'Cursor',
       gitlab: 'GitLab',
       bitbucket: 'Bitbucket',
+      chatgpt: 'ChatGPT',
       resend: 'Resend',
       bird: 'Bird',
       sso: t('Single sign-on'),
@@ -671,14 +779,50 @@ export function IdentitiesSection({
     return null
   }
 
+  const header = (
+    <div className="flex items-center justify-between gap-4 px-6 py-4">
+      <h3 className="text-[15px] font-semibold text-foreground">
+        {t('Identities')}
+      </h3>
+      {canConnect ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-[13px]"
+              disabled={isConnecting}
+            >
+              {isConnecting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : null}
+              {t('Connect')}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {connectableProviders.map((provider) => (
+              <DropdownMenuItem
+                key={provider}
+                onClick={() => connectProvider(provider)}
+              >
+                <img
+                  src={`/icons/${getProviderIcon(provider)}`}
+                  alt=""
+                  className={`h-4 w-4 ${PUBLIC_ICON_MUTED_CLASSES}`}
+                />
+                {getProviderName(provider)}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </div>
+  )
+
   if (identities.length === 0) {
     return (
       <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
-        <div className="px-6 py-4">
-          <h3 className="text-[15px] font-semibold text-foreground">
-            {t('Identities')}
-          </h3>
-        </div>
+        {header}
         <div className="border-t border-border" />
         <div className="px-6 py-4">
           <div className="rounded-lg border border-border bg-muted/30 p-6 text-center">
@@ -686,7 +830,7 @@ export function IdentitiesSection({
               {t('No identities are currently available.')}
             </p>
             <p className="text-[13px] text-muted-foreground">
-              {t("Once you sign in via GitHub, you'll see it here.")}
+              {t('Connect a provider to sign in with it.')}
             </p>
           </div>
         </div>
@@ -699,11 +843,7 @@ export function IdentitiesSection({
       data-card-id="identities"
       className="rounded-xl border border-border bg-card/50 overflow-hidden"
     >
-      <div className="px-6 py-4">
-        <h3 className="text-[15px] font-semibold text-foreground">
-          {t('Identities')}
-        </h3>
-      </div>
+      {header}
       <div className="border-t border-border" />
       <Table>
         <TableHeader>
@@ -1598,7 +1738,9 @@ function RecoveryCodesMethod({
             {t('Recovery codes')}
           </h4>
           <p className="text-[13px] text-muted-foreground">
-            {t("Use in case you can't receive two-factor authentication codes.")}
+            {t(
+              "Use in case you can't receive two-factor authentication codes.",
+            )}
           </p>
         </div>
         <div className="flex gap-2">
@@ -1737,7 +1879,9 @@ function RecoveryCodesMethod({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-orange-600 dark:text-orange-400" />
               <div className="space-y-1">
                 <p className="text-[13px] font-medium text-orange-700 dark:text-orange-300">
-                  {t("Save these recovery codes now. They won't be shown again.")}
+                  {t(
+                    "Save these recovery codes now. They won't be shown again.",
+                  )}
                 </p>
                 <p className="text-[13px] text-muted-foreground">
                   {t('Each code can only be used once.')}

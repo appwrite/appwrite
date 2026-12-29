@@ -848,8 +848,18 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     '支払い方法と請求情報を管理します。',
   'Manually enter the following code into the authenticator app':
     '以下のコードを認証アプリに手動で入力してください',
-  "Once you sign in via GitHub, you'll see it here.":
-    'GitHub でサインインすると、ここに表示されます。',
+  'This account uses multi-factor authentication':
+    'このアカウントは多要素認証を使用しています',
+  'Sign in the way you normally do, then connect this provider in your account security settings.':
+    'いつもの方法でサインインしてから、アカウントのセキュリティ設定でこのプロバイダーを接続してください。',
+  'Could not sign in with this provider': 'このプロバイダーではサインインできませんでした',
+  'Try again, or sign in another way.': 'もう一度試すか、別の方法でサインインしてください。',
+  'This {provider} account belongs to another Appwrite account':
+    'この {provider} アカウントは別の Appwrite アカウントに属しています',
+  'Failed to connect {provider}': '{provider} の接続に失敗しました',
+  '{provider} connected': '{provider} を接続しました',
+  'Connect a provider to sign in with it.':
+    'プロバイダーを接続すると、それを使ってサインインできます。',
   'Password must be at least 8 characters':
     'パスワードは 8 文字以上で入力してください',
   "Save these recovery codes now. They won't be shown again.":

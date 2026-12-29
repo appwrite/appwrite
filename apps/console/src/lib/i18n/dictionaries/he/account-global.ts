@@ -283,8 +283,20 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'No payment methods': 'אין אמצעי תשלום',
   'Not linked': 'לא מקושר',
   'Old password': 'סיסמה נוכחית',
-  "Once you sign in via GitHub, you'll see it here.":
-    'לאחר שתתחברו דרך GitHub, תראו זאת כאן.',
+  'This account uses multi-factor authentication':
+    'החשבון הזה משתמש באימות רב-שלבי',
+  'Sign in the way you normally do, then connect this provider in your account security settings.':
+    'התחברו בדרך הרגילה, ולאחר מכן חברו את הספק הזה בהגדרות האבטחה של החשבון.',
+  'Could not sign in with this provider':
+    'לא ניתן היה להתחבר עם הספק הזה',
+  'Try again, or sign in another way.':
+    'נסו שוב, או התחברו בדרך אחרת.',
+  'This {provider} account belongs to another Appwrite account':
+    'חשבון {provider} הזה שייך לחשבון Appwrite אחר',
+  'Failed to connect {provider}': 'החיבור אל {provider} נכשל',
+  '{provider} connected': '{provider} חובר',
+  'Connect a provider to sign in with it.':
+    'חברו ספק כדי להתחבר באמצעותו.',
   'One-time codes will be sent to:': 'קודים חד-פעמיים יישלחו אל:',
   organization: 'ארגון',
   organizations: 'ארגונים',
