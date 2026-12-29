@@ -81,10 +81,15 @@ pub(crate) fn is_reported(site: &Document, deployment: &Document) -> bool {
             .any(|attribute| !deployment.string_or_empty(attribute).is_empty())
 }
 
-/// Leaves stopping a build to PHP when this process has no access to the jobs service that runs it.
+/// Stopping a build calls Jobs and removes its staged source from build storage.
 pub(crate) fn check_jobs(context: &mut ActionContext<'_>) -> Result<()> {
     let config = context.config();
-    if config.jobs_host.is_empty() || config.jobs_secret.expose().is_empty() {
+    if config.jobs_host.is_empty()
+        || config.jobs_secret.expose().is_empty()
+        || !appwrite_core::device::code_configured()
+        || context.is_shadow()
+        || appwrite_core::shadow::dry_run().is_some()
+    {
         return Err(context.refuse(Unported::DeploymentAccess));
     }
     Ok(())

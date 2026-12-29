@@ -238,6 +238,12 @@ pub enum Code {
     Builds,
 }
 
+/// Whether this service has an explicit code connection or a local code root.
+/// The default uploads device alone does not mean the service mounts builds.
+pub fn code_configured() -> bool {
+    !shared().0.code.is_empty() || env("_APP_RUST_STORAGE_CODE").is_some_and(|root| !root.is_empty())
+}
+
 /// `deviceForSites` or `deviceForBuilds` of project `project_id`. `_APP_RUST_STORAGE_CODE` moves the
 /// folders out of `/storage`.
 pub fn code(folder: Code, project_id: &str) -> utopia_storage::Result<Arc<dyn Device>> {
