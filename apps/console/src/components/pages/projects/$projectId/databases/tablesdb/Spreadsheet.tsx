@@ -3,7 +3,6 @@ import type { TableColumn } from '@/lib/utils/database-columns'
 // Table spreadsheet UI (rows, columns, indexes, security, settings) for this database product.
 import { cn } from '@/lib/utils'
 import {
-  dropLoneMinus,
   buildSparseRowUpdatePayload,
   payloadForRowSave,
   resolveRowSaveTarget,
@@ -620,10 +619,6 @@ function normalizeValueForColumn(
 ): string | number | bigint | boolean | unknown[] | null {
   if (value === null || value === undefined) return null
   const col = columnInfo as { array?: boolean; type?: string } | undefined
-  if (col?.type === 'bigint') {
-    if (value === '-') return null
-    if (Array.isArray(value)) return value.map((v) => (v === '-' ? null : v))
-  }
   if (!col?.array) return value as string | number | boolean | null
   if (Array.isArray(value)) return value
   if (typeof value === 'string') {
@@ -1538,6 +1533,7 @@ function RowEditDrawer({
         .filter((key): key is string => Boolean(key && !key.startsWith('$'))),
     )
     const missingRequiredFields: string[] = []
+    const invalidNumberFields: string[] = []
 
     columns.forEach((col) => {
       const columnInfo = col as Record<string, unknown>
@@ -1551,10 +1547,16 @@ function RowEditDrawer({
       if (!colKey || String(colKey).startsWith('$')) return
 
       const fieldKey = String(colKey)
-      if (columnInfo.type === 'bigint' && fieldKey in payload) {
-        payload[fieldKey] = dropLoneMinus(payload[fieldKey])
-      }
       const currentValue = payload[fieldKey]
+      // A minus with no digits yet stays in the form as text.
+      if (
+        columnInfo.type === 'bigint' &&
+        (currentValue === '-' ||
+          (Array.isArray(currentValue) && currentValue.includes('-')))
+      ) {
+        invalidNumberFields.push(fieldKey)
+        return
+      }
       const fieldType = getFieldType(
         fieldKey,
         currentValue as string | number | bigint | boolean | unknown[] | null,
@@ -1605,6 +1607,13 @@ function RowEditDrawer({
 
     if (missingRequiredFields.length > 0) {
       toast.error(`${t('Required fields')}: ${missingRequiredFields.join(', ')}`)
+      return
+    }
+
+    if (invalidNumberFields.length > 0) {
+      toast.error(
+        `${t('Enter a valid number')}: ${invalidNumberFields.join(', ')}`,
+      )
       return
     }
 
