@@ -396,6 +396,19 @@ impl Database {
     where
         F: Future<Output = Result<T>>,
     {
+        let deferral = &self.inner.toggles.deferral;
+        if let Some(encrypted) = deferral.get() {
+            // A write encodes what it read, so a filter that writes reads decoded values, which
+            // are not cached.
+            encrypted.prevent_caching();
+        }
+        deferral.with(None, self.invalidation_scope(future)).await
+    }
+
+    async fn invalidation_scope<T, F>(&self, future: F) -> Result<T>
+    where
+        F: Future<Output = Result<T>>,
+    {
         if self.context().is_some() {
             return future.await;
         }

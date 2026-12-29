@@ -382,6 +382,7 @@ fn the_query_cache_rehydrates_nested_document_payloads() {
             .create_collection(collection("parents", vec![], vec![], Some(vec![Permission::read(&Role::any())]), false))
             .await
             .unwrap();
+        database.create_collection(collection("children", vec![], vec![], None, false)).await.unwrap();
         let queries = vec![Query::limit(25)];
         let definition = database.get_collection("parents").await.unwrap();
         let hash = database.query_cache_field(Some(&definition), &queries, "", PermissionType::Read).unwrap().unwrap();
