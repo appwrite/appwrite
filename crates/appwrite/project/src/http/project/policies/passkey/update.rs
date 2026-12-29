@@ -1,8 +1,8 @@
 use crate::http::project::inputs::RelyingParty;
 use crate::http::project::stored;
 use crate::http::project::*;
-use crate::passkeys;
 use crate::unported::project_format;
+use appwrite_core::auth::passkeys;
 use appwrite_core::platform::{ActionContext, Audit, Reply};
 use appwrite_core::{Error, ErrorType, Result};
 use serde_json::Value;

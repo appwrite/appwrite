@@ -13,7 +13,8 @@
 //!
 //! OAuth2 sign-ins and session extensions are served for the providers
 //! [`oauth2`] has ported (the others are refused, so PHP serves them). Native
-//! ID token sign-ins support Apple and Google.
+//! ID token sign-ins support Apple and Google. Passkey sign-in uses a challenge
+//! and a short-lived token.
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Audit, Group, Labels, Limit, Module, Part, Route};
@@ -129,6 +130,7 @@ mod links;
 pub mod mock;
 #[doc(hidden)]
 pub mod oauth2;
+mod passkeys;
 mod receipts;
 pub mod unported;
 mod url;
@@ -230,6 +232,8 @@ mod tests {
             ("GET", "/v1/account/tokens/qr/:tokenId", "getQRToken"),
             ("GET", "/v1/account/tokens/qr/:tokenId/status", "getQRTokenStatus"),
             ("POST", "/v1/account/sessions/id-token", "createIdTokenSession"),
+            ("POST", "/v1/account/tokens/passkey", "createPasskeyToken"),
+            ("PUT", "/v1/account/tokens/passkey", "updatePasskeyToken"),
         ];
         assert_eq!(routes, expected);
     }
