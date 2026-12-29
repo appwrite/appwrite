@@ -124,6 +124,12 @@ class ClickHouse extends Adapter
             SETTINGS ttl_only_drop_parts = 0
             SQL);
 
+        // CREATE TABLE IF NOT EXISTS keeps the first default, so a changed retention is applied here.
+        $this->query(<<<SQL
+            ALTER TABLE {$events}
+            MODIFY COLUMN `retentionDays` UInt16 DEFAULT {$retention}
+            SQL);
+
         $this->query(<<<SQL
             CREATE TABLE IF NOT EXISTS {$hourly} (
                 `projectId` String,
