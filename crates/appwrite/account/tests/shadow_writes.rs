@@ -11,8 +11,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use appwrite_core::config::Config;
+use appwrite_core::database::list_cache::md5;
 use appwrite_core::platform::{DefaultHooks, Module, Platform};
 use appwrite_core::shadow::Shadow;
+use php_std::Value as CacheValue;
 use serde_json::{Value as Json, json};
 use support::{
     ADA, Answer, Arguments, CY, Commands, CountingCache, EVE, effects, messages, platform_configured, pools,
@@ -323,6 +325,38 @@ async fn account_writes_story() {
     let route = "/v1/account/sessions/oauth2/callback/:provider/:projectId";
     let body = json!({"code": "abcdef", "state": "s"});
     rig.write("POST", route, "/v1/account/sessions/oauth2/callback/mock/p1", &[], Some(body), 301).await;
+
+    // An app sends the ID token a provider gave it.
+    let keys = utopia_auth::jwt::generate_key_pair(2048).unwrap();
+    let cached = CacheValue::from_json(&json!({"key-1": keys.public_key}));
+    let issuer = "https://accounts.google.com";
+    let name = format!("oidc-jwks-pem:{}", md5("https://www.googleapis.com/oauth2/v3/certs"));
+    assert!(utopia_cache::Cache::from_arc(rig.cache.clone()).save(&name, &cached, "", 0).await.unwrap());
+    let part = |json: Json| {
+        let encoded = php_std::encoding::base64_encode(json.to_string().as_bytes());
+        encoded.replace('+', "-").replace('/', "_").replace('=', "")
+    };
+    let expiry = utopia_database::datetime::Timestamp::now().unix() + 3600;
+    let claims = json!({"iss": issuer, "aud": "app-1", "exp": expiry, "sub": "google-1", "email": "native@example.com",
+        "email_verified": true, "name": "Native"});
+    let input = format!("{}.{}", part(json!({"alg": "RS256", "kid": "key-1"})), part(claims));
+    let signature = utopia_auth::jwt::rs256(keys.private_key.as_bytes(), input.as_bytes()).unwrap();
+    let signature = php_std::encoding::base64_encode(&signature).replace('+', "-").replace('/', "_").replace('=', "");
+    let route = "/v1/account/sessions/id-token";
+    let body = json!({"provider": "google", "idToken": format!("{input}.{signature}")});
+    let first = rig.write("POST", route, route, &[], Some(body.clone()), 201).await;
+    let cookie = session_cookie(&first);
+    let headers = [("cookie", cookie.as_str())];
+    let second = rig.write("POST", route, route, &headers, Some(body.clone()), 201).await;
+    assert_eq!(first.body["userId"], second.body["userId"]);
+    assert_ne!(first.body["$id"], second.body["$id"]);
+    let session = |answer: &Answer| answer.body["$id"].as_str().unwrap().to_owned();
+    assert!(rig.project_db.get_document("sessions", &session(&first), Vec::new(), false).await.unwrap().is_empty());
+
+    // A different account cannot link this identity. The owner's new session survives.
+    let conflict = send_json(&rig.live, "POST", route, &[ADA], Some(&body)).await;
+    assert_eq!(conflict.status, 409);
+    assert!(!rig.project_db.get_document("sessions", &session(&second), Vec::new(), false).await.unwrap().is_empty());
 
     // Sessions are extended and end, an account is blocked and another deleted.
     let route = "/v1/account/sessions/:sessionId";

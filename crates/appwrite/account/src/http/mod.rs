@@ -68,7 +68,7 @@ pub const ROUTES: &[(Route, u8)] = &[
     (account::mfa::recovery_codes::get::ROUTE, 18),
     (account::mfa::challenges::create::ROUTE, 24),
     (account::mfa::challenges::update::ROUTE, 25),
-    (account::sessions::id_token::create::ROUTE, 0),
+    (account::sessions::id_token::create::ROUTE, 63),
     (account::passkeys::create::ROUTE, 0),
     (account::passkeys::verification::update::ROUTE, 0),
     (account::passkeys::list::ROUTE, 26),
