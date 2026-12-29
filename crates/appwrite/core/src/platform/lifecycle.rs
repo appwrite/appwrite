@@ -747,8 +747,14 @@ fn send(mut context: Context, mut response: Response, api: bool, action: bool) -
             context.events.deletes.clear();
             context.events.queued.clear();
         }
-        if stored_before_failing(&context) {
-            let job = shutdown::prepare_committed(context, response.status());
+        // A failed sign-in, recovery or MFA attempt is audited: the audits hook runs only for a success.
+        let failure = response
+            .extensions()
+            .get::<crate::telemetry::ErrorKind>()
+            .filter(|_| !context.failed)
+            .and_then(|kind| shutdown::failures::prepare(&context, kind.0, response.status().as_u16()));
+        if stored_before_failing(&context) || failure.is_some() {
+            let job = shutdown::prepare_committed(context, response.status(), failure);
             response.extensions_mut().insert(job);
         }
     }

@@ -2,6 +2,7 @@
 
 use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
+use Appwrite\Auth\Attempt;
 use Appwrite\Auth\AuthDevice;
 use Appwrite\Auth\Key;
 use Appwrite\Auth\SigningKey;
@@ -162,6 +163,7 @@ return function (Container $context): void {
     }, ['project', 'usageConnection']);
     $context->set('usagePolicy', fn () => new UsagePolicy(), []);
     $context->set('auditContext', fn () => new AuditContext(), []);
+    $context->set('authAttempt', fn () => new Attempt(), []);
 
     $context->set('impersonatorUser', function (string $mode, Document $project, Document $user, Request $request, Database $dbForProject, Database $dbForPlatform) {
         // A blocked actor keeps no capability, so the blocked check sees the actor

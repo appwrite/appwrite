@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Account\Http\Account\Sessions\Email;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Auth\Attempt;
 use Appwrite\Auth\AuthDevice;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\PasswordPwned;
@@ -108,6 +109,7 @@ class Create extends Action
             ->inject('authDevice')
             ->inject('publisherForDeletes')
             ->inject('mqtt')
+            ->inject('authAttempt')
             ->callback($this->action(...));
     }
 
@@ -136,6 +138,7 @@ class Create extends Action
         ?Document $authDevice,
         DeletePublisher $publisherForDeletes,
         Mqtt $mqtt,
+        Attempt $authAttempt,
     ): void {
         $email = \strtolower($email);
         $protocol = $request->getProtocol();
@@ -149,6 +152,9 @@ class Create extends Action
         $profile = $dbForProject->findOne('users', [
             Query::equal('email', [$email]),
         ]);
+        if (!$profile->isEmpty()) {
+            $authAttempt->setUser($profile);
+        }
 
         $userProofForPassword = ProofsPassword::createHash($profile->getAttribute('hash', $proofForPassword->getHash()->getName()), $profile->getAttribute('hashOptions', $proofForPassword->getHash()->getOptions()));
 
