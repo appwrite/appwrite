@@ -394,7 +394,7 @@ pub async fn file_key(
 pub async fn new_file_key(platform: &Database, project_internal_id: &str) -> Result<Value, String> {
     let unreadable = |e: String| format!("Unable to load the project key: {e}");
     let version = current(platform, project_internal_id).await.map_err(unreadable)?;
-    let project_key = key(platform, project_internal_id, version).await.map_err(unreadable)?;
+    let project_key = key(platform, platform, project_internal_id, version).await.map_err(unreadable)?;
     let file_key = Zeroizing::new(
         <[u8; FILE_KEY_LENGTH]>::try_from(utopia_auth::random_bytes(FILE_KEY_LENGTH).as_slice())
             .map_err(|_| "Key is not 32 bytes.")?,
