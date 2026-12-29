@@ -572,7 +572,7 @@ impl Database {
         };
 
         let joined = Arc::new(Encrypted::default());
-        let value = self.inner.toggles.joined_reads.with(Some(joined.clone()), callback()).await;
+        let value = self.inner.toggles.joined_reads.with(Some(joined.clone()), Box::pin(callback())).await;
         if !joined.is_cacheable()
             && let Some(outer) = self.inner.toggles.joined_reads.get()
         {

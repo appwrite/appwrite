@@ -403,6 +403,7 @@ impl Database {
         let preparation = if has_relationships { self.nested_preparation(None, false) } else { None };
         let mut input: Vec<(usize, Document)> = Vec::with_capacity(documents.len());
         for (position, document) in documents.into_iter().enumerate() {
+            let document = Box::pin(self.decode_read_as_stored(&collection, document)).await?;
             input.push((position, self.prepare_nested_copy(&collection, document, preparation.as_ref()).await?));
         }
 

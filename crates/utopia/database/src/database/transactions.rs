@@ -396,13 +396,14 @@ impl Database {
     where
         F: Future<Output = Result<T>>,
     {
-        let deferral = &self.inner.toggles.deferral;
-        if let Some(encrypted) = deferral.get() {
-            // A write encodes what it read, so a filter that writes reads decoded values, which
-            // are not cached.
-            encrypted.prevent_caching();
-        }
-        deferral.with(None, self.invalidation_scope(future)).await
+        // Boxed: inline, unoptimized builds copy the future into every layer around it.
+        let scope = Box::pin(self.invalidation_scope(future));
+        let toggles = &self.inner.toggles;
+        let Some(encrypted) = toggles.deferral.get() else { return scope.await };
+        // A write encodes what it read, so a filter that writes reads decoded values, which are
+        // not cached.
+        encrypted.prevent_caching();
+        toggles.deferral.with(None, toggles.read_as_stored.with(Some(encrypted), scope)).await
     }
 
     async fn invalidation_scope<T, F>(&self, future: F) -> Result<T>

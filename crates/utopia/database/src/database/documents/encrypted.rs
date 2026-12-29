@@ -53,10 +53,19 @@ pub(crate) struct Deferred {
     pub(crate) embedding: Vec<String>,
 }
 
+/// An attribute a read left as stored.
+#[derive(Debug, Clone)]
+struct Read {
+    held: Held,
+    stored: Value,
+    /// The document it was read with.
+    document: Document,
+}
+
 #[derive(Debug, Default)]
 struct Reads {
     /// By collection and document id.
-    values: HashMap<(String, String), Vec<(Held, Value)>>,
+    values: HashMap<(String, String), Vec<Read>>,
     prevented: bool,
 }
 
@@ -112,7 +121,11 @@ impl Encrypted {
         let mut reads = self.reads();
         let values = reads.values.entry((collection.to_owned(), id)).or_default();
         for held in attributes {
-            values.push((held.clone(), document.get_str(&held.key).cloned().unwrap_or(Value::Null)));
+            values.push(Read {
+                held: held.clone(),
+                stored: document.get_str(&held.key).cloned().unwrap_or(Value::Null),
+                document: Document::from_array_unchecked(document.clone()),
+            });
         }
     }
 
@@ -125,6 +138,17 @@ impl Encrypted {
                 self.keep(&String::from_utf8_lossy(collection.as_bytes()), node, &place.attributes);
             }
         }
+    }
+
+    /// Where `value` was read as stored: its collection, and the read.
+    fn source_of(&self, value: &Value) -> Option<(String, Read)> {
+        let holds = |stored: &Value| match stored {
+            Value::Array(values) => values.values().any(|stored| stored == value),
+            stored => stored == value,
+        };
+        self.reads().values.iter().find_map(|((collection, _), reads)| {
+            Some((collection.clone(), reads.iter().find(|r| holds(&r.stored))?.clone()))
+        })
     }
 
     /// Keeps the document that is read from being cached: it may embed values that are decoded.
@@ -185,7 +209,7 @@ impl Reads {
         };
         let name = String::from_utf8_lossy(collection.as_bytes()).into_owned();
         let mut attributes: Vec<Held> = Vec::new();
-        for (held, stored) in self.values.get(&(name, id)).into_iter().flatten() {
+        for Read { held, stored, .. } in self.values.get(&(name, id)).into_iter().flatten() {
             if row.get_str(&held.key) == Some(stored) && !attributes.iter().any(|a| a.key == held.key) {
                 attributes.push(held.clone());
             }
@@ -294,14 +318,73 @@ impl Database {
             .collect())
     }
 
-    /// `document` with the values it holds as stored at `places` decoded (`decrypt()`).
-    pub(crate) async fn decrypt(&self, mut document: Document, places: &[Place]) -> Result<Document> {
+    /// Whether every filter the places name is known here (`isFilter()`).
+    pub(super) fn has_filters_of(&self, places: &[Place]) -> bool {
+        let known = |name: &String| {
+            let codecs = self.settings().codecs.clone();
+            codecs.is_some_and(|c| c.read().unwrap_or_else(|e| e.into_inner()).get(name).is_some())
+                || Database::global_filter(name).is_some()
+        };
+        places.iter().flat_map(|place| &place.attributes).flat_map(|held| &held.filters).all(known)
+    }
+
+    /// `document`, which is to be written, with what it holds as stored because a running filter
+    /// read it so decoded (`decodeReadAsStored()`). The write would encode it once more, and see
+    /// it as a change.
+    pub(crate) async fn decode_read_as_stored(
+        &self,
+        collection: &Collection,
+        mut document: Document,
+    ) -> Result<Document> {
+        let toggles = &self.inner.toggles;
+        let Some(encrypted) = toggles.deferral.get().or_else(|| toggles.read_as_stored.get()) else {
+            return Ok(document);
+        };
+        for attribute in collection.attributes()? {
+            if !attribute.filters.iter().any(|filter| filter == ENCRYPT) {
+                continue;
+            }
+            match document.raw(&attribute.key).cloned() {
+                Some(Value::Array(mut values)) if attribute.array => {
+                    for key in values.keys().map(|key| key.to_owned()).collect::<Vec<_>>() {
+                        if let Some(value) = values.get(&key)
+                            && let Some(decoded) = self.decode_source(&encrypted, value).await?
+                        {
+                            values.set(key, decoded);
+                        }
+                    }
+                    document.put(attribute.key.as_str(), Value::Array(values));
+                }
+                Some(value) => {
+                    if let Some(decoded) = self.decode_source(&encrypted, &value).await? {
+                        document.put(attribute.key.as_str(), decoded);
+                    }
+                }
+                None => {}
+            }
+        }
+        Ok(document)
+    }
+
+    async fn decode_source(&self, encrypted: &Encrypted, value: &Value) -> Result<Option<Value>> {
+        if !matches!(value, Value::Str(_)) {
+            return Ok(None);
+        }
+        let Some((collection, read)) = encrypted.source_of(value) else { return Ok(None) };
+        encrypted.prevent_caching();
+        let decode = Box::pin(self.decode_all(&read.held, value.clone(), &read.document, &collection));
+        self.inner.toggles.deferral.with(None, decode).await.map(Some)
+    }
+
+    /// `document`, of `collection`, with the values it holds as stored at `places` decoded
+    /// (`decrypt()`).
+    pub(crate) async fn decrypt(&self, collection: &str, mut document: Document, places: &[Place]) -> Result<Document> {
         for place in places {
             let Some(node) = at(document.as_array(), &place.path) else { continue };
             let mut node = Document::from_array_unchecked(node.clone());
+            let collection = if place.path.is_empty() { collection.to_owned() } else { node.collection().to_owned() };
             for held in &place.attributes {
                 let stored = node.raw(&held.key).cloned().unwrap_or(Value::Null);
-                let collection = node.collection().to_owned();
                 let decoded = match stored {
                     Value::Array(mut values) if held.array => {
                         for key in values.keys().map(|key| key.to_owned()).collect::<Vec<_>>() {
