@@ -815,7 +815,11 @@ final class V25Test extends TestCase
         foreach (['monitors', 'schedules'] as $id) {
             $database->createCollection(Collection::create(
                 id: $id,
-                attributes: \array_values($collections[$id]['attributes']),
+                // Not a schedule's encrypted data, which would need the project keys of a platform database
+                attributes: \array_values(\array_filter(
+                    $collections[$id]['attributes'],
+                    static fn (Attribute $attribute): bool => !\in_array('encrypt', $attribute->filters, true)
+                )),
                 indexes: \array_values($collections[$id]['indexes']),
             ));
         }
