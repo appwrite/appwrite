@@ -378,7 +378,7 @@ impl Database {
     /// Fails ([`crate::Kind::NotFound`]) for an unknown filter (`Filter
     /// "<name>" not found for attribute "<key>"`), and as a filter does.
     pub async fn decode(&self, collection: &Collection, document: Document, selections: &[String]) -> Result<Document> {
-        let outer = self.inner.toggles.deferral.get();
+        let outer = self.deferred_to();
         let encrypted = outer.clone().unwrap_or_default();
         let (document, deferred) =
             Box::pin(self.decode_deferred(collection, document, selections, None, &encrypted)).await?;
@@ -665,13 +665,12 @@ impl Database {
         document: Document,
         collections: &[(String, Collection)],
     ) -> Result<Document> {
-        let deferral = &self.inner.toggles.deferral;
-        if let Some(encrypted) = deferral.get() {
+        if let Some(encrypted) = self.deferred_to() {
             // The document has these values under another name than they were read with, so they
             // are decoded now.
             encrypted.prevent_caching();
         }
-        deferral.with(None, Box::pin(self.decode_joined(document, collections))).await
+        self.inner.toggles.deferral.with(None, Box::pin(self.decode_joined(document, collections))).await
     }
 
     async fn decode_joined(&self, mut document: Document, collections: &[(String, Collection)]) -> Result<Document> {

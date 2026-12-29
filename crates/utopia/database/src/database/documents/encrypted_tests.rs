@@ -811,9 +811,9 @@ fn a_filter_cannot_page_by_an_encrypted_attribute() {
     });
 }
 
-/// [`Wrap`], and writes a row of `parents`, which has encrypted attributes, for each token it decodes.
-/// That row embeds children too, whose tokens it writes none for.
-struct Audited(Wrap, AtomicBool);
+/// [`Wrap`], and for each token it decodes writes a row of `children` with the token of `c2`, read
+/// through the handle it has. It writes none for the tokens of these two.
+struct Audited(Wrap, AtomicBool, Database);
 
 #[async_trait::async_trait]
 impl Filter for Audited {
@@ -823,7 +823,8 @@ impl Filter for Audited {
 
     async fn decode(&self, value: Value, on: &Document, db: &Database, key: &str, name: &str) -> Result<Value> {
         if key == "token" && !self.1.swap(true, Ordering::SeqCst) {
-            db.create_document("parents", doc(vec![("name", s("audit")), ("secret", s("read"))])).await?;
+            let token = self.2.get_document("children", "c2", Vec::new(), false).await?.raw("token").cloned().unwrap();
+            db.create_document("children", doc(vec![("parent", s("audit")), ("token", token)])).await?;
             self.1.store(false, Ordering::SeqCst);
         }
         self.0.decode(value, on, db, key, name).await
@@ -839,14 +840,19 @@ fn the_encrypt_decode_writes_in_a_read_of_a_filter() {
     let filters = Filters::new(Gives::Children);
     block_on(async {
         let fixture = Fixture::new().await;
-        Database::add_filter(ENCRYPT, Arc::new(Audited(Wrap(filters.decoded.clone()), AtomicBool::new(false))));
+        let audited = Audited(Wrap(filters.decoded.clone()), AtomicBool::new(false), fixture.db.clone());
+        Database::add_filter(ENCRYPT, Arc::new(audited));
         // The adapter both handles use has one authorization.
         let other = fixture.other();
         other.set_authorization(fixture.db.authorization());
         Database::add_filter("children", Arc::new(Special(Act::ReadThrough(other))));
-        fixture.read("teams", "p1").await;
-        let audits = vec![Query::equal("name", ["audit"])];
-        assert_eq!(fixture.db.find("parents", audits, PermissionType::Read).await.unwrap().len(), 2);
+        fixture.db.get_document("teams", "p1", Vec::new(), false).await.unwrap();
+
+        Database::add_filter(ENCRYPT, Arc::new(Wrap(filters.decoded.clone())));
+        let audits = vec![Query::equal("parent", ["audit"])];
+        let audits = fixture.db.find("children", audits, PermissionType::Read).await.unwrap();
+        let written: Vec<_> = audits.iter().map(|row| row.get("token").cloned().unwrap()).collect();
+        assert_eq!(written, [s("child-two"), s("child-two")]);
     });
 }
 

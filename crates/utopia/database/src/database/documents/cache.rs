@@ -524,10 +524,7 @@ impl Database {
         let cache = self.cache();
         // A running filter reads encrypted values as stored, and a cached result would not say which
         // these are.
-        if self.inner.toggles.deferral.get().is_some()
-            || self.inner.adapter.in_transaction()
-            || !cache.supports_versioning()
-        {
+        if self.deferred_to().is_some() || self.inner.adapter.in_transaction() || !cache.supports_versioning() {
             return callback().await;
         }
 

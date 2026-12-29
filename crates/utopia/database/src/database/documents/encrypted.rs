@@ -326,6 +326,12 @@ impl Database {
         DECODING.with(true, self.inner.toggles.deferral.with(Some(encrypted.clone()), decode)).await
     }
 
+    /// What a read now leaves its encrypted values to, `None` when it decodes them: outside a
+    /// filter, and in the decode of `encrypt`, which may write what it reads (`deferredTo()`).
+    pub(crate) fn deferred_to(&self) -> Option<Arc<Encrypted>> {
+        if DECODING.get() { self.inner.toggles.deferral.get() } else { None }
+    }
+
     /// Refuses a cursor to page by an encrypted attribute while a filter decodes a document
     /// (`assertCursorIsDecoded()`): the cursor holds its value as stored, and would be encoded
     /// once more.
