@@ -305,7 +305,7 @@ final class EncryptWriteTest extends TestCase
         $stored = $this->stored($database, 'videosDrmKeys', 'one', 'value');
         $this->assertSame(['data', 'iv', 'tag', 'key'], \array_keys($stored));
         $this->assertSame($sequence . ':1', $stored['key']);
-        $this->assertStringNotContainsString('00112233445566778899aabbccddeeff', \json_encode($stored));
+        $this->assertStringNotContainsString('00112233445566778899aabbccddeeff', (string) \json_encode($stored));
         $this->assertSame('00112233445566778899aabbccddeeff', $this->read($database, 'videosDrmKeys', 'one', 'value'));
     }
 
@@ -319,7 +319,7 @@ final class EncryptWriteTest extends TestCase
         $this->assertSame(['data', 'method', 'iv', 'tag', 'version'], \array_keys($stored));
         $this->assertSame('aes-128-gcm', $stored['method']);
         $this->assertArrayNotHasKey('key', $stored);
-        $this->assertStringNotContainsString('00112233445566778899aabbccddeeff', \json_encode($stored));
+        $this->assertStringNotContainsString('00112233445566778899aabbccddeeff', (string) \json_encode($stored));
         $this->assertSame('00112233445566778899aabbccddeeff', $this->read($database, 'videosDrmKeys', 'one', 'value'));
     }
 
