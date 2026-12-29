@@ -295,6 +295,55 @@ final class EncryptWriteTest extends TestCase
         $this->read($beta, 'secrets', 'one', 'secret');
     }
 
+    public function testADrmContentKeyIsWrittenWithItsProjectKeyAndReadsBack(): void
+    {
+        $sequence = $this->newProject('alpha');
+        $database = $this->projectDatabase($sequence);
+        $this->drmKeys($database);
+        $this->storeDrmKey($database);
+
+        $stored = $this->stored($database, 'videosDrmKeys', 'one', 'value');
+        $this->assertSame(['data', 'iv', 'tag', 'key'], \array_keys($stored));
+        $this->assertSame($sequence . ':1', $stored['key']);
+        $this->assertStringNotContainsString('00112233445566778899aabbccddeeff', \json_encode($stored));
+        $this->assertSame('00112233445566778899aabbccddeeff', $this->read($database, 'videosDrmKeys', 'one', 'value'));
+    }
+
+    public function testADrmContentKeyOfADedicatedDatabaseIsWrittenWithTheServerKeyAndReadsBack(): void
+    {
+        $database = $this->dedicated();
+        $this->drmKeys($database);
+        $this->storeDrmKey($database);
+
+        $stored = $this->stored($database, 'videosDrmKeys', 'one', 'value');
+        $this->assertSame(['data', 'method', 'iv', 'tag', 'version'], \array_keys($stored));
+        $this->assertSame('aes-128-gcm', $stored['method']);
+        $this->assertArrayNotHasKey('key', $stored);
+        $this->assertStringNotContainsString('00112233445566778899aabbccddeeff', \json_encode($stored));
+        $this->assertSame('00112233445566778899aabbccddeeff', $this->read($database, 'videosDrmKeys', 'one', 'value'));
+    }
+
+    public function testADrmContentKeyWrittenInOneProjectDoesNotReadInAnother(): void
+    {
+        $alpha = $this->projectDatabase($this->newProject('alpha'));
+        $beta = $this->projectDatabase($this->newProject('beta'));
+        $this->drmKeys($alpha);
+        $this->drmKeys($beta);
+        $this->storeDrmKey($alpha);
+        $raw = $this->skip(fn () => $alpha->skipFilters(fn () => $alpha->getDocument('videosDrmKeys', 'one'), ['encrypt']))->getAttribute('value');
+        $this->storeRaw($beta, 'videosDrmKeys', [
+            '$id' => 'one',
+            'videoId' => 'v1',
+            'videoInternalId' => '1',
+            'scheme' => 'cenc',
+            'kid' => '0123456789abcdef0123456789abcdef',
+            'value' => $raw,
+        ]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->read($beta, 'videosDrmKeys', 'one', 'value');
+    }
+
     public function testAValueOfAProjectWithoutAKeyIsNeverWritten(): void
     {
         $sequence = $this->keylessProject('alpha');
@@ -659,6 +708,28 @@ final class EncryptWriteTest extends TestCase
         $database->createCollection(Collection::create(id: $id, attributes: [
             Attribute::string(key: 'secret', size: 16384, filters: ['encrypt']),
         ]));
+    }
+
+    private function drmKeys(Database $database): void
+    {
+        $schema = Config::getParam('collections', [])['projects']['videosDrmKeys'];
+        $database->createCollection(Collection::create(
+            id: 'videosDrmKeys',
+            attributes: $schema['attributes'],
+            indexes: $schema['indexes'],
+        ));
+    }
+
+    private function storeDrmKey(Database $database): void
+    {
+        $this->skip(fn () => $database->createDocument('videosDrmKeys', new Document([
+            '$id' => 'one',
+            'videoId' => 'v1',
+            'videoInternalId' => '1',
+            'scheme' => 'cenc',
+            'kid' => '0123456789abcdef0123456789abcdef',
+            'value' => '00112233445566778899aabbccddeeff',
+        ])));
     }
 
     /**

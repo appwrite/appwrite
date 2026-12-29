@@ -212,6 +212,56 @@ final class EncryptionTest extends TestCase
         $this->assertSame($plain, $streamed);
     }
 
+    public function testStoredBytesAreNotThePlaintextAndDecryptBack(): void
+    {
+        $project = $this->keyedProject('7');
+        $envelope = Encryption::create($this->projectKeys, $project);
+        $plain = 'pixels of a photo';
+        $file = $this->store($this->file('photo', $envelope), Encryption::cipher($envelope, $this->projectKeys, $project, 'photo'), $plain);
+
+        $stored = (string) $this->device->read($file->getAttribute('path'));
+        $this->assertNotSame($plain, $stored);
+        $this->assertStringNotContainsString($plain, $stored);
+        $this->assertSame($plain, $this->read($file, $project));
+    }
+
+    public function testAMultiSegmentFileDecryptsWhole(): void
+    {
+        $project = $this->project('7');
+        [$envelope, $cipher] = $this->wrap($project);
+        $plain = \random_bytes(Cipher::SEGMENT * 2 + 100);
+        $file = $this->store($this->file('video', $envelope), $cipher, $plain);
+
+        $this->assertSame($plain, $this->read($file, $project));
+    }
+
+    public function testATamperedSegmentDoesNotDecrypt(): void
+    {
+        $project = $this->project('7');
+        [$envelope, $cipher] = $this->wrap($project);
+        $file = $this->store($this->file('photo', $envelope), $cipher, 'pixels');
+        $stored = (string) $this->device->read($file->getAttribute('path'));
+        $stored[20] = $stored[20] === 'a' ? 'b' : 'a';
+        $this->device->write($file->getAttribute('path'), new Stream($stored), 'application/octet-stream');
+
+        $this->expectException(\Utopia\Storage\Exception\StorageException::class);
+        $this->read($file, $project);
+    }
+
+    public function testCopyWritesThePlaintext(): void
+    {
+        $project = $this->project('7');
+        [$envelope, $cipher] = $this->wrap($project);
+        $plain = \random_bytes(Cipher::SEGMENT * 2 + 100);
+        $file = $this->store($this->file('video', $envelope), $cipher, $plain);
+        $target = $this->root . '/plain';
+
+        new Encryption($file, $project, $this->projectKeys)->copy($this->device, $this->device, $target, 'application/octet-stream');
+
+        $this->assertSame($plain, (string) $this->device->read($target));
+        $this->assertNotSame($plain, (string) $this->device->read($file->getAttribute('path')));
+    }
+
     /**
      * @param array<string, mixed> $envelope
      */

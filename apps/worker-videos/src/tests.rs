@@ -15,7 +15,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value as Json, json};
 use tempfile::TempDir;
 use utopia_cache::{Cache, Memory as MemoryCache};
-use utopia_compression::{Algorithm as _, Zstd};
+use utopia_compression::{Algorithm as _, Gzip, Zstd};
 use utopia_database::adapter::memory::Memory;
 use utopia_database::database::Hook;
 use utopia_database::event::Event;
@@ -445,20 +445,47 @@ async fn a_source_is_copied_as_plain_as_it_was_uploaded() {
     let wrapped = STANDARD.encode(cipher.wrap(MASTERS[0].as_bytes()).unwrap());
     let segments = |key: Json| json!({"openSSLCipher": Cipher::NAME, "metadata": {"encryption": key}});
     let zstd = Zstd::default().compress(b"a film").unwrap();
+    let gzip = Gzip.compress(b"a film").unwrap();
+    // Two full segments and a short last one, so a copy has to open each of them.
+    let film: Vec<u8> = (0..(Cipher::SEGMENT * 2 + 100) as usize).map(|at| b'a' + (at % 26) as u8).collect();
+    let spanned = cipher.encrypt(&film, 0, true).unwrap();
+    let sealed_zstd = cipher.encrypt(&zstd, 0, true).unwrap();
+    let sealed_gzip = cipher.encrypt(&gzip, 0, true).unwrap();
 
     let file_key = [9; 32];
     let project_key = [5; 32];
     let owned = Cipher::new(&file_key).unwrap().encrypt(b"a film", 0, true).unwrap();
+    let owned_film = Cipher::new(&file_key).unwrap().encrypt(&film, 0, true).unwrap();
     let sealed = seal(&project_key, &file_key, b"");
+    // Files keep metadata as a JSON string; the json filter may leave it that way.
+    let stored = json!({"encryption": {"key": wrapped.clone(), "version": "1"}}).to_string();
 
     let cases = [
         ("plain", b"a film".to_vec(), json!({})),
         ("long key", b"7LiTvjyi".to_vec(), whole("1", "a4bcd4a310f072cdcc0aa8bc751c7008")),
         ("short key", b"y3j9/Cv2".to_vec(), whole("2", "c05f4fb91e9ab00429c3b078c06dac38")),
-        ("segments", segmented.clone(), segments(json!({"key": wrapped, "version": "1"}))),
-        ("project key", owned.clone(), segments(json!({"key": sealed, "projectKey": "7:1"}))),
-        ("compressed", zstd, json!({"algorithm": "zstd"})),
+        ("segments", segmented.clone(), segments(json!({"key": wrapped.clone(), "version": "1"}))),
+        ("metadata string", segmented.clone(), json!({"openSSLCipher": Cipher::NAME, "metadata": stored})),
+        ("project key", owned.clone(), segments(json!({"key": sealed.clone(), "projectKey": "7:1"}))),
+        ("several segments", spanned.clone(), segments(json!({"key": wrapped.clone(), "version": "1"}))),
+        (
+            "several segments under a project key",
+            owned_film,
+            segments(json!({"key": sealed.clone(), "projectKey": "7:1"})),
+        ),
+        ("compressed", zstd.clone(), json!({"algorithm": "zstd"})),
+        ("gzip", gzip.clone(), json!({"algorithm": "gzip"})),
         ("never compressed", b"a film".to_vec(), json!({"algorithm": "zstd"})),
+        (
+            "encrypted and zstd",
+            sealed_zstd,
+            json!({"openSSLCipher": Cipher::NAME, "algorithm": "zstd", "metadata": {"encryption": {"key": wrapped.clone(), "version": "1"}}}),
+        ),
+        (
+            "encrypted and gzip",
+            sealed_gzip,
+            json!({"openSSLCipher": Cipher::NAME, "algorithm": "gzip", "metadata": {"encryption": {"key": wrapped, "version": "1"}}}),
+        ),
     ];
     let refused = [
         ("tampered", b"7LiTvjyj".to_vec(), whole("1", "a4bcd4a310f072cdcc0aa8bc751c7008")),
@@ -473,7 +500,7 @@ async fn a_source_is_copied_as_plain_as_it_was_uploaded() {
         let file = fields.as_object_mut().unwrap();
         file.insert("$id".into(), json!("f1"));
         file.insert("path".into(), json!(path));
-        file.insert("sizeOriginal".into(), json!(6));
+        file.insert("sizeOriginal".into(), json!(if name.starts_with("several segments") { film.len() } else { 6 }));
         let file = attributes(&fields);
         let encryption =
             Encryption { file: &file, project: "7", platform: &bench.platform, masters: bench.service.masters };
@@ -483,7 +510,12 @@ async fn a_source_is_copied_as_plain_as_it_was_uploaded() {
     };
     for case in cases {
         let (name, opened) = open(case).await;
-        assert_eq!(opened.unwrap(), "a film", "{name}");
+        let opened = opened.unwrap();
+        if name.starts_with("several segments") {
+            assert_eq!(opened.as_bytes(), film.as_slice(), "{name}");
+        } else {
+            assert_eq!(opened, "a film", "{name}");
+        }
     }
     for case in refused {
         let (name, opened) = open(case).await;
@@ -1127,4 +1159,233 @@ async fn a_key_that_no_longer_opens_is_neither_used_nor_replaced() {
         assert_eq!((bench.noted("encoded"), bench.noted("handed")), (String::new(), String::new()));
         assert_eq!(bench.stored(), BTreeMap::new());
     }
+}
+
+/// Seals `plain` as the PHP encrypt filter does on a dedicated database: AES-128-GCM under
+/// `_APP_OPENSSL_KEY_V1`, which OpenSSL cuts to sixteen bytes.
+fn seal_legacy(plain: &[u8]) -> String {
+    use aes_gcm::aead::{AeadInPlace as _, KeyInit as _};
+    let (iv, mut sealed) = ([7; 12], plain.to_vec());
+    let tag = aes_gcm::Aes128Gcm::new(b"a master key lon".into())
+        .encrypt_in_place_detached(&iv.into(), b"", &mut sealed)
+        .unwrap();
+    json!({
+        "data": STANDARD.encode(&sealed), "method": "aes-128-gcm", "iv": hex::encode(iv), "tag": hex::encode(tag),
+        "version": "1",
+    })
+    .to_string()
+}
+
+async fn keys_on(namespace: &str, tenant: Option<Value>) -> Database {
+    let store = Arc::new(Memory::new());
+    let cache = Arc::new(Cache::from_dyn(Arc::new(MemoryCache::new())));
+    let db = build_database(store, cache, "appwrite", namespace, tenant).unwrap();
+    db.set_metadata("projectSequence", Value::from("7"));
+    db.set_metadata("encryptionKeyVersion", Value::Int(1));
+    db.create(None).await.unwrap();
+    let path = format!("{}/../../app/config/collections/projects.json", env!("CARGO_MANIFEST_DIR"));
+    let projects: Json = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let definition = json!({
+        "$id": "videosDrmKeys", "name": "videosDrmKeys",
+        "attributes": projects["videosDrmKeys"]["attributes"], "indexes": projects["videosDrmKeys"]["indexes"],
+    });
+    let Value::Array(fields) = document::value(&definition).unwrap() else { unreachable!() };
+    db.create_collection(Collection::from_array(fields).unwrap()).await.unwrap();
+    db
+}
+
+#[utopia_async::test]
+async fn a_dedicated_database_stores_a_content_key_under_the_server_key() {
+    let _bench = Bench::new(Some("exit 1")).await;
+    let db = keys_on("", None).await;
+    db.create_document(
+        "videosDrmKeys",
+        attributes(&json!({
+            "$id": "k1", "videoId": "v1", "videoInternalId": "1", "scheme": "cenc",
+            "kid": "0123456789abcdef0123456789abcdef", "value": "00112233445566778899aabbccddeeff",
+        })),
+    )
+    .await
+    .unwrap();
+
+    let opened = db.get_document("videosDrmKeys", "k1", Vec::new(), false).await.unwrap();
+    assert_eq!(opened.text("value"), "00112233445566778899aabbccddeeff");
+    let raw = handle_without_filters(&db);
+    let sealed = raw.get_document("videosDrmKeys", "k1", Vec::new(), false).await.unwrap().text("value");
+    let envelope: Json = serde_json::from_str(&sealed).unwrap();
+    assert_eq!((&envelope["method"], &envelope["version"]), (&json!("aes-128-gcm"), &json!("1")));
+    assert!(envelope.get("key").is_none(), "{sealed}");
+    assert!(!sealed.contains("00112233445566778899aabbccddeeff"), "{sealed}");
+}
+
+#[utopia_async::test]
+async fn shared_tables_store_a_content_key_under_the_tenant_project_key() {
+    let _bench = Bench::new(Some("exit 1")).await;
+    let db = keys_on("", Some(Value::from("7"))).await;
+    db.create_document(
+        "videosDrmKeys",
+        attributes(&json!({
+            "$id": "k1", "videoId": "v1", "videoInternalId": "1", "scheme": "cenc",
+            "kid": "0123456789abcdef0123456789abcdef", "value": "00112233445566778899aabbccddeeff",
+        })),
+    )
+    .await
+    .unwrap();
+
+    let opened = db.get_document("videosDrmKeys", "k1", Vec::new(), false).await.unwrap();
+    assert_eq!(opened.text("value"), "00112233445566778899aabbccddeeff");
+    let raw = handle_without_filters(&db);
+    let sealed = raw.get_document("videosDrmKeys", "k1", Vec::new(), false).await.unwrap().text("value");
+    let envelope: Json = serde_json::from_str(&sealed).unwrap();
+    assert_eq!(&envelope["key"], &json!("7:1"));
+    assert!(envelope.get("method").is_none() && envelope.get("version").is_none(), "{sealed}");
+}
+
+/// A handle on the same rows that does not run the encrypt filter, so the stored form can be read.
+fn handle_without_filters(db: &Database) -> Database {
+    let raw = Database::new(db.adapter().clone(), db.cache());
+    raw.set_authorization(db.authorization());
+    raw.set_database(&db.database());
+    raw.set_namespace(&db.namespace());
+    raw.set_shared_tables(db.shared_tables());
+    if db.shared_tables() {
+        raw.set_tenant(db.tenant());
+        raw.set_global_collections(&db.global_collections());
+    }
+    raw.filters().write().unwrap().register(Arc::new(Callback::new("encrypt", Ok, Ok))).unwrap();
+    raw
+}
+
+#[utopia_async::test]
+async fn a_key_stored_under_the_server_key_still_opens() {
+    let mut bench = Bench::new(Some(STAGE)).await;
+    bench.packager(PACKAGER);
+    let source = bench.upload("film.mp4", PROBE.as_bytes()).await;
+    let video = bench.video(&source).await;
+    let stored = seal_legacy(b"00112233445566778899aabbccddeeff");
+    let key = attributes(&json!({
+        "$id": "k1", "videoId": "v1", "videoInternalId": video.internal_id(), "scheme": "cenc",
+        "kid": "0123456789abcdef0123456789abcdef", "value": stored, "iv": "",
+    }));
+    let raw = handle(&bench.store);
+    raw.filters().write().unwrap().register(Arc::new(Callback::new("encrypt", Ok, Ok))).unwrap();
+    raw.create_document("videosDrmKeys", key).await.unwrap();
+
+    let rendition = bench.encrypted(&video, "r1", "dash", "cenc").await;
+    bench.encode(&video, &rendition).await.unwrap();
+
+    let ready = bench.get("videosRenditions", "r1").await;
+    assert_eq!(ready.text("status"), "ready");
+    let opened = bench.rows("videosDrmKeys").await;
+    assert_eq!(opened[0].text("value"), "00112233445566778899aabbccddeeff");
+    assert_eq!(bench.noted("flags"), flags(&opened[0]));
+}
+
+#[utopia_async::test]
+async fn two_videos_are_encrypted_with_keys_of_their_own() {
+    let mut bench = Bench::new(Some(STAGE)).await;
+    bench.packager(PACKAGER);
+    let source = bench.upload("film.mp4", PROBE.as_bytes()).await;
+    let first = bench.video(&source).await;
+    let second = bench
+        .create(
+            "videos",
+            &source,
+            json!({"$id": "v2", "$permissions": ["read(\"user:u1\")", "update(\"user:u1\")"], "timelineStatus": status::PENDING}),
+        )
+        .await;
+
+    bench.encode(&first, &bench.encrypted(&first, "r1", "dash", "cenc").await).await.unwrap();
+    bench.encode(&second, &bench.encrypted(&second, "r2", "dash", "cenc").await).await.unwrap();
+
+    let keys = bench.rows("videosDrmKeys").await;
+    assert_eq!(keys.len(), 2);
+    let of = |video: &str| keys.iter().find(|key| key.text("videoId") == video).unwrap();
+    assert_ne!(of("v1").text("kid"), of("v2").text("kid"));
+    assert_ne!(of("v1").text("value"), of("v2").text("value"));
+}
+
+#[utopia_async::test]
+async fn a_rendition_that_has_to_be_encrypted_fails_without_the_packager() {
+    let mut bench = Bench::new(Some(STAGE)).await;
+    bench.service.shaka = Shaka::new().binary(bench.dir.path().join("missing-packager").to_str().unwrap());
+    let source = bench.upload("film.mp4", PROBE.as_bytes()).await;
+    let video = bench.video(&source).await;
+    let rendition = bench.encrypted(&video, "r1", "dash", "cenc").await;
+    let error = bench.encode(&video, &rendition).await.unwrap_err();
+    assert!(!error.to_string().is_empty(), "{error}");
+
+    let parked = bench.get("videosRenditions", "r1").await;
+    assert_eq!(parked.text("status"), "error");
+    assert_eq!(bench.stored(), BTreeMap::new());
+}
+
+/// A content key the encrypt filter wrote decrypts on read. A row whose stored
+/// form was changed afterwards does not, and the encode does not replace it.
+#[utopia_async::test]
+async fn a_tampered_content_key_does_not_decrypt() {
+    let mut bench = Bench::new(Some(STAGE)).await;
+    bench.packager(PACKAGER);
+    let source = bench.upload("film.mp4", PROBE.as_bytes()).await;
+    let video = bench.video(&source).await;
+    bench
+        .create(
+            "videosDrmKeys",
+            &Json::Null,
+            json!({
+                "$id": "k1", "videoId": "v1", "videoInternalId": video.internal_id(), "scheme": "cenc",
+                "kid": "0123456789abcdef0123456789abcdef", "value": "00112233445566778899aabbccddeeff",
+            }),
+        )
+        .await;
+    let opened = bench.rows("videosDrmKeys").await;
+    assert_eq!(opened[0].text("value"), "00112233445566778899aabbccddeeff");
+
+    let mut envelope: Json = serde_json::from_str(&bench.sealed().await[0].text("value")).unwrap();
+    let data = envelope["data"].as_str().unwrap().to_owned();
+    envelope["data"] = json!(format!("{}{}", if data.starts_with('A') { "B" } else { "A" }, &data[1..]));
+    let stored = envelope.to_string();
+    let raw = handle(&bench.store);
+    raw.filters().write().unwrap().register(Arc::new(Callback::new("encrypt", Ok, Ok))).unwrap();
+    raw.update_document("videosDrmKeys", "k1", attributes(&json!({"value": stored}))).await.unwrap();
+
+    let rendition = bench.encrypted(&video, "r1", "dash", "cenc").await;
+    let error = bench.encode(&video, &rendition).await.unwrap_err();
+    assert_eq!(error.to_string(), "Encrypted value of videosDrmKeys.value does not open with project key 7:1.");
+    assert_eq!(bench.get("videosRenditions", "r1").await.text("status"), "error");
+    assert_eq!(bench.sealed().await[0].text("value"), stored);
+    assert_eq!(bench.stored(), BTreeMap::new());
+}
+
+/// A content key sealed with another project's key does not decrypt here.
+#[utopia_async::test]
+async fn a_content_key_of_another_project_does_not_decrypt() {
+    let mut bench = Bench::new(Some(STAGE)).await;
+    bench.packager(PACKAGER);
+    let source = bench.upload("film.mp4", PROBE.as_bytes()).await;
+    let video = bench.video(&source).await;
+    bench
+        .create(
+            "videosDrmKeys",
+            &Json::Null,
+            json!({
+                "$id": "k1", "videoId": "v1", "videoInternalId": video.internal_id(), "scheme": "cenc",
+                "kid": "0123456789abcdef0123456789abcdef", "value": "00112233445566778899aabbccddeeff",
+            }),
+        )
+        .await;
+    let mut envelope: Json = serde_json::from_str(&bench.sealed().await[0].text("value")).unwrap();
+    envelope["key"] = json!("8:1");
+    let stored = envelope.to_string();
+    let raw = handle(&bench.store);
+    raw.filters().write().unwrap().register(Arc::new(Callback::new("encrypt", Ok, Ok))).unwrap();
+    raw.update_document("videosDrmKeys", "k1", attributes(&json!({"value": stored}))).await.unwrap();
+
+    let rendition = bench.encrypted(&video, "r1", "dash", "cenc").await;
+    let error = bench.encode(&video, &rendition).await.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Encrypted value of videosDrmKeys.value names project key 8:1, but is stored in project 7."
+    );
+    assert_eq!(bench.sealed().await[0].text("value"), stored);
 }
