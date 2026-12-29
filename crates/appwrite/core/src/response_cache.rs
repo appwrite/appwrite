@@ -140,6 +140,15 @@ impl Store {
         }
     }
 
+    /// Renews the time of an entry just served, which the TTL reads. Only the filesystem's is
+    /// written again: the request waits for this, and an entry the device drops refills on its
+    /// next miss.
+    pub async fn refresh(&self, key: &str, data: &Bytes) {
+        if self.device.is_none() {
+            self.save(key, data).await;
+        }
+    }
+
     /// `$cache->purge($key)`, and with a device its filesystem fallback too: PHP purges only the
     /// device, so a superseded entry left on the filesystem could be copied back and served on
     /// the device's next miss.

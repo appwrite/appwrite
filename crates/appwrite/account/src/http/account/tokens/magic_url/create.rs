@@ -98,7 +98,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         },
     )?;
     if deliverable {
-        context.enqueue_mail(&mail).await;
+        context.enqueue_mail_required(&mail).await?;
     }
 
     context.events().audit_resource = Some(format!("user/{}", recipient.id()));

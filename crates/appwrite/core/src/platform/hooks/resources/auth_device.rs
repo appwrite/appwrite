@@ -20,7 +20,10 @@ use crate::platform::context::Context;
 /// deleted without the device being touched: PHP purges the verified device
 /// from the cache and reads it again. A shadow process reads it past the
 /// cache instead, and purges nothing.
+///
+/// Like PHP's, the resource sets the request's permission state.
 pub(in crate::platform) async fn resolve(context: &mut Context) -> Result<Option<Device>> {
+    context.authorization.set_status(true);
     if context.project.auth("accountDevices") == Some(&Value::Bool(false)) {
         return Ok(None);
     }

@@ -3,7 +3,6 @@
 namespace Appwrite\Platform\Modules\Sites\Http\Templates;
 
 use Appwrite\Extend\Exception;
-use Appwrite\Functions\Runtimes;
 use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\SDK\AuthType;
@@ -14,7 +13,6 @@ use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
-use Utopia\System\System;
 use Utopia\Validator\Text;
 
 class Get extends Base
@@ -81,7 +79,7 @@ class Get extends Base
     {
         $stages = RuntimeStages::current();
         $catalog = Config::getParam('runtimes', []);
-        $enabled = Runtimes::allowList(System::getEnv('_APP_SITES_RUNTIMES', ''));
+        $enabled = Config::getParam('runtimes-enabled')['sites'];
         $now = new \DateTimeImmutable();
 
         foreach ($template['frameworks'] as &$framework) {

@@ -21,7 +21,7 @@ jobs:
       contents: read
       security-events: write
     name: Analyze
-    runs-on: gcrunner=${{ github.run_id }}-analyze-${{ strategy.job-index }}/runner=standard
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-analyze-{1}/runner=standard', github.run_id, strategy.job-index) || 'ubuntu-24.04' }}
 
     strategy:
       fail-fast: false

@@ -17,10 +17,11 @@
 
 #![allow(dead_code)]
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
@@ -334,9 +335,25 @@ fn openssl_key() {
     ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", OPENSSL_KEY) });
 }
 
+/// Project keys are read from one platform database per process, the last one named.
+static PLATFORM: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    static HELD: RefCell<Option<MutexGuard<'static, ()>>> = const { RefCell::new(None) };
+}
+
+/// Lets no other test name its platform database until this test's thread ends: every one
+/// here reads encrypted provider credentials.
+fn hold_platform() {
+    HELD.with_borrow_mut(|held| {
+        held.get_or_insert_with(|| PLATFORM.lock().unwrap_or_else(|e| e.into_inner()));
+    });
+}
+
 /// Seeds the databases, outside shadow mode.
 pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     openssl_key();
+    hold_platform();
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
     let databases =
         Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), std::time::Duration::ZERO);
@@ -344,6 +361,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     platform.create(None).await.unwrap();
     let projects = vec![
         Attribute::string("name", 128),
+        Attribute::integer("encryptionKeyVersion"),
         Attribute::string("database", 256),
         Attribute::string("region", 128),
         Attribute::string("teamInternalId", 64),
@@ -352,6 +370,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         filtered("keys", &["subQueryKeys"]),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();
+    project_keys(&platform).await;
     let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
     platform.create_collection(collection("keys", keys)).await.unwrap();
     let rules = vec![
@@ -365,8 +384,11 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         ("database", Value::from("database_db_main")),
         ("region", Value::from("default")),
         ("auths", Value::from("{}")),
+        ("encryptionKeyVersion", Value::Int(1)),
     ];
     let project = platform.create_document("projects", document("p1", &readers(&["any"]), &fields)).await.unwrap();
+    // Its key, made with it.
+    appwrite_core::database::project_keys::create(&platform, &sequence(&project), "p1", 1).await.unwrap();
 
     let mut p1 = appwrite_core::database::Project::empty();
     p1.id = "p1".to_owned();
@@ -681,4 +703,34 @@ pub fn query(query: &str) -> String {
         }
     }
     encoded
+}
+
+/// What the `encrypt` filter writes with: the `projectKeys` collection, the master key its rows
+/// are wrapped with, and the platform database they are read from until the state starts and
+/// names its own.
+async fn project_keys(platform: &Database) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before anything reads the environment. 32 bytes in base64, as `Wrapper\Env` needs.
+    ONCE.call_once(|| unsafe {
+        std::env::set_var("_APP_OPENSSL_KEY_V3", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+    });
+    let mut attributes: Vec<Attribute> = [
+        "projectInternalId",
+        "projectId",
+        "wrappedKey",
+        "wrapper",
+        "wrapperVersion",
+        "algorithm",
+        "status",
+        "retiredAt",
+    ]
+    .into_iter()
+    .map(|key| Attribute::string(key, 1024))
+    .collect();
+    attributes.push(Attribute::integer("version"));
+    platform.create_collection(collection("projectKeys", attributes)).await.unwrap();
+    // The console's key, made on install.
+    appwrite_core::database::project_keys::create(platform, "console", "console", 1).await.unwrap();
+    let reader = platform.clone();
+    appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(reader.clone())));
 }

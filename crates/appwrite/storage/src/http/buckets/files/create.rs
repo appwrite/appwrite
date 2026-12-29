@@ -19,7 +19,7 @@ use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::event::BucketContext;
 use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
-use appwrite_core::unported::refuse;
+use appwrite_core::resend::Resend;
 use appwrite_core::upload::File;
 use appwrite_core::validators::{CustomId, uid};
 use appwrite_core::{Error, ErrorType, Result};
@@ -102,6 +102,10 @@ struct UploadSession<'a> {
     chunks: i64,
     file_size: i64,
     meta: Map<String, Json>,
+    /// The file key `meta`'s envelope opens to, set before the chunk is stored.
+    cipher: Option<Cipher>,
+    /// The envelope an upload begun without one is encrypted under on completion.
+    late_envelope: Option<Json>,
     created_in_request: bool,
 }
 
@@ -174,9 +178,6 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 
     let mut meta = Map::new();
     meta.insert("content_type".to_owned(), Json::String(content_type.clone()));
-    if bool_attr(&bucket, bucket_attr::ENCRYPTION, true) {
-        meta.insert("encryption".to_owned(), encryption::create_envelope(context)?);
-    }
 
     let mut session = UploadSession {
         db: &db,
@@ -196,11 +197,13 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         chunks,
         file_size,
         meta,
+        cipher: None,
+        late_envelope: None,
         created_in_request: false,
     };
 
     let lock_key = format!("storage:file:{}:{}:{}", context.project.id, bucket.id(), session.file_id);
-    let lock = Distributed::new(context.state.lock.redis().clone(), lock_key, LOCK_TTL_SECONDS);
+    let lock = Distributed::new(context.state.lock.leases(), lock_key, LOCK_TTL_SECONDS);
     let acquired = lock
         .acquire(Wait::For(Duration::from_secs(LOCK_WAIT_SECONDS)))
         .await
@@ -219,7 +222,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 }
 
 impl UploadSession<'_> {
-    async fn run(&mut self, context: &mut Context, lock: &Distributed) -> Result<Response> {
+    async fn run(&mut self, context: &mut Context, lock: &Distributed<Resend>) -> Result<Response> {
         if let Some(response) = self.prepare(context).await? {
             return Ok(*response);
         }
@@ -250,14 +253,6 @@ impl UploadSession<'_> {
             .authorization()
             .skip(self.db.get_document(&self.collection, &self.file_id, Vec::new(), false))
             .await?;
-        // An unfinished upload whose key a project key wraps is PHP's to continue. Only the lock is taken so
-        // far, and it is released before the refusal leaves.
-        if encryption::project_keyed(&existing)
-            && contents::int(&existing, file_attr::CHUNKS_UPLOADED, 0)
-                != contents::int(&existing, file_attr::CHUNKS_TOTAL, 1)
-        {
-            return Err(refuse(context, contents::ProjectKey));
-        }
         // Past this point the storage device and database may be mutated: never fall back to PHP.
         context.commit();
 
@@ -281,6 +276,11 @@ impl UploadSession<'_> {
                 return Ok(Some(Box::new(model::respond(model::file(&existing)))));
             }
             return Ok(None);
+        }
+
+        // Only a new file gets a key: a resumed upload keeps its own. Refused here, nothing is stored.
+        if bool_attr(self.bucket, bucket_attr::ENCRYPTION, true) {
+            self.meta.insert("encryption".to_owned(), encryption::create_envelope(context).await?);
         }
 
         let mut device_meta = metadata::to_device_metadata(&self.meta);
@@ -332,9 +332,16 @@ impl UploadSession<'_> {
         let raw_bytes =
             utopia_async::fs::read(&self.file_tmp_name).await.map_err(|e| Error::internal(e.to_string()))?;
         let upload_bytes = if let Some(envelope) = self.meta.get("encryption").filter(|v| !v.is_null()).cloned() {
-            let cipher = encryption::unwrap_envelope(context, &envelope)?;
-            encrypt_chunk(&cipher, &raw_bytes, self.chunk, self.chunks, &mut self.meta)?
+            // A key that does not open fails here, before anything of the chunk is written.
+            let cipher = encryption::open_envelope(context, &self.file_id, &envelope).await?;
+            let encrypted = encrypt_chunk(&cipher, &raw_bytes, self.chunk, self.chunks, &mut self.meta)?;
+            self.cipher = Some(cipher);
+            encrypted
         } else {
+            // The bucket was encrypted since. Made before the chunk is stored: refused, the upload can still be finished.
+            if bool_attr(self.bucket, bucket_attr::ENCRYPTION, true) && self.file_size <= contents::READ_BUFFER {
+                self.late_envelope = Some(encryption::create_envelope(context).await?);
+            }
             raw_bytes
         };
 
@@ -422,10 +429,7 @@ impl UploadSession<'_> {
         metadata::apply_device_metadata(&mut self.meta, &device_meta);
 
         let info = self.storage.file_info(&self.path).await?;
-        let mut cipher = match self.meta.get("encryption").filter(|v| !v.is_null()) {
-            Some(envelope) => Some(encryption::unwrap_envelope(context, envelope)?),
-            None => None,
-        };
+        let mut cipher = self.cipher.clone();
 
         let has_existing = !existing.is_empty();
         let expected_size = match &cipher {
@@ -458,16 +462,13 @@ impl UploadSession<'_> {
         let strip = bool_attr(self.bucket, bucket_attr::STRIP_METADATA, false)
             && self.file_size <= contents::READ_BUFFER
             && METADATA_MIME_TYPES.contains(&mime_type.as_str());
-        let encrypt_now = cipher.is_none()
-            && bool_attr(self.bucket, bucket_attr::ENCRYPTION, true)
-            && self.file_size <= contents::READ_BUFFER;
 
         let mut written_size: Option<i64> = None;
-        if strip || algorithm != "none" || encrypt_now {
+        let late_envelope = self.late_envelope.take();
+        if strip || algorithm != "none" || late_envelope.is_some() {
             let initial_cipher = cipher.clone();
-            if encrypt_now {
-                let envelope = encryption::create_envelope(context)?;
-                cipher = Some(encryption::unwrap_envelope(context, &envelope)?);
+            if let Some(envelope) = late_envelope {
+                cipher = Some(encryption::open_envelope(context, &self.file_id, &envelope).await?);
                 self.meta.insert("encryption".to_owned(), envelope);
             }
             let stored = self

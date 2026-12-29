@@ -219,8 +219,13 @@ class Update extends Base
         }
 
         // Clients resend the runtime on every save, so only a switch is checked:
-        // a function stays editable on a deprecated runtime.
+        // a function stays editable on a runtime that is no longer enabled or is deprecated.
         if ($runtime !== $function->getAttribute('runtime')) {
+            $allowList = Config::getParam('runtimes-enabled')['functions'];
+            if (!empty($allowList) && !\in_array($runtime, $allowList, true)) {
+                throw new Exception(Exception::FUNCTION_RUNTIME_UNSUPPORTED, 'Runtime "' . $runtime . '" is not supported');
+            }
+
             RuntimeStages::current()->assertSelectable($runtime, new \DateTimeImmutable(), 'functions');
         }
 

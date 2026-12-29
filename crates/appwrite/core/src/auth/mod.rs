@@ -5,6 +5,7 @@ pub mod device;
 pub mod identity;
 pub mod jwt;
 pub mod otp_token;
+pub mod passkeys;
 pub mod proofs;
 pub mod roles;
 pub mod session;

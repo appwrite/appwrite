@@ -2808,6 +2808,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Failed to disconnect installation': 'ניתוק ההתקנה נכשל',
   'Failed to load DNS instructions. Please try again.':
     'טעינת הוראות ה-DNS נכשלה. נסו שוב.',
+  'The resource counts could not be loaded. You can still start the migration.':
+    'לא ניתן היה לטעון את ספירת המשאבים. עדיין אפשר להתחיל את המיגרציה.',
   'Failed to load report': 'טעינת הדוח נכשלה',
   'Failed to retry verification': 'ניסיון האימות מחדש נכשל',
   'Failed to rotate secret': 'החלפת הסוד נכשלה',
@@ -4633,6 +4635,40 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Target is in a denied network': 'היעד נמצא ברשת חסומה',
   'Timed out': 'הזמן הקצוב פג',
   'A rule matched': 'אחד הכללים התקיים',
+  'Returned {code}': 'הוחזר {code}',
+  'Returned {code}, expected {expected}': 'הוחזר {code}, הצפוי היה {expected}',
+  'Unexpected status code, expected {expected}':
+    'קוד סטטוס לא צפוי, הצפוי היה {expected}',
+  'Unexpected answer, expected {expected}':
+    'תשובה לא צפויה, הצפויה הייתה {expected}',
+  'Look for this request in your logs at the time of the check.':
+    'חפשו את הבקשה הזו בלוגים שלכם בזמן הבדיקה.',
+  'The request was refused. Check whether a firewall, rate limit or login blocks requests with the user agent Appwrite-Monitors/1.0.':
+    'הבקשה סורבה. בדקו אם חומת אש, מגבלת קצב או דרישת התחברות חוסמות בקשות עם סוכן המשתמש Appwrite-Monitors/1.0.',
+  'The server reported an error. Look for this request in your logs at the time of the check.':
+    'השרת דיווח על שגיאה. חפשו את הבקשה הזו בלוגים שלכם בזמן הבדיקה.',
+  'Check that the URL and method are still right and that the page still exists.':
+    'בדקו שהכתובת והשיטה עדיין נכונות ושהדף עדיין קיים.',
+  'If this status is fine, add it to the statuses the monitor expects.':
+    'אם הסטטוס הזה תקין, הוסיפו אותו לסטטוסים שהמוניטור מצפה להם.',
+  "Check that the domain's DNS record exists and its nameservers answer.":
+    'בדקו שרשומת ה-DNS של הדומיין קיימת וששרתי השמות שלו עונים.',
+  'Compare the DNS record with the answer the monitor expects. A recent change can take time to spread.':
+    'השוו את רשומת ה-DNS לתשובה שהמוניטור מצפה לה. ייתכן ששינוי אחרון עדיין לא התפשט.',
+  'Check that the server is running and that its firewall allows connections on this port.':
+    'בדקו שהשרת פועל ושחומת האש שלו מאפשרת חיבורים בפורט הזה.',
+  'Check that the certificate is valid and covers this hostname.':
+    'בדקו שהאישור תקף ומכסה את שם המארח הזה.',
+  'Renew the certificate, or check why its automatic renewal has not run.':
+    'חדשו את האישור, או בדקו מדוע החידוש האוטומטי שלו לא פעל.',
+  "Look for this session in the mail server's logs at the time of the check.":
+    'חפשו את הסשן הזה בלוגים של שרת הדואר בזמן הבדיקה.',
+  'Monitors cannot reach private or reserved addresses. Use a public address.':
+    'מוניטורים אינם יכולים להגיע לכתובות פרטיות או שמורות. השתמשו בכתובת ציבורית.',
+  "The target did not finish answering within the monitor's timeout. Look for slow requests at the time of the check.":
+    'היעד לא סיים לענות בתוך הזמן הקצוב של המוניטור. חפשו בקשות איטיות בזמן הבדיקה.',
+  "Compare the check with the rules in the monitor's settings.":
+    'השוו את הבדיקה לכללים שבהגדרות המוניטור.',
   '30 seconds': '30 שניות',
   '1 minute': 'דקה',
   '5 seconds': '5 שניות',

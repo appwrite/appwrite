@@ -48,6 +48,24 @@ pub(super) fn database_route(context: &mut Context) -> Result<()> {
     Ok(())
 }
 
+/// Cloud's params of a TablesDB database's own compute (`TablesDB/{Create,Update}.php`).
+const COMPUTE: [&str; 3] = ["specification", "replicas", "syncMode"];
+
+/// PHP serves a request that names the compute in any form, and one whose body may hide that.
+pub(super) fn compute_route(context: &mut Context) -> Result<()> {
+    if context.state.config.edition != "cloud" {
+        return Ok(());
+    }
+    let request = &context.request;
+    let body = request.payload_params();
+    let json = request.header_or_empty("content-type").split(';').next() == Some("application/json");
+    let unread = !request.body().is_empty() && (!json || body.is_empty());
+    if unread || COMPUTE.iter().any(|name| body.contains_key(*name) || request.query_params().contains_key(*name)) {
+        return Err(refuse(context, Unported::DatabaseReplicas));
+    }
+    Ok(())
+}
+
 async fn database(db: &Database, api: Api, id: &str, parent: bool) -> Result<Document> {
     let read = db.get_document("databases", id, vec![], false);
     let doc = if parent { db.authorization().skip(read).await? } else { read.await? };
@@ -236,7 +254,7 @@ pub(super) async fn get_collection(
 ) -> Result<Response> {
     let parent = database(db, api, id, true).await?;
     let doc = collection(db, api, &parent, group).await?;
-    rules::json(&model::collection(context, db, api, &doc)?)
+    rules::json(&model::collection(context, db, api, &doc).await?)
 }
 
 pub(super) async fn get_attribute(
@@ -470,7 +488,7 @@ impl CatalogPage {
         for doc in docs {
             let item = match resource {
                 Resource::Database => break,
-                Resource::Collection => model::collection(context, &db, api, &doc)?,
+                Resource::Collection => model::collection(context, &db, api, &doc).await?,
                 Resource::Attribute => model::attribute(context, api, doc)?,
                 Resource::Index => model::index(api, &doc)?,
             };

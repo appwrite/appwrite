@@ -266,6 +266,9 @@ export const ANALYTICS_ACTIONS = {
   'function-create-url-spec-upgrade': 'Function Create URL Spec Upgrade Clicked',
   'function-cron-upgrade': 'Function Cron Upgrade Clicked',
   'function-cron-locked-upgrade': 'Function Cron Locked Upgrade Clicked',
+  'function-email-upgrade': 'Function Email Upgrade Clicked',
+  'function-email-locked-upgrade': 'Function Email Locked Upgrade Clicked',
+  'function-email-domain-upgrade': 'Function Email Domain Upgrade Clicked',
   'function-interval-upgrade': 'Function Interval Upgrade Clicked',
   'function-interval-below-minimum-upgrade':
     'Function Interval Below Minimum Upgrade Clicked',

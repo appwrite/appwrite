@@ -2,7 +2,6 @@
 
 namespace Appwrite\Platform\Modules\Sites\Http\Templates;
 
-use Appwrite\Functions\Runtimes;
 use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\SDK\AuthType;
@@ -15,7 +14,6 @@ use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
-use Utopia\System\System;
 use Utopia\Validator\Boolean;
 
 class XList extends Base
@@ -95,7 +93,7 @@ class XList extends Base
     {
         $stages = RuntimeStages::current();
         $catalog = Config::getParam('runtimes', []);
-        $enabled = Runtimes::allowList(System::getEnv('_APP_SITES_RUNTIMES', ''));
+        $enabled = Config::getParam('runtimes-enabled')['sites'];
         $now = new \DateTimeImmutable();
 
         foreach ($template['frameworks'] as &$framework) {

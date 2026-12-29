@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use appwrite_core::bus::events::RuleUpdated;
 use appwrite_core::bus::{Event, EventType, Listener, event};
+use appwrite_core::config::Config;
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::{BoxFuture, Context, Hooks, Platform};
 use serde_json::{Value as Json, json};
@@ -63,6 +64,10 @@ struct Stack {
 
 impl Stack {
     async fn new(test: &'static str) -> Self {
+        Self::configured(test, |_| {}).await
+    }
+
+    async fn configured(test: &'static str, configure: impl FnOnce(&mut Config)) -> Self {
         storage();
         let pools = pools(test).await;
         let seeded = seed(&pools).await;
@@ -102,7 +107,9 @@ impl Stack {
                 config.executor_host = format!("http://127.0.0.1:{port}/v1");
                 config.jobs_host = format!("http://127.0.0.1:{port}");
                 config.jobs_secret = "jobs".to_owned().into();
+                config.executor_secret = "fixture".into();
                 config.usage_stats = true;
+                configure(config);
             },
         )
         .await;
@@ -400,6 +407,16 @@ async fn a_site_is_updated() {
     let switched = json!({"name": "News", "framework": "astro", "buildRuntime": "bun-1.1"});
     assert_eq!(unported(&stack.send("PUT", "/v1/sites/st1", switched).await), Some("buildCache"));
     assert_eq!(stack.rows().await, before, "a refused write changed the databases");
+}
+
+#[utopia_async::test]
+async fn an_update_that_restarts_the_runtime_is_left_to_php_without_an_executor() {
+    let stack = Stack::configured("site_restart", |config| config.executor_secret = "".into()).await;
+    let before = stack.rows().await;
+    let changes = json!({"name": "News", "framework": "astro", "logging": false});
+    assert_eq!(unported(&stack.send("PUT", "/v1/sites/st1", changes).await), Some("runtimeRestart"));
+    assert_eq!(stack.rows().await, before, "a refused update changed the databases");
+    assert!(stack.server.received().iter().all(|received| !received.request.starts_with("DELETE ")));
 }
 
 #[utopia_async::test]

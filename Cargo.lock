@@ -208,6 +208,7 @@ dependencies = [
  "utopia-telemetry",
  "utopia-user-agent",
  "utopia-validators",
+ "worker-functions",
 ]
 
 [[package]]
@@ -392,6 +393,8 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
+ "utopia-queue",
+ "utopia-schedule",
  "utopia-span",
  "utopia-storage",
  "utopia-system",
@@ -423,6 +426,7 @@ dependencies = [
  "utopia-async",
  "utopia-cache",
  "utopia-database",
+ "utopia-dsn",
  "utopia-emails",
  "utopia-http",
  "utopia-php-std",
@@ -463,7 +467,6 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
- "utopia-schedule",
  "utopia-telemetry",
  "utopia-validators",
  "utopia-vcs",
@@ -588,8 +591,6 @@ name = "appwrite-project"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
- "base64 0.22.1",
- "hex",
  "serde",
  "serde_json",
  "utopia-database",
@@ -611,7 +612,6 @@ dependencies = [
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
- "utopia-schedule",
  "utopia-validators",
 ]
 
@@ -6310,6 +6310,19 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+dependencies = [
+ "valuable",
+]
+
+[[package]]
+name = "tracing-serde"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "704b1aeb7be0d0a84fc9828cae51dab5970fee5088f83d1dd7ee6f6246fc6ff1"
+dependencies = [
+ "serde",
+ "tracing-core",
+]
 
 [[package]]
 name = "tracing-subscriber"
@@ -6321,10 +6334,13 @@ dependencies = [
  "nu-ansi-term",
  "once_cell",
  "regex-automata",
+ "serde",
+ "serde_json",
  "sharded-slab",
  "thread_local",
  "tracing",
  "tracing-core",
+ "tracing-serde",
 ]
 
 [[package]]
@@ -6564,6 +6580,7 @@ name = "utopia-auth"
 version = "0.1.1"
 dependencies = [
  "aes 0.8.4",
+ "aws-lc-rs",
  "getrandom 0.3.4",
  "hex",
  "hmac 0.12.1",
@@ -6902,6 +6919,7 @@ dependencies = [
  "hyper",
  "indexmap",
  "libz-sys",
+ "opentelemetry",
  "serde_json",
  "thiserror 2.0.24",
  "tower",
@@ -7278,6 +7296,12 @@ dependencies = [
  "num-traits",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "valuable"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "vcpkg"
@@ -7679,6 +7703,42 @@ dependencies = [
  "group",
  "hybrid-array",
  "primefield",
+]
+
+[[package]]
+name = "worker-functions"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "appwrite-runtimes",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "hex",
+ "md-5 0.10.6",
+ "mongodb",
+ "mysql_async",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "redis",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "tokio-postgres",
+ "utopia-auth",
+ "utopia-cache",
+ "utopia-client",
+ "utopia-config",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-lock",
+ "utopia-php-std",
+ "utopia-queue",
+ "utopia-span",
+ "utopia-system",
+ "utopia-telemetry",
+ "utopia-validators",
+ "zeroize",
 ]
 
 [[package]]

@@ -13,7 +13,7 @@ $platform = Config::getParam('platform', []);
 $hostname = $platform['consoleHostname'] ?? '';
 $url = $protocol . '://' . $hostname;
 $catalog = Config::getParam('runtimes', []);
-$enabled = Runtimes::allowList(System::getEnv('_APP_SITES_RUNTIMES', ''));
+$enabled = Config::getParam('runtimes-enabled')['sites'];
 
 class SiteUseCases
 {

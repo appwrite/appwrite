@@ -5,9 +5,10 @@ namespace Appwrite\Platform\Tasks;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Database\Provisioner;
 use Appwrite\Encryption\Project\Keys;
-use Appwrite\OpenSSL\OpenSSL;
+use Appwrite\Encryption\Project\Owner;
+use Appwrite\Encryption\Rewriter;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Storage\Encryption as FileEncryption;
-use Utopia\Config\Config;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -29,9 +30,26 @@ use Utopia\Validator\WhiteList;
  * database, every project database in this region, the columns users
  * created with encryption, and encrypted storage files. Each value is read
  * raw to see its version, so a second run only touches what the first missed.
+ *
+ * With `--to=project-keys` it instead moves every value without a project
+ * `key` onto its project's key. Values that already name a key are left as
+ * they are. A project needs its key first: `migrate` creates it. File keys
+ * stay on the server key, so only documents move. `--projectId` moves one project alone.
+ *
+ * Run it only once every server in every region reads and writes values under
+ * project keys: an older one cannot open what it moves.
  */
 class Encryption extends Action
 {
+    public const string TO_CURRENT_VERSION = 'current-version';
+
+    public const string TO_PROJECT_KEYS = 'project-keys';
+
+    /** Cloud's backup schedules: they name their project by `projectId` only */
+    public const string SCHEDULE_BACKUP = 'backup';
+
+    private int $pause = 0;
+
     public static function getName(): string
     {
         return 'encryption';
@@ -40,11 +58,14 @@ class Encryption extends Action
     public function __construct()
     {
         $this
-            ->desc('Re-encrypt stored data with the current _APP_OPENSSL_KEY_CURRENT version')
+            ->desc('Re-encrypt stored data with the current _APP_OPENSSL_KEY_CURRENT version, or move it onto project keys')
             ->param('commit', false, new Boolean(true), 'Write the re-encrypted values. Without it, only count them.', true)
             ->param('after', '', new Text(36, 0), 'Resume after this project ID, the last one a previous run reported done.', true)
+            ->param('projectId', '', new Text(36, 0), 'With --to=project-keys, move only this project\'s values: not the console\'s, nor any other project\'s. Not with --after.', true)
             ->param('batch', 100, new Range(1, 1000), 'Documents read per query.', true)
             ->param('only', '', new WhiteList(['', 'documents', 'files'], true), 'Re-encrypt only stored documents or only storage files.', true)
+            ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for stored values that have none yet (documents only: file keys stay on the server key). Projects without a key are skipped and fail the run: run migrate first.', true)
+            ->param('pause', 100, new Range(0, 60000), 'Milliseconds to wait after each batch of documents that wrote something, and after every --batch files rewritten, so one project never floods its database or storage.', true)
             ->inject('dbForPlatform')
             ->inject('getProjectDB')
             ->inject('databaseFactory')
@@ -55,32 +76,88 @@ class Encryption extends Action
     /**
      * @param callable(Document): Database $getProjectDB
      * @param (callable(Document): Device)|null $getDeviceForFiles
+     * @return int How many documents, or moving onto project keys values, were found or re-encrypted
      */
-    public function action(bool|string $commit, string $after, int|string $batch, string $only, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null): void
+    public function action(bool|string $commit, string $after, string $projectId, int|string $batch, string $only, string $to, int|string $pause, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null): int
     {
-        $documents = $only !== 'files';
-        $files = $only !== 'documents';
+        $moving = $to === self::TO_PROJECT_KEYS;
+        $documents = \in_array($only, ['', 'documents'], true);
+        // File keys stay on the server key until every server's storage opens one under a project key
+        $files = !$moving && \in_array($only, ['', 'files'], true);
         $getDeviceForFiles ??= fn (Document $project): Device => getDevice(APP_STORAGE_UPLOADS . '/app-' . $project->getId());
         $commit = \strval($commit) === 'true' || $commit === true;
         $batch = (int) $batch;
         $version = EncryptionKey::version();
+        $this->pause = (int) $pause;
 
-        if (EncryptionKey::current() === '') {
-            Console::error('_APP_OPENSSL_KEY_V' . $version . ' is not configured.');
-            Console::exit(1);
-            return;
+        $unit = $moving ? ' values' : ' documents';
+
+        if ($projectId !== '') {
+            // The rotation walks the platform rows of every project at once
+            if (!$moving) {
+                throw new \RuntimeException('--projectId needs --to=' . self::TO_PROJECT_KEYS . '. Nothing was read.');
+            }
+            if ($after !== '') {
+                throw new \RuntimeException('Give --after or --projectId, not both. Nothing was read.');
+            }
         }
 
-        Console::info(($commit ? 'Re-encrypting' : 'Counting (dry run)') . ' values not encrypted with key version ' . $version);
+        if ($moving && $only === 'files') {
+            Console::error('File keys stay on the server key: --to=project-keys moves documents only.');
+            Console::exit(1);
+            return 0;
+        }
 
-        $collections = Config::getParam('collections', []);
+        if ($moving) {
+            try {
+                new Env()->verify();
+            } catch (\RuntimeException $error) {
+                Console::error($error->getMessage());
+                Console::exit(1);
+                return 0;
+            }
+            Console::info(($commit ? 'Moving' : 'Counting (dry run)') . ' values without a project key onto their project\'s key');
+        } else {
+            if (EncryptionKey::current() === '') {
+                Console::error('_APP_OPENSSL_KEY_V' . $version . ' is not configured.');
+                Console::exit(1);
+                return 0;
+            }
+            Console::info(($commit ? 'Re-encrypting' : 'Counting (dry run)') . ' values not encrypted with key version ' . $version);
+        }
+
+        $region = System::getEnv('_APP_REGION', 'default');
+        $queries = [
+            Query::equal('region', [$region]),
+            Query::orderAsc('$sequence'),
+        ];
+
+        if ($projectId !== '') {
+            $project = $dbForPlatform->getDocument('projects', $projectId);
+            if ($project->isEmpty()) {
+                throw new \RuntimeException('Project ' . $projectId . ' given to --projectId was not found. Nothing was moved.');
+            }
+            // The walk covers this region only: it would pass over the project and report success
+            if ($project->getAttribute('region') !== $region) {
+                throw new \RuntimeException('Project ' . $projectId . ' given to --projectId is in region ' . $project->getAttribute('region') . ', not ' . $region . '. Nothing was moved.');
+            }
+            $queries[] = Query::equal('$id', [$projectId]);
+            Console::info('Only project ' . $projectId);
+        }
+
+        $rewriter = new Rewriter($dbForPlatform, $databaseFactory, $projectKeys, $moving, $commit, $batch, (int) $pause);
         $total = 0;
 
-        if ($after === '') {
+        if ($after === '' && $projectId === '' && $moving && $documents) {
+            if ($rewriter->hasKey(new Document(['$id' => Owner::CONSOLE_PROJECT]))) {
+                $total += $rewriter->console();
+                Console::log('Project console done');
+            }
+        }
+
+        if ($after === '' && !$moving) {
             if ($documents) {
-                foreach (\array_keys($collections['console'] ?? []) as $collection) {
-                    $total += $this->collection($dbForPlatform, $collection, $version, $commit, $batch);
-                }
+                $total += $rewriter->console();
             }
             // The console keeps buckets of its own, such as `default` for files uploaded to the console
             if ($files) {
@@ -90,17 +167,12 @@ class Encryption extends Action
             Console::log('Project console done');
         }
 
-        $queries = [
-            Query::equal('region', [System::getEnv('_APP_REGION', 'default')]),
-            Query::orderAsc('$sequence'),
-        ];
-
         if ($after !== '') {
             $last = $dbForPlatform->getDocument('projects', $after);
             if ($last->isEmpty()) {
                 Console::error('Project ' . $after . ' not found.');
                 Console::exit(1);
-                return;
+                return 0;
             }
             $queries[] = Query::cursorAfter($last);
         }
@@ -109,128 +181,58 @@ class Encryption extends Action
             $dbForProject = $getProjectDB($project);
             $count = 0;
 
+            // Moving needs the project's key, which only project creation and `migrate` make
+            if ($moving && !$rewriter->hasKey($project)) {
+                continue;
+            }
+
             if ($files) {
                 $count += $this->files($dbForProject, $getDeviceForFiles($project), $project, $projectKeys, $version, $commit, $batch);
             }
 
             if (!$documents) {
                 $total += $count;
-                Console::log('Project ' . $project->getId() . ' done, ' . $count . ' documents');
+                Console::log('Project ' . $project->getId() . ' done, ' . $count . $unit);
                 continue;
             }
 
-            foreach (\array_keys($collections['projects'] ?? []) as $collection) {
-                $count += $this->collection($dbForProject, $collection, $version, $commit, $batch);
-            }
-
-            foreach ($dbForProject->cursor('databases', batchSize: $batch) as $database) {
-                // Only legacy and TablesDB databases hold their tables as `database_<sequence>` collections that
-                // can have encrypted columns. Schemaless and vector collections have none, and a dedicated engine
-                // (a type such as `postgresql` on Cloud) keeps its tables outside Appwrite's metadata entirely.
-                if (!\in_array($database->getAttribute('type', ''), ['', DATABASE_TYPE_LEGACY, DATABASE_TYPE_TABLESDB], true)) {
-                    continue;
-                }
-
-                // A database row can outlive its `database_<sequence>` collection, and then has no tables to walk
-                if ($dbForProject->findCollection('database_' . $database->getSequence()) === null) {
-                    continue;
-                }
-
-                $dbForDatabase = $databaseFactory->tenant($databaseFactory->overlayLiveDedicatedDsn($database, $project), $project, metadata: ['scope' => 'cli.encryption'], preserveDates: true);
-
-                foreach ($dbForProject->cursor('database_' . $database->getSequence(), batchSize: $batch) as $table) {
-                    $count += $this->collection($dbForDatabase, 'database_' . $database->getSequence() . '_collection_' . $table->getSequence(), $version, $commit, $batch);
-                }
-            }
+            $count += $rewriter->project($project, $dbForProject);
 
             $total += $count;
-            Console::log('Project ' . $project->getId() . ' done, ' . $count . ' documents');
+            Console::log('Project ' . $project->getId() . ' done, ' . $count . $unit);
+        }
+
+        if ($moving) {
+            // Anything left on the server key fails the run, so one that ends well means none was
+            $left = $rewriter->left();
+
+            // No key is left to move them onto, so running it again would not help: told, but no failure
+            $orphaned = $rewriter->orphaned();
+            if ($orphaned !== null) {
+                Console::warning($orphaned);
+            }
+
+            $summary = ($commit ? 'Moved ' : 'Found ') . $total . ' values without a project key';
+            if ($left !== []) {
+                Console::warning($summary . ', not complete');
+                foreach ($left as $reason) {
+                    Console::error($reason);
+                }
+                throw new \RuntimeException(\implode(' ', $left));
+            }
+            Console::success($summary);
+
+            return $total;
         }
 
         Console::success(($commit ? 'Re-encrypted ' : 'Found ') . $total . ' documents with values under an older key version');
+
+        return $total;
     }
 
-    /**
-     * Re-encrypt one collection's encrypted attributes, returning how many documents held an older version.
-     */
-    private function collection(Database $database, string $collection, string $version, bool $commit, int $batch): int
+    protected function wait(int $milliseconds): void
     {
-        $metadata = $database->findCollection($collection);
-        if ($metadata === null) {
-            return 0;
-        }
-
-        $keys = [];
-        foreach ($metadata->attributes() as $attribute) {
-            if (\in_array('encrypt', $attribute->filters, true)) {
-                $keys[] = $attribute->key;
-            }
-        }
-
-        if ($keys === []) {
-            return 0;
-        }
-
-        $count = 0;
-        $cursor = null;
-
-        do {
-            $queries = [Query::orderAsc('$sequence'), Query::limit($batch)];
-            if ($cursor !== null) {
-                $queries[] = Query::cursorAfter($cursor);
-            }
-
-            // Raw, so each value still shows the key version it was encrypted with
-            $documents = $database->skipFilters(fn () => $database->find($collection, $queries));
-
-            foreach ($documents as $raw) {
-                $stale = \array_values(\array_filter($keys, fn (string $key) => $this->isStale($raw->getAttribute($key), $version)));
-                if ($stale === []) {
-                    continue;
-                }
-
-                if (!$commit) {
-                    $count++;
-                    continue;
-                }
-
-                // Locked from read to write, so a client update in between is not overwritten
-                // with the value read here. Writing through the encrypt filter stores the current version.
-                $written = $database->withTransaction(function () use ($database, $collection, $raw, $stale): bool {
-                    $locked = $database->skipFilters(fn () => $database->getDocument($collection, $raw->getId(), forUpdate: true));
-                    if ($locked->isEmpty()) {
-                        return false;
-                    }
-
-                    // A value whose key is gone would decrypt to false and be re-encrypted as garbage
-                    foreach ($stale as $key) {
-                        if (!$this->decrypts($locked->getAttribute($key))) {
-                            Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $key . ' does not decrypt with its recorded key version, skipped');
-                            return false;
-                        }
-                    }
-
-                    $document = $database->getDocument($collection, $raw->getId(), forUpdate: true);
-
-                    $update = new Document(\array_combine($stale, \array_map(fn (string $key) => $document->getAttribute($key), $stale)));
-                    $database->withPreserveDates(true, fn () => $database->updateDocument($collection, $raw->getId(), $update));
-
-                    return true;
-                });
-
-                if ($written) {
-                    $count++;
-                }
-            }
-
-            $cursor = \end($documents) ?: null;
-        } while (\count($documents) === $batch);
-
-        if ($count > 0) {
-            Console::log('  ' . $collection . ': ' . $count);
-        }
-
-        return $count;
+        \usleep($milliseconds * 1000);
     }
 
     /**
@@ -250,9 +252,11 @@ class Encryption extends Action
             $stale = [Query::isNotNull('openSSLCipher'), Query::notEqual('openSSLVersion', $version)];
 
             foreach ($dbForProject->cursor($collection, $stale, batchSize: $batch) as $file) {
-                // A key wrapped by a project key is under no `_APP_OPENSSL_KEY_V*` version: it is never rewritten here
+                // A key wrapped by a project key is under no `_APP_OPENSSL_KEY_V*` version: it is never rewritten here.
+                // A null projectKey counts, as it does for the readers.
                 $metadata = $file->getAttribute('metadata', []);
-                if ($file->getAttribute('openSSLCipher', '') === '' || isset($metadata['encryption']['projectKey'])) {
+                $envelope = $metadata['encryption'] ?? null;
+                if ($file->getAttribute('openSSLCipher', '') === '' || (\is_array($envelope) && \array_key_exists('projectKey', $envelope))) {
                     continue;
                 }
 
@@ -275,7 +279,7 @@ class Encryption extends Action
                     } else {
                         // One envelope over the whole file: stored again the way uploads are stored now, under a key of
                         // its own, so a later rotation only has to wrap that key again
-                        $metadata['encryption'] = FileEncryption::create();
+                        $metadata['encryption'] = FileEncryption::create($projectKeys, $project);
                         $data = FileEncryption::cipher($metadata['encryption'], $projectKeys, $project, $file->getId())->encrypt(new FileEncryption($file, $project, $projectKeys)->decrypt((string) $device->read($old)), 0, true);
 
                         // Written beside the old object, not over it: until the document points here, a reader still
@@ -288,7 +292,7 @@ class Encryption extends Action
                             'path' => $path,
                             'metadata' => $metadata,
                             'sizeActual' => \strlen($data),
-                            'openSSLVersion' => $version,
+                            'openSSLVersion' => $metadata['encryption']['version'] ?? null,
                             'openSSLCipher' => Cipher::NAME,
                             'openSSLTag' => null,
                             'openSSLIV' => null,
@@ -316,6 +320,11 @@ class Encryption extends Action
                     $device->delete($old);
                 }
                 $count++;
+
+                // As for documents: a wait after each batch of files written
+                if ($count % $batch === 0 && $this->pause > 0) {
+                    $this->wait($this->pause);
+                }
             }
         }
 
@@ -324,67 +333,5 @@ class Encryption extends Action
         }
 
         return $count;
-    }
-
-    /**
-     * Whether a raw value, or any item of an array value, was encrypted with another key version.
-     */
-    private function isStale(mixed $value, string $version): bool
-    {
-        if (\is_array($value)) {
-            return \array_any($value, fn (mixed $item) => $this->isStale($item, $version));
-        }
-
-        $envelope = $this->envelope($value);
-
-        return $envelope !== null && (string) $envelope['version'] !== $version;
-    }
-
-    /**
-     * Whether a raw value, and every item of an array value, decrypts with the key of its recorded version.
-     */
-    private function decrypts(mixed $value): bool
-    {
-        if (\is_array($value)) {
-            return \array_all($value, fn (mixed $item) => $this->decrypts($item));
-        }
-
-        $envelope = $this->envelope($value);
-        if ($envelope === null) {
-            return true; // Not ciphertext, nothing to lose
-        }
-
-        $key = EncryptionKey::get((string) $envelope['version']);
-
-        return $key !== '' && OpenSSL::decrypt($envelope['data'], $envelope['method'], $key, 0, \hex2bin($envelope['iv']), \hex2bin($envelope['tag'])) !== false;
-    }
-
-    /**
-     * The encrypt filter's envelope a raw value holds, or null when it is not one.
-     *
-     * @return array{data: string, method: string, iv: string, tag: string, version: string|int}|null
-     */
-    private function envelope(mixed $value): ?array
-    {
-        if (!\is_string($value)) {
-            return null;
-        }
-
-        $envelope = \json_decode($value, true);
-        if (!\is_array($envelope)) {
-            return null;
-        }
-
-        foreach (['data', 'method', 'iv', 'tag'] as $field) {
-            if (!\is_string($envelope[$field] ?? null)) {
-                return null;
-            }
-        }
-
-        if (!\is_string($envelope['version'] ?? null) && !\is_int($envelope['version'] ?? null)) {
-            return null;
-        }
-
-        return $envelope;
     }
 }

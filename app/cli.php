@@ -15,6 +15,7 @@ use Utopia\CLI\Adapters\Generic;
 use Utopia\CLI\CLI;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
+use Utopia\Database\Cache\Repeater;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
@@ -155,6 +156,7 @@ $cli
 
         $exitCode = 1;
         Timer::clearAll();
+        Repeater::finish();
     });
 
 $cli->init()->action(function () use ($taskName) {
@@ -164,6 +166,7 @@ $cli->init()->action(function () use ($taskName) {
 $cli->shutdown()->action(function () {
     Span::current()?->finish();
     Timer::clearAll();
+    Repeater::finish();
 });
 
 Runtime::enableCoroutine(SWOOLE_HOOK_ALL);

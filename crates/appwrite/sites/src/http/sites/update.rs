@@ -93,7 +93,8 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     let stored_runtime = site.string_or_empty("buildRuntime");
     let build_runtime =
         if params.build_runtime.is_empty() { stored_runtime.clone() } else { params.build_runtime.clone() };
-    if build_runtime != stored_runtime {
+    let runtime_changed = build_runtime != stored_runtime;
+    if runtime_changed {
         sites::check_runtime(&build_runtime, &context.config().sites_runtimes, context.runtime_stages())?;
     }
     check_owner(context, &given)?;
@@ -140,7 +141,23 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
         ("framework", &params.framework),
     ]
     .into_iter()
-    .all(|(key, value)| is_text(&site, key, value));
+    .all(|(key, value)| is_text(&site, key, value))
+        && !runtime_changed;
+
+    // A runtime starts with its size and logging mode, so a change of either starts a new one.
+    let deployment = site.string_or_empty("deploymentId");
+    let restart = !deployment.is_empty()
+        && (site.string_or_empty("runtimeSpecification") != runtime_specification
+            || site.string_or_empty("buildSpecification") != build_specification
+            || site.boolean("logging").unwrap_or(true) != logging);
+    if restart
+        && (context.config().executor_host.is_empty()
+            || context.config().executor_secret.expose().is_empty()
+            || context.is_shadow()
+            || appwrite_core::shadow::dry_run().is_some())
+    {
+        return Err(context.refuse(Unported::RuntimeRestart));
+    }
 
     context.commit();
 
@@ -148,13 +165,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
         disconnect(context, &platform_db, &site).await?;
     }
 
-    // A runtime starts with its size and logging mode, so a change of either starts a new one.
-    let deployment = site.string_or_empty("deploymentId");
-    if !deployment.is_empty()
-        && (site.string_or_empty("runtimeSpecification") != runtime_specification
-            || site.string_or_empty("buildSpecification") != build_specification
-            || site.boolean("logging").unwrap_or(true) != logging)
-    {
+    if restart {
         let config = context.config();
         Executor::new(config.executor_host.clone(), config.executor_secret.expose().clone())
             .delete_runtime(&context.project().id, &deployment)
