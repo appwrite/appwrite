@@ -89,6 +89,7 @@ function installMocks() {
   mock.module(hooksPath, () => ({
     ...actualHooks,
     useProject: () => ({ project: { teamId: 'team1', region: 'fra' } }),
+    useOrganizationPlan: () => ({ plan: { functionsAllowEmail: true } }),
     useProjectFunction: () => ({ data: { emailEnabled: true } }),
     useCreateSmtpDomainRule: () =>
       mutation(async ({ domain }: { domain: string }) => {

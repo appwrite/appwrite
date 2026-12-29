@@ -255,7 +255,7 @@ final class OwnerTest extends TestCase
         $projectKeys = new Keys($platform, new Env());
         $projectKeys->create($project, 1);
         $cipher = new Cipher($projectKeys);
-        $stored = \json_decode($cipher->encrypt('policy', $owner, 'schedules', 'data', 1), true);
+        $stored = \json_decode($cipher->encrypt('policy', $owner, 1), true);
         $this->assertSame($project->getSequence() . ':1', $stored['key']);
         $this->assertSame('policy', $cipher->decrypt($stored, $owner, 'schedules', 'data'));
     }
@@ -426,10 +426,39 @@ final class OwnerTest extends TestCase
         $this->owner($this->factory()->platform(), 'certificates', new Document(['projectInternalId' => '42']));
     }
 
-    public function testAValueWithoutACollectionHasNoProject(): void
+    public function testAProjectRowIsAProjectsOwnRowOnly(): void
+    {
+        $row = new Document(['$id' => 'project42', '$sequence' => '42']);
+
+        $this->assertTrue(Owner::isProjectRow('projects', $row));
+        $this->assertTrue(Owner::isProjectRow('projects', $row, '42'));
+        $this->assertFalse(Owner::isProjectRow('projects', $row, '4'));
+        $this->assertFalse(Owner::isProjectRow('webhooks', $row, '42'));
+        $this->assertFalse(Owner::isProjectRow('', $row));
+    }
+
+    public function testAProjectRowIsUnkeyedUntilItHasAnInternalIdAndAVersion(): void
+    {
+        $this->assertTrue(Owner::isUnkeyedProjectRow('projects', new Document(['$id' => 'new', 'encryptionKeyVersion' => 1])));
+        $this->assertTrue(Owner::isUnkeyedProjectRow('projects', new Document(['$id' => 'old', '$sequence' => '42'])));
+        $this->assertTrue(Owner::isUnkeyedProjectRow('projects', new Document(['$id' => 'old', '$sequence' => '42', 'encryptionKeyVersion' => 0])));
+        $this->assertFalse(Owner::isUnkeyedProjectRow('projects', new Document(['$id' => 'keyed', '$sequence' => '42', 'encryptionKeyVersion' => 1])));
+        $this->assertFalse(Owner::isUnkeyedProjectRow('webhooks', new Document(['$id' => 'new'])));
+        // A bulk update's document, which has no $id
+        $this->assertFalse(Owner::isUnkeyedProjectRow('projects', new Document(['smtp' => []])));
+    }
+
+    public function testAProjectsValueNeedsNoCollection(): void
+    {
+        // The document of a bulk update names no collection
+        $this->assertSame(self::PROJECT_INTERNAL_ID, $this->owner($this->factory()->project($this->project()), '', new Document()));
+    }
+
+    public function testAPlatformValueWithoutACollectionHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
-        $this->owner($this->factory()->project($this->project()), '', new Document());
+        $this->expectExceptionMessage('No owning project');
+        $this->owner($this->factory()->platform(), '', new Document(['projectInternalId' => '42']));
     }
 
     /**

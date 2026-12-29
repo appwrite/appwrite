@@ -357,6 +357,7 @@ impl Sql {
                     utopia_query::CursorDirection::After,
                     true,
                     &[],
+                    &Default::default(),
                 )?;
             }
             return Ok(left);

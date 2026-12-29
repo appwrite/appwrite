@@ -267,6 +267,11 @@ impl<'a> ActionContext<'a> {
         Ok((documents::all(&page), total))
     }
 
+    /// Observe other compute lists already using this project's read pool, without reserving a connection.
+    pub fn observe_compute_list(&self, db: &Database) -> Option<crate::share::ComputeList> {
+        self.0.state.compute_lists.as_ref()?.observe(db, &self.0.project.id, self.0.route.path())
+    }
+
     /// Reserve the project's share before taking a connection. Shadow reads
     /// already have a separate pool that bounds their concurrency.
     pub async fn list_share(&mut self, db: &Database) -> Result<Option<Arc<Share>>> {
@@ -361,6 +366,12 @@ impl<'a> ActionContext<'a> {
 
     pub fn is_key(&self) -> bool {
         self.0.is_key()
+    }
+
+    /// Whether the request may grant `scopes`, such as to a function or site: a key grants no scope
+    /// it does not hold (`Key::mayGrant()`).
+    pub fn may_grant<'s>(&self, scopes: impl IntoIterator<Item = &'s String>) -> bool {
+        self.0.key.as_ref().is_none_or(|key| scopes.into_iter().all(|scope| key.scopes.contains(scope)))
     }
 
     /// Whether the GraphQL API made the request for its caller.
@@ -550,6 +561,14 @@ impl<'a> ActionContext<'a> {
 
     pub fn runtime_stages(&self) -> &crate::runtimes::Stages {
         &self.0.state.runtime_stages
+    }
+
+    pub fn site_frameworks(&self) -> Option<&[crate::sites::Framework]> {
+        self.0.state.site_frameworks.as_deref()
+    }
+
+    pub fn site_templates(&self) -> Option<&[crate::sites::Template]> {
+        self.0.state.site_templates.as_deref()
     }
 
     /// The frameworks and templates of Functions; `None` when this server lacks their files.

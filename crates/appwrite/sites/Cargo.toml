@@ -11,7 +11,10 @@ publish = false
 [dependencies]
 appwrite-compute.workspace = true
 appwrite-core.workspace = true
+appwrite-executor.workspace = true
+appwrite-runtimes = { path = "../runtimes" }
 php-std.workspace = true
+serde_json.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-http.workspace = true
 utopia-query.workspace = true
@@ -20,7 +23,6 @@ utopia-validators = { workspace = true, features = ["object"] }
 [dev-dependencies]
 bytes.workspace = true
 http-body-util.workspace = true
-serde_json.workspace = true
 tower.workspace = true
 utopia-async.workspace = true
 utopia-cache.workspace = true

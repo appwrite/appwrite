@@ -9,7 +9,6 @@ use Appwrite\Event\Message\Build as BuildMessage;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Filter\BranchDomain as BranchDomainFilter;
-use Appwrite\Functions\Runtimes;
 use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Modules\Compute\Validator\Specification as SpecificationValidator;
@@ -688,15 +687,15 @@ class Base extends Action
     }
 
     /**
-     * Responds with the runtime versions a `_APP_*_RUNTIMES` allowlist enables,
+     * Responds with the runtime versions `$kind` (functions or sites) enables,
      * with each one's lifecycle stage and dates. Functions and Sites list the
-     * same catalog; only the allowlist differs.
+     * same catalog; only the enabled versions differ.
      *
      * @param array<mixed> $queries
      */
-    protected function listRuntimes(string $variable, bool $includeTotal, array $queries, Response $response): void
+    protected function listRuntimes(string $kind, bool $includeTotal, array $queries, Response $response): void
     {
-        $allowList = Runtimes::allowList(System::getEnv($variable, ''));
+        $allowList = Config::getParam('runtimes-enabled')[$kind];
 
         $stages = RuntimeStages::current();
         $now = new \DateTimeImmutable();

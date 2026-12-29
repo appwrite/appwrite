@@ -88,8 +88,9 @@ fn raise_open_files() {
 }
 
 /// Sets the process up, first thing in `main`: mysql_async's buffer caps, the allocator's
-/// options (the binary's global allocator is mimalloc), logging at `_APP_RUST_LOG` (`info`),
-/// error reporting ([`crate::span::install`]) and the limit on open files.
+/// options (the binary's global allocator is mimalloc), logging at `_APP_RUST_LOG` (`info`) in
+/// the format of `_APP_RUST_LOG_FORMAT` (`text`, or `json`), error reporting
+/// ([`crate::span::install`]) and the limit on open files.
 ///
 /// # Safety
 ///
@@ -98,11 +99,23 @@ pub unsafe fn init() {
     // SAFETY: the caller's.
     unsafe { cap_mysql_buffers() };
     tune_allocator();
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("_APP_RUST_LOG").unwrap_or_else(|_| "info".into()))
-        .with_target(false)
-        .with_ansi(false)
-        .init();
+    let filter = || tracing_subscriber::EnvFilter::try_from_env("_APP_RUST_LOG").unwrap_or_else(|_| "info".into());
+    match crate::config::LogFormat::from_env() {
+        crate::config::LogFormat::Text => {
+            tracing_subscriber::fmt().with_env_filter(filter()).with_target(false).with_ansi(false).init()
+        }
+        // One object a line: the event's fields at the top level, and the request's span
+        // (`request.id`, `project.id`) under `span`.
+        crate::config::LogFormat::Json => tracing_subscriber::fmt()
+            .json()
+            .flatten_event(true)
+            .with_current_span(true)
+            .with_span_list(false)
+            .with_env_filter(filter())
+            .with_target(false)
+            .with_ansi(false)
+            .init(),
+    }
     crate::span::install();
     raise_open_files();
 }

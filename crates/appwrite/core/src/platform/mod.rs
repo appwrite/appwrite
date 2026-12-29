@@ -1586,7 +1586,9 @@ impl Platform {
             }
             _ => None,
         };
+        let span = state.config.log_format == crate::config::LogFormat::Json || state.config.access_log.is_some();
         ServiceBuilder::new()
+            .layer(layers::RequestIdLayer::new(span))
             .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state.clone(), self.routes.clone()))
             .layer(layers::ShutdownLayer)
@@ -1594,6 +1596,7 @@ impl Platform {
                 state.http.clone(),
                 state.config.slow_request,
                 (!state.is_shadow()).then(|| state.hooks.clone()),
+                layers::AccessLog::new(&state),
             ))
             .layer(layers::ShedLayer::new(state.is_shadow()))
             .layer(layers::FallbackLayer::new(fallback))

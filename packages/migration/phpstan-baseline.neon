@@ -301,12 +301,6 @@ parameters:
 			path: src/Destinations/Appwrite.php
 
 		-
-			message: '#^Method Utopia\\Migration\\Destinations\\Appwrite\:\:validateFieldsForIndexes\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: src/Destinations/Appwrite.php
-
-		-
 			message: '#^Method Utopia\\Migration\\Destinations\\Appwrite\:\:validateFieldsForIndexes\(\) has parameter \$lengths with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1

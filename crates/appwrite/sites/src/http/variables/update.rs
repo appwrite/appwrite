@@ -1,18 +1,20 @@
-use appwrite_compute::variables::VariableField;
+//! `PUT /v1/sites/:siteId/variables/:variableId`: `Modules/Sites/Http/Variables/Update.php`.
+
+use appwrite_compute::variables::{Changes, Owner, UpdatedKey, UpdatedSecret, UpdatedText};
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
 use crate::{GROUPS, LABELS};
 
-params! { spec Params {
-    param!("siteId", ProjectUid, "Site unique ID."),
-    param!("variableId", ProjectUid, "Variable unique ID."),
-    param!("key", VariableField::UpdatedKey, "Variable key. Letters, digits and underscores only, must not start with a digit. Max length: 255 chars."),
-    param!("value", VariableField::UpdatedValue, "Variable value. Max length: 8192 chars."),
-    param!("secret", VariableField::UpdatedSecret, "Secret variables can be updated or deleted, but only sites can read them during build and runtime."),
-    param!("description", VariableField::UpdatedDescription, "Optional description for the variable."),
+params! { Params {
+    site_id: param!("siteId", ProjectUid, "Site unique ID."),
+    variable_id: param!("variableId", ProjectUid, "Variable unique ID."),
+    key: param!("key", UpdatedKey, "Variable key. Letters, digits and underscores only, must not start with a digit. Max length: 255 chars."),
+    value: param!("value", UpdatedText(8192), "Variable value. Max length: 8192 chars."),
+    secret: param!("secret", UpdatedSecret, "Secret variables can be updated or deleted, but only sites can read them during build and runtime."),
+    description: param!("description", UpdatedText(1024), "Optional description for the variable."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -31,5 +33,15 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[(200, "variable")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { site_id, variable_id, key, value, secret, description } = params;
+
+    let site = crate::http::site(&context.db()?, &site_id).await?;
+    let changes = Changes { key, value, secret, description };
+    let owner = Owner { collection: "sites", kind: "site", resource: &site };
+
+    owner.update(context, &variable_id, changes).await
+}

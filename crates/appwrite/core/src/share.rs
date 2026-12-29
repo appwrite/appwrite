@@ -22,7 +22,7 @@ use std::collections::hash_map::Entry;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use utopia_async::sync::{OwnedSemaphorePermit, Semaphore};
 use utopia_database::Database;
@@ -41,6 +41,83 @@ fn most(size: usize, percent: usize) -> usize {
 
 /// A project's ID and the identity of a pool it reads from.
 type Key = (String, usize);
+
+/// Overlapping project database work across compute lists. Independent of admission and its waiters.
+pub(crate) struct ComputeLists {
+    active: Mutex<HashMap<Key, usize>>,
+    arrivals: Counter,
+    seconds: Counter,
+}
+
+/// Counts one list until its project database work ends, including errors and dropped requests.
+#[must_use]
+pub struct ComputeList {
+    lists: Arc<ComputeLists>,
+    key: Key,
+    route: &'static str,
+    concurrent: &'static str,
+    started: Instant,
+}
+
+impl ComputeLists {
+    pub(crate) fn new(telemetry: &dyn Telemetry) -> Self {
+        Self {
+            active: Mutex::default(),
+            arrivals: telemetry.counter("compute.list.arrivals", Some("{request}"), None),
+            seconds: telemetry.counter("compute.list.duration", Some("s"), None),
+        }
+    }
+
+    pub(crate) fn observe(self: &Arc<Self>, db: &Database, project: &str, route: &'static str) -> Option<ComputeList> {
+        let adapter = db.adapter();
+        let pool = adapter.read_pool_identity()?;
+        if project.is_empty() || adapter.in_transaction() {
+            return None;
+        }
+        let key = (project.to_owned(), pool);
+        let concurrent = {
+            let mut active = self.active.lock().unwrap_or_else(PoisonError::into_inner);
+            let count = active.entry(key.clone()).or_default();
+            let bucket = match *count {
+                0 => "0",
+                1 => "1",
+                2 => "2",
+                3..=5 => "3-5",
+                6..=7 => "6-7",
+                8..=11 => "8-11",
+                _ => "12+",
+            };
+            *count += 1;
+            bucket
+        };
+        let list = ComputeList { lists: self.clone(), key, route, concurrent, started: Instant::now() };
+        list.record(&self.arrivals, 1.0);
+        Some(list)
+    }
+}
+
+impl ComputeList {
+    fn record(&self, counter: &Counter, value: f64) {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            counter.add(value, &[("http.route", self.route.into()), ("concurrent", self.concurrent.into())]);
+        }));
+    }
+}
+
+impl Drop for ComputeList {
+    fn drop(&mut self) {
+        let elapsed = self.started.elapsed();
+        let mut active = self.lists.active.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = active.get_mut(&self.key) {
+            *count -= 1;
+            if *count == 0 {
+                active.remove(&self.key);
+            }
+        }
+        drop(active);
+        self.record(&self.lists.seconds, elapsed.as_secs_f64());
+    }
+}
 
 /// A project's connections of a pool, and how many [`Holder`]s hold or wait for one.
 struct Project {

@@ -1,6 +1,6 @@
 //! Shadow mode (`appwrite_core::shadow`): every Sites read served by a shadow process writes
 //! nothing to the databases and attempts no write the guards have to refuse, and answers as the
-//! same read does live. Every Sites write is left to PHP: a shadow process refuses it.
+//! same read does live. A shadow process refuses every Sites write.
 
 mod support;
 
@@ -14,7 +14,7 @@ use support::{
 };
 use utopia_telemetry::NoTelemetry;
 
-const READS: [&str; 8] = [
+const READS: [&str; 12] = [
     "/v1/sites/st1",
     "/v1/sites",
     "/v1/sites/st1/deployments/d1",
@@ -23,6 +23,10 @@ const READS: [&str; 8] = [
     "/v1/sites/st1/logs",
     "/v1/sites/st1/variables/v1",
     "/v1/sites/st1/variables",
+    "/v1/sites/frameworks",
+    "/v1/sites/templates",
+    "/v1/sites/templates/starter-for-react",
+    "/v1/sites/specifications",
 ];
 
 const WRITES: [(&str, &str); 4] =
@@ -65,12 +69,6 @@ async fn shadow_sites_reads_write_nothing() {
         assert_eq!(answer.status, 405, "{method} {target}: {}", answer.body);
     }
     assert_eq!(get(&shadowed, "/v1/sites/nope", &headers).await.status, 404);
-    // Lists PHP serves: they are not the id of `/v1/sites/:siteId`.
-    for list in ["frameworks", "templates", "specifications"] {
-        let answer = get(&shadowed, &format!("/v1/sites/{list}"), &headers).await;
-        let reason = answer.headers.get("x-appwrite-unported-reason").map(String::as_str);
-        assert_eq!((answer.status, reason), (404, Some("notFound")), "{list}");
-    }
     utopia_async::sleep(std::time::Duration::from_millis(300)).await;
     assert_eq!(all_rows(&seeded.platform, &seeded.project).await, before, "a shadow read changed the databases");
     assert_eq!(shadow.blocked_total(), 0, "a shadow read attempted a write the guards had to refuse");

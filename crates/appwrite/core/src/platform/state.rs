@@ -38,6 +38,19 @@ pub(super) async fn check_pubsub_health(pubsub: Option<ConnectionManager>) -> cr
     Err(crate::Error::with_message(crate::ErrorType::GeneralServerError, "Pubsub failure on: pubsub"))
 }
 
+/// Without a DSN, or with one that does not parse, every query of the executions fails as PHP's
+/// does.
+fn executions_client(dsn: &str) -> Result<utopia_clickhouse::Client, String> {
+    if dsn.is_empty() {
+        return Err("Execution ClickHouse connection is not configured".to_owned());
+    }
+    utopia_clickhouse::Client::from_dsn(dsn).map_err(|error| {
+        let reason = format!("Invalid execution ClickHouse DSN: {error}");
+        tracing::warn!(reason, "the executions store is unavailable");
+        reason
+    })
+}
+
 fn usage_health_client(config: &Config) -> Option<utopia_clickhouse::Client> {
     let dsn = if config.edition == "cloud" {
         utopia_system::env("_APP_CONNECTIONS_DB_USAGE")?
@@ -82,6 +95,9 @@ pub struct State {
     pub(crate) locale_currencies: Option<Vec<crate::locale::currencies::Currency>>,
     pub(crate) locale_languages: Option<Vec<crate::locale::languages::Language>>,
     pub(crate) runtime_stages: crate::runtimes::Stages,
+    /// `None` when the image does not carry the catalog.
+    pub site_frameworks: Option<Vec<crate::sites::Framework>>,
+    pub(crate) site_templates: Option<Vec<crate::sites::Template>>,
     pub(crate) compute: Option<crate::compute::Catalogs>,
     pub(crate) organization_scopes: Option<Vec<crate::console::Scope>>,
     pub(crate) avatars: crate::avatars::Catalogs,
@@ -128,6 +144,7 @@ pub struct State {
     pub unported: Counter,
     /// The database connections each project's lists hold ([`crate::share`]).
     pub shares: crate::share::Shares,
+    pub(crate) compute_lists: Option<Arc<crate::share::ComputeLists>>,
     /// `fallback.requests` ([`crate::fallback`]).
     pub fallback: Counter,
     /// The work done after the answers, which a stopping process finishes ([`crate::jobs`]).
@@ -141,9 +158,9 @@ pub struct State {
     /// How long the cache's connection takes next to a spare one ([`crate::telemetry::CacheConnections`]).
     pub cache_connections: Option<crate::telemetry::CacheConnections>,
     pub(crate) cache_health: Option<crate::cache_health::Connections>,
-    /// The executions of functions and sites (`executionStore`), in the ClickHouse of
-    /// `config.executions_dsn`.
-    pub executions: crate::executions::Store,
+    /// The ClickHouse of `config.executions_dsn`, which keeps the executions of functions and
+    /// sites, or why there is none.
+    pub executions: Result<utopia_clickhouse::Client, String>,
     /// Reuse the usage HTTP pool across probes without sharing execution storage settings.
     pub(super) usage_health: Option<utopia_clickhouse::Client>,
 }
@@ -329,6 +346,8 @@ impl State {
         self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
         self.shares = crate::share::Shares::with_percent(&*telemetry, self.config.db_project_share_percent);
+        self.compute_lists = (!self.is_shadow() && self.config.telemetry_endpoint.is_some())
+            .then(|| Arc::new(crate::share::ComputeLists::new(&*telemetry)));
         self.fallback = fallback(&*telemetry);
         if let Some(shadow) = &self.shadow {
             shadow.set_telemetry(&*telemetry);
@@ -359,12 +378,13 @@ impl State {
     /// given) wraps the cache adapter (under the cache namespace), the
     /// databases and the publisher, then the static data is loaded.
     pub async fn with_backends(
-        config: Config,
+        mut config: Config,
         hooks: Arc<dyn Hooks>,
         shadow: Option<Arc<Shadow>>,
         backends: Backends,
     ) -> Result<Self, BootError> {
         let Backends { cache, abuse, locks, pubsub, queue, pools } = backends;
+        crate::runtimes::fill_enabled(&mut config).await?;
         if shadow.is_some() {
             tracing::warn!("shadow mode: serving GET and HEAD, and dry runs of writes, with every write refused");
         }
@@ -405,7 +425,7 @@ impl State {
         .await?;
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
-        let executions = crate::executions::Store::new(&config.executions_dsn, config.executions_retention);
+        let executions = executions_client(&config.executions_dsn);
         let usage_health = usage_health_client(&config);
         let engines = connection_engines(&pools).await;
         let hostnames =
@@ -460,6 +480,8 @@ impl State {
             continent_codes: crate::locale::places::load(&config.asset(assets::CONTINENTS)).await,
             locale_currencies: crate::locale::catalog::load(&config.asset(assets::CURRENCIES)).await,
             runtime_stages,
+            site_frameworks: crate::sites::load_frameworks(&config).await,
+            site_templates: crate::sites::load_templates(&config).await,
             compute: crate::compute::Catalogs::load(&config, hooks.as_ref()).await,
             locale_languages: crate::locale::catalog::load(&config.asset(assets::LANGUAGES)).await,
             organization_scopes: crate::console::load(&config.asset(assets::ORGANIZATION_SCOPES)).await,
@@ -490,6 +512,7 @@ impl State {
             dry_run_results: dry_run_results(&NoTelemetry),
             write_results: write_results(&NoTelemetry),
             execution_list_reads: None,
+            compute_lists: None,
             unported: unported(&NoTelemetry),
             jobs: crate::jobs::Jobs::default(),
             cleanups: crate::cleanups::Cleanups::default(),
