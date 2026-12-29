@@ -68,6 +68,22 @@ async fn a_client_event_id_is_kept() {
 }
 
 #[utopia_async::test]
+async fn a_session_fills_the_user_id() {
+    let bench = Bench::new("session").await;
+
+    let filled = bench.send(&[ADA], &json!({"message": "a", "user": {"username": "ada"}})).await;
+    let kept = bench.send(&[ADA], &json!({"message": "b", "user": {"id": "other"}})).await;
+    let guest = bench.send(&[], &json!({"message": "c"})).await;
+
+    assert_eq!((filled.status, kept.status, guest.status), (202, 202, 202));
+    let users: Vec<_> = bench.queued().iter().map(|message| message["event"]["user"].clone()).collect();
+    assert_eq!(users[0]["id"], "u1");
+    assert_eq!(users[0]["username"], "ada");
+    assert_eq!(users[1]["id"], "other");
+    assert_eq!(users[2]["id"], "");
+}
+
+#[utopia_async::test]
 async fn invalid_events_are_refused() {
     let bench = Bench::new("invalid").await;
 
