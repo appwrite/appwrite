@@ -426,10 +426,11 @@ final class V25Test extends TestCase
     {
         $authorization = new Authorization();
         $database = new Database(new Memory(), new Cache(new NoCache()));
+        // Empty namespace: this Memory database is dedicated, so encrypt uses the server key.
         $database
             ->setAuthorization($authorization)
             ->setDatabase('migrationTests')
-            ->setNamespace('v25_' . \uniqid());
+            ->setNamespace('');
         $database->create();
 
         // A project created on 2.8.2 has videos and renditions with no protection or encryption
@@ -482,6 +483,26 @@ final class V25Test extends TestCase
             $this->assertContains($attribute, $attributes, $collection);
         }
 
+        $keys = $database->getCollection('videosDrmKeys');
+        $keyAttributes = [];
+        foreach ($keys->getAttribute('attributes', []) as $attribute) {
+            $keyAttributes[$attribute->getId()] = $attribute;
+        }
+        foreach (['videoId', 'videoInternalId', 'scheme', 'kid', 'value', 'iv'] as $attribute) {
+            $this->assertArrayHasKey($attribute, $keyAttributes, $attribute);
+        }
+        $this->assertContains('encrypt', $keyAttributes['value']->getAttribute('filters', []));
+        $schemeIndex = null;
+        foreach ($keys->getAttribute('indexes', []) as $index) {
+            if ($index->getId() === '_key_video_scheme') {
+                $schemeIndex = $index;
+                break;
+            }
+        }
+        $this->assertNotNull($schemeIndex);
+        $this->assertSame('unique', $schemeIndex->getAttribute('type'));
+        $this->assertSame(['videoInternalId', 'scheme'], $schemeIndex->getAttribute('attributes'));
+
         // What was there before the upgrade is kept, and reads as it is: in the clear.
         $video = $authorization->skip(fn () => $database->getDocument('videos', 'uploaded-before'));
         $this->assertSame('Uploaded before the upgrade', $video->getAttribute('name'));
@@ -490,7 +511,7 @@ final class V25Test extends TestCase
         $this->assertSame('ready', $rendition->getAttribute('status'));
         $this->assertSame('', $rendition->getAttribute('encryption', ''));
 
-        // A protected video, an encrypted rendition and a provider can be stored from now on.
+        // A protected video, an encrypted rendition, a provider and a content key can be stored from now on.
         $protected = $authorization->skip(fn () => $database->createDocument('videos', new Document([
             '$id' => 'uploaded-after',
             'bucketId' => 'bucket',
@@ -515,6 +536,30 @@ final class V25Test extends TestCase
             'enabled' => true,
         ])));
         $this->assertTrue($provider->getAttribute('enabled'));
+        $key = $authorization->skip(fn () => $database->createDocument('videosDrmKeys', new Document([
+            '$id' => 'cmaf-key',
+            'videoId' => $protected->getId(),
+            'videoInternalId' => $protected->getSequence(),
+            'scheme' => 'cbcs',
+            'kid' => '9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e',
+            'value' => '6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c',
+            'iv' => 'd58ce954203b7c9a9a9d467f59839249',
+        ])));
+        $stored = $authorization->skip(fn () => $database->getDocument('videosDrmKeys', $key->getId()));
+        $this->assertSame('cbcs', $stored->getAttribute('scheme'));
+        $this->assertSame('6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c', $stored->getAttribute('value'));
+        try {
+            $authorization->skip(fn () => $database->createDocument('videosDrmKeys', new Document([
+                '$id' => 'cmaf-key-again',
+                'videoId' => $protected->getId(),
+                'videoInternalId' => $protected->getSequence(),
+                'scheme' => 'cbcs',
+                'kid' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                'value' => 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            ])));
+            $this->fail('A second cbcs key for the same video must not be stored');
+        } catch (Duplicate) {
+        }
     }
 
     public function testAddsReviewPerformanceIndexesToExistingCollections(): void
