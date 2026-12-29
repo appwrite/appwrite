@@ -748,8 +748,8 @@ final class RewriterTest extends TestCase
     }
 
     /**
-     * Rewrites what a run does: the console's rows and every project of this region, or one project alone. Fails as the
-     * run does when values are left on the server key.
+     * Rewrites what a run does: the console's rows and every project of this region, or one project alone. Moving
+     * fails, as the run does, when values are left on the server key; a rotation does not.
      */
     private function move(bool $commit, int $batch = 100, int $pause = 0, ?\Closure $sleep = null, string $alone = '', bool $moving = true): int
     {
@@ -782,7 +782,7 @@ final class RewriterTest extends TestCase
         }
 
         $this->orphaned = $rewriter->orphaned();
-        $left = $rewriter->left();
+        $left = $moving ? $rewriter->left() : [];
         if ($left !== []) {
             throw new \RuntimeException(\implode(' ', $left));
         }
