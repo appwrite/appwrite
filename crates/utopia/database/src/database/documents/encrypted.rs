@@ -14,7 +14,7 @@ use super::super::{BoxFuture, Database};
 use super::cached::{assoc, text};
 use crate::collection::Collection;
 use crate::document::{self, Document};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::filter::Filter;
 use crate::value::{Array, ArrayKey, Ext, Value};
 
@@ -140,15 +140,23 @@ impl Encrypted {
         }
     }
 
-    /// Where `value` was read as stored: its collection, and the read.
-    fn source_of(&self, value: &Value) -> Option<(String, Read)> {
+    /// Where `value` was read as stored, with the collection of each read: only at `attribute` of
+    /// the document `id` of `collection` when it was read there, else everywhere.
+    fn sources_of(&self, value: &Value, collection: &str, id: &str, attribute: &str) -> Vec<(String, Read)> {
         let holds = |stored: &Value| match stored {
             Value::Array(values) => values.values().any(|stored| stored == value),
             stored => stored == value,
         };
-        self.reads().values.iter().find_map(|((collection, _), reads)| {
-            Some((collection.clone(), reads.iter().find(|r| holds(&r.stored))?.clone()))
-        })
+        let mut sources = Vec::new();
+        for ((name, document), reads) in &self.reads().values {
+            for read in reads.iter().filter(|read| holds(&read.stored)) {
+                if name == collection && document == id && read.held.key == attribute {
+                    return vec![(name.clone(), read.clone())];
+                }
+                sources.push((name.clone(), read.clone()));
+            }
+        }
+        sources
     }
 
     /// Keeps the document that is read from being cached: it may embed values that are decoded.
@@ -340,6 +348,7 @@ impl Database {
         let Some(encrypted) = toggles.deferral.get().or_else(|| toggles.read_as_stored.get()) else {
             return Ok(document);
         };
+        let id = document.id().to_owned();
         for attribute in collection.attributes()? {
             if !attribute.filters.iter().any(|filter| filter == ENCRYPT) {
                 continue;
@@ -348,7 +357,8 @@ impl Database {
                 Some(Value::Array(mut values)) if attribute.array => {
                     for key in values.keys().map(|key| key.to_owned()).collect::<Vec<_>>() {
                         if let Some(value) = values.get(&key)
-                            && let Some(decoded) = self.decode_source(&encrypted, value).await?
+                            && let Some(decoded) =
+                                self.decode_source(&encrypted, value, collection.id(), &id, &attribute.key).await?
                         {
                             values.set(key, decoded);
                         }
@@ -356,7 +366,9 @@ impl Database {
                     document.put(attribute.key.as_str(), Value::Array(values));
                 }
                 Some(value) => {
-                    if let Some(decoded) = self.decode_source(&encrypted, &value).await? {
+                    if let Some(decoded) =
+                        self.decode_source(&encrypted, &value, collection.id(), &id, &attribute.key).await?
+                    {
                         document.put(attribute.key.as_str(), decoded);
                     }
                 }
@@ -366,14 +378,30 @@ impl Database {
         Ok(document)
     }
 
-    async fn decode_source(&self, encrypted: &Encrypted, value: &Value) -> Result<Option<Value>> {
+    async fn decode_source(
+        &self,
+        encrypted: &Encrypted,
+        value: &Value,
+        collection: &str,
+        id: &str,
+        attribute: &str,
+    ) -> Result<Option<Value>> {
         if !matches!(value, Value::Str(_)) {
             return Ok(None);
         }
-        let Some((collection, read)) = encrypted.source_of(value) else { return Ok(None) };
-        encrypted.prevent_caching();
-        let decode = Box::pin(self.decode_all(&read.held, value.clone(), &read.document, &collection));
-        self.inner.toggles.deferral.with(None, decode).await.map(Some)
+        let mut decoded = None;
+        for (name, read) in encrypted.sources_of(value, collection, id, attribute) {
+            encrypted.prevent_caching();
+            let decode = Box::pin(self.decode_all(&read.held, value.clone(), &read.document, &name));
+            let next = self.inner.toggles.deferral.with(None, decode).await?;
+            if decoded.as_ref().is_some_and(|decoded| *decoded != next) {
+                return Err(Error::database(format!(
+                    "The value for attribute \"{attribute}\" was read from several documents that decode it differently."
+                )));
+            }
+            decoded = Some(next);
+        }
+        Ok(decoded)
     }
 
     /// `document`, of `collection`, with the values it holds as stored at `places` decoded
