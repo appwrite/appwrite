@@ -19,7 +19,7 @@ pub const ROUTE: Route = route!(
     summary: "Delete rule",
     description: "Delete a proxy rule by its unique ID.",
     group: "rules", auth: AUTH, content_type: "", params: Params, responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

@@ -32,7 +32,14 @@ impl Job {
             let mut failure = None;
             for chunk in ids.chunks(QUERY_MAX_VALUES as usize) {
                 let queries = vec![Query::equal("$id", chunk.to_vec())];
-                if let Err(e) = db.delete_documents("sessions", queries, BATCH_SIZE, None).await {
+                let deleted = Box::pin(db.with_transaction(|| {
+                    let (db, queries) = (db.clone(), queries.clone());
+                    async move {
+                        db.delete_documents("sessions", queries, BATCH_SIZE, None).await?;
+                        db.silent(db.purge_cached_document("users", user_id)).await
+                    }
+                }));
+                if let Err(e) = deleted.await {
                     failure = Some(e);
                     break;
                 }

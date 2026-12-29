@@ -222,7 +222,6 @@ services:
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
       - _APP_CONNECTIONS_STORAGE_CODE
-      - _APP_CONNECTIONS_STORAGE_CODE_FALLBACK
       - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_STORAGE_CACHE_PERCENT
       - _APP_COMPUTE_SIZE_LIMIT
@@ -872,7 +871,6 @@ services:
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
       - _APP_CONNECTIONS_STORAGE_CODE
-      - _APP_CONNECTIONS_STORAGE_CODE_FALLBACK
       - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
@@ -1279,7 +1277,6 @@ services:
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
       - _APP_CONNECTIONS_STORAGE_CODE
-      - _APP_CONNECTIONS_STORAGE_CODE_FALLBACK
       - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
@@ -1464,7 +1461,6 @@ services:
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
       - _APP_CONNECTIONS_STORAGE_CODE
-      - _APP_CONNECTIONS_STORAGE_CODE_FALLBACK
       - _APP_DATABASE_SHARED_TABLES
       - _APP_DOMAIN_SITES
       - _APP_BUILDS_VOLUME
@@ -1533,7 +1529,6 @@ services:
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
       - _APP_CONNECTIONS_STORAGE_CODE
-      - _APP_CONNECTIONS_STORAGE_CODE_FALLBACK
       - _APP_JOBS_HOST
       - _APP_JOBS_SECRET
       - _APP_COMPUTE_BUILD_SIZE_LIMIT
@@ -2512,8 +2507,12 @@ services:
         hard: 262144
     healthcheck:
       test:
-        - CMD-SHELL
-        - 'clickhouse-client --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --query "SELECT 1" >/dev/null'
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1:8123/ping
       interval: 5s
       timeout: 5s
       retries: 20

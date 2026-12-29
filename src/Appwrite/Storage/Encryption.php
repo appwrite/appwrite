@@ -15,9 +15,9 @@ use Utopia\Storage\Exception\StorageException;
 /**
  * How a stored file is encrypted. Files written before segmented encryption
  * keep one AES-128-GCM envelope over the whole file. Segmented files have
- * their own random key, kept wrapped in the file's internal metadata: by
- * `_APP_OPENSSL_KEY_V*` (`{key, version}`), or by the project's key
- * (`{key, projectKey}`).
+ * their own random key, kept wrapped in the file's internal metadata: by the
+ * project's key (`{key, projectKey}`), or, for files written before
+ * project keys and for the console, by `_APP_OPENSSL_KEY_V*` (`{key, version}`).
  */
 final readonly class Encryption
 {
@@ -48,20 +48,52 @@ final readonly class Encryption
     }
 
     /**
-     * A new file key, wrapped with the current key, as stored in file metadata.
+     * A new key for the file, as stored in file metadata: wrapped with `_APP_OPENSSL_KEY_V*`, or with the
+     * project's current key when `$projectKey` is set. The console has no project key and always gets the former.
+     * Rust does not serve files whose key a project key wraps yet, so no caller sets it yet.
      *
-     * @return array{key: string, version: string}
+     * @return array{key: string, projectKey: string}|array{key: string, version: string}
      */
-    public static function create(): array
+    public static function create(Keys $projectKeys, Document $project, bool $projectKey = false): array
     {
-        $master = EncryptionKey::current();
-        if ($master === '') {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Encryption key is not configured. Please configure _APP_OPENSSL_KEY_V' . EncryptionKey::version() . ' in .env file.');
+        if (!$projectKey || $project->getId() === 'console') {
+            $master = EncryptionKey::current();
+            if ($master === '') {
+                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Encryption key is not configured. Please configure _APP_OPENSSL_KEY_V' . EncryptionKey::version() . ' in .env file.');
+            }
+
+            return [
+                'key' => \base64_encode(Cipher::generate()->wrap($master)),
+                'version' => EncryptionKey::version(),
+            ];
+        }
+
+        return self::wrap(\random_bytes(self::KEY_LENGTH), $projectKeys, $project);
+    }
+
+    /**
+     * @return array{key: string, projectKey: string}
+     */
+    private static function wrap(#[\SensitiveParameter] string $key, Keys $projectKeys, Document $project): array
+    {
+        try {
+            // The project's key for new data, as for every other encrypted value
+            $version = $projectKeys->current($project->getSequence());
+            $projectKey = $projectKeys->get($project, $version);
+        } catch (\RuntimeException $error) {
+            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Unable to load the project key: ' . $error->getMessage());
+        }
+
+        $iv = \random_bytes(self::IV_LENGTH);
+        $tag = '';
+        $wrapped = \openssl_encrypt($key, self::METHOD, $projectKey, OPENSSL_RAW_DATA, $iv, $tag, '', self::TAG_LENGTH);
+        if ($wrapped === false) {
+            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to wrap the file key.');
         }
 
         return [
-            'key' => \base64_encode(Cipher::generate()->wrap($master)),
-            'version' => EncryptionKey::version(),
+            'key' => \base64_encode($iv . $wrapped . $tag),
+            'projectKey' => $project->getSequence() . ':' . $version,
         ];
     }
 

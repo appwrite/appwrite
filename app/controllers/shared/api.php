@@ -440,15 +440,22 @@ Http::init()
             if (DateTime::formatTz(DateTime::addSeconds(new \DateTime(), -APP_PROJECT_ACCESS)) > $accessedAt) {
                 $lock->tryWithKey(
                     'lock:platform:projects:'.$project->getId().':accessedAt',
-                    // updateDocument never uses cache, so skip the subqueries.
-                    fn () => $authorization->skip(fn () => $dbForPlatform->skipFilters(
-                        fn () => $dbForPlatform->updateDocument(
-                            'projects',
-                            $project->getId(),
-                            new Document(['accessedAt' => DateTime::now()])
-                        ),
-                        APP_PROJECTS_SUBQUERIES
-                    )),
+                    function () use ($authorization, $dbForPlatform, $project): void {
+                        try {
+                            // updateDocument never uses cache, so skip the subqueries.
+                            $authorization->skip(fn () => $dbForPlatform->skipFilters(
+                                fn () => $dbForPlatform->updateDocument(
+                                    'projects',
+                                    $project->getId(),
+                                    new Document(['accessedAt' => DateTime::now()])
+                                ),
+                                APP_PROJECTS_SUBQUERIES
+                            ));
+                        } catch (\Throwable $error) {
+                            // A project with encrypted settings and no key yet cannot be written until `migrate` has run
+                            Console::error('Failed to update project access: ' . $error->getMessage());
+                        }
+                    },
                     target: 'projects'
                 );
             }
@@ -920,10 +927,8 @@ Http::shutdown()
             return;
         }
 
-        for ($i = 0; $i < ($count - $sessionLimit); $i++) {
-            $session = array_shift($sessions);
-            $dbForProject->deleteDocument('sessions', $session->getId());
-        }
+        $excess = \array_slice($sessions, 0, $count - $sessionLimit);
+        User::endSessions($dbForProject, $userId, \array_map(fn (Document $session): string => $session->getId(), $excess));
 
         $dbForProject->purgeCachedDocument('users', $userId);
 

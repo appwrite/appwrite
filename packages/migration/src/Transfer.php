@@ -138,6 +138,10 @@ class Transfer
         Resource::TYPE_ANALYTICS_BROWSERS,
         Resource::TYPE_ANALYTICS_OPERATING_SYSTEMS,
         Resource::TYPE_ANALYTICS_EVENT_NAMES,
+        Resource::TYPE_ANALYTICS_HOSTNAMES,
+        Resource::TYPE_ANALYTICS_CHANNELS,
+        Resource::TYPE_ANALYTICS_UTM_CONTENTS,
+        Resource::TYPE_ANALYTICS_UTM_TERMS,
     ];
 
     public const GROUP_MESSAGING_RESOURCES = [

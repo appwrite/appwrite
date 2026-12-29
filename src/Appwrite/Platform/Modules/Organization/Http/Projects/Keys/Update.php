@@ -133,7 +133,12 @@ class Update extends Action
                     throw new Exception(Exception::KEY_CREATION_DENIED);
                 }
 
-                return $dbForPlatform->updateDocument('keys', $key->getId(), $updates);
+                $key = $dbForPlatform->updateDocument('keys', $key->getId(), $updates);
+
+                // The cached project lists the key
+                $dbForPlatform->silent(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
+
+                return $key;
             }));
         } catch (Duplicate) {
             throw new Exception(Exception::KEY_ALREADY_EXISTS);

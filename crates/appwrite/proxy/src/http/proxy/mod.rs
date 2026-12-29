@@ -55,11 +55,6 @@ rule_params!(
     param!("siteId", ProjectUid, "ID of site to be executed."),
     param!("branch", Branch, "Name of VCS branch to deploy changes automatically"),
 );
-params! { spec CreateFunction {
-    param!("domain", Domain, "Domain name."),
-    param!("functionId", ProjectUid, "ID of function to be executed."),
-    param!("branch", Branch, "Name of VCS branch to deploy changes automatically"),
-} }
 const CREATE: Labels =
     Labels { abuse: &[Limit::attempts(&[Part::ProjectId, Part::UserId, Part::Url], 10, 60)], ..Labels::NONE };
 const GROUPS: &[Group] = &[Group::Api, Group::Proxy];

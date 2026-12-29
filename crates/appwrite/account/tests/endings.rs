@@ -144,8 +144,17 @@ async fn the_account_blocks_itself() {
         ("projectInternalId", Value::from(project.as_str())),
     ];
     stack.console.create_document("rules", document("r1", &[], &rule)).await.unwrap();
-    let site = [EVE, ("host", "api.example.com"), ("origin", "http://app.example.com")];
+    // The event carries the whole account, also when the answer has an older format.
+    let site = [
+        EVE,
+        ("host", "api.example.com"),
+        ("origin", "http://app.example.com"),
+        ("x-appwrite-response-format", "1.8.0"),
+    ];
     let blocked = send(&stack.platform, "PATCH", "/v1/account/status", &site).await;
+    let events = stack.events().await;
+    let event = &events.iter().find(|(event, _)| event == "users.u5.update.status").unwrap().1;
+    assert!(event.get("impersonator").is_some() && blocked.body.get("impersonator").is_none(), "{event}");
     assert_eq!(blocked.status, 200, "{}", blocked.body);
     let expected = deleted_cookies("a_session_p1", "; domain=.api.example.com");
     assert_eq!(cookies(&blocked), (Some(expected.as_str()), None));

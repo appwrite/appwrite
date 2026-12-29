@@ -6,6 +6,7 @@ use super::super::keys::json;
 use super::super::{BoxFuture, Database, METADATA, TTL, collection_definition};
 use super::cached::{CACHE_EMPTY_MARKER, CachedCopy, CachedDefinition, Validity, served_document};
 use super::joins::{Joined, assert_join_count, joined_by_alias, outer_join_id_selections, with_join_authorization};
+use super::repeats;
 use crate::capability::Capability;
 use crate::collection::Collection;
 use crate::document::{self, Document};
@@ -408,7 +409,7 @@ impl Database {
             Ok(None)
         };
         match loaded {
-            Ok(c) => cached = c,
+            Ok(c) => cached = c.filter(|_| !repeats::waits(&document_key)),
             Err(e) if !e.is_engine_error() => {
                 cache_failed = true;
                 cache_warning(&e, "Warning: Failed to get document from cache");
@@ -438,7 +439,9 @@ impl Database {
                         match waiting.done().await {
                             super::fills::Waited::Over => {
                                 match self.load_cached_document(&document_key, &field, epoch).await {
-                                    Ok(c) => cached = c.map(Cached::Document),
+                                    Ok(c) => {
+                                        cached = c.map(Cached::Document).filter(|_| !repeats::waits(&document_key));
+                                    }
                                     Err(e) if !e.is_engine_error() => {
                                         cache_failed = true;
                                         cache_warning(&e, "Warning: Failed to get document from cache");

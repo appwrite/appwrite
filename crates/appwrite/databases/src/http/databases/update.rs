@@ -23,7 +23,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     event: Some("databases.[databaseId].update"),
     audit: Some(Audit { event: "database.update", resource: "database/{response.$id}" }),
     groups: &[Group::Api, Group::Database, Group::Schema],
-    labels: Labels { usage_resource: "database/{response.$id}", before_auth: Some(schema::database_route), ..LABELS },
+    labels: Labels { usage_resource: "database/{response.$id}", ..LABELS },
     summary: "Update database",
     description: "/docs/references/databases/update.md",
     group: "databases",
@@ -32,7 +32,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     responses: &[(200, "database")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.update" },
     sdk_aliases: &[],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

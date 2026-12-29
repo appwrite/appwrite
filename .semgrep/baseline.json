@@ -831,15 +831,15 @@
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/Encryption.php",
-            "line": 59,
-            "text": "$getDeviceForFiles = null): void"
+            "line": 81,
+            "text": "$getDeviceForFiles = null): int"
         },
         {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/Encryption.php",
-            "line": 59,
-            "text": "$getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null): void"
+            "line": 81,
+            "text": "$getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null): int"
         },
         {
             "rule": "callable-injection",
