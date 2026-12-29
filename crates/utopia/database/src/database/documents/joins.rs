@@ -26,7 +26,7 @@ use crate::validator::authorization::Input;
 use crate::validator::queries::documents::Documents as DocumentsValidator;
 use crate::validator::queries::narrow::Narrow;
 use crate::validator::query::join::Join as JoinValidator;
-use crate::value::{Array, ArrayKey, Str, Value};
+use crate::value::{Array, ArrayKey, Ext, Str, Value};
 
 /// Collections by the id (or alias) a join names them with, in order.
 pub(crate) type Joined = Vec<(String, Collection)>;
@@ -386,19 +386,26 @@ impl Database {
             return Ok(collection);
         }
         let mut attributes: Vec<(String, Vec<String>)> = Vec::new();
+        let mut definitions = Array::new();
         for join in joins {
             let id = join.attribute();
             if attributes.iter().any(|(k, _)| k == id) {
                 continue;
             }
             let mut keys = Vec::new();
+            let mut declared = Array::new();
             if let Some(joined) = joined(joined_collections, id) {
                 for attribute in joined.attributes()? {
                     if attribute.relationship.is_none() {
                         keys.push(attribute.key.clone());
+                        declared.set(
+                            ArrayKey::normalize(Str::from(attribute.key.as_str())),
+                            Value::Ext(Ext::Document(Box::new(attribute.to_document()?))),
+                        );
                     }
                 }
             }
+            definitions.set(ArrayKey::normalize(Str::from(id)), Value::Array(declared));
             attributes.push((id.to_owned(), keys));
         }
         let value: Array = attributes
@@ -412,6 +419,7 @@ impl Database {
             .collect();
         let mut collection = collection;
         collection.set(super::super::JOIN_ATTRIBUTES, Value::Array(value))?;
+        collection.set(super::super::JOIN_DEFINITIONS, Value::Array(definitions))?;
         Ok(collection)
     }
 
