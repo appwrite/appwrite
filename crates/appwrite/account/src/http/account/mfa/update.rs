@@ -39,9 +39,9 @@ pub const ROUTE: Route = route!(
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     context.request_timestamp()?;
     let mfa = params.mfa;
-    // PHP's action takes a `Document $session`: without one it fails.
+    // The factors belong to a session, which a JWT without one does not name.
     let Some(session) = context.session().cloned() else {
-        return Err(Error::internal("The request has no session"));
+        return Err(Error::new(ErrorType::UserUnauthorized));
     };
     let enforced = context.user().is_some_and(|user| user.minimum_factors() > 1);
     if !mfa && enforced && !session.challenge_recent() {

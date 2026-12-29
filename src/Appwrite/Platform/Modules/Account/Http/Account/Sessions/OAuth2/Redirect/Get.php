@@ -855,7 +855,14 @@ class Get extends Base
                     }
                 }
 
-                return $dbForProject->createDocument('sessions', $session);
+                $created = $dbForProject->createDocument('sessions', $session);
+
+                if ($replaced !== null) {
+                    // The cached user lists the replaced session
+                    $dbForProject->silent(fn () => $dbForProject->purgeCachedDocument('users', $user->getId()));
+                }
+
+                return $created;
             });
         } catch (Duplicate) {
             // The (provider, providerUid) unique index guards the same identity being connected to two users, and
@@ -883,6 +890,8 @@ class Get extends Base
                     // Keep the caller signed in to the session the refused link would have replaced
                     $dbForProject->createDocument('sessions', new Document(\array_diff_key($restore->getArrayCopy(), ['$sequence' => true, '$collection' => true])));
                 }
+
+                $dbForProject->silent(fn () => $dbForProject->purgeCachedDocument('users', $snapshot->getId()));
             }));
             $replaced = null;
             $conflict = Exception::GENERAL_BAD_REQUEST;

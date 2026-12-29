@@ -33,18 +33,44 @@ impl Pending {
         if response.status().is_success()
             && let Some(job) = response.extensions_mut().remove::<AfterSend>()
         {
-            return response.map(|body| {
-                let mut job = Some(job);
-                body.map_frame(move |frame| {
-                    if let Some(job) = job.take() {
-                        self.0.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner()).push(job);
-                    }
-                    frame
-                })
-                .boxed()
-            });
+            return response.map(|body| Armed { body, job: Some(job), pending: self }.boxed());
         }
         response
+    }
+}
+
+/// A body that hands its job over with its first frame and keeps its size, so the answer still
+/// carries a `Content-Length`.
+struct Armed {
+    body: Body,
+    job: Option<AfterSend>,
+    pending: Pending,
+}
+
+impl hyper::body::Body for Armed {
+    type Data = <Body as hyper::body::Body>::Data;
+    type Error = <Body as hyper::body::Body>::Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        let this = self.get_mut();
+        let frame = Pin::new(&mut this.body).poll_frame(cx);
+        if matches!(frame, Poll::Ready(Some(Ok(_))))
+            && let Some(job) = this.job.take()
+        {
+            this.pending.0.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner()).push(job);
+        }
+        frame
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.body.size_hint()
     }
 }
 

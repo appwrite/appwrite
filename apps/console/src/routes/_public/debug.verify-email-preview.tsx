@@ -7,7 +7,7 @@ import { AuthFlowPreviewLayout } from '@/components/global/auth/debug/AuthFlowPr
 import { pageTitle } from '@/lib/utils/page-title'
 
 const verifyEmailPreviewSearchSchema = z.object({
-  status: z.enum(['pending', 'confirming']).optional(),
+  status: z.enum(['pending', 'confirming', 'email-missing']).optional(),
 })
 
 export const Route = createFileRoute('/_public/debug/verify-email-preview')({
@@ -27,7 +27,8 @@ function VerifyEmailPreviewPage() {
     >
       <VerifyEmail
         preview
-        status={status}
+        status={status === 'confirming' ? 'confirming' : 'pending'}
+        isEmailMissing={status === 'email-missing'}
         isResendLoading={isResendLoading}
         onResend={() => {
           setIsResendLoading(true)

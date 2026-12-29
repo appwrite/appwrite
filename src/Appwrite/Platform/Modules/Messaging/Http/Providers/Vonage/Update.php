@@ -75,9 +75,12 @@ class Update extends Action
             throw new Exception(Exception::PROVIDER_INCORRECT_TYPE);
         }
 
-        // Every update stores the credentials again, which would lose the ones that can't be decrypted.
-        if ($provider->getAttribute('credentials') === false) {
-            throw new Exception(Exception::GENERAL_UNKNOWN, "The provider's stored credentials can't be decrypted.", 500);
+        $credentials = $provider->getAttribute('credentials');
+        if ($credentials === false) {
+            if (empty($apiKey) || empty($apiSecret)) {
+                throw new Exception(Exception::GENERAL_UNKNOWN, "The provider's stored credentials can't be decrypted.", 500);
+            }
+            $credentials = [];
         }
 
         if (!empty($name)) {
@@ -89,8 +92,6 @@ class Update extends Action
                 'from' => $from,
             ]);
         }
-
-        $credentials = $provider->getAttribute('credentials');
 
         if (!empty($apiKey)) {
             $credentials['apiKey'] = $apiKey;

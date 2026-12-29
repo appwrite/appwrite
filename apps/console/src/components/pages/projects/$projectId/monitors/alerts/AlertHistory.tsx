@@ -14,7 +14,7 @@ import {
   thresholdRatio,
 } from '@/lib/alerts/metrics'
 import { escalationState } from '@/lib/alerts/escalation'
-import { formatLatency, resultLabel } from '@/lib/alerts/probes'
+import { formatLatency, probeFinding } from '@/lib/alerts/probes'
 import {
   alertLength,
   barWidths,
@@ -45,7 +45,7 @@ export function alertCondition(
   t: (text: string) => string,
 ): string {
   if (!alert.metric) {
-    return alert.result ? t(resultLabel(alert.result)) : '-'
+    return probeFinding(alert, t)
   }
   const symbol =
     COMPARATORS.find((entry) => entry.value === alert.comparator)?.symbol ??

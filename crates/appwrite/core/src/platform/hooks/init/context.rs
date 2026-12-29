@@ -175,8 +175,7 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
         let mut updates = Document::default();
         updates.put("accessedAt", now.into());
         authorization.skip(db.update_document("cache", log.id(), updates)).await?;
-        // Refreshes the entry's time, which the TTL reads.
-        store.save(&key, &data).await;
+        store.refresh(&key, &data).await;
     }
 
     let mime = log.string_or_empty("mimeType");

@@ -356,7 +356,8 @@ class Update extends Base
             $site->getAttribute('startCommand') !== $startCommand ||
             $site->getAttribute('outputDirectory') !== $outputDirectory ||
             $site->getAttribute('providerRootDirectory') !== $providerRootDirectory ||
-            $site->getAttribute('framework') !== $framework
+            $site->getAttribute('framework') !== $framework ||
+            $site->getAttribute('buildRuntime') !== $buildRuntime
         ) {
             $live = false;
         }

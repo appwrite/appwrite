@@ -651,7 +651,11 @@ async fn after_send_waits_for_a_backpressured_socket() {
         }));
     let mut stream = TcpStream::connect(addr).await.unwrap();
     stream.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await.unwrap();
-    stream.read_exact(&mut [0u8; 128]).await.unwrap();
+    let mut head = [0u8; 256];
+    stream.read_exact(&mut head).await.unwrap();
+    let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+    assert!(head.contains("\r\ncontent-length: 16777216\r\n"), "{head}");
+    assert!(!head.contains("transfer-encoding"), "{head}");
     utopia_async::sleep(Duration::from_millis(50)).await;
     assert!(!sent.load(Ordering::Acquire));
     let mut buffer = [0u8; 8192];

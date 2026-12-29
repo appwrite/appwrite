@@ -13,7 +13,7 @@ pub const ROUTE: Route = route!(
     description: "/docs/references/vcs/get-repository.md",
     group: "repositories", auth: &["Admin"],
     params: Repository, responses: &[ok!("providerRepository")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 use appwrite_core::database::documents::Attributes;

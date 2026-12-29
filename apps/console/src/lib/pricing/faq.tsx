@@ -168,7 +168,7 @@ export const pricingFaqItems: readonly FaqItem[] = [
     answer: (currency, t) =>
       formatPricedText(
         priced(
-          'Each completed review uses credits by its strength: 10 for basic, 50 for normal, and 500 for expert. An answer to a review comment costs 1 credit, and failed reviews are free. Free includes 100 credits a month and Pro 2,000. On Pro, extra credits cost {price} per 100; on Free, reviews stop once the month\'s credits are used.',
+          'Each completed review uses credits by its strength: 10 for basic, 50 for normal, and 500 for expert. An answer to a review comment costs 1 credit, and failed reviews are free. Free includes 100 credits a month and Pro 2,000. On Pro, extra credits cost {price} per 100; on Free, using the month\'s credits blocks the organization\'s projects until the next billing cycle, like any other Free plan limit.',
           { USD: 1, GBP: 0.78, EUR: 0.94 },
         ),
         currency,

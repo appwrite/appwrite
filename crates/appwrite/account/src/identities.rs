@@ -376,6 +376,7 @@ pub(crate) async fn drop_new_user(
             Ok::<(), utopia_database::Error>(())
         })
         .await?;
+    context.forget_user(user.id());
     Ok(())
 }
 

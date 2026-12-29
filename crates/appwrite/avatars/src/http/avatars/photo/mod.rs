@@ -10,7 +10,7 @@ use crate::photos::Current;
 /// The user whose photo a request changes, and the photo they have: the caller, or the user passed
 /// as `userId`, which only callers with `users.write` (API keys and Console admins) may pass.
 async fn target(ctx: &mut ActionContext<'_>, user_id: &str) -> Result<(String, Current)> {
-    let caller = ctx.roles_user().map(|user| user.id.clone()).filter(|id| !id.is_empty());
+    let caller = ctx.user().map(|user| user.id.clone()).filter(|id| !id.is_empty());
     let id = match caller {
         Some(caller) if user_id.is_empty() || user_id == caller => caller,
         None if user_id.is_empty() => return Err(Error::new(ErrorType::UserUnauthorized)),
