@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4f581bfd8cb78b8e9e9d2ed158d6e89f",
+    "content-hash": "df9955b540ca66ad2d505daeb563ee62",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4252,12 +4252,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "a8a1e47c3188c01353eb2ea11f8e0fb93840f0c0"
+                "reference": "cedf5d2237c0f560c6a2d1b63b366d1b13a42b54"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/a8a1e47c3188c01353eb2ea11f8e0fb93840f0c0",
-                "reference": "a8a1e47c3188c01353eb2ea11f8e0fb93840f0c0",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/cedf5d2237c0f560c6a2d1b63b366d1b13a42b54",
+                "reference": "cedf5d2237c0f560c6a2d1b63b366d1b13a42b54",
                 "shasum": ""
             },
             "require": {
@@ -4317,7 +4317,7 @@
                 "issues": "https://github.com/utopia-php/database/issues",
                 "source": "https://github.com/utopia-php/database/tree/feat-cache-stored-values"
             },
-            "time": "2026-12-29T02:09:46+00:00"
+            "time": "2026-12-29T02:13:40+00:00"
         },
         {
             "name": "utopia-php/fetch",
