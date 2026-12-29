@@ -364,6 +364,10 @@ impl Database {
     /// write's transaction is handed each, in a transaction, as PHP's Cloud database captures
     /// them here.
     pub async fn create_prepared(&self, documents: Vec<(Collection, Document)>) -> Result<()> {
+        for (collection, _) in &documents {
+            self.assert_writable(collection)?;
+        }
+
         self.with_invalidation_scope(async {
             let mut collections: Vec<(String, Vec<Target>)> = Vec::new();
             for (collection, document) in &documents {

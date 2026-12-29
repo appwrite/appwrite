@@ -9,6 +9,7 @@ use std::time::Duration;
 use php_std::encoding::{base64_decode, base64_encode};
 
 use super::encrypted::ENCRYPT;
+use crate::Collection;
 use crate::adapter::Adapter;
 use crate::adapter::memory::Memory;
 use crate::attribute::Attribute;
@@ -700,6 +701,8 @@ fn a_filter_cannot_write_to_a_collection_with_encrypted_attributes() {
 enum Act {
     /// Writes the token of `c2`, read through the handle it is given, through this one.
     WriteThrough(Database),
+    /// Writes these, prepared before the read.
+    WritePrepared(Vec<(Collection, Document)>),
     /// Takes this long.
     Wait(Duration),
     /// Gives the rows of `children` after the first, ordered by the attribute, the page read
@@ -732,6 +735,7 @@ impl Filter for Special {
                 let change = doc(vec![("token", child.raw("token").cloned().unwrap())]);
                 other.update_document("children", "c1", change).await?;
             }
+            Act::WritePrepared(prepared) => database.create_prepared(prepared.clone()).await?,
             Act::Wait(time) => utopia_async::sleep(*time).await,
             Act::PageBy(attribute, other) => {
                 let page = after_the_first(database, attribute, other.as_ref().unwrap_or(database)).await?;
@@ -768,6 +772,36 @@ fn a_filter_cannot_write_through_another_handle_what_it_read() {
         let refused = fixture.db.get_document("teams", "p1", Vec::new(), false).await.unwrap_err();
         assert_eq!((refused.kind(), refused.message()), (Kind::Database, REFUSED));
         assert_eq!(fixture.rows().await, before);
+    });
+}
+
+#[test]
+fn a_filter_cannot_write_what_was_prepared_before_the_read() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let new = [
+            ("plain", doc(vec![("$id", s("y")), ("name", s("new"))])),
+            ("children", doc(vec![("$id", s("c3")), ("parent", s("p1")), ("token", s("new"))])),
+        ];
+        let mut prepared = Vec::new();
+        for (collection, document) in new {
+            let collection = fixture.db.get_collection(collection).await.unwrap();
+            let document = fixture.db.prepare_create(&collection, document).await.unwrap();
+            prepared.push((collection, document));
+        }
+        let before = fixture.rows().await;
+        Database::add_filter("children", Arc::new(Special(Act::WritePrepared(prepared.clone()))));
+
+        let refused = fixture.db.get_document("teams", "p1", Vec::new(), false).await.unwrap_err();
+        assert_eq!((refused.kind(), refused.message()), (Kind::Database, REFUSED));
+        assert_eq!(fixture.rows().await, before);
+        assert!(fixture.db.get_document("plain", "y", Vec::new(), false).await.unwrap().is_empty());
+
+        // Once the read has ended, they can be written.
+        fixture.db.create_prepared(prepared).await.unwrap();
+        let written = fixture.db.get_document("children", "c3", Vec::new(), false).await.unwrap();
+        assert_eq!(written.get("token"), Some(&s("new")));
     });
 }
 
