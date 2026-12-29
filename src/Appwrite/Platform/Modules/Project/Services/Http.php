@@ -6,9 +6,6 @@ use Appwrite\Platform\Modules\Project\Http\Init;
 use Appwrite\Platform\Modules\Project\Http\Project\AuthMethods\Update as UpdateAuthMethod;
 use Appwrite\Platform\Modules\Project\Http\Project\Delete as DeleteProject;
 use Appwrite\Platform\Modules\Project\Http\Project\Get as GetProject;
-use Appwrite\Platform\Modules\Project\Http\Project\Integrity\DebugTokens\Create as CreateIntegrityDebugToken;
-use Appwrite\Platform\Modules\Project\Http\Project\Integrity\DebugTokens\Delete as DeleteIntegrityDebugToken;
-use Appwrite\Platform\Modules\Project\Http\Project\Integrity\DebugTokens\XList as ListIntegrityDebugTokens;
 use Appwrite\Platform\Modules\Project\Http\Project\Keys\Create as CreateKey;
 use Appwrite\Platform\Modules\Project\Http\Project\Keys\Delete as DeleteKey;
 use Appwrite\Platform\Modules\Project\Http\Project\Keys\Ephemeral\Create as CreateEphemeralKey;
@@ -93,7 +90,6 @@ use Appwrite\Platform\Modules\Project\Http\Project\OAuth2\Zoho\Update as UpdateO
 use Appwrite\Platform\Modules\Project\Http\Project\OAuth2\Zoom\Update as UpdateOAuth2Zoom;
 use Appwrite\Platform\Modules\Project\Http\Project\Passwords\Delete as DeletePasswords;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Android\Create as CreateAndroidPlatform;
-use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Android\Integrity\Update as UpdateAndroidPlatformIntegrity;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Android\Update as UpdateAndroidPlatform;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Apple\Create as CreateApplePlatform;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Apple\Update as UpdateApplePlatform;
@@ -213,7 +209,6 @@ class Http extends Service
         $this->addAction('updateProjectWebPlatform', UpdateWebPlatform::class);
         $this->addAction('updateProjectApplePlatform', UpdateApplePlatform::class);
         $this->addAction('updateProjectAndroidPlatform', UpdateAndroidPlatform::class);
-        $this->addAction('updateProjectAndroidPlatformIntegrity', UpdateAndroidPlatformIntegrity::class);
         $this->addAction('updateProjectWindowsPlatform', UpdateWindowsPlatform::class);
         $this->addAction('updateProjectLinuxPlatform', UpdateLinuxPlatform::class);
         $this->addAction('deleteProjectPlatform', DeletePlatform::class);
@@ -249,11 +244,6 @@ class Http extends Service
         $this->addAction('updateProjectDenyRealtimeGuestsPolicy', UpdateDenyRealtimeGuestsPolicy::class);
         $this->addAction('updateProjectAccountDevicesPolicy', UpdateAccountDevicesPolicy::class);
         $this->addAction('updateProjectIntegrityPolicy', UpdateIntegrityPolicy::class);
-
-        // Integrity
-        $this->addAction(CreateIntegrityDebugToken::getName(), CreateIntegrityDebugToken::class);
-        $this->addAction(ListIntegrityDebugTokens::getName(), ListIntegrityDebugTokens::class);
-        $this->addAction(DeleteIntegrityDebugToken::getName(), DeleteIntegrityDebugToken::class);
 
         // Profiles
         $this->addAction('createVideoProfile', CreateProfile::class);

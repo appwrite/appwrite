@@ -349,7 +349,9 @@
         "optional": false,
         "icon": "",
         "platforms": [
-            "client"
+            "client",
+            "server",
+            "console"
         ]
     },
     "presences": {
