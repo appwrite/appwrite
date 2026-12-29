@@ -177,3 +177,10 @@ export function payloadForRowSave(
   if (isCreateMode) return submitted
   return buildRowUpdatePayload(submitted, original)
 }
+
+export function dropLoneMinus<T>(value: T): T {
+  if (value === '-') return null as T
+  if (Array.isArray(value))
+    return value.map((item) => (item === '-' ? null : item)) as T
+  return value
+}

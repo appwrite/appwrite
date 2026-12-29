@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import {
+  dropLoneMinus,
   buildSparseRowUpdatePayload,
   payloadForRowSave,
   resolveRowSaveTarget,
@@ -93,5 +94,16 @@ describe('sparse row update payloads', () => {
         original: { note: '   ', name: 'Ada' },
       }),
     ).toEqual({})
+  })
+})
+
+describe('dropLoneMinus', () => {
+  test('turns an unfinished minus into null', () => {
+    expect(dropLoneMinus<unknown>('-')).toBeNull()
+    expect(dropLoneMinus<unknown>(['-', '5'])).toEqual([null, '5'])
+  })
+
+  test('keeps real values', () => {
+    expect(dropLoneMinus('-42')).toBe('-42')
   })
 })

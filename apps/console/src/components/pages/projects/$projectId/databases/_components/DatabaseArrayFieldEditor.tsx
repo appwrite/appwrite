@@ -131,6 +131,7 @@ function coerceArrayItemValue(
     return Number.isFinite(parsed) ? parsed : raw
   }
   if (elementType === 'bigint') {
+    if (raw === '-') return '-'
     try {
       return BigInt(raw)
     } catch {

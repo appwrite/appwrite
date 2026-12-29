@@ -3,6 +3,7 @@ import type { TableColumn } from '@/lib/utils/database-columns'
 // Table spreadsheet UI (rows, columns, indexes, security, settings) for this database product.
 import { cn } from '@/lib/utils'
 import {
+  dropLoneMinus,
   buildSparseRowUpdatePayload,
   payloadForRowSave,
   resolveRowSaveTarget,
@@ -619,6 +620,10 @@ function normalizeValueForColumn(
 ): string | number | bigint | boolean | unknown[] | null {
   if (value === null || value === undefined) return null
   const col = columnInfo as { array?: boolean; type?: string } | undefined
+  if (col?.type === 'bigint') {
+    if (value === '-') return null
+    if (Array.isArray(value)) return value.map((v) => (v === '-' ? null : v))
+  }
   if (!col?.array) return value as string | number | boolean | null
   if (Array.isArray(value)) return value
   if (typeof value === 'string') {
@@ -1546,6 +1551,9 @@ function RowEditDrawer({
       if (!colKey || String(colKey).startsWith('$')) return
 
       const fieldKey = String(colKey)
+      if (columnInfo.type === 'bigint' && fieldKey in payload) {
+        payload[fieldKey] = dropLoneMinus(payload[fieldKey])
+      }
       const currentValue = payload[fieldKey]
       const fieldType = getFieldType(
         fieldKey,
@@ -2091,6 +2099,7 @@ function RowEditDrawer({
                                         ? null
                                         : fieldType === 'bigint'
                                           ? (() => {
+                                              if (e.target.value === '-') return '-'
                                               try {
                                                 return BigInt(e.target.value)
                                               } catch {
