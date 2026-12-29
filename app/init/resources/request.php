@@ -636,32 +636,35 @@ return function (Container $context): void {
     }, ['request', 'utopia']);
 
     /**
-     * The ID of the project the request names: a `project` query parameter or the X-Appwrite-Project
-     * header, else the path of a deprecated project alias.
+     * The project ID in the path of a deprecated project alias, else empty.
+     * Services that moved from /v1/projects/:projectId/<resource> to /v1/<resource> still answer on the
+     * old path, which names the project in place of the X-Appwrite-Project header.
+     */
+    $context->set('projectIdFromAlias', function (Request $request, Http $utopia, string $projectIdFromPath): string {
+        if ($projectIdFromPath === '') {
+            return '';
+        }
+
+        $route = $utopia->match($request)?->route;
+        if (empty($route)) {
+            return '';
+        }
+
+        $isDeprecatedAlias = !\str_starts_with($route->getPath(), '/v1/projects/') &&
+            !\str_starts_with($route->getPath(), '/v1/organization/projects/');
+
+        return $isDeprecatedAlias ? $projectIdFromPath : '';
+    }, ['request', 'utopia', 'projectIdFromPath']);
+
+    /**
+     * The ID of the project the request names: the path of a deprecated project alias, else a
+     * `project` query parameter or the X-Appwrite-Project header.
      * Empty, or `console`, for the console. Kept apart from the project document so that a
      * comparison with what the client sent never depends on how the document was looked up.
      */
-    $context->set('projectId', function (Request $request, Http $utopia, string $projectIdFromPath): string {
-        $projectId = $request->getProject();
-
-        $route = $utopia->match($request)?->route;
-
-        // Backwards compatibility for new services, originally project resources
-        // These endpoints moved from /v1/projects/:projectId/<resource> to /v1/<resource>
-        // When accessed via the old alias path, extract projectId from the URI
-        $deprecatedProjectPathPrefix = '/v1/projects/';
-        if (!empty($route)) {
-            $isDeprecatedAlias = $projectIdFromPath !== '' &&
-                !\str_starts_with($route->getPath(), $deprecatedProjectPathPrefix) &&
-                !\str_starts_with($route->getPath(), '/v1/organization/projects/');
-
-            if ($isDeprecatedAlias) {
-                $projectId = $projectIdFromPath;
-            }
-        }
-
-        return $projectId;
-    }, ['request', 'utopia', 'projectIdFromPath']);
+    $context->set('projectId', function (Request $request, string $projectIdFromAlias): string {
+        return $projectIdFromAlias !== '' ? $projectIdFromAlias : $request->getProject();
+    }, ['request', 'projectIdFromAlias']);
 
     /**
      * Where the request named the project the API serves it for, recorded as `project.source` on its span:
@@ -669,13 +672,13 @@ return function (Container $context): void {
      * `header` (the X-Appwrite-Project header or the `project` query parameter that stands in for it).
      * A custom domain's router records `domain` itself.
      */
-    $context->set('projectSource', function (Request $request, string $projectId): string {
+    $context->set('projectSource', function (string $projectId, string $projectIdFromAlias): string {
         return match (true) {
             $projectId === '' || $projectId === 'console' => 'console',
-            $projectId === $request->getProject() => 'header',
-            default => 'path',
+            $projectIdFromAlias !== '' => 'path',
+            default => 'header',
         };
-    }, ['request', 'projectId']);
+    }, ['projectId', 'projectIdFromAlias']);
 
     $context->set('project', function (string $projectId, Database $dbForPlatform, Document $console, Authorization $authorization) {
         if ($projectId === '' || $projectId === 'console') {
