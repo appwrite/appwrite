@@ -125,7 +125,7 @@ fn messaging_exports_and_serves_every_action() {
     let exported = routes();
     let entries = exported["messaging"].as_array().expect("Messaging SDK declarations");
     let routes = appwrite_messaging::Messaging.routes();
-    assert_eq!(entries.len(), 54);
+    assert_eq!(entries.len(), 56);
     assert_eq!(routes.len(), entries.len());
     assert!(routes.iter().all(|route| route.is_rust()));
     for (route, entry) in routes.iter().zip(entries) {
