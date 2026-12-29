@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use utopia_cache::Cache;
-use utopia_cache::redis::aio::ConnectionManager;
+use utopia_cache::redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use utopia_database::adapter::mongo::Mongo;
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::driver::Config as DriverConfig;
@@ -144,6 +144,7 @@ pub struct State {
     pub unported: Counter,
     /// The database connections each project's lists hold ([`crate::share`]).
     pub shares: crate::share::Shares,
+    pub(crate) compute_lists: Option<Arc<crate::share::ComputeLists>>,
     /// `fallback.requests` ([`crate::fallback`]).
     pub fallback: Counter,
     /// The work done after the answers, which a stopping process finishes ([`crate::jobs`]).
@@ -345,6 +346,8 @@ impl State {
         self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
         self.shares = crate::share::Shares::with_percent(&*telemetry, self.config.db_project_share_percent);
+        self.compute_lists = (!self.is_shadow() && self.config.telemetry_endpoint.is_some())
+            .then(|| Arc::new(crate::share::ComputeLists::new(&*telemetry)));
         self.fallback = fallback(&*telemetry);
         if let Some(shadow) = &self.shadow {
             shadow.set_telemetry(&*telemetry);
@@ -375,12 +378,13 @@ impl State {
     /// given) wraps the cache adapter (under the cache namespace), the
     /// databases and the publisher, then the static data is loaded.
     pub async fn with_backends(
-        config: Config,
+        mut config: Config,
         hooks: Arc<dyn Hooks>,
         shadow: Option<Arc<Shadow>>,
         backends: Backends,
     ) -> Result<Self, BootError> {
         let Backends { cache, abuse, locks, pubsub, queue, pools } = backends;
+        crate::runtimes::fill_enabled(&mut config).await?;
         if shadow.is_some() {
             tracing::warn!("shadow mode: serving GET and HEAD, and dry runs of writes, with every write refused");
         }
@@ -508,6 +512,7 @@ impl State {
             dry_run_results: dry_run_results(&NoTelemetry),
             write_results: write_results(&NoTelemetry),
             execution_list_reads: None,
+            compute_lists: None,
             unported: unported(&NoTelemetry),
             jobs: crate::jobs::Jobs::default(),
             cleanups: crate::cleanups::Cleanups::default(),
@@ -649,11 +654,11 @@ impl RedisConnections {
     /// Connects to each server with TCP_NODELAY, as phpredis does. The
     /// cache's server gets `count` multiplexed connections and the cache
     /// spreads its commands over them ([`utopia_cache::RoundRobin`]), so a
-    /// slow one slows only its share; the locks and abuse limits use the
-    /// first. Pub/sub and the queues get a connection of their own, also on
-    /// a server they share with the cache, locks or abuse limits (one
-    /// server, `_APP_REDIS_*`, holds them all unless Cloud's connection
-    /// variables split them). Any other server gets one connection.
+    /// slow one slows only its share. Pub/sub and the queues share a
+    /// connection of their own, also on the cache's server (one server,
+    /// `_APP_REDIS_*`, holds every concern unless Cloud's connection variables
+    /// split them); the locks and the abuse limits get one each
+    /// ([`short_wait_connection`]).
     ///
     /// The cache, the abuse limits and pub/sub may be `none://`, as in PHP:
     /// no connection is opened for them.
@@ -669,21 +674,16 @@ impl RedisConnections {
         }
         let queue = servers.queue.is_redis().then_some(&servers.queue);
         let cache = unless_none(&servers.cache).map(RedisDsn::url);
-        let first: Vec<String> = [unless_none(&servers.cache), unless_none(&servers.abuse), Some(&servers.locks)]
-            .into_iter()
-            .flatten()
-            .map(RedisDsn::url)
-            .collect();
-        let last: Vec<String> =
+        let others: Vec<String> =
             [unless_none(&servers.pubsub), queue].into_iter().flatten().map(RedisDsn::url).collect();
 
         let mut opened: HashMap<String, Vec<ConnectionManager>> = HashMap::new();
-        for url in first.iter().chain(&last) {
+        for url in cache.iter().chain(&others) {
             if opened.contains_key(url) {
                 continue;
             }
-            let ours = if cache.as_ref() == Some(url) { count.max(1) } else { 1 };
-            let theirs = usize::from(first.contains(url) && last.contains(url));
+            let ours = if cache.as_ref() == Some(url) { count.max(1) } else { 0 };
+            let theirs = usize::from(others.contains(url));
             let client = redis_client(url)?;
             let mut connections = Vec::new();
             for _ in 0..ours + theirs {
@@ -691,23 +691,32 @@ impl RedisConnections {
             }
             opened.insert(url.clone(), connections);
         }
-        let pick = |dsn: &RedisDsn, last: bool| {
-            let connections = &opened[&dsn.url()];
-            connections[if last { connections.len() - 1 } else { 0 }].clone()
-        };
+        let other = |dsn: &RedisDsn| opened[&dsn.url()].last().expect("a connection for each server").clone();
         let cache = cache.map(|url| {
             let connections = &opened[&url];
-            let theirs = usize::from(last.contains(&url));
+            let theirs = usize::from(others.contains(&url));
             utopia_cache::RoundRobin::new(connections[..connections.len() - theirs].to_vec())
         });
         Ok(Self {
             cache,
-            abuse: unless_none(&servers.abuse).map(|dsn| pick(dsn, false)),
-            locks: pick(&servers.locks, false),
-            pubsub: unless_none(&servers.pubsub).map(|dsn| pick(dsn, true)),
-            queue: queue.map(|dsn| pick(dsn, true)),
+            abuse: unless_none(&servers.abuse).map(short_wait_connection).transpose()?,
+            locks: short_wait_connection(&servers.locks)?,
+            pubsub: unless_none(&servers.pubsub).map(other),
+            queue: queue.map(other),
         })
     }
+}
+
+/// The connection of a concern whose request goes on, or fails, without its server: the abuse
+/// limits and the locks. The first command opens it. It waits as long as PHP's settings say for
+/// a connection and for a reply, and a lost connection gets one attempt per command, not the
+/// manager's default of seven with growing pauses, which every request in between waits for.
+fn short_wait_connection(dsn: &RedisDsn) -> utopia_cache::redis::RedisResult<ConnectionManager> {
+    let config = ConnectionManagerConfig::new()
+        .set_connection_timeout(dsn.connect_timeout)
+        .set_response_timeout(dsn.read_timeout)
+        .set_number_of_retries(0);
+    ConnectionManager::new_lazy_with_config(redis_client(&dsn.url())?, config)
 }
 
 /// A client for `url` whose connections set TCP_NODELAY: redis-rs leaves
@@ -977,6 +986,8 @@ mod tests {
             port: 6379,
             user: None,
             password: None,
+            connect_timeout: Some(Duration::from_secs(3)),
+            read_timeout: Some(Duration::from_secs(3)),
         }
     }
 
@@ -1398,9 +1409,8 @@ mod tests {
         drop(timed);
     }
 
-    /// With the default of one cache connection, the cache, locks and abuse
-    /// limits share it and pub/sub still has its own, as when the count
-    /// defaulted to the CPUs (of which only the first and last were used).
+    /// With the default of one cache connection, the locks and pub/sub
+    /// still have their own on the same server.
     #[utopia_async::test]
     async fn one_cache_connection_still_leaves_pubsub_its_own() {
         let received = Received::default();
@@ -1420,10 +1430,10 @@ mod tests {
         let mut locks = redis.locks;
         utopia_cache::redis::cmd("SET").arg("lock").arg("1").query_async::<()>(&mut locks).await.unwrap();
         let cache = senders(&received, "HGET");
-        assert_eq!(senders(&received, "SET"), cache, "the locks share the cache's connection");
+        assert_ne!(senders(&received, "SET"), cache, "the locks have their own");
         assert_ne!(senders(&received, "PUBLISH"), cache, "pub/sub has its own");
         let opened: HashSet<usize> = received.lock().unwrap().iter().map(|(n, _)| *n).collect();
-        assert_eq!(opened.len(), 2);
+        assert_eq!(opened.len(), 3);
     }
 
     /// Each failed command of the cache counts once by its reason, a pipeline's too; one the cache

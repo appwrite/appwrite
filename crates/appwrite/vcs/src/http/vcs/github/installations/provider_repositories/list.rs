@@ -9,7 +9,7 @@ pub const ROUTE: Route = route!(
     description: "/docs/references/vcs/list-repositories.md",
     group: "repositories", auth: &["Admin"],
     params: Repositories, responses: &[ok!("providerRepositoryRuntimeList"), ok!("providerRepositoryFrameworkList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 use crate::provider::{Provider, failure};

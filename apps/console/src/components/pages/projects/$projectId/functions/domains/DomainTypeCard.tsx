@@ -8,6 +8,7 @@
 
 import { Globe, Mail } from 'lucide-react'
 import { Link, useParams } from '@tanstack/react-router'
+import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 
@@ -18,6 +19,11 @@ export interface DomainTypeCardProps {
   onChange: (v: DomainType) => void
   /** Email domains need the function's email trigger turned on first. */
   emailEnabled: boolean
+  /** Whether the organization plan allows email triggers. */
+  emailAllowed: boolean
+  /** The plan has loaded and does not allow them, so offer the upgrade. */
+  emailLocked: boolean
+  orgId?: string | null
   disabled?: boolean
 }
 
@@ -25,11 +31,15 @@ export function DomainTypeCard({
   value,
   onChange,
   emailEnabled,
+  emailAllowed,
+  emailLocked,
+  orgId,
   disabled = false,
 }: DomainTypeCardProps) {
   const t = useT()
   const { projectId, functionId } = useParams({ strict: false })
-  const emailDisabled = disabled || (!emailEnabled && value !== 'smtp')
+  const emailDisabled =
+    disabled || !emailAllowed || (!emailEnabled && value !== 'smtp')
 
   const option = (selected: boolean, optionDisabled: boolean) =>
     cn(
@@ -77,7 +87,16 @@ export function DomainTypeCard({
           </button>
         </div>
 
-        {!emailEnabled ? (
+        {emailLocked ? (
+          <p className="text-[12px] text-muted-foreground">
+            {t('Email triggers are available on Pro and higher plans.')}{' '}
+            <UpgradePlanLink
+              orgId={orgId}
+              analytics="function-email-domain-upgrade"
+            />{' '}
+            {t('to use email triggers.')}
+          </p>
+        ) : !emailEnabled ? (
           <p className="text-[12px] text-muted-foreground">
             {t('Email domains need the email trigger.')}{' '}
             <Link

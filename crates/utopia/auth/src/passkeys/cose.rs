@@ -1,9 +1,13 @@
 //! Passkey public keys in COSE form (RFC 9052/9053), and the signature
-//! algorithms ceremonies accept: ES256 and RS256.
+//! algorithms ceremonies accept: ML-DSA, ES256 and RS256.
 //!
 //! PHP: COSE keys as web-auth/cose-lib reads them from a normalized CBOR
 //! map, with cose-lib's checks and messages.
 
+use aws_lc_rs::signature::{
+    KeyPair as _, ML_DSA_44, ML_DSA_44_SIGNING, ML_DSA_65, ML_DSA_65_SIGNING, ML_DSA_87, ML_DSA_87_SIGNING,
+    PqdsaKeyPair, VerificationAlgorithm as _,
+};
 use php_std::types::KeyRef;
 use php_std::{Array, ArrayKey, Str, Value};
 use rsa::BoxedUint;
@@ -13,8 +17,16 @@ use crate::jwt::{self, key::RsaPublicKey};
 
 /// A signature algorithm passkeys may use, offered to the browser in
 /// `pubKeyCredParams`.
+///
+/// PHP: `Passkeys\Algorithm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Algorithm {
+    /// ML-DSA-87 (-50).
+    MlDsa87,
+    /// ML-DSA-65 (-49).
+    MlDsa65,
+    /// ML-DSA-44 (-48).
+    MlDsa44,
     /// ECDSA P-256 with SHA-256 (-7).
     Es256,
     /// RSASSA-PKCS1-v1_5 with SHA-256 (-257).
@@ -22,11 +34,37 @@ pub enum Algorithm {
 }
 
 impl Algorithm {
+    /// Every algorithm, in the order registrations prefer them.
+    ///
+    /// PHP: `Algorithm::cases()`, on a platform that supports them all.
+    pub const ALL: [Algorithm; 5] =
+        [Algorithm::MlDsa87, Algorithm::MlDsa65, Algorithm::MlDsa44, Algorithm::Es256, Algorithm::Rs256];
+
     /// The COSE algorithm identifier (`-7`, `-257`, ...).
     pub fn id(self) -> i64 {
         match self {
+            Algorithm::MlDsa87 => -50,
+            Algorithm::MlDsa65 => -49,
+            Algorithm::MlDsa44 => -48,
             Algorithm::Es256 => -7,
             Algorithm::Rs256 => -257,
+        }
+    }
+
+    /// The algorithm a COSE identifier names.
+    ///
+    /// PHP: `Algorithm::tryFrom($id)`.
+    pub fn from_id(id: i64) -> Option<Self> {
+        Self::ALL.into_iter().find(|algorithm| algorithm.id() == id)
+    }
+
+    /// The size of an ML-DSA public key, `None` for the other algorithms.
+    fn ml_dsa_key_length(self) -> Option<usize> {
+        match self {
+            Algorithm::MlDsa87 => Some(2592),
+            Algorithm::MlDsa65 => Some(1952),
+            Algorithm::MlDsa44 => Some(1312),
+            Algorithm::Es256 | Algorithm::Rs256 => None,
         }
     }
 }
@@ -39,6 +77,10 @@ const Y: i64 = -3;
 const D: i64 = -4;
 const N: i64 = -1;
 const E: i64 = -2;
+const PUB: i64 = -1;
+const PRIV: i64 = -2;
+const AKP: i64 = 7;
+const ML_DSA_SEED_LENGTH: usize = 32;
 
 /// A passkey's public key: its normalized COSE_Key map.
 ///
@@ -85,6 +127,9 @@ fn filter_int(s: &[u8]) -> Option<i64> {
     }
 }
 
+/// An ML-DSA key's public key, and its seed when the key carries one.
+type Akp<'a> = (&'a [u8], Option<&'a [u8]>);
+
 impl PublicKey {
     /// Decodes a stored CBOR COSE_Key.
     ///
@@ -130,16 +175,95 @@ impl PublicKey {
 
     /// Whether `signature` is valid for `data` under this key.
     ///
-    /// Only ES256 and RS256 keys are supported; any other algorithm fails
-    /// with the error message.
+    /// An algorithm other than [`Algorithm::ALL`] fails with the error message.
     ///
     /// PHP: the algorithm's `verify()`, after `Manager::get()`.
     pub fn verify(&self, data: &[u8], signature: &[u8]) -> Result<bool, Vec<u8>> {
-        match self.alg()? {
-            -7 => self.verify_es256(data, signature),
-            -257 => self.verify_rs256(data, signature),
-            _ => Err("Unsupported algorithm".into()),
+        match Algorithm::from_id(self.alg()?) {
+            Some(Algorithm::Es256) => self.verify_es256(data, signature),
+            Some(Algorithm::Rs256) => self.verify_rs256(data, signature),
+            Some(algorithm) => self.verify_ml_dsa(algorithm, data, signature),
+            None => Err("Unsupported algorithm".into()),
         }
+    }
+
+    /// The algorithm a passkey with this key signs with, to store with it.
+    ///
+    /// Fails with the error message when the key does not belong to the
+    /// algorithm it names: an ML-DSA key must be a complete AKP key, and an
+    /// AKP key must name an ML-DSA algorithm.
+    ///
+    /// PHP: `Ceremony::getAlgorithm($publicKey)`.
+    pub fn algorithm(&self) -> Result<Algorithm, Vec<u8>> {
+        let id = self.alg()?;
+        let algorithm =
+            Algorithm::from_id(id).ok_or_else(|| format!("{id} is not a valid backing value for enum Algorithm"))?;
+        if let Some(length) = algorithm.ml_dsa_key_length() {
+            self.akp(length).map_err(|_| "Invalid ML-DSA public key.")?;
+        } else if self.is_akp() {
+            return Err("Invalid algorithm for an AKP public key.".into());
+        }
+        Ok(algorithm)
+    }
+
+    fn is_akp(&self) -> bool {
+        match self.get(TYPE) {
+            Some(Value::Int(kind)) => *kind == AKP,
+            Some(Value::Str(kind)) => kind.as_bytes() == b"AKP",
+            _ => false,
+        }
+    }
+
+    /// `AkpKey::create()` for an ML-DSA key: its public key of `length` bytes, and its seed when
+    /// the key carries one.
+    fn akp(&self, length: usize) -> Result<Akp<'_>, Vec<u8>> {
+        if !self.is_akp() {
+            return Err("Invalid AKP key. The key type does not correspond to an AKP key".into());
+        }
+        let public = match self.get(PUB) {
+            None => return Err("Invalid AKP key. The \"pub\" parameter is missing".into()),
+            Some(Value::Str(public)) if !public.is_empty() => public.as_bytes(),
+            Some(_) => return Err("Invalid AKP key. The \"pub\" parameter must be a non-empty byte string".into()),
+        };
+        let seed = match self.get(PRIV) {
+            None => None,
+            Some(Value::Str(seed)) if !seed.is_empty() => Some(seed.as_bytes()),
+            Some(_) => return Err("Invalid AKP key. The \"priv\" parameter must be a non-empty byte string".into()),
+        };
+        if public.len() != length {
+            return Err(format!(
+                "Invalid AKP key. The \"pub\" parameter of an ML-DSA key with the algorithm {} must be {length} bytes long",
+                self.alg()?
+            )
+            .into());
+        }
+        if seed.is_some_and(|seed| seed.len() != ML_DSA_SEED_LENGTH) {
+            return Err(format!(
+                "Invalid AKP key. The \"priv\" parameter of an ML-DSA key must be the {ML_DSA_SEED_LENGTH}-byte seed"
+            )
+            .into());
+        }
+        Ok((public, seed))
+    }
+
+    /// `MLDSA::verify()`: a key or signature the algorithm cannot read is an invalid signature.
+    fn verify_ml_dsa(&self, algorithm: Algorithm, data: &[u8], signature: &[u8]) -> Result<bool, Vec<u8>> {
+        let (verification, signing) = match algorithm {
+            Algorithm::MlDsa87 => (&ML_DSA_87, &ML_DSA_87_SIGNING),
+            Algorithm::MlDsa65 => (&ML_DSA_65, &ML_DSA_65_SIGNING),
+            Algorithm::MlDsa44 => (&ML_DSA_44, &ML_DSA_44_SIGNING),
+            Algorithm::Es256 | Algorithm::Rs256 => return Err("This key cannot be used with this algorithm".into()),
+        };
+        let (public, seed) = self.akp(algorithm.ml_dsa_key_length().unwrap_or_default())?;
+        if let Some(seed) = seed {
+            let pair = PqdsaKeyPair::from_seed(signing, seed).map_err(|_| "Invalid AKP key")?;
+            if pair.public_key().as_ref() != public {
+                return Err(
+                    "Invalid AKP key. The \"pub\" parameter is not the public key the \"priv\" seed expands to".into(),
+                );
+            }
+        }
+        Ok(verification.verify_sig(public, data, signature).is_ok())
     }
 
     /// `Ec2Key::create()` then ES256's checks.

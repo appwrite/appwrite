@@ -21,6 +21,7 @@ sha2.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-emails = { workspace = true, features = ["service"] }
 utopia-auth.workspace = true
+utopia-cache.workspace = true
 utopia-client.workspace = true
 utopia-http.workspace = true
 utopia-system.workspace = true
@@ -34,7 +35,6 @@ http-body-util.workspace = true
 tower.workspace = true
 tracing-subscriber.workspace = true
 utopia-async.workspace = true
-utopia-cache.workspace = true
 utopia-database = { workspace = true, features = ["mariadb", "memory", "pool", "sqlite"] }
 utopia-pools.workspace = true
 utopia-telemetry.workspace = true

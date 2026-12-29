@@ -6,19 +6,23 @@ use Utopia\Migration\Exception;
 use Utopia\Migration\RateLimitedException;
 use Utopia\Migration\Resources\Analytics\Breakdown;
 use Utopia\Migration\Resources\Analytics\Browsers;
+use Utopia\Migration\Resources\Analytics\Channels;
 use Utopia\Migration\Resources\Analytics\Cities;
 use Utopia\Migration\Resources\Analytics\Countries;
 use Utopia\Migration\Resources\Analytics\Devices;
 use Utopia\Migration\Resources\Analytics\EntryPages;
 use Utopia\Migration\Resources\Analytics\EventNames;
 use Utopia\Migration\Resources\Analytics\ExitPages;
+use Utopia\Migration\Resources\Analytics\Hostnames;
 use Utopia\Migration\Resources\Analytics\OperatingSystems;
 use Utopia\Migration\Resources\Analytics\Pages;
 use Utopia\Migration\Resources\Analytics\Regions;
 use Utopia\Migration\Resources\Analytics\Sources;
 use Utopia\Migration\Resources\Analytics\UtmCampaigns;
+use Utopia\Migration\Resources\Analytics\UtmContents;
 use Utopia\Migration\Resources\Analytics\UtmMediums;
 use Utopia\Migration\Resources\Analytics\UtmSources;
+use Utopia\Migration\Resources\Analytics\UtmTerms;
 use Utopia\Migration\Resources\Analytics\Visitors;
 use Utopia\Migration\Source;
 use Utopia\Migration\Sources\Analytics\Mapping;
@@ -75,12 +79,17 @@ class Plausible extends Source
         UtmMediums::class => 'visit:utm_medium',
         UtmCampaigns::class => 'visit:utm_campaign',
         Countries::class => 'visit:country',
-        Regions::class => 'visit:region',
+        // Live stores region names, not codes
+        Regions::class => 'visit:region_name',
         Cities::class => 'visit:city_name',
         Devices::class => 'visit:device',
         Browsers::class => 'visit:browser',
         OperatingSystems::class => 'visit:os',
         EventNames::class => 'event:name',
+        Hostnames::class => 'event:hostname',
+        Channels::class => 'visit:channel',
+        UtmContents::class => 'visit:utm_content',
+        UtmTerms::class => 'visit:utm_term',
     ];
 
     private const SESSION_METRICS = ['visitors', 'visits', 'pageviews', 'events', 'bounce_rate', 'visit_duration'];
@@ -157,7 +166,7 @@ class Plausible extends Source
      */
     public function report(array $resources = [], array $resourceIds = []): array
     {
-        // One query seeds every type: a query per dimension would spend 15 of the hourly 600
+        // One query seeds every type: a query per dimension would spend 19 of the hourly 600
         $response = $this->query([
             'metrics' => ['visitors'],
             'date_range' => [$this->startDate, $this->endDate],

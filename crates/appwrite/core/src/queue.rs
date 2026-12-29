@@ -86,6 +86,16 @@ pub trait Broker: Send + Sync + 'static {
         Box::pin(async move { self.publish(queue, &payload).await })
     }
 
+    /// [`Broker::publish_owned`] for a caller that reports the failure: the job is not kept
+    /// for the broker's next connection.
+    fn publish_required<'a>(
+        &'a self,
+        queue: &'a str,
+        payload: serde_json::Value,
+    ) -> BoxFuture<'a, Result<(), PublishError>> {
+        self.publish_owned(queue, payload)
+    }
+
     /// Whether the broker sends to `queue`, for an action to ask before it writes what the job is about.
     fn accepts(&self, _queue: &str) -> bool {
         true
@@ -133,11 +143,29 @@ impl Publisher {
     /// `enqueue(new Queue($queue), $payload)`: publishes one job.
     pub async fn publish<T: serde::Serialize + ?Sized>(&self, queue: &str, payload: &T) -> Result<(), PublishError> {
         self.refuse_shadow(queue)?;
-        self.publish_value(queue, serde_json::to_value(payload).map_err(|e| e.to_string())?).await
+        // `to_value()` stops at 128 levels in a payload that is JSON already.
+        let value = serde_json::to_value(payload)
+            .or_else(|error| crate::answer::read(&serde_json::to_vec(payload)?).ok_or(error))
+            .map_err(|e| e.to_string())?;
+        self.publish_value(queue, value).await
+    }
+
+    /// [`Publisher::publish`] for a caller that reports the failure ([`Broker::publish_required`]).
+    pub async fn publish_required<T: serde::Serialize + ?Sized>(
+        &self,
+        queue: &str,
+        payload: &T,
+    ) -> Result<(), PublishError> {
+        self.refuse_shadow(queue)?;
+        self.send(queue, serde_json::to_value(payload).map_err(|e| e.to_string())?, true).await
     }
 
     /// [`Publisher::publish`] of a payload already in JSON.
     pub async fn publish_value(&self, queue: &str, payload: serde_json::Value) -> Result<(), PublishError> {
+        self.send(queue, payload, false).await
+    }
+
+    async fn send(&self, queue: &str, payload: serde_json::Value, required: bool) -> Result<(), PublishError> {
         // First, before anything reaches a broker: no broker can publish from a shadow process.
         self.refuse_shadow(queue)?;
         // A dry run records the job it would have published.
@@ -149,7 +177,10 @@ impl Publisher {
             return Err("Cannot create queue with empty name.".into());
         }
         let broker = self.broker.as_ref().map_err(Clone::clone)?;
-        broker.publish_owned(queue, payload).await
+        match required {
+            true => broker.publish_required(queue, payload).await,
+            false => broker.publish_owned(queue, payload).await,
+        }
     }
 
     /// [`Broker::accepts`]; no queue without a broker.
@@ -289,6 +320,15 @@ mod tests {
         let publisher = Publisher::with_broker(broker.clone());
         publisher.publish("v1-stats-usage", &serde_json::json!({ "events": [] })).await.unwrap();
         assert_eq!(*broker.0.lock().unwrap(), vec![("v1-stats-usage".to_owned(), serde_json::json!({ "events": [] }))]);
+        // An event's payload is JSON already, nested as deep as a request may be.
+        let deep = format!("{}1{}", r#"{"a":"#.repeat(500), "}".repeat(500));
+        let raw = utopia_queue::json::Text::new(&deep).unwrap();
+        publisher.publish("v1-webhooks", &std::collections::BTreeMap::from([("payload", raw)])).await.unwrap();
+        let (_, job) = broker.0.lock().unwrap().pop().unwrap();
+        assert_eq!(job["payload"].to_string(), deep);
+        let deeper = format!("{}{}", "[".repeat(5_000), "]".repeat(5_000));
+        let raw = utopia_queue::json::Text::new(&deeper).unwrap();
+        publisher.publish("v1-webhooks", &std::collections::BTreeMap::from([("payload", raw)])).await.unwrap_err();
         assert_eq!(
             publisher.publish("", &serde_json::json!({})).await.unwrap_err().to_string(),
             "Cannot create queue with empty name."

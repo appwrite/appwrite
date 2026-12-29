@@ -487,6 +487,78 @@ pub fn log_signed_in(served: &Served<'_>, project: &str) {
     }
 }
 
+/// The longest `User-Agent` the access log writes, in bytes: a longer one is cut.
+const USER_AGENT_LOGGED: usize = 512;
+
+/// What the access log ([`log_access`]) writes of a request besides what [`Served`] holds.
+/// Never a credential, a cookie, a header's value other than the user agent, or the query string.
+pub struct Access<'a> {
+    /// `X-Request-Id` ([`crate::request_id`]).
+    pub id: &'a str,
+    /// The client's address, as the request context reads it ([`crate::network::client_ip`]).
+    pub ip: &'a str,
+    pub user_agent: &'a str,
+    /// The host the request was sent to.
+    pub host: &'a str,
+    pub project: &'a str,
+    /// The signed-in user's ID; empty for a guest or a key.
+    pub user: &'a str,
+    /// `default` or `admin`; empty before the mode was resolved.
+    pub mode: &'a str,
+    /// `_APP_REGION`.
+    pub region: &'a str,
+    /// `_APP_TELEMETRY_SERVICE_NAME`.
+    pub service: &'a str,
+}
+
+/// Whether the access log writes `served`: every request but a successful `GET` with no
+/// credential, of which the share `sample` (0 to 1) is, as `draw` (a uniform `u32`) falls.
+pub fn access_logged(served: &Served<'_>, sample: f64, draw: impl FnOnce() -> u32) -> bool {
+    let anonymous_read = served.method == "GET" && (200..300).contains(&served.status) && served.auth == "none";
+    !anonymous_read || sample >= 1.0 || (sample > 0.0 && f64::from(draw()) < sample * 4_294_967_296.0)
+}
+
+/// `value` cut to at most `most` bytes, on a character boundary.
+fn cut(value: &str, most: usize) -> &str {
+    if value.len() <= most {
+        return value;
+    }
+    let mut end = most;
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    &value[..end]
+}
+
+/// Writes one line for a request answered (`_APP_RUST_ACCESS_LOG`), whatever its status, with
+/// OpenTelemetry's field names: its route's template (`http.route`), never its path or query.
+/// One PHP answered ([`crate::fallback`]) is `forwarded`, so it can be told from PHP's own line.
+/// A successful `GET` with no credential is written at the rate `sample` ([`access_logged`]).
+pub fn log_access(served: &Served<'_>, access: &Access<'_>, sample: f64) {
+    if !access_logged(served, sample, || getrandom::u32().unwrap_or(0)) {
+        return;
+    }
+    let duration_ms = (served.duration.as_secs_f64() * 1_000_000.0).round() / 1_000.0;
+    tracing::info!(
+        request.id = access.id,
+        client.ip = access.ip,
+        user_agent.original = cut(access.user_agent, USER_AGENT_LOGGED),
+        http.host = access.host,
+        http.request.method = served.method,
+        http.route = served.route.unwrap_or(""),
+        http.response.status_code = served.status,
+        project.id = access.project,
+        user.id = access.user,
+        auth.credentials = served.auth,
+        request.mode = access.mode,
+        duration_ms,
+        forwarded = served.forwarded.is_some(),
+        region = access.region,
+        service = access.service,
+        "access"
+    );
+}
+
 /// What makes an answer slow ([`slow`]). PHP: `SLOW_REQUEST_THRESHOLD`.
 pub const SLOW_ANSWER: Duration = Duration::from_secs(15);
 
@@ -1281,6 +1353,84 @@ mod tests {
             let served = Served { method: "POST", status, forwarded, ..served(Some("/v1/account")) };
             log_refused(&served, "p1", "default", error.map(ErrorKind), None);
         })
+    }
+
+    fn access() -> Access<'static> {
+        Access {
+            id: "0198f0c2-7a3e-7cde-8f00-1234567890ab",
+            ip: "203.0.113.7",
+            user_agent: "AppwriteSDK/1.0",
+            host: "cloud.example",
+            project: "p1",
+            user: "u1",
+            mode: "default",
+            region: "fra",
+            service: "appwrite-rust",
+        }
+    }
+
+    #[test]
+    fn the_access_line_carries_the_request_s_fields() {
+        let served = Served { status: 404, auth: "session", ..served(Some("/v1/users/:userId")) };
+        let line = written(|| log_access(&served, &access(), 1.0));
+        assert_eq!(line.lines().count(), 1, "{line}");
+        for field in [
+            " access ",
+            "request.id=\"0198f0c2-7a3e-7cde-8f00-1234567890ab\"",
+            "client.ip=\"203.0.113.7\"",
+            "user_agent.original=\"AppwriteSDK/1.0\"",
+            "http.host=\"cloud.example\"",
+            "http.request.method=\"GET\"",
+            "http.route=\"/v1/users/:userId\"",
+            "http.response.status_code=404",
+            "project.id=\"p1\"",
+            "user.id=\"u1\"",
+            "auth.credentials=\"session\"",
+            "request.mode=\"default\"",
+            "duration_ms=30.0",
+            "forwarded=false",
+            "region=\"fra\"",
+            "service=\"appwrite-rust\"",
+        ] {
+            assert!(line.contains(field), "{field} is not in {line}");
+        }
+    }
+
+    #[test]
+    fn the_access_line_names_the_route_template_and_marks_php_s_answers() {
+        let served = Served { forwarded: Some("disabled"), ..served(None) };
+        let line = written(|| log_access(&served, &access(), 1.0));
+        assert!(line.contains("http.route=\"\" "), "{line}");
+        assert!(line.contains("forwarded=true"), "{line}");
+    }
+
+    #[test]
+    fn the_access_line_cuts_a_long_user_agent() {
+        let agent = format!("{}é", "a".repeat(USER_AGENT_LOGGED - 1));
+        let line = written(|| log_access(&served(None), &Access { user_agent: &agent, ..access() }, 1.0));
+        let logged = line.split("user_agent.original=\"").nth(1).unwrap().split('"').next().unwrap();
+        assert_eq!(logged, "a".repeat(USER_AGENT_LOGGED - 1), "on a character boundary");
+    }
+
+    #[test]
+    fn only_successful_gets_without_credentials_are_sampled() {
+        let read = served(Some("/v1/locale"));
+        let (never, always) = (|| u32::MAX, || 0);
+        assert!(access_logged(&read, 1.0, never));
+        assert!(!access_logged(&read, 0.0, always));
+        assert!(access_logged(&read, 0.5, || u32::MAX / 4));
+        assert!(!access_logged(&read, 0.5, || u32::MAX / 4 * 3));
+        for kept in [
+            Served { status: 404, ..read },
+            Served { status: 500, ..read },
+            Served { method: "POST", status: 201, ..read },
+            Served { auth: "key", ..read },
+            Served { auth: "session", ..read },
+        ] {
+            assert!(access_logged(&kept, 0.0, never), "{} {} {}", kept.method, kept.status, kept.auth);
+        }
+        let skipped = written(|| log_access(&read, &access(), 0.0));
+        assert!(skipped.is_empty(), "{skipped}");
     }
 
     #[test]

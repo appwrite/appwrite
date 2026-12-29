@@ -4,7 +4,7 @@ use utopia_http::Response;
 
 use appwrite_core::Result;
 use appwrite_core::database::collections;
-use appwrite_core::database::documents::{Identity, User};
+use appwrite_core::database::documents::Identity;
 use appwrite_core::platform::params::{Bool, QueryList};
 use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::IdentityListModel;
@@ -35,8 +35,10 @@ pub const ROUTE: Route = route!(
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let mut queries = params.queries;
     let db = context.db()?;
-    let fallback = User::default();
-    let user = context.roles_user().unwrap_or(&fallback);
+    // A project key has no user, so it owns no identities.
+    let Some(user) = context.roles_user() else {
+        return Ok(context.ok(&IdentityListModel { total: 0, identities: &[], render: context.render() }));
+    };
     queries.push(Identity::for_user(user));
     queries.resolve_cursor::<Identity>(&db, "identities", "Identity", |_| true).await?;
     let (identities, total) = queries.find_page::<Identity>(&db, "identities", params.total).await?;

@@ -10,6 +10,8 @@ use std::time::Duration;
 use utopia_cache::redis::aio::ConnectionManager;
 use utopia_lock::{Distributed, Error, Lock, Wait};
 
+use crate::resend::Resend;
+
 /// TTL of a lease taken by [`Locking::try_with_key`].
 const SKIP_TTL_SECONDS: i64 = 5;
 
@@ -31,6 +33,12 @@ impl Locking {
         &self.connection
     }
 
+    /// [`Locking::redis`] for a lease that a request fails without: the first one after an outage
+    /// is taken on a new connection.
+    pub fn leases(&self) -> Resend {
+        Resend::new(self.connection.clone())
+    }
+
     /// `Lock::tryWithKey`: runs `section` when the lock on `key` is free,
     /// without waiting. Returns `None` when another holder has it. A Redis
     /// failure runs `section` unlocked.
@@ -42,7 +50,7 @@ impl Locking {
         if !self.enabled {
             return Some(section.await);
         }
-        let lock = Distributed::new(self.connection.clone(), key, SKIP_TTL_SECONDS);
+        let lock = Distributed::new(self.leases(), key, SKIP_TTL_SECONDS);
         match lock.acquire(Wait::None).await {
             Ok(true) => {
                 let result = section.await;

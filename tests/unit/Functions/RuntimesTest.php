@@ -24,6 +24,32 @@ final class RuntimesTest extends TestCase
         $this->assertSame(['static-1', 'node-24'], Runtimes::allowList(' static-1, node-24 ,'));
     }
 
+    public function testEnabledReadsTheFileInsteadOfTheAllowLists(): void
+    {
+        $file = \tempnam(\sys_get_temp_dir(), 'runtimes');
+        \file_put_contents($file, '{"functions": {"node": ["22", "24"], "bun": ["1.3"]}, "sites": {"static": ["1"]}}');
+
+        try {
+            $this->assertSame(['functions' => ['node-26'], 'sites' => []], Runtimes::enabled('node-26', '', ''));
+            $this->assertSame(
+                ['functions' => ['node-22', 'node-24', 'bun-1.3'], 'sites' => ['static-1']],
+                Runtimes::enabled('node-26', 'static-1', $file),
+            );
+
+            \file_put_contents($file, '{"functions": {"node": ["22"]}}');
+            $this->expectException(\RuntimeException::class);
+            Runtimes::enabled('node-26', 'static-1', $file);
+        } finally {
+            \unlink($file);
+        }
+    }
+
+    public function testEnabledRefusesAFileItCannotRead(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        Runtimes::enabled('', '', '/nonexistent');
+    }
+
     public function testLatestIsTheNewestEnabledVersion(): void
     {
         $this->assertSame('node-24', Runtimes::latest('node', self::CATALOG, []));

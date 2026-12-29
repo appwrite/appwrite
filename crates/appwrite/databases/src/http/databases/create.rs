@@ -23,7 +23,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     event: Some("databases.[databaseId].create"),
     audit: Some(Audit { event: "database.create", resource: "database/{response.$id}" }),
     groups: GROUPS,
-    labels: Labels { usage_resource: "database/{response.$id}", before_auth: Some(schema::database_route), ..LABELS },
+    labels: Labels { usage_resource: "database/{response.$id}", ..LABELS },
     summary: "Create database",
     description: "/docs/references/databases/create.md",
     group: "databases",
@@ -32,7 +32,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     responses: &[(201, "database")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.create" },
     sdk_aliases: &[],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

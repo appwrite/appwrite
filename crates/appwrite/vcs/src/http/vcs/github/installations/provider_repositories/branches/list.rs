@@ -13,7 +13,7 @@ pub const ROUTE: Route = route!(
     description: "/docs/references/vcs/list-repository-branches.md",
     group: "repositories", auth: &["Admin"],
     params: Branches, responses: &[ok!("branchList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 use appwrite_core::{Error, ErrorType};

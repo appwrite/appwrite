@@ -971,6 +971,11 @@ pub trait Adapter: Send + Sync + 'static {
         "unknown"
     }
 
+    /// Identity of the pool selected for reads, without inspecting its waiters.
+    fn read_pool_identity(&self) -> Option<usize> {
+        None
+    }
+
     /// The connections a read could be lent right now without waiting, of how many the pool
     /// holds: `None` for an adapter that is no pool (it has the one connection), none to spare
     /// inside a transaction (its calls share the pinned one). A caller that would run reads at

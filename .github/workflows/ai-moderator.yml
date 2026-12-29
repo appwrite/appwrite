@@ -23,7 +23,7 @@ permissions:
 jobs:
   moderate:
     if: github.event.sender.type != 'Bot'
-    runs-on: gcrunner=${{ github.run_id }}-moderate/runner=standard
+    runs-on: ${{ (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-moderate/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     steps:
       - name: AI Moderator
         uses: github/ai-moderator@81159c370785e295c97461ade67d7c33576e9319 # v1.1.4

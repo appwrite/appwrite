@@ -105,15 +105,25 @@ class Create extends Action
 
         if ($installation->isEmpty()) {
             try {
-                $installation = $dbForPlatform->createDocument('installations', new Document([
-                    '$id' => $id,
-                    '$permissions' => $this->getPermissions($project->getAttribute('teamId', ''), $project->getId()),
-                    'providerInstallationId' => $providerInstallationId,
-                    'projectId' => $project->getId(),
-                    'projectInternalId' => $project->getSequence(),
-                    'provider' => 'github',
-                    'organization' => $source->getAttribute('organization'),
-                ]));
+                // A transfer claim holds the project's row and removes its installations. Without the lock one made
+                // meanwhile would survive it, in the new owner's project
+                $installation = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $source, $providerInstallationId, $id): Document {
+                    $locked = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), [Query::select(['teamInternalId'])], forUpdate: true));
+
+                    if ($locked->getAttribute('teamInternalId') !== $project->getAttribute('teamInternalId')) {
+                        throw new Exception(Exception::PROJECT_NOT_FOUND);
+                    }
+
+                    return $dbForPlatform->createDocument('installations', new Document([
+                        '$id' => $id,
+                        '$permissions' => $this->getPermissions($project->getAttribute('teamId', ''), $project->getId()),
+                        'providerInstallationId' => $providerInstallationId,
+                        'projectId' => $project->getId(),
+                        'projectInternalId' => $project->getSequence(),
+                        'provider' => 'github',
+                        'organization' => $source->getAttribute('organization'),
+                    ]));
+                });
             } catch (Duplicate) {
                 $installation = $dbForPlatform->getDocument('installations', $id);
             }

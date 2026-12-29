@@ -121,8 +121,8 @@ final class CipherVectorsTest extends TestCase
     {
         $fixture = \json_decode(self::fixture()['vectors'][0]['value'], true);
 
-        $first = \json_decode($this->cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
-        $second = \json_decode($this->cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
+        $first = \json_decode($this->cipher->encrypt('same plaintext', '42', 1), true);
+        $second = \json_decode($this->cipher->encrypt('same plaintext', '42', 1), true);
 
         $this->assertSame(['data', 'iv', 'tag', 'key'], \array_keys($fixture));
         $this->assertSame(\array_keys($fixture), \array_keys($first));
@@ -135,8 +135,8 @@ final class CipherVectorsTest extends TestCase
 
     public function testAValueDecryptsWithTheKeyVersionItWasWrittenWith(): void
     {
-        $first = $this->cipher->encrypt('written under version 1', '42', 'database_1_collection_2', 'secret', 1);
-        $second = $this->cipher->encrypt('written under version 2', '42', 'database_1_collection_2', 'secret', 2);
+        $first = $this->cipher->encrypt('written under version 1', '42', 1);
+        $second = $this->cipher->encrypt('written under version 2', '42', 2);
 
         $this->assertSame('42:2', \json_decode($second, true)['key']);
         $this->assertSame('written under version 1', $this->cipher->decrypt(\json_decode($first, true), '42', 'database_1_collection_2', 'secret'));
@@ -160,7 +160,7 @@ final class CipherVectorsTest extends TestCase
 
     public function testAValueNamingAnotherProjectsKeyIsAnError(): void
     {
-        $value = \json_decode($this->cipher->encrypt('copied value', '42', 'database_1_collection_2', 'secret', 1), true);
+        $value = \json_decode($this->cipher->encrypt('copied value', '42', 1), true);
         $this->assertSame('copied value', $this->cipher->decrypt($value, '42', 'database_1_collection_2', 'secret'));
 
         $error = $this->decryptError($value, '43', 'database_1_collection_2', 'secret');
@@ -170,7 +170,7 @@ final class CipherVectorsTest extends TestCase
 
     public function testAValueReadWithoutItsCollectionOrAttributeIsAnError(): void
     {
-        $value = \json_decode($this->cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 1), true);
+        $value = \json_decode($this->cipher->encrypt('value', '42', 1), true);
 
         $this->assertStringContainsString('collection and attribute', $this->decryptError($value, '42', '', 'secret')->getMessage());
         $this->assertStringContainsString('collection and attribute', $this->decryptError($value, '42', 'database_1_collection_2', '')->getMessage());
@@ -181,7 +181,7 @@ final class CipherVectorsTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Project key 42-9 not found.');
 
-        $this->cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 9);
+        $this->cipher->encrypt('value', '42', 9);
     }
 
     public function testEncryptRefusesKeyVersionZero(): void
@@ -189,7 +189,7 @@ final class CipherVectorsTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Project key version must be 1 or more.');
 
-        $this->cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 0);
+        $this->cipher->encrypt('value', '42', 0);
     }
 
     public function testAValueWhoseKeyIsForAnUnknownAlgorithmIsAnError(): void

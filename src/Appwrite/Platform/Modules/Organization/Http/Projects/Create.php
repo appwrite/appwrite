@@ -190,6 +190,9 @@ class Create extends Action
                     'encryptionKeyVersion' => 1,
                 ]));
                 $projectKeys->create($project, 1);
+                // The insert ran the encrypt filter before the row had a sequence, so before its key could exist: its empty encrypted defaults were stored plain.
+                // Rewrite the row inside this transaction so it commits encrypted under key 1 (readers before Release B cannot read plain empties); updateDocument() re-encodes every attribute even with no change, and keeps $updatedAt.
+                $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document()));
 
                 return $project;
             });
