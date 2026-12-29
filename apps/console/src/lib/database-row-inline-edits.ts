@@ -53,8 +53,7 @@ export type InlineInputConfig = {
 }
 
 type ParseInlineResult =
-  | { ok: true; value: RowCellValue }
-  | { ok: false; error: string }
+  { ok: true; value: RowCellValue } | { ok: false; error: string }
 
 const NON_INLINE_EDITABLE_TYPES = new Set([
   'relationship',
@@ -67,9 +66,7 @@ export const SYSTEM_DATE_COLUMN_KEYS = ['$createdAt', '$updatedAt'] as const
 
 export type SystemDateColumnKey = (typeof SYSTEM_DATE_COLUMN_KEYS)[number]
 
-export function isSystemDateColumnKey(
-  key: string,
-): key is SystemDateColumnKey {
+export function isSystemDateColumnKey(key: string): key is SystemDateColumnKey {
   return key === '$createdAt' || key === '$updatedAt'
 }
 
@@ -259,6 +256,12 @@ function validateNumericRange(
   return null
 }
 
+export function isMultilineInlineValue(type: string, value: string): boolean {
+  if (type === 'text' || type === 'mediumtext' || type === 'longtext')
+    return true
+  return (type === 'string' || type === 'varchar') && /[\r\n]/.test(value)
+}
+
 export function parseAndValidateInlineCellInput(
   raw: string,
   columnInfo?: unknown,
@@ -341,11 +344,13 @@ export function parseAndValidateInlineCellInput(
     }
   }
 
+  const text = isMultilineInlineValue(type, raw) ? raw : trimmed
+
   if (
     (type === 'string' || type === 'varchar') &&
     col.size &&
     col.size > 0 &&
-    trimmed.length > col.size
+    text.length > col.size
   ) {
     return {
       ok: false,
@@ -353,7 +358,7 @@ export function parseAndValidateInlineCellInput(
     }
   }
 
-  return { ok: true, value: trimmed }
+  return { ok: true, value: text }
 }
 
 export function parseAndValidateInlineCellValue(
@@ -424,7 +429,9 @@ export function groupEditsIntoUpdateOperations(
     const data: Record<string, unknown> = {}
     for (const edit of rowEdits) {
       if (edit.columnKey.startsWith('$')) continue
-      const serialized = serializeRowDataForApi({ [edit.columnKey]: edit.value })
+      const serialized = serializeRowDataForApi({
+        [edit.columnKey]: edit.value,
+      })
       data[edit.columnKey] = serialized[edit.columnKey]
     }
     if (Object.keys(data).length === 0) continue

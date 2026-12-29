@@ -6,6 +6,7 @@ import {
   isColumnInlineEditable,
   isDateTimeInlineFieldType,
   isInlineColumnRequired,
+  isMultilineInlineValue,
   isNumericInlineFieldType,
   parseAndValidateInlineCellInput,
   parseAndValidateInlineCellValue,
@@ -18,6 +19,7 @@ import { BlurredSensitiveText } from '@/components/global/shared/BlurredSensitiv
 import { useTableRowsEditSession } from './TableRowsEditSession'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import {
   Select,
   SelectContent,
@@ -86,6 +88,7 @@ export function InlineTableCell({
   const [draft, setDraft] = useState('')
   const [validationError, setValidationError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
   const editContainerRef = useRef<HTMLDivElement>(null)
   const commitLocalEditRef = useRef<() => boolean>(() => false)
 
@@ -98,7 +101,11 @@ export function InlineTableCell({
     canWrite &&
     (editSession?.canWrite ?? true) &&
     isColumnInlineEditable(resolvedColumnInfo, columnKey)
-  const fieldType = getInlineFieldType(resolvedColumnInfo, originalValue, columnKey)
+  const fieldType = getInlineFieldType(
+    resolvedColumnInfo,
+    originalValue,
+    columnKey,
+  )
   const isRequired = isInlineColumnRequired(resolvedColumnInfo)
   const inputConfig = getInlineInputConfig(resolvedColumnInfo, columnKey)
   const displayValue =
@@ -108,8 +115,7 @@ export function InlineTableCell({
       columnKey,
       originalValue,
     ) ?? originalValue
-  const isEdited =
-    editSession?.isCellEdited(tableId, rowId, columnKey) ?? false
+  const isEdited = editSession?.isCellEdited(tableId, rowId, columnKey) ?? false
   const blurEncryptedValue =
     Boolean(resolvedColumnInfo.encrypt) && !isNull && !revealEncrypted
 
@@ -128,7 +134,9 @@ export function InlineTableCell({
           commit: () => commitLocalEditRef.current(),
         }) ?? true
       if (!started) return
-      setDraft(valueToInlineEditString(displayValue, resolvedColumnInfo, columnKey))
+      setDraft(
+        valueToInlineEditString(displayValue, resolvedColumnInfo, columnKey),
+      )
       setIsEditing(true)
     },
     [
@@ -152,7 +160,11 @@ export function InlineTableCell({
     let result
     if (fieldType === 'boolean' || fieldType === 'bool') {
       const boolValue = draft === 'true'
-      result = parseAndValidateInlineCellValue(boolValue, resolvedColumnInfo, columnKey)
+      result = parseAndValidateInlineCellValue(
+        boolValue,
+        resolvedColumnInfo,
+        columnKey,
+      )
     } else if (isDateTimeInlineFieldType(fieldType)) {
       result = parseAndValidateInlineCellValue(
         draft ? draft : null,
@@ -160,7 +172,11 @@ export function InlineTableCell({
         columnKey,
       )
     } else {
-      result = parseAndValidateInlineCellInput(draft, resolvedColumnInfo, columnKey)
+      result = parseAndValidateInlineCellInput(
+        draft,
+        resolvedColumnInfo,
+        columnKey,
+      )
     }
 
     if (!result.ok) {
@@ -218,28 +234,30 @@ export function InlineTableCell({
       }
     }
     document.addEventListener('pointerdown', onPointerDown, true)
-    return () => document.removeEventListener('pointerdown', onPointerDown, true)
+    return () =>
+      document.removeEventListener('pointerdown', onPointerDown, true)
   }, [editSession, isEditing])
 
   useEffect(() => {
     if (!isEditing) return
-    const el = inputRef.current
+    const el = inputRef.current ?? textareaRef.current
     if (!el) return
     el.focus()
     el.select()
   }, [isEditing, fieldType])
 
+  const isMultiline = isMultilineInlineValue(
+    fieldType,
+    String(displayValue ?? ''),
+  )
   const handleKeyDown = (event: KeyboardEvent) => {
     event.stopPropagation()
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !(isMultiline && event.shiftKey)) {
       event.preventDefault()
       commitLocalEdit()
     } else if (event.key === 'Escape') {
       event.preventDefault()
-      if (
-        editSession &&
-        !rowCellValuesEqual(displayValue, originalValue)
-      ) {
+      if (editSession && !rowCellValuesEqual(displayValue, originalValue)) {
         editSession.clearCellEdit(tableId, rowId, columnKey)
       }
       cancelEditing()
@@ -248,30 +266,50 @@ export function InlineTableCell({
 
   const renderTextInput = () => (
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <Input
-        ref={inputRef}
-        value={draft}
-        onChange={(e) => {
-          setDraft(e.target.value)
-          if (validationError) setValidationError(null)
-        }}
-        onBlur={() => commitLocalEdit()}
-        onKeyDown={handleKeyDown}
-        onClick={(e) => e.stopPropagation()}
-        onMouseDown={(e) => e.stopPropagation()}
-        type={inputConfig.htmlType}
-        inputMode={inputConfig.inputMode}
-        min={inputConfig.min}
-        max={inputConfig.max}
-        step={inputConfig.step}
-        maxLength={inputConfig.maxLength}
-        placeholder={inputConfig.placeholder ? t(inputConfig.placeholder) : undefined}
-        aria-invalid={validationError ? true : undefined}
-        className={cn(
-          INLINE_INPUT_CLASS,
-          validationError && 'border-destructive',
-        )}
-      />
+      {isMultiline ? (
+        <Textarea
+          ref={textareaRef}
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value)
+            if (validationError) setValidationError(null)
+          }}
+          onBlur={() => commitLocalEdit()}
+          onKeyDown={handleKeyDown}
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          maxLength={inputConfig.maxLength}
+          aria-invalid={validationError ? true : undefined}
+          className="absolute inset-x-0 top-0 z-20 h-24 resize-none bg-background px-2 py-1 text-[12px] md:text-[12px] dark:bg-background"
+        />
+      ) : (
+        <Input
+          ref={inputRef}
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value)
+            if (validationError) setValidationError(null)
+          }}
+          onBlur={() => commitLocalEdit()}
+          onKeyDown={handleKeyDown}
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          type={inputConfig.htmlType}
+          inputMode={inputConfig.inputMode}
+          min={inputConfig.min}
+          max={inputConfig.max}
+          step={inputConfig.step}
+          maxLength={inputConfig.maxLength}
+          placeholder={
+            inputConfig.placeholder ? t(inputConfig.placeholder) : undefined
+          }
+          aria-invalid={validationError ? true : undefined}
+          className={cn(
+            INLINE_INPUT_CLASS,
+            validationError && 'border-destructive',
+          )}
+        />
+      )}
       {validationError ? (
         <span className="truncate text-[10px] text-destructive">
           {validationError}
@@ -343,7 +381,7 @@ export function InlineTableCell({
       return (
         <div ref={editContainerRef} className={CELL_SURFACE_CLASS}>
           <Select
-            value={draft || (isRequired ? options[0] ?? '' : '__null__')}
+            value={draft || (isRequired ? (options[0] ?? '') : '__null__')}
             onValueChange={(value) => {
               const next = value === '__null__' ? '' : value
               setDraft(next)
@@ -377,7 +415,9 @@ export function InlineTableCell({
               <SelectValue placeholder={isRequired ? undefined : 'NULL'} />
             </SelectTrigger>
             <SelectContent>
-              {!isRequired ? <SelectItem value="__null__">NULL</SelectItem> : null}
+              {!isRequired ? (
+                <SelectItem value="__null__">NULL</SelectItem>
+              ) : null}
               {options.map((option) => (
                 <SelectItem key={option} value={option}>
                   {option}
@@ -404,7 +444,9 @@ export function InlineTableCell({
               if (validationError) setValidationError(null)
             }}
             clearable={!isRequired}
-            placeholder={inputConfig.placeholder ? t(inputConfig.placeholder) : undefined}
+            placeholder={
+              inputConfig.placeholder ? t(inputConfig.placeholder) : undefined
+            }
             size="sm"
             hideIcon
             className={cn(
