@@ -5597,12 +5597,14 @@ export function RowsSpreadsheet({
                       const systemKey = gridKey as SystemDateColumnKey
                       const originalValue = row[systemKey] ?? null
                       const displayValue =
-                        editSession?.getCellDisplayValue(
-                          tableId,
-                          row.$id,
-                          systemKey,
-                          originalValue,
-                        ) ?? originalValue
+                        editSession
+                          ? editSession.getCellDisplayValue(
+                            tableId,
+                            row.$id,
+                            systemKey,
+                            originalValue,
+                          )
+                          : originalValue
                       const { full, display, isNull } =
                         formatSystemDateCellDisplay(
                           displayValue as string | null,
@@ -5658,18 +5660,20 @@ export function RowsSpreadsheet({
                             | null
                             | undefined
                           const displayValue =
-                            editSession?.getCellDisplayValue(
-                              tableId,
-                              row.$id,
-                              col,
-                              (originalValue ?? null) as
-                                | string
-                                | number
-                                | bigint
-                                | boolean
-                                | unknown[]
-                                | null,
-                            ) ?? originalValue
+                            editSession
+                              ? editSession.getCellDisplayValue(
+                                tableId,
+                                row.$id,
+                                col,
+                                (originalValue ?? null) as
+                                  | string
+                                  | number
+                                  | bigint
+                                  | boolean
+                                  | unknown[]
+                                  | null,
+                              )
+                              : originalValue
                           const { full, display, isNull } = formatCellValue(
                             displayValue as
                               | string

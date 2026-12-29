@@ -79,12 +79,14 @@ export function PostgresInlineTableCell({
   const fieldType = getPostgresInlineFieldType(meta, originalValue)
   const isRequired = isPostgresColumnRequired(column)
   const displayValue =
-    editSession?.getCellDisplayValue(
-      tableId,
-      rowKey,
-      column.column_name,
-      originalValue,
-    ) ?? originalValue
+    editSession
+      ? editSession.getCellDisplayValue(
+          tableId,
+          rowKey,
+          column.column_name,
+          originalValue,
+        )
+      : originalValue
   const isEdited =
     editSession?.isCellEdited(tableId, rowKey, column.column_name) ?? false
 

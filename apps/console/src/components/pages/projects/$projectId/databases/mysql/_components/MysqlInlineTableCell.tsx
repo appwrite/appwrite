@@ -81,12 +81,14 @@ export function MysqlInlineTableCell({
   const fieldType = getMysqlInlineFieldType(meta, originalValue)
   const isRequired = isMysqlColumnRequired(column)
   const displayValue =
-    editSession?.getCellDisplayValue(
-      tableId,
-      rowKey,
-      column.column_name,
-      originalValue,
-    ) ?? originalValue
+    editSession
+      ? editSession.getCellDisplayValue(
+          tableId,
+          rowKey,
+          column.column_name,
+          originalValue,
+        )
+      : originalValue
   const isEdited =
     editSession?.isCellEdited(tableId, rowKey, column.column_name) ?? false
 

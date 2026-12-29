@@ -102,12 +102,14 @@ export function InlineTableCell({
   const isRequired = isInlineColumnRequired(resolvedColumnInfo)
   const inputConfig = getInlineInputConfig(resolvedColumnInfo, columnKey)
   const displayValue =
-    editSession?.getCellDisplayValue(
-      tableId,
-      rowId,
-      columnKey,
-      originalValue,
-    ) ?? originalValue
+    editSession
+      ? editSession.getCellDisplayValue(
+          tableId,
+          rowId,
+          columnKey,
+          originalValue,
+        )
+      : originalValue
   const isEdited =
     editSession?.isCellEdited(tableId, rowId, columnKey) ?? false
   const blurEncryptedValue =
