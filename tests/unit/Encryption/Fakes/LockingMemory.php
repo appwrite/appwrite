@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Tests\Unit\Platform\Tasks;
+namespace Tests\Unit\Encryption\Fakes;
 
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
 use Utopia\Database\Document;

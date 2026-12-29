@@ -2,15 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Tests\Unit\Platform\Tasks;
+namespace Tests\Unit\Encryption;
 
 use Appwrite\Database\Factory;
 use Appwrite\Database\Provisioner;
 use Appwrite\Encryption\Project\Cipher as ProjectCipher;
 use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Rewriter;
 use Appwrite\Encryption\Wrapper\Env;
-use Appwrite\Platform\Tasks\Encryption;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Encryption\Fakes\LockingMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
 use Utopia\Config\Config;
@@ -21,6 +22,7 @@ use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Filter\Callback;
 use Utopia\Database\Filter\Registry as Filters;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Pools\Adapter\Stack;
 use Utopia\Pools\Group;
@@ -29,9 +31,10 @@ use Utopia\Registry\Registry;
 use Utopia\Storage\Cipher;
 
 /**
- * `bin/encryption --to=project-keys`: values without a project `key` move onto their project's key.
+ * What `bin/encryption` stores: values without a project `key` move onto their project's key, or rotate onto the current
+ * server key. The command itself is covered by Tests\E2E\General\EncryptionTest.
  */
-final class EncryptionProjectKeysTest extends TestCase
+final class RewriterTest extends TestCase
 {
     private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3', '_APP_REGION'];
 
@@ -61,8 +64,8 @@ final class EncryptionProjectKeysTest extends TestCase
     /** @var list<int> */
     private array $pauses = [];
 
-    /** @var list<string> What the last run said of values it can never move */
-    private array $warnings = [];
+    /** What the last run said of values it can never move */
+    private ?string $orphaned = null;
 
     protected function setUp(): void
     {
@@ -267,7 +270,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $keyed = $this->keyed();
         $this->raw($this->dbForProject, 'variables', ['$id' => 'keyed', 'value' => $keyed]);
 
-        $found = new Encryption()->action('false', '', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class), new Keys($this->dbForPlatform, new Env()));
+        $found = $this->move(commit: false, moving: false);
 
         // A value under a project key records the master key version, which is not a global key version to rotate
         $this->assertSame(0, $found);
@@ -281,7 +284,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->raw($this->dbForProject, 'variables', ['$id' => 'null', 'value' => $value]);
 
         $moved = $this->move(commit: false);
-        $rotated = new Encryption()->action('false', '', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class), new Keys($this->dbForPlatform, new Env()));
+        $rotated = $this->move(commit: false, moving: false);
 
         $this->assertSame(0, $moved);
         $this->assertSame(0, $rotated);
@@ -347,8 +350,8 @@ final class EncryptionProjectKeysTest extends TestCase
         $bucket = 'bucket_' . $this->bucket->getSequence();
         $before = $this->dbForProject->getDocument($bucket, 'photo')->getArrayCopy();
 
-        $this->assertSame(0, $this->move(commit: false, only: ''));
-        $this->assertSame(0, $this->move(commit: true, only: ''));
+        $this->assertSame(0, $this->move(commit: false));
+        $this->assertSame(0, $this->move(commit: true));
 
         $this->dbForProject->purgeCachedDocument($bucket, 'photo');
         $this->assertSame($before, $this->dbForProject->getDocument($bucket, 'photo')->getArrayCopy());
@@ -371,8 +374,8 @@ final class EncryptionProjectKeysTest extends TestCase
     public function testABackupScheduleMovesOntoTheKeyOfTheProjectItNames(): void
     {
         $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'function', 'resourceType' => SCHEDULE_RESOURCE_TYPE_FUNCTION, 'projectId' => 'project', 'projectInternalId' => $this->project->getSequence(), 'region' => 'default', 'data' => $this->legacy('{"hour":3}')]);
-        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'backup', 'resourceType' => Encryption::SCHEDULE_BACKUP, 'projectId' => 'project', 'projectInternalId' => '', 'region' => 'default', 'data' => $this->legacy('{"hour":3}')]);
-        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'elsewhere', 'resourceType' => Encryption::SCHEDULE_BACKUP, 'projectId' => 'project', 'projectInternalId' => '', 'region' => 'other', 'data' => $this->legacy('{"hour":3}')]);
+        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'backup', 'resourceType' => 'backup', 'projectId' => 'project', 'projectInternalId' => '', 'region' => 'default', 'data' => $this->legacy('{"hour":3}')]);
+        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'elsewhere', 'resourceType' => 'backup', 'projectId' => 'project', 'projectInternalId' => '', 'region' => 'other', 'data' => $this->legacy('{"hour":3}')]);
 
         // Each schedule is counted once, by its project's walk: the console walk leaves both to it
         $this->assertSame(2, $this->move(commit: false));
@@ -428,19 +431,8 @@ final class EncryptionProjectKeysTest extends TestCase
         }
     }
 
-    public function testARunResumesAfterTheProjectItNames(): void
-    {
-        $this->raw($this->dbForPlatform, 'users', ['$id' => 'admin', 'password' => $this->legacy('hash')]);
-        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
-        $before = $this->stored();
 
-        // The console and `project` are done: neither is walked again
-        $this->assertSame(0, $this->move(commit: true, after: 'project'));
-
-        $this->assertSame($before, $this->stored());
-    }
-
-    public function testProjectIdMovesThatProjectAlone(): void
+    public function testAProjectMovesAlone(): void
     {
         $other = $this->other('other');
         $databases = ['project' => $this->dbForProject, 'other' => $this->others['other']];
@@ -460,8 +452,8 @@ final class EncryptionProjectKeysTest extends TestCase
         ];
         $before = $rest();
 
-        $this->assertSame(3, $this->move(commit: false, projectId: 'project'));
-        $this->assertSame(3, $this->move(commit: true, projectId: 'project'));
+        $this->assertSame(3, $this->move(commit: false, alone: 'project'));
+        $this->assertSame(3, $this->move(commit: true, alone: 'project'));
 
         $this->assertSame($before, $rest());
         foreach ([[$this->dbForProject, 'variables', 'first', 'value'], [$this->dbForPlatform, 'webhooks', 'hook-project', 'httpPass'], [$this->dbForPlatform, 'schedules', 'schedule-project', 'data']] as [$database, $collection, $id, $attribute]) {
@@ -474,41 +466,19 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame($other->getSequence() . ':1', $this->envelope($databases['other'], 'variables', 'first', 'value')['key'] ?? null);
     }
 
-    public function testProjectIdNeedsNoConsoleKeyButTheProjectsOwn(): void
+    public function testAProjectAloneNeedsNoConsoleKeyButItsOwn(): void
     {
         $this->other('keyless', keyed: false);
         $this->dbForPlatform->deleteDocument('projectKeys', 'console-1');
         $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
 
-        $this->assertSame(1, $this->move(commit: true, projectId: 'project'));
+        $this->assertSame(1, $this->move(commit: true, alone: 'project'));
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('1 projects have no key, nothing of theirs was moved: keyless');
-        $this->move(commit: true, projectId: 'keyless');
+        $this->move(commit: true, alone: 'keyless');
     }
 
-    public function testAProjectIdThatCannotBeMovedAloneFailsTheRun(): void
-    {
-        $this->raw($this->dbForPlatform, 'projects', ['$id' => 'abroad', 'region' => 'elsewhere', 'encryptionKeyVersion' => 1, 'smtp' => null]);
-        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
-        $before = $this->stored();
-
-        foreach ([
-            'given to --projectId was not found' => ['projectId' => 'missing'],
-            'is in region elsewhere, not default' => ['projectId' => 'abroad'],
-            'not both' => ['projectId' => 'project', 'after' => 'project'],
-            '--projectId needs --to=project-keys' => ['projectId' => 'project', 'to' => Encryption::TO_CURRENT_VERSION],
-        ] as $message => $options) {
-            try {
-                $this->move(true, ...$options);
-                $this->fail($message);
-            } catch (\RuntimeException $error) {
-                $this->assertStringContainsString($message, $error->getMessage());
-            }
-        }
-
-        $this->assertSame($before, $this->stored());
-    }
 
     public function testAValueWrittenWhileTheTaskRunsIsKept(): void
     {
@@ -677,7 +647,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->identity('row', ['token' => $token, 'refresh' => $damaged, 'secrets' => $damaged]);
 
         \putenv('_APP_OPENSSL_KEY_CURRENT=3');
-        $this->assertSame(1, $this->move(commit: true, to: Encryption::TO_CURRENT_VERSION));
+        $this->assertSame(1, $this->move(commit: true, moving: false));
 
         $this->assertNotSame($token, $this->envelopeRaw($this->dbForProject, 'identities', 'row', 'token'));
         $this->assertSame('token', $this->dbForProject->getDocument('identities', 'row')->getAttribute('token'));
@@ -697,7 +667,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->identity('sound', ['token' => $token]);
 
         \putenv('_APP_OPENSSL_KEY_CURRENT=3');
-        $this->assertSame(1, $this->move(commit: true, to: Encryption::TO_CURRENT_VERSION));
+        $this->assertSame(1, $this->move(commit: true, moving: false));
 
         $this->assertSame($token, $this->envelopeRaw($this->dbForProject, 'identities', 'plain', 'token'));
         $this->assertSame('', $this->envelopeRaw($this->dbForProject, 'identities', 'plain', 'refresh'));
@@ -738,22 +708,20 @@ final class EncryptionProjectKeysTest extends TestCase
         }
         $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'owned', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => $this->legacy('five')]);
         $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'gone', 'resourceType' => 'function', 'projectId' => 'gone', 'projectInternalId' => '999', 'region' => 'default', 'data' => $this->legacy('{}')]);
-        $told = ['4 values belong to deleted projects and stay on the server key: schedules 1, webhooks 3.'];
+        $told = ['schedules 1', 'webhooks 3'];
         $before = $this->stored();
 
         // In batches smaller than the rows, and in a dry run too
         $this->assertSame(1, $this->move(commit: false, batch: 2));
-        $this->assertEqualsCanonicalizing($told, $this->warnings);
+        $this->assertOrphaned(4, $told);
         $this->assertSame($before, $this->stored());
 
         $this->assertSame(1, $this->move(commit: true));
-        $this->assertEqualsCanonicalizing($told, $this->warnings);
+        $this->assertOrphaned(4, $told);
 
-        // One project alone, or a resumed run, does not walk the other platform rows
-        $this->move(commit: false, projectId: 'project');
-        $this->assertSame([], $this->warnings);
-        $this->move(commit: false, after: 'project');
-        $this->assertSame([], $this->warnings);
+        // One project alone does not walk the other platform rows
+        $this->move(commit: false, alone: 'project');
+        $this->assertNull($this->orphaned);
     }
 
     private function assertIncomplete(string $message, bool $commit = true): void
@@ -769,46 +737,57 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->fail('A run that leaves values on the server key must fail: ' . $message);
     }
 
-    private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents', string $after = '', ?\Closure $sleep = null, string $projectId = '', string $to = Encryption::TO_PROJECT_KEYS): int
+    /**
+     * @param list<string> $counts Values per collection, in any order
+     */
+    private function assertOrphaned(int $total, array $counts): void
     {
-        $provisioner = $this->createStub(Provisioner::class);
+        $message = (string) $this->orphaned;
+        $this->assertStringStartsWith($total . ' values belong to deleted projects and stay on the server key: ', $message);
+        $this->assertEqualsCanonicalizing($counts, \explode(', ', \rtrim(\explode(': ', $message)[1], '.')));
+    }
+
+    /**
+     * Rewrites what a run does: the console's rows and every project of this region, or one project alone. Fails as the
+     * run does when values are left on the server key.
+     */
+    private function move(bool $commit, int $batch = 100, int $pause = 0, ?\Closure $sleep = null, string $alone = '', bool $moving = true): int
+    {
         $sleep ??= function (int $milliseconds): void {
             $this->pauses[] = $milliseconds;
         };
-        $this->warnings = [];
-        $warn = function (string $message): void {
-            $this->warnings[] = $message;
-        };
-        $task = new class ($sleep, $warn) extends Encryption {
-            public function __construct(private readonly \Closure $sleep, private readonly \Closure $warn)
+        $rewriter = new class ($sleep, $this->dbForPlatform, $this->createStub(Provisioner::class), new Keys($this->dbForPlatform, new Env()), $moving, $commit, $batch, $pause) extends Rewriter {
+            public function __construct(private readonly \Closure $sleep, Database $dbForPlatform, Provisioner $databaseFactory, Keys $projectKeys, bool $moving, bool $commit, int $batch, int $pause)
             {
-                parent::__construct();
+                parent::__construct($dbForPlatform, $databaseFactory, $projectKeys, $moving, $commit, $batch, $pause);
             }
 
-            protected function warn(string $message): void
-            {
-                ($this->warn)($message);
-            }
-
+            #[\Override]
             protected function wait(int $milliseconds): void
             {
                 ($this->sleep)($milliseconds);
             }
         };
 
-        return $task->action(
-            $commit ? 'true' : 'false',
-            $after,
-            $projectId,
-            $batch,
-            $only,
-            $to,
-            $pause,
-            $this->dbForPlatform,
-            fn (Document $project) => $this->others[$project->getId()] ?? $this->dbForProject,
-            $provisioner,
-            new Keys($this->dbForPlatform, new Env()),
-        );
+        $count = 0;
+        if ($alone === '' && (!$moving || $rewriter->hasKey(new Document(['$id' => 'console'])))) {
+            $count += $rewriter->console();
+        }
+
+        $queries = [Query::equal('region', ['default']), Query::orderAsc('$sequence')];
+        foreach ($this->dbForPlatform->find('projects', $alone === '' ? $queries : [Query::equal('$id', [$alone])]) as $project) {
+            if (!$moving || $rewriter->hasKey($project)) {
+                $count += $rewriter->project($project, $this->others[$project->getId()] ?? $this->dbForProject);
+            }
+        }
+
+        $this->orphaned = $rewriter->orphaned();
+        $left = $rewriter->left();
+        if ($left !== []) {
+            throw new \RuntimeException(\implode(' ', $left));
+        }
+
+        return $count;
     }
 
     /**
