@@ -11,16 +11,19 @@ pub enum Unported {
     /// A site switched to a runtime that builds in another image: the cache of the old one has to be
     /// deleted from the builds' storage.
     BuildCache,
+    /// A deployed site needs its runtime restarted by the executor.
+    RuntimeRestart,
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 2] = [Unported::RepositoryConnection, Unported::BuildCache];
+pub const ALL: [Unported; 3] = [Unported::RepositoryConnection, Unported::BuildCache, Unported::RuntimeRestart];
 
 impl Reason for Unported {
     fn name(self) -> &'static str {
         match self {
             Unported::RepositoryConnection => "repositoryConnection",
             Unported::BuildCache => "buildCache",
+            Unported::RuntimeRestart => "runtimeRestart",
         }
     }
 
@@ -28,6 +31,7 @@ impl Reason for Unported {
         match self {
             Unported::RepositoryConnection => "Connecting a site to a repository is not served here yet.",
             Unported::BuildCache => "Switching a site's build runtime is not served here yet.",
+            Unported::RuntimeRestart => "Restarting a site runtime is not served here.",
         }
     }
 }
@@ -39,6 +43,6 @@ mod tests {
     #[test]
     fn the_reasons_are_a_fixed_set_of_names() {
         let names: Vec<&str> = ALL.into_iter().map(Reason::name).collect();
-        assert_eq!(names, ["repositoryConnection", "buildCache"]);
+        assert_eq!(names, ["repositoryConnection", "buildCache", "runtimeRestart"]);
     }
 }

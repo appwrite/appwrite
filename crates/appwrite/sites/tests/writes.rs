@@ -99,6 +99,7 @@ impl Stack {
             Arc::new(NoTelemetry),
             |config| {
                 config.executor_host = format!("http://127.0.0.1:{port}/v1");
+                config.executor_secret = "fixture".into();
                 config.usage_stats = true;
             },
         )
