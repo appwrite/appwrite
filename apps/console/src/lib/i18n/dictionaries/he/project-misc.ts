@@ -2808,6 +2808,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Failed to disconnect installation': 'ניתוק ההתקנה נכשל',
   'Failed to load DNS instructions. Please try again.':
     'טעינת הוראות ה-DNS נכשלה. נסו שוב.',
+  'The resource counts could not be loaded. You can still start the migration.':
+    'לא ניתן היה לטעון את ספירת המשאבים. עדיין אפשר להתחיל את המיגרציה.',
   'Failed to load report': 'טעינת הדוח נכשלה',
   'Failed to retry verification': 'ניסיון האימות מחדש נכשל',
   'Failed to rotate secret': 'החלפת הסוד נכשלה',
