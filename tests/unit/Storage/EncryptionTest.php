@@ -98,6 +98,55 @@ final class EncryptionTest extends TestCase
         $this->assertSame('pixels', $this->read($file, $project));
     }
 
+    public function testANewKeyIsWrappedByTheProjectKeyAndRoundTrips(): void
+    {
+        $project = $this->keyedProject('7');
+
+        $envelope = Encryption::create($this->projectKeys, $project, projectKey: true);
+
+        $this->assertSame(['key', 'projectKey'], \array_keys($envelope));
+        $this->assertSame('7:1', $envelope['projectKey']);
+
+        $file = $this->store($this->file('photo', $envelope), Encryption::cipher($envelope, $this->projectKeys, $project, 'photo'), 'pixels');
+
+        $this->assertSame('pixels', $this->read($file, $project));
+    }
+
+    public function testANewKeyOfAProjectWithoutAKeyIsRefused(): void
+    {
+        $project = $this->project('7');
+
+        try {
+            Encryption::create($this->projectKeys, $project, projectKey: true);
+            $this->fail('A file key was made for a project without a key');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::GENERAL_SERVER_ERROR, $error->getType());
+            $this->assertStringContainsString('has no encryption key version', $error->getMessage());
+        }
+        $this->assertTrue($this->row('7-1')->isEmpty(), 'A write creates no project key');
+    }
+
+    public function testANewKeyKeepsTheServerKeyUntilRustServesProjectKeyFiles(): void
+    {
+        $project = $this->keyedProject('7');
+
+        $envelope = Encryption::create($this->projectKeys, $project);
+
+        $this->assertSame(['key', 'version'], \array_keys($envelope));
+        $this->assertSame('1', $envelope['version']);
+    }
+
+    public function testTheConsoleKeepsTheServerKey(): void
+    {
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+
+        $envelope = Encryption::create($this->projectKeys, $console, projectKey: true);
+
+        $this->assertSame(['key', 'version'], \array_keys($envelope));
+        $this->assertSame('1', $envelope['version']);
+        $this->assertTrue($this->row('console-1')->isEmpty(), 'No project key is created for the console');
+    }
+
     /**
      * A file key is wrapped with no bound context: the same envelope opens for any file of its project.
      */
@@ -201,10 +250,26 @@ final class EncryptionTest extends TestCase
     {
         $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document([
             '$id' => 'project' . $sequence,
+            '$sequence' => $sequence,
             'encryptionKeyVersion' => 0,
         ])));
 
         return new Document(['$id' => 'project' . $sequence, '$sequence' => $sequence, 'encryptionKeyVersion' => 0]);
+    }
+
+    /**
+     * A project as creation makes it: key version 1, recorded on its row.
+     */
+    private function keyedProject(string $sequence): Document
+    {
+        $project = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document([
+            '$id' => 'project' . $sequence,
+            '$sequence' => $sequence,
+            'encryptionKeyVersion' => 1,
+        ])));
+        $this->projectKeys->create($project, 1);
+
+        return $project;
     }
 
     /**

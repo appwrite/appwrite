@@ -416,7 +416,14 @@ struct CollectionProbe;
 
 #[async_trait]
 impl super::Filter for CollectionProbe {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(value)
     }
 
@@ -426,6 +433,7 @@ impl super::Filter for CollectionProbe {
         document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         Ok(string(document.collection()))
     }
@@ -697,7 +705,14 @@ struct Global;
 
 #[async_trait]
 impl super::Filter for Global {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(value)
     }
 
@@ -707,6 +722,7 @@ impl super::Filter for Global {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         Ok(string("global"))
     }
