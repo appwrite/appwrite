@@ -283,7 +283,8 @@ async fn connect(
     if !shaka.available().await {
         eprintln!("Videos worker: packager is not on the path, so a rendition that has to be encrypted will fail");
     }
-    protection::Encrypt::new(encryption::masters, &config.videos.encryption_key_current).register();
+    let platform = databases.platform().map_err(start_err)?;
+    protection::Encrypt::new(encryption::masters, &config.videos.encryption_key_current).platform(platform).register();
 
     let publisher = if config.videos.usage_stats == "disabled" {
         None

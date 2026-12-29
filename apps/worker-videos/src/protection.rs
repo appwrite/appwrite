@@ -8,11 +8,11 @@
 use std::sync::Arc;
 
 use aes_gcm::aead::{AeadInPlace, KeyInit};
-use aes_gcm::{Aes128Gcm, Nonce, Tag};
+use aes_gcm::{Aes128Gcm, Aes256Gcm, Nonce, Tag};
 use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use serde_json::{Value as Json, json};
+use serde_json::{Map, Value as Json, json};
 use utopia_database::database::Filter;
 use utopia_database::value::{Value, to_text};
 use utopia_database::{Database, Document, Kind, Query, id};
@@ -20,26 +20,36 @@ use utopia_video::{Key, Protection, Scheme};
 use zeroize::Zeroizing;
 
 use crate::document::{self, Attributes as _};
-use crate::encryption::Masters;
+use crate::encryption::{self, Masters};
 use crate::failure::{Error, Result};
 use crate::job::Job;
 
 const IV: usize = 12;
 const TAG: usize = 16;
 const METHOD: &str = "aes-128-gcm";
+/// `Project\Cipher::FIELDS`: a value naming a project key carries only these.
+const PROJECT_FIELDS: [&str; 4] = ["data", "iv", "tag", "key"];
 
-/// The `encrypt` filter: AES-128-GCM under `_APP_OPENSSL_KEY_V<version>`, stored as the JSON
-/// `{"data","method","iv","tag","version"}` that PHP writes.
+/// The `encrypt` filter: a project's key on a project database, AES-128-GCM under
+/// `_APP_OPENSSL_KEY_V<version>` in a dedicated one, as `app/init/database/filters.php` writes.
 pub struct Encrypt {
     masters: Masters,
     /// The version new values are encrypted under (`_APP_OPENSSL_KEY_CURRENT`).
     current: String,
+    /// The platform database, which holds the `projectKeys` rows. Dedicated databases keep the server key.
+    platform: Option<Database>,
 }
 
 impl Encrypt {
     pub fn new(masters: Masters, current: &str) -> Self {
         let current = current.trim();
-        Self { masters, current: if matches!(current, "" | "0") { "1" } else { current }.to_owned() }
+        Self { masters, current: if matches!(current, "" | "0") { "1" } else { current }.to_owned(), platform: None }
+    }
+
+    /// Reads project keys from `platform`.
+    pub fn platform(mut self, platform: Database) -> Self {
+        self.platform = Some(platform);
+        self
     }
 
     /// Makes this the filter every database of the process encrypts with.
@@ -78,11 +88,11 @@ impl Encrypt {
     }
 
     /// What `stored` was made from; `None` when it does not open, which PHP reads as `false`. A value
-    /// under a project key is refused: nothing the worker reads is stored that way.
+    /// under a project key is not opened here.
     fn open(&self, stored: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
         let Ok(Json::Object(fields)) = serde_json::from_str::<Json>(stored) else { return Ok(None) };
         if fields.contains_key("key") {
-            return Err("The videos worker cannot read a value encrypted with a project key.".to_owned());
+            return Ok(None);
         }
         let text = |name: &str| fields.get(name).and_then(Json::as_str);
         let version = match fields.get("version") {
@@ -100,6 +110,130 @@ impl Encrypt {
         };
         Ok(open())
     }
+
+    /// `Project\Cipher::encrypt()` of `plain` with the current key of the project that owns the row.
+    async fn seal_for_project(&self, plain: &[u8], database: &Database, collection: &str) -> Result<String, String> {
+        let project = owner(database, collection)?;
+        let version = self.current_version(database, &project).await?;
+        let key = self.project_key(&project, version).await?;
+        let key: [u8; 32] = key.as_slice().try_into().map_err(|_| "Project key is not 32 bytes.".to_owned())?;
+        let iv = utopia_auth::random_bytes(IV);
+        let mut sealed = plain.to_vec();
+        let tag = Aes256Gcm::new((&key).into())
+            .encrypt_in_place_detached(Nonce::from_slice(&iv), b"", &mut sealed)
+            .map_err(|error| format!("Unable to encrypt: {error}"))?;
+        let stored = json!({
+            "data": STANDARD.encode(&sealed), "iv": hex::encode(iv), "tag": hex::encode(tag),
+            "key": format!("{project}:{version}"),
+        });
+        Ok(stored.to_string())
+    }
+
+    /// `Project\Cipher::decrypt()` of a stored value that names a project key.
+    async fn open_for_project(
+        &self,
+        fields: &Map<String, Json>,
+        database: &Database,
+        collection: &str,
+        attribute: &str,
+    ) -> Result<Zeroizing<Vec<u8>>, String> {
+        let name = format!("{collection}.{attribute}");
+        let project = owner(database, collection)?;
+        let unexpected: Vec<&str> =
+            fields.keys().map(String::as_str).filter(|field| !PROJECT_FIELDS.contains(field)).collect();
+        if !unexpected.is_empty() {
+            return Err(format!("Encrypted value of {name} carries unexpected fields."));
+        }
+        let Some((key_project, key_version)) =
+            fields.get("key").and_then(Json::as_str).and_then(|key| key.rsplit_once(':'))
+        else {
+            return Err(format!("Encrypted value of {name} does not name a project key."));
+        };
+        let version = key_version
+            .parse::<u64>()
+            .ok()
+            .filter(|_| key_version.bytes().all(|byte| byte.is_ascii_digit()) && !key_version.starts_with('0'))
+            .ok_or_else(|| format!("Encrypted value of {name} does not name a project key version."))?;
+        if key_project != project {
+            return Err(format!(
+                "Encrypted value of {name} names project key {key_project}:{key_version}, but is stored in project {project}."
+            ));
+        }
+        let key = self.project_key(&project, version).await?;
+        let key: [u8; 32] = key.as_slice().try_into().map_err(|_| "Project key is not 32 bytes.".to_owned())?;
+        let text = |field: &str| fields.get(field).and_then(Json::as_str);
+        let open = || {
+            let iv: [u8; IV] = hex::decode(text("iv")?).ok()?.try_into().ok()?;
+            let tag: [u8; TAG] = hex::decode(text("tag")?).ok()?.try_into().ok()?;
+            let mut plain = Zeroizing::new(STANDARD.decode(text("data")?).ok()?);
+            Aes256Gcm::new((&key).into())
+                .decrypt_in_place_detached(Nonce::from_slice(&iv), b"", &mut plain, Tag::from_slice(&tag))
+                .ok()?;
+            Some(plain)
+        };
+        open().ok_or_else(|| format!("Encrypted value of {name} does not open with project key {project}:{version}."))
+    }
+
+    /// `Project\Keys::current()`: the version a value of `project` encrypts with.
+    async fn current_version(&self, database: &Database, project: &str) -> Result<u64, String> {
+        let metadata = database.metadata();
+        let recorded = |name: &str| metadata.iter().find(|(key, _)| key == name).map(|(_, value)| value);
+        if recorded("projectSequence").map(to_text).as_deref() == Some(project)
+            && let Some(version) =
+                recorded("encryptionKeyVersion").map(to_text).and_then(|version| version.parse().ok())
+            && version > 0
+        {
+            return Ok(version);
+        }
+        let platform = self.platform_db()?;
+        let row = platform
+            .skip_filters(
+                None::<&[&str]>,
+                platform.find_one(
+                    "projects",
+                    vec![Query::equal("$sequence", [project]), Query::select(["encryptionKeyVersion"])],
+                ),
+            )
+            .await
+            .map_err(|error| format!("Project {project} is not readable: {error}"))?;
+        if row.is_empty() {
+            return Err(format!("Project {project} not found, refusing to encrypt."));
+        }
+        match u64::try_from(row.integer("encryptionKeyVersion")) {
+            Ok(version) if version >= 1 => Ok(version),
+            _ => Err(format!("Project {project} has no encryption key version, refusing to encrypt.")),
+        }
+    }
+
+    async fn project_key(&self, project: &str, version: u64) -> Result<Zeroizing<Vec<u8>>, String> {
+        encryption::unwrap_key(self.platform_db()?, self.masters, project, version).await
+    }
+
+    fn platform_db(&self) -> Result<&Database, String> {
+        self.platform.as_ref().ok_or_else(|| "Project keys are not readable: no platform database.".to_owned())
+    }
+}
+
+/// `Owner::isDedicated()`: a dedicated database, which keeps the server key.
+fn dedicated(database: &Database) -> bool {
+    !database.shared_tables() && database.namespace().is_empty()
+}
+
+/// `Owner::getProject()` for a project database: shared tables belong to the tenant, own tables to
+/// the project of their `_<internal id>` namespace.
+fn owner(database: &Database, collection: &str) -> Result<String, String> {
+    let project = if database.shared_tables() {
+        to_text(&database.tenant())
+    } else if let Some(project) = database.namespace().strip_prefix('_') {
+        project.to_owned()
+    } else {
+        String::new()
+    };
+    if project.is_empty() {
+        Err(format!("No owning project for encrypted values of collection '{collection}'."))
+    } else {
+        Ok(project)
+    }
 }
 
 fn refused(message: String) -> utopia_database::Error {
@@ -108,16 +242,42 @@ fn refused(message: String) -> utopia_database::Error {
 
 #[async_trait]
 impl Filter for Encrypt {
-    async fn encode(&self, value: Value, _: &Document, _: &Database) -> utopia_database::Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _: &Document,
+        database: &Database,
+        _: &str,
+        collection: &str,
+    ) -> utopia_database::Result<Value> {
         let plain = Zeroizing::new(to_text(&value));
-        self.seal(plain.as_bytes()).map(|stored| Value::from(stored.as_str())).map_err(refused)
+        let stored = if dedicated(database) {
+            self.seal(plain.as_bytes())
+        } else {
+            self.seal_for_project(plain.as_bytes(), database, collection).await
+        };
+        stored.map(|stored| Value::from(stored.as_str())).map_err(refused)
     }
 
-    async fn decode(&self, value: Value, _: &Document, _: &Database, _: &str) -> utopia_database::Result<Value> {
+    async fn decode(
+        &self,
+        value: Value,
+        _: &Document,
+        database: &Database,
+        attribute: &str,
+        collection: &str,
+    ) -> utopia_database::Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
         }
-        Ok(match self.open(&to_text(&value)).map_err(refused)? {
+        let stored = to_text(&value);
+        if let Ok(Json::Object(fields)) = serde_json::from_str::<Json>(&stored)
+            && fields.contains_key("key")
+        {
+            let plain = self.open_for_project(&fields, database, collection, attribute).await.map_err(refused)?;
+            return Ok(Value::from(String::from_utf8_lossy(&plain).as_ref()));
+        }
+        Ok(match self.open(&stored).map_err(refused)? {
             Some(plain) => Value::from(String::from_utf8_lossy(&plain).as_ref()),
             None => Value::Bool(false),
         })
@@ -241,7 +401,7 @@ mod tests {
             assert_eq!(open(&first, &broken), None, "{broken}");
         }
         let project = stored.replace("\"method\"", "\"key\":\"7:1\",\"method\"");
-        assert!(first.open(&project).is_err());
+        assert_eq!(first.open(&project).unwrap(), None);
         assert!(Encrypt::new(masters, "3").seal(b"x").unwrap_err().contains("_APP_OPENSSL_KEY_V3 is not configured"));
     }
 

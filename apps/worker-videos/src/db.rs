@@ -150,6 +150,8 @@ pub struct Project {
     pub database: String,
     /// The roles that may read the project, which its console listeners are matched by.
     pub roles: Vec<String>,
+    /// `encryptionKeyVersion`: the project key a stored value is written with.
+    pub encryption_key_version: i64,
 }
 
 /// Platform and project database store backed by `utopia-database`.
@@ -232,7 +234,11 @@ impl Databases {
             None
         };
         let hostname = (!self.is_cloud).then_some(resolved_name.as_str());
-        build_database(shard.adapter(hostname), self.cache.clone(), &shard.schema, &namespace, tenant)
+        let db = build_database(shard.adapter(hostname), self.cache.clone(), &shard.schema, &namespace, tenant)?;
+        // Read by the encrypt filter, so a project's values are sealed without looking its row up again.
+        db.set_metadata("projectSequence", DbValue::from(project.sequence.as_str()));
+        db.set_metadata("encryptionKeyVersion", DbValue::Int(project.encryption_key_version));
+        Ok(db)
     }
 }
 
@@ -247,6 +253,7 @@ async fn find_project(platform: &Database, key: &ProjectKey) -> utopia_database:
         sequence: row.internal_id(),
         database: row.text("database"),
         roles: row.roles(PermissionType::Read)?,
+        encryption_key_version: row.integer("encryptionKeyVersion"),
     };
     let same = key.sequence.is_empty() || key.sequence == project.sequence;
     Ok((!row.is_empty() && same).then_some(project))

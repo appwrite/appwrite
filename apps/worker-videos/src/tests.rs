@@ -99,10 +99,13 @@ fn attributes(value: &Json) -> Document {
     }
 }
 
-/// A handle on what `store` holds.
+/// A handle on what `store` holds, as project 7's own tables.
 fn handle(store: &Arc<Memory>) -> Database {
     let cache = Arc::new(Cache::from_dyn(Arc::new(MemoryCache::new())));
-    build_database(store.clone(), cache, "appwrite", "_1", None).unwrap()
+    let db = build_database(store.clone(), cache, "appwrite", "_7", None).unwrap();
+    db.set_metadata("projectSequence", Value::from("7"));
+    db.set_metadata("encryptionKeyVersion", Value::Int(1));
+    db
 }
 
 async fn database(collections: &[(&str, &Json)]) -> (Database, Arc<Memory>) {
@@ -144,7 +147,6 @@ impl Bench {
         let bucket = json!({"attributes": []});
         let mut collections: Vec<(&str, &Json)> = videos.map(|name| (name, &projects[name])).into();
         collections.extend([("buckets", &bucket), ("bucket_1", &common["files"])]);
-        Encrypt::new(masters, "1").register();
         let (db, store) = database(&collections).await;
         db.create_document("buckets", attributes(&json!({"$id": "b1"}))).await.unwrap();
 
@@ -184,8 +186,23 @@ impl Bench {
             sequence: "7".into(),
             database: "database_db_main".into(),
             roles: vec!["team:t1".into()],
+            encryption_key_version: 1,
         };
         let (platform, _) = database(&[("projectKeys", &read("platform")["projectKeys"])]).await;
+        let project_key = [5; 32];
+        let master = STANDARD.decode(MASTERS[2]).unwrap();
+        platform
+            .create_document(
+                "projectKeys",
+                attributes(&json!({
+                    "$id": "7-1", "projectId": "p1", "projectInternalId": "7", "version": 1, "wrapper": "env",
+                    "wrapperVersion": "3", "algorithm": "aes-256-gcm", "status": "active",
+                    "wrappedKey": seal(&master, &project_key, b"appwrite/project-key/1|7|1"),
+                })),
+            )
+            .await
+            .unwrap();
+        Encrypt::new(masters, "1").platform(platform.clone()).register();
         Self { dir, db, store, platform, project, service, sent }
     }
 
@@ -432,18 +449,6 @@ async fn a_source_is_copied_as_plain_as_it_was_uploaded() {
     let file_key = [9; 32];
     let project_key = [5; 32];
     let owned = Cipher::new(&file_key).unwrap().encrypt(b"a film", 0, true).unwrap();
-    let master = STANDARD.decode(MASTERS[2]).unwrap();
-    bench
-        .platform
-        .create_document(
-            "projectKeys",
-            attributes(&json!({
-                "$id": "7-1", "projectId": "p1", "projectInternalId": "7", "version": 1, "wrapper": "env", "wrapperVersion": "3", "algorithm": "aes-256-gcm", "status": "active",
-                "wrappedKey": seal(&master, &project_key, b"appwrite/project-key/1|7|1"),
-            })),
-        )
-        .await
-        .unwrap();
     let sealed = seal(&project_key, &file_key, b"");
 
     let cases = [
@@ -957,10 +962,11 @@ async fn an_encrypted_rendition_is_cut_by_the_packager_with_the_key_of_its_video
     assert_eq!(bench.noted("flags"), flags(key));
     let handed = bench.noted("handed");
     assert!(handed.contains("--protection_scheme cenc") && !handed.contains(&value), "{handed}");
-    // Nor does the row: it holds what the API opens with `_APP_OPENSSL_KEY_V1`.
+    // Nor does the row: it holds what the API opens with this project's key.
     let sealed = bench.sealed().await[0].text("value");
     let envelope: Json = serde_json::from_str(&sealed).unwrap();
-    assert_eq!((&envelope["method"], &envelope["version"]), (&json!("aes-128-gcm"), &json!("1")));
+    assert_eq!(&envelope["key"], &json!("7:1"));
+    assert!(envelope.get("method").is_none() && envelope.get("version").is_none(), "{sealed}");
     assert!(!sealed.contains(&value) && !sealed.contains(&STANDARD.encode(&value)), "{sealed}");
 
     // What a manifest names is on the rendition, and the key is not.
