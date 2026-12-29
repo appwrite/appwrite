@@ -11,6 +11,7 @@ use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Migration\Version\V25;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Encryption\Fakes\SealedDatabase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
@@ -415,33 +416,28 @@ final class EncryptWriteTest extends TestCase
         // Memory has no joins
         $this->start(static fn (): Adapter => new SQLite(new \PDO('sqlite::memory:')));
 
-        // The library refuses to group by an attribute under `encrypt` itself, so the same closures run under another name
-        $filters = new \ReflectionProperty(Database::class, 'filters');
-        $registered = $filters->getValue();
-        Database::addFilter('sealed', $registered['encrypt']['encode'], $registered['encrypt']['decode']);
+        // The library refuses to group by an attribute under `encrypt` itself. The adapter is the platform's own, so are its rows
+        $platform = new SealedDatabase($this->dbForPlatform->getAdapter(), new Cache(new MemoryCache()));
+        $platform->setAuthorization($this->dbForPlatform->getAuthorization());
 
-        try {
-            $this->projectKeys->create(new Document(['$id' => Owner::CONSOLE_PROJECT, '$sequence' => Owner::CONSOLE_PROJECT]), 1);
-            // `teams` has no owner of its own, so a secret decoded as its value, or as one of `invite`, is refused
-            $this->dbForPlatform->createCollection(Collection::create(id: 'teams', attributes: [Attribute::string(key: 'name', size: 128)]));
-            $this->dbForPlatform->createCollection(Collection::create(id: 'memberships', attributes: [
-                Attribute::string(key: 'teamId', size: 128),
-                Attribute::string(key: 'secret', size: 16384, filters: ['sealed']),
-            ]));
-            $this->skip(fn () => $this->dbForPlatform->createDocument('teams', new Document(['$id' => 'team', 'name' => 'Team'])));
-            $this->skip(fn () => $this->dbForPlatform->createDocument('memberships', new Document(['$id' => 'one', 'teamId' => 'team', 'secret' => 'plain text'])));
+        $this->projectKeys->create(new Document(['$id' => Owner::CONSOLE_PROJECT, '$sequence' => Owner::CONSOLE_PROJECT]), 1);
+        // `teams` has no owner of its own, so a secret decoded as its value, or as one of `invite`, is refused
+        $platform->createCollection(Collection::create(id: 'teams', attributes: [Attribute::string(key: 'name', size: 128)]));
+        $platform->createCollection(Collection::create(id: 'memberships', attributes: [
+            Attribute::string(key: 'teamId', size: 128),
+            Attribute::string(key: 'secret', size: 16384, filters: ['sealed']),
+        ]));
+        $this->skip(fn () => $platform->createDocument('teams', new Document(['$id' => 'team', 'name' => 'Team'])));
+        $this->skip(fn () => $platform->createDocument('memberships', new Document(['$id' => 'one', 'teamId' => 'team', 'secret' => 'plain text'])));
 
-            $rows = $this->skip(fn () => $this->dbForPlatform->aggregate('teams', [
-                Query::count('*', 'total'),
-                Query::join('memberships', 'invite', [Query::on('$id', 'teamId')]),
-                Query::groupBy(['invite.secret']),
-            ]));
+        $rows = $this->skip(fn () => $platform->aggregate('teams', [
+            Query::count('*', 'total'),
+            Query::join('memberships', 'invite', [Query::on('$id', 'teamId')]),
+            Query::groupBy(['invite.secret']),
+        ]));
 
-            $this->assertCount(1, $rows);
-            $this->assertSame('plain text', $rows[0]['invite.secret']);
-        } finally {
-            $filters->setValue(null, $registered);
-        }
+        $this->assertCount(1, $rows);
+        $this->assertSame('plain text', $rows[0]['invite.secret']);
     }
 
     public function testABulkUpdateOfAProjectWithoutAKeyIsNeverWritten(): void
