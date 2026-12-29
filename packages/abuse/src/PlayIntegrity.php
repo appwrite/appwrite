@@ -69,7 +69,8 @@ final readonly class PlayIntegrity
             throw new \InvalidArgumentException('Credentials must be a service account key with "client_email" and "private_key"');
         }
 
-        $key = \openssl_pkey_get_private($key);
+        // A `file://` key would have OpenSSL read a file of the server's
+        $key = \str_starts_with($key, 'file://') ? false : \openssl_pkey_get_private($key);
         if ($key === false) {
             throw new \InvalidArgumentException('Credentials "private_key" is not a valid private key');
         }
