@@ -154,10 +154,16 @@ pub fn wrap_project_key(key: &[u8; 32], version: &str, context: &str) -> Result<
     let master = master_key(version)?;
     let mut iv = [0u8; 12];
     iv.copy_from_slice(&utopia_auth::random_bytes(12));
+    wrap_key_iv(&master, &iv, key, context)
+}
+
+/// `key` sealed with AES-256-GCM under the 32-byte `wrapping` key and authenticated with `context`,
+/// as base64 of IV, ciphertext and tag.
+pub(crate) fn wrap_key_iv(wrapping: &[u8], iv: &[u8; 12], key: &[u8; 32], context: &str) -> Result<String, String> {
     let mut sealed = Zeroizing::new(key.to_vec());
-    let tag = Aes256Gcm::new_from_slice(&master)
-        .map_err(|_| "Master key is not 32 bytes.".to_owned())?
-        .encrypt_in_place_detached(Nonce::from_slice(&iv), context.as_bytes(), &mut sealed)
+    let tag = Aes256Gcm::new_from_slice(wrapping)
+        .map_err(|_| "Wrapping key is not 32 bytes.".to_owned())?
+        .encrypt_in_place_detached(Nonce::from_slice(iv), context.as_bytes(), &mut sealed)
         .map_err(|_| "Failed to wrap key.".to_owned())?;
     let mut bytes = iv.to_vec();
     bytes.extend_from_slice(&sealed);
