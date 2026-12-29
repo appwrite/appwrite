@@ -1545,6 +1545,15 @@ class Appwrite extends Destination
             }
         }
 
+        $lengths = [];
+
+        if (
+            $dbForDatabases->getAdapter()->supports(Capability::DefinedAttributes)
+            && !$this->validateFieldsForIndexes($resource, $table, $lengths)
+        ) {
+            return false;
+        }
+
         $count = $this->dbForProject->count(self::META_INDEXES, [
             Query::equal('collectionInternalId', [$table->getSequence()]),
             Query::equal('databaseInternalId', [$database->getSequence()])
@@ -1559,12 +1568,6 @@ class Appwrite extends Destination
                 message: 'Index limit reached for table',
             ));
             return false;
-        }
-
-        $lengths = [];
-
-        if ($dbForDatabases->getAdapter()->supports(Capability::DefinedAttributes)) {
-            $this->validateFieldsForIndexes($resource, $table, $lengths);
         }
 
         $index = new UtopiaDocument([
@@ -4410,7 +4413,7 @@ class Appwrite extends Destination
         return true;
     }
 
-    private function validateFieldsForIndexes(Index $resource, UtopiaDocument $table, array &$lengths)
+    private function validateFieldsForIndexes(Index $resource, UtopiaDocument $table, array &$lengths): bool
     {
         /**
          * @var array<UtopiaDocument> $tableColumns
@@ -4468,12 +4471,18 @@ class Appwrite extends Destination
             );
 
             if ($columnIndex === false) {
-                throw new Exception(
-                    resourceName: $resource->getName(),
-                    resourceGroup: $resource->getGroup(),
-                    resourceId: $resource->getId(),
-                    message: 'Column not found in table: ' . $column,
-                );
+                // A source can keep an index whose column is gone. A column that failed to import has its own error.
+                $message = "Index '{$resource->getKey()}' was not created: column '{$column}' is not in the table";
+
+                $resource->setStatus(Resource::STATUS_WARNING, $message);
+                $this->addWarning(new Warning(
+                    $resource->getName(),
+                    $resource->getGroup(),
+                    $message,
+                    $resource->getId(),
+                ));
+
+                return false;
             }
 
             $columnStatus = $oldColumns[$columnIndex]['status'];
@@ -4512,5 +4521,7 @@ class Appwrite extends Destination
                 $lengths[$i] = UtopiaDatabase::MAX_ARRAY_INDEX_LENGTH;
             }
         }
+
+        return true;
     }
 }
