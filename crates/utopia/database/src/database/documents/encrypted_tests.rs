@@ -695,6 +695,51 @@ fn a_value_that_is_stored_by_another_document_is_decoded_once() {
     });
 }
 
+/// Moves `c1` with a bulk update that leaves its token out, and gives the document the update gives.
+struct Moved;
+
+#[async_trait::async_trait]
+impl Filter for Moved {
+    async fn encode(&self, _: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
+        Ok(Value::Null)
+    }
+
+    async fn decode(&self, _: Value, _: &Document, database: &Database, _: &str, _: &str) -> Result<Value> {
+        let mut given = Vec::new();
+        let mut on_next = |(document, _): (Document, Option<Document>)| {
+            given.push(Value::from(document));
+            Ok(())
+        };
+        let queries = vec![Query::equal("$id", ["c1"])];
+        let change = doc(vec![("parent", s("moved"))]);
+        database.update_documents("children", change, queries, 100, Some(&mut on_next)).await?;
+        Ok(list(given))
+    }
+
+    fn signature(&self) -> String {
+        "children:children".to_owned()
+    }
+
+    fn populates(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_bulk_update_in_a_filter_that_leaves_an_encrypted_value_out_keeps_it() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        let fixture = Fixture::new().await;
+        Database::add_filter("children", Arc::new(Moved));
+        assert_eq!(tokens(&fixture.read("teams", "p1").await), [s("child-one")]);
+        assert!(fixture.fields("teams", "p1").is_empty());
+        let definition = fixture.db.get_collection("children").await.unwrap();
+        let row = fixture.engine.get_document(&definition, "c1", Vec::new(), false).await.unwrap();
+        assert_eq!(row.get("parent"), Some(&s("moved")));
+        assert_eq!(row.get("token"), Some(&s(format!("wrapped({})", base64_encode(b"child-one")))));
+    });
+}
+
 /// Writes `c2` when it decodes. The encode filter of that write then writes the token of `c1`, which
 /// was read here, back.
 struct WriteWithin(Arc<Mutex<Option<Value>>>);

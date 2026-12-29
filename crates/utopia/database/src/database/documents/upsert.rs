@@ -560,8 +560,8 @@ impl Database {
     async fn check_upsert(&self, upsert: &Upsert<'_>, input: &[(usize, Document)], batch_size: usize) -> Result<()> {
         let mut identities: Vec<String> = Vec::with_capacity(input.len());
         for batch in input.chunks(batch_size) {
-            let stored: HashMap<String, Document> =
-                self.find_documents_to_upsert(upsert.collection, batch, false).await?.into_iter().collect();
+            let find = Box::pin(self.find_documents_to_upsert(upsert.collection, batch, false));
+            let stored: HashMap<String, Document> = self.with_decoded_reads(find).await?.into_iter().collect();
             for (_, document) in batch {
                 let old = stored.get(&self.upsert_key(document)).cloned().unwrap_or_default();
                 identities.push(self.document_identity(if old.is_empty() { document } else { &old }));
