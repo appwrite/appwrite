@@ -37,17 +37,6 @@ class Get extends Action
     public function action(Response $response, Cache $cache, Lock $lock): void
     {
         $key = (new SigningKey($cache, $lock))->get();
-        $details = \openssl_pkey_get_details($key);
-
-        $response->json([
-            'keys' => [[
-                'kty' => 'RSA',
-                'use' => 'sig',
-                'alg' => 'RS256',
-                'kid' => SigningKey::getId($key),
-                'n' => \rtrim(\strtr(\base64_encode($details['rsa']['n']), '+/', '-_'), '='),
-                'e' => \rtrim(\strtr(\base64_encode($details['rsa']['e']), '+/', '-_'), '='),
-            ]],
-        ]);
+        $response->json(['keys' => [SigningKey::publicJwk($key)]]);
     }
 }
