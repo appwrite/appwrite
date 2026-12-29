@@ -41,6 +41,7 @@ const SECRET_HEADERS: &[&str] = &[
     "x-appwrite-jwt",
     "x-appwrite-key",
     "x-appwrite-session",
+    "x-fallback-cookies",
 ];
 
 /// What the API publishes to [`QUEUE`] for each accepted event.
