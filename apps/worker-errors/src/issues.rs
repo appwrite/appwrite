@@ -12,7 +12,7 @@ use utopia_clickhouse::Client as ClickHouse;
 use utopia_database::value::{Array, Value, to_text};
 use utopia_database::{Database, Document, Kind, Query, id};
 
-use crate::releases::{self, Release, VERSION, clip};
+use crate::releases::{self, Release, clip};
 
 const COLLECTION: &str = "errorIssues";
 const HOURLY: &str = "errors_issue_hourly";
@@ -119,7 +119,7 @@ impl Issues {
                     .put("lastSeen", last_seen.as_str().into());
             }
             let last = events.last().expect("grouped from at least one event");
-            let release = clip(&last.release, VERSION);
+            let release = last.release.clone();
             if !release.is_empty() && row.get("lastRelease").map(to_text) != Some(release.clone()) {
                 changes.put("lastRelease", release.as_str().into());
             }
