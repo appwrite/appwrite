@@ -266,3 +266,18 @@ impl Parameter for JwtDuration {
         json!({"validator":"Range","min":0,"max":3600,"default":900,"optional":true})
     }
 }
+
+/// The JSON form of a credential the browser returned (`PublicKeyCredential.toJSON()`).
+pub(crate) struct Credential;
+impl Input for Credential {
+    type Output = Value;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Value> {
+        context.required(name, &Assoc::default())
+    }
+}
+
+impl Parameter for Credential {
+    fn metadata(&self) -> Value {
+        json!({"validator":"Assoc","default":[]})
+    }
+}

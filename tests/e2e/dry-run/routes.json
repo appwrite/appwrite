@@ -177,6 +177,16 @@
         ]
     },
     {
+        "method": "POST",
+        "path": "/v1/account/tokens/passkey",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/tokens/passkey",
+        "aliases": []
+    },
+    {
         "method": "PATCH",
         "path": "/v1/account/email",
         "aliases": []

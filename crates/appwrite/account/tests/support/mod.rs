@@ -424,6 +424,9 @@ async fn user_collections(db: &Database) {
         Attribute::string("ip", 45),
     ];
     let authenticators = vec![
+        Attribute::string("identifier", 128),
+        Attribute::integer("algorithm"),
+        Attribute::string("userId", 64),
         Attribute::string("userInternalId", 64),
         Attribute::string("type", 64),
         Attribute::string("name", 128),
@@ -500,6 +503,7 @@ async fn user_collections(db: &Database) {
                 Attribute::string("code", 64),
                 Attribute::datetime("expire"),
                 filtered("qr", "json"),
+                filtered("passkey", "json"),
             ],
         ),
         ("authenticators", authenticators),

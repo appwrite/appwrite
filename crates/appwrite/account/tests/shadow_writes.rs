@@ -14,13 +14,17 @@ use appwrite_core::config::Config;
 use appwrite_core::database::list_cache::md5;
 use appwrite_core::platform::{DefaultHooks, Module, Platform};
 use appwrite_core::shadow::Shadow;
+use p256::ecdsa::signature::Signer as _;
+use p256::ecdsa::{Signature, SigningKey};
 use php_std::Value as CacheValue;
 use serde_json::{Value as Json, json};
+use sha2::{Digest, Sha256};
 use support::{
     ADA, Answer, Arguments, CY, Commands, CountingCache, EVE, effects, messages, platform_configured, pools,
     recording_redis, remove_databases, rows, seed, send_json, settle,
 };
-use utopia_database::Database;
+use utopia_auth::passkeys::{Ceremony, RelyingParty};
+use utopia_database::{Database, Document, Value};
 
 /// The shadow process's key ([`appwrite_core::shadow::key`] of the signing key).
 const SHADOW_KEY: &str = "shadow-key";
@@ -30,7 +34,8 @@ const DRY_RUN: [(&str, &str); 3] =
     [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-key", SHADOW_KEY), ("x-appwrite-shadow-effects", "1")];
 
 /// The times a run takes as now, and what each run generates for itself, at any depth of an answer.
-const GENERATED: [&str; 12] = [
+const GENERATED: [&str; 13] = [
+    "challenge",
     "$createdAt",
     "$updatedAt",
     "accessedAt",
@@ -44,6 +49,31 @@ const GENERATED: [&str; 12] = [
     "phrase",
     "uri",
 ];
+
+/// `value` in base64url without padding.
+fn base64url(value: &[u8]) -> String {
+    php_std::encoding::base64_encode(value).replace('+', "-").replace('/', "_").replace('=', "")
+}
+
+/// A passkey's answer to the ceremony `options`, with the client data of `kind` and what `response`
+/// makes of its SHA-256.
+fn passkey(kind: &str, options: &Json, response: impl Fn(&[u8]) -> Vec<(&'static str, String)>) -> Json {
+    let client = json!({"type": kind, "challenge": options["challenge"], "origin": "http://localhost"}).to_string();
+    let mut fields = serde_json::Map::new();
+    fields.insert("clientDataJSON".to_owned(), Json::String(base64url(client.as_bytes())));
+    for (name, value) in response(&Sha256::digest(client.as_bytes())) {
+        fields.insert(name.to_owned(), Json::String(value));
+    }
+    let id = base64url(&[7; 16]);
+    json!({"id": id, "rawId": id, "type": "public-key", "response": fields})
+}
+
+/// The data an authenticator signs for `localhost`: the person was verified, `flags` say the rest.
+fn authenticator_data(flags: u8, counter: u8) -> Vec<u8> {
+    let mut data = Sha256::digest(b"localhost").to_vec();
+    data.extend([5 | flags, 0, 0, 0, counter]);
+    data
+}
 
 /// SMTP and an SMS provider, so the token routes send.
 fn senders(config: &mut Config) {
@@ -215,8 +245,8 @@ async fn every_account_write_dry_runs_as_the_write_it_precedes() {
 }
 
 async fn account_writes_story() {
-    let auths =
-        r#"{"mockNumbers": [{"phone": "+15550001111", "otp": "123456"}, {"phone": "+15550002222", "otp": "654321"}]}"#;
+    let auths = r#"{"passkey": true, "passkeyRpId": "localhost", "passkeyOrigins": ["http://localhost"],
+        "mockNumbers": [{"phone": "+15550001111", "otp": "123456"}, {"phone": "+15550002222", "otp": "654321"}]}"#;
     let mut rig = Rig::new("shadow_writes", auths).await;
 
     // A guest signs up and in, by every method.
@@ -314,6 +344,54 @@ async fn account_writes_story() {
     let route = "/v1/account/passkeys/:passkeyId";
     rig.write("PATCH", route, "/v1/account/passkeys/k1", &[ADA], Some(json!({"name": "Laptop"})), 200).await;
     rig.write("DELETE", route, "/v1/account/passkeys/k2", &[ADA], None, 204).await;
+
+    // Give the existing test authenticator a verified record for localhost.
+    let key = SigningKey::from_slice(&[7; 32]).unwrap();
+    let ceremony = Ceremony::new(RelyingParty::new("localhost", "Example", vec!["http://localhost".into()]));
+    let registration = ceremony.register(b"Ada", b"Ada", &[]).unwrap();
+    let options = CacheValue::<php_std::Never>::Array(registration.options).to_json();
+    let credential = passkey("webauthn.create", &options, |_| {
+        let point = key.verifying_key().to_sec1_point(false);
+        let mut data = authenticator_data(0x40, 0);
+        data.extend([0; 16]);
+        data.extend([0, 16]);
+        data.extend([7; 16]);
+        // The COSE key of an ES256 passkey.
+        data.extend([0xa5, 1, 2, 3, 0x26, 0x20, 1, 0x21, 0x58, 32]);
+        data.extend(point.x().unwrap());
+        data.extend([0x22, 0x58, 32]);
+        data.extend(point.y().unwrap());
+        let mut attestation = b"\xa3\x63fmt\x64none\x67attStmt\xa0\x68authData\x58".to_vec();
+        attestation.push(data.len() as u8);
+        attestation.extend(data);
+        vec![("attestationObject", base64url(&attestation))]
+    });
+    let CacheValue::Array(credential) = CacheValue::from_json(&credential) else { unreachable!() };
+    let registered = ceremony.verify_registration(registration.state.as_bytes(), &credential).unwrap();
+    let mut fields = Document::default();
+    fields.put("userId", Value::from("u1"));
+    fields.put("identifier", Value::from(registered.identifier.as_str()));
+    fields.put(
+        "data",
+        Value::from_json(&json!({"record": CacheValue::<php_std::Never>::Array(registered.record).to_json()})),
+    );
+    rig.project_db.update_document("authenticators", "k1", fields).await.unwrap();
+
+    let route = "/v1/account/tokens/passkey";
+    let started = rig.write("POST", route, route, &[], None, 201).await;
+    let credential = passkey("webauthn.get", &started.body["publicKey"], |client| {
+        let data = authenticator_data(0, 1);
+        let signature: Signature = key.sign(&[data.as_slice(), client].concat());
+        vec![
+            ("authenticatorData", base64url(&data)),
+            ("signature", base64url(signature.to_der().as_bytes())),
+            ("userHandle", String::new()),
+        ]
+    });
+    let completed = json!({"challengeId": started.body["$id"], "credential": credential});
+    let signed_in = rig.write("PUT", route, route, &[], Some(completed), 201).await;
+    assert_eq!(signed_in.body["userId"], "u1");
+    assert!(signed_in.body["secret"].as_str().is_some_and(|secret| !secret.is_empty()));
 
     let route = "/v1/account/targets/push";
     rig.write("POST", route, route, &[ADA], Some(json!({"targetId": "push1", "identifier": "token-1"})), 201).await;
