@@ -12,16 +12,17 @@ use crate::platform::context::Context;
 const SESSION_RECENT: i64 = 600;
 
 /// The `recentSession` group: a session created, or MFA-verified, within
-/// `SESSION_RECENT_DURATION`. Guests are left to the scope check.
+/// `SESSION_RECENT_DURATION`. A caller without a session has no sign-in to go by and is
+/// refused; the scope check has already refused guests.
 pub(in crate::platform) fn recent_session(context: &Context) -> Result<()> {
     if !context.route.has_group(Group::RecentSession) {
         return Ok(());
     }
-    let Some(session) = context.session.as_ref() else { return Ok(()) };
     let recent = Timestamp::now().add_seconds(-SESSION_RECENT);
-    let signed_in = session.created_at.is_some_and(|at| at >= recent);
-    let verified = session.mfa_updated_at.is_some_and(|at| at >= recent);
-    if !signed_in && !verified {
+    let fresh = context.session.as_ref().is_some_and(|session| {
+        [session.created_at, session.mfa_updated_at].into_iter().flatten().any(|at| at >= recent)
+    });
+    if !fresh {
         return Err(Error::new(ErrorType::UserReauthenticationRequired));
     }
     Ok(())

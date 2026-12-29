@@ -1,17 +1,10 @@
 name: Rust API image
-description: Pull the Rust API image the build-rust job pushed for this commit (or, on GitHub-hosted runners, build it) as appwrite-rust-dev.
+description: Pull the Rust API image the build-rust job pushed for this commit as appwrite-rust-dev.
 
 runs:
   using: composite
   steps:
-    # Fork pull requests run on GitHub-hosted runners, which have no gcrunner registry.
-    - name: Build the Rust API
-      if: runner.environment == 'github-hosted'
-      shell: bash
-      run: docker build --quiet -f Dockerfile.rust -t appwrite-rust-dev .
-
     - name: Pull the Rust API
-      if: runner.environment != 'github-hosted'
       shell: bash
       run: |
         for attempt in 1 2 3; do

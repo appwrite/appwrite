@@ -383,6 +383,8 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
+ "utopia-queue",
+ "utopia-schedule",
  "utopia-span",
  "utopia-storage",
  "utopia-system",
@@ -455,7 +457,6 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
- "utopia-schedule",
  "utopia-telemetry",
  "utopia-validators",
  "utopia-vcs",
@@ -603,7 +604,6 @@ dependencies = [
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
- "utopia-schedule",
  "utopia-validators",
 ]
 
@@ -6891,6 +6891,7 @@ dependencies = [
  "hyper",
  "indexmap",
  "libz-sys",
+ "opentelemetry",
  "serde_json",
  "thiserror 2.0.24",
  "tower",

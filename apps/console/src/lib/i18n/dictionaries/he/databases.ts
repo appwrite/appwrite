@@ -1620,6 +1620,7 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Failed to refresh': 'הרענון נכשל',
   'Created 50': 'נוצרו 50',
   'Required fields': 'שדות חובה',
+  'Enter a valid number': 'יש להזין מספר תקין',
   'duplicated': 'שוכפל',
   'has been updated': 'עודכן',
   'Generated': 'נוצרו',

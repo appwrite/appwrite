@@ -453,6 +453,7 @@ async fn deleting_a_team_cleans_up_only_its_memberships() {
     let api = support::platform(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None).await;
     let path = "/v1/teams/team1";
     assert_eq!(support::send(&api, "DELETE", path, &[support::BOB]).await.status, 401);
+    assert_eq!(db.count("memberships", Vec::new(), None).await.unwrap(), 6);
     assert_eq!(support::send(&api, "DELETE", path, &[ADA]).await.status, 204);
     assert_eq!(get(&api, path, &[ADA]).await.status, 404);
     for id in ["m0", "m1", "m2", "m3", "m5"] {

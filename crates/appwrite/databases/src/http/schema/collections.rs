@@ -306,6 +306,11 @@ pub(in crate::http) async fn delete(
 ) -> Result<Response> {
     let db = context.db()?;
     let parent = database(&db, api, database_id, true).await?;
+    // Cloud's collections API owns legacy databases only, and PHP answers for the rest.
+    let tables = matches!(parent.get("type"), Some(Value::Str(kind)) if kind.as_bytes() == b"tablesdb");
+    if api == Api::Collections && tables && context.config().edition == "cloud" {
+        return Err(context.refuse(Unported::DatabaseType));
+    }
     let document = collection(&db, api, &parent, id).await?;
     let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
     let catalog = format!("database_{}", sequence_text(&parent));

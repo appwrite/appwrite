@@ -804,6 +804,33 @@ final class FunctionsCustomServerTest extends Scope
         $this->deleteFunction($functionId);
     }
 
+    public function testUpdateFunctionRefusesSwitchingToARuntimeThatIsNotEnabled(): void
+    {
+        $enabled = \array_filter(\explode(',', (string) System::getEnv('_APP_FUNCTIONS_RUNTIMES', '')));
+        $disabled = \array_values(\array_diff(['node-16.0', 'ruby-3.0', 'php-8.0', 'python-3.9'], $enabled))[0] ?? null;
+        if ($enabled === [] || $disabled === null) {
+            $this->markTestSkipped('Needs a catalog runtime outside _APP_FUNCTIONS_RUNTIMES.');
+        }
+
+        $settings = [
+            'name' => 'Test Runtime Switch',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+        ];
+        $functionId = $this->setupFunction([...$settings, 'functionId' => ID::unique()]);
+
+        $function = $this->updateFunction($functionId, [...$settings, 'runtime' => $disabled]);
+        $this->assertEquals(404, $function['headers']['status-code']);
+        $this->assertSame(Exception::FUNCTION_RUNTIME_UNSUPPORTED, $function['body']['type']);
+        $this->assertSame('node-22', $this->getFunction($functionId)['body']['runtime']);
+
+        // Resending the stored runtime is not a switch.
+        $function = $this->updateFunction($functionId, $settings);
+        $this->assertEquals(200, $function['headers']['status-code']);
+
+        $this->deleteFunction($functionId);
+    }
+
     public function testUpdateVariableDescription(): void
     {
         $settings = [
@@ -3182,10 +3209,18 @@ final class FunctionsCustomServerTest extends Scope
         \clearstatcache();
         $this->assertTrue($builds->exists($cache), 'An update that keeps the runtime must keep the build cache');
 
+        // Update refuses a switch to a runtime that is not enabled.
+        $enabled = \array_filter(\explode(',', (string) System::getEnv('_APP_FUNCTIONS_RUNTIMES', '')));
+        $other = $enabled === [] ? 'node-24' : (\array_values(\array_filter($enabled, fn (string $runtime): bool => \str_starts_with($runtime, 'node-') && $runtime !== 'node-22'))[0] ?? null);
+        if ($other === null) {
+            $this->cleanupFunction($functionId);
+            $this->markTestIncomplete('Switching runtimes needs a second node runtime in _APP_FUNCTIONS_RUNTIMES.');
+        }
+
         // New runtime: builds key a new cache, so nothing would read or delete the old one
         $response = $this->updateFunction($functionId, [
             'name' => 'Test Runtime Build Cache',
-            'runtime' => 'node-24',
+            'runtime' => $other,
             'entrypoint' => 'index.js',
         ]);
         $this->assertSame(200, $response['headers']['status-code']);

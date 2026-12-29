@@ -50,6 +50,8 @@ return [
     'emlopro.com',
     'emltmp.pro',
     'memxv.com',
+    // Appwrite's own: anyone can claim a mailbox on a subdomain of it.
+    'appwrite.email',
     // Public suffixes, which the importer drops from the remote sources. Only addresses
     // directly on them are disposable, not those on the sites registered under them.
     'cloudns.cx',

@@ -57,6 +57,19 @@
     "video": "processing",
     "websocket": "servers"
   },
+  "unplanned": {
+    "bus": "Appwrite's own event bus",
+    "cli": "one binary per task",
+    "console": "the standard library",
+    "di": "plain Rust values",
+    "fetch": "utopia-client",
+    "nats": "async-nats",
+    "openapi": "Appwrite's own specification code",
+    "platform": "Appwrite's own route declarations",
+    "registry": "plain Rust values",
+    "servers": "utopia-http",
+    "websocket": "tokio-websockets"
+  },
   "unlisted": [
     "php-std",
     "psr7"

@@ -131,6 +131,53 @@ final class PlausibleTest extends TestCase
         ]], $exported[Resource::TYPE_ANALYTICS_EVENT_NAMES]['2024-01-30']);
     }
 
+    public function testHostnamesCarryEventMetrics(): void
+    {
+        $exported = $this->export($this->source(), [Resource::TYPE_ANALYTICS_HOSTNAMES]);
+
+        $query = $this->query($this->server->getRequests()[0]);
+        $this->assertSame(['time:day', 'event:hostname'], $query['dimensions']);
+        $this->assertSame(['visitors', 'pageviews', 'events'], $query['metrics']);
+        $this->assertSame([[
+            'value' => 'docs.example.com',
+            'visitors' => 5,
+            'visits' => 0,
+            'pageviews' => 9,
+            'events' => 11,
+            'bounces' => 0,
+            'visit_duration' => 0,
+        ]], $exported[Resource::TYPE_ANALYTICS_HOSTNAMES]['2024-01-30']);
+    }
+
+    public function testChannelsMapOntoTheLiveChannelsAndSum(): void
+    {
+        $exported = $this->export($this->source(), [Resource::TYPE_ANALYTICS_CHANNELS]);
+
+        $this->assertSame(['time:day', 'visit:channel'], $this->query($this->server->getRequests()[0])['dimensions']);
+        $channels = \array_column($exported[Resource::TYPE_ANALYTICS_CHANNELS]['2024-01-30'], 'visitors', 'value');
+        $this->assertSame(['search' => 6, 'paid' => 5, 'direct' => 2], $channels);
+    }
+
+    public function testUtmContentsAndTermsStoreAnUnsetValueAsEmpty(): void
+    {
+        $exported = $this->export($this->source(), [Resource::TYPE_ANALYTICS_UTM_CONTENTS, Resource::TYPE_ANALYTICS_UTM_TERMS]);
+
+        $contents = \array_column($exported[Resource::TYPE_ANALYTICS_UTM_CONTENTS]['2024-01-30'], 'visitors', 'value');
+        $this->assertSame(['' => 9, 'hero_button' => 3], $contents);
+
+        $terms = \array_column($exported[Resource::TYPE_ANALYTICS_UTM_TERMS]['2024-01-30'], 'visitors', 'value');
+        $this->assertSame(['' => 8, 'open source' => 2], $terms);
+    }
+
+    public function testRegionsAreReadByName(): void
+    {
+        $exported = $this->export($this->source(), [Resource::TYPE_ANALYTICS_REGIONS]);
+
+        $this->assertSame(['time:day', 'visit:region_name'], $this->query($this->server->getRequests()[0])['dimensions']);
+        $regions = \array_column($exported[Resource::TYPE_ANALYTICS_REGIONS]['2024-01-30'], 'visitors', 'value');
+        $this->assertSame(['California' => 8, 'Hesse' => 2], $regions);
+    }
+
     public function testEntryPagesCarrySessionMetricsWithoutEventMetrics(): void
     {
         $exported = $this->export($this->source(), [Resource::TYPE_ANALYTICS_ENTRY_PAGES]);

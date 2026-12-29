@@ -121,14 +121,22 @@ async fn a_rejected_message_waits_on_the_failed_list_for_retry() {
 #[ignore = "needs a Redis server at REDIS_URL"]
 async fn a_message_no_worker_can_read_is_set_aside_on_the_poison_list() {
     let (mut redis, queue) = queue("poison").await;
+    // Nested as deep as a PHP job may be, a message is still read; past the reader's bound it is not.
+    let nested = |pid: &str, levels: usize| {
+        let payload = format!("{}{}", "[".repeat(levels), "]".repeat(levels));
+        format!(r#"{{"pid":"{pid}","queue":"{queue}","timestamp":1,"payload":{payload}}}"#)
+    };
+    let (deep, deeper) = (nested("deep", 514), nested("deeper", 5_000));
     let _: () = redis.lpush(key("queue", &queue), "not an envelope").await.unwrap();
+    let _: () = redis.lpush(key("queue", &queue), &deeper).await.unwrap();
+    let _: () = redis.lpush(key("queue", &queue), &deep).await.unwrap();
     publish(&mut redis, &queue, &["after"]).await;
     let worker = Worker::connect(&std::env::var("REDIS_URL").unwrap(), &queue).await.unwrap();
 
-    let handled = consume(&worker, 1, |_| Ok(())).await;
+    let handled = consume(&worker, 2, |_| Ok(())).await;
 
-    assert_eq!(handled, [("after".into(), 0)]);
-    assert_eq!(list(&mut redis, &key("poison", &queue)).await, ["not an envelope"]);
+    assert_eq!(handled, [("after".into(), 0), ("deep".into(), 0)]);
+    assert_eq!(list(&mut redis, &key("poison", &queue)).await, [deeper.as_str(), "not an envelope"]);
 }
 
 /// What a worker that died holding messages leaves: a claim whose heartbeat lapsed, and a

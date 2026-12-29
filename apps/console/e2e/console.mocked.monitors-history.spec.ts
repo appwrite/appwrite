@@ -192,6 +192,15 @@ const CHECK_NAMES: Record<string, string> = {
   monitor00000000000000005: 'Mail',
 }
 
+/** Fires on any status but 200, or a certificate about to expire. */
+const EXPECTS_200 = JSON.stringify({
+  method: 'or',
+  values: [
+    { method: 'notEqual', attribute: 'statusCode', values: [200] },
+    { method: 'lessThan', attribute: 'certificateDays', values: [7] },
+  ],
+})
+
 /** A resolved alert of a check: opened `start` ago, open for `length`. */
 function alert(
   id: string,
@@ -262,6 +271,7 @@ function alerts({ checkoutDown = false } = {}) {
       'monitor00000000000000002',
       11 * DAY,
       6 * MINUTE,
+      { result: 'status_mismatch', rules: [EXPECTS_200] },
     ),
     alert(
       'alert000000000000000005',
@@ -293,6 +303,9 @@ function alerts({ checkoutDown = false } = {}) {
         null,
         {
           result: 'status_mismatch',
+          code: 503,
+          checkedAt: ago(14 * MINUTE),
+          rules: [EXPECTS_200],
         },
       ),
     )
@@ -651,6 +664,36 @@ test.describe('alert links (mocked API)', () => {
     await expect(page).toHaveURL(
       new RegExp(`/projects/${PROJECT_ID}/monitors/monitor00000000000000002$`),
     )
+  })
+
+  test('leads with what the failing check found', async ({ page }) => {
+    await setup(page, { checkoutDown: true })
+    await page.goto(
+      `/projects/${PROJECT_ID}/monitors/alerts?alert=alert000000000000000099`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    const drawer = page.getByRole('dialog')
+    await expect(
+      drawer.getByRole('heading', { name: 'Returned 503, expected 200' }),
+    ).toBeVisible({ timeout: 30_000 })
+    await expect(
+      drawer.getByText('The server reported an error.'),
+    ).toBeVisible()
+    await attachScreenshot(page, 'alert-status-code')
+
+    // Alerts from before the code was recorded still say what they found.
+    for (const [id, finding] of [
+      ['alert000000000000000004', 'Unexpected status code, expected 200'],
+      [MAIL_ALERT, 'Connection timed out'],
+    ]) {
+      await page.goto(`/projects/${PROJECT_ID}/monitors/alerts?alert=${id}`, {
+        waitUntil: 'domcontentloaded',
+      })
+      await expect(drawer.getByRole('heading', { name: finding })).toBeVisible({
+        timeout: 30_000,
+      })
+      await expect(drawer.getByText(/undefined|null|NaN/)).toHaveCount(0)
+    }
   })
 
   test('says when a linked alert is gone', async ({ page }) => {

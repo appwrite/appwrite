@@ -52,7 +52,11 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
         total: include_total,
     } = params;
 
-    let (function, roles) = function(context, &function_id?).await?;
+    let function_id = function_id?;
+    let db = context.db()?;
+    let list = context.observe_compute_list(&db);
+    let (function, roles) = function(context, &function_id).await?;
+    drop(list);
 
     let project = context.project().id.clone();
     let store = context.execution_store();

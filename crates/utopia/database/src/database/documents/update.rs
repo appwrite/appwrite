@@ -370,7 +370,7 @@ impl Database {
             if !listeners.is_empty() {
                 let event =
                     Domain::DocumentUpdated { collection: collection.id().to_owned(), document: document.clone() };
-                self.dispatch(&event, &listeners).await?;
+                self.dispatch_update(event, listeners).await?;
             }
 
             Ok(document)

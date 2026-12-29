@@ -2,6 +2,7 @@ use utopia_database::{Database, Document, Role, Value};
 use utopia_http::Response;
 
 use appwrite_core::database::documents::{self, Membership, Team, User};
+use appwrite_core::database::reported;
 use appwrite_core::platform::params::Uid;
 use appwrite_core::platform::{ActionContext, Audit, Route};
 use appwrite_core::response::MembershipModel;
@@ -64,8 +65,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let check_owners = console && !roles.iter().any(|role| role == "owner");
 
     context.commit();
-    let updated = change_roles(&db, &team, &membership, changes, check_owners).await?;
-    db.purge_cached_document("users", &profile.id).await?;
+    let updated = change_roles(&db, &team, &membership, &profile.id, changes, check_owners).await?;
+    reported(db.purge_cached_document("users", &profile.id)).await?;
     context.event_param("userId", profile.id.clone());
     context.event_param("teamId", team.id.clone());
     context.event_param("membershipId", updated.id.clone());
@@ -83,6 +84,7 @@ async fn change_roles(
     db: &Database,
     team: &Team,
     membership: &Membership,
+    user_id: &str,
     changes: Document,
     check_owners: bool,
 ) -> Result<Membership> {
@@ -111,6 +113,7 @@ async fn change_roles(
                 }
             }
             let updated = db.update_document("memberships", &membership.id, changes).await?;
+            db.silent(db.purge_cached_document("users", user_id)).await?;
             Ok(Ok(Membership::from(&updated)))
         })
     }))

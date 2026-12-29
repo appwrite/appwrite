@@ -63,6 +63,6 @@ Before migrating to Appwrite make sure you've read the [migration overview](/doc
 
 Not all vendors make their APIs publicly accessible or easy to use for extracting and fully owning your data. Furthermore, due to varying design philosophies, certain resources cannot be migrated on a one-to-one basis. Below, you'll find a list of some known limitations when migrating data from Supabase to Appwrite. It's advisable to review this list before initiating your migration or deploying your product in a production environment.
 
-- Appwrite's Databases services support a different set of features as PostgreSQL. Some features like advanced indexes, Postgres functions, and scheduling will not be migrated.
+- The automated migration wizard imports your tables and rows into [Appwrite TablesDB](/docs/products/databases/tablesdb), so Postgres-specific features like custom indexes, Postgres functions, and database scheduling are not transferred automatically. If you want to keep your full Postgres schema, functions, extensions, and SQL Row Level Security policies intact, migrate directly into [Managed PostgreSQL 19](/docs/products/databases/postgresql) on Appwrite Cloud using `pg_dump` and `pg_restore`.
 - OAuth users will not be migrated because the sessions are managed by the third-party OAuth provider. Users will need to re-authenticate with your OAuth provider after the migration is complete.
 - Functions are not automatically migrated because of syntax and runtime differences.

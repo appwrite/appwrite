@@ -98,16 +98,17 @@ class Update extends Action
             throw new Exception(Exception::PROVIDER_INCORRECT_TYPE);
         }
 
-        // Every update stores the credentials again, which would lose the ones that can't be decrypted.
-        if ($provider->getAttribute('credentials') === false) {
-            throw new Exception(Exception::GENERAL_UNKNOWN, "The provider's stored credentials can't be decrypted.", 500);
+        $credentials = $provider->getAttribute('credentials');
+        if ($credentials === false) {
+            if (empty($authKey) || empty($authKeyId) || empty($teamId) || empty($bundleId)) {
+                throw new Exception(Exception::GENERAL_UNKNOWN, "The provider's stored credentials can't be decrypted.", 500);
+            }
+            $credentials = [];
         }
 
         if (!empty($name)) {
             $provider->setAttribute('name', $name);
         }
-
-        $credentials = $provider->getAttribute('credentials');
 
         // Earlier provider updates stored a changed bundle ID under `bundle`; promote it so this save repairs the row.
         if (isset($credentials['bundle'])) {

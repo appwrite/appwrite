@@ -74,7 +74,7 @@ async fn a_key_creates_a_document() {
 }
 
 #[utopia_async::test]
-async fn invalid_form_text_without_fallback_neither_creates_nor_updates() {
+async fn an_unrepresentable_body_without_fallback_neither_creates_nor_updates() {
     let stack = stack("form-text").await;
     let key = write_key();
     let headers = [("x-appwrite-key", key.as_str())];
@@ -86,6 +86,14 @@ async fn invalid_form_text_without_fallback_neither_creates_nor_updates() {
         let sent = support::send_raw(&stack.platform, method, path, &headers, form, body).await;
         assert_eq!(sent.status, 400, "{}", sent.raw);
         assert_eq!(sent.headers["x-appwrite-unported-reason"], "invalidFormEncoding");
+    }
+    for (method, path, body) in [
+        ("POST", BOOKS, &br#"{"documentId":"b3","data":{"title":"Emma","price":1e999}}"#[..]),
+        ("PATCH", update.as_str(), br#"{"data":{"title":"Emma","price":-1e999}}"#),
+    ] {
+        let sent = support::send_raw(&stack.platform, method, path, &headers, "application/json", body).await;
+        assert_eq!(sent.status, 400, "{}", sent.raw);
+        assert_eq!(sent.headers["x-appwrite-unported-reason"], "infiniteNumber");
     }
     assert_eq!(stack.get(&format!("{BOOKS}/b3"), &headers).await.status, 404);
     assert_eq!(stack.get(&update, &headers).await.body["title"], "Dune");
@@ -1553,9 +1561,16 @@ async fn encrypted_json_values_are_written_back_exactly() {
         let attribute = attribute.filters(["json", "encrypt"]);
         db.create_attribute("projects", attribute).await.unwrap();
     }
-    db.create_document("projects", document("defaults", &[], &[("name", Value::from("old"))])).await.unwrap();
-    let bytes = [("name", Value::from("old")), ("smtp", Value::Str(b"caf\xe9"[..].into()))];
-    db.create_document("projects", document("bytes", &[], &bytes)).await.unwrap();
+    // Each with its key, made once the row is inserted and has the internal id the key is found by.
+    let fields = [("name", Value::from("old")), ("encryptionKeyVersion", Value::Int(1))];
+    for id in ["defaults", "bytes"] {
+        let created = db.create_document("projects", document(id, &[], &fields)).await.unwrap();
+        let sequence = created.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+        appwrite_core::database::project_keys::create(db, &sequence, id, 1).await.unwrap();
+    }
+    let mut bytes = Document::default();
+    bytes.put("smtp", Value::Str(b"caf\xe9"[..].into()));
+    db.update_document("projects", "bytes", bytes).await.unwrap();
 
     let skipped = ["json".to_owned(), "encrypt".to_owned()];
     let stored = async |id: &str, key: &str| {
