@@ -116,10 +116,13 @@ impl Encrypt {
         let project = owner(database, collection)?;
         let version = self.current_version(database, &project).await?;
         let key = self.project_key(&project, version).await?;
-        let key: [u8; 32] = key.as_slice().try_into().map_err(|_| "Project key is not 32 bytes.".to_owned())?;
+        if key.len() != 32 {
+            return Err("Project key is not 32 bytes.".to_owned());
+        }
         let iv = utopia_auth::random_bytes(IV);
         let mut sealed = plain.to_vec();
-        let tag = Aes256Gcm::new((&key).into())
+        let tag = Aes256Gcm::new_from_slice(&key)
+            .map_err(|_| "Project key is not 32 bytes.".to_owned())?
             .encrypt_in_place_detached(Nonce::from_slice(&iv), b"", &mut sealed)
             .map_err(|error| format!("Unable to encrypt: {error}"))?;
         let stored = json!({
@@ -160,13 +163,16 @@ impl Encrypt {
             ));
         }
         let key = self.project_key(&project, version).await?;
-        let key: [u8; 32] = key.as_slice().try_into().map_err(|_| "Project key is not 32 bytes.".to_owned())?;
+        if key.len() != 32 {
+            return Err("Project key is not 32 bytes.".to_owned());
+        }
         let text = |field: &str| fields.get(field).and_then(Json::as_str);
         let open = || {
             let iv: [u8; IV] = hex::decode(text("iv")?).ok()?.try_into().ok()?;
             let tag: [u8; TAG] = hex::decode(text("tag")?).ok()?.try_into().ok()?;
             let mut plain = Zeroizing::new(STANDARD.decode(text("data")?).ok()?);
-            Aes256Gcm::new((&key).into())
+            Aes256Gcm::new_from_slice(&key)
+                .ok()?
                 .decrypt_in_place_detached(Nonce::from_slice(&iv), b"", &mut plain, Tag::from_slice(&tag))
                 .ok()?;
             Some(plain)
