@@ -616,7 +616,7 @@ Http::init()
             && (empty($request->getHeaderLine('x-appwrite-jwt')) || $user->isEmpty())
             && ! ($rolesSource->isPrivileged($authorization->getRoles()) || $rolesSource->isKey($authorization->getRoles()))
         ) {
-            $provider = IntegrityToken::verify($request->getHeaderLine('x-appwrite-integrity'), $project);
+            $provider = IntegrityToken::verify($request->getHeaderLine('x-appwrite-integrity'), $project, $dbForPlatform);
             if ($provider === null && $integrity === Mode::Enforced) {
                 throw new Exception(Exception::INTEGRITY_TOKEN_INVALID);
             }
