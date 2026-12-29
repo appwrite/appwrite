@@ -31,6 +31,7 @@ class BranchDomain implements Filter
      * - 'projectId' (string): The project ID
      * - 'sitesDomain' (string): The base sites domain
      * - 'legacy' (bool, optional): Use the shorter, unseparated resource hash of rules created before it was widened
+     * - 'unique' (bool, optional): Add the branch name to the hash, for when another branch holds the domain
      *
      * @throws \InvalidArgumentException When the result is not a valid hostname
      */
@@ -43,9 +44,11 @@ class BranchDomain implements Filter
         $legacy = $input['legacy'] ?? false;
 
         $branchPrefix = $this->generateBranchPrefix($branch);
+        $unique = $input['unique'] ?? false;
+        $hashKey = $unique ? "{$projectId}:{$resourceId}:{$branch}" : "{$projectId}:{$resourceId}";
         $resourceProjectHash = $legacy
             ? substr(hash('sha256', $resourceId . $projectId), 0, self::HASH_SUFFIX_LENGTH)
-            : substr(hash('sha256', $projectId . ':' . $resourceId), 0, self::RESOURCE_HASH_LENGTH);
+            : substr(hash('sha256', $hashKey), 0, self::RESOURCE_HASH_LENGTH);
         $domain = \strtolower("branch-{$branchPrefix}-{$resourceProjectHash}.{$sitesDomain}");
 
         // The branch name is user input. Before it was sanitized, a "/" in it was

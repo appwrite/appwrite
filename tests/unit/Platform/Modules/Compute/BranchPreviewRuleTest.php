@@ -136,6 +136,27 @@ final class BranchPreviewRuleTest extends TestCase
         $this->activate($dbForPlatform, 'appwrite.network');
     }
 
+    public function testBranchWhoseDomainIsTakenGetsItsOwn(): void
+    {
+        $project = new Document(['$id' => 'project', '$sequence' => '1']);
+        $site = new Document(['$id' => 'site', '$sequence' => '2']);
+        $input = ['branch' => 'feature/login', 'resourceId' => 'site', 'projectId' => 'project', 'sitesDomain' => 'appwrite.network'];
+        $filter = new BranchDomainFilter();
+        $shared = $filter->apply($input);
+        $unique = $filter->apply([...$input, 'unique' => true]);
+        $rule = fn (string $branch) => new Document(['$id' => 'rule', 'projectInternalId' => '1', 'deploymentResourceType' => 'site', 'deploymentResourceInternalId' => '2', 'deploymentVcsProviderBranch' => $branch]);
+
+        // First another branch holds the shared domain, then this branch keeps its own after that rule is gone.
+        foreach ([[md5($shared) => $rule('feature-login')], [md5($unique) => $rule('feature/login')]] as $rules) {
+            $database = $this->createStub(Database::class);
+            $database->method('getDocument')->willReturnCallback(fn (string $collection, string $id) => $rules[$id] ?? new Document());
+
+            $this->assertSame($unique, Base::branchDomain($project, $site, 'feature/login', 'appwrite.network', $database));
+        }
+
+        $this->assertNotSame($shared, $unique);
+    }
+
     public function testNewBranchGetsTheWiderHash(): void
     {
         $dbForPlatform = $this->createMock(Database::class);

@@ -530,8 +530,9 @@ class Base extends Action
     }
 
     /**
-     * The site's preview domain for a branch. A branch previewed before the
-     * domain hash was widened keeps the domain its rule already serves.
+     * The site's preview domain for a branch. A branch keeps the domain its rule
+     * already serves. Branch names that sanitize alike share a domain, so one
+     * that finds it taken gets a domain hashed with its own name.
      *
      * @throws \InvalidArgumentException When the result is not a valid hostname
      */
@@ -550,7 +551,15 @@ class Base extends Action
             return $legacy;
         }
 
-        return $filter->apply($input);
+        $unique = $filter->apply([...$input, 'unique' => true]);
+        if (self::ownsBranchRule($dbForPlatform->getDocument('rules', md5($unique)), $project, $site, $branch)) {
+            return $unique;
+        }
+
+        $shared = $filter->apply($input);
+        $rule = $dbForPlatform->getDocument('rules', md5($shared));
+
+        return $rule->isEmpty() || self::ownsBranchRule($rule, $project, $site, $branch) ? $shared : $unique;
     }
 
     /**
