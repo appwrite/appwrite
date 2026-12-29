@@ -15,7 +15,7 @@ const ENVIRONMENT_ISSUES: usize = 5000;
 
 params! { Params {
     queries: param!("queries", QueryList(&collections::ERROR_ISSUES, "ErrorIssues"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). You may filter on the following attributes: status, substatus, level, platform, assigneeId, resourceType, resourceId, firstRelease, lastRelease, firstSeen, lastSeen, count, userCount, search"),
-    environment: param!("environment", Text(64, ""), "Only issues with events in this environment, such as `production`."),
+    environment: param!("environment", Text(64, ""), "Only issues with events in this environment, such as `production`. Matches the 5,000 issues most recently seen there."),
     total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
 } }
 
