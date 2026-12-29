@@ -619,7 +619,8 @@ impl Writes {
                 utopia_async::spawn(inherit(write)).await.unwrap()?;
             }
             Write::InEncode => {
-                database.create_document("teams", doc(vec![("$id", s("p3")), ("name", s("team"))])).await?;
+                // The filter only runs for a value.
+                database.create_document("teams", doc(vec![("$id", s("p3")), ("children", s("given"))])).await?;
             }
             Write::Plain => {
                 database.update_document("plain", "x", changed()).await?;
