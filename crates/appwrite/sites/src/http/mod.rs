@@ -98,6 +98,15 @@ pub(crate) fn check_credentials(context: &mut ActionContext<'_>, installation: &
     Err(context.refuse(Unported::ProviderCredentials))
 }
 
+/// Leaves stopping a build to PHP when this process has no access to the jobs service that runs it.
+pub(crate) fn check_jobs(context: &mut ActionContext<'_>) -> Result<()> {
+    let config = context.config();
+    if config.jobs_host.is_empty() || config.jobs_secret.expose().is_empty() {
+        return Err(context.refuse(Unported::DeploymentAccess));
+    }
+    Ok(())
+}
+
 /// Whether a write may or may not have been stored, so that it has to be read again.
 pub(crate) fn is_uncertain(error: &utopia_database::Error) -> bool {
     matches!(error.kind(), Kind::Transaction | Kind::Unconfirmed)

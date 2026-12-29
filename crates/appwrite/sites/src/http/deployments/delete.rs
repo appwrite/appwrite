@@ -48,12 +48,15 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
     let site = crate::http::site(&db, &site_id).await?;
     let deployment = crate::http::deployment(&db, &site, &deployment_id).await?;
     let installation = crate::http::reporter(context, &site, &deployment).await?;
+    if is_running(&deployment) {
+        crate::http::check_jobs(context)?;
+    }
 
     context.commit();
     let mut deployment = delete(&db, &deployment).await?.unwrap_or(deployment);
 
     // A build still running would write its output after the deletes worker has cleared it.
-    if !matches!(deployment.string_or_empty("status").as_str(), "ready" | "failed" | "canceled") {
+    if is_running(&deployment) {
         deployments::cancel(context, &deployment_id).await;
     }
     detach(&db, &site, &deployment_id).await?;
@@ -67,6 +70,10 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
     context.queue_delete("document", php_std::Value::Array(deployment.plain_copy()).to_json());
 
     Ok(context.no_content())
+}
+
+fn is_running(deployment: &Document) -> bool {
+    !matches!(deployment.string_or_empty("status").as_str(), "ready" | "failed" | "canceled")
 }
 
 /// Deletes the deployment and returns it as it was. It is read under the row lock the screenshots

@@ -11,6 +11,7 @@ use appwrite_core::platform::{ActionContext, Labels, Route};
 use appwrite_core::{Error, ErrorType, Result, params};
 use utopia_http::{Method, Response};
 
+use crate::unported::Unported;
 use crate::{GROUPS, LABELS};
 
 params! { Params {
@@ -63,7 +64,14 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     let (folder, path) = if is_source { (Code::Sites, "sourcePath") } else { (Code::Builds, "buildPath") };
     let path = deployment.string_or_empty(path);
     let device = device::code(folder, &context.project().id).map_err(|error| Error::internal(error.to_string()))?;
-    let artifact = Artifact::open(device, &path).await?.ok_or_else(|| Error::new(ErrorType::DeploymentNotFound))?;
+    let Some(artifact) = Artifact::open(device, &path).await? else {
+        // A file that is not here may be in storage only PHP was given access to.
+        return Err(if path.is_empty() {
+            Error::new(ErrorType::DeploymentNotFound)
+        } else {
+            context.refuse(Unported::DeploymentAccess)
+        });
+    };
 
     let is_tar = path.to_ascii_lowercase().ends_with(".tar");
     let (content_type, filename) = match (is_source, is_tar) {

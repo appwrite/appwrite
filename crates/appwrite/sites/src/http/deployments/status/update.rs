@@ -50,6 +50,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     let deployment = crate::http::deployment(&db, &site, &deployment_id).await?;
     check_running(&deployment)?;
     let installation = crate::http::reporter(context, &site, &deployment).await?;
+    crate::http::check_jobs(context)?;
 
     // The jobs worker reads and writes the build's log and status under this lock
     // (`Deployments::lock()`). Either would lose the other's change to a write it did not wait for.
