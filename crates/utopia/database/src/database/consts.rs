@@ -66,6 +66,9 @@ pub const JOIN_DOCUMENT_SECURITY: &str = "joinDocumentSecurity";
 /// Maps each joined collection to the attributes a join without a select
 /// returns (`Database::JOIN_ATTRIBUTES`).
 pub const JOIN_ATTRIBUTES: &str = "joinAttributes";
+/// Maps each joined collection to the definitions of its
+/// [`JOIN_ATTRIBUTES`], by key (`Database::JOIN_DEFINITIONS`).
+pub const JOIN_DEFINITIONS: &str = "joinDefinitions";
 /// Under shared tables, maps each joined collection to the attributes its
 /// lookup indexes lead with (`Database::JOIN_INDEXED`).
 pub const JOIN_INDEXED: &str = "joinIndexed";
