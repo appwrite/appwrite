@@ -1,6 +1,6 @@
 <?php
 
-namespace Appwrite\Platform\Modules\Project\Http\Project\Integrity\DebugTokens;
+namespace Appwrite\Platform\Modules\Integrity\Http\Integrity\Tokens\Debug;
 
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
@@ -25,23 +25,23 @@ class XList extends Action
 
     public static function getName()
     {
-        return 'listIntegrityDebugTokens';
+        return 'listDebugTokens';
     }
 
     public function __construct()
     {
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
-            ->setHttpPath('/v1/project/integrity/debug-tokens')
-            ->desc('List integrity debug tokens')
-            ->groups(['api', 'project'])
+            ->setHttpPath('/v1/integrity/tokens/debug')
+            ->desc('List debug tokens')
+            ->groups(['api', 'integrity'])
             ->label('scope', 'keys.read')
             ->label('sdk', new Method(
-                namespace: 'project',
-                group: 'integrity',
-                name: 'listIntegrityDebugTokens',
+                namespace: 'integrity',
+                group: 'tokens',
+                name: 'listDebugTokens',
                 description: <<<EOT
-                Get a list of the project's integrity debug tokens. Secrets are not returned.
+                Get a list of the project's debug tokens, without the tokens themselves.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [

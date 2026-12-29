@@ -1,6 +1,6 @@
 <?php
 
-namespace Appwrite\Platform\Modules\Project\Http\Project\Integrity\DebugTokens;
+namespace Appwrite\Platform\Modules\Integrity\Http\Integrity\Tokens\Debug;
 
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
@@ -21,25 +21,25 @@ class Delete extends Action
 
     public static function getName()
     {
-        return 'deleteIntegrityDebugToken';
+        return 'deleteDebugToken';
     }
 
     public function __construct()
     {
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_DELETE)
-            ->setHttpPath('/v1/project/integrity/debug-tokens/:debugTokenId')
-            ->desc('Delete integrity debug token')
-            ->groups(['api', 'project'])
+            ->setHttpPath('/v1/integrity/tokens/debug/:debugTokenId')
+            ->desc('Delete debug token')
+            ->groups(['api', 'integrity'])
             ->label('scope', 'keys.write')
-            ->label('audits.event', 'project.integrityDebugToken.delete')
-            ->label('audits.resource', 'project.integrityDebugToken/{request.debugTokenId}')
+            ->label('audits.event', 'integrity.debugToken.delete')
+            ->label('audits.resource', 'integrity.debugToken/{request.debugTokenId}')
             ->label('sdk', new Method(
-                namespace: 'project',
-                group: 'integrity',
-                name: 'deleteIntegrityDebugToken',
+                namespace: 'integrity',
+                group: 'tokens',
+                name: 'deleteDebugToken',
                 description: <<<EOT
-                Delete a debug token. Apps using it can no longer get new integrity tokens with it; integrity tokens it already gave out last until they expire.
+                Delete a debug token. Requests that send it stop passing the integrity check right away.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [

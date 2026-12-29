@@ -6,6 +6,7 @@ class IntegrityDebugTokens extends Base
 {
     public const ALLOWED_ATTRIBUTES = [
         'name',
+        'expire',
     ];
 
     public function __construct()
