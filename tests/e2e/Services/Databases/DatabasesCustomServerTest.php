@@ -4345,7 +4345,9 @@ final class DatabasesCustomServerTest extends Scope
 
         $served = $this->read($reader, $target, $headers);
         $this->assertSame(200, $served['headers']['status-code'], $case . ': ' . \json_encode($served['body']));
-        $this->assertSame($empty ? 'miss' : 'hit', $served['headers']['x-appwrite-cache'] ?? null, $case);
+        // A miss leaves the reader's own fields beside the writer's: the difference tells what they disagree on.
+        $found = \json_encode(['writer' => \array_keys($fields), 'both' => \array_keys($this->fields($collectionId)), 'version' => $this->version($collectionId)]);
+        $this->assertSame($empty ? 'miss' : 'hit', $served['headers']['x-appwrite-cache'] ?? null, "{$case} {$found}");
         $this->assertSame($written['body'], $served['body'], $case);
         // Served from what the writer cached: the reader looked up the same fields, total included.
         $this->assertSame($fields, $this->fields($collectionId), $case);
