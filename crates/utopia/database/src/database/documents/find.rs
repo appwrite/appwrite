@@ -251,6 +251,7 @@ impl Database {
                 return Err(Error::query("Cursor pagination is not supported with aggregation queries"));
             }
             assert_cursor_orders_are_comparable(collection, &order_attributes, &joined_collections)?;
+            self.assert_cursor_is_decoded(collection, &order_attributes)?;
             if joins.is_empty() && !distinct && self.is_validating() && c.id().is_empty() {
                 return Err(Error::query(format!(
                     "Invalid query: Invalid cursor: {}",

@@ -481,11 +481,7 @@ impl Database {
                                 Some(at) => decoded_ahead.swap_remove(at).1?,
                                 None => {
                                     let decode = self.decode_attribute(filter, node, &document, key, collection.id());
-                                    if embeds {
-                                        self.inner.toggles.deferral.with(Some(encrypted.clone()), decode).await?
-                                    } else {
-                                        decode.await?
-                                    }
+                                    if embeds { self.while_decoding(encrypted, decode).await? } else { decode.await? }
                                 }
                             };
                         }
@@ -619,7 +615,7 @@ impl Database {
             let (key, filter) = ahead[at];
             let value = document.get(key).cloned().unwrap_or(Value::Null);
             let decode = self.decode_attribute(filter, value, document, key, collection);
-            async move { (at, self.inner.toggles.deferral.with(Some(encrypted.clone()), decode).await) }
+            async move { (at, self.while_decoding(encrypted, decode).await) }
         };
         // A decode starts as soon as any running one ends, not only when the first one
         // still running does: a slow sub-query holds back no other.

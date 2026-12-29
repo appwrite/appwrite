@@ -694,6 +694,106 @@ fn a_filter_cannot_write_to_a_collection_with_encrypted_attributes() {
     });
 }
 
+/// What [`Special`] does when it decodes.
+enum Act {
+    /// Writes the token of `c2`, read through the handle it is given, through this one.
+    WriteThrough(Database),
+    /// Takes this long.
+    Wait(Duration),
+    /// Gives the rows of `children` after the first, ordered by the attribute.
+    PageBy(&'static str),
+}
+
+struct Special(Act);
+
+async fn after_the_first(database: &Database, attribute: &str) -> Result<Vec<Document>> {
+    let order = || Query::order_asc(attribute, None);
+    let first = database.find("children", vec![order(), Query::limit(1)], PermissionType::Read).await?.remove(0);
+    database.find("children", vec![order(), Query::cursor_after(&first)], PermissionType::Read).await
+}
+
+#[async_trait::async_trait]
+impl Filter for Special {
+    async fn encode(&self, _: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
+        Ok(Value::Null)
+    }
+
+    async fn decode(&self, _: Value, _: &Document, database: &Database, _: &str, _: &str) -> Result<Value> {
+        match &self.0 {
+            Act::WriteThrough(other) => {
+                let child = database.get_document("children", "c2", Vec::new(), false).await?;
+                let change = doc(vec![("token", child.raw("token").cloned().unwrap())]);
+                other.update_document("children", "c1", change).await?;
+            }
+            Act::Wait(time) => utopia_async::sleep(*time).await,
+            Act::PageBy(attribute) => {
+                return Ok(list(after_the_first(database, attribute).await?.into_iter().map(Value::from)));
+            }
+        }
+        Ok(Value::Null)
+    }
+
+    fn signature(&self) -> String {
+        "children:children".to_owned()
+    }
+
+    fn populates(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_filter_cannot_write_through_another_handle_what_it_read() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let before = fixture.rows().await;
+        Database::add_filter("children", Arc::new(Special(Act::WriteThrough(fixture.other()))));
+
+        let refused = fixture.db.get_document("teams", "p1", Vec::new(), false).await.unwrap_err();
+        assert_eq!((refused.kind(), refused.message()), (Kind::Database, REFUSED));
+        assert_eq!(fixture.rows().await, before);
+    });
+}
+
+#[test]
+fn another_task_writes_while_a_filter_decodes() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        let fixture = Arc::new(Fixture::new().await);
+        Database::add_filter("children", Arc::new(Special(Act::Wait(Duration::from_secs(1)))));
+        let reader = fixture.clone();
+        let read = utopia_async::spawn(async move { reader.db.get_document("teams", "p1", Vec::new(), false).await });
+        utopia_async::sleep(Duration::from_millis(50)).await;
+        for (db, id) in [(fixture.db.clone(), "c1"), (fixture.other(), "c2")] {
+            db.update_document("children", id, doc(vec![("token", s("new"))])).await.unwrap();
+            assert_eq!(fixture.read("children", id).await.get("token"), Some(&s("new")));
+        }
+        assert!(!read.is_finished());
+        read.await.unwrap().unwrap();
+    });
+}
+
+#[test]
+fn a_filter_cannot_page_by_an_encrypted_attribute() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        let fixture = Fixture::new().await;
+        assert_eq!(after_the_first(&fixture.db, "token").await.unwrap().len(), 1);
+        Database::add_filter("children", Arc::new(Special(Act::PageBy("parent"))));
+        assert_eq!(tokens(&fixture.read("teams", "p1").await).len(), 1);
+
+        fixture.cache.flush_now();
+        Database::add_filter("children", Arc::new(Special(Act::PageBy("token"))));
+        let refused = fixture.other().get_document("teams", "p1", Vec::new(), false).await.unwrap_err();
+        assert_eq!(refused.kind(), Kind::Order);
+        assert_eq!(
+            refused.message(),
+            "Cannot use a cursor ordered by encrypted attribute \"token\" while a filter decodes a document. Page after the read has returned."
+        );
+    });
+}
+
 #[test]
 fn a_filter_writes_to_a_collection_without_encrypted_attributes() {
     let _filters = Filters::new(Gives::Children);

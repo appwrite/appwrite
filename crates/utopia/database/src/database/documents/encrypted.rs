@@ -12,6 +12,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use super::super::Database;
 use super::cached::{assoc, text};
+use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::document::{self, Document};
 use crate::error::{Error, Result};
@@ -35,6 +36,12 @@ const ARRAY: &str = "array";
 ///
 /// PHP: `Database::$decryptedReads`.
 pub(super) static DECRYPTED_READS: LazyLock<Scoped<Option<Arc<Encrypted>>>> = LazyLock::new(|| Scoped::new(None));
+
+/// Whether a filter decodes a document. Shared by every database, as the filter may write through
+/// another one what it read through this one; each task has its own.
+///
+/// PHP: `Database::$decoding`.
+static DECODING: LazyLock<Scoped<bool>> = LazyLock::new(|| Scoped::new(false));
 
 /// An attribute held as stored.
 #[derive(Debug, Clone, PartialEq)]
@@ -319,13 +326,40 @@ impl Database {
         places.iter().flat_map(|place| &place.attributes).flat_map(|held| &held.filters).all(known)
     }
 
+    /// Runs the decode of a filter that may read or write: what it reads leaves its encrypted
+    /// values to `encrypted`.
+    pub(crate) async fn while_decoding<F: Future>(&self, encrypted: &Arc<Encrypted>, decode: F) -> F::Output {
+        DECODING.with(true, self.inner.toggles.deferral.with(Some(encrypted.clone()), decode)).await
+    }
+
+    /// Refuses a cursor to page by an encrypted attribute while a filter decodes a document
+    /// (`assertCursorIsDecoded()`): the cursor holds its value as stored, and would be encoded
+    /// once more.
+    ///
+    /// Fails ([`crate::Kind::Order`]).
+    pub(super) fn assert_cursor_is_decoded(&self, collection: &Collection, orders: &[String]) -> Result<()> {
+        if self.inner.toggles.deferral.get().is_none() {
+            return Ok(());
+        }
+        let is_encrypted = |a: &&Attribute| a.filters.iter().any(|filter| filter == ENCRYPT) && orders.contains(&a.key);
+        match collection.attributes()?.iter().find(is_encrypted) {
+            None => Ok(()),
+            Some(Attribute { key, .. }) => Err(Error::order(
+                format!(
+                    "Cannot use a cursor ordered by encrypted attribute \"{key}\" while a filter decodes a document. Page after the read has returned."
+                ),
+                Some(key.clone()),
+            )),
+        }
+    }
+
     /// Refuses a write to a collection with encrypted attributes while a filter decodes a document
     /// (`assertWritable()`): what the filter read holds these values as stored, and the write would
     /// encode them once more.
     ///
     /// Fails ([`crate::Kind::Database`]).
     pub(super) fn assert_writable(&self, collection: &Collection) -> Result<()> {
-        if self.inner.toggles.deferral.get().is_none() {
+        if !DECODING.get() {
             return Ok(());
         }
         match collection.attributes()?.iter().find(|a| a.filters.iter().any(|filter| filter == ENCRYPT)) {
