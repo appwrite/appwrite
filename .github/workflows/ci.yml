@@ -751,7 +751,8 @@ jobs:
       # utopia-lock's, utopia-abuse's, utopia-feed's and utopia-schedule's a real Redis server.
       # nextest runs the tests with the ignored ones, with the workspace's features so nothing
       # builds twice; it runs no doctests, so cargo test runs those.
-      # utopia-video's and worker-videos' ignored tests drive a real ffmpeg.
+      # utopia-video's and worker-videos' ignored tests drive a real ffmpeg, and Shaka Packager at
+      # the pin of the worker's image (apps/worker-videos/Dockerfile), so both run one binary.
       - name: Check the crates
         env:
           TASK: ${{ matrix.task }}
@@ -774,7 +775,18 @@ jobs:
             --env CARGO_INCREMENTAL=0 --env CARGO_PROFILE_DEV_DEBUG=line-tables-only \
             --env CARGO_PROFILE_TEST_DEBUG=line-tables-only utopia-extension-toolchain sh -c '
             . "$HOME/.cargo/env" &&
-            apk add --no-cache ffmpeg &&
+            apk add --no-cache ffmpeg curl &&
+            pin() { grep -F "ARG $1=" apps/worker-videos/Dockerfile | cut -d= -f2; } &&
+            case "$(uname -m)" in
+              x86_64) asset=packager-linux-x64; sum=$(pin SHAKA_SHA256_AMD64) ;;
+              aarch64) asset=packager-linux-arm64; sum=$(pin SHAKA_SHA256_ARM64) ;;
+              *) echo "No Shaka Packager build for $(uname -m)" >&2; false ;;
+            esac &&
+            curl -fsSL --retry 3 -o /usr/local/bin/packager \
+              "https://github.com/shaka-project/shaka-packager/releases/download/$(pin SHAKA_VERSION)/${asset}" &&
+            echo "${sum}  /usr/local/bin/packager" | sha256sum -c - &&
+            chmod +x /usr/local/bin/packager &&
+            packager --version || exit 1
             /opt/kache/kache doctor || true
             case "$TASK" in
             checks)

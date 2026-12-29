@@ -75,6 +75,17 @@ impl Ladder {
     }
 }
 
+/// How a file that is one stage of a packaging job differs from one asked for by
+/// itself.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Staged {
+    /// Whether it carries the sound. Sound is encoded once for a whole ladder.
+    pub(crate) sound: bool,
+    /// Seconds between the keyframes the segments are cut at, unless the format
+    /// names its own.
+    pub(crate) cadence: f64,
+}
+
 /// Encodes, packages and pulls stills with the ffmpeg binary.
 ///
 /// Encoding and packaging are one command: one decode of the source feeds every
@@ -155,10 +166,24 @@ impl FFmpeg {
         output: &Path,
         listener: &mut impl Listener,
     ) -> Result<()> {
+        self.file(media, format, representation, None, output, listener).await
+    }
+
+    /// What [`encode`](Self::encode) does, also for a file that another packager is to
+    /// cut into segments.
+    pub(crate) async fn file(
+        &self,
+        media: &Media,
+        format: &Format,
+        representation: Option<&Representation>,
+        staged: Option<Staged>,
+        output: &Path,
+        listener: &mut impl Listener,
+    ) -> Result<()> {
         let info = media.info();
         self.accepts(info)?;
         let video = info.video.is_some() && representation.is_none_or(Representation::scaled);
-        let audio = info.audio.is_some();
+        let audio = info.audio.is_some() && staged.is_none_or(|staged| staged.sound);
         // Asked for neither, ffmpeg would choose for itself.
         if !video && !audio {
             return Err(Error::unsupported("The source has nothing that was asked for"));
@@ -175,8 +200,8 @@ impl FFmpeg {
         if audio {
             command.extend(owned(["-map", "0:a"]));
         }
-        command.extend(arguments::metadata(info));
-        command.extend(format.arguments(video, audio, None));
+        command.extend(arguments::metadata(info, audio));
+        command.extend(format.arguments(video, audio, staged.map(|staged| staged.cadence)));
         if let Some(rung) = representation.filter(|_| video) {
             command.extend(owned(["-vf", &rung.filter(info.video.as_ref().is_some_and(Video::stretched))]));
             command.extend(owned(["-b:v", &format!("{}k", rung.video)]));
@@ -368,7 +393,7 @@ impl FFmpeg {
     }
 
     /// Refuses a source with more audio tracks than are to be encoded.
-    fn accepts(&self, info: &Info) -> Result<()> {
+    pub(crate) fn accepts(&self, info: &Info) -> Result<()> {
         let tracks = info.sounds().count();
         if tracks > self.tracks {
             return Err(Error::unsupported(format!("The source has {tracks} audio tracks; at most {}", self.tracks)));
@@ -394,20 +419,20 @@ fn owned<const N: usize>(arguments: [&str; N]) -> Vec<String> {
     arguments.map(str::to_owned).into()
 }
 
-fn unwatchable(dir: &Path, error: &std::io::Error) -> Error {
+pub(crate) fn unwatchable(dir: &Path, error: &std::io::Error) -> Error {
     Error::runtime(format!("unable to watch \"{}\": {error}", dir.display()))
 }
 
 /// A path to write as an argument. A relative one is written from the current
 /// directory, so that ffmpeg never reads its start as an option or a protocol.
-fn path(path: &Path) -> Result<String> {
+pub(crate) fn path(path: &Path) -> Result<String> {
     path.to_str()
         .filter(|path| !path.is_empty())
         .map(|name| if path.is_absolute() { name.to_owned() } else { format!("./{name}") })
         .ok_or_else(|| Error::input(format!("\"{}\" is not usable as a path", path.display())))
 }
 
-fn directory(dir: &Path) -> Result<()> {
+pub(crate) fn directory(dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir)
         .map_err(|error| Error::runtime(format!("unable to create \"{}\": {error}", dir.display())))
 }
@@ -596,7 +621,7 @@ fn remove(path: &Path) -> std::io::Result<()> {
 }
 
 /// Reads back what was written and describes it.
-fn package(dir: &Path, output: &Output, info: &Info, shipped: &Ledger, before: &Marks) -> Result<Package> {
+pub(crate) fn package(dir: &Path, output: &Output, info: &Info, shipped: &Ledger, before: &Marks) -> Result<Package> {
     let prefix = if let Output::Hls(hls) = output { &hls.url } else { "" };
     let disk = Disk { dir, shipped, before, prefix };
     let mut manifests = Vec::new();
@@ -639,7 +664,13 @@ fn package(dir: &Path, output: &Output, info: &Info, shipped: &Ledger, before: &
         }
     }
 
-    Ok(Package { variants: read.variants, manifests, metadata: read.metadata, duration: info.duration })
+    Ok(Package {
+        variants: read.variants,
+        manifests,
+        metadata: read.metadata,
+        duration: info.duration,
+        protection: read.protection,
+    })
 }
 
 /// Adds to an HLS master what the muxers leave out of it.

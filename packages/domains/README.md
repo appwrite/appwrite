@@ -159,7 +159,7 @@ $orderId = $registrar->purchase('example.com', $contact, 1);
 $suggestions = $registrar->suggest(['example'], ['com', 'net'], 10);
 $details = $registrar->getDomain('example.com');
 $renewal = $registrar->renew('example.com', 1);
-$transferOrderId = $registrar->transfer('example.com', 'auth-code');
+$transferOrderId = $registrar->transfer('example.com', 'auth-code', contacts: $contact);
 $registrar->updateDomain('example.com', new UpdateDetails(autoRenew: true));
 ```
 

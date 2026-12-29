@@ -418,8 +418,14 @@ pub trait Registrar: Send + Sync {
     async fn get_price(&self, domain: &str, years: u32, kind: Registration, ttl: i64) -> Result<Price>;
     /// Extend registration.
     async fn renew(&self, domain: &str, years: u32) -> Result<Renewal>;
-    /// Transfer in and return the order.
-    async fn transfer(&self, domain: &str, auth_code: &str, price: Option<f64>) -> Result<String>;
+    /// Transfer in and return the order. Without a contact, the registrar's account defaults apply.
+    async fn transfer(
+        &self,
+        domain: &str,
+        auth_code: &str,
+        price: Option<f64>,
+        contact: Option<&Contact>,
+    ) -> Result<String>;
     /// Retrieve transfer authorization.
     async fn get_auth_code(&self, domain: &str) -> Result<String>;
     /// Check transfer progress.

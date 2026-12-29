@@ -7262,6 +7262,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "utopia-async",
+ "zeroize",
 ]
 
 [[package]]
