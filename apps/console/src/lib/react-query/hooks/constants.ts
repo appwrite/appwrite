@@ -45,6 +45,9 @@ export const CREATE_FUNCTION_WIZARD_BROWSE_LIMIT = 48
  */
 export const ROWS_DEFAULT_PAGE_SIZE = 25
 
+/** Page size for Errors issues and events; the loader and the View share it. */
+export const ERRORS_DEFAULT_PAGE_SIZE = 25
+
 /**
  * Storage file inspector: first page of file tokens (permissions tab).
  * Must match `FileSecurity` default page size, `fileTokensQueryOptions`, and the bucket

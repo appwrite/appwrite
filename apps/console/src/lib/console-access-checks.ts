@@ -200,6 +200,14 @@ export function canWriteSandboxes(
   return whenOrgRoles(access, features, access.canWriteSandboxes)
 }
 
+/** Resolve, ignore, assign and delete issues, and manage releases (`errors.write`). */
+export function canWriteErrors(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteErrors)
+}
+
 /** List AI generations (`ai.generations.read`). */
 export function canSeeAIGenerations(
   access: ConsoleAccess,
@@ -495,6 +503,8 @@ export function canSeeProjectNavItem(
       return access.canSeeReviews
     case 'sandboxes':
       return access.canSeeSandboxes
+    case 'errors':
+      return access.canSeeErrors
     case 'ai':
       // One item for several scopes: any of them opens a tab of it.
       return (

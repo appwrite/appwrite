@@ -124,6 +124,11 @@ export type ConsoleProfileFeatures = {
    */
   analytics: boolean
   /**
+   * Errors: issues grouped from the error events apps send, their events,
+   * tags and releases. On self-hosted; Cloud turns it on with its org flag.
+   */
+  errors: boolean
+  /**
    * Appwrite Zero marketing page (`/zero`, `/zero.md`), its Products menu and
    * footer links, and the Zero docs (`/docs/zero` and the CLI `zero` page).
    * On for Cloud; off on self-hosted, where the page returns 404.
@@ -179,6 +184,7 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   cookieBanner: 'Cookie banner',
   blogDrafts: 'Blog drafts',
   analytics: 'Analytics',
+  errors: 'Errors',
   zero: 'Zero',
   beep: 'Beep',
 }
@@ -237,6 +243,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       cookieBanner: true,
       blogDrafts: false,
       analytics: true,
+      errors: false,
       zero: true,
       beep: true,
     },
@@ -283,6 +290,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       cookieBanner: false,
       blogDrafts: false,
       analytics: false,
+      errors: true,
       zero: false,
       beep: false,
     },

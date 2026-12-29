@@ -1,3 +1,4 @@
+import { heErrorsDictionary } from './errors'
 import { heDatabasesDictionary } from './databases'
 import { heMongoDictionary } from './mongodb'
 import { heSitesDictionary } from './sites'
@@ -48,4 +49,5 @@ export const heDictionary: Record<string, string> = {
   ...heOnboardingDictionary,
   ...heSandboxesDictionary,
   ...heAIDictionary,
+  ...heErrorsDictionary,
 }
