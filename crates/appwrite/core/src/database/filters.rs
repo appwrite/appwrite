@@ -99,7 +99,7 @@ pub async fn sub_query(database: &Database, name: &str, document: &Document) -> 
     static FILTERS: std::sync::LazyLock<Vec<(&'static str, Arc<dyn Filter>)>> =
         std::sync::LazyLock::new(|| all(FILTERS_PHP));
     match FILTERS.iter().find(|(n, _)| *n == name) {
-        Some((_, filter)) => filter.decode(Value::Null, document, database, "").await,
+        Some((_, filter)) => filter.decode(Value::Null, document, database, "", document.collection()).await,
         None => Err(utopia_database::Error::not_found(format!("Filter: {name} not found"))),
     }
 }
@@ -130,26 +130,26 @@ fn all(path: &str) -> Vec<(&'static str, Arc<dyn Filter>)> {
         sub("subQueryAuthenticators", SubQuery::ByUser("authenticators", true), 265, 268),
         sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 280, 283),
         sub("subQueryVariables", SubQuery::Variables, 294, 297),
-        ("encrypt", Arc::new(Encrypt(signature(path, 317, 334)))),
-        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 362, 365),
-        search("userSearch", Search::User, 376, 392),
-        sub("subQueryTargets", SubQuery::ByUser("targets", false), 399, 402),
-        sub("subQueryTopicTargets", SubQuery::TopicTargets, 413, 416),
-        search("providerSearch", Search::Provider, 441, 453),
-        search("topicSearch", Search::Topic, 460, 471),
-        search("messageSearch", Search::Message, 478, 507),
-        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 515, 518),
-        sub("subQueryAccountKeys", SubQuery::Keys("users"), 530, 533),
-        sub("subQueryRenditions", SubQuery::Renditions, 545, 548),
-        sub("subQueryCaptions", SubQuery::Captions, 570, 573),
+        ("encrypt", Arc::new(Encrypt(signature(path, 318, 355)))),
+        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 389, 392),
+        search("userSearch", Search::User, 403, 419),
+        sub("subQueryTargets", SubQuery::ByUser("targets", false), 426, 429),
+        sub("subQueryTopicTargets", SubQuery::TopicTargets, 440, 443),
+        search("providerSearch", Search::Provider, 468, 480),
+        search("topicSearch", Search::Topic, 487, 498),
+        search("messageSearch", Search::Message, 505, 534),
+        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 542, 545),
+        sub("subQueryAccountKeys", SubQuery::Keys("users"), 557, 560),
+        sub("subQueryRenditions", SubQuery::Renditions, 572, 575),
+        sub("subQueryCaptions", SubQuery::Captions, 597, 600),
         sub(
             "subQueryRenditionSegments",
             SubQuery::Segments("videosRenditionsSegments", "renditionInternalId"),
-            588,
-            591,
+            615,
+            618,
         ),
-        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 602, 605),
-        sub("subQueryReportInsights", SubQuery::ReportInsights, 616, 619),
+        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 629, 632),
+        sub("subQueryReportInsights", SubQuery::ReportInsights, 643, 646),
     ]
 }
 
@@ -158,7 +158,14 @@ struct Casting(String);
 
 #[async_trait]
 impl Filter for Casting {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let mut wrapped = Array::new();
         wrapped.set(ArrayKey::from("value"), value);
         Ok(json::encode(&Value::Array(wrapped), Flags::PRESERVE_ZERO_FRACTION, json::DEFAULT_DEPTH)
@@ -172,6 +179,7 @@ impl Filter for Casting {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
@@ -194,7 +202,14 @@ struct Passthrough(String);
 
 #[async_trait]
 impl Filter for Passthrough {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(value)
     }
 
@@ -204,6 +219,7 @@ impl Filter for Passthrough {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         Ok(value)
     }
@@ -213,27 +229,72 @@ impl Filter for Passthrough {
     }
 }
 
-/// `encrypt`: AES-128-GCM with the current `_APP_OPENSSL_KEY_V<version>`
-/// ([`crypto`]), and reading values encrypted with a project key
-/// ([`super::project_keys`]); its signature.
+/// `encrypt`: writes with the owning project's key ([`super::project_keys`]), or AES-128-GCM with
+/// the current `_APP_OPENSSL_KEY_V<version>` ([`crypto`]) in a dedicated database, and reads
+/// both; its signature.
 struct Encrypt(String);
+
+/// `Owner::isDedicated()`: a dedicated database, which keeps the server key.
+fn dedicated(database: &Database) -> bool {
+    !database.shared_tables() && database.namespace().is_empty()
+}
 
 #[async_trait]
 impl Filter for Encrypt {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        document: &Document,
+        database: &Database,
+        _attribute: &str,
+        collection: &str,
+    ) -> Result<Value> {
         let refuse = |message: String| utopia_database::Error::new(utopia_database::Kind::Runtime, message);
+        let dedicated = dedicated(database);
+        // A project's row has no key to bind to while it is created, nor at version 0, until `migrate` gives
+        // it one: its empty values are stored as they are. Any other value is encrypted, an empty one too.
+        if let Value::Str(text) = &value
+            && super::project_keys::is_empty_value(text.as_bytes())
+            && !dedicated
+            && super::is_unkeyed_project_row(collection, document)
+        {
+            return Ok(value);
+        }
         let plain = value.to_php_string().map_err(|error| refuse(error.to_string()))?;
-        crypto::encrypt_env(plain.as_bytes()).map(|stored| Value::from(stored.as_str())).map_err(refuse)
+        if dedicated {
+            return crypto::encrypt_env(plain.as_bytes()).map(|stored| Value::from(stored.as_str())).map_err(refuse);
+        }
+        // `(string) $value`, bytes and all, written with the owning project's key, never the server key.
+        super::project_keys::encrypt(plain.as_bytes(), database, collection, document)
+            .await
+            .map(|stored| Value::from(stored.as_str()))
+            .map_err(refuse)
     }
 
-    async fn decode(&self, value: Value, document: &Document, database: &Database, attribute: &str) -> Result<Value> {
+    async fn decode(
+        &self,
+        value: Value,
+        document: &Document,
+        database: &Database,
+        attribute: &str,
+        collection: &str,
+    ) -> Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
         }
-        let fields = crypto::fields(&to_text(&value));
+        let stored = to_text(&value);
+        // Only a project's row may hold an empty value as it is (see `encode`): anywhere else it is not
+        // encrypted, and does not decrypt.
+        if super::project_keys::is_empty_value(&stored)
+            && super::is_project_row(collection, document, None)
+            && !dedicated(database)
+        {
+            return Ok(Value::from(stored.as_str()));
+        }
+        let fields = crypto::fields(&stored);
         // A value naming a project key decrypts with that key alone, or fails.
         if let Some(fields) = fields.as_ref().filter(|fields| fields.contains_key("key")) {
-            return super::project_keys::decrypt(fields, database, document, attribute)
+            return super::project_keys::decrypt(fields, database, collection, document, attribute)
                 .await
                 .map(|plain| Value::Str(plain.into()))
                 .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message));
@@ -369,7 +430,14 @@ fn documents(documents: Vec<Document>) -> Value {
 
 #[async_trait]
 impl Filter for Sub {
-    async fn encode(&self, _value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        _value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(Value::Null)
     }
 
@@ -381,7 +449,14 @@ impl Filter for Sub {
         !matches!(self.kind, SubQuery::Attributes | SubQuery::Indexes | SubQuery::ReportInsights)
     }
 
-    async fn decode(&self, _value: Value, document: &Document, database: &Database, _attribute: &str) -> Result<Value> {
+    async fn decode(
+        &self,
+        _value: Value,
+        document: &Document,
+        database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let found = match self.kind {
             SubQuery::Empty => return Ok(Value::Array(Array::new())),
             SubQuery::Attributes => {
@@ -621,7 +696,14 @@ fn attribute(document: &Document, key: &str) -> Value {
 
 #[async_trait]
 impl Filter for Searchable {
-    async fn encode(&self, _value: Value, document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        _value: Value,
+        document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let mut values: Vec<Value> = vec![Value::from(document.id())];
         match self.kind {
             Search::User => {
@@ -665,6 +747,7 @@ impl Filter for Searchable {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         Ok(value)
     }
@@ -745,8 +828,8 @@ pub(crate) mod tests {
     #[test]
     fn cache_keys_match_php() {
         serial(async {
-            let ce = "default-cache-:appwrite:_1::collection:users:u1:1708ab6a57a57f4e06baca769a62c206";
-            let vendor = "default-cache-:appwrite:_1::collection:users:u1:dcac772f1773dffc4d06e8179f71a696";
+            let ce = "default-cache-:appwrite:_1::collection:users:u1:b4ceb0c9ed5d1654cfe37dd5745a1896";
+            let vendor = "default-cache-:appwrite:_1::collection:users:u1:673d7b76bcc04ed2b1e9c228f4d19b64";
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
             assert_eq!(cache_key(VENDOR).await, vendor);
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
@@ -763,7 +846,7 @@ pub(crate) mod tests {
         user.put("labels", list([Value::from("vip"), Value::from("x")]));
         let filter = Searchable { kind: Search::User, signature: String::new() };
         let db = test_database();
-        let value = filter.encode(Value::Null, &user, &db).await.unwrap();
+        let value = filter.encode(Value::Null, &user, &db, "search", "users").await.unwrap();
         assert_eq!(to_text(&value), "u1 a@b.c label:vip label:x");
     }
 
