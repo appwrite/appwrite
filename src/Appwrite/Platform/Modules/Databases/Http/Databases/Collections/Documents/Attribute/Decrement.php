@@ -211,6 +211,8 @@ class Decrement extends Action
             ->setResourceInternalId((string) $database->getSequence())
             ->addMetric($this->getDatabasesOperationWriteMetric(), 1);
 
+        $this->relatedCollections($dbForProject, $database, $isAPIKey || $isPrivilegedUser)?->strip($collection, $document);
+
         $response->dynamic($document, $this->getResponseModel());
 
         $queueForEvents

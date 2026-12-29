@@ -38,6 +38,7 @@ mod model;
 mod read_ahead;
 mod readback;
 mod receipt;
+mod related;
 mod staging;
 mod transaction;
 pub mod unported;

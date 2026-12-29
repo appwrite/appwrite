@@ -551,15 +551,19 @@ pub(crate) fn relationships(collection: &Document) -> Vec<(String, Document)> {
 /// A relationship attribute's `relatedCollection` (flattened from its `options` by
 /// `subQueryAttributes`).
 pub(crate) fn related_collection(attribute: &Document) -> String {
-    if let Some(value) = attribute.get("relatedCollection") {
-        return to_text(value);
+    option(attribute, "relatedCollection").map(|value| to_text(&value)).unwrap_or_default()
+}
+
+/// An option of a relationship attribute, flattened from its `options` by `subQueryAttributes`.
+pub(crate) fn option(attribute: &Document, name: &str) -> Option<Value> {
+    if let Some(value) = attribute.get(name) {
+        return Some(value.clone());
     }
     match attribute.get("options") {
-        Some(Value::Array(options) | Value::Object(options)) => options.get_str("relatedCollection").map(to_text),
-        Some(Value::Ext(Ext::Document(options))) => options.get("relatedCollection").map(to_text),
+        Some(Value::Array(options) | Value::Object(options)) => options.get_str(name).cloned(),
+        Some(Value::Ext(Ext::Document(options))) => options.get(name).cloned(),
         _ => None,
     }
-    .unwrap_or_default()
 }
 
 /// What a write reads of the database's other collections: each read once.
@@ -575,7 +579,7 @@ impl<'a> Catalog<'a> {
     }
 
     /// `getDocument('database_<sequence>', $id)` without authorization.
-    async fn collection(&mut self, id: &str) -> Result<Document> {
+    pub(crate) async fn collection(&mut self, id: &str) -> Result<Document> {
         if let Some(document) = self.read.get(id) {
             return Ok(document.clone());
         }

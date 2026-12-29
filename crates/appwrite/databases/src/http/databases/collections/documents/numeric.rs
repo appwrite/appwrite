@@ -16,7 +16,7 @@ use utopia_http::Response;
 use utopia_validators::object::{Nullable, Numeric};
 
 use crate::metadata::{Graph, Metadata};
-use crate::{Api, model, staging, write};
+use crate::{Api, api, model, staging, write};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Change {
@@ -199,7 +199,8 @@ pub(crate) async fn change(
     }
     let store = write::open_write_database(context, &parents.database).await?;
     let graph = Graph::load(&db, &parents, true).await?;
-    store.add_hook(Hook::decorator(Arc::new(Metadata::new(&database_id, api.context_attribute(), graph))))?;
+    let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
+    store.add_hook(Hook::decorator(metadata.clone()))?;
 
     let table = &parents.table;
     let nonpositive = value.to_double() <= 0.0;
@@ -270,6 +271,9 @@ pub(crate) async fn change(
     };
     // PHP would change the value a second time.
     context.commit();
+    if !api::trusted(context) {
+        metadata.strip(&parents.table, &mut document);
+    }
     document.put("$databaseId", Value::from(parents.database.id()));
     document.put(api.context_attribute(), Value::from(collection_id.as_str()));
     context.resource_metric(api.writes_metric(), 1, "database", parents.database.id(), &parents.database_sequence());

@@ -204,6 +204,8 @@ class Upsert extends Action
         if (!\is_null($permissions)) {
             $data['$permissions'] = $permissions;
         }
+        $related = $this->relatedCollections($dbForProject, $database, $isAPIKey || $isPrivilegedUser);
+        $related?->assertData($collection, $data);
         $data = $this->prepareRelationships($data, $collection, $dbForProject, $database, $isAPIKey || $isPrivilegedUser, $transactionId !== null);
         $data = $this->removeReadonlyAttributes($data, $isAPIKey || $isPrivilegedUser);
         $newDocument = new Document($data);
@@ -342,6 +344,7 @@ class Upsert extends Action
         }
 
         $document = $upserted[0];
+        $related?->strip($collection, $document);
 
         $relationships = \array_map(
             fn ($document) => $document->getAttribute('key'),

@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Databases\Http\Databases\Collections\Documents;
 
+use Appwrite\Databases\RelatedCollections;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Func as FunctionMessage;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
@@ -479,6 +480,15 @@ abstract class Action extends DatabasesAction
         }
 
         return $document;
+    }
+
+    /**
+     * The guard of the collections a request reaches through relationships, or null for a caller who may reach
+     * disabled ones.
+     */
+    protected function relatedCollections(Database $dbForProject, Document $database, bool $privileged): ?RelatedCollections
+    {
+        return $privileged ? null : new RelatedCollections($dbForProject, $database, $this->getParentNotFoundException());
     }
 
     /**

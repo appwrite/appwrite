@@ -289,7 +289,8 @@ class Create extends Action
 
         $dbForDatabases = $getDatabasesDB($database, $collection);
 
-        $documents = \array_map(function ($document) use ($collection, $permissions, $isBulk, $documentId, $setPermissions, $isAPIKey, $isPrivilegedUser, $dbForProject, $database, $transactionId) {
+        $related = $this->relatedCollections($dbForProject, $database, $isAPIKey || $isPrivilegedUser);
+        $documents = \array_map(function ($document) use ($related, $collection, $permissions, $isBulk, $documentId, $setPermissions, $isAPIKey, $isPrivilegedUser, $dbForProject, $database, $transactionId) {
             $document['$collection'] = $collection->getId();
 
             // Determine the source ID depending on whether it's a bulk operation.
@@ -307,6 +308,7 @@ class Create extends Action
 
             // Assign a unique ID if needed, otherwise use the provided ID.
             $document['$id'] = $sourceId === CustomId::UNIQUE ? Id::unique() : $sourceId;
+            $related?->assertData($collection, $document);
             $document = $this->prepareRelationships($document, $collection, $dbForProject, $database, $isAPIKey || $isPrivilegedUser, $transactionId !== null);
             $document = $this->removeReadonlyAttributes($document, $isAPIKey || $isPrivilegedUser);
             $document = new Document($document);
@@ -476,6 +478,8 @@ class Create extends Action
             );
             return;
         }
+
+        $related?->strip($collection, $created[0]);
 
         $response->dynamic(
             $created[0],

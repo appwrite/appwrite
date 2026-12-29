@@ -114,6 +114,10 @@ class XList extends Action
             throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
         }
 
+        // Before the list cache, which can hold what was read while a related collection was enabled
+        $related = $this->relatedCollections($dbForProject, $database, $isAPIKey || $isPrivilegedUser);
+        $related?->assertQueries($collection, $queries);
+
         $dbForDatabases = $getDatabasesDB($database, $collection);
         $collectionTableId = 'database_' . $database->getSequence() . '_collection_' . $collection->getSequence();
 
@@ -262,6 +266,12 @@ class XList extends Action
             throw new Exception(Exception::DATABASE_QUERY_OUT_OF_RANGE, previous: $e);
         } catch (Timeout) {
             throw new Exception(Exception::DATABASE_TIMEOUT);
+        }
+
+        if ($readsRecords) {
+            foreach ($documents as $document) {
+                $related?->strip($collection, $document);
+            }
         }
 
         $dbDurationMs = (\microtime(true) - $dbStart) * 1000;
