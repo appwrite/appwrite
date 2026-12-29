@@ -35,7 +35,7 @@ hyper-util = { workspace = true, features = ["tokio"] }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt"] }
 
 [package.metadata.utopia]
-category = "integrations"
+category = "transport"
 php-sync = "483f79156fd7a4526cd9b2338d2e5e516f62ad24"
 
 [lints]

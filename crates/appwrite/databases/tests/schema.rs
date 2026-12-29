@@ -255,9 +255,10 @@ async fn cloud_writes_outside_the_served_shape_are_declined_before_authenticatio
     )
     .await
     .module(&appwrite_databases::Databases);
-    // Cloud's own route deletes a collection.
+    // A collection delete is authenticated here; only then does the database's type decide.
     let deleted = support::send_json(&platform, "DELETE", "/v1/databases/legacy/collections/books", &[], None).await;
-    assert_eq!(deleted.headers.get(HEADER).map(String::as_str), Some("databaseReplicas"));
+    assert_eq!(deleted.headers.get(HEADER), None);
+    assert_eq!(deleted.status, 401);
     let operator = json!({"method": "increment", "attribute": "", "values": [1]});
     for (path, items) in [
         ("/v1/databases/legacy/collections/books/documents", "documents"),

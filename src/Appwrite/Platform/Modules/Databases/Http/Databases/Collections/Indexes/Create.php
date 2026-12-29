@@ -155,7 +155,7 @@ class Create extends Action
 
         if ($this->supportsDefinedAttributes($dbForDatabases->getAdapter())) {
             foreach ($attributes as $i => $attribute) {
-                $attributeIndex = \array_search($attribute, array_column($oldAttributes, 'key'));
+                $attributeIndex = \array_search($attribute, array_column($oldAttributes, 'key'), true);
 
                 if ($attributeIndex === false) {
                     throw new Exception($this->getParentUnknownException(), params: [$attribute]);
