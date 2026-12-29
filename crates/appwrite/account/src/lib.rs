@@ -3,7 +3,7 @@
 //! The routes a signed-in user reads their own account with, the writes on
 //! it (among them the ones that end sessions or the account, which delete the
 //! session cookies), and the sign-up and sign-in routes: the account,
-//! anonymous, email and password, token and OAuth2 sessions, and the email,
+//! anonymous, email and password, token, ID token and OAuth2 sessions, and the email,
 //! magic URL, phone and OAuth2 tokens. Every route
 //! keeps the PHP contract: path, parameters and validators (in declaration
 //! order), groups, scopes, labels, events, audits, status codes and response
@@ -12,8 +12,8 @@
 //! group's hooks; nothing here loads them again.
 //!
 //! OAuth2 sign-ins and session extensions are served for the providers
-//! [`oauth2`] has ported (the others are refused, so PHP serves them). ID token
-//! sign-ins, MFA challenges and passkey sign-ins stay on PHP.
+//! [`oauth2`] has ported (the others are refused, so PHP serves them). Native
+//! ID token sign-ins support Apple and Google.
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Audit, Group, Labels, Limit, Module, Part, Route};
@@ -123,6 +123,7 @@ macro_rules! route {
 mod base;
 mod changes;
 mod http;
+mod id_token;
 mod identities;
 mod links;
 pub mod mock;
@@ -228,6 +229,7 @@ mod tests {
             ("PUT", "/v1/account/recovery/otp", "updateRecoveryOTP"),
             ("GET", "/v1/account/tokens/qr/:tokenId", "getQRToken"),
             ("GET", "/v1/account/tokens/qr/:tokenId/status", "getQRTokenStatus"),
+            ("POST", "/v1/account/sessions/id-token", "createIdTokenSession"),
         ];
         assert_eq!(routes, expected);
     }

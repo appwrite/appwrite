@@ -99,6 +99,21 @@ impl Parameter for NewPassword {
     }
 }
 
+/// An optional text whose validator accepts an empty string.
+pub(crate) struct EmptyText(pub usize);
+impl Input for EmptyText {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "", &Text::with_min(self.0, 0))?.unwrap_or_default())
+    }
+}
+
+impl Parameter for EmptyText {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Text", "max": self.0, "optional": true})
+    }
+}
+
 pub(crate) struct OldPassword;
 impl Input for OldPassword {
     type Output = String;
@@ -209,6 +224,31 @@ impl Input for SessionDuration {
 impl Parameter for SessionDuration {
     fn metadata(&self) -> Value {
         json!({"validator":"Range","nullable":true,"min":60,"max":proofs::TOKEN_EXPIRATION_LOGIN_LONG,"default":null,"optional":true})
+    }
+}
+
+string_input!(
+    IdTokenProvider,
+    WhiteList::new(&["apple", "google", "mock", "mock-unverified"]),
+    json!({
+        "validator": "WhiteList", "default": "",
+        "values": ["apple", "google", "mock", "mock-unverified"],
+        "enum": {"name": "IdTokenProvider", "exclude": ["mock", "mock-unverified"]},
+    })
+);
+
+pub(crate) struct AccessTokenExpiry;
+impl Input for AccessTokenExpiry {
+    type Output = i64;
+    fn read(&self, context: &mut Context, name: &str) -> Result<i64> {
+        let expiry = context.optional(name, json!(0), &Range::new(0, 31_536_000))?;
+        Ok(Range::value(&expiry).unwrap_or_default())
+    }
+}
+
+impl Parameter for AccessTokenExpiry {
+    fn metadata(&self) -> Value {
+        json!({"validator": "Range", "min": 0, "max": 31_536_000, "default": 0, "optional": true})
     }
 }
 

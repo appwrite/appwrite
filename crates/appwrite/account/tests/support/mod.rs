@@ -38,8 +38,7 @@ pub const SECRET_HASH: &str = "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a
 /// impersonator), `u4` (Dee) and `u5` (Eve) in project `p1`, of the console
 /// user, and `p1`'s device cookie: each `base64({"id": ..., "secret": "secret"})`.
 /// Project `p1`'s OAuth2 providers: the mock provider, and Zoho, which has no port.
-pub const OAUTH_PROVIDERS: &str =
-    r#"{"mockEnabled":true,"mockAppid":"1","mockSecret":"123456","zohoEnabled":true,"zohoAppid":"a","zohoSecret":"b"}"#;
+pub const OAUTH_PROVIDERS: &str = r#"{"mockEnabled":true,"mockAppid":"1","mockSecret":"123456","googleNativeEnabled":true,"googleClientIds":["app-1"],"zohoEnabled":true,"zohoAppid":"a","zohoSecret":"b"}"#;
 
 pub const ADA: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUxIiwic2VjcmV0Ijoic2VjcmV0In0=");
 pub const BOB: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUyIiwic2VjcmV0Ijoic2VjcmV0In0=");

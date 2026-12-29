@@ -143,6 +143,11 @@
         "aliases": []
     },
     {
+        "method": "POST",
+        "path": "/v1/account/sessions/id-token",
+        "aliases": []
+    },
+    {
         "method": "PUT",
         "path": "/v1/account/sessions/magic-url",
         "aliases": []
