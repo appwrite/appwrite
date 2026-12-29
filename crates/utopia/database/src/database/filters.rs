@@ -220,11 +220,12 @@ impl Database {
     async fn encode_inner(
         &self,
         collection: &Collection,
-        mut document: Document,
+        document: Document,
         apply_defaults: bool,
         skip_encode: &[String],
         respect_filter_settings: bool,
     ) -> Result<Document> {
+        let mut document = Box::pin(self.decode_read_as_stored(collection, document)).await?;
         let attributes = collection.attributes_with(self.internal_attributes())?;
         let mut known: Vec<&str> = Vec::with_capacity(attributes.len());
         let filtering = !respect_filter_settings || self.is_filtering();
@@ -360,12 +361,13 @@ impl Database {
     pub async fn decode(&self, collection: &Collection, document: Document, selections: &[String]) -> Result<Document> {
         let outer = self.inner.toggles.deferral.get();
         let encrypted = outer.clone().unwrap_or_default();
-        let (document, deferred) = self.decode_deferred(collection, document, selections, None, &encrypted).await?;
+        let (document, deferred) =
+            Box::pin(self.decode_deferred(collection, document, selections, None, &encrypted)).await?;
         if outer.is_some() {
             return Ok(document);
         }
         let places = encrypted.find(&document, deferred);
-        self.decrypt(document, &places).await
+        Box::pin(self.decrypt(collection.id(), document, &places)).await
     }
 
     /// [`Database::decode`] but for the values of `encrypt` filters, which the document and what
@@ -654,7 +656,7 @@ impl Database {
             // are decoded now.
             encrypted.prevent_caching();
         }
-        deferral.with(None, self.decode_joined(document, collections)).await
+        deferral.with(None, Box::pin(self.decode_joined(document, collections))).await
     }
 
     async fn decode_joined(&self, mut document: Document, collections: &[(String, Collection)]) -> Result<Document> {

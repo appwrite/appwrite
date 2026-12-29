@@ -285,6 +285,9 @@ pub(crate) struct Toggles {
     /// `$joinedReads`: told when a callback of `withCache()` reads encrypted values through a
     /// join, `None` outside one.
     pub(crate) joined_reads: Scoped<Option<Arc<documents::encrypted::Encrypted>>>,
+    /// `$readAsStored`: what the filter that makes the running write read as stored, `None`
+    /// outside one.
+    pub(crate) read_as_stored: Scoped<Option<Arc<documents::encrypted::Encrypted>>>,
 }
 
 impl Default for Toggles {
@@ -304,6 +307,7 @@ impl Default for Toggles {
             relationship_columns: Scoped::new(false),
             deferral: Scoped::new(None),
             joined_reads: Scoped::new(None),
+            read_as_stored: Scoped::new(None),
         }
     }
 }

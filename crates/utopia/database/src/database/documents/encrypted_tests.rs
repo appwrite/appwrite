@@ -78,6 +78,9 @@ enum Gives {
     Theirs,
     /// Them, after a write to the first.
     Written,
+    /// Them, after the first was written back as it was read, with another parent, and its token
+    /// to another document.
+    WrittenBack,
     /// A row that joined the first.
     Joined,
     /// The row `p1` of `teams`.
@@ -109,6 +112,16 @@ impl Filter for Embed {
                 *child = database.get_document("children", child.id(), Vec::new(), false).await?;
             }
         }
+        if self.0 == Gives::WrittenBack && document.id() == "p1" {
+            let mut child = database.get_document("children", "c1", Vec::new(), false).await?;
+            let token = child.raw("token").cloned().unwrap();
+            let codes = list([s("new"), token.clone()]);
+            database
+                .create_document("parents", doc(vec![("$id", s("copy")), ("secret", token), ("codes", codes)]))
+                .await?;
+            child.put("parent", s("moved"));
+            database.update_document("children", "c1", child).await?;
+        }
         let copy = |child: Document| Value::Array(child.array_copy());
         Ok(match self.0 {
             Gives::First => found.into_iter().next().map_or(Value::Null, Value::from),
@@ -120,7 +133,7 @@ impl Filter for Embed {
                 Value::from(child)
             })),
             Gives::Theirs => list(found.into_iter().map(Value::from).chain([theirs(), Value::Array(theirs_array())])),
-            Gives::Children | Gives::ById | Gives::Joined | Gives::Written | Gives::Teams => {
+            Gives::Children | Gives::ById | Gives::Joined | Gives::Written | Gives::WrittenBack | Gives::Teams => {
                 list(found.into_iter().map(Value::from))
             }
         })
@@ -480,6 +493,9 @@ fn an_entry_that_does_not_say_where_its_stored_values_are_is_a_miss() {
         Some(format!(
             r#"[{own},{{"path":["children",0],"attributes":{{"token":{{"filters":["json"],"array":false}}}}}}]"#
         )),
+        Some(format!(
+            r#"[{own},{{"path":["children",0],"attributes":{{"token":{{"filters":["encrypt","unknown"],"array":false}}}}}}]"#
+        )),
         Some(format!("[{own},{own}]")),
     ];
     block_on(async {
@@ -564,6 +580,24 @@ fn a_filter_that_writes_keeps_the_stored_values() {
 }
 
 #[test]
+fn a_filter_writes_what_it_read() {
+    let _filters = Filters::new(Gives::WrittenBack);
+    block_on(async {
+        let fixture = Fixture::new().await;
+        assert_eq!(tokens(&fixture.read("teams", "p1").await), [s("child-one"), s("child-two")]);
+        assert!(fixture.fields("teams", "p1").is_empty());
+        let definition = fixture.db.get_collection("children").await.unwrap();
+        let row = fixture.engine.get_document(&definition, "c1", Vec::new(), false).await.unwrap();
+        assert_eq!(row.get("parent"), Some(&s("moved")));
+        assert_eq!(row.get("token"), Some(&s(format!("wrapped({})", base64_encode(b"child-one")))));
+
+        let copy = fixture.read("parents", "copy").await;
+        assert_eq!(copy.get("secret"), Some(&s("child-one")));
+        assert_eq!(copy.get("codes"), Some(&list([s("new"), s("child-one")])));
+    });
+}
+
+#[test]
 fn a_joined_value_is_not_cached() {
     let _filters = Filters::new(Gives::Joined);
     block_on(async {
@@ -603,11 +637,8 @@ fn a_null_that_is_not_recorded_is_a_miss() {
 fn a_caller_owned_cache_of_another_version_is_not_served() {
     block_on(async {
         let fixture = Fixture::new().await;
-        fixture.db.with_cache("own", || async { Ok(s("first")) }, Some("")).await.unwrap();
-        let key = fixture.cache.keys().into_iter().find(|k| k.starts_with("own#") && !k.ends_with("#epoch")).unwrap();
-        let older = key.strip_suffix("2:").expect("a key of this version");
-        fixture.db.cache().purge(&key, "").await.unwrap();
-        fixture.cache.put(older, "", decode(r#"{"value":[{"$id":"x","child.token":"older-value"}]}"#));
+        fixture.cache.put("own#epoch", "", php_std::Value::Str("older".into()));
+        fixture.cache.put("own#older:", "", decode(r#"{"value":[{"$id":"x","child.token":"older-value"}]}"#));
 
         let read = fixture.db.with_cache("own", || async { Ok(s("read again")) }, Some("")).await.unwrap();
         assert_eq!(read, s("read again"));

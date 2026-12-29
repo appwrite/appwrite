@@ -405,7 +405,7 @@ impl Database {
                 }
                 _ => self.load_cached_document(&document_key, &field, epoch, &encrypted_attributes).await,
             }
-            .map(|copy| copy.map(Cached::Document))
+            .map(|copy| copy.filter(|copy| self.has_filters_of(&copy.encrypted)).map(Cached::Document))
         } else {
             Ok(None)
         };
@@ -444,7 +444,10 @@ impl Database {
                                     .await
                                 {
                                     Ok(c) => {
-                                        cached = c.map(Cached::Document).filter(|_| !repeats::waits(&document_key));
+                                        cached = c
+                                            .filter(|copy| self.has_filters_of(&copy.encrypted))
+                                            .map(Cached::Document)
+                                            .filter(|_| !repeats::waits(&document_key));
                                     }
                                     Err(e) if !e.is_engine_error() => {
                                         cache_failed = true;
@@ -496,7 +499,7 @@ impl Database {
                         outer.keep_at(&document, &places);
                         document
                     }
-                    None => self.decrypt(document, &places).await?,
+                    None => Box::pin(self.decrypt(collection_id, document, &places)).await?,
                 };
                 let document = self.decorate_document(Event::DocumentRead, collection, document).await?;
                 self.trigger(Event::DocumentRead, || Domain::DocumentRead {
@@ -579,7 +582,7 @@ impl Database {
             Some(identity) => {
                 let (document, ahead) = futures_util::future::join(
                     reading,
-                    self.decode_ahead(collection, identity, &selections, &encrypted),
+                    Box::pin(self.decode_ahead(collection, identity, &selections, &encrypted)),
                 )
                 .await;
                 (document?, ahead)
@@ -662,12 +665,13 @@ impl Database {
             super::identities::remember(&document_key, &document);
         }
         let deferred;
-        (document, deferred) = self.decode_deferred(collection, document, &selections, ahead, &encrypted).await?;
+        (document, deferred) =
+            Box::pin(self.decode_deferred(collection, document, &selections, ahead, &encrypted)).await?;
         let places = encrypted.find(&document, deferred);
         let copy = (fill_epoch.is_some() && relationships.is_empty() && decodes_fully && encrypted.is_cacheable())
             .then(|| document.plain_copy());
         if outer.is_none() {
-            document = self.decrypt(document, &places).await?;
+            document = Box::pin(self.decrypt(collection_id, document, &places)).await?;
         }
         if !joins.is_empty() {
             document = self.decode_joins(document, &by_alias).await?;
