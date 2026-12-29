@@ -154,6 +154,7 @@ import {
 import type { CompactFilterKey } from '@/lib/table-filters'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
 import { formatDollars } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 
 // The loaders leave both undefined when the domain is not found
 export type DomainDetailInitialData = {
@@ -1056,7 +1057,7 @@ export function View({ initialData }: ViewProps = {}) {
                         <code className="text-[12px] font-mono text-foreground">
                           {domain.expire
                             ? new Date(domain.expire).toLocaleDateString(
-                                'en-US',
+                                getIntlLocale(),
                                 {
                                   year: 'numeric',
                                   month: 'short',

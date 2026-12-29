@@ -1,5 +1,6 @@
 /** Shared cell formatting for read-only data grids (matches database spreadsheet display rules). */
 
+import { getReaderLocale } from '@/lib/i18n/date-format'
 import { formatTimeZoneLabel } from '@/lib/timezones/zoned-time'
 
 export function stringifySpreadsheetCellValue(value: unknown): string {
@@ -45,7 +46,7 @@ const INSTANT_ISO =
 export function createInstantCellFormatter(
   timeZone: string,
 ): (value: unknown) => SpreadsheetCellText {
-  const wall = new Intl.DateTimeFormat(undefined, {
+  const wall = new Intl.DateTimeFormat(getReaderLocale(), {
     dateStyle: 'short',
     timeStyle: 'short',
     timeZone,

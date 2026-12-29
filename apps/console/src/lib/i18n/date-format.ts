@@ -68,6 +68,17 @@ export function getIntlLocale(
   return INTL_LOCALES[language] ?? 'en-US'
 }
 
+/**
+ * Locale for times and dates shown in the reader's own convention. English
+ * follows the browser, so a British reader keeps the day first; a translated
+ * UI follows its own language, whatever the browser is set to.
+ */
+export function getReaderLocale(
+  language: SupportedLanguage = getActiveLanguage(),
+): string | undefined {
+  return language === 'en' ? undefined : getIntlLocale(language)
+}
+
 export function getDayPickerLocale(
   language: SupportedLanguage = getActiveLanguage(),
 ): DayPickerLocale {

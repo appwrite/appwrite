@@ -5,6 +5,7 @@
 
 import type { LucideIcon } from 'lucide-react'
 import { AlertTriangle, Wrench } from 'lucide-react'
+import { getReaderLocale } from '@/lib/i18n/date-format'
 import { translate } from '@/lib/i18n/translate'
 
 export type CloudStatusState = 'degraded' | 'downtime' | 'maintenance'
@@ -76,11 +77,11 @@ export function formatLocalMaintenanceWindow(
   const hasValidEndDate =
     endDate !== undefined && !Number.isNaN(endDate.getTime())
 
-  const dateFormatter = new Intl.DateTimeFormat(undefined, {
+  const dateFormatter = new Intl.DateTimeFormat(getReaderLocale(), {
     month: 'short',
     day: 'numeric',
   })
-  const timeFormatter = new Intl.DateTimeFormat(undefined, {
+  const timeFormatter = new Intl.DateTimeFormat(getReaderLocale(), {
     hour: 'numeric',
     minute: '2-digit',
   })

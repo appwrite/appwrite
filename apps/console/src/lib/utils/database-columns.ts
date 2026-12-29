@@ -1,3 +1,4 @@
+import { localizeDigits } from '@/lib/i18n/currency'
 import type { Models } from '@appwrite.io/console'
 
 /** Column variants share keys and expose type-specific metadata only when applicable. */
@@ -355,7 +356,7 @@ function formatIntegerLikeCellPart(
   abbreviated: boolean
 } {
   const copyValue = integerLikeRawString(value)
-  const grouped = formatIntegerLikeGrouped(value)
+  const grouped = localizeDigits(formatIntegerLikeGrouped(value))
   const abbreviated = shouldAbbreviateIntegerLike(value, columnType)
   if (abbreviated) {
     return {

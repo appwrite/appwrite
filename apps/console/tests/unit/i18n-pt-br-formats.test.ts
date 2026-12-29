@@ -1,11 +1,15 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
+import { formatLocalMaintenanceWindow } from '@/lib/cloud-status-copy'
 import { resolveLanguagePreference } from '@/lib/i18n/active-language'
 import { formatDollars, localizeDigits } from '@/lib/i18n/currency'
 import {
   formatLocalizedDate,
   formatLocalizedDateShort,
   getIntlLocale,
+  getReaderLocale,
 } from '@/lib/i18n/date-format'
+import { createInstantCellFormatter } from '@/lib/spreadsheet-cell-formatting'
+import { getSupportHoursInLocalTime } from '@/lib/support'
 import { formatBitrate } from '@/lib/utils/video-format'
 
 const DATE = new Date(2026, 11, 28, 15, 5)
@@ -51,5 +55,47 @@ describe('brazilian portuguese formats', () => {
   test('a caller can ask for one language whatever the active one is', () => {
     expect(formatBitrate(2_800_000, 'bps', 'pt-br')).toBe('2,80 Mbps')
     expect(formatBitrate(2_800_000, 'bps', 'en')).toBe('2.80 Mbps')
+  })
+})
+
+describe("times in the reader's own convention", () => {
+  const globals = globalThis as { window?: unknown; localStorage?: unknown }
+  const originalWindow = globals.window
+  const originalLocalStorage = globals.localStorage
+
+  function selectLanguage(language: string) {
+    const localStorage = {
+      getItem: (key: string) => (key === 'debug:language' ? language : null),
+      setItem: () => {},
+      removeItem: () => {},
+    }
+    globals.localStorage = localStorage
+    globals.window = { localStorage }
+  }
+
+  afterEach(() => {
+    globals.window = originalWindow
+    globals.localStorage = originalLocalStorage
+  })
+
+  test('english follows the browser and a translated UI its own language', () => {
+    expect(getReaderLocale('en')).toBeUndefined()
+    expect(getReaderLocale('pt-br')).toBe('pt-BR')
+    expect(getReaderLocale('ja')).toBe('ja-JP')
+  })
+
+  test('portuguese ignores an english browser', () => {
+    selectLanguage('pt-br')
+
+    const start = new Date(2026, 11, 28, 15, 5).toISOString()
+    const end = new Date(2026, 11, 28, 17, 30).toISOString()
+    expect(formatLocalMaintenanceWindow(start, end)).toStartWith(
+      '28 de dez., 15:05 - 17:30 ',
+    )
+    expect(
+      createInstantCellFormatter('UTC')('2026-12-28T15:05:00.000+00:00')
+        .display,
+    ).toBe('28/12/2026, 15:05')
+    expect(getSupportHoursInLocalTime().startLocal).toMatch(/^\d{2}:\d{2}$/)
   })
 })
