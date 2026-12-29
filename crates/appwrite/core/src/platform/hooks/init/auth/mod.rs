@@ -223,13 +223,13 @@ pub(in crate::platform) async fn auth(
 
     let Some(check) = context.route.labels().before_abuse else {
         track_access(context).await;
-        return authorize(context, key_actor, actor_email);
+        return authorize(context, key_actor, actor_email).await;
     };
 
     // Only an authorized caller may run the route's check. If PHP will serve the request,
     // leave all access timestamps and key SDKs to PHP too. An auth error stays local and
     // still records access as it did before this check.
-    let allowed = authorize(context, key_actor, actor_email);
+    let allowed = authorize(context, key_actor, actor_email).await;
     if allowed.is_ok() {
         check(context).await?;
     }
@@ -242,7 +242,7 @@ pub(in crate::platform) async fn auth(
     allowed
 }
 
-fn authorize(context: &mut Context, key_actor: bool, actor_email: Option<String>) -> Result<()> {
+async fn authorize(context: &mut Context, key_actor: bool, actor_email: Option<String>) -> Result<()> {
     let state = context.state.clone();
     // Impersonation shows the target's account without letting the
     // impersonator change it: account writes are refused unless the route
@@ -288,7 +288,7 @@ fn authorize(context: &mut Context, key_actor: bool, actor_email: Option<String>
         return Err(Error::new(ErrorType::GeneralApiDisabled));
     }
 
-    integrity::check(context)?;
+    integrity::check(context).await?;
 
     // Scopes.
     if !context.route.scopes().iter().any(|s| context.scopes.iter().any(|x| x == s)) {

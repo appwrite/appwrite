@@ -17,7 +17,7 @@ use crate::platform::hooks::init::usage_context::RequestInfo;
 /// a session that was itself checked) are trusted, as are routes a browser
 /// opens without headers (OAuth2 redirects and file or avatar URLs) and routes
 /// outside the SDKs. A JWT that signs nobody in is not trusted.
-pub(super) fn check(context: &mut Context) -> Result<()> {
+pub(super) async fn check(context: &mut Context) -> Result<()> {
     let mode = Mode::of(&context.project);
     let route = &context.route;
     // As `Route::spec()` tells them apart. An SDK route that declares no
@@ -37,7 +37,7 @@ pub(super) fn check(context: &mut Context) -> Result<()> {
         return Ok(());
     }
     let token = context.request.header_line_or("x-appwrite-integrity", "");
-    let provider = integrity::verify(&token, &context.project, &context.state.config.signing_keys);
+    let provider = integrity::verify(&token, &context.project, &context.platform_db()?).await?;
     if provider.is_none() && mode == Mode::Enforced {
         return Err(Error::new(ErrorType::IntegrityTokenInvalid));
     }

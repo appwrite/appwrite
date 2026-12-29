@@ -1,19 +1,24 @@
 //! App integrity (PHP: `src/Appwrite/Integrity`): the project's mode, and the token a client that
 //! passed its platform's check sends in `X-Appwrite-Integrity`. PHP signs the tokens.
 
-use serde_json::Value;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::auth::jwt;
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use utopia_auth::jwt::{Audience, Rs256, Verifier};
+use utopia_database::Database;
+
+use crate::Result;
 use crate::database::Project;
+use crate::database::documents::Attributes;
 
 /// `Token::TYPE`.
-const TYPE: &str = "integrity";
+const TYPE: &str = "integrity+jwt";
 
 /// `Token::DURATION`: the lifetime in seconds when the project sets none.
 pub const DURATION: i64 = 3600;
-
-/// `Token::MAX_DURATION`: the longest lifetime a project can set, in seconds.
-const MAX_DURATION: i64 = 604_800;
 
 /// `Mode`: how a project treats client requests without a valid integrity token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,24 +61,44 @@ impl Provider {
     }
 }
 
-/// `Token::verify($token, $project)`, with the keys of [`crate::config::Config::signing_keys`]:
-/// the provider that vouched for the client, when the signature and expiry are valid, the token
-/// was issued for this project, and the platform it names still uses that provider. Debug tokens
-/// come from a secret the project created, not from a platform, so they skip the platform check.
-pub fn verify(token: &str, project: &Project, keys: &[String]) -> Option<Provider> {
-    if token.is_empty() {
-        return None;
+/// `Token::verify($token, $project, $dbForPlatform)`: the provider that vouched for the client, when
+/// the signature and expiry are valid, the token was issued for this project, and the platform it
+/// names still uses that provider or its debug token still exists.
+pub async fn verify(token: &str, project: &Project, platform_db: &Database) -> Result<Option<Provider>> {
+    let public_key = project.document.string_or_empty("publicKey");
+    if token.is_empty() || public_key.is_empty() {
+        return Ok(None);
     }
-    // Tokens carry no iat, so expiry comes from exp alone.
-    let claims = jwt::decode_accepted(keys, token, MAX_DURATION, 0).ok()?;
+    let Some(claims) = claims(token, &project.id, public_key.as_bytes()) else {
+        return Ok(None);
+    };
     let claim = |key: &str| claims.get(key).and_then(Value::as_str).unwrap_or("");
-    if claim("type") != TYPE || claim("projectId") != project.id {
-        return None;
-    }
-    let provider = Provider::named(claim("provider"))?;
+    let subject = claim("sub");
+    let Some(provider) = Provider::named(claim("provider")) else {
+        return Ok(None);
+    };
     if provider == Provider::Debug {
-        return Some(provider);
+        let authorization = platform_db.authorization();
+        let read = platform_db.get_document("integrityDebugTokens", subject, Vec::new(), false);
+        let stored = authorization.skip(read).await?;
+        // The hash ties the row to this token, not to an earlier one that had the same ID.
+        let hash = hex::encode(Sha256::digest(token.as_bytes()));
+        let valid = stored.string("projectInternalId").as_deref() == Some(project.sequence.as_str())
+            && utopia_auth::hash_equals(stored.string_or_empty("hash").as_bytes(), hash.as_bytes());
+        return Ok(valid.then_some(provider));
     }
-    let platform = project.platforms.iter().find(|platform| platform.id == claim("platformId"))?;
-    (platform.integrity.as_deref() == Some(claim("provider"))).then_some(provider)
+    let platform = project.platforms.iter().find(|platform| platform.id == subject);
+    Ok(platform.filter(|platform| platform.integrity.as_deref() == Some(claim("provider"))).map(|_| provider))
+}
+
+/// The claims of a valid token of this project.
+fn claims(token: &str, project: &str, public_key: &[u8]) -> Option<Value> {
+    let audience = Audience::One(project.as_bytes().to_vec());
+    let check = Rs256::new(public_key).ok()?;
+    let verifier = Verifier::new(check, None, Some(&audience), Some(TYPE.as_bytes()), false, 0).ok()?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64);
+    verifier.verify(token.as_bytes(), now).ok()?;
+    // Verified, so the payload is read as it is.
+    let payload = URL_SAFE_NO_PAD.decode(token.split('.').nth(1)?).ok()?;
+    serde_json::from_slice(&payload).ok()
 }
