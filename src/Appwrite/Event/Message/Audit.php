@@ -24,13 +24,15 @@ final class Audit extends Base
         public readonly string $sdk = '',
         public readonly string $sdkVersion = '',
         public readonly string $reason = '',
+        public readonly string $keyId = '',
+        public readonly string $keyType = '',
     ) {
     }
 
     #[\Override]
     public function toArray(): array
     {
-        return [
+        $data = [
             'project' => ProjectContext::fromDocument($this->project)->toArray(),
             'user' => UserContext::fromDocument($this->user)->toArray(),
             'impersonatorUser' => UserContext::fromDocument($this->impersonatorUser)->toArray(),
@@ -44,6 +46,17 @@ final class Audit extends Base
             'sdkVersion' => $this->sdkVersion,
             'reason' => $this->reason,
         ];
+
+        // The stored API key behind the request, by id and type, never its secret.
+        // Queued only when one was used, so messages for every other request keep their size.
+        if ($this->keyId !== '') {
+            $data['key'] = [
+                '$id' => $this->keyId,
+                'type' => $this->keyType,
+            ];
+        }
+
+        return $data;
     }
 
     #[\Override]
@@ -63,6 +76,8 @@ final class Audit extends Base
             sdk: $data['sdk'] ?? '',
             sdkVersion: $data['sdkVersion'] ?? '',
             reason: $data['reason'] ?? '',
+            keyId: \is_array($data['key'] ?? null) ? (string) ($data['key']['$id'] ?? '') : '',
+            keyType: \is_array($data['key'] ?? null) ? (string) ($data['key']['type'] ?? '') : '',
         );
     }
 
@@ -82,6 +97,8 @@ final class Audit extends Base
             sdk: $context->sdk,
             sdkVersion: $context->sdkVersion,
             reason: $context->reason,
+            keyId: $context->keyId,
+            keyType: $context->keyType,
         );
     }
 }

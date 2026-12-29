@@ -181,4 +181,39 @@ final class AuditTest extends TestCase
         $this->assertTrue($message->project->isEmpty());
         $this->assertSame('', $message->resource);
     }
+
+    public function testQueuesNoKeyWithoutOne(): void
+    {
+        $this->assertArrayNotHasKey('key', $this->message()->toArray());
+        $this->assertSame('', Audit::fromArray(['event' => 'user.update'])->keyId);
+    }
+
+    public function testQueuesTheKeyByIdAndTypeOnly(): void
+    {
+        $context = new AuditContext(
+            project: new Document(['$id' => 'console']),
+            user: $this->storedUser('user-id', '7', 'Jane', 'jane@example.test'),
+            event: 'projects.create',
+            resource: 'project/project-id',
+            keyId: 'key-id',
+            keyType: 'keyAccount',
+        );
+
+        $data = \json_decode(\json_encode(Audit::fromContext($context)->toArray(), JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+
+        $this->assertSame(['$id' => 'key-id', 'type' => 'keyAccount'], $data['key']);
+
+        $message = Audit::fromArray($data);
+        $this->assertSame('key-id', $message->keyId);
+        $this->assertSame('keyAccount', $message->keyType);
+    }
+
+    public function testIgnoresAMalformedKey(): void
+    {
+        foreach (['key-id', null, 7] as $key) {
+            $message = Audit::fromArray(['event' => 'user.update', 'key' => $key]);
+            $this->assertSame('', $message->keyId);
+            $this->assertArrayNotHasKey('key', $message->toArray());
+        }
+    }
 }

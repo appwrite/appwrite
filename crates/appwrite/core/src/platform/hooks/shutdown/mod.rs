@@ -68,6 +68,8 @@ pub(in crate::platform) struct Job {
     /// behind them (`impersonatorUser`).
     audit_actor: Value,
     impersonator: Value,
+    /// The stored key behind the request, by id and type, or `None`.
+    audit_key: Option<Value>,
     /// What the audit resource's `{request.*}` and `{user.$id}` read: the
     /// route's params, and the target user's id.
     audit_request: serde_json::Map<String, Value>,
@@ -243,6 +245,7 @@ pub(in crate::platform) fn prepare(
         actor,
         audit_actor,
         impersonator,
+        audit_key: audits::key(context.key.as_ref()),
         audit_request,
         audit_user_id,
         audit_resource: context.events.audit_resource,

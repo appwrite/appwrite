@@ -26,7 +26,7 @@ impl Job {
         let Some(resource) = rendered.or_else(|| self.audit_resource.clone().filter(|r| !r.is_empty())) else {
             return;
         };
-        let message = serde_json::json!({
+        let mut message = serde_json::json!({
             "project": self.project.message_payload(),
             "user": self.audit_actor,
             "impersonatorUser": self.impersonator,
@@ -40,6 +40,9 @@ impl Job {
             "sdkVersion": self.request.sdk_version,
             "reason": self.request.reason,
         });
+        if let (Some(key), Value::Object(fields)) = (&self.audit_key, &mut message) {
+            fields.insert("key".to_owned(), key.clone());
+        }
         self.publish(&self.state.config.queue_audits, &message).await;
     }
 }
@@ -103,6 +106,22 @@ pub(super) fn actor(user: Option<&User>, key: Option<&ApiKey>, admin: bool, proj
     Value::Object(
         fields.into_iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k.to_owned(), Value::String(v))).collect(),
     )
+}
+
+/// The stored key behind the request (PHP's `$auditContext->keyId` and
+/// `keyType`), by id and type and never its secret, or `None` for a request
+/// without one. An account key's audit names its owner, so the key is told
+/// apart from a session only here.
+pub(super) fn key(key: Option<&ApiKey>) -> Option<Value> {
+    let key = key?;
+    let stored = key.stored.as_ref()?;
+    let kind = match key.kind {
+        KeyType::Standard => "keyProject",
+        KeyType::Account => "keyAccount",
+        KeyType::Organization => "keyOrganization",
+        _ => return None,
+    };
+    Some(serde_json::json!({ "$id": stored.id, "type": kind }))
 }
 
 /// The impersonator behind an audit's actor (PHP's `impersonatorUser`
@@ -209,6 +228,28 @@ mod tests {
                 sdks: Vec::new(),
             }),
         }
+    }
+
+    #[test]
+    fn a_stored_key_is_queued_by_id_and_type() {
+        assert_eq!(
+            super::key(Some(&key(KeyType::Account, "users", true))),
+            Some(json!({"$id": "key1", "type": "keyAccount"}))
+        );
+        assert_eq!(
+            super::key(Some(&key(KeyType::Standard, roles::KEYS, true))),
+            Some(json!({"$id": "key1", "type": "keyProject"}))
+        );
+        assert_eq!(
+            super::key(Some(&key(KeyType::Organization, roles::KEYS, true))),
+            Some(json!({"$id": "key1", "type": "keyOrganization"}))
+        );
+    }
+
+    #[test]
+    fn no_key_is_queued_without_a_stored_one() {
+        assert_eq!(super::key(None), None);
+        assert_eq!(super::key(Some(&key(KeyType::Ephemeral, roles::KEYS, false))), None);
     }
 
     #[test]

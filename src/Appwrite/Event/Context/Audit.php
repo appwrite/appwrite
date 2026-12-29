@@ -20,6 +20,8 @@ class Audit
         public string $event = '',
         public string $resource = '',
         public array $payload = [],
+        public string $keyId = '',
+        public string $keyType = '',
     ) {
     }
 
@@ -37,6 +39,8 @@ class Audit
             && $this->reason === ''
             && $this->event === ''
             && $this->resource === ''
-            && $this->payload === [];
+            && $this->payload === []
+            && $this->keyId === ''
+            && $this->keyType === '';
     }
 }
