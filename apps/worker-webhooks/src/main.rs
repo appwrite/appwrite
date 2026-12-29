@@ -454,6 +454,7 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
                 Ok(None) => delivered.push(webhook.id.clone()),
                 Err(infra_err) => {
                     redelivery.record(&delivered, &message_span).await;
+                    message_span.set("webhooks.delivered", delivered.len() as i64);
                     return finish_retry(message_span, "Worker", infra_err);
                 }
             }
