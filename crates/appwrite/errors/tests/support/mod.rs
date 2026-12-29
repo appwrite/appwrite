@@ -68,7 +68,10 @@ fn redis_session(stream: TcpStream, sent: Arguments, counts: Arc<Mutex<HashMap<S
         let reply: Vec<u8> = match args.first().map(|a| a.to_uppercase()).unwrap_or_default().as_str() {
             // The hits of a time limit: the count before this one.
             "EVALSHA" => {
-                let (key, limit) = (args[3].clone(), args[4].parse::<i64>().unwrap());
+                // Counted across windows (`abuse__<key>__<window start>`), so a slow run that crosses
+                // a minute boundary does not start over.
+                let key = args[3].rsplit_once("__").map_or(args[3].as_str(), |(key, _)| key).to_owned();
+                let limit = args[4].parse::<i64>().unwrap();
                 let mut counts = counts.lock().unwrap();
                 let count = counts.get(&key).copied().unwrap_or(0);
                 if count < limit {

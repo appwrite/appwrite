@@ -75,6 +75,12 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     if event.is_empty() {
         return Err(invalid("An error event needs a `message` or an `exception`."));
     }
+    // Saves the SDK an account read, and a queued retry keeps the user who raised it.
+    if event.user.id.is_empty()
+        && let Some(user) = ctx.user()
+    {
+        event.user.id = user.id.clone();
+    }
     let ip = ctx.client_ip();
     if event.user.ip_address == AUTO_IP {
         event.user.ip_address = ip.clone();
