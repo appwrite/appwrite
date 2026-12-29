@@ -15,7 +15,6 @@ use Utopia\Database\Attribute;
 use Utopia\Database\Document;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
-use Utopia\System\System;
 use Utopia\Validator\Boolean;
 
 class XList extends Base
@@ -83,7 +82,7 @@ class XList extends Base
      */
     private function frameworks(): array
     {
-        $allowList = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_FUNCTIONS_RUNTIMES', ''))));
+        $allowList = Config::getParam('runtimes-enabled')['functions'];
 
         $frameworks = [];
         foreach (Config::getParam('functionFrameworks', []) as $framework) {
