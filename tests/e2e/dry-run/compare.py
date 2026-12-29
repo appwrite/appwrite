@@ -174,9 +174,25 @@ def differences(php, rust, prefix=''):
         yield prefix[:-1], f'write={shown(php)} dry run={shown(rust)}'
 
 
-# The message of a form that is not UTF-8. A live Rust API hands such a request to PHP
-# (`InvalidFormEncoding` in appwrite_core::unported); a dry run only says so.
+# `InvalidFormEncoding` in appwrite_core::unported.
 DECLINED_FORM = 'Form field names and text values must be valid UTF-8.'
+
+
+def error_type(answer):
+    body = answer.get('body')
+    return body.get('type') if isinstance(body, dict) else None
+
+
+def declined_form(record, route):
+    """A QR sign-in whose `url` is not UTF-8. A live Rust API hands the request to PHP; a dry run only
+    says that it would."""
+    if route != 'POST /v1/account/tokens/qr':
+        return False
+    dry = record['dryRun']
+    message = lambda answer: str((answer.get('body') or {}).get('message'))
+    return (record.get('status') == dry.get('status') == 400
+            and error_type(record) == 'general_argument_invalid' and message(record).startswith('Invalid `url` param:')
+            and error_type(dry) == 'general_bad_request' and message(dry) == DECLINED_FORM)
 
 
 def passkey_option(answer, path):
@@ -199,10 +215,7 @@ def compared(write, dry, route):
     found = []
     if write.get('status') != dry.get('status'):
         found.append(('status', f"write={write.get('status')} dry run={dry.get('status')}"))
-    body = dry.get('body')
-    if write.get('status') == dry.get('status') == 400 and isinstance(body, dict) and body.get('message') == DECLINED_FORM:
-        return found
-    found.extend(differences(Scrub().value(write.get('body')), Scrub().value(body), 'body.'))
+    found.extend(differences(Scrub().value(write.get('body')), Scrub().value(dry.get('body')), 'body.'))
     if write.get('status') != 201 or dry.get('status') != 201:
         return found
     for path in DRAWN.get(route, []):
@@ -227,9 +240,10 @@ def lost_race(record, batch, route, prefix):
     dry = record['dryRun']
     # A QR token is decided once, so of concurrent decisions all but one are refused, whoever made
     # them and however they decided. Their answers name different deciders than the winner's.
-    if route == 'PATCH /v1/account/tokens/qr/:tokenId/status' and record.get('status') == 401 and dry.get('status') == 200:
-        return any(other is not record and other['path'] == record['path'] and other.get('status') == 200
-                   and not compared(other, other['dryRun'], route) for other in batch)
+    if (route == 'PATCH /v1/account/tokens/qr/:tokenId/status' and record.get('status') == 401
+            and error_type(record) == 'user_invalid_token' and dry.get('status') == 200):
+        return any(other is not record and other['method'] == record['method'] and other['path'] == record['path']
+                   and other.get('status') == 200 and not compared(other, other['dryRun'], route) for other in batch)
     for other in batch:
         if other is record or other['method'] != record['method']:
             continue
@@ -325,6 +339,9 @@ def pairs(arguments):
                 continue
             for kind in ('database', 'queues', 'pubsub'):
                 effects[kind] += len(dry['effects'].get(kind) or [])
+        if declined_form(record, route):
+            row['allowed'] += 1
+            continue
         found = compared(record, dry, matched)
         if found and lost_race(record, batches.get(record.get('batch'), []), matched, arguments.prefix):
             if allowlist.allows(route, condition='raced'):
