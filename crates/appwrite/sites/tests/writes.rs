@@ -623,7 +623,7 @@ async fn a_deployment_is_downloaded() {
     std::fs::remove_file(&output).unwrap();
     std::os::unix::fs::symlink(&source, &output).unwrap();
     let answer = stack.send("GET", &format!("{target}?type=output"), json!({})).await;
-    assert_eq!(answer.refusal(), (404, "deployment_not_found"));
+    assert_eq!(unported(&answer), Some("deploymentAccess"));
 }
 
 #[utopia_async::test]
@@ -637,6 +637,20 @@ async fn a_large_deployment_is_streamed() {
     assert!(answer.bytes == content, "{} bytes", answer.bytes.len());
     assert_eq!(answer.headers["content-type"], "application/x-tar");
     assert_eq!(answer.headers["content-disposition"], "attachment; filename=\"large-source.tar\"");
+}
+
+#[utopia_async::test]
+async fn a_running_build_is_left_to_php_without_the_jobs_service() {
+    let stack = Stack::configured("no_jobs", |config| config.jobs_secret = "".into()).await;
+    stack.deploy("run", &[]).await;
+    stack.deploy("done", &[("status", "ready".into())]).await;
+    let before = stack.rows().await;
+    let answer = stack.send("PATCH", "/v1/sites/st1/deployments/run/status", json!({})).await;
+    assert_eq!(unported(&answer), Some("deploymentAccess"));
+    assert_eq!(unported(&stack.delete("/v1/sites/st1/deployments/run").await), Some("deploymentAccess"));
+    assert_eq!(stack.rows().await, before, "a refused write changed the databases");
+    // A finished build has nothing to stop.
+    assert_eq!(stack.delete("/v1/sites/st1/deployments/done").await.status, 204);
 }
 
 #[utopia_async::test]

@@ -12,8 +12,10 @@ pub mod variables;
 use utopia_database::{Database, Document, Kind};
 
 use appwrite_core::database::documents::{Attributes, is_text};
-use appwrite_core::platform::Route;
+use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::{Error, ErrorType, Result};
+
+use crate::unported::Unported;
 
 pub const ROUTES: &[Route] = &[
     // Sites
@@ -77,6 +79,15 @@ pub(crate) fn is_reported(site: &Document, deployment: &Document) -> bool {
         && ["providerCommitHash", "providerCommentId"]
             .iter()
             .any(|attribute| !deployment.string_or_empty(attribute).is_empty())
+}
+
+/// Leaves stopping a build to PHP when this process has no access to the jobs service that runs it.
+pub(crate) fn check_jobs(context: &mut ActionContext<'_>) -> Result<()> {
+    let config = context.config();
+    if config.jobs_host.is_empty() || config.jobs_secret.expose().is_empty() {
+        return Err(context.refuse(Unported::DeploymentAccess));
+    }
+    Ok(())
 }
 
 /// Whether a write may or may not have been stored, so that it has to be read again.

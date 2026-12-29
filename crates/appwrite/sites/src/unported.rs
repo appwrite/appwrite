@@ -16,11 +16,18 @@ pub enum Unported {
     RepositoryReport,
     /// A deployed site needs its runtime restarted by the executor.
     RuntimeRestart,
+    /// A deployment whose build or file this process has no access to, which PHP may have.
+    DeploymentAccess,
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 4] =
-    [Unported::RepositoryConnection, Unported::BuildCache, Unported::RepositoryReport, Unported::RuntimeRestart];
+pub const ALL: [Unported; 5] = [
+    Unported::RepositoryConnection,
+    Unported::BuildCache,
+    Unported::RepositoryReport,
+    Unported::RuntimeRestart,
+    Unported::DeploymentAccess,
+];
 
 impl Reason for Unported {
     fn name(self) -> &'static str {
@@ -29,6 +36,7 @@ impl Reason for Unported {
             Unported::BuildCache => "buildCache",
             Unported::RepositoryReport => "repositoryReport",
             Unported::RuntimeRestart => "runtimeRestart",
+            Unported::DeploymentAccess => "deploymentAccess",
         }
     }
 
@@ -38,6 +46,7 @@ impl Reason for Unported {
             Unported::BuildCache => "Switching a site's build runtime is not served here yet.",
             Unported::RepositoryReport => "Reporting a deployment to its repository is not served here yet.",
             Unported::RuntimeRestart => "Restarting a site runtime is not served here.",
+            Unported::DeploymentAccess => "The builds and files of deployments are not reachable here.",
         }
     }
 }
@@ -49,6 +58,9 @@ mod tests {
     #[test]
     fn the_reasons_are_a_fixed_set_of_names() {
         let names: Vec<&str> = ALL.into_iter().map(Reason::name).collect();
-        assert_eq!(names, ["repositoryConnection", "buildCache", "repositoryReport", "runtimeRestart"]);
+        assert_eq!(
+            names,
+            ["repositoryConnection", "buildCache", "repositoryReport", "runtimeRestart", "deploymentAccess"]
+        );
     }
 }

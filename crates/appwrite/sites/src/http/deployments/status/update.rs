@@ -52,6 +52,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     if crate::http::is_reported(&site, &deployment) {
         return Err(context.refuse(Unported::RepositoryReport));
     }
+    crate::http::check_jobs(context)?;
 
     // The jobs worker reads and writes the build's log and status under this lock
     // (`Deployments::lock()`). Either would lose the other's change to a write it did not wait for.
