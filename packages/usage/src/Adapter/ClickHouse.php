@@ -1861,11 +1861,12 @@ class ClickHouse extends SQL
      * Every row of a monthly partition expires at the same moment. With
      * ttl_only_drop_parts, ClickHouse then drops the parts whole. A per-row
      * expiry rewrites the partition each time some of its rows expire, and
-     * rebuilds every projection from the rows that are left.
+     * rebuilds every projection from the rows that are left. The expiry is in
+     * UTC, as `time` is: a bare date expires at the server's own midnight.
      */
     private function getRetentionExpression(): string
     {
-        return "toStartOfMonth(time) + INTERVAL 1 MONTH + INTERVAL {$this->retention} DAY";
+        return "toDateTime(toStartOfMonth(time) + INTERVAL 1 MONTH, 'UTC') + INTERVAL {$this->retention} DAY";
     }
 
     /**
@@ -1873,8 +1874,9 @@ class ClickHouse extends SQL
      * ALTER. CREATE TABLE IF NOT EXISTS won't add a TTL to an existing table,
      * and MODIFY TTL is a no-op when unchanged, so setup() stays re-runnable.
      * The raw events and aggregated events_daily tables share the same window;
-     * gauges are left untouched. materialize_ttl_after_modify = 0 leaves the
-     * expiry stored in existing parts as it is, so no mutation runs here.
+     * gauges are left untouched. materialize_ttl_after_modify = 1 stores a
+     * changed expiry in existing parts, in the background. With
+     * ttl_only_drop_parts that does not rewrite their rows.
      *
      * @throws Exception
      */
@@ -1888,7 +1890,7 @@ class ClickHouse extends SQL
             $this->query(
                 "ALTER TABLE {$escapedTable} "
                 . 'MODIFY TTL ' . $this->getRetentionExpression() . ' '
-                . 'SETTINGS materialize_ttl_after_modify = 0'
+                . 'SETTINGS materialize_ttl_after_modify = 1'
             );
             return;
         }

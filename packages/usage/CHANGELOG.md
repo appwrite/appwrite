@@ -32,7 +32,7 @@
 ### Changed
 
 - Retention drops whole months. The events and `events_daily` TTL is now
-  `toStartOfMonth(time) + INTERVAL 1 MONTH + INTERVAL N DAY` with
+  `toDateTime(toStartOfMonth(time) + INTERVAL 1 MONTH, 'UTC') + INTERVAL N DAY` with
   `ttl_only_drop_parts = 1`, so a row is kept for up to a month longer than the
   window and never less. The per-row TTL rewrote the oldest month and rebuilt
   its projections each time some rows expired. `setup()` moves an existing
