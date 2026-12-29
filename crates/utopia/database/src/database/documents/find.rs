@@ -19,8 +19,8 @@ use utopia_query::{CursorDirection, Method, OrderDirection, Value as QValue};
 
 use super::super::{BoxFuture, BoxStream, Database, METADATA, internal_attributes, warning};
 use super::joins::{
-    Joined, assert_join_count, assert_max, batch_size, encrypted_attribute, joined, joined_by_alias,
-    outer_join_id_selections, selected_attributes, with_join_authorization,
+    Joined, assert_join_count, assert_max, assert_no_encrypted_selection, batch_size, joined, joined_by_alias,
+    outer_join_id_selections, with_join_authorization,
 };
 use crate::adapter::Find;
 use crate::aggregation::Aggregation;
@@ -563,11 +563,8 @@ impl Database {
         joined_by_alias: &Joined,
         outer_join_ids: &[String],
     ) -> Result<Vec<Query>> {
-        // A distinct read compares stored values, and an encrypted value is stored with a random IV
-        if distinct
-            && let Some(encrypted) = encrypted_attribute(collection, &selected_attributes(selects), joined_by_alias)
-        {
-            return Err(Error::query(format!("Cannot select distinct encrypted attribute: {encrypted}")));
+        if distinct {
+            assert_no_encrypted_selection(collection, selects, joined_by_alias)?;
         }
 
         let mut queries: Vec<Query> = selects.to_vec();

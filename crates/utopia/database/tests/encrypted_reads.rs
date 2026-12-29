@@ -231,6 +231,24 @@ async fn distinct_refuses_an_encrypted_selection() {
     }
 }
 
+/// A select names a joined attribute by its alias alone, so a bare name only the join declares is unknown, encrypted or
+/// not, as in PHP.
+#[utopia_async::test]
+async fn distinct_does_not_resolve_a_bare_name_to_a_join() {
+    let (reader, _writer) = databases().await;
+    let attributes = vec![Attribute::string("customerId", 64), encrypted("code")];
+    let codes = Collection::create("codes", "codes", attributes, vec![], None, false, Default::default()).unwrap();
+    reader.create_collection(codes).await.unwrap();
+    let join = Query::join("codes", "k", vec![Query::on("$id", "customerId", "=")]).unwrap();
+    let queries = vec![join, Query::distinct(), Query::select(["code"])];
+
+    let read = utopia_database::PermissionType::Read;
+    let refused = reader.find("customers", queries.clone(), read).await.unwrap_err();
+    assert_eq!(refused.to_string(), "Invalid query: Attribute not found in schema: code");
+    let refused = reader.skip_validation(reader.find("customers", queries, read)).await.unwrap_err();
+    assert_eq!(refused.to_string(), "Cannot select attributes: code");
+}
+
 /// A wildcard also selects the `$id` of the rows it covers, so no two of them are equal whatever their ciphertext:
 /// a distinct read of `alias.*` is allowed, as one of `*` is, and decodes.
 #[utopia_async::test]

@@ -589,57 +589,40 @@ pub(crate) fn joined_by_alias(joins: &[Query], joined_collections: &Joined) -> J
     out
 }
 
-/// The attributes the selects name, each once (`selectedAttributes()`).
-pub(crate) fn selected_attributes(selects: &[Query]) -> Vec<String> {
-    let mut selected: Vec<String> = Vec::new();
+/// Refuses the selects of a distinct read that name an encrypted attribute,
+/// of the collection read or, as `alias.attribute`, of a join: it compares
+/// stored values, and equal values are stored apart. `*` and `alias.*` also
+/// select the `$id`, which tells every row apart, so they are accepted
+/// (`assertNoEncryptedSelection()`).
+///
+/// Fails ([`crate::Kind::Query`]) with the first such attribute.
+pub(crate) fn assert_no_encrypted_selection(
+    collection: &Collection,
+    selects: &[Query],
+    joined_by_alias: &Joined,
+) -> Result<()> {
+    let mut encrypted: Vec<String> = Vec::new();
+    let joins = joined_by_alias.iter().map(|(alias, definition)| (alias.as_str(), definition));
+    for (alias, definition) in std::iter::once(("", collection)).chain(joins) {
+        for attribute in definition.attributes()? {
+            if attribute.filters.iter().any(|f| f == ENCRYPT) {
+                encrypted.push(match alias {
+                    "" => attribute.key.clone(),
+                    alias => format!("{alias}.{}", attribute.key),
+                });
+            }
+        }
+    }
+
     for select in selects {
         for value in select.values().values() {
             let QValue::Str(s) = value else { continue };
-            let s = String::from_utf8_lossy(s.as_bytes()).into_owned();
-            if !selected.contains(&s) {
-                selected.push(s);
+            if let Some(attribute) = encrypted.iter().find(|key| key.as_bytes() == s.as_bytes()) {
+                return Err(Error::query(format!("Cannot select distinct encrypted attribute: {attribute}")));
             }
         }
     }
-    selected
-}
-
-/// The first of the attributes, as a read's queries name them, that has the
-/// `encrypt` filter: an attribute of the collection read, `alias.attribute`
-/// of a join, or a bare name only one join declares. `None` when none has
-/// (`encryptedAttribute()`).
-pub(crate) fn encrypted_attribute(collection: &Collection, attributes: &[String], joined: &Joined) -> Option<String> {
-    // Whether `collection` declares `key` encrypted, `None` when it does not declare it.
-    let encrypted = |collection: &Collection, key: &str| {
-        collection.attributes().ok().and_then(|attributes| {
-            attributes.iter().find(|a| a.key == key).map(|a| a.filters.iter().any(|f| f == ENCRYPT))
-        })
-    };
-
-    for attribute in attributes {
-        if attribute.is_empty() {
-            continue;
-        }
-        if let Some((alias, key)) = attribute.split_once('.') {
-            if let Some(definition) = self::joined(joined, alias)
-                && encrypted(definition, key) == Some(true)
-            {
-                return Some(attribute.clone());
-            }
-            continue;
-        }
-        if let Some(main) = encrypted(collection, attribute) {
-            if main {
-                return Some(attribute.clone());
-            }
-            continue;
-        }
-        let owners: Vec<bool> = joined.iter().filter_map(|(_, definition)| encrypted(definition, attribute)).collect();
-        if owners == [true] {
-            return Some(attribute.clone());
-        }
-    }
-    None
+    Ok(())
 }
 
 /// The `alias.$id` of each outer join a select names attributes of without
