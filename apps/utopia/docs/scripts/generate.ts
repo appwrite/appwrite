@@ -610,6 +610,8 @@ function manifest(dir: string) {
 const taxonomy = JSON.parse(readFileSync(join(app, 'content/categories.json'), 'utf8')) as {
   categories: Omit<Category, 'libraries'>[]
   libraries: Record<string, string>
+  /** Libraries no crate will replace, and what Rust uses instead. */
+  unplanned: Record<string, string>
   unlisted: string[]
   debug: string[]
 }
@@ -895,7 +897,8 @@ for (const [slug, { composer, dir, version }] of packages) {
     category: taxonomy.libraries[slug] ?? '',
     // Composer descriptions are plain text, but some carry Markdown emphasis (`**easy to use**`).
     description: (composer.description ?? '').replace(/\*\*(.+?)\*\*/g, '$1'),
-    status: 'planned',
+    status: slug in taxonomy.unplanned ? 'unplanned' : 'planned',
+    ...(slug in taxonomy.unplanned ? { replacement: taxonomy.unplanned[slug] } : {}),
     php: { package: composer.name, dir, version },
     rust: null,
     classes: { rust: 0, php: dir ? declared(sources(dir)).length : null },
@@ -951,12 +954,13 @@ const graph: Graph = {
     ...[...dependents].flatMap(([target, users]) => users.map((u) => ({ source: u.slug, target, runtime: 'rust' as const, kinds: [...new Set(u.kinds)] }))),
     ...[...packages].flatMap(([source, { composer }]) => [...packages].filter(([target, t]) => target !== source && kinds(composer, t.composer.name).length).map(([target, t]) => ({ source, target, runtime: 'php' as const, kinds: kinds(composer, t.composer.name) }))),
     // Appwrite reaches a library through PHP either way; the edge says which runtime answers.
-    ...summaries.filter((l) => usage.get(l.slug)).map((l) => ({ source: 'appwrite', target: l.slug, runtime: l.status === 'planned' ? ('php' as const) : ('rust' as const), kinds: ['normal' as const] })),
+    ...summaries.filter((l) => usage.get(l.slug)).map((l) => ({ source: 'appwrite', target: l.slug, runtime: l.status === 'planned' || l.status === 'unplanned' ? ('php' as const) : ('rust' as const), kinds: ['normal' as const] })),
   ],
 }
 write('graph.json', graph)
 
-const on = summaries.filter((l) => l.php && l.status !== 'planned')
-console.log(`generate: ${on.length} of ${summaries.filter((l) => l.php).length} libraries on Rust, ${index.classes.rust} PHP classes served, ${summaries.reduce((n, l) => n + l.counts.items, 0)} documented items → ${relative(root, out)}`)
+const moving = summaries.filter((l) => l.php && l.status !== 'unplanned')
+const on = moving.filter((l) => l.status !== 'planned')
+console.log(`generate: ${on.length} of ${moving.length} libraries on Rust, ${index.classes.rust} PHP classes served, ${summaries.reduce((n, l) => n + l.counts.items, 0)} documented items → ${relative(root, out)}`)
 // Keep the timestamp of a failed run from hiding stale data.
 if (!statSync(join(out, 'index.json')).size) throw new Error('generate: wrote an empty index')

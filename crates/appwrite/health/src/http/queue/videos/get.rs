@@ -16,7 +16,7 @@ pub(crate) const ROUTE: Route = route!(
     group: "",
     auth: &[],
     params: Params, responses: &[ok!("healthQueue")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
