@@ -4190,6 +4190,27 @@ final class DatabasesCustomServerTest extends Scope
 
         // `total=false` reads the documents cached with a total: the same field.
         $this->crossRead($databaseId, $secured, $key, [], $php, $this->rust, 'no total', '&total=false');
+        // Related rows are cached the same way, nested in the ones listed.
+        $keepers = $this->create($key, $this->getContainerUrl($databaseId), [
+            'collectionId' => Id::unique(),
+            'name' => 'Keepers',
+            'permissions' => [Permission::read(Role::any())],
+        ]);
+        $this->create($key, $this->getSchemaUrl($databaseId, $keepers, 'string'), ['key' => 'pin', 'size' => 256, 'required' => false, 'encrypt' => true]);
+        $this->waitForAttribute($databaseId, $keepers, 'pin');
+        $this->create($key, $this->getSchemaUrl($databaseId, $secured, 'relationship'), ['relatedCollectionId' => $keepers, 'type' => 'manyToOne', 'key' => 'keeper']);
+        $this->waitForAttribute($databaseId, $secured, 'keeper');
+        $this->create($key, $this->getRecordUrl($databaseId, $keepers), ['documentId' => 'k1', 'data' => ['pin' => 'related plaintext']]);
+        $update = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $secured, 'd1'), $key, ['data' => ['keeper' => 'k1']]);
+        $this->assertSame(200, $update['headers']['status-code'], \json_encode($update['body']));
+        $nested = [Query::equal('$id', ['d1'])->toString(), Query::select(['*', 'keeper.*'])->toString()];
+        foreach ([[$php, $this->rust], [$this->rust, $php]] as [$writer, $reader]) {
+            $this->crossRead($databaseId, $secured, $key, $nested, $writer, $reader, 'nested rows');
+            $row = $this->read($reader, $this->target($databaseId, $secured, $nested, ''), $key)['body']['documents'][0];
+            $this->assertSame('own plaintext', $row['secret']);
+            $this->assertSame('related plaintext', $row['keeper']['pin']);
+        }
+
         // TablesDB lists rows through the same cache.
         $this->crossRead($databaseId, $secured, $key, [], $this->rust, $php, 'rows', '', true);
 
@@ -4239,12 +4260,20 @@ final class DatabasesCustomServerTest extends Scope
         $this->assertNotNull($key, $case . ': nothing cached');
         $fields = $this->fields($collectionId);
         $empty = $written['body'][$rows ? 'rows' : 'documents'] === [];
-        $types = \array_map(fn (string $field): string => \substr($field, \strrpos($field, ':') + 1), \array_keys($fields));
+        // `<prefix>:documents:2:<schema>`, `<prefix>:operations:2:<schema>` and `<prefix>:total`
+        $types = \array_map(fn (string $field): string => match (true) {
+            \str_ends_with($field, ':total') => 'total',
+            default => \implode(':', \array_slice(\explode(':', $field), -3, 2)),
+        }, \array_keys($fields));
         $this->assertSame(match (true) {
             $empty => ['total'],
-            \str_contains($extra, 'total=false') => ['documents', 'operations'],
-            default => ['documents', 'operations', 'total'],
+            \str_contains($extra, 'total=false') => ['documents:2', 'operations:2'],
+            default => ['documents:2', 'operations:2', 'total'],
         }, $types, $case);
+        // Encrypted values are cached as they are stored.
+        foreach ($fields as $value) {
+            $this->assertStringNotContainsString(\bin2hex('plaintext'), $value, $case);
+        }
 
         $served = $this->read($reader, $target, $headers);
         $this->assertSame(200, $served['headers']['status-code'], $case . ': ' . \json_encode($served['body']));
@@ -4387,6 +4416,7 @@ final class DatabasesCustomServerTest extends Scope
             ['string', ['key' => 'title', 'size' => 255, 'required' => true]],
             ['string', ['key' => 'path', 'size' => 2048, 'required' => false, 'default' => 'a/b\\c "q" ü']],
             ['string', ['key' => 'nom', 'size' => 64, 'required' => false, 'array' => true]],
+            ['string', ['key' => 'secret', 'size' => 256, 'required' => false, 'encrypt' => true]],
             ['integer', ['key' => 'count', 'required' => false, 'min' => -1000, 'max' => 9007199254740993, 'default' => 0]],
             ['float', ['key' => 'ratio', 'required' => false, 'min' => -1.5, 'max' => 1e10, 'default' => 2.0]],
             ['boolean', ['key' => 'done', 'required' => false, 'default' => false]],
@@ -4405,7 +4435,7 @@ final class DatabasesCustomServerTest extends Scope
         $this->waitForIndex($databaseId, $collectionId, 'mixed');
 
         $documents = [
-            ['d1', ['title' => 'Dune/1', 'path' => 'a/b', 'nom' => ['naïve', '日本', '😀'], 'count' => 9007199254740993, 'ratio' => 0.1, 'done' => true, 'when' => '2024-02-01T00:00:00.000+00:00', 'kind' => 'a/b'], [Permission::read(Role::any())]],
+            ['d1', ['title' => 'Dune/1', 'path' => 'a/b', 'nom' => ['naïve', '日本', '😀'], 'secret' => 'own plaintext', 'count' => 9007199254740993, 'ratio' => 0.1, 'done' => true, 'when' => '2024-02-01T00:00:00.000+00:00', 'kind' => 'a/b'], [Permission::read(Role::any())]],
             ['d2', ['title' => '50%_off', 'path' => 'naïve 日本 😀', 'nom' => [], 'count' => -1, 'ratio' => -1.0E-7, 'kind' => 'ü'], [Permission::read(Role::team($team))]],
             ['d3', ['title' => 'a/x', 'count' => 3, 'ratio' => 2.0, 'when' => '2030-01-01T05:00:00.000+05:00'], [Permission::read(Role::label('beta'))]],
             ['d4', ['title' => 'Emma', 'count' => 4, 'ratio' => 1.5], [Permission::read(Role::users())]],

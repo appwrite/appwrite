@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -36,6 +37,32 @@ pub fn read_from(namespace: &str, open: OpenPlatform) {
     *PLATFORM.write().unwrap_or_else(|e| e.into_inner()) = Some(platform);
     // Their handles are the previous platform's.
     PLATFORMS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    UNWRAPPED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// `Project\Keys::TTL`: how long an unwrapped key is used for before its row is read again.
+const TTL: Duration = Duration::from_secs(60);
+
+/// An unwrapped key, and when its row is read again.
+struct Unwrapped {
+    key: Zeroizing<[u8; 32]>,
+    expires: Instant,
+}
+
+/// `Project\Keys::$unwrapped`: the keys each caller handle has unwrapped, by the id of their row.
+/// In memory only, for one request or queue message: a closed handle's keys are never used again
+/// and are dropped by the next lookup, as an expired one is.
+static UNWRAPPED: LazyLock<Mutex<HashMap<WeakDatabase, HashMap<String, Unwrapped>>>> = LazyLock::new(Mutex::default);
+
+/// The key of row `id` that `caller` unwrapped less than [`TTL`] ago.
+fn unwrapped(caller: &WeakDatabase, id: &str) -> Option<Zeroizing<[u8; 32]>> {
+    let now = Instant::now();
+    let mut handles = UNWRAPPED.lock().unwrap_or_else(|e| e.into_inner());
+    handles.retain(|caller, keys| {
+        keys.retain(|_, kept| kept.expires > now);
+        !keys.is_empty() && caller.upgrade().is_some()
+    });
+    handles.get(caller)?.get(id).map(|kept| kept.key.clone())
 }
 
 /// The wrapper `Wrapper\Env` names on the rows it seals.
@@ -48,8 +75,9 @@ const ALGORITHM: &str = "aes-256-gcm";
 /// means AES-256-GCM with that key, so there is no `method` or `version`.
 const FIELDS: [&str; 4] = ["data", "iv", "tag", "key"];
 
-/// A `projectKeys` row's wrapped key and what it is wrapped with and for. Nothing is kept in
-/// process memory: a kept version would outlive a rotation's switch, a kept row a re-wrap.
+/// A `projectKeys` row's wrapped key and what it is wrapped with and for. Neither the row nor the
+/// project's current version is kept in process memory, only the unwrapped key ([`UNWRAPPED`]): a
+/// kept version would outlive a rotation's switch.
 struct Row {
     wrapped_key: String,
     wrapper: String,
@@ -173,7 +201,7 @@ pub async fn encrypt(
         Some(version) => version,
         None => current(&platform, &project).await?,
     };
-    let key = key(&platform, &project, version).await?;
+    let key = key(&platform, database, &project, version).await?;
     let iv = <[u8; 12]>::try_from(utopia_auth::random_bytes(12).as_slice()).map_err(|_| "IV is not 12 bytes.")?;
     Ok(seal(&key, &iv, plain, &project, version))
 }
@@ -302,7 +330,7 @@ pub async fn decrypt(
         return Err(format!("Encrypted value of {name} is malformed."));
     };
 
-    let key = key(&platform, &project, version).await?;
+    let key = key(&platform, database, &project, version).await?;
     crypto::open_with_project_key(&key, data, &iv, &tag)
         .ok_or_else(|| format!("Encrypted value of {name} does not decrypt with project key {key_id}."))
 }
@@ -339,7 +367,7 @@ pub async fn file_key(
         return Err(format!("Unable to unwrap the key of file {file_id}: it is not wrapped by a key of this project."));
     };
 
-    let project_key = key(platform, project_internal_id, version)
+    let project_key = key(platform, platform, project_internal_id, version)
         .await
         .map_err(|e| format!("Unable to load the project key: {e}"))?;
 
@@ -372,9 +400,18 @@ fn bytes<const N: usize>(hex: &Value) -> Option<[u8; N]> {
 }
 
 /// `Project\Keys::get()` and `Project\Cipher::key()`: the unwrapped key of `version` of the
-/// project `project_internal_id`.
-async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Result<Zeroizing<[u8; 32]>, String> {
+/// project `project_internal_id`, read from `platform` once in [`TTL`] for the handle `caller`.
+async fn key(
+    platform: &Database,
+    caller: &Database,
+    project_internal_id: &str,
+    version: u64,
+) -> Result<Zeroizing<[u8; 32]>, String> {
     let id = format!("{project_internal_id}-{version}");
+    let caller = caller.downgrade();
+    if let Some(key) = unwrapped(&caller, &id) {
+        return Ok(key);
+    }
     let stored = platform
         .authorization()
         .skip(platform.get_document("projectKeys", &id, vec![], false))
@@ -392,7 +429,16 @@ async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Re
     }
     let context = format!("appwrite/project-key/1|{project_internal_id}|{version}");
     let key = crypto::unwrap_project_key(&row.wrapped_key, &row.wrapper_version, &context)?;
-    <[u8; 32]>::try_from(key.as_slice()).map(Zeroizing::new).map_err(|_| format!("Project key {id} is not 32 bytes."))
+    let key = <[u8; 32]>::try_from(key.as_slice())
+        .map(Zeroizing::new)
+        .map_err(|_| format!("Project key {id} is not 32 bytes."))?;
+    // A key read in a transaction may be rolled back with it.
+    if !platform.adapter().in_transaction() {
+        let kept = Unwrapped { key: key.clone(), expires: Instant::now() + TTL };
+        let mut handles = UNWRAPPED.lock().unwrap_or_else(|e| e.into_inner());
+        handles.entry(caller).or_default().insert(id, kept);
+    }
+    Ok(key)
 }
 
 #[cfg(test)]

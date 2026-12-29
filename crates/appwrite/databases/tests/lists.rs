@@ -208,11 +208,11 @@ async fn a_ttl_serves_the_list_from_the_cache() {
     assert_eq!(cached(&miss).as_deref(), Some("miss"));
     let key = cache.keys().into_iter().find(|k| k.contains(":collection:books") && !k.ends_with(":version")).unwrap();
     assert!(key.starts_with("default-cache:") && key.contains(":database:"), "{key}");
-    // `documents`, `operations`, then `total`, each under the version (none was taken yet).
+    // `documents:2`, `operations:2`, then `total`, each under the version (none was taken yet).
     let fields = cache.fields(&key);
     assert_eq!(fields.len(), 3, "{fields:?}");
-    assert!(fields[0].starts_with(':') && fields[0].ends_with(":documents"), "{fields:?}");
-    assert!(fields[1].ends_with(":operations") && fields[2].ends_with(":total"), "{fields:?}");
+    assert!(fields[0].starts_with(':') && fields[0].ends_with(":documents:2"), "{fields:?}");
+    assert!(fields[1].ends_with(":operations:2") && fields[2].ends_with(":total"), "{fields:?}");
     assert_eq!(cache.value(&key, &fields[2]), Some(php_std::Value::from("2")));
     assert_eq!(
         cache.value(&key, &fields[1]),
