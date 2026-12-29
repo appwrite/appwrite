@@ -92,7 +92,8 @@ pub fn clean_filename(file: &str) -> String {
     let mut rest = name;
     let mut first = true;
     while !rest.is_empty() {
-        let end = rest[1..].find(['.', '-']).map_or(rest.len(), |at| at + 1);
+        let skip = rest.chars().next().map_or(0, char::len_utf8);
+        let end = rest[skip..].find(['.', '-']).map_or(rest.len(), |at| at + skip);
         let (piece, tail) = rest.split_at(end);
         let word = piece.trim_start_matches(['.', '-']);
         if first || tail.is_empty() || !is_content_hash(word) {
@@ -308,6 +309,7 @@ mod tests {
         assert_eq!(at("/_app/immutable/chunks/xyz-1a2b3c4d.js").parts[2], "/_app/immutable/chunks/xyz.js:run");
         assert_eq!(at("react-dom.production.min.js").parts[2], "react-dom.production.min.js:run");
         assert_eq!(at("app.v2.js").parts[2], "app.v2.js:run");
+        assert_eq!(at("/src/é.js").parts[2], "/src/é.js:run");
     }
 
     #[test]

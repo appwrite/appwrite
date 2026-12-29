@@ -144,7 +144,7 @@ async fn events_of_one_fingerprint_are_one_issue_written_in_one_insert() {
     let db = database().await;
     let projects = Projects(Some(db.clone()));
     let counts = r#"{"issueId":"ID","events":"2","users":"1","lastSeen":"2026-12-29 10:00:00.000"}"#;
-    let (clickhouse, requests) = clickhouse(&[(200, ""), (200, counts)]).await;
+    let (clickhouse, requests) = clickhouse(&[(200, ""), (200, ""), (200, counts)]).await;
     let state = State {
         config: &config,
         clickhouse: &clickhouse,
@@ -166,16 +166,17 @@ async fn events_of_one_fingerprint_are_one_issue_written_in_one_insert() {
     assert_eq!((releases.len(), text(&releases[0], "environment")), (1, "production".to_owned()));
 
     let requests = requests.lock().unwrap().clone();
-    assert_eq!(requests.len(), 2, "one insert, then one read of the counts");
-    assert!(requests[0].0.contains("errors_events"), "{}", requests[0].0);
-    let rows: Vec<Json> = requests[0].1.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
-    assert_eq!(event_ids(&requests[0].1), [format!("{:0>32}", 1), format!("{:0>32}", 2)]);
+    assert_eq!(requests.len(), 3, "a look for stored events, one insert, then one read of the counts");
+    assert!(requests[0].1.contains("eventId IN"), "{}", requests[0].1);
+    assert!(requests[1].0.contains("errors_events"), "{}", requests[1].0);
+    let rows: Vec<Json> = requests[1].1.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_eq!(event_ids(&requests[1].1), [format!("{:0>32}", 1), format!("{:0>32}", 2)]);
     for row in &rows {
         assert_eq!((&row["projectId"], &row["issueId"]), (&json!("1"), &json!(issue.id())));
         assert_eq!((&row["retentionDays"], &row["groupingVersion"]), (&json!(30), &json!("2026-12")));
         assert_eq!((&row["ip"], &row["country"], &row["handled"]), (&json!("ab"), &json!("DE"), &json!(1)));
     }
-    assert!(requests[1].1.contains("errors_issue_hourly"), "{}", requests[1].1);
+    assert!(requests[2].1.contains("errors_issue_hourly"), "{}", requests[2].1);
 }
 
 #[tokio::test]
@@ -203,7 +204,7 @@ async fn the_issue_takes_its_counts_from_the_rollup_at_most_once_a_minute() {
         .unwrap();
 
     let counts = format!(r#"{{"issueId":"{issue}","events":"7","users":3,"lastSeen":"2026-12-29 11:00:00.000"}}"#);
-    let (clickhouse, requests) = clickhouse(&[(200, ""), (200, &counts), (200, "")]).await;
+    let (clickhouse, requests) = clickhouse(&[(200, ""), (200, ""), (200, &counts), (200, ""), (200, "")]).await;
     let state = State { clickhouse: &clickhouse, ..state };
     assert_eq!(flush(&state, vec![held(message("1", "boom", ""))]).await, Ok(Vec::new()));
     let row = db.get_document("errorIssues", &issue, Vec::new(), false).await.unwrap();
@@ -211,7 +212,7 @@ async fn the_issue_takes_its_counts_from_the_rollup_at_most_once_a_minute() {
     assert!(text(&row, "lastSeen").starts_with("2026-12-29T11:00:00"), "{}", text(&row, "lastSeen"));
 
     assert_eq!(flush(&state, vec![held(message("2", "boom", ""))]).await, Ok(Vec::new()));
-    assert_eq!(requests.lock().unwrap().len(), 3, "the second batch reads no counts");
+    assert_eq!(requests.lock().unwrap().len(), 5, "the second batch reads no counts");
 }
 
 #[tokio::test]
@@ -219,7 +220,7 @@ async fn a_newer_build_reopens_a_resolved_issue_and_an_older_one_does_not() {
     let config = config();
     let db = database().await;
     let projects = Projects(Some(db.clone()));
-    let (clickhouse, _) = clickhouse(&[(200, ""), (200, ""), (200, ""), (200, "")]).await;
+    let (clickhouse, _) = clickhouse(&[(200, ""); 7]).await;
     let state = State {
         config: &config,
         clickhouse: &clickhouse,
@@ -257,8 +258,8 @@ async fn a_refused_row_fails_only_its_message() {
     let config = config();
     let db = database().await;
     let projects = Projects(Some(db.clone()));
-    // The batch, then each message on its own, then the counts of the stored one.
-    let (clickhouse, requests) = clickhouse(&[(400, ""), (200, ""), (400, ""), (200, "")]).await;
+    // The look for stored events, the batch, then each message on its own, then the counts of the stored one.
+    let (clickhouse, requests) = clickhouse(&[(200, ""), (400, ""), (200, ""), (400, ""), (200, "")]).await;
     let state = State {
         config: &config,
         clickhouse: &clickhouse,
@@ -271,12 +272,12 @@ async fn a_refused_row_fails_only_its_message() {
     assert_eq!(flush(&state, batch).await, Ok(vec![(1, utopia_queue::Failure::Permanent)]));
 
     let requests = requests.lock().unwrap().clone();
-    let inserts: Vec<Vec<String>> = requests[..3].iter().map(|(_, body)| event_ids(body)).collect();
+    let inserts: Vec<Vec<String>> = requests[1..4].iter().map(|(_, body)| event_ids(body)).collect();
     assert_eq!(
         inserts,
         [vec![format!("{:0>32}", 1), format!("{:0>32}", 2)], vec![format!("{:0>32}", 1)], vec![format!("{:0>32}", 2)]]
     );
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 5);
 }
 
 #[tokio::test]
@@ -284,7 +285,7 @@ async fn a_failed_insert_is_retried_and_its_retry_makes_no_second_issue() {
     let config = config();
     let db = database().await;
     let projects = Projects(Some(db.clone()));
-    let (clickhouse, requests) = clickhouse(&[(500, ""), (200, ""), (200, "")]).await;
+    let (clickhouse, requests) = clickhouse(&[(200, ""), (500, ""), (200, ""), (200, ""), (200, "")]).await;
     let state = State {
         config: &config,
         clickhouse: &clickhouse,
@@ -295,13 +296,35 @@ async fn a_failed_insert_is_retried_and_its_retry_makes_no_second_issue() {
 
     let failed = flush(&state, vec![held(message("1", "boom", "1.0")), Held::Noise]).await;
     assert_eq!(failed, Ok(vec![(0, utopia_queue::Failure::Retry)]), "noise is acknowledged");
-    assert_eq!(requests.lock().unwrap().len(), 1, "no counts are read for an event not stored");
+    assert_eq!(requests.lock().unwrap().len(), 2, "no counts are read for an event not stored");
 
     // A restarted worker starts with nothing cached.
     let state = State { issues: Issues::default(), releases: Releases::default(), ..state };
     assert_eq!(flush(&state, vec![held(message("1", "boom", "1.0"))]).await, Ok(Vec::new()));
     assert_eq!(rows(&db, "errorIssues").await.len(), 1);
     assert_eq!(rows(&db, "errorReleases").await.len(), 1);
+}
+
+#[tokio::test]
+async fn an_event_already_stored_or_repeated_is_written_once() {
+    let config = config();
+    let db = database().await;
+    let projects = Projects(Some(db.clone()));
+    let stored = format!(r#"{{"eventId":"{:0>32}"}}"#, 1);
+    let (clickhouse, requests) = clickhouse(&[(200, &stored), (200, ""), (200, "")]).await;
+    let state = State {
+        config: &config,
+        clickhouse: &clickhouse,
+        store: &projects,
+        issues: Issues::default(),
+        releases: Releases::default(),
+    };
+
+    let batch = vec![held(message("1", "boom", "")), held(message("2", "boom", "")), held(message("2", "boom", ""))];
+    assert_eq!(flush(&state, batch).await, Ok(Vec::new()));
+
+    let requests = requests.lock().unwrap().clone();
+    assert_eq!(event_ids(&requests[1].1), [format!("{:0>32}", 2)]);
 }
 
 #[tokio::test]
@@ -407,16 +430,16 @@ async fn a_failed_insert_is_retried_not_acknowledged() {
     let mut bot = message("2", "boom", "");
     bot.client.user_agent = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)".into();
     publish(&js, &queue, serde_json::to_value(bot).unwrap()).await;
-    // The failed insert, its retry, and the counts after it.
-    let (clickhouse, requests) = clickhouse(&[(500, ""), (200, ""), (200, "")]).await;
+    // Each attempt looks for stored events first: the failed insert, its retry, and the counts after it.
+    let (clickhouse, requests) = clickhouse(&[(200, ""), (500, ""), (200, ""), (200, ""), (200, "")]).await;
     let config = config();
 
-    run(&config, &clickhouse, &projects, &worker, until(|| requests.lock().unwrap().len() == 3)).await;
+    run(&config, &clickhouse, &projects, &worker, until(|| requests.lock().unwrap().len() == 5)).await;
 
     assert_eq!(left(&js, &queue).await, (0, 1), "the stored event is acknowledged, the empty message dead");
     let requests = requests.lock().unwrap().clone();
-    assert_eq!(event_ids(&requests[0].1), event_ids(&requests[1].1), "the retry writes the same row");
-    assert_eq!(event_ids(&requests[1].1), [format!("{:0>32}", 1)]);
+    assert_eq!(event_ids(&requests[1].1), event_ids(&requests[3].1), "the retry writes the same row");
+    assert_eq!(event_ids(&requests[3].1), [format!("{:0>32}", 1)]);
     assert_eq!(rows(&db, "errorIssues").await.len(), 1);
     remove(&js, &queue).await;
 }
@@ -430,9 +453,9 @@ async fn a_refused_row_dead_letters_only_its_message() {
     let projects = Projects(Some(database().await));
     publish(&js, &queue, serde_json::to_value(message("1", "one", "")).unwrap()).await;
     publish(&js, &queue, serde_json::to_value(message("2", "two", "")).unwrap()).await;
-    let (clickhouse, requests) = clickhouse(&[(400, ""), (200, ""), (400, ""), (200, "")]).await;
+    let (clickhouse, requests) = clickhouse(&[(200, ""), (400, ""), (200, ""), (400, ""), (200, "")]).await;
 
-    run(&config(), &clickhouse, &projects, &worker, until(|| requests.lock().unwrap().len() == 4)).await;
+    run(&config(), &clickhouse, &projects, &worker, until(|| requests.lock().unwrap().len() == 5)).await;
 
     assert_eq!(left(&js, &queue).await, (0, 1), "only the second is dead-lettered");
     remove(&js, &queue).await;

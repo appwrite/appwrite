@@ -1,13 +1,36 @@
 //! An event as its `errors_events` row (`Appwrite\Errors\Adapter\ClickHouse`).
 
+use std::collections::HashSet;
+
 use appwrite_errors::event::Message;
 use appwrite_errors::fingerprint::{Fingerprint, GROUPING_VERSION};
 use serde_json::{Value as Json, json};
+use utopia_clickhouse::Client as ClickHouse;
 
 use crate::releases::Release;
 
 /// The table the worker writes. Its materialized view fills `errors_issue_hourly`.
 pub const TABLE: &str = "errors_events";
+
+/// Which of a project's `ids` are already stored, so a client's retry of an event is written once.
+pub async fn stored(clickhouse: &ClickHouse, project: &str, ids: &[&str]) -> Result<HashSet<String>, String> {
+    let sql = format!(
+        "SELECT DISTINCT eventId FROM {TABLE} WHERE projectId = {{project:String}} AND eventId IN {{ids:Array(String)}} \
+         FORMAT JSONEachRow"
+    );
+    // Event IDs are validated as 32 hex characters, so they need no escaping.
+    let list: Vec<String> = ids.iter().map(|id| format!("'{id}'")).collect();
+    let params = [("project".to_owned(), project.to_owned()), ("ids".to_owned(), format!("[{}]", list.join(",")))];
+    let body = clickhouse.select(&sql, &params).await.map_err(|e| e.to_string())?;
+    String::from_utf8_lossy(&body)
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let row: Json = serde_json::from_str(line).map_err(|e| format!("stored: {e}"))?;
+            Ok(row["eventId"].as_str().unwrap_or_default().to_owned())
+        })
+        .collect()
+}
 
 /// The row of `message`'s event, grouped into `issue`. `retention` is in days.
 pub fn row(message: &Message, issue: &str, fingerprint: &Fingerprint, release: &Release, retention: u64) -> Json {

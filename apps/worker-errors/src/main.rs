@@ -21,7 +21,7 @@ mod insert;
 mod issues;
 mod releases;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -246,6 +246,15 @@ impl<S: Store> Batch for Events<'_, S> {
         let mut chunks: Vec<(usize, Vec<u8>)> = Vec::new();
         let mut seen: HashMap<usize, ((String, String), Seen)> = HashMap::new();
         let noise = self.held.iter().filter(|held| matches!(held, Held::Noise)).count();
+        let mut ids: HashMap<&str, Vec<&str>> = HashMap::new();
+        for held in &self.held {
+            if let Held::Event(item) = held {
+                ids.entry(item.0.project.sequence.as_str()).or_default().push(item.0.event.event_id.as_str());
+            }
+        }
+        let mut stored: HashMap<&str, Result<HashSet<String>, String>> = HashMap::new();
+        let mut written: HashSet<(&str, &str)> = HashSet::new();
+        let mut duplicates = 0_i64;
 
         for (index, held) in self.held.iter().enumerate() {
             let Held::Event(item) = held else { continue };
@@ -264,6 +273,26 @@ impl<S: Store> Batch for Events<'_, S> {
             }
             // The project is gone, and its events with it.
             let Some(Some(db)) = databases.get(&project.id) else { continue };
+            let sequence = project.sequence.as_str();
+            if !stored.contains_key(sequence) {
+                let found = insert::stored(state.clickhouse, sequence, &ids[sequence]).await;
+                stored.insert(sequence, found);
+            }
+            match &stored[sequence] {
+                Err(error) => {
+                    failed.push((index, refuse(state.config, message, error.clone(), utopia_queue::Failure::Retry)));
+                    continue;
+                }
+                Ok(found) if found.contains(&message.event.event_id) => {
+                    duplicates += 1;
+                    continue;
+                }
+                Ok(_) => {}
+            }
+            if !written.insert((sequence, message.event.event_id.as_str())) {
+                duplicates += 1;
+                continue;
+            }
             let resolved = async {
                 let release = state.releases.resolve(db, &project.sequence, &message.event).await?;
                 let issue = state.issues.resolve(db, message, fingerprint, &release).await?;
@@ -292,6 +321,7 @@ impl<S: Store> Batch for Events<'_, S> {
                 .set("message.count", self.held.len() as i64)
                 .set("events.count", chunks.len() as i64)
                 .set("events.filtered", noise as i64)
+                .set("events.duplicate", duplicates)
                 .set("message.attempt", self.attempt);
             let body: Vec<u8> = chunks.iter().flat_map(|(_, chunk)| chunk.iter().copied()).collect();
             let result = state.clickhouse.insert_json_each_row(insert::TABLE, body).await;

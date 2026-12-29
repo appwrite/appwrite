@@ -307,6 +307,7 @@ services:
       - _APP_VECTORSDB
       - _APP_EMBEDDING
       - _APP_ERRORS
+      - _APP_ERRORS_QUEUE_NAME
   # The Rust API. Traefik sends the module prefixes below to it; everything else, and any request
   # Rust declines before it commits a change, goes to the PHP API (crates/appwrite/core/src/fallback.rs).
   appwrite-rust:
@@ -499,6 +500,7 @@ services:
       - _APP_DOCUMENTSDB
       - _APP_VECTORSDB
       - _APP_ERRORS
+      - _APP_ERRORS_QUEUE_NAME
       - _APP_DB_ADAPTER_VECTORSDB
       - _APP_DB_HOST_VECTORSDB
       - _APP_DB_PORT_VECTORSDB
