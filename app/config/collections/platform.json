@@ -225,6 +225,19 @@
                 "type": "integer",
                 "default": 0,
                 "signed": false
+            },
+            {
+                "key": "privateKey",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "publicKey",
+                "type": "string",
+                "size": 16384
             }
         ],
         "indexes": [
@@ -821,6 +834,15 @@
                 "type": "string",
                 "size": 64,
                 "required": true
+            },
+            {
+                "key": "expire",
+                "type": "datetime",
+                "required": true,
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
             }
         ],
         "indexes": [
@@ -835,13 +857,6 @@
                 ],
                 "orders": [
                     "ASC"
-                ]
-            },
-            {
-                "key": "_key_hash",
-                "type": "key",
-                "attributes": [
-                    "hash"
                 ]
             }
         ]

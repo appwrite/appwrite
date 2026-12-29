@@ -98,6 +98,8 @@ pub const PROJECTS_SELECTABLE: &[&str] = &[
     "onboarding",
     "status",
     "encryptionKeyVersion",
+    "privateKey",
+    "publicKey",
 ];
 
 /// `Queries\Presences`.
