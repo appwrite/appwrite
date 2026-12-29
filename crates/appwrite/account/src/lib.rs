@@ -234,6 +234,13 @@ mod tests {
             ("POST", "/v1/account/sessions/id-token", "createIdTokenSession"),
             ("POST", "/v1/account/tokens/passkey", "createPasskeyToken"),
             ("PUT", "/v1/account/tokens/passkey", "updatePasskeyToken"),
+            ("POST", "/v1/account/devices", "createDevice"),
+            ("PATCH", "/v1/account/devices/:deviceId/session", "updateDeviceSession"),
+            ("DELETE", "/v1/account/devices/:deviceId", "deleteDevice"),
+            ("POST", "/v1/account/passkeys", "createPasskey"),
+            ("PUT", "/v1/account/passkeys/:passkeyId/verification", "updatePasskeyVerification"),
+            ("POST", "/v1/account/tokens/qr", "createQRToken"),
+            ("PATCH", "/v1/account/tokens/qr/:tokenId/status", "updateQRTokenStatus"),
         ];
         assert_eq!(routes, expected);
     }

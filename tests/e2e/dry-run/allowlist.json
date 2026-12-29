@@ -22,7 +22,7 @@
     {
         "route": "*",
         "condition": "unmatched",
-        "reason": "writes under the dry-run paths that no Rust route dry-runs (passkey registration, devices) stay on PHP alone; crates/appwrite/server/tests/dry_runs.rs keeps routes.json to every route that does"
+        "reason": "writes under the dry-run paths that no Rust route dry-runs stay on PHP alone; crates/appwrite/server/tests/dry_runs.rs keeps routes.json to every route that does"
     },
     {
         "route": "*",

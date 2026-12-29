@@ -99,6 +99,7 @@ error_types! {
     UserPhoneAlreadyExists => ("user_phone_already_exists", 409, "A user with the same phone number already exists in the current project."),
     UserSessionNotFound => ("user_session_not_found", 404, "The current user session could not be found."),
     UserDeviceNotFound => ("user_device_not_found", 404, "The requested account switching device could not be found. Create one with the create device endpoint first."),
+    UserDeviceSessionNotFound => ("user_device_session_not_found", 404, "The requested session is not held by this account switching device."),
     UserIdentityNotFound => ("user_identity_not_found", 404, "The identity could not be found. Please sign in with OAuth provider to create identity first."),
     UserTargetNotFound => ("user_target_not_found", 404, "The target could not be found."),
     UserTargetAlreadyExists => ("user_target_already_exists", 409, "A target with the same ID already exists."),

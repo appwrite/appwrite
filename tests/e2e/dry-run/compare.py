@@ -174,10 +174,19 @@ def differences(php, rust, prefix=''):
         yield prefix[:-1], f'write={shown(php)} dry run={shown(rust)}'
 
 
-def passkey_challenge(answer):
-    body = answer.get('body')
-    options = body.get('publicKey') if isinstance(body, dict) else None
-    return options.get('challenge') if isinstance(options, dict) else None
+def passkey_option(answer, path):
+    value = answer.get('body')
+    for key in ('publicKey', *path):
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+# The values each side draws at random: 32 bytes in base64url.
+DRAWN = {
+    'POST /v1/account/tokens/passkey': [('challenge',)],
+    # The user handle is drawn only while the user has no passkey, else both sides read the stored one.
+    'POST /v1/account/passkeys': [('challenge',), ('user', 'id')],
+}
 
 
 def compared(write, dry, route):
@@ -186,15 +195,19 @@ def compared(write, dry, route):
     if write.get('status') != dry.get('status'):
         found.append(('status', f"write={write.get('status')} dry run={dry.get('status')}"))
     found.extend(differences(Scrub().value(write.get('body')), Scrub().value(dry.get('body')), 'body.'))
-    if route == 'POST /v1/account/tokens/passkey' and write.get('status') == dry.get('status') == 201:
-        field = 'body.publicKey.challenge'
+    if write.get('status') != 201 or dry.get('status') != 201:
+        return found
+    for path in DRAWN.get(route, []):
+        field = '.'.join(('body', 'publicKey', *path))
+        values = [passkey_option(answer, path) for answer in (write, dry)]
+        if path != ('challenge',) and values[0] == values[1]:
+            continue
         found = [(key, what) for key, what in found if key != field]
-        challenges = [passkey_challenge(answer) for answer in (write, dry)]
         if not all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]', value)
-                   for value in challenges):
-            found.append((field, 'expected a 32-byte base64url challenge on both sides'))
-        elif challenges[0] == challenges[1]:
-            found.append((field, 'expected independently generated challenges'))
+                   for value in values):
+            found.append((field, 'expected 32 bytes in base64url on both sides'))
+        elif values[0] == values[1]:
+            found.append((field, 'expected independently drawn values'))
     return found
 
 

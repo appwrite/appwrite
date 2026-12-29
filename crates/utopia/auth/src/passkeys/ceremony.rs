@@ -1023,10 +1023,7 @@ impl Ceremony {
                     ("displayName", Value::Str(Str::copy_from(display_name))),
                 ])),
             ),
-            (
-                "pubKeyCredParams",
-                Value::Array([params(Algorithm::Es256), params(Algorithm::Rs256)].into_iter().collect()),
-            ),
+            ("pubKeyCredParams", Value::Array(Algorithm::ALL.into_iter().map(params).collect())),
             (
                 "authenticatorSelection",
                 Value::Array(object(vec![

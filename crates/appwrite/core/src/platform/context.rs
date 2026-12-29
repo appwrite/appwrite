@@ -144,6 +144,8 @@ pub struct Context {
     /// metrics actions add, in the order they happened.
     pub listened: Arc<Mutex<Listened>>,
     pub response_headers: Vec<(&'static str, String)>,
+    /// Cookies every answer carries, the one of a failed request too.
+    pub response_cookies: Vec<utopia_http::Cookie>,
     /// Whether the security headers (`Server`, `X-Content-Type-Options`,
     /// HSTS) apply. PHP's `general.php` adds them after it resolved the
     /// project, the mode and the API key; an error before that is sent
@@ -260,6 +262,7 @@ impl Context {
             events: EventState::default(),
             listened: Arc::default(),
             response_headers: Vec::new(),
+            response_cookies: Vec::new(),
             db: None,
             platform_db: OnceLock::new(),
             auth_device: None,
@@ -573,6 +576,22 @@ impl Context {
         }
     }
 
+    /// The same for the device that shows a QR token: what was decided, never by whom.
+    pub async fn realtime_qr_token(&self, token_id: &str, status: &str) {
+        let pattern = "qrTokens.[tokenId].update";
+        let params = [("tokenId".to_owned(), token_id.to_owned())];
+        let Ok(events) = crate::event::generate_events(pattern, &params) else { return };
+        let Some(target) = crate::event::realtime_target(pattern, &params, None) else { return };
+        let payload = serde_json::json!({"tokenId": token_id, "status": status});
+        let Ok(payload) = serde_json::value::to_raw_value(&payload) else { return };
+        let Some(message) = crate::event::realtime_message(&self.project.id, &target, None, &events, &payload) else {
+            return;
+        };
+        if let Err(e) = self.state.publish("realtime", &message).await {
+            tracing::warn!(error = %e, "realtime publish failed");
+        }
+    }
+
     /// Publishes a console user's own event to their realtime connections, now.
     pub async fn console_event<T: Serialize>(
         &self,
@@ -730,6 +749,9 @@ impl Context {
     pub fn send(&mut self, mut response: Response) {
         for (k, v) in &self.response_headers {
             response.add(k, v);
+        }
+        for cookie in &self.response_cookies {
+            response.add_cookie(cookie.clone());
         }
         self.sent_secured = self.secured;
         self.sent = Some(response);

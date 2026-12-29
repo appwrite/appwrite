@@ -704,6 +704,9 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
     for (k, v) in &context.response_headers {
         response.add(k, v);
     }
+    for cookie in &context.response_cookies {
+        response.add_cookie(cookie.clone());
+    }
     // Errors' `no-cache` headers come next: [`super::layers::NoCacheLayer`].
     send(context, response, api || s3, true)
 }

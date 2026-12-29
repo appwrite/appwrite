@@ -246,7 +246,7 @@ impl ApiKey {
 /// Whether a session was created at or before `invalidated_at`
 /// (`auths.sessionsInvalidatedAt`, in the API's date format): PHP compares
 /// `DateTime::formatTz($session->getCreatedAt()) <= $invalidatedAt`.
-fn invalidated(created_at: Option<Timestamp>, invalidated_at: Option<&str>) -> bool {
+pub fn invalidated(created_at: Option<Timestamp>, invalidated_at: Option<&str>) -> bool {
     let Some(invalidated_at) = invalidated_at else { return false };
     created_at.as_ref().map(Timestamp::format_tz).unwrap_or_default().as_str() <= invalidated_at
 }
