@@ -67,19 +67,19 @@ impl EncryptedRows {
     }
 
     /// `isCacheable()`: whether the rows can be decrypted after they were read. Another filter on
-    /// an encrypted attribute would have decoded the stored value. PHP refuses to group by an
-    /// encrypted attribute; here its groups are read, decrypted, and not cached.
+    /// an encrypted attribute would have decoded the stored value. PHP refuses to group by or
+    /// aggregate an encrypted attribute; here such a list is read and not cached.
     pub fn is_cacheable(&self, parsed: &ParsedQuery) -> Result<bool> {
         for collection in self.collections.values() {
             for attribute in encrypted_attributes(collection)? {
                 if attribute.filters != [FILTER] {
                     return Ok(false);
                 }
-                if parsed.is_aggregation()
-                    && parsed.group_by.iter().any(
-                        |by| matches!(by, utopia_query::Value::Str(by) if by.as_bytes() == attribute.key.as_bytes()),
-                    )
-                {
+                let grouped = parsed
+                    .group_by
+                    .iter()
+                    .any(|by| matches!(by, utopia_query::Value::Str(by) if by.as_bytes() == attribute.key.as_bytes()));
+                if grouped || parsed.aggregations.iter().any(|query| query.attribute() == attribute.key) {
                     return Ok(false);
                 }
             }

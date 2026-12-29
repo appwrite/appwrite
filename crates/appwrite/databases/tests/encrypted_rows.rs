@@ -148,6 +148,14 @@ async fn a_cached_list_holds_encrypted_values_as_stored() {
     let hit = read(&stack, &count).await;
     assert_eq!((status(&hit), &hit.raw), (Some("hit"), &miss.raw));
 
+    // Nor is one cached that reads an encrypted attribute.
+    clear(&cache).await;
+    for queries in [vec![Query::count("*", "count"), Query::group_by(["secret"])], vec![Query::max("secret", "last")]] {
+        let answer = read(&stack, &target(&queries)).await;
+        assert_eq!(status(&answer), None, "{}", answer.raw);
+        assert!(cache.keys().iter().all(|k| !k.ends_with(":collection:vaults")), "{}", answer.raw);
+    }
+
     // A customer's text that looks like a stored value is only text, from the cache too.
     clear(&cache).await;
     let db = &stack.seeded.db;
