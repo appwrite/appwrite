@@ -58,6 +58,11 @@ struct Post {
     invalid_utf8: bool,
 }
 
+/// Bytes in `name: v1, v2`, including the separators between repeated values.
+fn header_size(name: &str, values: &[String]) -> usize {
+    name.len() + 2 + values.iter().map(String::len).sum::<usize>() + 2 * values.len().saturating_sub(1)
+}
+
 /// An incoming HTTP request.
 ///
 /// Query, body and cookie params and uploaded files are parsed on first use.
@@ -73,6 +78,8 @@ pub struct Request {
     time: f64,
     /// `setServer()` values and keys this adapter does not model.
     server: IndexMap<String, String>,
+    /// The correlation header and its original line length, zero when absent.
+    original_id: Option<(&'static str, usize)>,
     headers: Headers,
     cookie_lines: Vec<String>,
     body: Bytes,
@@ -112,6 +119,7 @@ impl Clone for Request {
             server_port: self.server_port,
             time: self.time,
             server: self.server.clone(),
+            original_id: self.original_id,
             headers: self.headers.clone(),
             cookie_lines: self.cookie_lines.clone(),
             body: self.body.clone(),
@@ -174,6 +182,7 @@ impl Request {
             server_port: None,
             time: now(),
             server: IndexMap::new(),
+            original_id: None,
             headers: map,
             cookie_lines,
             body,
@@ -418,6 +427,13 @@ impl Request {
     /// PHP: `getHeaderLine($key, $default)`.
     pub fn header_line_or(&self, name: &str, default: &str) -> String {
         self.headers.line(name).unwrap_or_else(|| default.to_owned())
+    }
+
+    /// Sets the correlation header while preserving its contribution to the incoming size.
+    pub fn set_request_id(&mut self, name: &'static str, value: String) {
+        let size = self.headers.get(name).map_or(0, |values| header_size(name, values));
+        self.original_id.get_or_insert((name, size));
+        self.headers.set(name, value);
     }
 
     /// Sets a header to one value, replacing the others.
@@ -824,25 +840,27 @@ impl Request {
     /// PHP: `getSize()`, which reads the body through `getRawPayload()`
     /// (Swoole's `rawContent()`).
     pub fn size(&self) -> usize {
-        let mut total = 0usize;
-        for (i, (name, values)) in self.headers.iter().enumerate() {
-            if i > 0 {
-                total += 1;
-            }
-            total += name.len() + 2;
-            for (j, v) in values.iter().enumerate() {
-                if j > 0 {
-                    total += 2;
-                }
-                total += v.len();
+        self.measure(None)
+    }
+
+    /// The size with the caller's original ID header. A replay counts the restored write.
+    pub fn incoming_size(&self) -> usize {
+        self.measure(self.original_id)
+    }
+
+    fn measure(&self, original_id: Option<(&str, usize)>) -> usize {
+        let mut total = 0;
+        for (name, values) in self.headers.iter() {
+            let size = match original_id {
+                Some((header, size)) if name.eq_ignore_ascii_case(header) => size,
+                _ => header_size(name, values),
+            };
+            if size > 0 {
+                total += usize::from(total > 0) + size;
             }
         }
-        // PHP counts Cookie as one header, joining repeated values with ", ".
-        if let Some((first, rest)) = self.cookie_lines.split_first() {
-            total += usize::from(!self.headers.is_empty()) + "cookie: ".len() + first.len();
-            for line in rest {
-                total += 2 + line.len();
-            }
+        if !self.cookie_lines.is_empty() {
+            total += usize::from(total > 0) + header_size("cookie", &self.cookie_lines);
         }
         total + self.raw_payload().len()
     }

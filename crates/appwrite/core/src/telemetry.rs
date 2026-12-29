@@ -573,13 +573,15 @@ pub fn longest_call(pools: &utopia_pools::Timings) -> Duration {
     pools.calls().iter().map(|call| call.longest()).max().unwrap_or_default()
 }
 
-/// Whether an answer after `total` was slow: it took over [`SLOW_ANSWER`] and held database
-/// connections ([`connected`]) for as long, or (`timed_out`) the database stopped it at `limit`,
-/// the limit every statement has. A request that only waited for a connection is not, nor one a
-/// shorter limit of its own stopped: its [`longest_call`] ended before `limit`, of which 1 % is
-/// left for the clocks.
-pub fn slow(total: Duration, connected: Duration, longest: Duration, timed_out: bool, limit: Duration) -> bool {
-    (total > SLOW_ANSWER && connected > SLOW_ANSWER) || (timed_out && !limit.is_zero() && longest >= limit * 99 / 100)
+/// Whether an answer after `total` was slow: it took over [`SLOW_ANSWER`] and `worked` for as
+/// long, or (`timed_out`) the database stopped it at `limit`, the limit every statement has. A
+/// request that only waited for a connection is not, nor one a shorter limit of its own stopped:
+/// its [`longest_call`] ended before `limit`, of which 1 % is left for the clocks.
+///
+/// `worked` is the time on database connections ([`connected`]), or `total` after a synchronous
+/// execution returned ([`crate::platform::ExecutionStatus`]).
+pub fn slow(total: Duration, worked: Duration, longest: Duration, timed_out: bool, limit: Duration) -> bool {
+    (total > SLOW_ANSWER && worked > SLOW_ANSWER) || (timed_out && !limit.is_zero() && longest >= limit * 99 / 100)
 }
 
 pub fn log_if_slow(
