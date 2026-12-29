@@ -77,7 +77,7 @@ class Meter
                     if ($this->recorded($name, $range, Usage::TYPE_EVENT)) {
                         $read = true;
                         $total += $this->sum($name, $range);
-                    } elseif ($this->recorded($name, [Query::lessThan('time', $this->format($end)), ...$queries], Usage::TYPE_EVENT)) {
+                    } elseif ($this->recorded($name, [...$this->before($window, $end), ...$queries], Usage::TYPE_EVENT)) {
                         // A series that has recorded before counted nothing in this window: 0, not unknown.
                         $read = true;
                     }
