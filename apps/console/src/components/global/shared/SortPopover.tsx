@@ -62,7 +62,7 @@ export function SortPopover({
         >
           <ArrowUpDown className="h-3.5 w-3.5 shrink-0" />
           {t(triggerLabel)}
-          <span className="text-muted-foreground">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap text-muted-foreground">
             {t(currentLabel)}
             <SortIcon order={sortOrder} />
           </span>
