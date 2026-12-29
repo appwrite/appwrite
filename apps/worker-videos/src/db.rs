@@ -235,7 +235,7 @@ impl Databases {
     }
 }
 
-async fn find_project(platform: &Database, key: &ProjectKey) -> utopia_database::Result<Option<Project>> {
+pub(crate) async fn find_project(platform: &Database, key: &ProjectKey) -> utopia_database::Result<Option<Project>> {
     if key.id.is_empty() {
         return Ok(None);
     }

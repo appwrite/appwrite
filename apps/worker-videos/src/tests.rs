@@ -776,3 +776,29 @@ async fn a_source_that_is_not_a_video_says_so() {
     assert!(reason.starts_with(expected), "{reason}");
     assert!(!reason.contains('/'), "{reason}");
 }
+
+#[utopia_async::test]
+async fn an_encode_is_billed_to_the_team_that_holds_the_project() {
+    let path = format!("{}/../../app/config/collections/platform.json", env!("CARGO_MANIFEST_DIR"));
+    let collections: Json = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let written = ["teamId", "teamInternalId", "database"];
+    let attributes_of_row: Vec<&Json> = collections["projects"]["attributes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|attribute| written.contains(&attribute["key"].as_str().unwrap_or_default()))
+        .collect();
+    let projects = json!({"attributes": attributes_of_row});
+    let platform = database(&[("projects", &projects)]).await;
+    let row = json!({"$id": "p1", "teamId": "t1", "teamInternalId": "41", "database": "database_db_main"});
+    platform.create_document("projects", attributes(&row)).await.unwrap();
+
+    let key = crate::message::ProjectKey { id: "p1".into(), sequence: String::new() };
+    let project = crate::db::find_project(&platform, &key).await.unwrap().unwrap();
+    let size = crate::usage::Size { memory: 1024, cpus: 1.0 };
+    let encode = crate::usage::Encode { video_internal_id: "3", ready: true, bytes: 0, milliseconds: 1000, size };
+    let message = encode.message(&project);
+
+    assert_eq!(message["project"]["teamId"], "t1");
+    assert_eq!(message["project"]["teamInternalId"], "41");
+}

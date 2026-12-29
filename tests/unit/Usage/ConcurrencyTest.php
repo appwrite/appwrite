@@ -142,11 +142,65 @@ final class ConcurrencyTest extends TestCase
         $this->assertSame([], $written);
     }
 
+    public function testSampleCarriesTheTeamItsDeltasWereStampedWith(): void
+    {
+        $written = $this->sample(
+            gauge: [self::metric('356187', 0, self::PREVIOUS_SAMPLE)],
+            events: [
+                self::metric('356187', 2, '2026-09-08 09:00:00', 'team_a', '41'),
+                self::metric('356187', 1, self::BUCKET, 'team_a', '41'),
+            ],
+        );
+
+        $this->assertSame([[
+            'tenant' => '356187',
+            'value' => 3,
+            'time' => self::BUCKET,
+            'teamId' => 'team_a',
+            'teamInternalId' => '41',
+        ]], $written);
+    }
+
+    public function testSampleAfterAMoveCarriesTheNewTeam(): void
+    {
+        $written = $this->sample(
+            gauge: [self::metric('356187', 0, '2026-09-08 11:45:00')],
+            events: [
+                self::metric('356187', 2, '2026-09-08 11:50:00', 'team_a', '41'),
+                self::metric('356187', 1, self::BUCKET, 'team_b', '42'),
+            ],
+        );
+
+        $this->assertSame([
+            ['tenant' => '356187', 'value' => 2, 'time' => '2026-09-08 11:50:00', 'teamId' => 'team_a', 'teamInternalId' => '41'],
+            ['tenant' => '356187', 'value' => 3, 'time' => self::BUCKET, 'teamId' => 'team_b', 'teamInternalId' => '42'],
+        ], $written);
+    }
+
+    public function testBucketWhoseDeltasHaveNoTeamKeepsTheLastTeamSeen(): void
+    {
+        $written = $this->sample(
+            gauge: [self::metric('356187', 0, self::PREVIOUS_SAMPLE)],
+            events: [
+                self::metric('356187', 2, '2026-09-08 09:00:00', 'team_a', '41'),
+                self::metric('356187', 1, self::BUCKET),
+            ],
+        );
+
+        $this->assertSame([[
+            'tenant' => '356187',
+            'value' => 3,
+            'time' => self::BUCKET,
+            'teamId' => 'team_a',
+            'teamInternalId' => '41',
+        ]], $written);
+    }
+
     /**
      * @param list<Metric> $gauge rows every TYPE_GAUGE read returns
      * @param list<Metric> $events the whole event stream; reads are served from it
      *                             time-ordered and cut to the page size, as ClickHouse would
-     * @return list<array{tenant: string, value: int, time: string}> gauge rows the fold wrote
+     * @return list<array<string, int|string>> gauge rows the fold wrote, with their tags
      */
     private function sample(array $gauge, array $events, int $pageSize = 50_000): array
     {
@@ -161,7 +215,11 @@ final class ConcurrencyTest extends TestCase
                 }
 
                 $from = $to = null;
+                $grouped = ['metric', 'value', 'time'];
                 foreach ($queries as $query) {
+                    if ($query->getMethod() === Method::GroupBy) {
+                        $grouped = [...$grouped, $query->getAttribute(), ...$query->getValues()];
+                    }
                     if ($query->getAttribute() !== 'time') {
                         continue;
                     }
@@ -179,7 +237,8 @@ final class ConcurrencyTest extends TestCase
                     if (($from !== null && $time < $from) || ($to !== null && $time >= $to)) {
                         continue;
                     }
-                    $page[] = $event;
+                    // An aggregated read returns only the columns it grouped by.
+                    $page[] = new Metric(\array_intersect_key($event->getArrayCopy(), \array_flip(\array_filter($grouped))));
                     if (\count($page) >= $pageSize) {
                         break;
                     }
@@ -205,7 +264,7 @@ final class ConcurrencyTest extends TestCase
                     'tenant' => $row['tenant'],
                     'value' => $row['value'],
                     'time' => $row['time']->format('Y-m-d H:i:s'),
-                ];
+                ] + ($row['tags'] ?? []);
             }
 
             return true;
@@ -216,8 +275,11 @@ final class ConcurrencyTest extends TestCase
         return $written;
     }
 
-    private static function metric(string $tenant, int $value, string $time): Metric
+    private static function metric(string $tenant, int $value, string $time, string $teamId = '', string $teamInternalId = ''): Metric
     {
-        return new Metric(['tenant' => $tenant, 'value' => $value, 'time' => $time]);
+        return new Metric(\array_filter(
+            ['tenant' => $tenant, 'value' => $value, 'time' => $time, 'teamId' => $teamId, 'teamInternalId' => $teamInternalId],
+            static fn (mixed $attribute): bool => $attribute !== '',
+        ));
     }
 }
