@@ -4687,12 +4687,6 @@ parameters:
 			path: src/Sources/Appwrite.php
 
 		-
-			message: '#^Property Appwrite\\Models\\Bucket\:\:\$totalSize \(int\) on left side of \?\? is not nullable\.$#'
-			identifier: nullCoalesce.property
-			count: 1
-			path: src/Sources/Appwrite.php
-
-		-
 			message: '#^Property Appwrite\\Models\\Bucket\:\:\$transformations \(bool\) on left side of \?\? is not nullable\.$#'
 			identifier: nullCoalesce.property
 			count: 1
@@ -4909,12 +4903,6 @@ parameters:
 			path: src/Sources/Appwrite.php
 
 		-
-			message: '#^Property Appwrite\\Models\\VariableList\:\:\$total \(int\) on left side of \?\? is not nullable\.$#'
-			identifier: nullCoalesce.property
-			count: 1
-			path: src/Sources/Appwrite.php
-
-		-
 			message: '#^Property Appwrite\\Models\\VariableList\:\:\$variables \(list\<Appwrite\\Models\\Variable\>\) on left side of \?\? is not nullable\.$#'
 			identifier: nullCoalesce.property
 			count: 1
@@ -5003,18 +4991,6 @@ parameters:
 			identifier: missingType.iterableValue
 			count: 1
 			path: src/Sources/Appwrite/Reader.php
-
-		-
-			message: '#^Binary operation "\+\=" between mixed and int results in an error\.$#'
-			identifier: assignOp.invalid
-			count: 1
-			path: src/Sources/Appwrite/Reader/API.php
-
-		-
-			message: '#^Binary operation "\+\=" between mixed and int\<0, max\> results in an error\.$#'
-			identifier: assignOp.invalid
-			count: 3
-			path: src/Sources/Appwrite/Reader/API.php
 
 		-
 			message: '#^Method Utopia\\Migration\\Sources\\Appwrite\\Reader\\API\:\:getRow\(\) has parameter \$queries with no value type specified in iterable type array\.$#'

@@ -1039,14 +1039,13 @@ pub trait Hooks: Send + Sync + 'static {
         Ok(())
     }
 
-    /// Runs in `Users\Base::createUser` once the user is inserted, before its targets are made, for
-    /// every route that creates a user through it: an edition that bounds the users a project holds
+    /// Runs once a user is inserted, before its targets are made, for every route that creates one,
+    /// sign-up and sign-in included: an edition that bounds the users a project holds
     /// (Cloud's environments hold 100, whatever their user-limit policy allows) counts them here
     /// and refuses. The edition removes the user it refuses: an error fails the request and leaves
     /// the document as it is. The count must be exact (read on the primary, after the insert's
     /// commit, as PHP's `Decorator` on `users` creates does), so that concurrent creations cannot
-    /// pass the bound. Not called for sign-up and the other creations that have no `createUser`.
-    /// Nothing by default.
+    /// pass the bound. Nothing by default.
     fn user_created<'a>(
         &'a self,
         _context: &'a Context,
@@ -1587,7 +1586,9 @@ impl Platform {
             }
             _ => None,
         };
+        let span = state.config.log_format == crate::config::LogFormat::Json || state.config.access_log.is_some();
         ServiceBuilder::new()
+            .layer(layers::RequestIdLayer::new(span))
             .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state.clone(), self.routes.clone()))
             .layer(layers::ShutdownLayer)
@@ -1595,6 +1596,7 @@ impl Platform {
                 state.http.clone(),
                 state.config.slow_request,
                 (!state.is_shadow()).then(|| state.hooks.clone()),
+                layers::AccessLog::new(&state),
             ))
             .layer(layers::ShedLayer::new(state.is_shadow()))
             .layer(layers::FallbackLayer::new(fallback))

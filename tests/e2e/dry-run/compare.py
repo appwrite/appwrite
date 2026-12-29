@@ -174,12 +174,27 @@ def differences(php, rust, prefix=''):
         yield prefix[:-1], f'write={shown(php)} dry run={shown(rust)}'
 
 
-def compared(write, dry):
+def passkey_challenge(answer):
+    body = answer.get('body')
+    options = body.get('publicKey') if isinstance(body, dict) else None
+    return options.get('challenge') if isinstance(options, dict) else None
+
+
+def compared(write, dry, route):
     """The differences between a write's answer and a dry run's, as `(field, what)`."""
     found = []
     if write.get('status') != dry.get('status'):
         found.append(('status', f"write={write.get('status')} dry run={dry.get('status')}"))
     found.extend(differences(Scrub().value(write.get('body')), Scrub().value(dry.get('body')), 'body.'))
+    if route == 'POST /v1/account/tokens/passkey' and write.get('status') == dry.get('status') == 201:
+        field = 'body.publicKey.challenge'
+        found = [(key, what) for key, what in found if key != field]
+        challenges = [passkey_challenge(answer) for answer in (write, dry)]
+        if not all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]', value)
+                   for value in challenges):
+            found.append((field, 'expected a 32-byte base64url challenge on both sides'))
+        elif challenges[0] == challenges[1]:
+            found.append((field, 'expected independently generated challenges'))
     return found
 
 
@@ -194,7 +209,7 @@ def lost_race(record, batch, route, prefix):
             continue
         if route_of(other['method'], other['path'], prefix) != route:
             continue
-        if not compared(other, dry) and not compared(other, other['dryRun']):
+        if not compared(other, dry, route) and not compared(other, other['dryRun'], route):
             return record.get('status') != dry.get('status')
     return False
 
@@ -284,7 +299,7 @@ def pairs(arguments):
                 continue
             for kind in ('database', 'queues', 'pubsub'):
                 effects[kind] += len(dry['effects'].get(kind) or [])
-        found = compared(record, dry)
+        found = compared(record, dry, matched)
         if found and lost_race(record, batches.get(record.get('batch'), []), matched, arguments.prefix):
             if allowlist.allows(route, condition='raced'):
                 row['allowed'] += 1

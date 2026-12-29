@@ -8,7 +8,7 @@ use utopia_http::Response;
 
 use crate::Result;
 use crate::auth::proofs;
-use crate::database::documents::{Attributes, Device};
+use crate::database::documents::{Attributes, Device, User};
 use crate::platform::Context;
 
 /// `AuthDevice::attach()`: the session joins `device` and becomes its active one. A session of
@@ -26,7 +26,7 @@ pub async fn attach(context: &mut Context, device: &Device, session: &Document) 
         if held.id == session.id() || held.document.get("userInternalId") != Some(&user_internal_id) {
             continue;
         }
-        unchecked.skip(db.delete_document("sessions", &held.id)).await?;
+        unchecked.skip(User::end_sessions(&db, &user_id, &[&held.id])).await?;
         replaced = true;
         let document = serde_json::json!({
             "$id": held.id,

@@ -78,14 +78,29 @@ class Delete extends Base
         $key = $authorization->skip(fn () => $dbForPlatform->getDocument('keys', $keyId));
 
         if ($key->isEmpty() || $key->getAttribute('resourceType', '') !== 'projects' || $key->getAttribute('resourceInternalId', '') !== $project->getSequence()) {
+            // The cached project may still list a key deleted before
+            $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
+
             throw new Exception(Exception::KEY_NOT_FOUND);
         }
 
-        if (!$authorization->skip(fn () => $dbForPlatform->deleteDocument('keys', $key->getId()))) {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove document from DB');
-        };
+        $deleted = $authorization->skip(fn () => $dbForPlatform->withTransaction(function () use ($dbForPlatform, $key, $project) {
+            $deleted = $dbForPlatform->deleteDocument('keys', $key->getId());
+
+            // The cached project lists the key
+            $dbForPlatform->silent(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
+
+            return $deleted;
+        }));
 
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
+
+        // Deleted before, and found only in the cache
+        if (!$deleted) {
+            $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('keys', $key->getId()));
+
+            throw new Exception(Exception::KEY_NOT_FOUND);
+        }
 
         $queueForEvents->setParam('keyId', $key->getId());
 

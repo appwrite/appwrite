@@ -99,6 +99,21 @@ impl Parameter for NewPassword {
     }
 }
 
+/// An optional text whose validator accepts an empty string.
+pub(crate) struct EmptyText(pub usize);
+impl Input for EmptyText {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "", &Text::with_min(self.0, 0))?.unwrap_or_default())
+    }
+}
+
+impl Parameter for EmptyText {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Text", "max": self.0, "optional": true})
+    }
+}
+
 pub(crate) struct OldPassword;
 impl Input for OldPassword {
     type Output = String;
@@ -212,6 +227,31 @@ impl Parameter for SessionDuration {
     }
 }
 
+string_input!(
+    IdTokenProvider,
+    WhiteList::new(&["apple", "google", "mock", "mock-unverified"]),
+    json!({
+        "validator": "WhiteList", "default": "",
+        "values": ["apple", "google", "mock", "mock-unverified"],
+        "enum": {"name": "IdTokenProvider", "exclude": ["mock", "mock-unverified"]},
+    })
+);
+
+pub(crate) struct AccessTokenExpiry;
+impl Input for AccessTokenExpiry {
+    type Output = i64;
+    fn read(&self, context: &mut Context, name: &str) -> Result<i64> {
+        let expiry = context.optional(name, json!(0), &Range::new(0, 31_536_000))?;
+        Ok(Range::value(&expiry).unwrap_or_default())
+    }
+}
+
+impl Parameter for AccessTokenExpiry {
+    fn metadata(&self) -> Value {
+        json!({"validator": "Range", "min": 0, "max": 31_536_000, "default": 0, "optional": true})
+    }
+}
+
 pub(crate) struct JwtDuration;
 impl Input for JwtDuration {
     type Output = i64;
@@ -224,5 +264,20 @@ impl Input for JwtDuration {
 impl Parameter for JwtDuration {
     fn metadata(&self) -> Value {
         json!({"validator":"Range","min":0,"max":3600,"default":900,"optional":true})
+    }
+}
+
+/// The JSON form of a credential the browser returned (`PublicKeyCredential.toJSON()`).
+pub(crate) struct Credential;
+impl Input for Credential {
+    type Output = Value;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Value> {
+        context.required(name, &Assoc::default())
+    }
+}
+
+impl Parameter for Credential {
+    fn metadata(&self) -> Value {
+        json!({"validator":"Assoc","default":[]})
     }
 }

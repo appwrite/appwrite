@@ -8,6 +8,7 @@ use Appwrite\Auth\Validator\Hash\PHPass;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
 use Appwrite\Network\Validator\PublicURL;
+use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\Filename;
 use Appwrite\Utopia\Database\Validator\Folder;
@@ -21,17 +22,24 @@ use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Languages;
 use Appwrite\Utopia\Database\Validator\Queries\LocaleCodes;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
+use Appwrite\Utopia\Database\Validator\Queries\Messages;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
 use Appwrite\Utopia\Database\Validator\Queries\Phones;
+use Appwrite\Utopia\Database\Validator\Queries\Providers;
+use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
+use Appwrite\Utopia\Database\Validator\Queries\Topics;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Request\Validator\File;
 use Utopia\Config\Config;
+use Utopia\Database\Database;
 use Utopia\Database\PermissionType;
+use Utopia\Database\Validator\Datetime as DatetimeValidator;
 use Utopia\Database\Validator\Key;
 use Utopia\Database\Validator\Permissions;
+use Utopia\Database\Validator\Roles;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\System\System;
@@ -39,6 +47,9 @@ use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\HexColor;
+use Utopia\Validator\Integer;
+use Utopia\Validator\JSON\FCM as FCMValidator;
+use Utopia\Validator\JSON\ObjectValidator as JSONObject;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
@@ -92,8 +103,23 @@ final class Declaration
             // The Rust API checks the code against the set's catalog.
             'AvatarCode' => new Text(32),
             'PhotoUserId' => new KeywordId('current()'),
-            'UID' => new UID(),
-            'CustomId' => new CustomId(),
+            'UID' => ($param['injections'] ?? []) === ['dbForProject']
+                ? static fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength())
+                : new UID(),
+            'CustomId' => ($param['injections'] ?? []) === ['dbForProject']
+                ? static fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength())
+                : new CustomId(),
+            'CompoundUID' => new CompoundUID(),
+            'FCM' => new FCMValidator(),
+            'FutureDatetime' => new DatetimeValidator(requireDateInFuture: true),
+            'Integer' => new Integer(),
+            'JSONObject' => new JSONObject(),
+            'Messages' => new Messages(),
+            'PasswordFormat' => new Text($param['max']),
+            'Providers' => new Providers(),
+            'Subscribers' => new Subscribers(),
+            'SubscriptionRoles' => new Roles($param['max']),
+            'Topics' => new Topics(),
             'Assoc' => new Assoc(),
             'Argon2' => new Argon2(),
             'Bcrypt' => new Bcrypt(),
@@ -132,6 +158,11 @@ final class Declaration
             'Text' => new Text($param['max'], $param['min'] ?? 1),
             default => throw new \LogicException('Unknown GraphQL parameter validator: ' . (string) $param['validator']),
         };
+        if (isset($param['arrayMax']) && \in_array($param['validator'], ['UID', 'CompoundUID', 'Email'], true)) {
+            $validator = $validator instanceof \Closure
+                ? static fn (...$resources) => new ArrayList($validator(...$resources), $param['arrayMax'])
+                : new ArrayList($validator, $param['arrayMax']);
+        }
         if ($param['nullable'] ?? false) {
             return $validator instanceof \Closure
                 ? static fn (...$resources) => new Nullable($validator(...$resources))

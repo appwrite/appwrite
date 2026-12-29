@@ -22,6 +22,7 @@
 //! | [`platform`]  | `Appwrite\Platform`: modules, routes, request lifecycle   |
 //! | [`process`]   | (Rust only) the process an API binary runs in: setup, runtime, server, exit |
 //! | [`profiling`] | (Rust only) CPU profiles to Pyroscope, `_APP_RUST_PROFILING_URL` |
+//! | [`request_id`] | (Rust only) the request's correlation ID, `X-Request-Id`   |
 //! | [`searches`]  | `Appwrite\Database\Searches`: searches in Appwrite's own lists |
 //! | [`shadow`]    | (Rust only) read-only shadow mode, `_APP_RUST_SHADOW`     |
 //! | [`share`]     | (Rust only) how much of a database pool one project's lists hold |
@@ -33,6 +34,7 @@
 //! [`platform::Platform`]. Appwrite Cloud extends CE by registering extra
 //! modules and implementing [`platform::Hooks`], without forking CE.
 
+pub(crate) mod answer;
 pub mod assets;
 pub mod auth;
 pub mod avatars;
@@ -61,6 +63,8 @@ pub mod process;
 pub mod profiling;
 pub mod queue;
 pub mod request;
+pub mod request_id;
+pub mod resend;
 pub mod response;
 pub mod response_cache;
 pub mod runtimes;

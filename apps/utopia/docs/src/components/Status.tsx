@@ -5,12 +5,14 @@ const DOT: Record<Status, string> = {
   partial: 'bg-progress',
   switchable: 'bg-started',
   planned: 'bg-planned',
+  unplanned: 'bg-planned/40',
 }
 const BADGE: Record<Status, string> = {
   rust: 'bg-ok-soft text-ok-ink',
   partial: 'bg-progress-soft text-progress-ink',
   switchable: 'bg-started-soft text-started-ink',
   planned: 'bg-planned-soft text-planned-ink',
+  unplanned: 'bg-planned-soft text-planned-ink',
 }
 
 /** Every badge on the site: a square tag in mono capitals, its tint from the caller. */

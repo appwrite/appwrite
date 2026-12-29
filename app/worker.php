@@ -12,6 +12,7 @@ use Appwrite\Workers\Jobs;
 use Swoole\Runtime;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
+use Utopia\Database\Cache\Repeater;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Platform\Service;
@@ -181,5 +182,7 @@ $worker
         $span = Span::current() ?? Span::init("worker.{$workerName}");
         $span->finish(error: $error);
     });
+
+$worker->workerStop()->action(Repeater::finish(...));
 
 $worker->start();

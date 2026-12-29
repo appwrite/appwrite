@@ -86,10 +86,19 @@ impl<'a> ActionContext<'a> {
     }
 
     /// [`super::Hooks::user_created`]: the edition's check of a user `Users\Base::createUser` just
-    /// inserted into `db`.
+    /// inserted into `db`. A user it refuses is not announced.
     pub async fn user_created(&mut self, db: &Database, user: &Document) -> Result<()> {
         let hooks = self.0.state.hooks.clone();
-        hooks.user_created(&*self.0, db, user).await
+        let checked = hooks.user_created(&*self.0, db, user).await;
+        if checked.is_err() {
+            self.forget_user(user.id());
+        }
+        checked
+    }
+
+    /// Leaves out the `users.[userId].create` event of a user the request created and removed again.
+    pub fn forget_user(&mut self, id: &str) {
+        self.0.listened.lock().unwrap_or_else(|e| e.into_inner()).users.retain(|created| created.id() != id);
     }
 
     /// [`Context::dispatch`]: runs the listeners of `event`.
@@ -108,7 +117,7 @@ impl<'a> ActionContext<'a> {
         if self.is_shadow() || !self.single_organization() {
             return section.await;
         }
-        let lock = Distributed::new(self.0.state.lock.redis().clone(), "console:organizations:create", 600);
+        let lock = Distributed::new(self.0.state.lock.leases(), "console:organizations:create", 600);
         match lock.with_lock(Wait::For(std::time::Duration::from_secs(3)), section).await {
             Ok(result) => result,
             Err(utopia_lock::Error::Contention(_)) => Err(crate::Error::new(crate::ErrorType::GeneralResourceLocked)),
@@ -256,6 +265,11 @@ impl<'a> ActionContext<'a> {
     ) -> Result<(Vec<T>, i64)> {
         let (page, total) = self.search(db, collection, queries.into_inner(), total).await?;
         Ok((documents::all(&page), total))
+    }
+
+    /// Observe other compute lists already using this project's read pool, without reserving a connection.
+    pub fn observe_compute_list(&self, db: &Database) -> Option<crate::share::ComputeList> {
+        self.0.state.compute_lists.as_ref()?.observe(db, &self.0.project.id, self.0.route.path())
     }
 
     /// Reserve the project's share before taking a connection. Shadow reads
@@ -465,15 +479,17 @@ impl<'a> ActionContext<'a> {
     }
 
     /// Publish once after a committed write. An error may follow broker acceptance,
-    /// so never retry, and answer only a full queue in the broker's words.
+    /// so never retry, and answer only a full queue in the broker's words. While the
+    /// queue is known to be disconnected the job is not kept for the next connection.
     pub async fn enqueue_required<T: Serialize>(&self, queue: &str, message: &T) -> Result<()> {
-        Ok(self.0.state.publisher.publish(queue, message).await?)
+        Ok(self.0.state.publisher.publish_required(queue, message).await?)
     }
 
-    /// Synchronous cleanup for actions where a publisher exception fails the request.
+    /// Synchronous cleanup for actions where a publisher exception fails the request. What it cleans up
+    /// after is already deleted, so the job may be kept for the next connection.
     pub async fn enqueue_delete_required(&self, kind: &str, document: Value) -> Result<()> {
         let message = crate::event::delete_message(&self.project().message_payload(), kind, document);
-        self.enqueue_required(&self.0.state.config.queue_deletes, &message).await
+        Ok(self.0.state.publisher.publish(&self.0.state.config.queue_deletes, &message).await?)
     }
 
     pub fn event_param(&mut self, key: &str, value: impl Into<String>) {

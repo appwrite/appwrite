@@ -37,6 +37,8 @@ export type ConsoleProfileFeatures = {
   accountIdentities: boolean
   /** Console sign-in and sign-up with OAuth providers (GitHub, Google, GitLab, Bitbucket). */
   accountOAuth: boolean
+  /** Internal only, switched on from the debug menu. ChatGPT button on Console sign-in and sign-up. */
+  accountChatGPT: boolean
   /** Console account passkeys (Account › Security card and the passkey sign-in button and autofill). */
   accountPasskeys: boolean
   /** Console account Applications page (OAuth2 consents granted on the account). */
@@ -152,6 +154,7 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   accountMfa: 'Account MFA',
   accountIdentities: 'Account identities',
   accountOAuth: 'Account OAuth sign-in',
+  accountChatGPT: 'ChatGPT sign-in',
   accountPasskeys: 'Account passkeys',
   accountApplications: 'Account applications',
   compliance: 'Compliance',
@@ -209,6 +212,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       accountMfa: true,
       accountIdentities: true,
       accountOAuth: true,
+      accountChatGPT: false,
       accountPasskeys: true,
       accountApplications: true,
       compliance: true,
@@ -254,6 +258,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       accountMfa: true,
       accountIdentities: false,
       accountOAuth: false,
+      accountChatGPT: false,
       accountPasskeys: false,
       accountApplications: false,
       compliance: false,

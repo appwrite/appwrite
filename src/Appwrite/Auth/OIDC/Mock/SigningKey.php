@@ -58,6 +58,23 @@ final readonly class SigningKey
         return \substr(\sha1(\openssl_pkey_get_details($key)['rsa']['n']), 0, 16);
     }
 
+    /**
+     * @return array<string, string>
+     */
+    public static function publicJwk(\OpenSSLAsymmetricKey $key): array
+    {
+        $details = \openssl_pkey_get_details($key);
+
+        return [
+            'kty' => 'RSA',
+            'use' => 'sig',
+            'alg' => 'RS256',
+            'kid' => self::getId($key),
+            'n' => \rtrim(\strtr(\base64_encode($details['rsa']['n']), '+/', '-_'), '='),
+            'e' => \rtrim(\strtr(\base64_encode($details['rsa']['e']), '+/', '-_'), '='),
+        ];
+    }
+
     private function loadOrCreate(): \OpenSSLAsymmetricKey
     {
         return $this->load() ?? $this->create();

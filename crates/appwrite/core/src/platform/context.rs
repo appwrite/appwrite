@@ -266,6 +266,12 @@ impl Context {
         }
     }
 
+    /// The request's correlation ID (`X-Request-Id`, [`crate::request_id`]): empty only for a
+    /// request that did not come through the platform's service.
+    pub fn request_id(&self) -> &str {
+        self.request.header(crate::request_id::HEADER).unwrap_or_default()
+    }
+
     /// Keeps the request from PHP from here on ([`crate::fallback`]): what it declines after this
     /// is an error. An action calls it just before work PHP would do a second time if it served the
     /// request too, such as publishing a job that runs a function. The publish itself may fail
@@ -557,7 +563,7 @@ impl Context {
         let params = [("userId".to_owned(), user_id.to_owned())];
         let Ok(events) = crate::event::generate_events(pattern, &params) else { return };
         let Some(target) = crate::event::realtime_target(pattern, &params, None) else { return };
-        let Ok(payload) = serde_json::value::RawValue::from_string("[]".to_owned()) else { return };
+        let Ok(payload) = crate::event::Text::new("[]") else { return };
         let Some(message) = crate::event::realtime_message(&self.project.id, &target, Some(user_id), &events, &payload)
         else {
             return;
@@ -577,7 +583,9 @@ impl Context {
     ) {
         let Ok(events) = crate::event::generate_events(pattern, params) else { return };
         let Some(target) = crate::event::realtime_target(pattern, params, None) else { return };
-        let Ok(payload) = serde_json::value::to_raw_value(payload) else { return };
+        let Ok(payload) = serde_json::to_string(payload).and_then(|json| crate::event::Text::new(&json)) else {
+            return;
+        };
         let Some(message) = crate::event::realtime_message(
             crate::database::Project::CONSOLE,
             &target,
@@ -621,8 +629,8 @@ impl Context {
             };
             target.roles = presence.permissions_by_type("read").unwrap_or_default();
             let json = utopia_database::value::to_plain(&utopia_database::Value::from(presence)).to_json();
-            let Ok(payload) = serde_json::value::RawValue::from_string(
-                php_std::json::to_string(&json, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
+            let Ok(payload) = crate::event::Text::new(
+                &php_std::json::to_string(&json, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
             ) else {
                 continue;
             };

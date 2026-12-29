@@ -56,6 +56,7 @@ mod adaptive;
 mod batch;
 mod consume;
 mod id;
+pub mod json;
 mod metrics;
 mod nats;
 mod provision;
@@ -209,7 +210,7 @@ pub struct Envelope {
     pub pid: String,
     pub queue: String,
     pub timestamp: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "json::value")]
     pub payload: serde_json::Value,
 }
 

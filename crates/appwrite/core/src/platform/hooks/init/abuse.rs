@@ -1,6 +1,8 @@
 //! Abuse limits (PHP: `app/controllers/shared/api.php`, the `api` group's
 //! init hook reading the `abuse` label; hooks.json `abuse`).
 
+use std::net::{IpAddr, Ipv6Addr};
+
 use php_std::json::Flags;
 use serde_json::Value;
 use utopia_abuse::time_limit::{self, Store};
@@ -93,7 +95,7 @@ pub(in crate::platform) async fn action_limit(
     }
     let result = verdict(store, key, limit, seconds, count, Timestamp::now().unix())
         .await
-        .map_err(|_| Error::new(ErrorType::GeneralServerError))?;
+        .map_err(|_| Error::new(ErrorType::GeneralUnknown))?;
     rate_headers(context, &result);
     if count && result.limited {
         return Err(Error::new(ErrorType::GeneralRateLimitExceeded));
@@ -199,7 +201,7 @@ fn values(context: &Context) -> Vec<(String, String)> {
         (Part::ProjectId.to_string(), context.project.id.clone()),
         (Part::UserId.to_string(), context.user.as_ref().map(|u| u.id.clone()).unwrap_or_default()),
         (Part::UserAgent.to_string(), context.request.header_or_empty("user-agent").to_owned()),
-        (Part::Ip.to_string(), context.ip.clone()),
+        (Part::Ip.to_string(), network(&context.ip)),
         (Part::Url.to_string(), context.route.path().to_owned()),
         (Part::Method.to_string(), context.request.method().to_string()),
         (Part::ChunkId.to_string(), chunk.to_string()),
@@ -236,6 +238,19 @@ fn param(name: &str, text: String, console: bool) -> (String, String) {
         _ => text,
     };
     (format!("param.{name}"), text)
+}
+
+/// `Limit::network()`: an IPv4 address itself, or the /64 of an IPv6 address, as one IPv6 client
+/// holds the whole /64 and could use a new address for every request. Anything else counts as
+/// written.
+fn network(ip: &str) -> String {
+    match ip.parse::<IpAddr>().map(|address| address.to_canonical()) {
+        Ok(IpAddr::V6(address)) => {
+            format!("{}/64", Ipv6Addr::from(u128::from(address) & (u128::MAX << 64)))
+        }
+        Ok(address) => address.to_string(),
+        Err(_) => ip.to_owned(),
+    }
 }
 
 /// `Limit::canonical()`: the address's canonical form, or the address as
@@ -277,6 +292,18 @@ mod tests {
         ];
         assert_eq!(limit.key(&values), "projectId:p1,url:/v1/account/sessions/email,param.email:a@b.c");
         assert_eq!(Limit::attempts(&[Part::Ip, Part::UserAgent], 1, 60).key(&[]), "ip:,userAgent:");
+    }
+
+    /// PHP builds the same keys (`LimitTest::testAnIpv6NetworkSharesOneKey`), so both count in the
+    /// same entry.
+    #[test]
+    fn an_ipv6_network_shares_one_key() {
+        assert_eq!(network("2001:db8:1:2::1"), "2001:db8:1:2::/64");
+        assert_eq!(network("2001:DB8:1:2:ffff:ffff:ffff:ffff"), "2001:db8:1:2::/64");
+        assert_eq!(network("2001:db8:1:3::1"), "2001:db8:1:3::/64");
+        assert_eq!(network("203.0.113.10"), "203.0.113.10");
+        assert_eq!(network("::ffff:203.0.113.10"), "203.0.113.10");
+        assert_eq!(network(""), "");
     }
 
     /// On the console every alias of one inbox keys one count, as PHP's

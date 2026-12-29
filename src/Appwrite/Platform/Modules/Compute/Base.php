@@ -9,7 +9,6 @@ use Appwrite\Event\Message\Build as BuildMessage;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Filter\BranchDomain as BranchDomainFilter;
-use Appwrite\Functions\Runtimes;
 use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Modules\Compute\Validator\Specification as SpecificationValidator;
@@ -192,6 +191,11 @@ class Base extends Action
 
     public function redeployVcsFunction(Request $request, Document $function, Document $project, Document $installation, Database $dbForProject, BuildPublisher $publisherForBuilds, Document $template, Git $vcs, bool $activate, Deployments $deployments, int $buildTimeout, array $platform = [], string $referenceType = 'branch', string $reference = ''): Document
     {
+        // A template is committed to the repository before its build is admitted, so refuse a frozen runtime first.
+        if (!$template->isEmpty()) {
+            RuntimeStages::current()->assertBuildable($function->getAttribute('runtime', ''), new \DateTimeImmutable(), 'functions');
+        }
+
         $deploymentId = Id::unique();
         $entrypoint = $function->getAttribute('entrypoint', '');
         $providerInstallationId = $installation->getAttribute('providerInstallationId', '');
@@ -303,6 +307,10 @@ class Base extends Action
 
     public function redeployVcsSite(Request $request, Document $site, Document $project, Document $installation, Database $dbForProject, Database $dbForPlatform, BuildPublisher $publisherForBuilds, Document $template, Git $vcs, bool $activate, Authorization $authorization, Deployments $deployments, int $buildTimeout, Bus $bus, array $platform, string $referenceType = 'branch', string $reference = ''): Document
     {
+        if (!$template->isEmpty()) {
+            RuntimeStages::current()->assertBuildable($site->getAttribute('buildRuntime', ''), new \DateTimeImmutable(), 'sites');
+        }
+
         $deploymentId = Id::unique();
         $providerInstallationId = $installation->getAttribute('providerInstallationId', '');
         if (empty($providerInstallationId)) {
@@ -679,15 +687,15 @@ class Base extends Action
     }
 
     /**
-     * Responds with the runtime versions a `_APP_*_RUNTIMES` allowlist enables,
+     * Responds with the runtime versions `$kind` (functions or sites) enables,
      * with each one's lifecycle stage and dates. Functions and Sites list the
-     * same catalog; only the allowlist differs.
+     * same catalog; only the enabled versions differ.
      *
      * @param array<mixed> $queries
      */
-    protected function listRuntimes(string $variable, bool $includeTotal, array $queries, Response $response): void
+    protected function listRuntimes(string $kind, bool $includeTotal, array $queries, Response $response): void
     {
-        $allowList = Runtimes::allowList(System::getEnv($variable, ''));
+        $allowList = Config::getParam('runtimes-enabled')[$kind];
 
         $stages = RuntimeStages::current();
         $now = new \DateTimeImmutable();

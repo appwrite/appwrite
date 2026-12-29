@@ -14,7 +14,7 @@ impl Job {
         if self.state.config.edition == "self-hosted" {
             return;
         }
-        let response: Value = serde_json::from_slice(&self.payload).unwrap_or(Value::Null);
+        let response = crate::answer::read(&self.payload).unwrap_or(Value::Null);
         // PHP keeps a rendered resource only when rendering changed the
         // pattern, and queues nothing without one. An action may name the
         // resource itself, which a label that renders replaces.
