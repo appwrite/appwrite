@@ -16,7 +16,6 @@ use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::document::{self, Document};
 use crate::error::{Error, Result};
-use crate::filter::Filter;
 use crate::state::Scoped;
 use crate::value::{Array, ArrayKey, Ext, Value};
 
@@ -84,11 +83,6 @@ struct Reads {
 /// The values the reads of a document, and of its filters, left as stored.
 #[derive(Debug, Default)]
 pub(crate) struct Encrypted(Mutex<Reads>);
-
-/// Whether one of the filters is the application's, so may return documents it read.
-pub(crate) fn can_return_documents<'a>(mut filters: impl Iterator<Item = &'a String>) -> bool {
-    filters.any(|filter| Filter::try_from_value(filter).is_none())
-}
 
 /// What a document or an array holds.
 fn row(value: &Value) -> Option<&Array> {
@@ -338,7 +332,7 @@ impl Database {
     ///
     /// Fails ([`crate::Kind::Order`]).
     pub(super) fn assert_cursor_is_decoded(&self, collection: &Collection, orders: &[String]) -> Result<()> {
-        if self.inner.toggles.deferral.get().is_none() {
+        if !DECODING.get() {
             return Ok(());
         }
         let is_encrypted = |a: &&Attribute| a.filters.iter().any(|filter| filter == ENCRYPT) && orders.contains(&a.key);
@@ -410,7 +404,10 @@ impl Database {
 
     async fn decode_all(&self, held: &Held, mut value: Value, node: &Document, collection: &str) -> Result<Value> {
         for filter in held.filters.iter().rev() {
-            value = self.decode_attribute(filter, value, node, &held.key, collection).await?;
+            let decode = self.decode_attribute(filter, value, node, &held.key, collection);
+            // The decode of `encrypt` may write, also when a filter made the read.
+            let exempt = filter == ENCRYPT && DECODING.get();
+            value = if exempt { DECODING.with(false, decode).await? } else { decode.await? };
         }
         Ok(value)
     }

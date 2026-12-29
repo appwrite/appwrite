@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use utopia_query::schema::ColumnType;
 
 use super::Database;
-use super::documents::encrypted::{Deferred, ENCRYPT, Encrypted, Held, can_return_documents};
+use super::documents::encrypted::{Deferred, ENCRYPT, Encrypted, Held};
 use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::document::{self, Document};
@@ -91,12 +91,14 @@ pub trait Filter: Send + Sync {
 struct Registry {
     filters: Vec<(String, Arc<dyn Filter>, String)>,
     defaults: bool,
+    /// The built-in filters the application replaced.
+    replaced: Vec<String>,
     /// Changes with every change to the filters (see [`crate::filter::Registry`]).
     version: u64,
 }
 
 static REGISTRY: LazyLock<RwLock<Registry>> =
-    LazyLock::new(|| RwLock::new(Registry { filters: Vec::new(), defaults: false, version: 0 }));
+    LazyLock::new(|| RwLock::new(Registry { filters: Vec::new(), defaults: false, replaced: Vec::new(), version: 0 }));
 
 fn registry() -> std::sync::RwLockReadGuard<'static, Registry> {
     REGISTRY.read().unwrap_or_else(|e| e.into_inner())
@@ -123,8 +125,31 @@ pub(crate) fn register_default_filters() {
         ("object", Arc::new(ObjectFilter)),
     ];
     for (name, filter) in defaults {
-        Database::add_filter(name, filter);
+        put_filter(name, filter, false);
     }
+}
+
+/// Registers `filter` as `name`, the application's own or a built-in one.
+fn put_filter(name: &str, filter: Arc<dyn Filter>, own: bool) {
+    let signature = filter.signature();
+    let mut r = REGISTRY.write().unwrap_or_else(|e| e.into_inner());
+    if own && crate::filter::Filter::try_from_value(name).is_some() && !r.replaced.iter().any(|n| n == name) {
+        r.replaced.push(name.to_owned());
+    }
+    match r.filters.iter_mut().find(|(n, _, _)| n == name) {
+        Some(entry) => *entry = (name.to_owned(), filter, signature),
+        None => r.filters.push((name.to_owned(), filter, signature)),
+    }
+    r.version = crate::filter::next_version();
+}
+
+/// Whether one of the filters is the application's, so may return documents it read. One that
+/// replaces a built-in filter is.
+///
+/// PHP: `Database::canReturnDocuments()`.
+fn can_return_documents(filters: &[&String]) -> bool {
+    filters.iter().any(|name| crate::filter::Filter::try_from_value(name).is_none())
+        || filters.iter().any(|name| registry().replaced.contains(name))
 }
 
 /// Removes the global filter `name` (tests restore the registry as PHP's
@@ -145,6 +170,7 @@ impl Database {
         let mut r = REGISTRY.write().unwrap_or_else(|e| e.into_inner());
         r.filters.clear();
         r.defaults = false;
+        r.replaced.clear();
         r.version = crate::filter::next_version();
     }
 
@@ -153,13 +179,7 @@ impl Database {
     /// filters take precedence.
     pub fn add_filter(name: &str, filter: Arc<dyn Filter>) {
         register_default_filters();
-        let signature = filter.signature();
-        let mut r = REGISTRY.write().unwrap_or_else(|e| e.into_inner());
-        match r.filters.iter_mut().find(|(n, _, _)| n == name) {
-            Some(entry) => *entry = (name.to_owned(), filter, signature),
-            None => r.filters.push((name.to_owned(), filter, signature)),
-        }
-        r.version = crate::filter::next_version();
+        put_filter(name, filter, true);
     }
 
     /// The global filter registered as `name` (`self::$filters[$name]`).
@@ -469,7 +489,7 @@ impl Database {
                 } else if !active.is_empty()
                     && let Value::Array(nodes) = &mut value
                 {
-                    let embeds = can_return_documents(active.iter().copied());
+                    let embeds = can_return_documents(&active);
                     if embeds {
                         deferred.embedding.push(key.to_owned());
                     }

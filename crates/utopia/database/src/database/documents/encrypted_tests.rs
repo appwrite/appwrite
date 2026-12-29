@@ -2,6 +2,7 @@
 //!
 //! PHP: `Tests\Unit\StoredValueCacheTest`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -701,16 +702,21 @@ enum Act {
     WriteThrough(Database),
     /// Takes this long.
     Wait(Duration),
-    /// Gives the rows of `children` after the first, ordered by the attribute.
-    PageBy(&'static str),
+    /// Gives the rows of `children` after the first, ordered by the attribute, the page read
+    /// through the other handle if there is one.
+    PageBy(&'static str, Option<Database>),
+    /// Gives `c1`, read through the handle it is given.
+    Give,
+    /// Reads `c1` through this handle, and a row joined with it through the one it is given.
+    ReadThrough(Database),
 }
 
 struct Special(Act);
 
-async fn after_the_first(database: &Database, attribute: &str) -> Result<Vec<Document>> {
+async fn after_the_first(database: &Database, attribute: &str, pages: &Database) -> Result<Vec<Document>> {
     let order = || Query::order_asc(attribute, None);
     let first = database.find("children", vec![order(), Query::limit(1)], PermissionType::Read).await?.remove(0);
-    database.find("children", vec![order(), Query::cursor_after(&first)], PermissionType::Read).await
+    pages.find("children", vec![order(), Query::cursor_after(&first)], PermissionType::Read).await
 }
 
 #[async_trait::async_trait]
@@ -727,8 +733,16 @@ impl Filter for Special {
                 other.update_document("children", "c1", change).await?;
             }
             Act::Wait(time) => utopia_async::sleep(*time).await,
-            Act::PageBy(attribute) => {
-                return Ok(list(after_the_first(database, attribute).await?.into_iter().map(Value::from)));
+            Act::PageBy(attribute, other) => {
+                let page = after_the_first(database, attribute, other.as_ref().unwrap_or(database)).await?;
+                return Ok(list(page.into_iter().map(Value::from)));
+            }
+            Act::Give => {
+                return Ok(list([Value::from(database.get_document("children", "c1", Vec::new(), false).await?)]));
+            }
+            Act::ReadThrough(other) => {
+                other.get_document("children", "c1", Vec::new(), false).await?;
+                joined(database).await?;
             }
         }
         Ok(Value::Null)
@@ -780,18 +794,78 @@ fn a_filter_cannot_page_by_an_encrypted_attribute() {
     let _filters = Filters::new(Gives::Children);
     block_on(async {
         let fixture = Fixture::new().await;
-        assert_eq!(after_the_first(&fixture.db, "token").await.unwrap().len(), 1);
-        Database::add_filter("children", Arc::new(Special(Act::PageBy("parent"))));
+        assert_eq!(after_the_first(&fixture.db, "token", &fixture.db).await.unwrap().len(), 1);
+        Database::add_filter("children", Arc::new(Special(Act::PageBy("parent", None))));
         assert_eq!(tokens(&fixture.read("teams", "p1").await).len(), 1);
 
+        for other in [None, Some(fixture.other())] {
+            fixture.cache.flush_now();
+            Database::add_filter("children", Arc::new(Special(Act::PageBy("token", other))));
+            let refused = fixture.other().get_document("teams", "p1", Vec::new(), false).await.unwrap_err();
+            assert_eq!(refused.kind(), Kind::Order);
+            assert_eq!(
+                refused.message(),
+                "Cannot use a cursor ordered by encrypted attribute \"token\" while a filter decodes a document. Page after the read has returned."
+            );
+        }
+    });
+}
+
+/// [`Wrap`], and writes a row of `parents`, which has encrypted attributes, for each token it decodes.
+/// That row embeds children too, whose tokens it writes none for.
+struct Audited(Wrap, AtomicBool);
+
+#[async_trait::async_trait]
+impl Filter for Audited {
+    async fn encode(&self, value: Value, on: &Document, db: &Database, key: &str, name: &str) -> Result<Value> {
+        self.0.encode(value, on, db, key, name).await
+    }
+
+    async fn decode(&self, value: Value, on: &Document, db: &Database, key: &str, name: &str) -> Result<Value> {
+        if key == "token" && !self.1.swap(true, Ordering::SeqCst) {
+            db.create_document("parents", doc(vec![("name", s("audit")), ("secret", s("read"))])).await?;
+            self.1.store(false, Ordering::SeqCst);
+        }
+        self.0.decode(value, on, db, key, name).await
+    }
+
+    fn signature(&self) -> String {
+        "audited:audited".to_owned()
+    }
+}
+
+#[test]
+fn the_encrypt_decode_writes_in_a_read_of_a_filter() {
+    let filters = Filters::new(Gives::Children);
+    block_on(async {
+        let fixture = Fixture::new().await;
+        Database::add_filter(ENCRYPT, Arc::new(Audited(Wrap(filters.decoded.clone()), AtomicBool::new(false))));
+        Database::add_filter("children", Arc::new(Special(Act::ReadThrough(fixture.other()))));
+        fixture.read("teams", "p1").await;
+        let audits = vec![Query::equal("name", ["audit"])];
+        assert_eq!(fixture.db.find("parents", audits, PermissionType::Read).await.unwrap().len(), 2);
+    });
+}
+
+#[test]
+fn what_a_replaced_built_in_filter_embeds_is_cached_as_stored() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let embeds = Attribute::string("children", 1024).filters(["linestring"]);
+        collection(&fixture.db, "replaced", vec![embeds], crud(), false).await;
+        fixture.db.create_document("replaced", doc(vec![("$id", s("r1"))])).await.unwrap();
         fixture.cache.flush_now();
-        Database::add_filter("children", Arc::new(Special(Act::PageBy("token"))));
-        let refused = fixture.other().get_document("teams", "p1", Vec::new(), false).await.unwrap_err();
-        assert_eq!(refused.kind(), Kind::Order);
-        assert_eq!(
-            refused.message(),
-            "Cannot use a cursor ordered by encrypted attribute \"token\" while a filter decodes a document. Page after the read has returned."
-        );
+
+        let built_in = Database::global_filter("linestring").unwrap();
+        Database::add_filter("linestring", Arc::new(Special(Act::Give)));
+        let miss = fixture.read("replaced", "r1").await;
+        let entry = fixture.entry("replaced", "r1").await;
+        let hit = fixture.read("replaced", "r1").await;
+        Database::add_filter("linestring", built_in);
+
+        assert_eq!((tokens(&miss), tokens(&hit)), (vec![s("child-one")], vec![s("child-one")]));
+        assert!(!entry.contains("child-one") && entry.contains(&base64_encode(b"child-one")), "{entry}");
     });
 }
 
