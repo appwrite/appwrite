@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 
-use super::super::{BoxFuture, Database};
+use super::super::Database;
 use super::cached::{assoc, text};
 use crate::collection::Collection;
 use crate::document::{self, Document};
@@ -407,6 +407,11 @@ impl Database {
     /// `document`, of `collection`, with the values it holds as stored at `places` decoded
     /// (`decrypt()`).
     pub(crate) async fn decrypt(&self, collection: &str, mut document: Document, places: &[Place]) -> Result<Document> {
+        if !places.is_empty()
+            && let Some(reads) = self.inner.toggles.decrypted_reads.get()
+        {
+            reads.prevent_caching();
+        }
         for place in places {
             let Some(node) = at(document.as_array(), &place.path) else { continue };
             let mut node = Document::from_array_unchecked(node.clone());
@@ -440,37 +445,5 @@ impl Database {
             value = self.decode_attribute(filter, value, node, &held.key, collection).await?;
         }
         Ok(value)
-    }
-
-    /// Whether a value has a document, at any depth, of a collection with an `encrypt` attribute,
-    /// or of one not found (`hasEncrypted()`).
-    pub(super) fn has_encrypted<'a>(&'a self, value: &'a php_std::Value) -> BoxFuture<'a, Result<bool>> {
-        Box::pin(async move {
-            let php_std::Value::Array(array) = value else { return Ok(false) };
-            let mut data = HashSet::new();
-            if let Some(php_std::Value::Str(name)) = array.get_str(document::COLLECTION)
-                && !name.is_empty()
-            {
-                let name = String::from_utf8_lossy(name.as_bytes()).into_owned();
-                let Some(collection) = self.silent(self.find_collection(&name)).await? else { return Ok(true) };
-                for attribute in collection.attributes()? {
-                    if attribute.filters.iter().any(|filter| filter == ENCRYPT) {
-                        return Ok(true);
-                    }
-                    if !attribute.filters.is_empty() && !can_return_documents(attribute.filters.iter()) {
-                        data.insert(ArrayKey::from(attribute.key.as_str()));
-                    }
-                }
-            }
-            for (key, item) in array.iter() {
-                if matches!(item, php_std::Value::Array(_))
-                    && !data.contains(&key.to_owned())
-                    && self.has_encrypted(item).await?
-                {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        })
     }
 }
