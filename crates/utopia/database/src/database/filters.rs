@@ -8,9 +8,10 @@ use async_trait::async_trait;
 use utopia_query::schema::ColumnType;
 
 use super::Database;
+use super::documents::stored::ENCRYPT;
 use crate::attribute::Attribute;
 use crate::collection::Collection;
-use crate::document::{self, Document};
+use crate::document::{self, CacheForm, Document};
 use crate::error::{Error, Result};
 use crate::validator::big_int::BigInt;
 use crate::value::{Array, ArrayKey, Ext, KeyRef, Str, Value, to_text};
@@ -406,6 +407,7 @@ impl Database {
         let mut filtering: Option<bool> = None;
         let mut disabled: Option<Vec<String>> = None;
         let mut filtered_values: Vec<(String, Value)> = Vec::new();
+        let mut cache_forms: Vec<(String, Option<CacheForm>)> = Vec::new();
         let mut decoded_ahead = match ahead {
             Some(ahead) => ahead,
             None => self.decode_independent(collection.id(), &attributes, &document, selections, false).await,
@@ -419,7 +421,11 @@ impl Database {
             let selected = !has_selections || select_all || (selections_map && selections.iter().any(|s| s == key));
             let filters = &attribute.filters;
             let decodes = !filters.is_empty() && (selected || has_relationship_selections);
-            if !decodes && !has_relationship_selections && document.get(key).is_some_and(|v| !matches!(v, Value::Null))
+            let encrypted = filters.iter().any(|f| f == ENCRYPT);
+            if !decodes
+                && !encrypted
+                && !has_relationship_selections
+                && document.get(key).is_some_and(|v| !matches!(v, Value::Null))
             {
                 continue;
             }
@@ -438,6 +444,8 @@ impl Database {
             }
             let value = if attribute.array { value } else { Value::Array(Array::from_list(vec![value])) };
             let mut value = if matches!(value, Value::Null) { Value::Array(Array::new()) } else { value };
+            let stored = if encrypted { value.clone() } else { Value::Null };
+            let mut active: Vec<String> = Vec::new();
 
             if decodes {
                 let on = *filtering.get_or_insert_with(|| self.is_filtering());
@@ -447,6 +455,9 @@ impl Database {
                 if on && let Value::Array(nodes) = &mut value {
                     let keys: Vec<ArrayKey> = nodes.keys().map(|k| k.to_owned()).collect();
                     let off = off.clone();
+                    if encrypted {
+                        active = filters.iter().filter(|f| !off.contains(f)).cloned().collect();
+                    }
                     for k in keys {
                         let mut node = nodes.get(&k).cloned().unwrap_or(Value::Null);
                         for filter in filters.iter().rev() {
@@ -464,6 +475,14 @@ impl Database {
                 }
             }
             let resolved = if attribute.array { value } else { first(&value) };
+            if encrypted {
+                let stored = if attribute.array { stored } else { first(&stored) };
+                let empty = |v: &Value| matches!(v, Value::Null) || matches!(v, Value::Array(a) if a.is_empty());
+                if !empty(&stored) || !empty(&resolved) {
+                    let form = CacheForm { stored, decoded: resolved.clone(), filters: active, array: attribute.array };
+                    cache_forms.push((key.to_owned(), Some(form)));
+                }
+            }
             if has_relationship_selections {
                 match filtered_values.iter_mut().find(|(k, _)| k == key) {
                     Some(entry) => entry.1 = resolved.clone(),
@@ -489,6 +508,7 @@ impl Database {
                 }
             }
         }
+        document.set_cache_forms(cache_forms);
         Ok(document)
     }
 
@@ -622,9 +642,15 @@ impl Database {
             let joined = self.cast_after_document(collection, joined)?;
             let joined = self.casting(collection, joined)?;
             let joined = self.decode(collection, joined, &keys).await?;
+            // How a joined value was read is not known to the document: one encrypted is never cached.
+            let mut forms = document.cache_forms().to_vec();
             for key in &keys {
                 document.put(format!("{alias}.{key}"), joined.raw(key).cloned().unwrap_or(Value::Null));
+                if joined.cache_forms().iter().any(|(k, _)| k == key) {
+                    forms.push((format!("{alias}.{key}"), None));
+                }
             }
+            document.set_cache_forms(forms);
         }
         Ok(document)
     }

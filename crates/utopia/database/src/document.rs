@@ -113,6 +113,30 @@ pub fn is_document_class(class: &str) -> bool {
 pub struct Document {
     attrs: Array,
     class: Option<Str>,
+    cache_forms: CacheForms,
+}
+
+/// How an encrypted value was read, for the document cache to hold it as stored.
+#[derive(Clone, Debug)]
+pub(crate) struct CacheForm {
+    pub(crate) stored: Value,
+    pub(crate) decoded: Value,
+    /// The names of the filters that decoded it, in the attribute's order.
+    pub(crate) filters: Vec<String>,
+    pub(crate) array: bool,
+}
+
+/// How each encrypted value of a document was read, by attribute; `None` for one that cannot be
+/// cached. Not part of what the document is: two documents are equal whatever theirs.
+///
+/// PHP: `Cache\Stored::$forms`, which keeps them beside the document.
+#[derive(Clone, Debug, Default)]
+struct CacheForms(Option<std::sync::Arc<Vec<(String, Option<CacheForm>)>>>);
+
+impl PartialEq for CacheForms {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// `isset($array[$key])`.
@@ -241,7 +265,7 @@ impl Document {
                 }
             }
         }
-        Ok(Self { attrs, class: None })
+        Ok(Self { attrs, class: None, cache_forms: CacheForms::default() })
     }
 
     /// An empty document (`new Document()`).
@@ -282,7 +306,7 @@ impl Document {
             );
             attrs.set(key, str_list(strings));
         }
-        Ok(Self { attrs, class: None })
+        Ok(Self { attrs, class: None, cache_forms: CacheForms::default() })
     }
 
     /// A document read from storage that keeps documents (MongoDB, Memory,
@@ -301,7 +325,7 @@ impl Document {
     /// wrapping or checks of [`Document::new`] (adapters building documents
     /// from rows they already validated; PHP's `exchangeArray()`).
     pub fn from_array_unchecked(attrs: Array) -> Self {
-        Self { attrs, class: None }
+        Self { attrs, class: None, cache_forms: CacheForms::default() }
     }
 
     /// [`PartialEq`], with the arrays both documents share at any depth taken
@@ -325,6 +349,48 @@ impl Document {
         } else {
             register_class(&String::from_utf8_lossy(class.as_bytes()));
             self.class = Some(class);
+        }
+        self
+    }
+
+    /// Keeps how the document's encrypted values were read.
+    pub(crate) fn set_cache_forms(&mut self, forms: Vec<(String, Option<CacheForm>)>) {
+        self.cache_forms = CacheForms((!forms.is_empty()).then(|| std::sync::Arc::new(forms)));
+    }
+
+    /// How the document's encrypted values were read.
+    pub(crate) fn cache_forms(&self) -> &[(String, Option<CacheForm>)] {
+        self.cache_forms.0.as_ref().map_or(&[], |forms| forms.as_slice())
+    }
+
+    /// Takes from `other`, which this document and the ones it embeds are copies of, how the
+    /// encrypted values were read (`Cache\Stored::carry()`).
+    pub(crate) fn with_cache_forms_of(mut self, other: &Self) -> Self {
+        fn carry(from: &Value, to: &mut Value) {
+            if let (Value::Ext(Ext::Document(from)), Value::Ext(Ext::Document(to))) = (from, to) {
+                **to = std::mem::take(&mut **to).with_cache_forms_of(from);
+            }
+        }
+        self.cache_forms = other.cache_forms.clone();
+        for (key, from) in other.iter() {
+            if !matches!(from, Value::Ext(Ext::Document(_)) | Value::Array(_)) {
+                continue;
+            }
+            let documents = matches!(from, Value::Array(items) if items.values().any(|i| matches!(i, Value::Ext(Ext::Document(_)))));
+            if matches!(from, Value::Array(_)) && !documents {
+                continue;
+            }
+            let Some(to) = self.attrs.get_mut(&key.to_owned()) else { continue };
+            match (from, to) {
+                (Value::Array(from), Value::Array(to)) => {
+                    for (index, from) in from.iter() {
+                        if let Some(to) = to.get_mut(&index.to_owned()) {
+                            carry(from, to);
+                        }
+                    }
+                }
+                (from, to) => carry(from, to),
+            }
         }
         self
     }

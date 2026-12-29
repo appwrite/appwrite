@@ -7,6 +7,7 @@ use super::super::{BoxFuture, Database, METADATA, TTL, collection_definition};
 use super::cached::{CACHE_EMPTY_MARKER, CachedCopy, CachedDefinition, Validity, served_document};
 use super::joins::{Joined, assert_join_count, joined_by_alias, outer_join_id_selections, with_join_authorization};
 use super::repeats;
+use super::stored::{self, CacheEntry};
 use crate::capability::Capability;
 use crate::collection::Collection;
 use crate::document::{self, Document};
@@ -180,7 +181,10 @@ impl Database {
             super::super::transactions::ContextState::get(&c.state().document_cache_mutations, &collection_key)
                 .is_some()
         });
-        (!blocked).then(|| (document_key, CacheField::new(hash_key)))
+        (!blocked).then(|| {
+            let field = CacheField::new(expects_prefix(collection, &collection_key), hash_key);
+            (document_key, field)
+        })
     }
 
     /// The slot of collection `id`'s definition, loaded as a read of the
@@ -199,7 +203,7 @@ impl Database {
         if blocked {
             return Ok(None);
         }
-        let field = CacheField::new(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())));
+        let field = CacheField::new(false, format!("{hash_key}:{}", json(&self.inner.adapter.tenant())));
         let at = std::time::Instant::now();
         let entry = match self.cache().load(&document_key, TTL, &field).await {
             Ok(entry) => Ok(self.served_definition(&document_key, &field, entry)),
@@ -220,11 +224,13 @@ impl Database {
         if collection != METADATA {
             self.read_ahead_collection(collection).await;
         }
-        let Ok((_, document_key, hash_key)) = self.cache_keys(collection, Some(id), &[]).await else { return };
+        let Ok((collection_key, document_key, hash_key)) = self.cache_keys(collection, Some(id), &[]).await else {
+            return;
+        };
         let field = if collection == METADATA {
-            CacheField::new(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())))
+            CacheField::new(false, format!("{hash_key}:{}", json(&self.inner.adapter.tenant())))
         } else {
-            CacheField::new(hash_key)
+            CacheField::new(expects_prefix(collection, &collection_key), hash_key)
         };
         self.cache().read_ahead(&document_key, TTL, &field);
     }
@@ -236,7 +242,7 @@ impl Database {
             return;
         }
         let Ok((_, document_key, hash_key)) = self.cache_keys(METADATA, Some(id), &[]).await else { return };
-        let field = CacheField::new(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())));
+        let field = CacheField::new(false, format!("{hash_key}:{}", json(&self.inner.adapter.tenant())));
         self.cache().read_ahead(&document_key, TTL, &field);
     }
 
@@ -350,11 +356,28 @@ impl Database {
         // The cache lower-cases keys; the hash key keeps the id's case. A global
         // collection's definition has one key for every tenant, and each tenant
         // its own collection epoch.
-        let field = CacheField::new(if definition {
-            format!("{hash_key}:{}", json(&self.inner.adapter.tenant()))
+        // The field of a document that may embed encrypted values, when it does. A read loads the
+        // other one first, until it has seen the collection's documents do so.
+        let mut embedding_field = None;
+        let mut field = if definition {
+            CacheField::new(false, format!("{hash_key}:{}", json(&self.inner.adapter.tenant())))
+        } else if !relationships.is_empty() {
+            // Nothing is cached of such a collection, so what it embeds does not matter here.
+            CacheField::new(false, hash_key)
         } else {
-            hash_key
-        });
+            let profile = stored::Profile::of(collection)?;
+            if !profile.encrypted.is_empty() {
+                stored::remember_prefixed(&collection_key);
+                CacheField::new(true, hash_key)
+            } else if profile.open && stored::is_prefixed(collection_id) {
+                CacheField::new(true, hash_key)
+            } else {
+                if profile.open {
+                    embedding_field = Some(CacheField::new(true, hash_key.clone()));
+                }
+                CacheField::new(false, hash_key)
+            }
+        };
 
         let in_transaction = self.inner.adapter.in_transaction();
         let blocked = self.context().is_some_and(|c| {
@@ -397,12 +420,18 @@ impl Database {
                 })
             })
         } else if let Some(epoch) = &epoch {
-            match prefetched {
+            let copy = match prefetched {
                 Some(Prefetched { entry: Entry::Document(entry), at, .. }) => {
                     loaded_at = at;
                     entry.map(|entry| served_document(entry, &field, epoch))
                 }
                 _ => self.load_cached_document(&document_key, &field, epoch).await,
+            };
+            match (copy, &embedding_field) {
+                (Ok(copy), Some(prefixed)) => {
+                    self.embedding_copy(collection, &document_key, copy, prefixed, epoch).await
+                }
+                (copy, _) => copy,
             }
             .map(|copy| copy.map(Cached::Document))
         } else {
@@ -438,7 +467,16 @@ impl Database {
                     } else {
                         match waiting.done().await {
                             super::fills::Waited::Over => {
-                                match self.load_cached_document(&document_key, &field, epoch).await {
+                                let copy = match (
+                                    self.load_cached_document(&document_key, &field, epoch).await,
+                                    &embedding_field,
+                                ) {
+                                    (Ok(copy), Some(prefixed)) => {
+                                        self.embedding_copy(collection, &document_key, copy, prefixed, epoch).await
+                                    }
+                                    (copy, _) => copy,
+                                };
+                                match copy {
                                     Ok(c) => {
                                         cached = c.map(Cached::Document).filter(|_| !repeats::waits(&document_key));
                                     }
@@ -474,17 +512,20 @@ impl Database {
                 return none();
             }
             if !cached.is_empty() {
-                let document = match cached {
-                    Cached::Definition(d) => self.create_definition_instance(&document_key, d)?,
-                    Cached::Document(copy) => self.cached_document(&document_key, collection_id, &copy)?,
+                let (document, stored) = match cached {
+                    Cached::Definition(d) => {
+                        (self.create_definition_instance(&document_key, d)?, php_std::Array::new())
+                    }
+                    Cached::Document(copy) => (self.cached_document(&document_key, collection_id, &copy)?, copy.stored),
                 };
-                let document = self.casting(collection, document)?;
+                let mut document = self.casting(collection, document)?;
                 if !definition && !authorization.is_valid(&read_permissions(Some(&document))?) {
                     return none();
                 }
                 if decodes_ahead {
                     super::identities::remember(&document_key, &document);
                 }
+                self.decode_cache_forms(&mut document, &stored).await?;
                 let document = self.decorate_document(Event::DocumentRead, collection, document).await?;
                 self.trigger(Event::DocumentRead, || Domain::DocumentRead {
                     collection: collection_id.to_owned(),
@@ -591,7 +632,7 @@ impl Database {
                         &document_key,
                         &field,
                         epoch,
-                        crate::value::to_plain_array(&marker),
+                        CacheEntry { document: crate::value::to_plain_array(&marker), stored: php_std::Array::new() },
                         &version,
                     )
                     .await
@@ -627,7 +668,7 @@ impl Database {
         document = self.cast_after_document(collection, document)?;
         super::super::filters::place_sequence_before_id(&mut document);
         if self.document_type(collection_id).is_some() {
-            document = self.new_document(collection_id, document.array_copy())?;
+            document = self.new_document(collection_id, document.array_copy())?.with_cache_forms_of(&document);
         }
         document.put(document::COLLECTION, Value::Str(Str::from(collection_id)));
 
@@ -663,7 +704,19 @@ impl Database {
 
         let saved = match &fill_epoch {
             Some(epoch) if relationships.is_empty() && decodes_fully => {
-                self.save_cached_document(&document_key, &field, epoch, document.plain_copy(), &version).await
+                match self.take_cache_form(collection, &document).await {
+                    Ok(Some(taken)) => {
+                        if taken.embeds
+                            && let Some(prefixed) = embedding_field.take()
+                        {
+                            stored::remember_prefixed(collection_id);
+                            field = prefixed;
+                        }
+                        self.save_cached_document(&document_key, &field, epoch, taken.entry, &version).await
+                    }
+                    Ok(None) => Ok(()),
+                    Err(e) => Err(e),
+                }
             }
             _ if fill_definition && decodes_fully => {
                 let validity = Validity {
@@ -785,13 +838,26 @@ impl Database {
     }
 }
 
-/// A document cache hash field, as PHP's `md5()` spells it.
+/// Whether the field of a collection's documents had the prefix when last read.
+fn expects_prefix(collection: &str, collection_key: &str) -> bool {
+    stored::is_prefixed(collection_key) || stored::is_prefixed(collection)
+}
+
+/// A document cache hash field, as PHP's `md5()` spells it, after [`stored::PREFIX`] when the
+/// document has encrypted values.
 #[derive(PartialEq, Eq)]
-struct CacheField([u8; 32]);
+struct CacheField {
+    bytes: [u8; stored::PREFIX.len() + 32],
+    prefixed: bool,
+}
 
 impl CacheField {
-    fn new(text: String) -> Self {
-        Self(php_std::string::md5_hex(text.as_bytes()))
+    fn new(prefixed: bool, text: String) -> Self {
+        const START: usize = stored::PREFIX.len();
+        let mut bytes = [0; START + 32];
+        bytes[..START].copy_from_slice(stored::PREFIX.as_bytes());
+        bytes[START..].copy_from_slice(&php_std::string::md5_hex(text.as_bytes()));
+        Self { bytes, prefixed }
     }
 }
 
@@ -799,7 +865,8 @@ impl std::ops::Deref for CacheField {
     type Target = str;
 
     fn deref(&self) -> &str {
-        std::str::from_utf8(&self.0).expect("MD5 hex is ASCII")
+        let start = if self.prefixed { 0 } else { stored::PREFIX.len() };
+        std::str::from_utf8(&self.bytes[start..]).expect("the prefix and MD5 hex are ASCII")
     }
 }
 
@@ -917,18 +984,18 @@ mod tests {
                 .collect()
         };
         let key = "test-kept-copy:movies:alien";
-        let kept = CachedCopy { document: plain("Alien"), kept: true };
+        let kept = CachedCopy { document: plain("Alien"), stored: php_std::Array::new(), kept: true };
         let first = db.cached_document(key, "movies", &kept).unwrap();
         let again = db.cached_document(key, "movies", &kept.clone()).unwrap();
         assert!(again.as_array().shares(first.as_array()));
         assert_eq!(again.get("name"), Some(&string("Alien")));
 
-        let other = CachedCopy { document: plain("Aliens"), kept: true };
+        let other = CachedCopy { document: plain("Aliens"), stored: php_std::Array::new(), kept: true };
         let rebuilt = db.cached_document(key, "movies", &other).unwrap();
         assert!(!rebuilt.as_array().shares(first.as_array()));
         assert_eq!(rebuilt.get("name"), Some(&string("Aliens")));
 
-        let unkept = CachedCopy { document: plain("Alien"), kept: false };
+        let unkept = CachedCopy { document: plain("Alien"), stored: php_std::Array::new(), kept: false };
         let once = db.cached_document("test-unkept-copy:movies:alien", "movies", &unkept).unwrap();
         let twice = db.cached_document("test-unkept-copy:movies:alien", "movies", &unkept).unwrap();
         assert!(!twice.as_array().shares(once.as_array()));
@@ -947,19 +1014,31 @@ mod tests {
         };
         let source = plain("Alien");
         let built = db
-            .cached_document("test-let-go:movies:alien", "movies", &CachedCopy { document: source.clone(), kept: true })
+            .cached_document(
+                "test-let-go:movies:alien",
+                "movies",
+                &CachedCopy { document: source.clone(), stored: php_std::Array::new(), kept: true },
+            )
             .unwrap();
         let held = built.as_array().downgrade();
         drop(built);
         let other = plain("Aliens");
-        db.cached_document("test-let-go:movies:aliens", "movies", &CachedCopy { document: other.clone(), kept: true })
-            .unwrap();
+        db.cached_document(
+            "test-let-go:movies:aliens",
+            "movies",
+            &CachedCopy { document: other.clone(), stored: php_std::Array::new(), kept: true },
+        )
+        .unwrap();
         assert!(held.is_alive(), "kept while the cache keeps its copy");
 
         drop(source);
         let third = plain("Alien 3");
-        db.cached_document("test-let-go:movies:alien3", "movies", &CachedCopy { document: third.clone(), kept: true })
-            .unwrap();
+        db.cached_document(
+            "test-let-go:movies:alien3",
+            "movies",
+            &CachedCopy { document: third.clone(), stored: php_std::Array::new(), kept: true },
+        )
+        .unwrap();
         assert!(!held.is_alive(), "let go once the cache no longer keeps its copy");
     }
 }

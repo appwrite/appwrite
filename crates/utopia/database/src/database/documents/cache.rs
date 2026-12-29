@@ -503,7 +503,9 @@ impl Database {
     /// hash is `""`.
     ///
     /// Cached documents are read back as documents of their collection,
-    /// cast, checked for TTL expiry and for read permission.
+    /// cast, checked for TTL expiry and for read permission. Documents of a
+    /// collection with encrypted attributes, or embedding such documents, are
+    /// not cached.
     ///
     /// Fails ([`crate::Kind::Authorization`]) when cached documents belong
     /// to a collection the roles cannot read.
@@ -571,6 +573,8 @@ impl Database {
 
         if !matches!(value, Value::Bool(false))
             && let Some(encoded) = encode_cache_value(&value)
+            // Its key is the caller's, so it cannot be told apart from one an older version reads as decoded.
+            && !self.is_encrypted_in_cache(&encoded).await?
             && let Err(e) = cache.save_with_lease(&physical_key, &encoded, "", version.as_str()).await
         {
             warning(format!("Warning: Failed to save cache value: {}", Error::from(e).message()));
@@ -619,6 +623,10 @@ impl Database {
             let php_std::Value::Array(item) = item else {
                 return Ok(None);
             };
+            // Saved by a version that caches encrypted values decoded.
+            if self.is_encrypted_in_cache(&php_std::Value::Array(item.clone())).await? {
+                return Ok(None);
+            }
             let item = item.assign_map(from_plain_ref);
             let document = self.new_document(collection.id(), item)?;
             let document = self.casting(&collection, document)?;

@@ -13,6 +13,7 @@ use std::sync::{Mutex, OnceLock};
 
 use super::super::memo::{self, Memo};
 use super::super::{Database, METADATA, TTL};
+use super::stored::CacheEntry;
 use crate::cache::{Epoch, Mutation};
 use crate::capability::Capability;
 use crate::collection::Collection;
@@ -30,6 +31,8 @@ pub(crate) const EPOCH: &str = "epoch";
 pub(crate) const FIELD: &str = "field";
 /// `DOCUMENT_CACHE_VALUE`.
 pub(crate) const VALUE: &str = "document";
+/// `DOCUMENT_CACHE_STORED`.
+pub(crate) const STORED: &str = "stored";
 /// `DOCUMENT_CACHE_COLLECTION_EPOCH`.
 pub(crate) const COLLECTION_EPOCH: &str = "collectionEpoch";
 /// `DOCUMENT_CACHE_BLOCKED_AT`.
@@ -146,6 +149,8 @@ fn is_text(value: Option<&php_std::Value>, expected: &str) -> bool {
 pub(crate) struct CachedCopy {
     /// `document`.
     pub(crate) document: php_std::Array,
+    /// `stored`: where the copy holds values as stored.
+    pub(crate) stored: php_std::Array,
     /// Whether the entry is shared with the cache's kept values.
     pub(crate) kept: bool,
 }
@@ -162,7 +167,12 @@ pub(crate) fn served_document(entry: Option<php_std::Value>, field: &str, epoch:
     if !is_text(entry.get_str(EPOCH), epoch) || !is_text(entry.get_str(FIELD), field) {
         return None;
     }
-    Some(CachedCopy { document: document.clone(), kept: entry.is_shared() })
+    let stored = match entry.get_str(STORED) {
+        None | Some(php_std::Value::Null) => php_std::Array::new(),
+        Some(php_std::Value::Array(stored)) => stored.clone(),
+        Some(_) => return None,
+    };
+    Some(CachedCopy { document: document.clone(), stored, kept: entry.is_shared() })
 }
 
 impl Database {
@@ -189,7 +199,7 @@ impl Database {
 
     /// The document of a document slot's cached copy, the one built the
     /// last time this slot served the same kept copy for the same document
-    /// type (`newDocument()`).
+    /// type (`newDocument()`). Values the copy holds as stored are not decoded.
     pub(crate) fn cached_document(&self, document_key: &str, collection: &str, copy: &CachedCopy) -> Result<Document> {
         if !memo::is_enabled() {
             return self.new_document(collection, plain_array(&copy.document));
@@ -225,11 +235,14 @@ impl Database {
         document_key: &str,
         field: &str,
         epoch: &str,
-        document: php_std::Array,
+        CacheEntry { document, stored }: CacheEntry,
         version: &str,
     ) -> Result<()> {
-        let entry = assoc(vec![(EPOCH, text(epoch)), (FIELD, text(field)), (VALUE, php_std::Value::Array(document))]);
-        self.cache().save_with_lease(document_key, &entry, field, version).await?;
+        let mut pairs = vec![(EPOCH, text(epoch)), (FIELD, text(field)), (VALUE, php_std::Value::Array(document))];
+        if !stored.is_empty() {
+            pairs.push((STORED, php_std::Value::Array(stored)));
+        }
+        self.cache().save_with_lease(document_key, &assoc(pairs), field, version).await?;
         Ok(())
     }
 
