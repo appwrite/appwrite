@@ -840,7 +840,10 @@ fn the_encrypt_decode_writes_in_a_read_of_a_filter() {
     block_on(async {
         let fixture = Fixture::new().await;
         Database::add_filter(ENCRYPT, Arc::new(Audited(Wrap(filters.decoded.clone()), AtomicBool::new(false))));
-        Database::add_filter("children", Arc::new(Special(Act::ReadThrough(fixture.other()))));
+        // The adapter both handles use has one authorization.
+        let other = fixture.other();
+        other.set_authorization(fixture.db.authorization());
+        Database::add_filter("children", Arc::new(Special(Act::ReadThrough(other))));
         fixture.read("teams", "p1").await;
         let audits = vec![Query::equal("name", ["audit"])];
         assert_eq!(fixture.db.find("parents", audits, PermissionType::Read).await.unwrap().len(), 2);
