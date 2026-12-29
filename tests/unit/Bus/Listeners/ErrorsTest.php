@@ -91,7 +91,8 @@ final class ErrorsTest extends TestCase
         ), $publisherForErrors);
         $this->assertNull($publisher->getEvents('errors'));
 
-        (new Errors())->handle(new ExecutionCompleted(execution: $failed, project: ['$id' => 'project']), $publisherForErrors);
+        $publisher = new MockPublisher();
+        (new Errors())->handle(new ExecutionCompleted(execution: $failed, project: ['$id' => 'project']), new ErrorPublisher($publisher, new Queue('errors')));
         $events = $publisher->getEvents('errors');
         $this->assertIsArray($events);
         $this->assertSame('The execution failed with status code 0.', $events[0]['event']['message']);
