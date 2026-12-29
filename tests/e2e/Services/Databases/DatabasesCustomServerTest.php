@@ -4206,6 +4206,7 @@ final class DatabasesCustomServerTest extends Scope
         $nested = [Query::equal('$id', ['d1'])->toString(), Query::select(['*', 'keeper.*'])->toString()];
         foreach ([[$php, $this->rust], [$this->rust, $php]] as [$writer, $reader]) {
             $this->crossRead($databaseId, $secured, $key, $nested, $writer, $reader, 'nested rows');
+            $this->crossRead($databaseId, $secured, $key, $nested, $writer, $reader, 'nested rows, each reads the schema', schema: false);
             $row = $this->read($reader, $this->target($databaseId, $secured, $nested, ''), $key)['body']['documents'][0];
             $this->assertSame('own plaintext', $row['secret']);
             $this->assertSame('related plaintext', $row['keeper']['pin']);
@@ -4315,7 +4316,7 @@ final class DatabasesCustomServerTest extends Scope
      * `$writer` reads the list into an empty hash, `$reader` serves it from there, the same; then
      * the other way around.
      */
-    private function crossRead(string $databaseId, string $collectionId, array $headers, array $queries, Client $writer, Client $reader, string $case, string $extra = '', bool $rows = false): void
+    private function crossRead(string $databaseId, string $collectionId, array $headers, array $queries, Client $writer, Client $reader, string $case, string $extra = '', bool $rows = false, bool $schema = true): void
     {
         $case .= $writer === $this->rust ? ' (Rust writes)' : ' (PHP writes)';
         $target = $this->target($databaseId, $collectionId, $queries, $extra, $rows);
@@ -4343,6 +4344,10 @@ final class DatabasesCustomServerTest extends Scope
             $this->assertStringNotContainsString(\bin2hex('plaintext'), $value, $case);
         }
 
+        // Without $schema, the reader reads the collection from the database too, not from the writer's cache.
+        foreach ($schema ? [] : ($this->redis->keys('*:collection:*:' . $collectionId) ?: []) as $cached) {
+            $this->redis->del($cached);
+        }
         $served = $this->read($reader, $target, $headers);
         $this->assertSame(200, $served['headers']['status-code'], $case . ': ' . \json_encode($served['body']));
         // A miss leaves the reader's own fields beside the writer's: the difference tells what they disagree on.
