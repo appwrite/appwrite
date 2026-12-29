@@ -312,7 +312,7 @@ final class V25Test extends TestCase
         $database->create();
 
         // These collections did not exist on 2.5.0. Seed its schema before running the upgrade.
-        $added = ['videos', 'videosTimelines', 'videosRenditions', 'videosRenditionsSegments', 'videosProfiles', 'videosCaptions', 'videosCaptionsSegments'];
+        $added = ['videos', 'videosTimelines', 'videosRenditions', 'videosRenditionsSegments', 'videosProfiles', 'videosCaptions', 'videosCaptionsSegments', 'videosDrmProviders', 'videosDrmKeys'];
         $collections = Config::getParam('collections', [])['projects'];
         foreach ($collections as $id => $collection) {
             if (\in_array($id, $added, true) || ($collection['$collection'] ?? null) !== Database::METADATA) {
@@ -420,6 +420,146 @@ final class V25Test extends TestCase
             $database->getCollection('videosRenditionsSegments')->getAttribute('attributes', [])
         );
         $this->assertContains('size', $attributes);
+    }
+
+    public function testAddsVideoProtectionToProjectFromPreviousRelease(): void
+    {
+        $authorization = new Authorization();
+        $database = new Database(new Memory(), new Cache(new NoCache()));
+        // Empty namespace: this Memory database is dedicated, so encrypt uses the server key.
+        $database
+            ->setAuthorization($authorization)
+            ->setDatabase('migrationTests')
+            ->setNamespace('');
+        $database->create();
+
+        // A project created on 2.8.2 has videos and renditions with no protection or encryption
+        // on them, and neither DRM collection.
+        $created = ['videosDrmProviders', 'videosDrmKeys'];
+        $added = ['videos' => 'protection', 'videosRenditions' => 'encryption'];
+        $collections = Config::getParam('collections', [])['projects'];
+        foreach ($collections as $id => $collection) {
+            if (\in_array($id, $created, true) || ($collection['$collection'] ?? null) !== Database::METADATA) {
+                continue;
+            }
+            $attributes = isset($added[$id])
+                ? \array_filter($collection['attributes'], static fn (Attribute $attribute): bool => $attribute->key !== $added[$id])
+                : $collection['attributes'];
+            $database->createCollection(Collection::create(
+                id: $id,
+                attributes: \array_values($attributes),
+                indexes: \array_values($collection['indexes']),
+            ));
+        }
+        $database->createCollection(Collection::create(id: 'audit'));
+
+        $uploaded = $authorization->skip(fn () => $database->createDocument('videos', new Document([
+            '$id' => 'uploaded-before',
+            'bucketId' => 'bucket',
+            'fileId' => 'file',
+            'name' => 'Uploaded before the upgrade',
+        ])));
+        $authorization->skip(fn () => $database->createDocument('videosRenditions', new Document([
+            '$id' => 'encoded-before',
+            'videoId' => $uploaded->getId(),
+            'videoInternalId' => $uploaded->getSequence(),
+            'output' => 'cmaf',
+            'status' => 'ready',
+        ])));
+
+        $migration = new V25();
+        $migration->setProject(new Document(['$id' => 'project', '$sequence' => '1']), $database, $database, $authorization);
+        $migration->execute();
+        $migration->execute();
+
+        foreach ($created as $collection) {
+            $this->assertInstanceOf(Collection::class, $database->findCollection($collection), $collection);
+        }
+        foreach ($added as $collection => $attribute) {
+            $attributes = \array_map(
+                fn (Document $attribute) => $attribute->getId(),
+                $database->getCollection($collection)->getAttribute('attributes', [])
+            );
+            $this->assertContains($attribute, $attributes, $collection);
+        }
+
+        $keys = $database->getCollection('videosDrmKeys');
+        $keyAttributes = [];
+        foreach ($keys->getAttribute('attributes', []) as $attribute) {
+            $keyAttributes[$attribute->getId()] = $attribute;
+        }
+        foreach (['videoId', 'videoInternalId', 'scheme', 'kid', 'value', 'iv'] as $attribute) {
+            $this->assertArrayHasKey($attribute, $keyAttributes, $attribute);
+        }
+        $this->assertContains('encrypt', $keyAttributes['value']->getAttribute('filters', []));
+        $schemeIndex = null;
+        foreach ($keys->getAttribute('indexes', []) as $index) {
+            if ($index->getId() === '_key_video_scheme') {
+                $schemeIndex = $index;
+                break;
+            }
+        }
+        $this->assertNotNull($schemeIndex);
+        $this->assertSame('unique', $schemeIndex->getAttribute('type'));
+        $this->assertSame(['videoInternalId', 'scheme'], $schemeIndex->getAttribute('attributes'));
+
+        // What was there before the upgrade is kept, and reads as it is: in the clear.
+        $video = $authorization->skip(fn () => $database->getDocument('videos', 'uploaded-before'));
+        $this->assertSame('Uploaded before the upgrade', $video->getAttribute('name'));
+        $this->assertSame('none', $video->getAttribute('protection', 'none'));
+        $rendition = $authorization->skip(fn () => $database->getDocument('videosRenditions', 'encoded-before'));
+        $this->assertSame('ready', $rendition->getAttribute('status'));
+        $this->assertSame('', $rendition->getAttribute('encryption', ''));
+
+        // A protected video, an encrypted rendition, a provider and a content key can be stored from now on.
+        $protected = $authorization->skip(fn () => $database->createDocument('videos', new Document([
+            '$id' => 'uploaded-after',
+            'bucketId' => 'bucket',
+            'fileId' => 'file',
+            'name' => 'Uploaded after the upgrade',
+            'protection' => 'drm',
+        ])));
+        $this->assertSame('drm', $protected->getAttribute('protection'));
+        $encrypted = $authorization->skip(fn () => $database->createDocument('videosRenditions', new Document([
+            '$id' => 'encoded-after',
+            'videoId' => $protected->getId(),
+            'videoInternalId' => $protected->getSequence(),
+            'output' => 'cmaf',
+            'status' => 'ready',
+            'encryption' => 'cbcs',
+        ])));
+        $this->assertSame('cbcs', $encrypted->getAttribute('encryption'));
+        $provider = $authorization->skip(fn () => $database->createDocument('videosDrmProviders', new Document([
+            '$id' => 'axinom',
+            'name' => 'Axinom',
+            'provider' => 'axinom',
+            'enabled' => true,
+        ])));
+        $this->assertTrue($provider->getAttribute('enabled'));
+        $key = $authorization->skip(fn () => $database->createDocument('videosDrmKeys', new Document([
+            '$id' => 'cmaf-key',
+            'videoId' => $protected->getId(),
+            'videoInternalId' => $protected->getSequence(),
+            'scheme' => 'cbcs',
+            'kid' => '9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e',
+            'value' => '6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c',
+            'iv' => 'd58ce954203b7c9a9a9d467f59839249',
+        ])));
+        $stored = $authorization->skip(fn () => $database->getDocument('videosDrmKeys', $key->getId()));
+        $this->assertSame('cbcs', $stored->getAttribute('scheme'));
+        $this->assertSame('6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c', $stored->getAttribute('value'));
+        try {
+            $authorization->skip(fn () => $database->createDocument('videosDrmKeys', new Document([
+                '$id' => 'cmaf-key-again',
+                'videoId' => $protected->getId(),
+                'videoInternalId' => $protected->getSequence(),
+                'scheme' => 'cbcs',
+                'kid' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                'value' => 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            ])));
+            $this->fail('A second cbcs key for the same video must not be stored');
+        } catch (Duplicate) {
+        }
     }
 
     public function testAddsReviewPerformanceIndexesToExistingCollections(): void

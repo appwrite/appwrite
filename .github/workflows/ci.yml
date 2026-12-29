@@ -1477,6 +1477,7 @@ jobs:
             apps/task-schedule-executions
             apps/task-schedule-functions
             apps/task-stats-resources
+            apps/worker-functions
             app/assets/security
             app/assets/fonts
             app/config/avatars
@@ -2490,6 +2491,7 @@ jobs:
             apps/task-schedule-executions
             apps/task-schedule-functions
             apps/task-stats-resources
+            apps/worker-functions
             app/assets/security
             app/assets/fonts
             app/config/avatars

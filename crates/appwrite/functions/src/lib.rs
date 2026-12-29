@@ -192,7 +192,7 @@ mod tests {
             if matches!(route.name(), "createVariable" | "updateVariable") {
                 let spec = route.spec().expect("variable SDK contract");
                 let create = route.method() == Method::POST;
-                assert_eq!(route.is_rust(), !create);
+                assert!(route.is_rust(), "{}", route.path());
                 assert_eq!(spec["responses"][0]["code"], if create { 201 } else { 200 });
                 assert_eq!(spec["responses"][0]["model"], "variable");
                 assert_eq!(spec["params"][1]["validator"], if create { "CustomId" } else { "UID" });

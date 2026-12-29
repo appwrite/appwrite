@@ -26,6 +26,10 @@ final class RetiredTest extends TestCase
         $users->server = ['request_uri' => '/v1/users/u1'];
         $this->assertTrue(Retired::serves(new Request($users)));
 
+        $messaging = new SwooleRequest();
+        $messaging->server = ['request_method' => 'POST', 'request_uri' => '/v1/messaging/messages/sms'];
+        $this->assertTrue(Retired::serves(new Request($messaging)));
+
         $storage = new SwooleRequest();
         $storage->server = ['request_uri' => '/v1/storage/buckets/b1/files'];
         $this->assertTrue(Retired::serves(new Request($storage)));

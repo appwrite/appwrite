@@ -75,7 +75,7 @@ pub(in crate::http) async fn create(
         if let Ok(draft) =
             Collection::create(&*id, "", schema.columns, schema.indexes, rights, security, Default::default())
         {
-            width = Some(db.adapter().attribute_width(&draft).map_err(|_| context.refuse(Unported::SchemaModel))?);
+            width = Some(model::measured(context, &db, &draft).await?);
         }
     }
     context.commit();
@@ -262,7 +262,7 @@ pub(in crate::http) async fn update(
     if !current.is_empty() {
         model::unmeasured_collection(context, api, &current)?;
         if api != Api::Vectors {
-            width = Some(model::width(context, &db, &current)?);
+            width = Some(model::width(context, &db, &current).await?);
         }
     }
     context.commit();
