@@ -562,6 +562,60 @@ final class V25Test extends TestCase
         }
     }
 
+    public function testCreatesErrorCollectionsForProjectFromPreviousRelease(): void
+    {
+        $authorization = new Authorization();
+        $database = new Database(new Memory(), new Cache(new NoCache()));
+        $database
+            ->setAuthorization($authorization)
+            ->setDatabase('migrationTests')
+            ->setNamespace('v25_' . \uniqid());
+        $database->create();
+
+        // A project created on 2.8.2 has none of the error collections.
+        $created = ['errorIssues', 'errorReleases', 'errorArtifacts'];
+        $collections = Config::getParam('collections', [])['projects'];
+        foreach ($collections as $id => $collection) {
+            if (\in_array($id, $created, true) || ($collection['$collection'] ?? null) !== Database::METADATA) {
+                continue;
+            }
+            $database->createCollection(Collection::create(
+                id: $id,
+                attributes: \array_values($collection['attributes']),
+                indexes: \array_values($collection['indexes']),
+            ));
+        }
+        $database->createCollection(Collection::create(id: 'audit'));
+
+        $migration = new V25();
+        $migration->setProject(new Document(['$id' => 'project', '$sequence' => '1']), $database, $database, $authorization);
+        $migration->execute();
+        $migration->execute();
+
+        foreach ($created as $collection) {
+            $indexes = \array_map(
+                fn (Document $index) => $index->getId(),
+                $database->getCollection($collection)->getAttribute('indexes', [])
+            );
+            $expected = \array_map(fn (Index $index) => $index->key, $collections[$collection]['indexes']);
+            $this->assertEqualsCanonicalizing($expected, $indexes, $collection);
+        }
+
+        $issue = [
+            'fingerprint' => \str_repeat('a', 32),
+            'title' => 'TypeError: x is undefined',
+            'firstSeen' => DateTime::now(),
+            'lastSeen' => DateTime::now(),
+        ];
+        $stored = $authorization->skip(fn () => $database->createDocument('errorIssues', new Document($issue)));
+        $this->assertSame('unresolved', $stored->getAttribute('status'));
+        $this->assertSame(0, $stored->getAttribute('count'));
+
+        // One issue per fingerprint: the worker's get-or-create relies on it.
+        $this->expectException(Duplicate::class);
+        $authorization->skip(fn () => $database->createDocument('errorIssues', new Document($issue)));
+    }
+
     public function testAddsReviewPerformanceIndexesToExistingCollections(): void
     {
         $missing = [
