@@ -2,7 +2,7 @@
 layout: post
 title: "Introducing Utopia for Rust, the crates behind Appwrite"
 description: Utopia for Rust is the set of open-source crates behind Appwrite's Rust server. See what is in it, how crates become services, and how they run in production.
-date: 2026-12-29
+date: 2026-12-30
 cover: /images/blog/introducing-utopia-for-rust/cover.avif
 timeToRead: 8
 author: eldad-fux
