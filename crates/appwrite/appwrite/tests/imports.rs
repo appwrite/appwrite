@@ -112,6 +112,8 @@ fn public_imports_resolve() {
     use appwrite::videos as _;
     #[cfg(feature = "worker")]
     use appwrite::worker as _;
+    #[cfg(feature = "worker-functions")]
+    use appwrite::worker_functions as _;
 }
 
 // A re-export alone cannot supply the absolute paths emitted by procedural macros.
