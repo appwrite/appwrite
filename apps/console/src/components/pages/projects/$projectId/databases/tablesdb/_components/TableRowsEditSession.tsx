@@ -240,11 +240,11 @@ export function TableRowsEditSessionProvider({
         ),
       )
       toast.success(
-        `Committed ${result.editCount} change${result.editCount === 1 ? '' : 's'} across ${result.rowCount} row${result.rowCount === 1 ? '' : 's'}`,
+        `${t(result.editCount === 1 ? 'Committed {count} change' : 'Committed {count} changes').replace('{count}', String(result.editCount))} ${t(result.rowCount === 1 ? 'across {count} row' : 'across {count} rows').replace('{count}', String(result.rowCount))}`,
       )
     },
     onError: (error: Error) => {
-      toast.error(getErrorMessage(error) || 'Failed to commit changes')
+      toast.error(getErrorMessage(error) || t('Failed to commit changes'))
     },
   })
 
@@ -306,12 +306,12 @@ export function TableRowsEditSessionProvider({
         <div className="fixed bottom-4 start-1/2 z-50 w-[min(100%,calc(100vw-2rem))] max-w-lg -translate-x-1/2 px-2 sm:px-0">
           <div className="mx-auto flex min-w-0 items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-background px-4 py-3 shadow-lg sm:gap-3 sm:px-6">
             <Badge variant="warning" className="h-6 shrink-0 px-2.5">
-              {pendingEdits.size} unsaved change
-              {pendingEdits.size === 1 ? '' : 's'}
+              {pendingEdits.size}{' '}
+              {pendingEdits.size === 1 ? t('unsaved change') : t('unsaved changes')}
             </Badge>
             <p className="hidden min-w-0 flex-1 truncate text-[12px] text-muted-foreground sm:block">
-              {pendingRowKeys.size} row{pendingRowKeys.size === 1 ? '' : 's'}{' '}
-              edited
+              {pendingRowKeys.size}{' '}
+              {pendingRowKeys.size === 1 ? t('row edited') : t('rows edited')}
             </p>
             <div className="flex shrink-0 items-center gap-2">
               <Button

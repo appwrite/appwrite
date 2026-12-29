@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { formatPaginationTotal, isListTotalCapped } from '@/lib/list-total'
 import { cn, scrollConsoleMainToTop } from '@/lib/utils'
@@ -284,10 +285,10 @@ export function Pagination({
           <span className="hidden @[600px]:inline whitespace-nowrap">
             {totalKnown
               ? totalItems === 0
-                ? `${t('No')} ${t(itemLabel)}`
+                ? t('No {items}').replace('{items}', t(itemLabel))
                 : `${startItem}-${endItem} ${t('of')} ${totalLabel}`
               : startItem === 0 && endItem === 0
-                ? `${t('No')} ${t(itemLabel)}`
+                ? t('No {items}').replace('{items}', t(itemLabel))
                 : `${startItem}-${endItem}`}
           </span>
         )}
@@ -371,7 +372,7 @@ export function Pagination({
             </span>
             {countExact ? (
               <span className="text-muted-foreground whitespace-nowrap text-[12px]">
-                {t('of')} {totalPages.toLocaleString()}
+                {t('of')} {totalPages.toLocaleString(getIntlLocale())}
               </span>
             ) : null}
           </div>

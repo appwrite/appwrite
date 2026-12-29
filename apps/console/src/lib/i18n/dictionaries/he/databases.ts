@@ -2395,4 +2395,13 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Operations per second handled by this database instance.': 'פעולות לשנייה שמטופלות על ידי מופע מסד נתונים זה.',
   'No operation metrics for this date range': 'אין מדדי פעולות לטווח תאריכים זה',
   'You can have up to {count} tabs open. Close one to open another.': 'אפשר לפתוח עד {count} כרטיסיות. סגרו אחת כדי לפתוח כרטיסייה נוספת.',
+  'Format query': 'עיצוב שאילתה',
+  'Tab {number}': 'לשונית {number}',
+  'Scheduled every {day} starting at {time}': 'מתוזמן בכל {day} החל מ-{time}',
+  '{name} policy has been created':
+    'מדיניות {name} נוצרה',
+  '{algorithm} indexes take longer to build than B-tree.':
+    'בניית אינדקסים מסוג {algorithm} נמשכת זמן רב יותר מאשר B-tree.',
+  'Actual time':
+    'זמן בפועל',
 }

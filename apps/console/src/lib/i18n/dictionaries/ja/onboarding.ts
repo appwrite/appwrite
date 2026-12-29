@@ -213,4 +213,6 @@ export const jaOnboardingDictionary: Record<string, string> = {
     '訪問数、掲載の閲覧数、お気に入り数を Appwrite Analytics で記録します。',
   'Let people post short videos too, streamed with Appwrite Videos.':
     '短い動画も投稿できるようにし、Appwrite Videos でストリーミングします。',
+  'Joined Discord':
+    '参加済み',
 }

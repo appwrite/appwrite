@@ -1,5 +1,6 @@
 import { Activity, CircleGauge, Cpu } from 'lucide-react'
 import { riseStyle } from '@/components/pages/products/_components/ArtParts'
+import { Digits } from '@/components/global/shared/Dollars'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -54,7 +55,7 @@ export function PostgresMonitoringVisual() {
               {t('Connections')}
             </p>
             <p dir="ltr" className="font-mono text-[11px] text-foreground">
-              142 / 1,000
+              <Digits>142 / 1,000</Digits>
             </p>
           </div>
           <p className="text-[10px] text-muted-foreground">

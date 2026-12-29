@@ -228,7 +228,7 @@ export function DashboardPreview({ className }: { className?: string }) {
               >
                 <div className="min-w-0">
                   <p className="truncate text-[12px] font-medium text-foreground">
-                    {link.name}
+                    {t(link.name)}
                   </p>
                   <p className="truncate font-mono text-[10px] text-muted-foreground">
                     /i/{link.id}

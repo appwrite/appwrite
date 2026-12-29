@@ -1665,6 +1665,65 @@ English is not translated; it IS the source. Rules for writing it:
 | Credentials (DB, API) | ログイン情報                               | アクセス資格情報                  |
 | Scale (plan name)     | スケールプラン                             | Scale (Latin)                     |
 
+### Language: Brazilian Portuguese (`pt-br`)
+
+- **Files**: structured catalog `src/lib/i18n/messages/pt-br.ts`; dictionaries `src/lib/i18n/dictionaries/pt-br/*.ts` (merged in `dictionaries/pt-br/index.ts`). <!-- pragma: allowlist secret -->
+- **Audit**: `bun run i18n:audit:pt-br` (`scripts/i18n-audit-pt-br.ts`). It also fails on any `t('...')` literal without an entry, on lost placeholders, and on English number formats.
+- **Code**: the ID is lowercase `pt-br`, because the server matches `X-Appwrite-Locale` against its own lowercase codes. `Intl` and date libraries get `pt-BR` through `getIntlLocale()`.
+- **Amounts built in code**: a formatted number, size, or price goes through `localizeDigits()` or `formatDollars()` in `src/lib/i18n/currency.ts`. On public pages, which render on the server, use `<Digits>` and `<Dollars>` from `components/global/shared/Dollars.tsx`. Dates use `formatLocalizedDate()`, which also puts the day first and uses the 24-hour clock.
+- **Direction**: LTR.
+- **Variant**: Brazil only. Never European Portuguese (ficheiro, utilizador, palavra-passe, ecrã, telemóvel, partilhar, guardar, eliminar, aceder, gerir, definições, ligação, registo, equipa, base de dados).
+- **Keep in English (Latin script)**:
+  - **Brand name**: `Appwrite`, and every `Appwrite …` compound in full (`Appwrite Cloud`, `Appwrite Network`, `Appwrite Sites`).
+  - **Sub-brand and feature proper nouns**: TablesDB, DocumentsDB, VectorsDB, Magic URL, Email OTP, Command Center, AI Arena, Agent Skills, Advisor, Explorer, Distribution, Firewall, Presences, Realtime, Rollouts, Rewind, Zero, Beep, Init, Threads, Arena, and plan names (Free, Start, Pro, Scale, Enterprise): 'plano Pro', never 'plano Profissional'.
+  - **Technical terms** Brazilian developers say in English: API, SDK, CLI, OAuth, MFA, TOTP, JWT, SSO, SSR, CSR, CDN, DNS, TLS, WAF, DDoS, REST, GraphQL, webhook, endpoint, serverless, backend, frontend, cron, Git, branch, commit, merge, pull request, build, deploy, rollback, runtime, framework, bucket, token, log, cache, cluster, pooler, schema, trigger, view, backup, failover, uptime, cold start, prompt, sandbox, hash, payload, cookie, bot, open source, self-hosted.
+- **Standalone product names (translate in menus and titles)**: Auth = 'Autenticação', Databases = 'Bancos de dados', Storage = 'Armazenamento', Functions = 'Funções', Messaging = 'Mensagens', Sites = 'Sites', Videos = 'Vídeos', Monitors = 'Monitores', Reviews = 'Revisões', Domains = 'Domínios', Sandboxes = 'Sandboxes', Analytics = 'Analytics', Realtime = 'Realtime', Firewall = 'Firewall', Agent = 'Agente', Environments = 'Ambientes'.
+- **Glossary (do not deviate)**:
+  - **Actions**: Create = 'Criar', Add = 'Adicionar', Update = 'Atualizar', Save = 'Salvar', Delete = 'Excluir' (never 'Deletar'), Remove = 'Remover', Cancel = 'Cancelar', Enable = 'Ativar' and Disable = 'Desativar' (never 'Habilitar'), Copy = 'Copiar', Search = 'Buscar', Upload = 'Enviar' (noun: 'upload'), Download = 'Baixar' (noun: 'download'), Run/Execute = 'Executar', Deploy = 'Fazer deploy', Redeploy = 'Refazer deploy', Upgrade (plan) = 'Fazer upgrade', Downgrade = 'Fazer downgrade', Sign in = 'Entrar', Sign up = 'Criar conta', Sign out = 'Sair', Learn more = 'Saiba mais', Get started = 'Começar', Retry/Try again = 'Tentar novamente', Contact sales = 'Falar com vendas', Contact support = 'Falar com o suporte', Open in new tab = 'Abrir em nova aba', Go back = 'Voltar', Docs = 'Docs' in menus and buttons ('Ver docs') and 'documentação' in sentences.
+  - **Platform**: Organization = 'organização', Project = 'projeto', Team = 'equipe' (never 'time'), Member = 'membro', Membership = 'associação', Role = 'papel' (never 'função', which is Functions), User = 'usuário', Account = 'conta', Settings = 'Configurações', Overview = 'Visão geral', Dashboard = 'painel', Usage = 'uso', Activity = 'Atividade', Environment = 'ambiente', Environment variable = 'variável de ambiente', Secret = 'segredo' ('client secret' in OAuth settings), API key = 'chave de API', Permission = 'permissão', Scope = 'escopo', Session = 'sessão', Password = 'senha', Email = 'e-mail', Phone = 'telefone', Domain = 'domínio', Certificate = 'certificado', Repository = 'repositório', Region = 'região', Production = 'produção', Provider = 'provedor', Feature = 'recurso', Request = 'requisição' (HTTP) or 'solicitação' (asking for something), Response = 'resposta', Rate limit = 'limite de requisições', Timeout = 'tempo limite', Bandwidth = 'largura de banda', Execution = 'execução', Schedule = 'agendamento', Alert = 'alerta', Downtime = 'indisponibilidade', Agent = 'agente', AI = 'IA', Coding agent = 'agente de programação', Hostname = 'hostname', Preset = 'predefinição', Impersonate = 'personificar', Single sign-on = 'login único (SSO)', App = 'app', Device = 'dispositivo', Settings card = 'card'.
+  - **Databases**: Database = 'banco de dados' (plural 'bancos de dados'), Table = 'tabela', Row = 'linha', Column = 'coluna', Index = 'índice', Query = 'consulta', Document = 'documento', Collection = 'coleção', Relationship = 'relacionamento', Primary key = 'chave primária', Foreign key = 'chave estrangeira', Constraint = 'restrição', Default = 'padrão', Required = 'Obrigatório', Replica = 'réplica', Extension = 'extensão', Migration = 'migração', Connection = 'conexão', Connection string = 'string de conexão', High availability = 'alta disponibilidade', Point-in-time recovery = 'recuperação pontual (PITR)', Restore = 'restaurar', Engine = 'mecanismo', Primary (node) = 'Primário'.
+  - **Messaging and media**: Message = 'mensagem', Topic = 'tópico', Target = 'destino', Subscriber = 'inscrito', Push notification = 'notificação push', Rendition = 'rendition' (feminine: 'a rendition'), Playback = 'reprodução', Subtitles = 'legendas', Transcoding = 'transcodificação'.
+  - **Billing**: Billing = 'Faturamento', Charge = 'cobrança', Invoice = 'fatura', Subscription = 'assinatura', Payment method = 'forma de pagamento', Add-on = 'complemento', Budget = 'orçamento', Budget cap = 'limite de orçamento', Credits = 'créditos', Trial = 'teste grátis', Seat = 'licença', Referral = 'indicação', Claim = 'resgatar' (credits) or 'reivindicar' (a Zero project), Plan = 'plano', per month = 'por mês' ('/mês' after a price).
+- **Gender of borrowed words**: masculine for deploy, build, bucket, token, log, webhook, endpoint, schema, cluster, backup, commit, merge, pull request, runtime, framework, cache, SDK, trigger, sandbox, uptime, app, console ('o Console'); feminine for branch, API, URL, CLI, CDN, view, tag, thread, skill, stack.
+- **Statuses**: Ativo, Inativo, Pronto, Em build (Building), Processando, Pendente, Aguardando, Na fila, Agendado, Enviado, Entregue, Concluído, Falhou, Cancelado, Pausado, Expirado, Verificado, Bloqueado, Desativado. Match the noun when the key names one ('Sessão expirada').
+- **Filter operators**: 'é igual a', 'é diferente de', 'contém', 'não contém', 'começa com', 'termina com', 'está vazio', 'não está vazio', 'maior que', 'menor que', 'entre'.
+- **Voice and register**: 'você', direct and professional, and only where the sentence needs it. Buttons, menu items and dialog titles use the infinitive ('Criar projeto', 'Excluir bucket'); instructions and descriptions use the imperative ('Crie um projeto para começar.'); progress uses the gerund ('Salvando...'). Sentence case always, also where English uses title case.
+- **Feedback copy**: success is noun plus participle ('Bucket criado'), without 'com sucesso'. 'Failed to…', 'Could not…' and 'Unable to…' are 'Não foi possível…'. Something went wrong = 'Algo deu errado'. No 'por favor' for "please".
+- **Numbers and prices in fixed copy**: '1,000' is '1.000', '1.5 GB' is '1,5 GB', '99.99%' is '99,99%', '$25' is 'US$ 25', '$0.10' is 'US$ 0,10', '/mo' is '/mês'. '3:00 PM' is '15h'. Versions, IP addresses, model names, and code keep their dots.
+- **Gender**: prefer wording that does not mark the reader's gender ('Boas-vindas', not 'Bem-vindo'; 'quem administra', 'pessoas da equipe' where it reads naturally).
+- **Relative time**: `Ago relative time` = 'há' and `In relative time` = 'em', both before the duration ('há 2 horas', 'em 3 dias').
+- No em dashes.
+
+**Brazilian Portuguese anti-calque reference** (the first table is enforced by `i18n:audit:pt-br`):
+
+| English                  | Never use                     | Use instead                        |
+| ------------------------ | ----------------------------- | ---------------------------------- |
+| Delete                   | deletar, eliminar             | excluir                            |
+| Enable / Disable         | habilitar / desabilitar       | ativar / desativar                 |
+| Deployment               | implantação, implementação    | deploy                             |
+| Bucket                   | balde                         | bucket                             |
+| Database                 | base de dados                 | banco de dados                     |
+| Open source              | código aberto                 | open source                        |
+| Customize                | customizar                    | personalizar                       |
+| Successfully             | com sucesso                   | (drop)                             |
+| Please (UI copy)         | por favor                     | (drop; start with the verb)        |
+| Tenant                   | inquilino, locatário          | cliente, organização               |
+| Social login / providers | login social, provedor social | OAuth, provedores OAuth            |
+
+| English concept             | Awkward calque                          | Natural Portuguese                                                     |
+| --------------------------- | --------------------------------------- | ---------------------------------------------------------------------- |
+| supports X                  | suporta X                               | oferece suporte a X, aceita X, funciona com X                          |
+| build an app                | construir um app                        | criar, desenvolver um app                                              |
+| ship                        | enviar, embarcar                        | lançar, colocar no ar, entregar                                        |
+| out of the box              | fora da caixa                           | já incluso, pronto para usar                                           |
+| under the hood              | sob o capô                              | por baixo dos panos, internamente                                      |
+| Credentials (DB, API, S3)   | dados de login                          | credenciais de acesso                                                  |
+| address an issue            | endereçar um problema                   | resolver, tratar um problema                                           |
+| eventually                  | eventualmente                           | com o tempo, por fim                                                   |
+| assume                      | assumir                                 | presumir                                                               |
+| this will allow you to      | isso irá permitir que você              | com isso, você pode; permite                                           |
+| your data, your users       | seus dados, seus usuários in every line | drop the possessive when the owner is obvious ('os dados do projeto') |
+
 ### Adding a new language
 
 1. **Catalog**: create `src/lib/i18n/messages/<lang>.ts` exporting a catalog typed as `EnCatalog`, spreading `enCatalog` and overriding translated sections. <!-- pragma: allowlist secret -->

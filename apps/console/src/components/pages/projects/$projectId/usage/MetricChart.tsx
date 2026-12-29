@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import {
@@ -113,7 +114,7 @@ export function UsageMetricChart({ metric, className }: UsageMetricChartProps) {
               />
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-muted-foreground">
-                  {usagePercentage.toFixed(1)}% {t('used')}
+                  {localizeDigits(usagePercentage.toFixed(1))}% {t('used')}
                 </span>
                 {usageStatus !== 'normal' && (
                   <span

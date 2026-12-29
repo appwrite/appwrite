@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { getApiEndpoint } from '@/lib/appwrite/endpoint'
 import { formatAIListTotal } from '@/lib/ai/providers'
 import { canSeeUsageNav } from '@/lib/console-access-checks'
@@ -215,8 +216,8 @@ function Overview({ projectId }: { projectId: string }) {
             value: providers.error
               ? '-'
               : t('{enabled} of {total}')
-                  .replace('{enabled}', enabledProviders.toLocaleString())
-                  .replace('{total}', providers.total.toLocaleString()),
+                  .replace('{enabled}', enabledProviders.toLocaleString(getIntlLocale()))
+                  .replace('{total}', providers.total.toLocaleString(getIntlLocale())),
             hint:
               !providers.error && enabledProviders > 0
                 ? t('enabled')
@@ -231,7 +232,7 @@ function Overview({ projectId }: { projectId: string }) {
             label: t('Guardrails'),
             value: guardrails.error
               ? '-'
-              : guardrails.guardrails.length.toLocaleString(),
+              : guardrails.guardrails.length.toLocaleString(getIntlLocale()),
             loading: guardrails.isLoading,
           },
         ]

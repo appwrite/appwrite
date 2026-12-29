@@ -5,10 +5,10 @@ import { Label } from '@/components/ui/label'
 import {
   calculateDedicatedDatabaseMonthlyCost,
   DEDICATED_DB_HA_REPLICA_OPTIONS,
-  formatDedicatedAddonPrice,
   MAX_DEDICATED_DB_HA_REPLICA_COUNT,
   type DedicatedDatabaseCreatePricing,
 } from '@/lib/database-create-pricing'
+import { formatDedicatedAddonPrice } from '@/lib/database-price-format'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
 import { useT } from '@/lib/i18n/translate'
 

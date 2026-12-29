@@ -211,7 +211,7 @@ function CaptionRow({
   const t = useT()
   const language = getVideoSubtitleLanguage(caption.language)
   const languageLabel =
-    language && language.name !== caption.name ? language.name : null
+    language && language.name !== caption.name ? t(language.name) : null
   const native =
     language?.nativeName && language.nativeName !== language.name
       ? language.nativeName

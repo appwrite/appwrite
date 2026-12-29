@@ -47,7 +47,7 @@ export function MysqlIndexAlgorithmSelector({
       <div className={cn(!compact && 'space-y-2')}>
         {compact ? null : (
           <Label htmlFor={id} className="text-[12px] font-medium">
-            Algorithm <span className="text-destructive">*</span>
+            {t('Algorithm')} <span className="text-destructive">*</span>
           </Label>
         )}
         <Popover open={open} onOpenChange={setOpen}>
@@ -107,7 +107,7 @@ export function MysqlIndexAlgorithmSelector({
                           {t(entry.label)}
                         </p>
                         <p className="text-[12px] leading-relaxed text-muted-foreground">
-                          {entry.description}
+                          {t(entry.description)}
                         </p>
                       </div>
                     </CommandItem>
@@ -128,7 +128,7 @@ export function MysqlIndexAlgorithmSelector({
             {t(selected.label)}
           </p>
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-            {selected.description}
+            {t(selected.description)}
           </p>
         </div>
       )}

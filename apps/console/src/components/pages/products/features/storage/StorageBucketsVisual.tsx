@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { FileImage, FileText, FileVideo, Search, Trash2, Upload } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -53,7 +54,7 @@ export function StorageBucketsVisual() {
               marketing-assets
             </p>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
-              128 {t('files')} · 2.1 GB
+              128 {t('files')} · <Digits>2.1 GB</Digits>
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -85,7 +86,7 @@ export function StorageBucketsVisual() {
                   {file.name}
                 </span>
                 <span dir="ltr" className="ms-auto shrink-0 font-mono text-[10px] text-muted-foreground">
-                  {file.size}
+                  <Digits>{file.size}</Digits>
                 </span>
               </div>
             )

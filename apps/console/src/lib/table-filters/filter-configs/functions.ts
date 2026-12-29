@@ -32,7 +32,7 @@ export const functionsFilterColumns: FilterColumn[] = [
   },
   {
     id: 'live',
-    title: 'Live',
+    title: 'Live deployment',
     type: 'boolean',
   },
   { id: 'deploymentCreatedAt', title: 'Last deployed', type: 'datetime' },

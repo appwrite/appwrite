@@ -1444,7 +1444,7 @@ export function View({
                         htmlFor="push-body"
                         className="text-[13px] font-medium text-foreground"
                       >
-                        Body
+                        {t('Body')}
                       </Label>
                       <Textarea
                         id="push-body"

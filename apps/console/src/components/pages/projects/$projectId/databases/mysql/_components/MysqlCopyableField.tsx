@@ -88,7 +88,7 @@ export function MysqlCopyableField({
             type="button"
             onClick={() => void handleCopy()}
             className="flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-accent"
-            aria-label={`Copy ${label}`}
+            aria-label={`${t('Copy')} ${label}`}
           >
             {copied ? (
               <Check className="h-4 w-4 text-emerald-500" />

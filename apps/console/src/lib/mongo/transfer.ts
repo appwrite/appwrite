@@ -14,6 +14,7 @@ import {
   type EJson,
   type EJsonObject,
 } from './ejson'
+import { translate } from '@/lib/i18n/translate'
 
 export type MongoExportFormat = 'ejson' | 'json' | 'csv'
 
@@ -152,7 +153,7 @@ export class MongoImportError extends Error {
   readonly line: number | null
 
   constructor(message: string, line: number | null = null) {
-    super(line === null ? message : `Line ${line}: ${message}`)
+    super(line === null ? message : `${translate('Line')} ${line}: ${translate(message)}`)
     this.name = 'MongoImportError'
     this.line = line
   }

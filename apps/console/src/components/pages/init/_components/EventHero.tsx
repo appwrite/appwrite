@@ -66,6 +66,7 @@ const HeroOnlineAvatarStack = forwardRef<
   { users, count, countCapped, reduceMotion },
   ref,
 ) {
+  const t = useT()
   const faces = users.slice(0, 4)
 
   return (
@@ -117,7 +118,7 @@ const HeroOnlineAvatarStack = forwardRef<
           delay: reduceMotion ? 0 : 0.12 + faces.length * 0.09,
         }}
       >
-        {formatInitCappedCount(count, countCapped)} online now
+        {formatInitCappedCount(count, countCapped)} {t('online now')}
       </motion.span>
     </motion.div>
   )
@@ -226,7 +227,7 @@ function CollapsedHeroBar({
             <div className="relative z-10 hidden min-w-0 shrink-0 items-center gap-2 sm:flex sm:gap-3">
               <InitWordmark className="shrink-0 text-[20px] text-foreground sm:text-[22px]" />
               <span className="hidden truncate text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground sm:inline">
-                {event.dateRangeLabel}
+                {t(event.dateRangeLabel)}
               </span>
             </div>
 
@@ -321,7 +322,7 @@ function CollapsedHeroBar({
               </>
             ) : (
               <span className="hidden text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground sm:inline">
-                {event.dateRangeLabel}
+                {t(event.dateRangeLabel)}
               </span>
             )}
           </div>
@@ -361,7 +362,7 @@ export function EventHero({
     setTransientActivity(null)
   }, [setTransientActivity])
 
-  const reveal = useMemo(() => resolveInitReveal(event), [event])
+  const reveal = useMemo(() => resolveInitReveal(event, t), [event, t])
 
   const giveawayDiscordCta = useMemo(() => {
     if (!event.giveaway?.secondaryCtaHref) return null
@@ -498,7 +499,7 @@ export function EventHero({
                     asChild
                   >
                     <a href={`#${INIT_PRIZES_SECTION_ID}`}>
-                      {event.giveaway?.ctaLabel ?? 'View prizes'}
+                      {t(event.giveaway?.ctaLabel ?? 'View prizes')}
                     </a>
                   </Button>
                   {giveawayDiscordCta ? (
@@ -538,11 +539,11 @@ export function EventHero({
                 headerAddon && 'mt-4',
               )}
             >
-              {event.dateRangeLabel}
+              {t(event.dateRangeLabel)}
             </p>
             <InitWordmark className="mt-6 text-[clamp(48px,12vw,96px)] text-foreground" />
             <p className="mx-auto mt-4 max-w-xl text-[14px] leading-relaxed text-muted-foreground">
-              {event.description}
+              {t(event.description)}
             </p>
             {!event.isRecapMode ? (
               <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
@@ -561,7 +562,7 @@ export function EventHero({
                       asChild
                     >
                       <a href={`#${INIT_PRIZES_SECTION_ID}`}>
-                        {event.giveaway?.ctaLabel ?? 'View prizes'}
+                        {t(event.giveaway?.ctaLabel ?? 'View prizes')}
                       </a>
                     </Button>
                     {giveawayDiscordCta ? (

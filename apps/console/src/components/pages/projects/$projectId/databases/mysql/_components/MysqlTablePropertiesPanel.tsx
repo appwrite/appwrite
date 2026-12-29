@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useDatabaseTableOperationsAccess } from '../../_components/DatabaseOperationsLockContext'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   useExecuteMysqlSql,
   useMysqlTableInfo,
@@ -114,7 +115,7 @@ export function MysqlTablePropertiesPanel({
   const estimatedRows = tableInfo?.estimated_rows
   const rowEstimate =
     estimatedRows != null && estimatedRows !== ''
-      ? Number.parseInt(String(estimatedRows), 10).toLocaleString()
+      ? Number.parseInt(String(estimatedRows), 10).toLocaleString(getIntlLocale())
       : '-'
 
   return (
@@ -126,7 +127,7 @@ export function MysqlTablePropertiesPanel({
             {t('Table properties')}
           </h3>
           <p className="text-[13px] text-muted-foreground mt-2">
-            Overview of this table in the {schema} schema.
+            {t('Overview of this table in the {schema} schema.').replace('{schema}', schema)}
           </p>
         </div>
         <div className="border-t border-border" />
@@ -142,7 +143,7 @@ export function MysqlTablePropertiesPanel({
               {t('Type')}
             </p>
             <p className="mt-1 text-[13px]">
-              {isLoading ? 'Loading…' : (tableInfo?.table_type ?? '-')}
+              {isLoading ? t('Loading…') : (tableInfo?.table_type ?? '-')}
             </p>
           </div>
           <div>
@@ -150,7 +151,7 @@ export function MysqlTablePropertiesPanel({
               {t('Estimated rows')}
             </p>
             <p className="mt-1 text-[13px]">
-              {isLoading ? 'Loading…' : rowEstimate}
+              {isLoading ? t('Loading…') : rowEstimate}
             </p>
           </div>
           <div>
@@ -159,7 +160,7 @@ export function MysqlTablePropertiesPanel({
             </p>
             <p className="mt-1 text-[13px]">
               {isLoading
-                ? 'Loading…'
+                ? t('Loading…')
                 : formatMysqlBytes(tableInfo?.total_bytes)}
             </p>
           </div>
@@ -174,7 +175,7 @@ export function MysqlTablePropertiesPanel({
                 {t('Rename table')}
               </h3>
               <p className="text-[13px] text-muted-foreground mt-2">
-                Change the table name within the {schema} schema.
+                {t('Change the table name within the {schema} schema.').replace('{schema}', schema)}
               </p>
             </div>
             <div className="border-t border-border" />
@@ -238,8 +239,7 @@ export function MysqlTablePropertiesPanel({
                 {t('Delete table')}
               </h3>
               <p className="text-[13px] text-muted-foreground mt-2">
-                Permanently delete {schema}.{table} and all of its data. This
-                action cannot be undone.
+                {t('Permanently delete {name} and all of its data. This action cannot be undone.').replace('{name}', `${schema}.${table}`)}
               </p>
             </div>
             <div className="border-t border-border" />
@@ -262,12 +262,11 @@ export function MysqlTablePropertiesPanel({
           <DialogHeader className="px-6 pt-6 pb-4 text-start">
             <DialogTitle>{t('Delete table')}</DialogTitle>
             <DialogDescription className="text-[13px] mt-2">
-              Are you sure you want to delete{' '}
+              {t('Are you sure you want to delete')}{' '}
               <strong>
                 {schema}.{table}
               </strong>
-              ? All rows and data will be permanently removed. This action
-              cannot be undone.
+              ? {t('All rows and data will be permanently removed. This action cannot be undone.')}
             </DialogDescription>
           </DialogHeader>
           <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

@@ -49,6 +49,7 @@ const SPEECH_RECOGNITION_LANG: Record<SupportedLanguage, string> = {
   en: 'en-US',
   he: 'he-IL',
   ja: 'ja-JP',
+  'pt-br': 'pt-BR',
 }
 
 /**
@@ -61,6 +62,7 @@ export const VOICE_SUBMIT_TRIGGER_BY_LANG: Record<SupportedLanguage, string> = {
   en: 'submit now',
   he: 'שלח עכשיו',
   ja: '今すぐ送信',
+  'pt-br': 'enviar agora',
 }
 
 const EMPTY_LEVELS = Object.freeze(

@@ -1,3 +1,4 @@
+import { useT } from '@/lib/i18n/translate'
 import { INIT_PRIZES_SECTION_ID } from '@/lib/init/init-section-ids'
 import type {
   InitDisplayEvent,
@@ -80,6 +81,7 @@ function PrizeImage({
   compact?: boolean
   className?: string
 }) {
+  const t = useT()
   const imageSrc = useInitThemeImageSrc(
     visual?.imageSrcLight ?? '',
     visual?.imageSrcDark ?? '',
@@ -91,7 +93,7 @@ function PrizeImage({
       {hasImage && visual ? (
         <img
           src={imageSrc}
-          alt={visual.imageAlt}
+          alt={t(visual.imageAlt)}
           className={cn(
             'absolute inset-0 size-full object-cover object-center',
             compact ? PRIZE_IMAGE_HOVER_ZOOM_COMPACT : PRIZE_IMAGE_HOVER_ZOOM,
@@ -120,6 +122,7 @@ function DailyPrizeCell({
   giveaway: LaunchEventDailyPrize
   className?: string
 }) {
+  const t = useT()
   const meta = PLATFORM_META[giveaway.platform]
   const resolvedHref = useInitHref(giveaway.href)
   const presenceHandlers = usePrizePresenceHandlers(
@@ -147,9 +150,9 @@ function DailyPrizeCell({
       <div className="flex flex-1 flex-col justify-between gap-3 p-4">
         <div className="flex min-w-0 items-start justify-between gap-3">
           <p className={cn(PRIZE_LINE, 'text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground')}>
-            Day {giveaway.day}
+            {t(`Day ${giveaway.day}`)}
             <span className="mx-1.5 text-border">·</span>
-            {giveaway.dateLabel}
+            {t(giveaway.dateLabel)}
           </p>
           {resolvedHref ? (
             <ArrowUpRight
@@ -161,8 +164,8 @@ function DailyPrizeCell({
 
         <div className="space-y-2">
           <div className="min-w-0 space-y-1.5">
-            <h4 className={cn(PRIZE_LINE, 'text-[13px] font-medium text-foreground')} title={giveaway.sessionTitle}>
-              {giveaway.sessionTitle}
+            <h4 className={cn(PRIZE_LINE, 'text-[13px] font-medium text-foreground')} title={t(giveaway.sessionTitle)}>
+              {t(giveaway.sessionTitle)}
             </h4>
             <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
               <img src={meta.icon} alt="" className="size-3 shrink-0 opacity-70" aria-hidden />
@@ -170,8 +173,8 @@ function DailyPrizeCell({
             </div>
           </div>
 
-          <p className={cn(PRIZE_LINE, 'text-[12px] text-foreground/90')} title={giveaway.prizeDescription}>
-            {giveaway.prizeDescription}
+          <p className={cn(PRIZE_LINE, 'text-[12px] text-foreground/90')} title={t(giveaway.prizeDescription)}>
+            {t(giveaway.prizeDescription)}
           </p>
         </div>
       </div>
@@ -207,6 +210,7 @@ function GrandPrizeCell({
   grandPrize: LaunchEventGrandPrize
   className?: string
 }) {
+  const t = useT()
   const platformMeta = grandPrize.platform ? PLATFORM_META[grandPrize.platform] : null
   const resolvedHref = useInitHref(grandPrize.href)
   const presenceHandlers = usePrizePresenceHandlers(
@@ -235,9 +239,9 @@ function GrandPrizeCell({
         <div className="min-w-0 space-y-3">
           <div className="flex min-w-0 items-start justify-between gap-3">
             <p className={cn(PRIZE_LINE, 'text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground')}>
-              Grand prize · Day {grandPrize.day}
+              {t('Grand prize')} · {t(`Day ${grandPrize.day}`)}
               <span className="mx-1.5 text-border">·</span>
-              {grandPrize.dateLabel}
+              {t(grandPrize.dateLabel)}
             </p>
             {resolvedHref ? (
               <ArrowUpRight
@@ -251,20 +255,20 @@ function GrandPrizeCell({
               PRIZE_LINE,
               'font-aeonik-pro text-[clamp(18px,2.2vw,24px)] font-normal tracking-tight text-foreground',
             )}
-            title={grandPrize.title}
+            title={t(grandPrize.title)}
           >
-            {grandPrize.title}
+            {t(grandPrize.title)}
           </h4>
           {grandPrize.sessionTitle && platformMeta ? (
             <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
               <img src={platformMeta.icon} alt="" className="size-3 shrink-0 opacity-70" aria-hidden />
               <span className={PRIZE_LINE}>
-                {platformMeta.label} · {grandPrize.sessionTitle}
+                {platformMeta.label} · {t(grandPrize.sessionTitle)}
               </span>
             </div>
           ) : null}
-          <p className={cn(PRIZE_LINE, 'text-[12px] text-muted-foreground')} title={grandPrize.eligibility}>
-            {grandPrize.eligibility}
+          <p className={cn(PRIZE_LINE, 'text-[12px] text-muted-foreground')} title={t(grandPrize.eligibility)}>
+            {t(grandPrize.eligibility)}
           </p>
         </div>
       </div>
@@ -315,6 +319,7 @@ function PrizesGrid({ prizes }: { prizes: NonNullable<InitDisplayEvent['prizes']
 }
 
 export function InitPrizesSection({ event }: InitPrizesSectionProps) {
+  const t = useT()
   const prizes = event.prizes
   const raffle = useInitGiveawayRaffleContext()
 
@@ -356,11 +361,11 @@ export function InitPrizesSection({ event }: InitPrizesSectionProps) {
           >
         <div>
           <h3 id="prizes-heading" className="text-[15px] font-semibold text-foreground">
-            {sectionTitle}
+            {t(sectionTitle)}
           </h3>
           {prizes.sectionDescription ? (
             <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
-              {prizes.sectionDescription}
+              {t(prizes.sectionDescription)}
             </p>
           ) : null}
         </div>

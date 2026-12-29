@@ -289,7 +289,7 @@ export function MongoCollectionsSidebar({
                         </Badge>
                       ) : collection.type === 'view' ? (
                         <Badge variant="info" className="shrink-0 text-[10px]">
-                          {t('View')}
+                          View
                         </Badge>
                       ) : collection.options.capped === true ? (
                         <Badge variant="info" className="shrink-0 text-[10px]">

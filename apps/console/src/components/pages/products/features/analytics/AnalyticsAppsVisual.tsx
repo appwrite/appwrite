@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Bot, Download, Globe, MessageSquare, Smartphone, type LucideIcon } from 'lucide-react'
 import { ArtChip, ArtIconBadge, ArtPanel } from '@/components/pages/products/_components/ArtParts'
 import { useT } from '@/lib/i18n/translate'
@@ -59,7 +60,7 @@ export function AnalyticsAppsVisual() {
               <p className="text-[10px] text-muted-foreground">{t(item.label)}</p>
               <p className="mt-0.5 flex items-baseline gap-1.5">
                 <span dir="ltr" className="font-aeonik-pro text-[18px] leading-none tracking-tight text-foreground">
-                  {item.value}
+                  <Digits>{item.value}</Digits>
                 </span>
                 <span dir="ltr" className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
                   {item.change}
@@ -98,7 +99,7 @@ export function AnalyticsAppsVisual() {
                   />
                 </span>
                 <span dir="ltr" className="w-10 shrink-0 text-end font-medium tabular-nums text-foreground">
-                  {step.value}
+                  <Digits>{step.value}</Digits>
                 </span>
               </div>
             ))}
@@ -108,7 +109,7 @@ export function AnalyticsAppsVisual() {
             <div className="min-w-0 flex-1">
               <p className="truncate text-[11px] font-medium text-foreground">{t('Your order is on its way')}</p>
               <p className="truncate text-[10px] text-muted-foreground">
-                {t('Messaging')} · <span dir="ltr">8.1K</span> {t('delivered')}
+                {t('Messaging')} · <span dir="ltr"><Digits>8.1K</Digits></span> {t('delivered')}
               </p>
             </div>
             <span dir="ltr" className="shrink-0 text-[11px] font-medium tabular-nums text-foreground">

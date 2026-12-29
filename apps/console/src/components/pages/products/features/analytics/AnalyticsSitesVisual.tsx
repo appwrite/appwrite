@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Check, Globe } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -80,7 +81,7 @@ export function AnalyticsSitesVisual() {
             <p className="text-[10px] text-muted-foreground">{t('Visitors')}</p>
             <p className="mt-0.5 flex items-baseline gap-1.5">
               <span dir="ltr" className="font-aeonik-pro text-[20px] leading-none tracking-tight text-foreground">
-                1,284
+                <Digits>1,284</Digits>
               </span>
               <span dir="ltr" className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
                 +12%
@@ -89,12 +90,12 @@ export function AnalyticsSitesVisual() {
             <div className="mt-2 text-foreground">
               <AnalyticsAreaChart values={ANALYTICS_ART_TREND.slice(6)} className="h-[54px]" height={54} />
             </div>
-            <div className="mt-2.5 grid grid-cols-3 gap-2 border-t border-border/70 pt-2">
+            <div className="mt-2.5 grid grid-cols-3 items-end gap-2 border-t border-border/70 pt-2">
               {STATS.map((stat) => (
                 <div key={stat.label} className="min-w-0">
-                  <p className="truncate text-[9.5px] text-muted-foreground">{t(stat.label)}</p>
+                  <p className="text-[9.5px] leading-[1.3] text-muted-foreground">{t(stat.label)}</p>
                   <p dir="ltr" className="mt-0.5 text-[11.5px] font-medium tabular-nums text-foreground">
-                    {stat.value}
+                    <Digits>{stat.value}</Digits>
                   </p>
                 </div>
               ))}

@@ -1,5 +1,6 @@
 import type { Models } from '@appwrite.io/console' // pragma: allowlist secret
 import { executionResultRows } from '@/lib/mysql-sql'
+import { translate } from '@/lib/i18n/translate'
 
 export type MysqlMetricsSnapshotRow = {
   active_connections?: number | string
@@ -378,7 +379,7 @@ export function formatMysqlConnectionUsername(
   backendType: string | null,
 ): string {
   if (username?.trim()) return username.trim()
-  if (!isMysqlClientBackend({ backendType })) return 'System'
+  if (!isMysqlClientBackend({ backendType })) return translate('System')
   return '-'
 }
 
@@ -405,7 +406,7 @@ export function formatMysqlClientAddress(
   clientHost: string,
   clientPort: number | null,
 ): string {
-  if (!clientHost) return 'Local'
+  if (!clientHost) return translate('Local')
   return clientPort != null ? `${clientHost}:${clientPort}` : clientHost
 }
 

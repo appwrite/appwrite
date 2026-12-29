@@ -3,6 +3,7 @@ import {
   resolveInitDayRevealDate,
   type InitRevealSource,
 } from '@/lib/init/dates'
+import { useT } from '@/lib/i18n/translate'
 import { useInitDayCountdown } from '@/lib/init/use-init-day-countdown'
 import { cn } from '@/lib/utils'
 
@@ -23,6 +24,7 @@ export function InitDayCountdown({
     () => resolveInitDayRevealDate(event, dayNumber),
     [event, dayNumber],
   )
+  const t = useT()
   const { label } = useInitDayCountdown(unlockAt)
 
   return (
@@ -34,7 +36,7 @@ export function InitDayCountdown({
       )}
       aria-live="polite"
     >
-      {label}
+      {t(label)}
     </p>
   )
 }

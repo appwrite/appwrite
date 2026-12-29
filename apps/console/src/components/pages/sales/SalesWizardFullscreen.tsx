@@ -265,8 +265,9 @@ export function SalesWizardFullscreen() {
     <div className={cn(MAIN_CONTENT_MIN_HEIGHT, 'space-y-6')}>
       {submitError ? (
         <WarningAlert title="We couldn't submit your inquiry">
-          Something went wrong while sending your request. Please try again in a
-          moment.
+          {t(
+            'Something went wrong while sending your request. Please try again in a moment.',
+          )}
         </WarningAlert>
       ) : null}
 
@@ -413,11 +414,11 @@ export function SalesWizardFullscreen() {
                   id="sales-deployment"
                   className="mt-2 h-9 w-full"
                 >
-                  <SelectValue placeholder={t('Select deployment')} />
+                  <SelectValue placeholder={t('Select an option')} />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NO_SELECTION_VALUE}>
-                    {t('Select deployment')}
+                    {t('Select an option')}
                   </SelectItem>
                   {enterprisePreferredDeploymentOptions.map((option) => (
                     <SelectItem key={option.value} value={option.value}>
@@ -432,7 +433,7 @@ export function SalesWizardFullscreen() {
                 htmlFor="sales-timeline"
                 className="text-[13px] font-medium"
               >
-                {t('Timeline')}
+                {t('Expected timeline')}
               </Label>
               <Select value={timeline} onValueChange={setTimeline}>
                 <SelectTrigger id="sales-timeline" className="mt-2 h-9 w-full">

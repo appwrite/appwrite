@@ -1,3 +1,4 @@
+import { useT } from '@/lib/i18n/translate'
 import type { InitDisplayEvent } from '@/lib/init/types'
 
 const CARD_SHELL =
@@ -8,6 +9,7 @@ interface InitRecapIntroProps {
 }
 
 export function InitRecapIntro({ event }: InitRecapIntroProps) {
+  const t = useT()
   if (!event.isRecapMode) return null
 
   const title = event.recap?.introTitle ?? 'Everything we shipped'
@@ -18,9 +20,9 @@ export function InitRecapIntro({ event }: InitRecapIntroProps) {
   return (
     <section className={CARD_SHELL}>
       <div className="px-6 py-4">
-        <h2 className="text-[15px] font-semibold text-foreground">{title}</h2>
+        <h2 className="text-[15px] font-semibold text-foreground">{t(title)}</h2>
         <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
-          {description}
+          {t(description)}
         </p>
       </div>
     </section>

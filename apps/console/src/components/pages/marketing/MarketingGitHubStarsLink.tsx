@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { lazy, Suspense, useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import { SheetClose } from '@/components/ui/sheet'
@@ -8,6 +9,8 @@ import {
 } from '@/components/ui/hover-card'
 import { Button } from '@/components/ui/button'
 import { GitHubSolidIcon } from '@/components/pages/marketing/GitHubSolidIcon'
+import { useI18n } from '@/lib/i18n'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import {
@@ -40,6 +43,7 @@ export function MarketingGitHubStarsLink({
   mobile = false,
 }: MarketingGitHubStarsLinkProps) {
   const t = useT()
+  const { language } = useI18n()
   const { track } = useAnalytics()
   const [chartReady, setChartReady] = useState(false)
   const { link, stat } = MARKETING_SOCIAL_STATS.github
@@ -54,7 +58,7 @@ export function MarketingGitHubStarsLink({
       target="_blank"
       rel="noopener noreferrer"
       aria-label={
-        `${t('Appwrite on GitHub')}, ${stat} ${t('stars')}` /* pragma: allowlist secret */
+        `${t('Appwrite on GitHub')}, ${localizeDigits(stat, language)} ${t('stars')}` /* pragma: allowlist secret */
       }
       {...analyticsAttrs('marketing-nav-github')}
       className={cn(
@@ -65,7 +69,7 @@ export function MarketingGitHubStarsLink({
       )}
     >
       <GitHubSolidIcon className="h-4 w-4 shrink-0" />
-      <span>{stat}</span>
+      <span><Digits>{stat}</Digits></span>
     </a>
   )
 
@@ -110,7 +114,7 @@ export function MarketingGitHubStarsLink({
                     FORCE_LTR_CLASS,
                   )}
                 >
-                  {stat}
+                  <Digits>{stat}</Digits>
                 </p>
                 <p className="mt-1.5 text-[12px] text-muted-foreground">
                   {t('stars')}

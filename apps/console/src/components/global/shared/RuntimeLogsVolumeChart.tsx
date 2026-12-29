@@ -17,7 +17,7 @@ import { ChartSeriesDot } from '@/components/global/shared/ChartSeriesDot'
 import { UsageChartBrushReferenceArea } from '@/components/pages/projects/$projectId/usage/_components/UsageChartBrushReferenceArea'
 import { Button } from '@/components/ui/button'
 import { useUsageChartBrushSelect } from '@/hooks/use-usage-chart-brush'
-import { formatLocalizedDate } from '@/lib/i18n/date-format'
+import { formatLocalizedDate, getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import type { RuntimeLogVolumePoint } from '@/lib/runtime-log-usage'
 import { createCompactCountAxisTickFormatter } from '@/lib/usage/format-metric'
@@ -101,7 +101,7 @@ export function RuntimeLogsVolumeChart({
             <span className="text-[13px] font-medium text-foreground tabular-nums">
               {total === 1
                 ? t('1 line')
-                : t('{count} lines').replace('{count}', total.toLocaleString())}
+                : t('{count} lines').replace('{count}', total.toLocaleString(getIntlLocale()))}
             </span>
           )}
           {total !== undefined && stderr > 0 && (
@@ -109,7 +109,7 @@ export function RuntimeLogsVolumeChart({
               <ChartSeriesDot color={STDERR_COLOR} />
               {t('{count} on stderr').replace(
                 '{count}',
-                stderr.toLocaleString(),
+                stderr.toLocaleString(getIntlLocale()),
               )}
             </span>
           )}
@@ -253,7 +253,7 @@ function VolumeTooltip({
       <div className="mt-1 flex justify-between gap-6 border-t border-border pt-1">
         <span className="text-muted-foreground">{t('Total')}</span>
         <span className="font-medium text-foreground tabular-nums">
-          {point.total.toLocaleString()}
+          {point.total.toLocaleString(getIntlLocale())}
         </span>
       </div>
     </div>
@@ -276,7 +276,7 @@ function Row({
         {label}
       </span>
       <span className="text-foreground tabular-nums">
-        {value.toLocaleString()}
+        {value.toLocaleString(getIntlLocale())}
       </span>
     </div>
   )

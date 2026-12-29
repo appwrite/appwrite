@@ -1983,4 +1983,8 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'You want cross-repository context in every review.': 'すべてのレビューで、リポジトリをまたいだコンテキストを使いたい。',
   'You track work in Jira, Linear, or Notion and want reviews linked to it.': 'Jira、Linear、Notion でタスクを管理していて、レビューをそれに紐づけたい。',
   'You need an air-gapped, self-hosted reviewer with SSO on an Enterprise contract.': 'Enterprise 契約で、SSO 対応のエアギャップ環境でセルフホストできるレビュアーが必要。',
+  'Day {day}':
+    '{day} 日目',
+  'Upgrade hashes':
+    'ハッシュを更新',
 }

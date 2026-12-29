@@ -8,7 +8,7 @@ import {
   CartesianGrid,
 } from 'recharts'
 import { DateRange } from 'react-day-picker'
-import { formatLocalizedDate } from '@/lib/i18n/date-format'
+import { formatLocalizedDate, getIntlLocale } from '@/lib/i18n/date-format'
 import { Info } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
@@ -55,7 +55,7 @@ const CustomTooltip = ({
           {formatLocalizedDate(new Date(data.timestamp), 'MMM d, yyyy HH:mm')}
         </p>
         <p className="text-[13px] font-medium text-foreground">
-          {data.activeChannels.toLocaleString()}{' '}
+          {data.activeChannels.toLocaleString(getIntlLocale())}{' '}
           <span className="text-muted-foreground font-normal">{t('channels')}</span>
         </p>
       </div>
@@ -206,9 +206,9 @@ export function RealtimeChannelsChart({
           {/* Current value */}
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-[24px] font-semibold text-foreground tabular-nums">
-              {currentValue.toLocaleString()}
+              {currentValue.toLocaleString(getIntlLocale())}
             </span>
-            <span className="text-[13px] text-muted-foreground">channels</span>
+            <span className="text-[13px] text-muted-foreground">{t('channels')}</span>
           </div>
         </div>
         {projectId && (

@@ -76,6 +76,7 @@ import {
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 
 const MAX_LOG_ENTRIES = 1000
@@ -146,7 +147,7 @@ function formatPayloadSize(message: RealtimeMessageLog['message']): string {
   try {
     const bytes = new TextEncoder().encode(JSON.stringify(message)).length
     if (bytes < 1024) return `${bytes} B`
-    return `${(bytes / 1024).toFixed(1)} KB`
+    return `${localizeDigits((bytes / 1024).toFixed(1))} KB`
   } catch {
     return '-'
   }

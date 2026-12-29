@@ -16,6 +16,7 @@ import {
   type UsageChartInterval,
 } from '@/lib/usage/chart-interval'
 import { AlertCircle } from 'lucide-react'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -226,9 +227,9 @@ export function UsageTimeSeriesChartCard({
   const formattedTotal = formatTotal(total)
   const changeLabel =
     changePercent > 0
-      ? `+${changePercent}%`
+      ? `+${localizeDigits(String(changePercent))}%`
       : changePercent < 0
-        ? `${changePercent}%`
+        ? `${localizeDigits(String(changePercent))}%`
         : '0%'
   const threshold = useUsageChartThreshold({
     metric: monitorMetric,

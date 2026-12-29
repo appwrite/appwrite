@@ -462,7 +462,7 @@ export function IndexesSpreadsheet({
                   const isSystem = index.key?.startsWith('_key_')
                   return (
                     <tr
-                      key={index.key || 'unnamed'}
+                      key={index.key || t('unnamed')}
                       className={cn(
                         'group transition-colors hover:bg-muted/50',
                         isSystem && 'bg-muted/30',
@@ -479,7 +479,7 @@ export function IndexesSpreadsheet({
                                 : 'text-foreground',
                             )}
                           >
-                            {index.key || 'unnamed'}
+                            {index.key || t('unnamed')}
                           </code>
                         </div>
                       </td>

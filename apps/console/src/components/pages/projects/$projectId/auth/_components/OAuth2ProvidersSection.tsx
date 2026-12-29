@@ -201,7 +201,7 @@ function AppleP8KeyField({
   return (
     <div className="space-y-2">
       <Label htmlFor={`oauth2-${param.$id}`} className="text-[12px] font-medium">
-        {param.name}
+        {t(param.name)}
         {showOptional ? (
           <span className="font-normal text-muted-foreground">
             {' '}
@@ -424,7 +424,7 @@ function OAuth2ParameterField({
     return (
       <div className="space-y-2">
         <Label className="text-[12px] font-medium">
-          {param.name}
+          {t(param.name)}
           {showOptional ? (
             <span className="font-normal text-muted-foreground">
               {' '}
@@ -456,7 +456,7 @@ function OAuth2ParameterField({
           <p className="text-[12px] text-destructive">{fieldError}</p>
         ) : hintOverride || param.hint ? (
           <p className="text-[11px] text-muted-foreground">
-            {hintOverride ?? param.hint}
+            {hintOverride ?? (param.hint ? t(param.hint) : null)}
           </p>
         ) : null}
       </div>
@@ -478,7 +478,7 @@ function OAuth2ParameterField({
         showRequired={showRequired}
         fieldError={fieldError}
         disabled={fieldsDisabled}
-        hint={hintOverride ?? param.hint}
+        hint={hintOverride ?? (param.hint ? t(param.hint) : undefined)}
       />
     )
   }
@@ -486,7 +486,7 @@ function OAuth2ParameterField({
   return (
     <div className="space-y-2">
       <Label htmlFor={`oauth2-${param.$id}`} className="text-[12px] font-medium">
-        {param.name}
+        {t(param.name)}
         {showOptional ? (
           <span className="font-normal text-muted-foreground">
             {' '}
@@ -521,7 +521,7 @@ function OAuth2ParameterField({
         <p className="text-[12px] text-destructive">{fieldError}</p>
       ) : hintOverride || param.hint ? (
         <p className="text-[11px] text-muted-foreground">
-          {hintOverride ?? param.hint}
+          {hintOverride ?? (param.hint ? t(param.hint) : undefined)}
         </p>
       ) : null}
     </div>
@@ -624,7 +624,7 @@ function OAuth2NativeSignInCard({
             htmlFor={`oauth2-${param.$id}`}
             className="text-[12px] font-medium"
           >
-            {copy ? t(copy.label) : param.name}
+            {copy ? t(copy.label) : t(param.name)}
           </Label>
           <InputTags
             id={`oauth2-${param.$id}`}
@@ -639,7 +639,7 @@ function OAuth2NativeSignInCard({
             <p className="text-[12px] text-destructive">{t(error)}</p>
           ) : copy || param.hint ? (
             <p className="text-[11px] text-muted-foreground">
-              {copy ? t(copy.hint) : param.hint}
+              {copy ? t(copy.hint) : t(param.hint)}
             </p>
           ) : null}
         </div>

@@ -1,4 +1,5 @@
 import { BellRing } from 'lucide-react'
+import { useT } from '@/lib/i18n/translate'
 import { CoverCard, InitDayCover } from './InitDayCover'
 
 /** Bandwidth over a day, crossing the monitor's threshold near the end. */
@@ -18,6 +19,7 @@ function usagePath(width: number, height: number) {
  * its threshold; Beep second, the alert arriving on your phone as a push.
  */
 export function MonitorsBeepDayVisual() {
+  const t = useT()
   const thresholdY = 60 - (THRESHOLD / 100) * 60
   const lastY = 60 - (USAGE[USAGE.length - 1]! / 100) * 60
 
@@ -32,14 +34,14 @@ export function MonitorsBeepDayVisual() {
             className="size-[1.2em] shrink-0 text-[var(--brand-cta)]"
             aria-hidden
           />
-          <span className="font-medium text-white">Bandwidth</span>
+          <span className="font-medium text-white">{t('Bandwidth')}</span>
           <span className="ms-auto rounded-[0.35em] border border-[var(--brand-cta)] bg-[rgb(253_54_110/0.14)] px-[0.5em] py-[0.1em] text-[0.85em] text-white">
-            Triggered
+            {t('Triggered')}
           </span>
         </div>
         <div className="px-[0.9em] pb-[4.5em] pt-[0.7em]">
           <p className="flex items-baseline justify-between text-[0.85em] text-white/55">
-            <span>Alert at {THRESHOLD}% of the plan</span>
+            <span>{t('Alert at {percent}% of the plan').replace('{percent}', String(THRESHOLD))}</span>
             <span className="text-[1.25em] font-semibold tabular-nums text-white">
               84%
             </span>
@@ -77,10 +79,10 @@ export function MonitorsBeepDayVisual() {
           <span className="flex size-[1.3em] items-center justify-center rounded-[0.35em] bg-[var(--brand-cta)]">
             <BellRing className="size-[0.85em] text-white" aria-hidden />
           </span>
-          Beep · now
+          {t('Beep · now')}
         </p>
-        <p className="mt-[0.3em] font-medium text-white">Monitor triggered</p>
-        <p className="text-[0.85em] text-white/60">Bandwidth at 84% · my-app</p>
+        <p className="mt-[0.3em] font-medium text-white">{t('Monitor triggered')}</p>
+        <p className="text-[0.85em] text-white/60">{t('Bandwidth at 84% · my-app')}</p>
       </div>
     </InitDayCover>
   )

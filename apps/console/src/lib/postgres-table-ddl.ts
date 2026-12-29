@@ -9,6 +9,7 @@ import {
   parsePostgresColumnTypeFromRow,
 } from '@/lib/postgres-column-types'
 import type { SqlColumnDefaultKind } from '@/lib/sql-column-default'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { resolveSqlColumnDefaultEmission } from '@/lib/sql-column-default'
 
 /**
@@ -369,7 +370,7 @@ export function formatPostgresBytes(bytes: number | string | null | undefined): 
   const value = typeof bytes === 'string' ? Number.parseInt(bytes, 10) : bytes
   if (value == null || !Number.isFinite(value)) return '-'
   if (value < 1024) return `${value} B`
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
-  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`
-  return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`
+  if (value < 1024 * 1024) return `${localizeDigits((value / 1024).toFixed(1))} KB`
+  if (value < 1024 * 1024 * 1024) return `${localizeDigits((value / (1024 * 1024)).toFixed(1))} MB`
+  return `${localizeDigits((value / (1024 * 1024 * 1024)).toFixed(2))} GB`
 }

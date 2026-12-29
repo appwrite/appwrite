@@ -29,6 +29,7 @@ import {
   VersusPill,
   comparisonHeroCenteredClassName,
 } from './ComparisonParts'
+import { Dollars } from '@/components/global/shared/Dollars'
 
 /* -------------------------------------------------------------------------------------------------
  * Hero: realtime event feed
@@ -68,7 +69,7 @@ function FeedLine({ item }: { item: (typeof FEED)[number] }) {
         {item.event}
       </span>
       <span dir="ltr" className="hidden truncate text-end font-mono text-[11px] text-muted-foreground sm:block">
-        {item.detail}
+        {t(item.detail)}
       </span>
     </li>
   )
@@ -438,7 +439,7 @@ function TeamPricing() {
               {t('Convex Professional')}
             </p>
             <p className="font-aeonik-pro text-[40px] leading-none text-foreground/55 tabular-nums" dir="ltr">
-              $200<span className="text-[13px] text-muted-foreground">/mo</span>
+              <Dollars amount={200} /><span className="text-[13px] text-muted-foreground">{t('/mo')}</span>
             </p>
           </div>
           <div className="mt-4 flex flex-wrap gap-3" aria-hidden>
@@ -451,7 +452,7 @@ function TeamPricing() {
                 <span className="flex size-9 items-center justify-center rounded-full border border-border bg-muted/40 text-muted-foreground">
                   <UserRound className="size-4" strokeWidth={1.75} />
                 </span>
-                <span className="font-mono text-[10px] text-muted-foreground">$25</span>
+                <span className="font-mono text-[10px] text-muted-foreground"><Dollars amount={25} /></span>
               </span>
             ))}
           </div>
@@ -464,7 +465,7 @@ function TeamPricing() {
               {t('Appwrite Pro')}
             </p>
             <p className="font-aeonik-pro text-[40px] leading-none text-foreground tabular-nums" dir="ltr">
-              $25<span className="text-[13px] text-muted-foreground">/mo</span>
+              <Dollars amount={25} /><span className="text-[13px] text-muted-foreground">{t('/mo')}</span>
             </p>
           </div>
           <div className="mt-4 flex flex-wrap gap-3" aria-hidden>

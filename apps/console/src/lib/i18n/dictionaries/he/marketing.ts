@@ -1182,6 +1182,7 @@ export const heMarketingDictionary: Record<string, string> = {
   'Tier': 'דרגה',
   'Time': 'זמן',
   'Time-based': 'מבוסס זמן',
+  'Expected timeline': 'לוח זמנים',
   'Timeline': 'לוח זמנים',
   'Title': 'כותרת',
   'TLS encryption': 'הצפנת TLS',
@@ -2069,4 +2070,8 @@ export const heMarketingDictionary: Record<string, string> = {
   'If the shop slows down, someone hears about it.': 'אם החנות מאטה, מישהו שומע על זה.',
   'Scrapers are turned away at the door.': 'בוטים שגורפים תוכן נעצרים בכניסה.',
   'Every change is read before it ships.': 'כל שינוי נקרא לפני שהוא עולה.',
+  'This form is protected by reCAPTCHA, and the Google {privacy} and {terms} apply.':
+    'הטופס מוגן באמצעות reCAPTCHA, וחלים עליו {privacy} ו{terms} של Google.',
+  'Select an option':
+    'בחרו אפשרות',
 }

@@ -6,6 +6,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { formatMs } from '@/lib/review-trace'
@@ -200,7 +201,7 @@ export function ReviewFindingsCount({
           role="img"
         />
       )}
-      {review.findingsTotal.toLocaleString()}
+      {review.findingsTotal.toLocaleString(getIntlLocale())}
     </span>
   )
 }

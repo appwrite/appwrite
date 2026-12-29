@@ -234,7 +234,7 @@ export function SiteTemplateGallery({
               variant="outline"
               role="combobox"
               aria-expanded={frameworkOpen}
-              className="h-9 w-[160px] justify-between text-[13px] font-normal"
+              className="h-9 min-w-[160px] justify-between text-[13px] font-normal"
             >
               <span className="flex items-center gap-2 truncate">
                 {selectedFramework !== 'all' ? (

@@ -237,7 +237,7 @@ export function BreakdownDialog({
         <div className="flex items-center justify-between px-7 pt-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
           <span>{breakdownTabLabel(t, active)}</span>
           <span className="flex items-center gap-3">
-            <span>{t('Share')}</span>
+            <span>{t('Share of total')}</span>
             <span className="min-w-[50px] text-end">
               {valueLabel ??
                 (valueKey === 'events'

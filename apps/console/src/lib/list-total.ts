@@ -1,3 +1,4 @@
+import { getIntlLocale } from '@/lib/i18n/date-format'
 /**
  * Appwrite list endpoints compute `total` with a bounded count (`APP_LIMIT_COUNT` server-side), so
  * a `total` that reaches the bound means "at least this many rows", never "exactly this many". The
@@ -14,8 +15,8 @@ export function isListTotalCapped(total: number): boolean {
 /** Display form of a list `total` on its own: `5,000+` once the count is clamped. */
 export function formatListTotal(total: number): string {
   return isListTotalCapped(total)
-    ? `${total.toLocaleString()}+`
-    : total.toLocaleString()
+    ? `${total.toLocaleString(getIntlLocale())}+`
+    : total.toLocaleString(getIntlLocale())
 }
 
 /**
@@ -44,7 +45,7 @@ export function formatPaginationTotal({
   hasNextPage: boolean
 }): string {
   if (rangeEnd > total && !hasNextPage) {
-    return rangeEnd.toLocaleString()
+    return rangeEnd.toLocaleString(getIntlLocale())
   }
 
   const isFloor =
@@ -53,6 +54,6 @@ export function formatPaginationTotal({
     (hasNextPage && currentPage >= totalPages)
 
   return isFloor
-    ? `${Math.max(total, rangeEnd).toLocaleString()}+`
-    : total.toLocaleString()
+    ? `${Math.max(total, rangeEnd).toLocaleString(getIntlLocale())}+`
+    : total.toLocaleString(getIntlLocale())
 }

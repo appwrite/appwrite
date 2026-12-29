@@ -921,6 +921,7 @@ export const jaMarketingDictionary: Record<string, string> = {
   'Tier': 'ティア',
   'Time': '時間',
   'Time-based': '時間ベース',
+  'Expected timeline': 'タイムライン',
   'Timeline': 'タイムライン',
   'Title': 'タイトル',
   'TLS encryption': 'TLS暗号化',
@@ -1911,4 +1912,8 @@ export const jaMarketingDictionary: Record<string, string> = {
   'If the shop slows down, someone hears about it.': 'ショップが遅くなれば、担当者に知らせが届きます。',
   'Scrapers are turned away at the door.': 'スクレイパーは入口で追い返します。',
   'Every change is read before it ships.': 'どの変更も、公開前に目を通します。',
+  'This form is protected by reCAPTCHA, and the Google {privacy} and {terms} apply.':
+    'このフォームは reCAPTCHA で保護されており、Google の{privacy}と{terms}が適用されます。',
+  'Select an option':
+    '選択してください',
 }

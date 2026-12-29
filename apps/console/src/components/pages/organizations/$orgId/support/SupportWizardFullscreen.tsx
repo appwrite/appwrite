@@ -38,6 +38,7 @@ import { APPWRITE_SUPPORT_EMAIL } from '@/lib/utils/error-formatting'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
 import { EnterpriseBadge } from '@/components/global/shared/EnterpriseBadge'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 
 const SUBJECT_MAX = 128
@@ -64,7 +65,9 @@ function formatFileSize(bytes: number): string {
   const k = 1000
   const sizes = ['Bytes', 'KB', 'MB', 'GB']
   const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
+  return localizeDigits(
+    `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`,
+  )
 }
 
 export function SupportWizardFullscreen() {

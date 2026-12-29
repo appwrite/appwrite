@@ -1,3 +1,4 @@
+import { getActiveLanguage } from '@/lib/i18n/active-language'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useUpdatePostgresDatabaseMaintenance } from '@/lib/react-query/hooks'
@@ -101,11 +102,18 @@ export function getMaintenanceWindowTimePreview(
   const localDayValue = UTC_DOW_TO_DAY_VALUE[getLocalWeekdayIndex(instant, timeZone)]
   const localDayMeta = getMaintenanceDayMeta(localDayValue)
 
-  const localTimeLabel = new Intl.DateTimeFormat(undefined, {
-    hour: 'numeric',
-    hour12: true,
-    timeZone,
-  }).format(instant)
+  const localTimeLabel =
+    getActiveLanguage() === 'pt-br'
+      ? new Intl.DateTimeFormat('pt-BR', {
+          hour: '2-digit',
+          minute: '2-digit',
+          timeZone,
+        }).format(instant)
+      : new Intl.DateTimeFormat(undefined, {
+          hour: 'numeric',
+          hour12: true,
+          timeZone,
+        }).format(instant)
 
   const timeZoneLabel =
     new Intl.DateTimeFormat(undefined, {
@@ -143,6 +151,7 @@ export function formatMaintenanceHourAmPmLabel(
   hour: number,
   t: (text: string) => string,
 ) {
+  if (getActiveLanguage() === 'pt-br') return `${String(hour).padStart(2, '0')}:00`
   const { displayHour, period } = formatMaintenanceHourAmPm(hour)
   return `${displayHour} ${t(period)}`
 }

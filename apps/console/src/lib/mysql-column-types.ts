@@ -1,3 +1,4 @@
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { buildMysqlInlineEnumTypeSql } from '@/lib/mysql-enum-ddl'
 import {
   normalizeMysqlEnumValues,
@@ -5,6 +6,7 @@ import {
   validateMysqlEnumValues,
 } from '@/lib/mysql-enum-metadata'
 import type { MysqlTableColumnRow } from '@/lib/mysql-sql'
+import { translate } from '@/lib/i18n/translate'
 
 export type MysqlColumnTypeGroup =
   | 'Text'
@@ -459,7 +461,7 @@ export function getMysqlColumnTypePropertyValue(
 }
 
 function formatLimitNumber(value: number): string {
-  return value.toLocaleString()
+  return value.toLocaleString(getIntlLocale())
 }
 
 export function formatMysqlColumnTypePropertyLimits(
@@ -467,13 +469,13 @@ export function formatMysqlColumnTypePropertyLimits(
 ): string {
   const min = formatLimitNumber(property.min)
   const max = formatLimitNumber(property.max)
-  const unit = property.unit ? ` ${property.unit}` : ''
+  const unit = property.unit ? ` ${translate(property.unit)}` : ''
 
   if (property.min === property.max) {
     return `${min}${unit}`
   }
 
-  return `${min} to ${max}${unit}`
+  return `${min} ${translate('to')} ${max}${unit}`
 }
 
 export function getMysqlColumnTypePropertyPlaceholder(
@@ -493,15 +495,18 @@ export function getMysqlColumnTypePropertyRangeError(
   value: number | undefined,
 ): string | null {
   if (value == null) {
-    return property.optional ? null : `${property.label} is required.`
+    return property.optional ? null : translate('{label} is required.').replace('{label}', translate(property.label))
   }
 
   if (!Number.isInteger(value)) {
-    return `${property.label} must be a whole number.`
+    return translate('{label} must be a whole number.').replace('{label}', translate(property.label))
   }
 
   if (value < property.min || value > property.max) {
-    return `${property.label} must be between ${formatLimitNumber(property.min)} and ${formatLimitNumber(property.max)}${property.unit ? ` ${property.unit}` : ''}.`
+    return translate('{label} must be between {min} and {max}.')
+      .replace('{label}', translate(property.label))
+      .replace('{min}', formatLimitNumber(property.min))
+      .replace('{max}', `${formatLimitNumber(property.max)}${property.unit ? ` ${translate(property.unit)}` : ''}`)
   }
 
   return null

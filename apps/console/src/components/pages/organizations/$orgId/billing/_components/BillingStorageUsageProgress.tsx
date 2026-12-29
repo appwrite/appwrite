@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/tooltip'
 import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { formatDecimalBytes } from '@/lib/utils/byte-display-unit'
 import {
@@ -57,7 +58,7 @@ export function BillingStorageUsageProgress({
           </TooltipTrigger>
           <TooltipContent>
             <p className="text-[12px]">
-              {usagePercentage.toFixed(1)}% {t('used')}
+              {localizeDigits(usagePercentage.toFixed(1))}% {t('used')}
             </p>
           </TooltipContent>
         </Tooltip>
@@ -85,7 +86,7 @@ export function BillingStorageUsageProgress({
                   totalUsageBytes > 0
                     ? (segment.bytes / totalUsageBytes) * 100
                     : 0
-                return `${t(segment.label)} ${share.toFixed(1)}%`
+                return `${t(segment.label)} ${localizeDigits(share.toFixed(1))}%`
               })
               .join(', ')}
           >
@@ -114,7 +115,7 @@ export function BillingStorageUsageProgress({
         </TooltipTrigger>
         <TooltipContent side="top" className="max-w-[260px] py-2">
           <p className="text-[12px] font-medium mb-1.5">
-            {usagePercentage.toFixed(1)}% {t('used')}
+            {localizeDigits(usagePercentage.toFixed(1))}% {t('used')}
           </p>
           <ul className="space-y-1.5">
             {activeSegments.map((segment) => {
@@ -136,7 +137,7 @@ export function BillingStorageUsageProgress({
                     {t(segment.label)}
                   </span>
                   <span className="ms-auto shrink-0 tabular-nums text-background/85">
-                    {formatDecimalBytes(segment.bytes)} ({share.toFixed(1)}%)
+                    {formatDecimalBytes(segment.bytes)} ({localizeDigits(share.toFixed(1))}%)
                   </span>
                 </li>
               )

@@ -385,7 +385,7 @@ function MetricTab({
           }
         : {})}
       className={cn(
-        'flex min-w-0 select-none flex-col items-start gap-0.5 overflow-hidden rounded-md border px-3 py-1.5 text-start transition-colors',
+        'flex min-w-0 select-none flex-col items-start justify-between gap-0.5 overflow-hidden rounded-md border px-3 py-1.5 text-start transition-colors',
         interactive &&
           'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         isActive
@@ -397,7 +397,10 @@ function MetricTab({
     >
       <span className="flex min-w-0 max-w-full items-center gap-1.5 whitespace-nowrap text-[12px] text-muted-foreground">
         {isActive ? <ChartSeriesDot color={CURRENT_COLOR} /> : null}
-        <span className="truncate" title={label}>
+        <span
+          className="line-clamp-2 whitespace-normal leading-[1.25]"
+          title={label}
+        >
           {label}
         </span>
         <span

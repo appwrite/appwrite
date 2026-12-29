@@ -1,4 +1,5 @@
 import { Table2 } from 'lucide-react'
+import { useT } from '@/lib/i18n/translate'
 import { CoverCard, InitDayCover } from './InitDayCover'
 
 /** One query's answer: orders joined to customers, grouped by country. */
@@ -11,6 +12,7 @@ const ROWS = [
 
 /** Init 5's One more thing: a join and a group by, answered in one query. */
 export function TablesDbDayVisual() {
+  const t = useT()
   return (
     <InitDayCover headline="More from your tables">
       <CoverCard className="overflow-hidden">
@@ -26,13 +28,13 @@ export function TablesDbDayVisual() {
         <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-x-[1em] px-[1em] pb-[0.9em] pt-[0.8em]">
           {['Country', 'Orders', 'Revenue'].map((heading) => (
             <p key={heading} className="pb-[0.4em] text-[0.8em] text-white/50">
-              {heading}
+              {t(heading)}
             </p>
           ))}
           {ROWS.map(([country, orders, revenue]) => (
             <div key={country} className="contents">
               <p className="border-t border-white/8 py-[0.45em] text-white">
-                {country}
+                {t(country)}
               </p>
               <p className="border-t border-white/8 py-[0.45em] tabular-nums text-white/85">
                 {orders}

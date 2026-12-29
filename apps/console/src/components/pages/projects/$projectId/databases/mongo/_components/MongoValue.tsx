@@ -10,6 +10,7 @@ import {
   formatDate,
   getRelativeTimeString,
 } from '@/components/global/shared/DateTooltip'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   BSON_TYPE_LABELS,
   bsonType,
@@ -74,7 +75,7 @@ export function MongoScalar({
   if (Array.isArray(value)) {
     return (
       <span className={MONGO_VALUE_CLASS.muted}>
-        {t('Array')} ({value.length.toLocaleString()})
+        {t('Array')} ({value.length.toLocaleString(getIntlLocale())})
       </span>
     )
   }
@@ -83,7 +84,7 @@ export function MongoScalar({
       return (
         <span className={MONGO_VALUE_CLASS.muted}>
           {t('Object')} (
-          {Object.keys(value as EJsonObject).length.toLocaleString()})
+          {Object.keys(value as EJsonObject).length.toLocaleString(getIntlLocale())})
         </span>
       )
     case 'string': {
@@ -301,7 +302,7 @@ function MongoTreeChildren({
           style={{ marginInlineStart: depth * 16 + 24 }}
           onClick={() => setShown((count) => count + 100)}
         >
-          {t('Show more fields')} ({hidden.toLocaleString()})
+          {t('Show more fields')} ({hidden.toLocaleString(getIntlLocale())})
         </button>
       ) : null}
     </div>

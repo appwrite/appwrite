@@ -1,5 +1,6 @@
 import type { Models } from '@appwrite.io/console'
 import { executionResultRows } from '@/lib/postgres-sql'
+import { translate } from '@/lib/i18n/translate'
 
 export type PostgresMetricsSnapshotRow = {
   active_connections?: number | string
@@ -378,7 +379,7 @@ export function formatPostgresConnectionUsername(
   backendType: string | null,
 ): string {
   if (username?.trim()) return username.trim()
-  if (!isPostgresClientBackend({ backendType })) return 'System'
+  if (!isPostgresClientBackend({ backendType })) return translate('System')
   return '-'
 }
 
@@ -405,7 +406,7 @@ export function formatPostgresClientAddress(
   clientHost: string,
   clientPort: number | null,
 ): string {
-  if (!clientHost) return 'Local'
+  if (!clientHost) return translate('Local')
   return clientPort != null ? `${clientHost}:${clientPort}` : clientHost
 }
 

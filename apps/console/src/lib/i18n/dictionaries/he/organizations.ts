@@ -2168,4 +2168,18 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'אשרו את רשומות ה-DNS',
   'Check that your records are complete. DNS switches to Appwrite when the transfer completes, once you confirm.':
     'ודאו שכל הרשומות קיימות. אחרי שתאשרו, ה-DNS יעבור ל-Appwrite בסיום ההעברה.',
+  'Expires {date}': 'פג תוקף {date}',
+  'No {items} in this project.': 'אין {items} בפרויקט הזה.',
+  'Deleted 1 DNS record':
+    'נמחקה רשומת DNS אחת',
+  'Deleted {count} DNS records':
+    'נמחקו {count} רשומות DNS',
+  'Are you sure you want to delete 1 DNS record?':
+    'האם אתם בטוחים שברצונכם למחוק רשומת DNS אחת?',
+  'Are you sure you want to delete {count} DNS records?':
+    'האם אתם בטוחים שברצונכם למחוק {count} רשומות DNS?',
+  'This will add 1 DNS record for {name}':
+    'תתווסף רשומת DNS אחת עבור {name}',
+  'This will add {count} DNS records for {name}':
+    'יתווספו {count} רשומות DNS עבור {name}',
 }

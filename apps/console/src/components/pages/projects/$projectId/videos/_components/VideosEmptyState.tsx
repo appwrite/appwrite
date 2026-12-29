@@ -19,6 +19,7 @@ import {
   type ProductEmptyStateStep,
 } from '@/components/global/shared/ProductEmptyState'
 import { Button } from '@/components/ui/button'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { VideoTermHint } from './VideoTermHint'
@@ -116,7 +117,7 @@ function PlayerVisual() {
             />
             <span>{rendition.label}</span>
             <span className="ms-auto text-[10px] tabular-nums text-muted-foreground">
-              {rendition.bitrate}
+              {localizeDigits(rendition.bitrate)}
             </span>
           </div>
         ))}

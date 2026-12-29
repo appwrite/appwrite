@@ -14,6 +14,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { useT } from '@/lib/i18n/translate'
 import {
   useInitPresence,
   type InitParticipantStatus,
@@ -59,6 +60,7 @@ function PresenceStatusToggle({
   onStatusChange: (status: InitParticipantStatus) => void
   className?: string
 }) {
+  const t = useT()
   return (
     <ToggleGroup
       type="single"
@@ -72,19 +74,19 @@ function PresenceStatusToggle({
       }}
       disabled={disabled}
       className={cn('grid w-full grid-cols-2', className)}
-      aria-label="Your Init presence status"
+      aria-label={t('Your Init presence status')}
     >
       <ToggleGroupItem
         value="online"
         className="h-8 cursor-pointer text-[12px] font-medium disabled:cursor-not-allowed data-[state=on]:bg-emerald-500/10 data-[state=on]:text-emerald-700 dark:data-[state=on]:text-emerald-400"
       >
-        Online
+        {t('Online')}
       </ToggleGroupItem>
       <ToggleGroupItem
         value="offline"
         className="h-8 cursor-pointer text-[12px] font-medium disabled:cursor-not-allowed data-[state=on]:bg-muted data-[state=on]:text-foreground"
       >
-        Offline
+        {t('Offline')}
       </ToggleGroupItem>
     </ToggleGroup>
   )
@@ -113,6 +115,7 @@ function PresenceStatusPanel({
   onIdentityVisibleChange: (visible: boolean) => void
   faded?: boolean
 }) {
+  const t = useT()
   const isOnline = participantStatus === 'online'
 
   return (
@@ -155,9 +158,9 @@ function PresenceStatusPanel({
                 <p className="text-[11px] leading-snug text-muted-foreground">
                   {isOnline
                     ? identityVisible
-                      ? 'Visible on Init'
-                      : 'Hidden from others'
-                    : 'Hidden from the online list'}
+                      ? t('Visible on Init')
+                      : t('Hidden from others')
+                    : t('Hidden from the online list')}
                 </p>
               </div>
             </div>
@@ -171,8 +174,8 @@ function PresenceStatusPanel({
                   aria-pressed={identityVisible}
                   aria-label={
                     identityVisible
-                      ? 'Hide your identity from others'
-                      : 'Show your identity to others'
+                      ? t('Hide your identity from others')
+                      : t('Show your identity to others')
                   }
                   disabled={isUpdating || isIdentityUpdating}
                   onClick={() => onIdentityVisibleChange(!identityVisible)}
@@ -187,8 +190,8 @@ function PresenceStatusPanel({
               <TooltipContent side="top" className={ONLINE_USER_TOOLTIP_CLASS}>
                 <p className="text-[12px] leading-relaxed text-popover-foreground">
                   {identityVisible
-                    ? 'Others can see your name, photo, and country'
-                    : 'Others see a random name with no photo or country'}
+                    ? t('Others can see your name, photo, and country')
+                    : t('Others see a random name with no photo or country')}
                 </p>
               </TooltipContent>
             </Tooltip>
@@ -215,12 +218,13 @@ function InitPresenceStatusSkeleton({
   collapsed?: boolean
   isMobile?: boolean
 }) {
+  const t = useT()
   if (collapsed && !isMobile) {
     return (
       <div
         className="flex justify-center py-2"
         aria-busy="true"
-        aria-label="Loading your status"
+        aria-label={t('Loading your status')}
       >
         <Skeleton className="size-8 rounded-full bg-muted/80 dark:bg-muted/40" />
       </div>
@@ -231,7 +235,7 @@ function InitPresenceStatusSkeleton({
     <div
       className={cn('space-y-3 px-2.5 py-3', isMobile && 'px-0 py-0')}
       aria-busy="true"
-      aria-label="Loading your status"
+      aria-label={t('Loading your status')}
     >
       <Skeleton className="h-2.5 w-14 bg-muted/80 dark:bg-muted/40" />
       <div className="flex items-start gap-2.5">
@@ -256,6 +260,7 @@ export function InitPresenceStatusControl({
   collapsed?: boolean
   isMobile?: boolean
 }) {
+  const t = useT()
   const { data: account } = useQuery(consoleAccountQueryOptions())
   const {
     participantStatus,
@@ -269,7 +274,7 @@ export function InitPresenceStatusControl({
   const reduceMotion = useReducedMotion()
 
   const name =
-    account?.name?.trim() || account?.email?.split('@')[0]?.trim() || 'You'
+    account?.name?.trim() || account?.email?.split('@')[0]?.trim() || t('You')
 
   const handleStatusChange = (status: InitParticipantStatus) => {
     void setParticipantStatus(status)
@@ -302,7 +307,7 @@ export function InitPresenceStatusControl({
                   isStatusFaded && 'opacity-50',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                 )}
-                aria-label={`Your status: ${isOnline ? 'Online' : 'Offline'}. Open status settings`}
+                aria-label={t('Your status: {status}. Open status settings').replace('{status}', isOnline ? t('Online') : t('Offline'))}
               >
                 <span className="relative">
                   {showPhoto ? (
@@ -334,10 +339,10 @@ export function InitPresenceStatusControl({
           </TooltipTrigger>
           <TooltipContent side="right" sideOffset={12} className={ONLINE_USER_TOOLTIP_CLASS}>
             <p className="text-[13px] font-semibold text-foreground">
-              {isOnline ? 'You are online' : 'You are offline'}
+              {isOnline ? t('You are online') : t('You are offline')}
             </p>
             <p className="text-[12px] leading-relaxed text-muted-foreground/70">
-              Click to change your Init visibility
+              {t('Click to change your Init visibility')}
             </p>
           </TooltipContent>
         </Tooltip>
@@ -372,7 +377,7 @@ export function InitPresenceStatusControl({
           isStatusFaded && 'opacity-50',
         )}
       >
-        Your status
+        {t('Your status')}
       </p>
       <PresenceStatusPanel
         name={name}

@@ -13,6 +13,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { firewallTabPath } from '@/lib/firewall/conditions'
 import { firewallRulesQueryOptions } from '@/lib/react-query/hooks/waf'
 import { useT } from '@/lib/i18n/translate'
@@ -163,7 +164,7 @@ function RuleCount({
             data.total > 0 ? 'text-foreground' : 'text-muted-foreground'
           }
         >
-          {data.total.toLocaleString()}
+          {data.total.toLocaleString(getIntlLocale())}
         </span>
       ) : isError ? (
         <span className="text-muted-foreground">—</span>

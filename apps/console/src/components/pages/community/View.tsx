@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Link } from '@tanstack/react-router'
 import { Github } from 'lucide-react'
 import { SectionSoftLight } from '@/components/pages/home/HomeSoftLights'
@@ -31,6 +32,8 @@ import {
   communityShowcase,
 } from '@/lib/community/content'
 import { MARKETING_SOCIAL_STATS } from '@/lib/marketing/social-stats'
+import { useI18n } from '@/lib/i18n'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 
 type ViewProps = {
@@ -109,6 +112,7 @@ const COMMUNITY_PLATFORM_CARDS = [
 
 export function View({ issues }: ViewProps) {
   const t = useT()
+  const { language } = useI18n()
   return (
     <div className="relative overflow-x-hidden bg-background">
       <MarketingHeroSection
@@ -133,14 +137,19 @@ export function View({ issues }: ViewProps) {
             rel="noopener noreferrer"
           >
             <Github className="me-1.5 h-4 w-4" />
-            {MARKETING_SOCIAL_STATS.github.stat}
+            <Digits>{MARKETING_SOCIAL_STATS.github.stat}</Digits>
           </a>
         </Button>
       </MarketingHeroSection>
 
       <section className="border-b border-border py-16 sm:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <MarketingStatGrid items={[...METRICS]} />
+          <MarketingStatGrid
+            items={METRICS.map((metric) => ({
+              ...metric,
+              value: localizeDigits(metric.value, language),
+            }))}
+          />
         </div>
       </section>
 
@@ -318,7 +327,7 @@ export function View({ issues }: ViewProps) {
                   >
                     <SocialIconMask icon={platform.icon} label={platform.label} />
                     <p className="mt-auto font-aeonik-pro text-[18px] text-foreground">
-                      {platform.stat} {t(platform.statLabel)}
+                      <Digits>{platform.stat}</Digits> {t(platform.statLabel)}
                     </p>
                   </a>
                 </li>

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
 /**
@@ -18,6 +19,7 @@ export function InitDayCover({
   /** Where the product UI sits; it should run off the right or bottom edge. */
   mockClassName?: string
 }) {
+  const t = useT()
   return (
     <div className="dark @container absolute inset-0 overflow-hidden bg-[#19191c] text-foreground">
       <div
@@ -29,7 +31,7 @@ export function InitDayCover({
         className="pointer-events-none absolute -bottom-[60%] start-[0%] h-[100%] w-[85%] rounded-full bg-[radial-gradient(closest-side,rgb(253_54_110/0.34),transparent)] transition-opacity duration-500 group-hover:opacity-100 [opacity:0.85]"
       />
       <p className="absolute start-[5cqw] top-1/2 w-[40cqw] -translate-y-1/2 font-aeonik-pro text-[6.6cqw] leading-[1.06] tracking-tight text-white">
-        {headline}
+        {t(headline)}
         <span aria-hidden="true" className="heading-cursor" />
       </p>
       <div

@@ -269,7 +269,7 @@ function FilterChip({
                     )
                   }
                   aria-label={
-                    isRange ? (index === 0 ? t('Start') : t('End')) : t('Value')
+                    isRange ? (index === 0 ? t('Min') : t('Max')) : t('Value')
                   }
                   className="h-8 text-[13px]"
                 />

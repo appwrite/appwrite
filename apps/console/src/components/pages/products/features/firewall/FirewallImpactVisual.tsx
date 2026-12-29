@@ -3,6 +3,7 @@
 import { useMemo } from 'react'
 import { subHours } from 'date-fns'
 import { Target, Timer } from 'lucide-react'
+import { Digits } from '@/components/global/shared/Dollars'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -105,10 +106,10 @@ export function FirewallImpactVisual() {
           </p>
           <div className="mt-0.5 flex items-baseline gap-2">
             <span dir="ltr" className="font-aeonik-pro text-[24px] leading-none tracking-tight tabular-nums text-foreground">
-              {mock.matched.toLocaleString()}
+              <Digits>{mock.matched.toLocaleString('en-US')}</Digits>
             </span>
             <span dir="ltr" className="text-[12px] font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
-              {matchedShare}%
+              <Digits>{matchedShare}</Digits>%
             </span>
           </div>
           <div className="mt-2.5 space-y-1">

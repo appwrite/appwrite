@@ -1,6 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
+import { useT } from '@/lib/i18n/translate'
 
 type YoutubePlayerDialogProps = {
   open: boolean
@@ -40,6 +41,7 @@ export function YoutubePlayerDialog({
   title,
   children,
 }: YoutubePlayerDialogProps) {
+  const t = useT()
   const [playerKey, setPlayerKey] = useState(0)
 
   const handleOpenChange = useCallback(
@@ -54,7 +56,7 @@ export function YoutubePlayerDialog({
     [onOpenChange],
   )
 
-  const dialogTitle = title?.trim() || 'YouTube video'
+  const dialogTitle = title?.trim() || t('YouTube video')
   const playerSrc = embed ? withAutoplay(embed) : null
 
   return (

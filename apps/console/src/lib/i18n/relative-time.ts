@@ -38,7 +38,7 @@ function formatDurationPhrase(
   t: Translator,
 ): string {
   const language = getActiveLanguage()
-  if (language === 'he') {
+  if (language === 'he' || language === 'pt-br') {
     const prefix = t(isFuture ? 'In relative time' : 'Ago relative time')
     return `${prefix} ${duration}`
   }
@@ -103,7 +103,7 @@ export function formatShortRelativeTime(
   if (diffMinutes < 1) return t('Just now')
 
   const language = getActiveLanguage()
-  if (language === 'he' || language === 'ja') {
+  if (language !== 'en') {
     if (diffMinutes < 60) {
       return formatRelativeDuration(diffMinutes, 'minute', { t })
     }

@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import {
   ChevronLeft,
   Database,
@@ -85,20 +86,20 @@ export function BeepProjectVisual() {
               <div
                 key={tile.label}
                 className={cn(
-                  'w-[78px] shrink-0 rounded-xl border bg-background px-2 py-1.5 dark:bg-card',
+                  'min-w-[78px] shrink-0 rounded-xl border bg-background px-2 py-1.5 dark:bg-card',
                   tile.active
                     ? 'border-[rgb(var(--tone-rgb)/0.6)]'
                     : 'border-border/80',
                 )}
               >
-                <p className="truncate text-[8.5px] text-muted-foreground">
+                <p className="whitespace-nowrap text-[8.5px] text-muted-foreground">
                   {t(tile.label)}
                 </p>
                 <p
                   dir="ltr"
                   className="mt-0.5 truncate text-[12px] font-semibold leading-4 text-foreground"
                 >
-                  {tile.value}
+                  <Digits>{tile.value}</Digits>
                 </p>
                 <p
                   dir="ltr"
@@ -153,7 +154,7 @@ export function BeepProjectVisual() {
                     dir="ltr"
                     className="mt-1 text-[12px] font-semibold leading-none text-foreground"
                   >
-                    {resource.value}
+                    <Digits>{resource.value}</Digits>
                   </p>
                   <p className="mt-0.5 truncate text-[8.5px] text-muted-foreground">
                     {t(resource.label)}

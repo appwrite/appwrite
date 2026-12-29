@@ -25,6 +25,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
@@ -266,7 +267,7 @@ export function MongoValidationView({
       toast.success(
         t('Rules generated from {count} documents').replace(
           '{count}',
-          schema.sampled.toLocaleString(),
+          schema.sampled.toLocaleString(getIntlLocale()),
         ),
       )
     } catch (error) {
@@ -349,7 +350,7 @@ export function MongoValidationView({
           ? t('1 existing document fails these rules.')
           : t('{count} existing documents fail these rules.').replace(
               '{count}',
-              `${failingTotal.toLocaleString()}${failingCount.data?.estimated ? '+' : ''}`,
+              `${failingTotal.toLocaleString(getIntlLocale())}${failingCount.data?.estimated ? '+' : ''}`,
             )
 
   const saveDisabledReason = !canWrite

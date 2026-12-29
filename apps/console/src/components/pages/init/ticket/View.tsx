@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
+import { useT } from '@/lib/i18n/translate'
 import { getInitTicketShareImageSrc } from '@/lib/init/init-ticket-share'
 import {
   INIT_TICKET_ASPECT_RATIO,
@@ -15,6 +16,7 @@ type InitTicketShareViewProps = {
 }
 
 export function View({ ticketId, imageSrc: imageSrcFromLoader }: InitTicketShareViewProps) {
+  const t = useT()
   const imageSrc = imageSrcFromLoader ?? getInitTicketShareImageSrc(ticketId)
   const [imageLoaded, setImageLoaded] = useState(false)
 
@@ -27,7 +29,7 @@ export function View({ ticketId, imageSrc: imageSrcFromLoader }: InitTicketShare
         >
           <img
             src={imageSrc}
-            alt="Init ticket"
+            alt={t('Init ticket')}
             width={INIT_TICKET_IMAGE_WIDTH}
             height={INIT_TICKET_IMAGE_HEIGHT}
             decoding="async"
@@ -42,14 +44,13 @@ export function View({ ticketId, imageSrc: imageSrcFromLoader }: InitTicketShare
         </div>
         <div className="space-y-3">
           <h1 className="text-[20px] font-semibold tracking-tight text-foreground sm:text-[22px]">
-            Init ticket
+            {t('Init ticket')}
           </h1>
           <p className="text-[13px] leading-relaxed text-muted-foreground">
-            Claim your personalized pass, customize it with your stack, and share
-            for a chance to win exclusive Init swag.
+            {t('Claim your personalized pass, customize it with your stack, and share for a chance to win exclusive Init swag.')}
           </p>
           <Button asChild className="h-10 text-[13px]">
-            <Link to="/init">Claim your ticket</Link>
+            <Link to="/init">{t('Claim your ticket')}</Link>
           </Button>
         </div>
       </div>

@@ -6,6 +6,7 @@ import {
 import { useInitPresenceActivity } from '@/lib/init/init-presence-context'
 import { buildInitDayPreviewActivity } from '@/lib/init/init-presence-day-activity'
 import { Button } from '@/components/ui/button'
+import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
 interface InitCollapsedDayNavProps {
@@ -15,6 +16,7 @@ interface InitCollapsedDayNavProps {
 }
 
 export function InitCollapsedDayNav({ days, activeDay, currentDay }: InitCollapsedDayNavProps) {
+  const t = useT()
   const { setTransientActivity } = useInitPresenceActivity()
 
   if (days.length === 0) return null
@@ -22,7 +24,7 @@ export function InitCollapsedDayNav({ days, activeDay, currentDay }: InitCollaps
   return (
     <nav
       className="flex min-w-0 justify-center-safe gap-0.5 overflow-x-auto px-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      aria-label="Init days"
+      aria-label={t('Init days')}
     >
       {days.map((day) => {
         const isActive = day.day === activeDay
@@ -45,7 +47,7 @@ export function InitCollapsedDayNav({ days, activeDay, currentDay }: InitCollaps
             onFocus={() => setTransientActivity(buildInitDayPreviewActivity(day, currentDay))}
             onBlur={() => setTransientActivity(null)}
           >
-            {formatLaunchEventDayName(day)}
+            {t(formatLaunchEventDayName(day))}
           </Button>
         )
       })}

@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Archive, Check, Cpu, Filter, Zap } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -38,7 +39,7 @@ export function SitesBuildPerformanceVisual() {
                 {build.active ? (
                   <Badge variant="active" className="text-[10px]">{t('Active')}</Badge>
                 ) : null}
-                <span dir="ltr" className="ms-auto font-mono text-[11px] text-foreground">{build.duration}</span>
+                <span dir="ltr" className="ms-auto font-mono text-[11px] text-foreground"><Digits>{build.duration}</Digits></span>
               </div>
               <div className="mt-1.5 flex items-center gap-2">
                 <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
@@ -104,7 +105,7 @@ export function SitesBuildPerformanceVisual() {
         <div className="flex items-center gap-2">
           <ArtIconBadge icon={Zap} tone="success" />
           <p dir="ltr" className="font-mono text-[10px] text-muted-foreground">
-            pnpm store restored <span className="text-foreground">1.2s</span>
+            pnpm store restored <span className="text-foreground"><Digits>1.2s</Digits></span>
           </p>
         </div>
       </ArtChip>

@@ -2568,14 +2568,14 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   installations: 'インストール',
   item: '項目',
   'key for the API key.': 'API キーのキー。',
-  'protocol has been disabled': 'プロトコルを無効にしました',
-  'protocol has been enabled': 'プロトコルを有効にしました',
+  '{name} protocol has been disabled': '{name} プロトコルを無効にしました',
+  '{name} protocol has been enabled': '{name} プロトコルを有効にしました',
   recipient: '受信者',
   recipients: '受信者',
   'recipients.': '受信者。',
   recorded: '記録済み',
-  'service has been disabled': 'サービスを無効にしました',
-  'service has been enabled': 'サービスを有効にしました',
+  '{name} service has been disabled': '{name} サービスを無効にしました',
+  '{name} service has been enabled': '{name} サービスを有効にしました',
   succeeded: '成功',
   'this webhook': 'この Webhook',
   'to confirm': '確認するには',
@@ -5140,4 +5140,13 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'The operation already finished.': 'この操作はすでに完了しています。',
   'Scan the collection and its indexes for corruption and inconsistencies. The standard check runs in the background without blocking reads and writes. The full check is slower and locks the collection while it runs.':
     'コレクションとそのインデックスをスキャンし、破損や不整合がないかを検査します。標準の検査はバックグラウンドで実行され、読み取りと書き込みを妨げません。完全検査は時間がかかり、実行中はコレクションをロックします。',
+  'Share of total': '全体に占める割合',
+  '1 subscriber added':
+    '1 件のサブスクライバーを追加しました',
+  '{count} subscribers added':
+    '{count} 件のサブスクライバーを追加しました',
+  'Turn off encryption only on a trusted private network.':
+    '暗号化を無効にするのは、信頼できるプライベートネットワークだけにしてください。',
+  'No encryption':
+    '暗号化なし',
 }

@@ -7,6 +7,7 @@ import {
   ArtWindow,
   riseStyle,
 } from '@/components/pages/products/_components/ArtParts'
+import { Digits } from '@/components/global/shared/Dollars'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -99,7 +100,7 @@ function ComposerWindow() {
           weekly-digest
         </span>
         <span className="ms-auto shrink-0 text-[10px] text-muted-foreground">
-          {t('Topic')} · <span dir="ltr">3,401</span> {t('targets')}
+          {t('Topic')} · <span dir="ltr"><Digits>3,401</Digits></span> {t('targets')}
         </span>
       </div>
     </ArtWindow>
@@ -115,7 +116,7 @@ function ScheduleStage() {
         <div className="min-w-0">
           <p className="text-[12px] font-semibold text-foreground">{t('Scheduled send')}</p>
           <p dir="ltr" className="truncate text-start font-mono text-[10px] text-muted-foreground">
-            Mon, 9:00 AM · America/New_York
+            {t('Mon, 9:00 AM · America/New_York')}
           </p>
         </div>
       </div>
@@ -185,7 +186,7 @@ function DeliveryStage() {
           </div>
           {entry.scheduled ? (
             <span dir="ltr" className="shrink-0 font-mono text-[10px] font-medium text-[var(--tone-ink)]">
-              {entry.time}
+              {t(entry.time)}
             </span>
           ) : (
             <span className="flex shrink-0 items-center gap-1.5">

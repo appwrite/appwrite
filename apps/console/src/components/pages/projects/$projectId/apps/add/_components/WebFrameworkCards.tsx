@@ -2,6 +2,7 @@ import { FrameworkIcon } from '@/components/global/shared/FrameworkIcon'
 import type { WebFrameworkKey } from '@/lib/add-app-wizard/types'
 import { WEB_FRAMEWORK_META } from '@/lib/add-app-wizard/platform-map'
 import { cn } from '@/lib/utils'
+import { useT } from '@/lib/i18n/translate'
 
 const ORDER: WebFrameworkKey[] = [
   'react',
@@ -27,6 +28,7 @@ type Props = {
 }
 
 export function WebFrameworkCards({ value, onChange, disabled }: Props) {
+  const t = useT()
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
       {ORDER.map((k) => {
@@ -52,7 +54,7 @@ export function WebFrameworkCards({ value, onChange, disabled }: Props) {
               <FrameworkIcon framework={iconKey} size="sm" />
             </div>
             <span className="min-w-0 text-[13px] font-medium leading-snug text-foreground">
-              {label}
+              {t(label)}
             </span>
           </button>
         )

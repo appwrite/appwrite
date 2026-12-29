@@ -332,7 +332,7 @@ export function AgentModelForm({
                       <ProviderIcon providerId={provider.id} />
                     </span>
                     <span className="min-w-0 truncate text-[13px] font-medium text-foreground">
-                      {provider.label}
+                      {t(provider.label)}
                     </span>
                   </button>
                 )

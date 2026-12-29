@@ -6,6 +6,7 @@ import type {
 import { INIT_RELEASE_AVAILABILITY_SECTION_ID } from '@/lib/init/init-section-ids'
 import { isExternalInitHref } from '@/lib/init/links'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
+import { useT } from '@/lib/i18n/translate'
 import { parseDocsPagePath } from '@/lib/marketing/urls'
 import { useInitHref } from '@/lib/init/use-init-href'
 import { InitDayCountdown } from './InitDayCountdown'
@@ -73,6 +74,7 @@ interface InitReleaseAvailabilityStageProps {
 export function InitReleaseAvailabilityStage({
   event,
 }: InitReleaseAvailabilityStageProps) {
+  const t = useT()
   const release = event.releaseAvailability
   if (!release) return null
 
@@ -109,18 +111,18 @@ export function InitReleaseAvailabilityStage({
           >
             <div className="max-w-2xl text-center">
               <h3 className="text-[15px] font-semibold text-foreground">
-                {fullReleaseUnlocked ? release.sectionTitle : release.lockedTitle}
+                {t(fullReleaseUnlocked ? release.sectionTitle : release.lockedTitle)}
               </h3>
               {fullReleaseUnlocked ? (
                 release.sectionDescription ? (
                   <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
-                    {release.sectionDescription}
+                    {t(release.sectionDescription)}
                   </p>
                 ) : null
               ) : (
                 <>
                   <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
-                    {release.lockedDescription}
+                    {t(release.lockedDescription)}
                   </p>
                   <InitDayCountdown
                     event={event}
@@ -165,7 +167,7 @@ export function InitReleaseAvailabilityStage({
                           : 'border-dashed border-border bg-muted/50 text-muted-foreground/70',
                       )}
                     >
-                      {label}
+                      {t(label)}
                     </span>
                     <div
                       className={cn(
@@ -184,7 +186,7 @@ export function InitReleaseAvailabilityStage({
                           unlocked ? 'text-foreground' : 'text-muted-foreground',
                         )}
                       >
-                        {option.title}
+                        {t(option.title)}
                       </p>
                       {option.availabilityLabel ? (
                         <p
@@ -195,18 +197,18 @@ export function InitReleaseAvailabilityStage({
                               : 'text-muted-foreground/70',
                           )}
                         >
-                          {option.availabilityLabel}
+                          {t(option.availabilityLabel)}
                         </p>
                       ) : null}
                       <p className="mt-2 line-clamp-2 text-[13px] leading-snug text-muted-foreground">
-                        {option.description}
+                        {t(option.description)}
                       </p>
                       <p className="mt-2 text-[13px] font-medium text-muted-foreground transition-colors group-hover:text-foreground">
                         {unlocked
-                          ? option.ctaLabel
+                          ? t(option.ctaLabel)
                           : unlockDay > 1
-                            ? `Unlocks on day ${unlockDay}`
-                            : 'Coming soon'}
+                            ? t('Unlocks on {date}').replace('{date}', t(`day ${unlockDay}`))
+                            : t('Coming soon')}
                       </p>
                     </div>
                     {unlocked ? (

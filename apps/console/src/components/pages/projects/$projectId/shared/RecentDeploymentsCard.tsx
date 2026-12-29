@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/table'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { EmptyState } from '@/components/global/shared/EmptyState'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { formatDecimalBytes } from '@/lib/utils/byte-display-unit'
 import {
   getDeploymentStatusBadge,
@@ -246,7 +247,7 @@ export function RecentDeploymentsCard({
           </h3>
           <p className="h-4 truncate text-[12px] leading-4 text-muted-foreground">
             {total > 0
-              ? `${total.toLocaleString()} ${t('deployments')}`
+              ? `${total.toLocaleString(getIntlLocale())} ${t('deployments')}`
               : t('No deployments yet')}
           </p>
         </div>

@@ -266,7 +266,7 @@ function ServiceTile({ icon, name }: { icon: ProductIcon; name: string }) {
     <div className="flex h-full items-center gap-2.5 rounded-lg border border-border bg-muted/20 p-2 dark:bg-muted/10">
       <ProductIconTile icon={icon} size="sm" />
       <div className="min-w-0">
-        <p className="truncate text-[12px] font-semibold text-foreground">
+        <p className="hyphens-auto break-words text-[12px] font-semibold leading-tight text-foreground">
           {name}
         </p>
         <p className="flex items-center gap-1 text-[10.5px] text-emerald-700 dark:text-emerald-400">

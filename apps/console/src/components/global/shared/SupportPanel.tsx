@@ -23,7 +23,7 @@ import { useDebugOverrides } from '@/lib/debug-overrides'
 import { getSupportHoursInLocalTime } from '@/lib/support'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
-import { useT } from '@/lib/i18n/translate'
+import { translate, useT } from '@/lib/i18n/translate'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 
 interface SupportPanelProps {
@@ -58,7 +58,9 @@ function formatMaintenanceWindow(
   })
 
   if (!endDate || Number.isNaN(endDate.getTime())) {
-    return `Starts ${dateFormatter.format(startDate)} at ${timeFormatter.format(startDate)} local time`
+    return translate('Starts {date} at {time} local time')
+      .replace('{date}', dateFormatter.format(startDate))
+      .replace('{time}', timeFormatter.format(startDate))
   }
 
   const isSameDay =
@@ -67,10 +69,10 @@ function formatMaintenanceWindow(
     startDate.getDate() === endDate.getDate()
 
   if (isSameDay) {
-    return `${dateFormatter.format(startDate)}, ${timeFormatter.format(startDate)} - ${timeFormatter.format(endDate)} local time`
+    return `${dateFormatter.format(startDate)}, ${timeFormatter.format(startDate)} - ${timeFormatter.format(endDate)} ${translate('local time')}`
   }
 
-  return `${dateFormatter.format(startDate)}, ${timeFormatter.format(startDate)} - ${dateFormatter.format(endDate)}, ${timeFormatter.format(endDate)} local time`
+  return `${dateFormatter.format(startDate)}, ${timeFormatter.format(startDate)} - ${dateFormatter.format(endDate)}, ${timeFormatter.format(endDate)} ${translate('local time')}`
 }
 
 function getStatusMeta(statusState: DisplayCloudStatusState) {

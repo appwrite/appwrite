@@ -5,6 +5,7 @@ import type {
   LaunchEventUserPresence,
 } from '@/lib/init/types'
 import { InitPresenceUserAvatar } from './InitPresenceUserAvatar'
+import { Digits } from '@/components/global/shared/Dollars'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip,
@@ -329,6 +330,7 @@ function OnlineUserRow({
   /** Init 5: light the row like a strike as it arrives (someone just joined). */
   strikeOnMount?: boolean
 }) {
+  const t = useT()
   const reduceMotion = useReducedMotion()
   // Decided once, when the row arrives.
   const [striking] = useState(strikeOnMount && !reduceMotion)
@@ -380,7 +382,7 @@ function OnlineUserRow({
           />
           <div className="min-w-0 flex-1">
             <OnlineUserActivity
-              activity={isRaffleWinner ? 'Winner!' : user.activity}
+              activity={isRaffleWinner ? t('Winner!') : user.activity}
               className={isRaffleWinner ? 'text-muted-foreground' : undefined}
             />
           </div>
@@ -415,7 +417,7 @@ function OnlineUserRow({
                   : 'hover:bg-accent/50',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
               )}
-              aria-label={`${displayName}. ${isRaffleWinner ? 'Winner!' : displayActivity}`}
+              aria-label={`${displayName}. ${isRaffleWinner ? t('Winner!') : displayActivity}`}
             >
               {isRaffleWinner ? <RaffleWinnerSparkles /> : null}
               {striking ? (
@@ -516,7 +518,7 @@ function InvisibleOnlineCountFooter({
         isMobile && 'px-3',
       )}
     >
-      +{hiddenCount.toLocaleString()} {t('invisible')}
+      +<Digits>{hiddenCount.toLocaleString('en-US')}</Digits> {t('invisible')}
     </p>
   )
 }
@@ -780,8 +782,9 @@ function OnlineUsersListSkeletonView({
   collapsed: boolean
   isMobile?: boolean
 }) {
+  const t = useT()
   return (
-    <div aria-busy="true" aria-label="Loading online participants">
+    <div aria-busy="true" aria-label={t('Loading online participants')}>
       {collapsed && !isMobile ? (
         <div className="space-y-0.5">
           {Array.from({ length: 5 }, (_, index) => (
@@ -806,7 +809,7 @@ function OnlineUsersListSkeletonView({
           />
         </div>
       )}
-      <span className="sr-only">Loading online participants</span>
+      <span className="sr-only">{t('Loading online participants')}</span>
     </div>
   )
 }
@@ -1011,6 +1014,7 @@ export function OnlineUsersNav({
   onMobileClose,
   showPanel = false,
 }: OnlineUsersNavProps) {
+  const t = useT()
   const [collapsed, setCollapsed] = useState(false)
   const [reactionPulse, setReactionPulse] = useState(0)
   const { data: account } = useQuery(consoleAccountQueryOptions())
@@ -1051,7 +1055,7 @@ export function OnlineUsersNav({
                 ONLINE_USERS_LIST_CLASS,
               )}
               role="navigation"
-              aria-label="Online participants"
+              aria-label={t('Online participants')}
             >
               <OnlineUsersNavContent
                 event={event}
@@ -1104,7 +1108,7 @@ export function OnlineUsersNav({
             SIDEBAR_EDGE_TOGGLE_OVERFLOW,
           )}
           aria-label={
-            collapsed ? 'Expand online panel' : 'Collapse online panel'
+            collapsed ? t('Expand online panel') : t('Collapse online panel')
           }
         >
           <ChevronLeft
@@ -1125,19 +1129,19 @@ export function OnlineUsersNav({
         )}
         role="dialog"
         aria-modal="true"
-        aria-label="Online participants"
+        aria-label={t('Online participants')}
         inert={!mobileOpen ? true : undefined}
       >
         {electric && mobileOpen ? <OnlineUsersStorm /> : null}
         <div className="relative flex h-14 items-center justify-between border-b border-border px-4">
           <p className="text-[14px] font-semibold text-foreground">
-            Who&apos;s online
+            {t("Who's online")}
           </p>
           <button
             type="button"
             onClick={onMobileClose}
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Close online panel"
+            aria-label={t('Close online panel')}
           >
             <X className="h-5 w-5" />
           </button>
@@ -1150,7 +1154,7 @@ export function OnlineUsersNav({
               ONLINE_USERS_LIST_CLASS,
             )}
             role="navigation"
-            aria-label="Mobile online participants"
+            aria-label={t('Mobile online participants')}
           >
             <OnlineUsersNavContent
               event={event}

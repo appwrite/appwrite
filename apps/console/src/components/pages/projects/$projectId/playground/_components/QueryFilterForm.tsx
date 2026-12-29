@@ -176,7 +176,7 @@ export function QueryFilterForm({
           id="query-attribute"
           value={attribute}
           onChange={(event) => setAttribute(event.target.value)}
-          placeholder="e.g. status"
+          placeholder={t('e.g. status')}
           className={cn(INPUT_CLASS, 'font-mono')}
           disabled={disabled}
           spellCheck={false}

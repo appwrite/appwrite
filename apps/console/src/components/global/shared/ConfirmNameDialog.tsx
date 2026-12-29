@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { TypeToConfirm } from '@/components/global/shared/TypeToConfirm'
 import { cn } from '@/lib/utils'
 
 type ConfirmNameDialogProps = {
@@ -66,11 +67,7 @@ export function ConfirmNameDialog({
         <div className="px-6 pb-4 pt-4">
           {children ? <div className="mb-4">{children}</div> : null}
           <label className="text-[13px] text-muted-foreground">
-            {t('Type')}{' '}
-            <span className="font-mono font-medium text-foreground bg-muted px-1.5 py-0.5 rounded">
-              {confirmValue}
-            </span>{' '}
-            {t('to confirm')}
+            <TypeToConfirm value={confirmValue} />
           </label>
           <Input
             value={confirmation}

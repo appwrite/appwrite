@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { subHours } from 'date-fns'
 import type { DateRange } from 'react-day-picker'
 import { Activity, Loader2, Target } from 'lucide-react'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   DEFAULT_USAGE_CHART_INTERVAL,
   resolveUsageChartIntervalForRange,
@@ -253,7 +255,7 @@ export function FirewallPresetImpactPreview({
           <p className="text-[15px] font-semibold tabular-nums text-foreground">
             {hideImpactValues
               ? '-'
-              : summary.matched.toLocaleString()}
+              : summary.matched.toLocaleString(getIntlLocale())}
           </p>
         </div>
         <div className="rounded-md border border-border bg-background/80 p-2.5">
@@ -264,7 +266,7 @@ export function FirewallPresetImpactPreview({
           <p className="text-[15px] font-semibold tabular-nums text-foreground">
             {hideImpactValues
               ? '-'
-              : `${(summary.rate * 100).toFixed(1)}%`}
+              : `${localizeDigits((summary.rate * 100).toFixed(1))}%`}
           </p>
         </div>
       </div>

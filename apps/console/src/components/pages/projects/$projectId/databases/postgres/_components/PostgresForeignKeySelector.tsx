@@ -3,6 +3,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { SearchableSelect } from '@/components/global/shared/SearchableSelect'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   formatPostgresForeignKeyReference,
   postgresForeignKeyStateToReference,
@@ -233,7 +234,7 @@ export function PostgresForeignKeySelector({
               onLoadMore={() => fetchNextSchemaPage()}
               listFooter={
                 schemasTotal > schemas.length
-                  ? `Showing ${schemas.length.toLocaleString()} of ${schemasTotal.toLocaleString()} schemas`
+                  ? `${t('Showing')} ${schemas.length.toLocaleString(getIntlLocale())} ${t('of')} ${schemasTotal.toLocaleString(getIntlLocale())} ${t('schemas')}`
                   : undefined
               }
             />
@@ -264,7 +265,7 @@ export function PostgresForeignKeySelector({
               onLoadMore={() => fetchNextTablePage()}
               listFooter={
                 tablesTotal > tables.length
-                  ? `Showing ${tables.length.toLocaleString()} of ${tablesTotal.toLocaleString()} tables`
+                  ? `${t('Showing')} ${tables.length.toLocaleString(getIntlLocale())} ${t('of')} ${tablesTotal.toLocaleString(getIntlLocale())} ${t('tables')}`
                   : undefined
               }
             />
@@ -291,7 +292,7 @@ export function PostgresForeignKeySelector({
           </div>
           {selectedReference ? (
             <p className="text-[11px] text-muted-foreground">
-              References{' '}
+              {t('References')}{' '}
               <code className="font-mono text-[11px] text-foreground">
                 {formatPostgresForeignKeyReference(selectedReference)}
               </code>

@@ -5,6 +5,7 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import { ArrowRightLeft, Database, Info, Zap } from 'lucide-react'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { PUBLIC_ICON_MUTED_CLASSES } from '@/lib/public-icon-classes'
 import { WizardLayout } from '@/components/global/shared/WizardLayout'
 import { Button } from '@/components/ui/button'
@@ -475,7 +476,7 @@ export function ImportWizardView() {
                   )}
                 </div>
                 <span className="text-[14px] font-medium text-foreground">
-                  {p.label}
+                  {t(p.label)}
                 </span>
               </button>
             ))}
@@ -784,7 +785,7 @@ export function ImportWizardView() {
                   id="nhost-region"
                   value={nhostRegion}
                   onChange={(e) => setNhostRegion(e.target.value)}
-                  placeholder="e.g. us-east-1"
+                  placeholder={`${t('e.g.')} us-east-1`}
                   className="h-9 text-[13px]"
                 />
               </div>
@@ -921,7 +922,7 @@ export function ImportWizardView() {
             {visibleGroups.map((group) => {
               const count = getReportCount(group)
               const countLabel =
-                count !== null ? count.toLocaleString() : '-'
+                count !== null ? count.toLocaleString(getIntlLocale()) : '-'
               if (group === 'storage') {
                 return (
                   <div

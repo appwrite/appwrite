@@ -359,7 +359,7 @@ export function InviteMembersDialog({
                   </div>
 
                   {/* Role Select */}
-                  <div className="w-36 shrink-0">
+                  <div className="w-40 shrink-0">
                     <Select
                       value={invite.role}
                       onValueChange={(

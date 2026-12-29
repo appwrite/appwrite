@@ -131,6 +131,7 @@ import {
   type UpgradeAttempt,
 } from '@/hooks/use-upgrade-page-analytics'
 import { useT } from '@/lib/i18n/translate'
+import { formatDollars } from '@/lib/i18n/currency'
 
 /**
  * ChangePlanWizardFullscreen Component
@@ -2126,7 +2127,7 @@ export function ChangePlanWizardFullscreen() {
               </AlertTitle>
               <AlertDescription className="mt-2">
                 {extraSeatPrice
-                  ? `${t('You will be charged')} $${extraSeatPrice} ${t('per month for each organization member beyond the plan limit.')}`
+                  ? `${t('You will be charged')} ${formatDollars(String(extraSeatPrice))} ${t('per month for each organization member beyond the plan limit.')}`
                   : t(
                       'You will be charged for each organization member beyond the plan limit.',
                     )}

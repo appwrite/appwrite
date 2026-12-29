@@ -7,6 +7,7 @@ import {
   ProductPanes,
   type PaneProps,
 } from '@/components/pages/home/product-variations/parts'
+import { useT } from '@/lib/i18n/translate'
 import { Frame, T } from './tui'
 import { SCREENS } from './screens'
 
@@ -39,6 +40,7 @@ function Key({ name, label }: { name: string; label: string }) {
 
 /** The platform as a terminal interface. Its menu only switches the screen; `j` and `k` move through it. */
 export default function Terminal() {
+  const t = useT()
   const { categories, products, copy } = useBoardProducts()
   const { active, setActiveId, getLinkProps } = useProductSelection(products)
   const rootRef = useRef<HTMLElement>(null)
@@ -94,8 +96,8 @@ export default function Terminal() {
 
         <div dir="ltr" className="mt-8 gap-[2ch] lg:mt-14 lg:flex lg:h-[36rem]">
           <Frame
-            title={<T tone="dim">products</T>}
-            note={`${position} of ${products.length}`}
+            title={<T tone="dim">{t('products')}</T>}
+            note={`${position} ${t('of')} ${products.length}`}
             className="hidden w-[25ch] shrink-0 lg:block"
           >
             <div className="flex h-full flex-col justify-between py-6">
@@ -121,7 +123,7 @@ export default function Terminal() {
             <div className="relative h-[25.5rem]">
               <ProductPanes products={products} activeId={active.id} Pane={Pane} />
             </div>
-            <Frame title={<T tone="dim">about</T>} className="flex-1">
+            <Frame title={<T tone="dim">{t('about')}</T>} className="flex-1">
               <div className="flex h-full flex-col justify-center gap-x-[4ch] gap-y-3 px-[2.5ch] py-6 lg:flex-row lg:items-center lg:justify-between">
                 <p dir="auto" className="min-h-30 max-w-[74ch] sm:min-h-18 text-pretty text-white lg:min-h-0">
                   {active.description}
@@ -130,7 +132,7 @@ export default function Terminal() {
                   href={active.href}
                   className="link-unstyled shrink-0 text-[#fd5c89] underline underline-offset-4 hover:text-white"
                 >
-                  open {active.title.toLowerCase()}
+                  {t('open')} {active.title.toLowerCase()}
                 </MarketingSiteLink>
               </div>
             </Frame>
@@ -138,8 +140,8 @@ export default function Terminal() {
         </div>
 
         <p dir="ltr" className="mt-6 hidden gap-[3ch] px-[1ch] text-[#8d8d96] lg:flex">
-          <Key name="j" label="down" />
-          <Key name="k" label="up" />
+          <Key name="j" label={t('down')} />
+          <Key name="k" label={t('up')} />
         </p>
       </div>
     </section>

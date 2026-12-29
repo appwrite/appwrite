@@ -133,7 +133,7 @@ export function TimeZoneCommandList({
                   >
                     <TimezoneOptionRow
                       label={<bdi dir="ltr">{option.label}</bdi>}
-                      description={option.description}
+                      description={option.description ? t(option.description) : null}
                       selected={selectedTimeZone === option.id}
                     />
                   </CommandItem>
@@ -151,7 +151,7 @@ export function TimeZoneCommandList({
                   >
                     <TimezoneOptionRow
                       label={<bdi dir="ltr">{option.label}</bdi>}
-                      description={option.description}
+                      description={option.description ? t(option.description) : null}
                       selected={selectedTimeZone === option.id}
                     />
                   </CommandItem>

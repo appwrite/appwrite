@@ -66,7 +66,7 @@ export type InitLowPowerAnimationsOverride = 'auto' | 'on' | 'off'
 export type KeyboardLayoutOverride = UserOsOverride
 
 export type PageDirectionOverride = 'ltr' | 'rtl'
-export type DebugLanguageOverride = 'en' | 'he' | 'ja'
+export type DebugLanguageOverride = 'en' | 'he' | 'ja' | 'pt-br'
 
 export type DebugOverrides = {
   showNativeAppBar: boolean
@@ -321,7 +321,7 @@ export function loadDebugOverrides(): DebugOverrides {
     ),
     language: readStringFromStorage(
       DEBUG_OVERRIDE_KEYS.language,
-      ['en', 'he', 'ja'] as const,
+      ['en', 'he', 'ja', 'pt-br'] as const,
       'en',
     ),
     mockLocaleCountry: readNullableCountryCodeFromStorage(

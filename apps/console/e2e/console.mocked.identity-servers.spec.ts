@@ -242,7 +242,7 @@ async function screenshot(page: Page, name: string) {
 
 async function chooseEncryption(
   page: Page,
-  name: 'None' | 'LDAPS' | 'StartTLS',
+  name: 'No encryption' | 'LDAPS' | 'StartTLS',
 ) {
   await page.locator('#ldap-encryption').click()
   await page.getByRole('option', { name, exact: true }).click()
@@ -384,7 +384,7 @@ test.describe('identity servers (mocked API)', () => {
     await openIdentityServers(page)
 
     await page.locator('#ldap-certificate').fill(CERTIFICATE)
-    await chooseEncryption(page, 'None')
+    await chooseEncryption(page, 'No encryption')
     await expect(page.locator('#ldap-verification')).toHaveCount(0)
     await expect(page.locator('#ldap-certificate')).toHaveCount(0)
     await expect(page.locator('#ldap-port')).toHaveAttribute(
@@ -407,7 +407,7 @@ test.describe('identity servers (mocked API)', () => {
       project({ ...UNCONFIGURED, ldapEncryption: 'none', ldapPort: 389 }),
     )
     await openIdentityServers(page)
-    await expect(page.locator('#ldap-encryption')).toHaveText('None')
+    await expect(page.locator('#ldap-encryption')).toHaveText('No encryption')
 
     await paste(
       page,
@@ -447,7 +447,7 @@ test.describe('identity servers (mocked API)', () => {
     await expect(
       page.getByRole('button', { name: 'Remove dc03.halden.example' }),
     ).toBeVisible()
-    await expect(page.locator('#ldap-encryption')).toHaveText('None')
+    await expect(page.locator('#ldap-encryption')).toHaveText('No encryption')
     await expect(page.locator('#ldap-port')).toHaveValue('1389')
     await expect(page.locator('#ldap-base-dn')).toHaveValue(
       CONFIGURED.ldapBaseDn,

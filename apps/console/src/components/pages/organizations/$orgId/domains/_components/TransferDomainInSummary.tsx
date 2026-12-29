@@ -2,18 +2,21 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { DomainTransferPriceQuote } from '@/lib/react-query/hooks/domains'
-import { useT } from '@/lib/i18n/translate'
+import { translate, useT } from '@/lib/i18n/translate'
+import { formatDollars } from '@/lib/i18n/currency'
 
 function formatUsd(amount: number) {
-  return amount.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
+  return formatDollars(
+    amount.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }),
+  )
 }
 
 function renewalPeriodSuffix(periodYears: number) {
-  if (periodYears <= 1) return '/yr'
-  return `/${periodYears} yrs`
+  if (periodYears <= 1) return translate('/yr')
+  return translate('/{count} yrs').replace('{count}', String(periodYears))
 }
 
 type TransferDomainInSummaryProps = {
@@ -115,7 +118,7 @@ export function TransferDomainInSummary({
                   </p>
                 </div>
                 <p className="shrink-0 tabular-nums font-semibold text-foreground">
-                  ${formatUsd(quote.price ?? 0)}
+                  {formatUsd(quote.price ?? 0)}
                 </p>
               </div>
               {hasRenewal ? (
@@ -129,7 +132,7 @@ export function TransferDomainInSummary({
                     </p>
                   </div>
                   <p className="shrink-0 tabular-nums font-semibold text-foreground">
-                    ${formatUsd(quote.renewalPrice!)}
+                    {formatUsd(quote.renewalPrice!)}
                     <span className="ms-1 text-[12px] font-normal text-muted-foreground">
                       {renewalPeriodSuffix(renewalYears)}
                     </span>
@@ -162,7 +165,7 @@ export function TransferDomainInSummary({
               {t('Total due today')}
             </p>
             <p className="text-[22px] font-semibold tabular-nums tracking-tight text-foreground">
-              ${formatUsd(quote.price ?? 0)}
+              {formatUsd(quote.price ?? 0)}
             </p>
           </div>
         ) : null}

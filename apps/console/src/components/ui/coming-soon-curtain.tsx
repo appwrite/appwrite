@@ -6,6 +6,7 @@ import { useAuth } from '@/components/global/auth/RequireAuth'
 import { useToggleFeatureNotification } from '@/lib/react-query/hooks'
 import { USER_PREFS_KEY_FEATURE_NOTIFICATIONS } from '@/lib/user-prefs-keys'
 import { toast } from 'sonner'
+import { useT } from '@/lib/i18n/translate'
 
 interface ComingSoonCurtainProps {
   /**
@@ -48,6 +49,7 @@ export function ComingSoonCurtain({
   message = 'This feature is coming soon. Get notified when it launches.',
   className,
 }: ComingSoonCurtainProps) {
+  const t = useT()
   const { account } = useAuth()
   const toggleNotification = useToggleFeatureNotification()
   const [isAnimating, setIsAnimating] = useState(false)
@@ -71,7 +73,7 @@ export function ComingSoonCurtain({
 
   const handleNotifyClick = async () => {
     if (!account) {
-      toast.error('Please sign in to get notified')
+      toast.error(t('Please sign in to get notified'))
       return
     }
 
@@ -81,13 +83,13 @@ export function ComingSoonCurtain({
 
       if (isNotifying) {
         toast.success(
-          'You will no longer receive notifications for this feature',
+          t('You will no longer receive notifications for this feature'),
         )
       } else {
-        toast.success('You will be notified when this feature launches!')
+        toast.success(t('You will be notified when this feature launches!'))
       }
     } catch {
-      toast.error('Failed to update notification preferences')
+      toast.error(t('Failed to update notification preferences'))
     } finally {
       // Keep animation state for a bit to show visual feedback
       setTimeout(() => setIsAnimating(false), 300)
@@ -127,10 +129,10 @@ export function ComingSoonCurtain({
           {/* Content */}
           <div className="flex-1 text-center @[400px]:text-start space-y-0.5 @[200px]:space-y-1 @[300px]:space-y-1.5 @[400px]:space-y-2 min-w-0">
             <h4 className="text-[12px] @[200px]:text-[13px] @[250px]:text-[14px] @[300px]:text-[15px] font-semibold text-foreground leading-tight">
-              Coming soon
+              {t('Coming soon')}
             </h4>
             <p className="text-[10px] @[200px]:text-[11px] @[250px]:text-[12px] @[300px]:text-[13px] text-muted-foreground line-clamp-1 @[300px]:line-clamp-2 leading-tight">
-              {message}
+              {t(message)}
             </p>
           </div>
 
@@ -149,10 +151,10 @@ export function ComingSoonCurtain({
               {isNotifying ? (
                 <>
                   <Check className="h-3 w-3 @[300px]:h-3.5 @[300px]:w-3.5" />
-                  Notifying
+                  {t('Notifying')}
                 </>
               ) : (
-                'Notify me'
+                t('Notify me')
               )}
             </Button>
           </div>

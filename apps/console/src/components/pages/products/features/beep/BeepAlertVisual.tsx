@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Check, ChevronLeft, ExternalLink, Layers, VolumeX } from 'lucide-react'
 import {
   ArtPanel,
@@ -61,7 +62,7 @@ export function BeepAlertVisual() {
                 dir="ltr"
                 className="mt-0.5 text-[26px] font-semibold leading-none tracking-tight text-rose-600 dark:text-rose-400"
               >
-                6.2 GB
+                <Digits>6.2 GB</Digits>
               </p>
               <p className="mt-1 flex items-center justify-between text-[9.5px] text-muted-foreground">
                 {t('> 5 GB threshold · peak 6.9 GB')}
@@ -92,8 +93,8 @@ export function BeepAlertVisual() {
                 dir="ltr"
                 className="mt-1 flex justify-between text-[8.5px] text-muted-foreground"
               >
-                <span>10 AM</span>
-                <span>4 PM</span>
+                <span>{t('10 AM')}</span>
+                <span>{t('4 PM')}</span>
               </p>
             </BeepCard>
           </div>

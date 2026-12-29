@@ -22,7 +22,7 @@ import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { parseStatusCounters, type StatusCounter } from './migrationProgress'
-import { useT } from '@/lib/i18n/translate'
+import { translate, useT } from '@/lib/i18n/translate'
 
 interface MigrationDetailsDrawerProps {
   open: boolean
@@ -32,7 +32,7 @@ interface MigrationDetailsDrawerProps {
 
 function getEntityLabel(key: string, total: number): string {
   const singular = key.charAt(0).toUpperCase() + key.slice(1).toLowerCase()
-  return total === 1 ? singular : `${singular}s`
+  return translate(total === 1 ? singular : `${singular}s`)
 }
 
 /** Parsed error with optional resource context */
@@ -62,7 +62,7 @@ const ERROR_CODE_MESSAGES: Record<number, string> = {
 }
 
 function getMessageForCode(code: number): string {
-  return ERROR_CODE_MESSAGES[code] ?? `Error (${code})`
+  return translate(ERROR_CODE_MESSAGES[code] ?? 'Error ({code})').replace('{code}', String(code))
 }
 
 function capitalize(s: string): string {
@@ -75,8 +75,8 @@ function formatResourceContext(
   resourceId?: string,
 ): string {
   const parts: string[] = []
-  if (resourceName) parts.push(capitalize(resourceName))
-  if (resourceGroup) parts.push(`in ${capitalize(resourceGroup)}`)
+  if (resourceName) parts.push(translate(capitalize(resourceName)))
+  if (resourceGroup) parts.push(`${translate('in')} ${translate(capitalize(resourceGroup))}`)
   if (resourceId && resourceId.length > 8) {
     parts.push(`(${resourceId.slice(0, 8)}…)`)
   }
@@ -100,7 +100,7 @@ function parseMigrationErrors(errors: unknown[] | undefined): ParsedError[] {
               ? getMessageForCode(code)
               : typeof parsed.error === 'string'
                 ? parsed.error
-                : 'Unknown error'
+                : translate('Unknown error')
         const resourceName =
           typeof parsed.resourceName === 'string'
             ? parsed.resourceName

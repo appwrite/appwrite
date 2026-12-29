@@ -52,6 +52,7 @@ import {
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
 import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -94,10 +95,10 @@ function formatDuration(seconds: number, t: (text: string) => string): string {
   for (const [size, one, many] of units) {
     if (seconds >= size && seconds % size === 0) {
       const count = seconds / size
-      return `${count.toLocaleString()} ${count === 1 ? one : many}`
+      return `${count.toLocaleString(getIntlLocale())} ${count === 1 ? one : many}`
     }
   }
-  return `${seconds.toLocaleString()} ${seconds === 1 ? t('second') : t('seconds')}`
+  return `${seconds.toLocaleString(getIntlLocale())} ${seconds === 1 ? t('second') : t('seconds')}`
 }
 
 function indexDefinition(index: MongoIndex): string {

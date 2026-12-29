@@ -185,7 +185,7 @@ export function DowngradeLimitSelection({
                       className="h-8 w-8"
                       onClick={() => onPageChange(safePage - 1)}
                       disabled={safePage <= 1 || loading || paginationDisabled}
-                      aria-label={`${t('Previous')} ${t(resourceLabel)} ${t('page')}`}
+                      aria-label={t('Previous page')}
                     >
                       <ChevronLeft className="h-3.5 w-3.5" />
                     </Button>
@@ -198,7 +198,7 @@ export function DowngradeLimitSelection({
                       disabled={
                         safePage >= totalPages || loading || paginationDisabled
                       }
-                      aria-label={`${t('Next')} ${t(resourceLabel)} ${t('page')}`}
+                      aria-label={t('Next page')}
                     >
                       <ChevronRight className="h-3.5 w-3.5" />
                     </Button>

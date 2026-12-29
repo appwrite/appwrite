@@ -332,6 +332,7 @@ function MysqlConnectDrizzle({
   context,
   copyContent,
 }: MysqlConnectDrizzleProps) {
+  const t = useT()
   const [activeFile, setActiveFile] =
     useState<MysqlDrizzleSnippetPart>('env')
 
@@ -359,7 +360,7 @@ function MysqlConnectDrizzle({
                   : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
               )}
             >
-              {file.label}
+              {t(file.label)}
             </button>
           ))}
         </div>
@@ -451,15 +452,15 @@ function MysqlConnectCli({
       </div>
 
       <p className="shrink-0 text-[11px] leading-relaxed text-muted-foreground">
-        After connecting, mysql shows a{' '}
+        {t('After connecting, mysql shows a')}{' '}
         <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">
           mysql&gt;
         </code>{' '}
-        prompt. Type SQL ending with a semicolon, or run{' '}
+        {t('prompt. Type SQL ending with a semicolon, or run')}{' '}
         <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">
           SHOW TABLES;
         </code>{' '}
-        to list tables.
+        {t('to list tables.')}
       </p>
     </div>
   )
@@ -686,7 +687,9 @@ export function MysqlConnectDialog({
                   { credentials, endpointInfo },
                 )
                 const panelLabel =
-                  tab.id === 'prisma' ? `${tab.label} setup` : `${tab.label} example`
+                  tab.id === 'prisma'
+                    ? t('{language} setup').replace('{language}', tab.label)
+                    : t('{language} example').replace('{language}', tab.label)
 
                 return (
                 <TabsContent

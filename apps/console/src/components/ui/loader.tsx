@@ -133,7 +133,7 @@ export function FullscreenLoader({
       ref={rootRef}
       className="pointer-events-none fixed inset-0 z-[9999]"
       style={{ backgroundColor: 'var(--background)' }}
-      aria-label="Loading"
+      aria-label={t('Loading')}
       data-fullscreen-loader=""
     >
       <div className="absolute inset-0">

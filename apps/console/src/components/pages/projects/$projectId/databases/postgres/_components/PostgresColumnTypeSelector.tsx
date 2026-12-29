@@ -80,14 +80,14 @@ function PostgresColumnTypePropertyField({
     <div className="space-y-2">
       <div className="flex items-start justify-between gap-3">
         <Label htmlFor={inputId} className="text-[12px] font-medium leading-snug">
-          {property.label}
+          {t(property.label)}
         </Label>
         <span className="shrink-0 text-end text-[11px] font-medium tabular-nums text-muted-foreground">
           {limitsLabel}
         </span>
       </div>
       {property.hint ? (
-        <p className="text-[11px] text-muted-foreground">{property.hint}</p>
+        <p className="text-[11px] text-muted-foreground">{t(property.hint)}</p>
       ) : null}
       {property.optional && property.optionalEmptyLabel ? (
         <p className="text-[11px] text-muted-foreground">
@@ -226,7 +226,7 @@ export function PostgresColumnTypeSelector({
                     return (
                       <CommandGroup
                         key={group}
-                        heading={group}
+                        heading={t(group)}
                         className="[&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider"
                       >
                         {options.map((entry) => (

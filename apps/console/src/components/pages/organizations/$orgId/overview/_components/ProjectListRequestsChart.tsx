@@ -21,6 +21,7 @@ import {
   formatRequestsValue,
 } from '@/lib/usage/requests-events'
 import { cn } from '@/lib/utils'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 
 export const PROJECT_LIST_REQUESTS_CHART_HEIGHT = 48
@@ -536,7 +537,7 @@ export function ProjectListRequestsChart({
         <span className="h-3.5 w-3.5" aria-hidden />
       )}
       {isPositive ? '+' : ''}
-      {changePercent}%
+      {localizeDigits(String(changePercent))}%
     </span>
   ) : null
 

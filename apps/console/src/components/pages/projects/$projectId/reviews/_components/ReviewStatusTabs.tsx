@@ -1,3 +1,4 @@
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import type { ReviewStatusCounts } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
@@ -63,7 +64,7 @@ export function ReviewStatusTabs({
                     : 'bg-muted text-muted-foreground',
                 )}
               >
-                {count.toLocaleString()}
+                {count.toLocaleString(getIntlLocale())}
               </span>
             )}
             {selected && (

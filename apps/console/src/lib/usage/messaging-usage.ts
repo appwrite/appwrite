@@ -1,5 +1,6 @@
 import type { DateRange } from 'react-day-picker'
 import type { Models } from '@appwrite.io/console'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { formatCompactCount } from '@/lib/usage/format-metric'
 import {
   fetchProjectUsageEventBreakdown,
@@ -194,7 +195,7 @@ export function formatMessagingDeliveryRate(rate: number | null): string {
   if (rate >= 100) return '100%'
   // Never round a rate with failures up to 100%.
   const floored = Math.floor(rate * 10) / 10
-  return `${floored.toLocaleString(undefined, { maximumFractionDigits: 1 })}%`
+  return `${floored.toLocaleString(getIntlLocale(), { maximumFractionDigits: 1 })}%`
 }
 
 export { formatCompactCount as formatMessagingCountAxisValue } from '@/lib/usage/format-metric'

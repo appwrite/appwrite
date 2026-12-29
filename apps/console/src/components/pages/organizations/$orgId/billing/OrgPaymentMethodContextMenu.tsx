@@ -55,7 +55,7 @@ export function OrgPaymentMethodContextMenu({
         {!isPrimary && onSetPrimary ? (
           <ContextMenuItem onSelect={() => onSetPrimary(method.$id)}>
             <ContextMenuIcon icon={Star} />
-            {t('Primary')}
+            {t('Primary card')}
           </ContextMenuItem>
         ) : null}
         {((isPrimary && onReplacePrimary) || (!isPrimary && onReplaceBackup)) && (

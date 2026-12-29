@@ -1,3 +1,4 @@
+import { localizeDigits } from '@/lib/i18n/currency'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { USAGE_CHART_FADE_IN_CLASS_NAME } from '@/lib/usage/usage-chart-loading'
@@ -31,7 +32,7 @@ export function ChangeBadge({
       )}
     >
       {change > 0 ? '+' : ''}
-      {change}%{suffix}
+      {localizeDigits(String(change))}%{suffix}
     </span>
   )
 }

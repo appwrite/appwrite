@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { ArrowUp, Heart, Eye, ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { ImagineIcon } from './Icon'
 
@@ -117,14 +118,14 @@ export function View() {
 
   const handleChipClick = (chip: string) => {
     if (isTyping) return
-    const fullPrompt = suggestionPrompts[chip]
+    const fullPrompt = t(suggestionPrompts[chip])
     if (fullPrompt) {
       typeText(fullPrompt)
     }
   }
 
   const formatViews = (views: number) => {
-    return views >= 1 ? `${views.toFixed(1)}k` : `${(views * 1000).toFixed(0)}`
+    return views >= 1 ? `${localizeDigits(views.toFixed(1))}k` : `${(views * 1000).toFixed(0)}`
   }
 
   return (
@@ -250,7 +251,7 @@ export function View() {
               <div className="relative h-28 overflow-hidden">
                 <img
                   src={project.image}
-                  alt={project.title}
+                  alt={t(project.title)}
                   className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />

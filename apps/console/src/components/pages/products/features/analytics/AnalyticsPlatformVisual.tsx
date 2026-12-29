@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Ban, Bot, Filter, FilterX, Globe, Shield } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -58,7 +59,7 @@ export function AnalyticsPlatformVisual() {
                   {agent.name}
                 </span>
                 <span dir="ltr" className="relative font-medium tabular-nums text-foreground">
-                  {agent.value}
+                  <Digits>{agent.value}</Digits>
                 </span>
               </div>
             ))}

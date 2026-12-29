@@ -1917,4 +1917,8 @@ export const jaAuthStorageDictionary: Record<string, string> = {
     'ステップを選択',
   'Users can sign in through this identity provider.':
     'ユーザーはこの ID プロバイダーでサインインできます。',
+  '{name} policies':
+    '{name}のポリシー',
+  'Subject ID':
+    'サブジェクト ID',
 }

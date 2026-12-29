@@ -124,7 +124,7 @@ export function PostgresHeroArt() {
                     dir="ltr"
                     className="truncate font-mono text-[11px] text-foreground"
                   >
-                    {attachment.value}
+                    <bdi>{t(attachment.value)}</bdi>
                   </p>
                 </div>
               </div>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { UserRound } from 'lucide-react'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 import { useDocumentVisible } from '@/hooks/use-document-visible'
@@ -402,7 +403,7 @@ export function LiveVisitors({
         {checkedAt ? (
           <div className="border-t border-border px-3 py-1.5 text-[10px] text-muted-foreground">
             {t('Last checked')}{' '}
-            {new Date(checkedAt).toLocaleTimeString(undefined, {
+            {new Date(checkedAt).toLocaleTimeString(getIntlLocale(), {
               hour: '2-digit',
               minute: '2-digit',
               second: '2-digit',

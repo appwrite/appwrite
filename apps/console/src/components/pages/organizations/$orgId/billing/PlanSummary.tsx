@@ -5,6 +5,8 @@ import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { BillingStorageUsageProgress } from './_components/BillingStorageUsageProgress'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { getBillingStorageBreakdownFromResources } from '@/lib/billing/billing-storage-breakdown'
 import { formatDecimalBytes, toByteCount } from '@/lib/utils/byte-display-unit'
 import { formatProjectNameForDisplay } from '@/lib/react-query/hooks/projects'
@@ -72,7 +74,7 @@ import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
 import { EnterpriseBadge } from '@/components/global/shared/EnterpriseBadge'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { analyticsAttrs } from '@/lib/analytics-actions'
-import { useT } from '@/lib/i18n/translate'
+import { translate, useT } from '@/lib/i18n/translate'
 
 interface PlanSummaryProps {
   onChangePlan?: () => void
@@ -323,7 +325,7 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-[15px] font-semibold text-foreground">
-                {planName} {t('plan')}
+                {t('{plan} plan').replace('{plan}', planName)}
               </h3>
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
                 {billingCycleLabel}
@@ -822,6 +824,7 @@ function BillingDedicatedDbMetricRow({
   currency: string
   item: DedicatedDbBillingSpecGroup['items'][number]
 }) {
+  const t = useT()
   const usageLabel = formatDedicatedDbBillingUsageLabel(
     item.usage,
     item.metricId,
@@ -847,7 +850,7 @@ function BillingDedicatedDbMetricRow({
                 </span>
               </TooltipTrigger>
               <TooltipContent side="top" className="max-w-[240px]">
-                <p className="text-[12px]">{usageDescription}</p>
+                <p className="text-[12px]">{t(usageDescription)}</p>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
@@ -951,7 +954,7 @@ function BillingProjectResourceRow({
                 </TooltipTrigger>
                 <TooltipContent>
                   <p className="text-[12px]">
-                    {usagePercentage.toFixed(1)}% {t('used')}
+                    {localizeDigits(usagePercentage.toFixed(1))}% {t('used')}
                   </p>
                 </TooltipContent>
               </Tooltip>
@@ -990,12 +993,12 @@ function BillingProjectResourceRow({
 
 function formatNumber(num: number): string {
   if (num >= 1000000) {
-    return `${(num / 1000000).toFixed(1)}M`
+    return `${localizeDigits((num / 1000000).toFixed(1))}M`
   }
   if (num >= 1000) {
-    return `${(num / 1000).toFixed(1)}K`
+    return `${localizeDigits((num / 1000).toFixed(1))}K`
   }
-  return num.toLocaleString()
+  return num.toLocaleString(getIntlLocale())
 }
 
 function formatResourceUsage(
@@ -1006,7 +1009,7 @@ function formatResourceUsage(
     return formatDecimalBytes(value)
   }
   if (type === 'sms') {
-    return `${value.toLocaleString()} SMS messages`
+    return `${value.toLocaleString(getIntlLocale())} ${translate('SMS messages')}`
   }
   return formatNumber(value)
 }
@@ -1015,7 +1018,7 @@ function formatResourceLimit(
   value: number | null,
   type: 'bytes' | 'number' | 'sms',
 ): string {
-  if (value === null) return 'Unlimited'
+  if (value === null) return translate('Unlimited')
   if (type === 'bytes') {
     // For limits, show in GB if large enough
     if (value >= 1000 * 1000 * 1000) {
@@ -1024,7 +1027,7 @@ function formatResourceLimit(
     return formatDecimalBytes(value)
   }
   if (type === 'sms') {
-    return `${value.toLocaleString()}`
+    return `${value.toLocaleString(getIntlLocale())}`
   }
   return formatNumber(value)
 }

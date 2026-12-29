@@ -1,4 +1,6 @@
+import { localizeDigits } from '@/lib/i18n/currency'
 import type { Models } from '@appwrite.io/console'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   getSpecOptionById,
   mapDedicatedDatabaseSpecifications,
@@ -8,6 +10,7 @@ import {
   getBillingStorageBreakdownFromResources,
   type BillingStorageBreakdownSegment,
 } from '@/lib/billing/billing-storage-breakdown'
+import { translate } from '@/lib/i18n/translate'
 
 export type BillingProjectResourceFormat = 'bytes' | 'number' | 'sms'
 
@@ -463,14 +466,16 @@ function formatBillingBytes(bytes: number): string {
     Math.floor(Math.log(bytes) / Math.log(k)),
     sizes.length - 1,
   )
-  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`
+  return localizeDigits(
+    `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`,
+  )
 }
 
 function formatBillingHours(hours: number): string {
   if (hours >= 100) {
-    return `${Math.round(hours).toLocaleString()} hours`
+    return `${Math.round(hours).toLocaleString(getIntlLocale())} ${translate('hours')}`
   }
-  return `${hours.toFixed(1).replace(/\.0$/, '')} hours`
+  return `${localizeDigits(hours.toFixed(1).replace(/\.0$/, ''))} ${translate('hours')}`
 }
 
 /** Human-readable usage with an explicit unit for dedicated DB billing rows. */
@@ -488,15 +493,15 @@ export function formatDedicatedDbBillingUsageLabel(
       return formatBillingHours(usage)
     case 'dedicatedDbPitr':
     case 'dedicatedDbExtensions':
-      return usage === 1 ? '1 instance' : `${usage.toLocaleString()} instances`
+      return usage === 1 ? `1 ${translate('instance')}` : `${usage.toLocaleString(getIntlLocale())} ${translate('instances')}`
     case 'dedicatedDbHaReplica':
     case 'dedicatedDbReplica':
     case 'dedicatedDbCrossRegionReplica':
-      return usage === 1 ? '1 replica' : `${usage.toLocaleString()} replicas`
+      return usage === 1 ? `1 ${translate('replica')}` : `${usage.toLocaleString(getIntlLocale())} ${translate('replicas')}`
     case 'dedicatedDbCrossRegion':
-      return usage === 1 ? '1 transfer' : `${usage.toLocaleString()} transfers`
+      return usage === 1 ? `1 ${translate('transfer')}` : `${usage.toLocaleString(getIntlLocale())} ${translate('transfers')}`
     default:
-      return usage.toLocaleString()
+      return usage.toLocaleString(getIntlLocale())
   }
 }
 

@@ -107,10 +107,10 @@ export function MonitorsThresholdVisual() {
             dir="ltr"
             className="mt-2 flex justify-between text-[9.5px] text-muted-foreground"
           >
-            <span>12 AM</span>
-            <span>6 AM</span>
-            <span>12 PM</span>
-            <span>6 PM</span>
+            <span>{t('12 AM')}</span>
+            <span>{t('6 AM')}</span>
+            <span>{t('12 PM')}</span>
+            <span>{t('6 PM')}</span>
           </p>
         </div>
       </ArtPanel>

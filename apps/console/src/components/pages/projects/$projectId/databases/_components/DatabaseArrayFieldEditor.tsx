@@ -224,7 +224,7 @@ export function DatabaseArrayFieldEditor({
     const isNull = item === null
     const stringValue = isNull ? '' : String(item ?? '')
     const isRTLContent = isSpreadsheetRtlText(stringValue)
-    const placeholder = `Item ${index + 1}`
+    const placeholder = `${t('Item')} ${index + 1}`
     const setFirstControlRef = (
       el: HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement | null,
     ) => {

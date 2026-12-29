@@ -296,7 +296,7 @@ export function EmbeddingField({
           <span>{fieldKey}</span>
           <span className="inline-flex items-center gap-1 rounded border border-border bg-muted/50 px-1.5 py-px text-[10px] font-medium text-muted-foreground">
             <Cpu className="h-3 w-3 shrink-0 opacity-70" />
-            Vector
+            {t('Vector')}
             {dimensionHint != null ? (
               <span className="tabular-nums">· {dimensionHint}</span>
             ) : null}

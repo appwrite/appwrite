@@ -80,6 +80,8 @@ import { PostgresMetricChart } from './_components/PostgresMetricChart'
 import { PostgresMetricRankedList } from './_components/PostgresMetricRankedList'
 import { PostgresMetricKpiCard } from './_components/PostgresMetricKpiCard'
 import { PostgresMetricsBentoCard } from './_components/PostgresMetricsBentoCard'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getDateFnsLocale, getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import {
   getDatabaseMonitorEmptyMessage,
@@ -398,18 +400,18 @@ export function View({ projectId, databaseId }: MonitorProps) {
         label: table.tableName,
         fullLabel: `${table.schema}.${table.tableName}`,
         value: table.totalBytes,
-        detail: `${formatCompactCount(table.liveTuples)} live rows`,
+        detail: `${formatCompactCount(table.liveTuples)} ${t('live rows')}`,
       })),
-    [tableActivity],
+    [tableActivity, t],
   )
 
   const connectionStateBars = useMemo(
     () =>
       connectionStates.map((state) => ({
-        label: formatConnectionStateLabel(state.state),
+        label: t(formatConnectionStateLabel(state.state)),
         value: state.count,
       })),
-    [connectionStates],
+    [connectionStates, t],
   )
 
   const connectionAppBars = useMemo(
@@ -436,10 +438,10 @@ export function View({ projectId, databaseId }: MonitorProps) {
             label: table.tableName,
             fullLabel: `${table.schema}.${table.tableName}`,
             value: table.deadTuples,
-            detail: `${deadRatio.toFixed(1)}% dead · ${formatCompactCount(table.liveTuples)} live`,
+            detail: `${localizeDigits(deadRatio.toFixed(1))}% ${t('dead')} · ${formatCompactCount(table.liveTuples)} ${t('live')}`,
           }
         }),
-    [tableActivity],
+    [tableActivity, t],
   )
 
   const sequentialScanBars = useMemo(
@@ -452,9 +454,9 @@ export function View({ projectId, databaseId }: MonitorProps) {
           label: table.tableName,
           fullLabel: `${table.schema}.${table.tableName}`,
           value: table.seqScans,
-          detail: `${formatCompactCount(table.idxScans)} index scans`,
+          detail: `${formatCompactCount(table.idxScans)} ${t('index scans')}`,
         })),
-    [tableActivity],
+    [tableActivity, t],
   )
 
   const rollbackRatio = useMemo(() => {
@@ -622,7 +624,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
           />
           {lastRecordedAt ? (
             <span className="text-[12px] text-muted-foreground">
-              Updated {formatDistanceToNow(lastRecordedAt, { addSuffix: true })}
+              {t('Updated')} {formatDistanceToNow(lastRecordedAt, { addSuffix: true, locale: getDateFnsLocale() })}
             </span>
           ) : null}
           <div className="ms-auto flex shrink-0 flex-wrap items-center justify-end gap-3">
@@ -700,9 +702,9 @@ export function View({ projectId, databaseId }: MonitorProps) {
                     progressTone={getUsageTone(storageUsagePercent)}
                     progressCaption={
                       storageUsedBytes != null && storageLimitBytes != null
-                        ? `${formatCompactBytes(storageUsedBytes)} of ${formatCompactBytes(storageLimitBytes)} available${
+                        ? `${t('{used} of {limit} available').replace('{used}', formatCompactBytes(storageUsedBytes)).replace('{limit}', formatCompactBytes(storageLimitBytes))}${
                             storageUsagePercent != null
-                              ? ` (${storageUsagePercent.toFixed(1)}%)`
+                              ? ` (${localizeDigits(storageUsagePercent.toFixed(1))}%)`
                               : ''
                           }`
                         : undefined
@@ -712,7 +714,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                     label={t('Cache hit ratio')}
                     value={
                       snapshot
-                        ? `${snapshot.cacheHitRatio.toFixed(1)}%`
+                        ? `${localizeDigits(snapshot.cacheHitRatio.toFixed(1))}%`
                         : isLoading
                           ? '-'
                           : '0%'
@@ -724,7 +726,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                     )}
                     progressCaption={
                       snapshot
-                        ? `${snapshot.cacheHitRatio.toFixed(1)}% buffer cache hits`
+                        ? `${localizeDigits(snapshot.cacheHitRatio.toFixed(1))}% ${t('buffer cache hits')}`
                         : undefined
                     }
                   />
@@ -773,7 +775,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                           value: formatCompactCount(snapshot.xactRollback),
                           subValue:
                             rollbackRatio != null
-                              ? `${rollbackRatio.toFixed(1)}% ${t('of transactions')}`
+                              ? `${localizeDigits(rollbackRatio.toFixed(1))}% ${t('of transactions')}`
                               : t('since stats reset'),
                           description:
                             'Rolled back transactions since PostgreSQL statistics were last reset.',
@@ -791,7 +793,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                   <PostgresMetricKpiCard
                     label={t('CPU')}
                     value={
-                      cpuPoints.length > 0 ? `${cpuPercent.toFixed(1)}%` : '-'
+                      cpuPoints.length > 0 ? `${localizeDigits(cpuPercent.toFixed(1))}%` : '-'
                     }
                     description={t(DEDICATED_DATABASE_CPU_DESCRIPTION)}
                     progress={cpuPoints.length > 0 ? cpuPercent : null}
@@ -803,7 +805,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                     label={t('Memory')}
                     value={
                       memoryPoints.length > 0
-                        ? `${memoryPercent.toFixed(1)}%`
+                        ? `${localizeDigits(memoryPercent.toFixed(1))}%`
                         : '-'
                     }
                     description={t(DEDICATED_DATABASE_MEMORY_DESCRIPTION)}
@@ -815,7 +817,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                   <PostgresMetricKpiCard
                     label={t('Queries per second')}
                     value={
-                      qpsPoints.length > 0 ? qpsLatest.toFixed(1) : '-'
+                      qpsPoints.length > 0 ? localizeDigits(qpsLatest.toFixed(1)) : '-'
                     }
                     description={t(DEDICATED_DATABASE_QPS_DESCRIPTION)}
                   />
@@ -826,7 +828,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                       iopsReadPoints.length === 0 &&
                       iopsWritePoints.length === 0
                         ? '-'
-                        : `${(iopsReadPoints.length > 0 ? iopsReadLatest : 0).toFixed(1)} ${t('read')} · ${(iopsWritePoints.length > 0 ? iopsWriteLatest : 0).toFixed(1)} ${t('write')}`
+                        : `${localizeDigits((iopsReadPoints.length > 0 ? iopsReadLatest : 0).toFixed(1))} ${t('read')} · ${localizeDigits((iopsWritePoints.length > 0 ? iopsWriteLatest : 0).toFixed(1))} ${t('write')}`
                     }
                     description={t(DEDICATED_DATABASE_IOPS_DESCRIPTION)}
                   />
@@ -857,7 +859,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                     description={t(DEDICATED_DATABASE_CPU_DESCRIPTION)}
                     unit=""
                     data={cpuSeries}
-                    formatY={(value) => `${value.toFixed(1)}%`}
+                    formatY={(value) => `${localizeDigits(value.toFixed(1))}%`}
                     usageValue={cpuPoints.length > 0 ? cpuPercent : null}
                     usageQuota={100}
                     usageUnitLabel="utilization"
@@ -877,7 +879,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                     description={t(DEDICATED_DATABASE_MEMORY_DESCRIPTION)}
                     unit=""
                     data={memorySeries}
-                    formatY={(value) => `${value.toFixed(1)}%`}
+                    formatY={(value) => `${localizeDigits(value.toFixed(1))}%`}
                     usageValue={memoryPoints.length > 0 ? memoryPercent : null}
                     usageQuota={100}
                     usageUnitLabel="utilization"
@@ -897,7 +899,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                     description={t(DEDICATED_DATABASE_QPS_DESCRIPTION)}
                     unit="qps"
                     data={qpsSeries}
-                    formatY={(value) => value.toFixed(1)}
+                    formatY={(value) => localizeDigits(value.toFixed(1))}
                     isLoading={qpsChartLoading}
                     chartInterval={resolvedInterval}
                     onDateRangeChange={setDateRange}
@@ -918,8 +920,8 @@ export function View({ projectId, databaseId }: MonitorProps) {
                     secondaryLabel="Writes"
                     secondaryUnit="iops"
                     data={iopsSeries}
-                    formatY={(value) => value.toFixed(1)}
-                    formatSecondaryY={(value) => value.toFixed(1)}
+                    formatY={(value) => localizeDigits(value.toFixed(1))}
+                    formatSecondaryY={(value) => localizeDigits(value.toFixed(1))}
                     usageValue={
                       iopsReadPoints.length > 0 || iopsWritePoints.length > 0
                         ? iopsReadPoints.length > 0
@@ -990,7 +992,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                     description={t(DEDICATED_DATABASE_CONNECTIONS_DESCRIPTION)}
                     unit="connections"
                     data={dedicatedConnectionsSeries}
-                    formatY={(value) => Math.round(value).toLocaleString()}
+                    formatY={(value) => Math.round(value).toLocaleString(getIntlLocale())}
                     isLoading={connectionsChartLoading}
                     chartInterval={resolvedInterval}
                     onDateRangeChange={setDateRange}
@@ -1004,7 +1006,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                     title={t('Connection states')}
                     description={t('Current session states from pg_stat_activity.')}
                     items={connectionStateBars}
-                    formatValue={(value) => Math.round(value).toLocaleString()}
+                    formatValue={(value) => Math.round(value).toLocaleString(getIntlLocale())}
                     emptyMessage={
                       connectionStatesLoading
                         ? t('Loading connection states...')
@@ -1017,7 +1019,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                     title={t('Connections by app')}
                     description={t('Client sessions grouped by application_name from pg_stat_activity.')}
                     items={connectionAppBars}
-                    formatValue={(value) => Math.round(value).toLocaleString()}
+                    formatValue={(value) => Math.round(value).toLocaleString(getIntlLocale())}
                     emptyMessage={
                       connectionAppsLoading
                         ? t('Loading connection apps...')
@@ -1151,7 +1153,7 @@ export function View({ projectId, databaseId }: MonitorProps) {
                   description={t(DEDICATED_DATABASE_COLD_STARTS_DESCRIPTION)}
                   unit="starts"
                   data={coldStartsSeries}
-                  formatY={(value) => Math.round(value).toLocaleString()}
+                  formatY={(value) => Math.round(value).toLocaleString(getIntlLocale())}
                   usageValue={
                     coldStartsPoints.length > 0 ? coldStartsTotal : null
                   }

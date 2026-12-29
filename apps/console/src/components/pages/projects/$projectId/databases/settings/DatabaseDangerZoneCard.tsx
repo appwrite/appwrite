@@ -22,6 +22,7 @@ import { getLocalizedDatabaseConsoleLabels } from '@/lib/database-console-labels
 import type { DatabaseRouteKind } from '@/lib/database-routes'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
+import { TypeToConfirm } from '@/components/global/shared/TypeToConfirm'
 import type { ProjectDatabaseDetail } from './types'
 
 type DatabaseDangerZoneCardProps = {
@@ -140,11 +141,7 @@ export function DatabaseDangerZoneCard({
                 </div>
               </div>
               <label className="text-[13px] text-muted-foreground">
-                {t('Type')}{' '}
-                <span className="font-mono font-medium text-foreground bg-muted px-1.5 py-0.5 rounded">
-                  {database.name}
-                </span>{' '}
-                {t('to confirm')}
+                <TypeToConfirm value={database.name} />
               </label>
               <Input
                 value={deleteConfirmation}

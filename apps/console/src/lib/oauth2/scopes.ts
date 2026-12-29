@@ -17,6 +17,7 @@ import {
   Smartphone,
   type LucideIcon,
 } from 'lucide-react'
+import { translate } from '@/lib/i18n/translate'
 
 export interface ScopeDescriptor {
   id: string
@@ -94,7 +95,7 @@ export function describeScope(scope: string): ScopeDescriptor {
   return {
     id: scope,
     title: titleizeScope(scope),
-    description: `Access to ${scope}.`,
+    description: translate('Access to {scope}.').replace('{scope}', scope),
     icon: KeyRound,
   }
 }

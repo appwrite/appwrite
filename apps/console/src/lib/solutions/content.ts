@@ -140,7 +140,7 @@ export const startupsPage = {
         { icon: Folder, title: 'Storage', value: '86', literal: true, detail: 'files' },
         { icon: Zap, title: 'Functions', value: 'node-22', literal: true, code: true, detail: 'Deployed' },
         { icon: MessageSquare, title: 'Messaging', value: '3', literal: true, detail: 'Email, SMS, and push' },
-        { icon: Globe, title: 'Sites', value: 'Live', detail: 'app.example.com', mono: true },
+        { icon: Globe, title: 'Sites', value: 'Online', detail: 'app.example.com', mono: true },
       ],
       path: {
         steps: [
@@ -336,7 +336,7 @@ export const agenciesPage = {
     board: {
       kind: 'projects',
       projects: [
-        { name: 'acme', detail: 'acme.example.com', status: 'Live' },
+        { name: 'acme', detail: 'acme.example.com', status: 'Online' },
         { name: 'northwind', detail: 'northwind.example.com', status: 'In progress' },
         { name: 'luma', detail: 'client@luma.com', status: 'Handoff' },
       ],
@@ -527,7 +527,7 @@ export const innovationTeamsPage = {
         { icon: Folder, title: 'Storage', value: '12', literal: true, detail: 'files' },
         { icon: Zap, title: 'Functions', value: 'node-22', literal: true, code: true, detail: 'Deployed' },
         { icon: MessageSquare, title: 'Messaging', value: 'Email', detail: 'From the pilot' },
-        { icon: Globe, title: 'Sites', value: 'Live', detail: 'pilot.example.com', mono: true },
+        { icon: Globe, title: 'Sites', value: 'Online', detail: 'pilot.example.com', mono: true },
       ],
       path: {
         steps: [

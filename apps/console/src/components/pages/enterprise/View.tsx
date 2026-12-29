@@ -32,6 +32,7 @@ import {
   enterprisePlatformSection,
   enterpriseStats,
 } from '@/lib/enterprise/content'
+import { Digits } from '@/components/global/shared/Dollars'
 import { useT } from '@/lib/i18n/translate'
 import { productToneAttrs } from '@/lib/products/theme'
 import { cn } from '@/lib/utils'
@@ -61,7 +62,7 @@ function EnterpriseStatsRow() {
         >
           <span className="absolute -top-px start-0 h-px w-10 bg-[var(--tone-ink)]" aria-hidden />
           <dt className="text-[12px] leading-5 text-muted-foreground">{t(stat.label)}</dt>
-          <dd className="font-aeonik-pro text-[32px] leading-none tracking-tight text-foreground sm:text-[36px]">{stat.value}</dd>
+          <dd className="font-aeonik-pro text-[32px] leading-none tracking-tight text-foreground sm:text-[36px]"><Digits>{stat.value}</Digits></dd>
         </div>
       ))}
     </dl>

@@ -109,13 +109,13 @@ export function InitGiveawayRaffleBack({
       <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
         <div className="min-w-0 space-y-1">
           <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-            Day {giveaway.day} giveaway · {giveaway.dateLabel}
+            {t('Day {day} giveaway').replace('{day}', String(giveaway.day))} · {t(giveaway.dateLabel)}
           </p>
           <h4 className="text-[18px] font-semibold tracking-tight text-foreground">
-            Live giveaway draw
+            {t('Live giveaway draw')}
           </h4>
           <p className="text-[13px] text-muted-foreground">
-            One random winner from everyone here live on Init takes home today&apos;s prize.
+            {t("One random winner from everyone here live on Init takes home today's prize.")}
           </p>
         </div>
         <Button
@@ -124,7 +124,7 @@ export function InitGiveawayRaffleBack({
           size="icon"
           className="size-8 shrink-0"
           onClick={onClose}
-          aria-label="Close raffle"
+          aria-label={t('Close raffle')}
         >
           <X className="size-4" />
         </Button>
@@ -180,12 +180,12 @@ export function InitGiveawayRaffleBack({
             {isSpinning ? (
               <>
                 <Loader2 className="size-4 animate-spin" aria-hidden />
-                Spinning…
+                {t('Spinning…')}
               </>
             ) : winner ? (
-              'Raffle again'
+              t('Raffle again')
             ) : (
-              'Raffle winner'
+              t('Raffle winner')
             )}
           </Button>
         </div>
@@ -196,17 +196,17 @@ export function InitGiveawayRaffleBack({
               <div className="relative aspect-[3/2] overflow-hidden bg-muted/20">
                 <img
                   src={prizeImageSrc}
-                  alt={giveaway.visual?.imageAlt ?? giveaway.prizeDescription}
+                  alt={t(giveaway.visual?.imageAlt ?? giveaway.prizeDescription)}
                   className="absolute inset-0 size-full object-cover object-center"
                 />
               </div>
             ) : null}
             <div className="space-y-2 p-4">
               <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Today&apos;s prize
+                {t("Today's prize")}
               </p>
-              <p className="text-[15px] font-semibold text-foreground">{giveaway.prizeDescription}</p>
-              <p className="text-[13px] text-muted-foreground">{giveaway.sessionTitle}</p>
+              <p className="text-[15px] font-semibold text-foreground">{t(giveaway.prizeDescription)}</p>
+              <p className="text-[13px] text-muted-foreground">{t(giveaway.sessionTitle)}</p>
             </div>
           </div>
 
@@ -227,7 +227,7 @@ export function InitGiveawayRaffleBack({
                 <div className="min-w-0 space-y-1.5">
                   <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--brand-cta)]">
                     <Trophy className="size-3.5" aria-hidden />
-                    Winner
+                    {t('Winner')}
                   </div>
                   <p className="truncate text-[15px] font-semibold text-foreground">
                     {formatInitPresenceDisplayName(winner.name)}
@@ -236,7 +236,7 @@ export function InitGiveawayRaffleBack({
                     id={winner.ownerId ?? winner.id}
                     size="xs"
                     maxWidth={140}
-                    copyToastLabel="User ID"
+                    copyToastLabel={t('User ID')}
                   />
                 </div>
               </div>
@@ -247,8 +247,8 @@ export function InitGiveawayRaffleBack({
                 </span>
                 <p className="text-[13px] leading-relaxed">
                   {isSpinning
-                    ? 'Hold tight - the wheel is spinning.'
-                    : 'Press raffle winner when you are ready to draw.'}
+                    ? t('Hold tight - the wheel is spinning.')
+                    : t('Press raffle winner when you are ready to draw.')}
                 </p>
               </div>
             )}

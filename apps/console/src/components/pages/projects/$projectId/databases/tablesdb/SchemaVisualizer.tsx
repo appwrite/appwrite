@@ -928,7 +928,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
               '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
             )
             requiredText.setAttribute('dominant-baseline', 'middle')
-            requiredText.textContent = 'required'
+            requiredText.textContent = t('Required').toLowerCase()
             columnGroup.appendChild(requiredText)
           }
 
@@ -952,7 +952,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
             'font-family',
             '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
           )
-          showMoreText.textContent = `Show ${columnCount - MAX_VISIBLE_COLUMNS} more`
+          showMoreText.textContent = `${t('Show')} ${columnCount - MAX_VISIBLE_COLUMNS} ${t('more')}`
           group.appendChild(showMoreText)
         }
 
@@ -1625,13 +1625,13 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
                                                     {idx.key}
                                                   </div>
                                                   <div className="text-muted-foreground text-[11px]">
-                                                    Type: {idx.type || 'key'}
+                                                    {t('Type:')} {idx.type || 'key'}
                                                     {idx.columns &&
                                                       idx.columns.length >
                                                       1 && (
                                                         <span>
                                                           {' '}
-                                                          • Columns:{' '}
+                                                          • {t('Columns:')}{' '}
                                                           {idx.columns.join(
                                                             ', ',
                                                           )}
@@ -1681,10 +1681,10 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
                                 ) : (
                                   <>
                                     <ChevronDown className="h-3 w-3" />
-                                    Show{' '}
+                                    {t('Show')}{' '}
                                     {node.columns.length -
                                       MAX_VISIBLE_COLUMNS}{' '}
-                                    more
+                                    {t('more')}
                                   </>
                                 )}
                               </button>

@@ -90,7 +90,7 @@ export function View() {
                 <p className="mt-1 text-[13px] text-muted-foreground">{t(investor.role)}</p>
                 {investor.organization ? (
                   <p className="text-[13px] text-muted-foreground">
-                    {investor.organization}
+                    {t(investor.organization)}
                   </p>
                 ) : null}
                 {(investor.github || investor.twitter) && (

@@ -178,7 +178,10 @@ function SavedCards({
                 {expired
                   ? t('Expired')
                   : method.expiryMonth && method.expiryYear
-                    ? `${t('Expires')} ${formatCardExpiry(method.expiryMonth, method.expiryYear)}`
+                    ? t('Expires {date}').replace(
+                        '{date}',
+                        formatCardExpiry(method.expiryMonth, method.expiryYear),
+                      )
                     : method.name}
               </span>
             </span>

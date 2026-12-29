@@ -694,9 +694,8 @@ export function View({ projectId, initialData }: ViewProps) {
     () => getActivityLogRetentionHoursFromPlan(organizationPlan),
     [organizationPlan],
   )
-  const activityLogRetentionLabel = useMemo(
-    () => formatActivityLogRetentionLabel(activityLogRetentionDays),
-    [activityLogRetentionDays],
+  const activityLogRetentionLabel = formatActivityLogRetentionLabel(
+    activityLogRetentionDays,
   )
   const planCanonical = useMemo(
     () => getPlanNameFromTier(organizationPlan?.$id),

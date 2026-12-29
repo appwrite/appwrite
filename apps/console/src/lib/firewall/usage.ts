@@ -1,6 +1,7 @@
 import { Query, WafRuleAction } from '@appwrite.io/console'
 import { subHours } from 'date-fns'
 import type { DateRange } from 'react-day-picker'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { formatLocalizedDate } from '@/lib/i18n/date-format'
 import type { FirewallCreatableAction } from '@/lib/firewall/actions'
 import { getFirewallActionMetric } from '@/lib/firewall/action-metrics'
@@ -519,7 +520,7 @@ export type FirewallRuleImpactData = {
 /** Compact ms/s label for challenge solve time. */
 export function formatFirewallSolveTime(ms: number): string {
   if (ms <= 0) return '0ms'
-  if (ms >= 1000) return `${(ms / 1000).toFixed(1)}s`
+  if (ms >= 1000) return `${localizeDigits((ms / 1000).toFixed(1))}s`
   return `${Math.round(ms)}ms`
 }
 

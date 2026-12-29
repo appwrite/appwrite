@@ -77,7 +77,7 @@ export function SavePostgresQueryDialog({
         level: savedLevel,
       })
       toast.success(
-        savedLevel === 'team' ? 'Query saved for team' : 'Query saved for you',
+        savedLevel === 'team' ? t('Query saved for team') : t('Query saved for you'),
       )
       if (savedLevel !== savedQueryLevel) {
         setSavedQueryLevel(savedLevel)

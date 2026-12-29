@@ -16,6 +16,7 @@ import {
   useAbTestOverride,
 } from '@/lib/ab-tests'
 import type { OnboardingCommunityActionId } from '@/lib/onboarding/options'
+import { formatDollars } from '@/lib/i18n/currency'
 
 export type OnboardingCommunityRewardId = OnboardingCommunityActionId
 
@@ -57,7 +58,7 @@ export const ONBOARDING_ACTIVATION_REWARD_TOTAL =
 
 /** Credits as the Console writes them: `$5`. */
 export function formatCredits(amount: number) {
-  return `$${amount}`
+  return formatDollars(amount)
 }
 
 /** Dollars a reward adds. */

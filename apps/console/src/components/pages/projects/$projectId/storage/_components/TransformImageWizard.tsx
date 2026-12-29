@@ -1219,7 +1219,7 @@ export function TransformImageWizard({
                             value={opt.id}
                             className="text-[13px]"
                           >
-                            {opt.label}
+                            {t(opt.label)}
                           </SelectItem>
                         ))}
                       </SelectContent>

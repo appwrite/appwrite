@@ -174,25 +174,35 @@ export function MarketingApplicationForm({
 
       <div className="flex flex-col-reverse gap-4 sm:flex-row sm:items-end sm:justify-between">
         <p className="text-[12px] leading-5 text-muted-foreground">
-          {t('This form is protected by reCAPTCHA, and the Google')}{' '}
-          <a
-            href="https://policies.google.com/privacy"
-            className="text-foreground underline underline-offset-2"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {t('Privacy Policy')}
-          </a>{' '}
-          {t('and')}{' '}
-          <a
-            href="https://policies.google.com/terms"
-            className="text-foreground underline underline-offset-2"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {t('Terms of Service')}
-          </a>{' '}
-          {t('apply.')}
+          {t(
+            'This form is protected by reCAPTCHA, and the Google {privacy} and {terms} apply.',
+          )
+            .split(/(\{privacy\}|\{terms\})/)
+            .map((part) =>
+              part === '{privacy}' ? (
+                <a
+                  key={part}
+                  href="https://policies.google.com/privacy"
+                  className="text-foreground underline underline-offset-2"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t('Privacy Policy')}
+                </a>
+              ) : part === '{terms}' ? (
+                <a
+                  key={part}
+                  href="https://policies.google.com/terms"
+                  className="text-foreground underline underline-offset-2"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t('Terms of Service')}
+                </a>
+              ) : (
+                part
+              ),
+            )}
         </p>
         <Button
           type="submit"

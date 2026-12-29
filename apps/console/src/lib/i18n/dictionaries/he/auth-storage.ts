@@ -1876,4 +1876,8 @@ export const heAuthStorageDictionary: Record<string, string> = {
     'בחירת שלב',
   'Users can sign in through this identity provider.':
     'משתמשים יכולים להתחבר דרך ספק הזהויות הזה.',
+  '{name} policies':
+    'מדיניות: {name}',
+  'Subject ID':
+    'מזהה הנושא (sub)',
 }

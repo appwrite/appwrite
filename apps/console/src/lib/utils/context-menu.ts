@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@/lib/utils/error-formatting'
+import { translate } from '@/lib/i18n/translate'
 
 export type CopyToClipboardOptions = {
   /** When false, skips the success toast (caller may show inline feedback). */
@@ -16,12 +17,17 @@ export async function copyToClipboard(
     await navigator.clipboard.writeText(value)
     if (showToast) {
       const { toast } = await import('sonner')
-      toast.success(`${label} copied to clipboard`)
+      toast.success(
+        translate('{name} copied to clipboard').replace(
+          '{name}',
+          translate(label),
+        ),
+      )
     }
     return true
   } catch {
     const { toast } = await import('sonner')
-    toast.error('Failed to copy')
+    toast.error(translate('Failed to copy'))
     return false
   }
 }
@@ -55,13 +61,13 @@ export async function copyResourceAsJson(
     const payload = resource ?? options?.fallback
     if (payload == null) {
       const { toast } = await import('sonner')
-      toast.error('Resource not found')
+      toast.error(translate('Resource not found'))
       return false
     }
     return await copyToClipboard('JSON', toPrettyJson(payload))
   } catch (error) {
     const { toast } = await import('sonner')
-    toast.error(getErrorMessage(error) ?? 'Failed to copy JSON')
+    toast.error(getErrorMessage(error) ?? translate('Failed to copy JSON'))
     return false
   }
 }

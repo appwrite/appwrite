@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui/badge'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   formatMysqlQueryDurationMs,
 } from '@/lib/mysql-sql'
@@ -20,7 +21,7 @@ export function MysqlQueryResultsMeta({
   truncated,
 }: MysqlQueryResultsMetaProps) {
   const t = useT()
-  const formattedCount = rowCount.toLocaleString()
+  const formattedCount = rowCount.toLocaleString(getIntlLocale())
   const countText = `${formattedCount} ${countLabel}${rowCount === 1 ? '' : 's'}`
   return (
     <div className="flex min-w-0 items-center justify-between gap-3">

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import './native-oauth-promo-cover.css'
+import { useT } from '@/lib/i18n/translate'
 
 const GOOGLE_ICON_SRC = '/icons/google.svg'
 const APPLE_ICON_SRC = '/icons/apple.svg'
@@ -94,6 +95,7 @@ export function NativeOAuthPromoCover({
   const [ctaDone, setCtaDone] = useState(false)
   const [tapGo, setTapGo] = useState(false)
   const [animationCycle, setAnimationCycle] = useState(0)
+  const t = useT()
 
   useEffect(() => {
     entranceDoneRef.current = false
@@ -335,7 +337,7 @@ export function NativeOAuthPromoCover({
                 <div className="native-oauth-cover-bar native-oauth-cover-b3" />
                 <div className="native-oauth-cover-pill">
                   <span className="native-oauth-cover-pill-dot" />
-                  Session active
+                  {t('Session active')}
                 </div>
               </div>
               <div className="native-oauth-cover-abs native-oauth-cover-scrim" />
@@ -344,7 +346,7 @@ export function NativeOAuthPromoCover({
                 className="native-oauth-cover-abs native-oauth-cover-sheet"
               >
                 <div className="native-oauth-cover-grab" />
-                <div className="native-oauth-cover-sheet-t">Choose an account</div>
+                <div className="native-oauth-cover-sheet-t">{t('Choose an account')}</div>
                 <div
                   ref={rowRef}
                   className={cn(
@@ -409,13 +411,13 @@ export function NativeOAuthPromoCover({
                     ctaDone && 'native-oauth-cover-cta-done',
                   )}
                 >
-                  <span className="native-oauth-cover-cta-s1">Continue</span>
+                  <span className="native-oauth-cover-cta-s1">{t('Continue')}</span>
                   <span className="native-oauth-cover-cta-s2">
                     <span className="native-oauth-cover-spin" />
                   </span>
                   <span className="native-oauth-cover-cta-s3">
                     <CheckIcon className="h-5 w-5" />
-                    Signed in
+                    {t('Signed in')}
                   </span>
                 </div>
               </div>

@@ -1156,7 +1156,7 @@ export function ConsoleHeader({
               {initHeaderNavCta?.to && !resolvedInitHeaderNavCta.external ? (
                 <Link to={initHeaderNavCta.to}>
                   <ArrowLeft className="h-4 w-4" />
-                  {resolvedInitHeaderNavCta.label}
+                  {t(resolvedInitHeaderNavCta.label)}
                 </Link>
               ) : (
                 <a
@@ -1171,7 +1171,7 @@ export function ConsoleHeader({
                   }
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  {resolvedInitHeaderNavCta.label}
+                  {t(resolvedInitHeaderNavCta.label)}
                 </a>
               )}
             </Button>

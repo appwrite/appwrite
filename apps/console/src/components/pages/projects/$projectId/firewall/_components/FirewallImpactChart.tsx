@@ -20,6 +20,7 @@ import {
   overviewChartPanelChartAreaClass,
   overviewChartPanelChartFillClass,
 } from '@/components/pages/projects/$projectId/overview/chart-panel'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import type { FirewallImpactPoint } from '@/lib/firewall/types'
 import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
 import { CHART_ANIMATION_DISABLED } from '@/lib/usage/chart-animation'
@@ -147,7 +148,7 @@ export function FirewallImpactChart({
                               {t('Total traffic')}
                             </span>
                             <span className="font-medium tabular-nums text-foreground">
-                              {point.total.toLocaleString()}
+                              {point.total.toLocaleString(getIntlLocale())}
                             </span>
                           </div>
                           <div className="flex justify-between gap-6 text-[11px]">
@@ -156,7 +157,7 @@ export function FirewallImpactChart({
                               {t('Matched by rule')}
                             </span>
                             <span className="font-medium tabular-nums text-foreground">
-                              {point.matched.toLocaleString()}
+                              {point.matched.toLocaleString(getIntlLocale())}
                             </span>
                           </div>
                         </div>

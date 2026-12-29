@@ -100,9 +100,9 @@ import { useAnalytics } from '@/hooks/use-analytics'
 import {
   calculateDedicatedDatabaseMonthlyCost,
   DEFAULT_DEDICATED_DB_HA_REPLICA_COUNT,
-  formatDedicatedMonthlyPrice,
   getDedicatedDatabaseCreatePricing,
 } from '@/lib/database-create-pricing'
+import { formatDedicatedMonthlyPrice } from '@/lib/database-price-format'
 import {
   getDedicatedDatabaseIdError,
   formatDedicatedDatabaseCreateError,

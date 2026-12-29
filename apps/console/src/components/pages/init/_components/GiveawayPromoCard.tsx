@@ -23,7 +23,7 @@ export function GiveawayPromoCard({ giveaway }: GiveawayPromoCardProps) {
     giveaway.imageSrcLight,
     giveaway.imageSrcDark,
   )
-  const ctaLabel = giveaway.ctaLabel ?? 'View all prizes'
+  const ctaLabel = t(giveaway.ctaLabel ?? 'View all prizes')
   const ctaHref = giveaway.ctaHref ?? `#${INIT_PRIZES_SECTION_ID}`
   const secondaryCtaLabel = giveaway.secondaryCtaLabel
     ? t(giveaway.secondaryCtaLabel)
@@ -42,7 +42,7 @@ export function GiveawayPromoCard({ giveaway }: GiveawayPromoCardProps) {
         <div className={cn(PRIZE_IMAGE_FRAME, 'aspect-[3/2]')}>
           <img
             src={imageSrc}
-            alt={giveaway.imageAlt}
+            alt={t(giveaway.imageAlt)}
             className={cn(
               'absolute inset-0 size-full object-cover object-center',
               PRIZE_IMAGE_HOVER_ZOOM_COMPACT,
@@ -60,7 +60,7 @@ export function GiveawayPromoCard({ giveaway }: GiveawayPromoCardProps) {
               <Gift className="size-3.5" aria-hidden />
             </span>
             <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-              Giveaways
+              {t('Giveaways')}
             </p>
           </div>
           <div className="space-y-2">
@@ -68,10 +68,10 @@ export function GiveawayPromoCard({ giveaway }: GiveawayPromoCardProps) {
               id="init-giveaway-heading"
               className="text-[17px] font-semibold leading-snug tracking-tight text-foreground"
             >
-              {giveaway.title}
+              {t(giveaway.title)}
             </h3>
             <p className="text-[13px] leading-relaxed text-muted-foreground">
-              {giveaway.description}
+              {t(giveaway.description)}
             </p>
           </div>
         </div>

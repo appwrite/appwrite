@@ -8,6 +8,7 @@ import {
   ResourceSearchPopover,
   type ResourceSearchKind,
 } from '@/components/global/shared/ResourceSearchPopover'
+import { useT } from '@/lib/i18n/translate'
 
 export type ResourceTitleKind = ResourceSearchKind
 
@@ -91,6 +92,7 @@ function ResourceTitleSwitcherPopover({
   disabled = false,
   className,
 }: ResourceTitleSwitcherProps) {
+  const t = useT()
   return (
     <ResourceSearchPopover
       kind={kind}
@@ -110,7 +112,7 @@ function ResourceTitleSwitcherPopover({
             disabled && 'pointer-events-none opacity-50',
             className,
           )}
-          aria-label={`Switch ${kind}`}
+          aria-label={t(`Switch ${kind}`)}
         >
           <span className="truncate">{label}</span>
           <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-50" />

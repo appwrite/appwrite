@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import type { CSSProperties } from 'react'
 import { CheckCircle2, Circle, Cpu, Loader2, Zap } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -107,7 +108,7 @@ export function FunctionsBuildsVisual() {
                     </div>
                     {step.duration ? (
                       <span dir="ltr" className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                        {step.duration}
+                        <Digits>{step.duration}</Digits>
                       </span>
                     ) : null}
                   </ArtPanel>
@@ -124,7 +125,7 @@ export function FunctionsBuildsVisual() {
             <ArtIconBadge icon={Zap} />
             <p className="text-[12px] font-semibold text-foreground">{t('Cache hit')}</p>
             <span dir="ltr" className="ms-auto font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
-              -8.1s
+              <Digits>-8.1s</Digits>
             </span>
           </div>
           <div className="mt-3 grid grid-cols-4 gap-1.5">
@@ -162,7 +163,7 @@ export function FunctionsBuildsVisual() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] text-muted-foreground">{t(spec.label)}</span>
                   <span dir="ltr" className="font-mono text-[10px] text-foreground">
-                    {spec.value}
+                    <Digits>{spec.value}</Digits>
                   </span>
                 </div>
                 <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">

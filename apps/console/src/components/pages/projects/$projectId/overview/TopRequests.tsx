@@ -1,3 +1,4 @@
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn, truncateMiddle } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 import type { ReactNode } from 'react'
@@ -83,7 +84,7 @@ function renderUnresolvedResourceRow(
       <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground/70" />
       <span
         className="min-w-0 truncate text-[12px] font-medium text-muted-foreground"
-        title={`${typeLabel} / ${notFoundLabel}`}
+        title={`${t(typeLabel)} / ${notFoundLabel}`}
       >
         {notFoundLabel}
       </span>
@@ -203,7 +204,7 @@ export function TopRequests({
   const requestItems = usesLiveItems ? items : topRequests
   const maxCount = Math.max(...requestItems.map((r) => r.count), 1)
   const displayTitle = title || 'Top requests'
-  const formatValue = formatCount ?? ((value: number) => value.toLocaleString())
+  const formatValue = formatCount ?? ((value: number) => value.toLocaleString(getIntlLocale()))
   const isResourceBreakdown = breakdownVariant === 'resource'
   const isStorageBreakdown = isResourceBreakdown && metric === 'storage'
   const useStorageBucketLookup =
@@ -358,7 +359,7 @@ export function TopRequests({
                       <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground/70" />
                       <span
                         className="min-w-0 truncate text-[12px] font-medium text-foreground transition-colors group-hover:text-primary"
-                        title={`${typeLabel} / ${databaseResource.name}`}
+                        title={`${t(typeLabel)} / ${databaseResource.name}`}
                       >
                         {databaseResource.name}
                       </span>
@@ -378,7 +379,7 @@ export function TopRequests({
                       <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground/70" />
                       <span
                         className="min-w-0 truncate text-[12px] font-medium text-foreground transition-colors group-hover:text-primary"
-                        title={`${typeLabel} / ${computeResource.name}`}
+                        title={`${t(typeLabel)} / ${computeResource.name}`}
                       >
                         {computeResource.name}
                       </span>

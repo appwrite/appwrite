@@ -20,6 +20,7 @@ import {
   EyeOff,
   Info,
 } from 'lucide-react'
+import { TypeToConfirm } from '@/components/global/shared/TypeToConfirm'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
 import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import {
@@ -152,6 +153,7 @@ import {
 } from '@/lib/table-filters'
 import type { CompactFilterKey } from '@/lib/table-filters'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
+import { formatDollars } from '@/lib/i18n/currency'
 
 // The loaders leave both undefined when the domain is not found
 export type DomainDetailInitialData = {
@@ -521,7 +523,12 @@ export function View({ initialData }: ViewProps = {}) {
         queryKey: ['domain', domainId],
       })
       toast.success(
-        `${t('Deleted')} ${recordIds.length} ${recordIds.length > 1 ? t('DNS records') : t('DNS record')}`,
+        recordIds.length === 1
+          ? t('Deleted 1 DNS record')
+          : t('Deleted {count} DNS records').replace(
+              '{count}',
+              String(recordIds.length),
+            ),
       )
       setSelectedRecords(new Set())
       setBulkDeleteRecordsDialogOpen(false)
@@ -1114,7 +1121,7 @@ export function View({ initialData }: ViewProps = {}) {
                       <div className="min-h-[1.25rem] flex items-center">
                         <code className="text-[12px] font-mono text-foreground">
                           {domain.renewalPrice > 0
-                            ? `$${(domain.renewalPrice / 100).toFixed(2)}/yr`
+                            ? `${formatDollars((domain.renewalPrice / 100).toFixed(2))}${t('/yr')}`
                             : '-'}
                         </code>
                       </div>
@@ -1633,12 +1640,17 @@ export function View({ initialData }: ViewProps = {}) {
                       <DialogHeader className="px-6 pt-6 text-start">
                         <DialogTitle>{t('Delete DNS records')}</DialogTitle>
                         <DialogDescription className="text-[13px] mt-2">
-                          {t('Are you sure you want to delete')}{' '}
-                          {selectedRecords.size}{' '}
-                          {selectedRecords.size > 1
-                            ? t('DNS records')
-                            : t('DNS record')}
-                          ? {t('This action cannot be undone.')}
+                          {selectedRecords.size === 1
+                            ? t(
+                                'Are you sure you want to delete 1 DNS record?',
+                              )
+                            : t(
+                                'Are you sure you want to delete {count} DNS records?',
+                              ).replace(
+                                '{count}',
+                                String(selectedRecords.size),
+                              )}{' '}
+                          {t('This action cannot be undone.')}
                         </DialogDescription>
                       </DialogHeader>
 
@@ -1749,7 +1761,7 @@ export function View({ initialData }: ViewProps = {}) {
                       </p>
                       <p className="mt-1 text-[13px] font-medium text-foreground">
                         {domain.renewalPrice > 0
-                          ? `$${(domain.renewalPrice / 100).toFixed(2)}/yr`
+                          ? `${formatDollars((domain.renewalPrice / 100).toFixed(2))}${t('/yr')}`
                           : '-'}
                       </p>
                     </div>
@@ -2137,13 +2149,7 @@ export function View({ initialData }: ViewProps = {}) {
                             )}
                           </div>
                           <label className="text-[13px] text-muted-foreground">
-                            {t('Type')}{' '}
-                            {domain && (
-                              <span className="font-mono font-medium text-foreground bg-muted px-1.5 py-0.5 rounded">
-                                {domain.domain}
-                              </span>
-                            )}{' '}
-                            {t('to confirm')}
+                            <TypeToConfirm value={domain?.domain} />
                           </label>
                           <Input
                             value={deleteConfirmation}

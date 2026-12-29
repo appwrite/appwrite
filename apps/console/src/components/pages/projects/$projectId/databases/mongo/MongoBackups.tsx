@@ -86,6 +86,7 @@ import { Pagination } from '@/components/global/shared/Pagination'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { cn } from '@/lib/utils'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { getDateFnsLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import { toByteCount } from '@/lib/utils/byte-display-unit'
@@ -158,9 +159,9 @@ function isManualBackup(backup: Models.DedicatedDatabaseBackup) {
 function formatBackupSize(bytes: number | bigint | undefined) {
   const n = toByteCount(bytes)
   if (n <= 0) return '-'
-  if (n < 1_000_000) return `${(n / 1000).toFixed(2)} KB`
-  if (n < 1_000_000_000) return `${(n / 1_000_000).toFixed(2)} MB`
-  return `${(n / 1_000_000_000).toFixed(2)} GB`
+  if (n < 1_000_000) return `${localizeDigits((n / 1000).toFixed(2))} KB`
+  if (n < 1_000_000_000) return `${localizeDigits((n / 1_000_000).toFixed(2))} MB`
+  return `${localizeDigits((n / 1_000_000_000).toFixed(2))} GB`
 }
 
 // ------------------------------------------------------------- schedules --
@@ -520,10 +521,14 @@ export function View({ projectId, databaseId }: ViewProps) {
           return
         }
         if (items.length === 1) {
+          const [beforeName, afterName = ''] = t(
+            '{name} policy has been created',
+          ).split('{name}')
           toast.success(
             <div>
-              <b>{items[0].name || t('Policy')}</b>{' '}
-              {t('policy has been created')}
+              {beforeName}
+              <b>{items[0].name || t('Backup')}</b>
+              {afterName}
             </div>,
           )
         } else {

@@ -82,7 +82,7 @@ function PayloadDiff() {
               dir="ltr"
               className="min-w-0 truncate font-mono text-[11.5px] text-muted-foreground/70 line-through decoration-rose-500/60"
             >
-              {row.received}
+              {t(row.received)}
             </dd>
             <ArrowRight className="hidden size-3.5 text-muted-foreground/40 sm:block rtl:rotate-180" aria-hidden />
             <dd className="flex min-w-0 items-center justify-between gap-3">

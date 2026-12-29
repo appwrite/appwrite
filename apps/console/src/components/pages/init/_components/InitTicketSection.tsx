@@ -44,6 +44,7 @@ import {
 } from '@/components/ui/popover'
 import { LinkedInBrandIcon } from '@/lib/community/LinkedInBrandIcon'
 import { XBrandIcon } from '@/lib/community/XBrandIcon'
+import { useT, type Translator } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import {
@@ -72,17 +73,18 @@ function buildFallbackShareUrl(): string {
 function getInitTicketSectionTitle(
   event: InitDisplayEvent,
   isAuthenticated: boolean,
+  t: Translator,
   ticketCopy?: LaunchEventRecapTicketCopy,
 ) {
   if (isAuthenticated) {
-    if (ticketCopy?.titleAuthenticated) return ticketCopy.titleAuthenticated
+    if (ticketCopy?.titleAuthenticated) return t(ticketCopy.titleAuthenticated)
     const grandPrizeTitle = event.prizes?.grandPrize.title
     if (grandPrizeTitle) {
-      return `Share to win ${grandPrizeTitle}`
+      return t('Share to win {prize}').replace('{prize}', t(grandPrizeTitle))
     }
-    return 'Share to enter the giveaway'
+    return t('Share to enter the giveaway')
   }
-  return ticketCopy?.titleGuest ?? 'Claim your Init ticket'
+  return t(ticketCopy?.titleGuest ?? 'Claim your Init ticket')
 }
 
 function buildTicketShareUrl(ticketId?: string): string {
@@ -145,6 +147,7 @@ function ShareActions({
   videoExportDisabledTooltip,
   onDownloadVideo,
 }: ShareActionsProps) {
+  const t = useT()
   const buttonSizeClass = compact ? 'h-8 text-[12px]' : 'h-10 text-[13px]'
   const primaryButtonClass = cn(
     compact
@@ -153,8 +156,9 @@ function ShareActions({
   )
   const iconSizeClass = compact ? 'me-1 size-3.5' : 'me-1.5 size-4'
   const actionsAlignClass = compact ? 'justify-start' : 'justify-center'
-  const primaryShareLabel =
-    shareButtonLabel ?? (isRecapMode ? 'Share ticket' : 'Share and win')
+  const primaryShareLabel = t(
+    shareButtonLabel ?? (isRecapMode ? 'Share ticket' : 'Share and win'),
+  )
 
   if (!isAuthenticated && !hasShareLink) {
     return (
@@ -168,12 +172,12 @@ function ShareActions({
             {...analyticsAttrs('init-claim-ticket')}
           >
             <Ticket className={iconSizeClass} />
-            Claim your ticket
+            {t('Claim your ticket')}
           </Link>
         </Button>
         <Button variant="outline" className={buttonSizeClass} asChild>
           <Link to="/sign-in" search={{ redirect: '/init' }}>
-            Sign in
+            {t('Sign in')}
           </Link>
         </Button>
       </div>
@@ -190,7 +194,7 @@ function ShareActions({
             {...analyticsAttrs('init-claim-ticket')}
           >
             <Ticket className={iconSizeClass} />
-            Claim your ticket
+            {t('Claim your ticket')}
           </Link>
         </Button>
       ) : null}
@@ -217,7 +221,7 @@ function ShareActions({
               onClick={() => void onNativeShare()}
             >
               <Share2 className="size-4 shrink-0 text-muted-foreground" />
-              Share…
+              {t('Share…')}
             </button>
           ) : null}
           <a
@@ -228,7 +232,7 @@ function ShareActions({
             onClick={onShareMenuClose}
           >
             <XBrandIcon className="size-4 shrink-0 text-muted-foreground" />
-            Share on X
+            {t('Share on X')}
           </a>
           <a
             href={linkedInShareHref}
@@ -256,12 +260,12 @@ function ShareActions({
               {isExportingVideo ? (
                 <>
                   <Loader2 className="size-4 shrink-0 animate-spin-smooth text-muted-foreground" />
-                  Generating {Math.round((videoExportProgress ?? 0) * 100)}%
+                  {t('Generating')} {Math.round((videoExportProgress ?? 0) * 100)}%
                 </>
               ) : (
                 <>
                   <Video className="size-4 shrink-0 text-muted-foreground" />
-                  {TICKET_VIDEO_DOWNLOAD_LABEL}
+                  {t(TICKET_VIDEO_DOWNLOAD_LABEL)}
                 </>
               )}
             </button>
@@ -275,7 +279,7 @@ function ShareActions({
             onClick={() => void onCopyShareMessage()}
           >
             <Copy className="size-4 shrink-0 text-muted-foreground" />
-            Copy message
+            {t('Copy message')}
           </button>
         </PopoverContent>
       </Popover>
@@ -288,7 +292,7 @@ function ShareActions({
           onClick={onCustomize}
         >
           <SlidersHorizontal className={iconSizeClass} />
-          Customize
+          {t('Customize')}
         </Button>
       ) : null}
     </div>
@@ -299,6 +303,7 @@ export function InitTicketSection({
   event,
   account,
 }: InitTicketSectionProps) {
+  const t = useT()
   const isAuthenticated = Boolean(account)
   const themeUsesDarkImage = useInitThemeUsesDarkImage()
   const { mockInitTicketType } = useDebugOverrides()
@@ -379,7 +384,7 @@ export function InitTicketSection({
   const hasShareLink = Boolean(prefs.imageFileId)
   const shareDisabledTooltip = hasShareLink
     ? undefined
-    : 'Your ticket image is still generating'
+    : t('Your ticket image is still generating')
 
   const shareMessage = useMemo(
     () =>
@@ -396,10 +401,13 @@ export function InitTicketSection({
   const canNativeShare =
     typeof navigator !== 'undefined' && typeof navigator.share === 'function'
   const videoExportDisabledTooltip = !canExportTicketVideo
-    ? 'Video export is not supported in this browser'
+    ? t('Video export is not supported in this browser')
     : isExportingVideo
       ? undefined
-      : `Generates a ~${INIT_TICKET_VIDEO_CLIP_DURATION_SEC}s clip in the browser`
+      : t('Generates a ~{seconds}s clip in the browser').replace(
+          '{seconds}',
+          String(INIT_TICKET_VIDEO_CLIP_DURATION_SEC),
+        )
 
   const handleNativeShare = async () => {
     if (!hasShareLink) return
@@ -413,7 +421,7 @@ export function InitTicketSection({
       setShareOpen(false)
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return
-      toast.error('Could not share your ticket')
+      toast.error(t('Could not share your ticket'))
     } finally {
       setIsSharing(false)
     }
@@ -422,10 +430,10 @@ export function InitTicketSection({
   const handleCopyShareMessage = async () => {
     try {
       await navigator.clipboard.writeText(shareMessage)
-      toast.success('Share message copied')
+      toast.success(t('Share message copied'))
       setShareOpen(false)
     } catch {
-      toast.error('Could not copy to clipboard')
+      toast.error(t('Could not copy to clipboard'))
     }
   }
 
@@ -467,11 +475,11 @@ export function InitTicketSection({
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '')
       downloadInitTicketVideo(blob, `${slug || 'init'}-ticket.${fileExtension}`)
-      toast.success('Ticket video downloaded')
+      toast.success(t('Ticket video downloaded'))
       setShareOpen(false)
     } catch (error) {
       console.error('Init ticket video export failed', error)
-      toast.error('Could not generate ticket video')
+      toast.error(t('Could not generate ticket video'))
     } finally {
       setIsCapturingVideo(false)
       setIsExportingVideo(false)
@@ -510,6 +518,7 @@ export function InitTicketSection({
   const sectionTitle = getInitTicketSectionTitle(
     event,
     isAuthenticated,
+    t,
     ticketCopy,
   )
   const sectionDescriptionExpanded = isAuthenticated
@@ -539,7 +548,7 @@ export function InitTicketSection({
             {sectionTitle}
           </h2>
           <p className="hidden text-[12px] leading-relaxed text-muted-foreground sm:block">
-            {sectionDescriptionCollapsed}
+            {t(sectionDescriptionCollapsed)}
           </p>
           <ShareActions {...shareActionsProps} />
         </div>
@@ -568,7 +577,7 @@ export function InitTicketSection({
               {sectionTitle}
             </h2>
             <p className="text-[13px] leading-relaxed text-muted-foreground">
-              {sectionDescriptionExpanded}
+              {t(sectionDescriptionExpanded)}
             </p>
           </div>
           <ShareActions {...shareActionsProps} />
@@ -581,7 +590,7 @@ export function InitTicketSection({
     <section
       id={INIT_TICKET_SECTION_ID}
       className="relative w-full scroll-mt-28"
-      aria-label="Init ticket"
+      aria-label={t('Init ticket')}
       onMouseEnter={() => {
         if (!isAuthenticated || customizeOpen || isVideoBusy) return
         setTransientActivity(buildInitViewingTicketActivity())
@@ -605,12 +614,12 @@ export function InitTicketSection({
           {isExportingVideo ? (
             <>
               <Loader2 className="me-1.5 size-4 animate-spin-smooth" />
-              Generating {Math.round((videoExportProgress ?? 0) * 100)}%
+              {t('Generating')} {Math.round((videoExportProgress ?? 0) * 100)}%
             </>
           ) : (
             <>
               <Video className="me-1.5 size-4" />
-              {TICKET_VIDEO_DOWNLOAD_LABEL}
+              {t(TICKET_VIDEO_DOWNLOAD_LABEL)}
             </>
           )}
         </Button>
@@ -623,7 +632,7 @@ export function InitTicketSection({
         onClick={() => updatePrefs({ sectionCollapsed: !collapsed })}
         aria-expanded={!collapsed}
         aria-label={
-          collapsed ? 'Expand ticket section' : 'Collapse ticket section'
+          collapsed ? t('Expand ticket section') : t('Collapse ticket section')
         }
       >
         <ChevronDown

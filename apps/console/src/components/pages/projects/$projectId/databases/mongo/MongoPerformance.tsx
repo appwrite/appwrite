@@ -37,6 +37,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { examinesTooMany, type MongoIndexSuggestion } from '@/lib/mongo/advisor'
 import {
   isMongoExecutionCommand,
@@ -82,9 +84,9 @@ const LEVELS: { value: `${MongoProfilerLevel}`; label: string }[] = [
 ]
 
 function formatMillis(ms: number): string {
-  if (ms < 1000) return `${Math.round(ms).toLocaleString()} ms`
-  if (ms < 60_000) return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`
-  return `${(ms / 60_000).toFixed(1)} min`
+  if (ms < 1000) return `${Math.round(ms).toLocaleString(getIntlLocale())} ms`
+  if (ms < 60_000) return `${localizeDigits((ms / 1000).toFixed(ms < 10_000 ? 1 : 0))} s`
+  return `${localizeDigits((ms / 60_000).toFixed(1))} min`
 }
 
 /** The command an entry ran, as a mongosh user would name it. */
@@ -277,7 +279,7 @@ function ProfilerSettings({
                 : current.level === 1
                   ? t('Slower than {duration}').replace(
                       '{duration}',
-                      `${current.slowms.toLocaleString()} ms`,
+                      `${current.slowms.toLocaleString(getIntlLocale())} ms`,
                     )
                   : t('All operations')}
             </Badge>
@@ -445,7 +447,7 @@ function SuggestionCard({
             <Badge variant="outline" className="font-normal">
               {t('Reads {ratio} documents per result').replace(
                 '{ratio}',
-                Math.round(ratio).toLocaleString(),
+                Math.round(ratio).toLocaleString(getIntlLocale()),
               )}
             </Badge>
           )}
@@ -460,12 +462,12 @@ function SuggestionCard({
             (suggestion.occurrences === 1
               ? t('Seen once')
               : t('Seen {count} times')
-            ).replace('{count}', suggestion.occurrences.toLocaleString()),
+            ).replace('{count}', suggestion.occurrences.toLocaleString(getIntlLocale())),
             `${t('Average')} ${formatMillis(suggestion.avgMillis)}`,
             `${t('Slowest')} ${formatMillis(suggestion.maxMillis)}`,
             t('{examined} documents read for {returned} returned')
-              .replace('{examined}', suggestion.docsExamined.toLocaleString())
-              .replace('{returned}', suggestion.returned.toLocaleString()),
+              .replace('{examined}', suggestion.docsExamined.toLocaleString(getIntlLocale()))
+              .replace('{returned}', suggestion.returned.toLocaleString(getIntlLocale())),
           ].map((part, index) => (
             <span key={part}>
               {index > 0 ? ' · ' : null}
@@ -554,7 +556,7 @@ function IndexSuggestions({
           <p className="text-[12px] text-muted-foreground">
             {t('Based on the last {count} recorded operations.').replace(
               '{count}',
-              analyzed.toLocaleString(),
+              analyzed.toLocaleString(getIntlLocale()),
             )}
           </p>
         </div>
@@ -580,7 +582,7 @@ function IndexSuggestions({
                     )
                 : t(
                     'The last {count} recorded operations use indexes well.',
-                  ).replace('{count}', analyzed.toLocaleString())
+                  ).replace('{count}', analyzed.toLocaleString(getIntlLocale()))
             }
             isEmpty
             className="w-full"
@@ -636,9 +638,9 @@ function EntryDetails({
     ? [
         [t('Duration'), formatMillis(entry.millis)],
         [t('Query plan'), entry.planSummary ?? '-'],
-        [t('Documents examined'), entry.docsExamined?.toLocaleString() ?? '-'],
-        [t('Keys examined'), entry.keysExamined?.toLocaleString() ?? '-'],
-        [t('Returned'), entry.nreturned?.toLocaleString() ?? '-'],
+        [t('Documents examined'), entry.docsExamined?.toLocaleString(getIntlLocale()) ?? '-'],
+        [t('Keys examined'), entry.keysExamined?.toLocaleString(getIntlLocale()) ?? '-'],
+        [t('Returned'), entry.nreturned?.toLocaleString(getIntlLocale()) ?? '-'],
         [
           t('Application'),
           entry.appName === MONGO_SQL_API_APP_NAME
@@ -964,12 +966,12 @@ function SlowOperations({
                     >
                       {entry.docsExamined === null
                         ? '-'
-                        : entry.docsExamined.toLocaleString()}
+                        : entry.docsExamined.toLocaleString(getIntlLocale())}
                     </TableCell>
                     <TableCell className="whitespace-nowrap py-2 text-end tabular-nums">
                       {entry.nreturned === null
                         ? '-'
-                        : entry.nreturned.toLocaleString()}
+                        : entry.nreturned.toLocaleString(getIntlLocale())}
                     </TableCell>
                   </TableRow>
                 )

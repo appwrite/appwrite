@@ -24,11 +24,13 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   calculateDedicatedDatabaseMonthlyCost,
-  formatDedicatedAddonPrice,
-  formatDedicatedMonthlyPrice,
   getDedicatedDatabaseCreatePricing,
   MAX_DEDICATED_DB_HA_REPLICA_COUNT,
 } from '@/lib/database-create-pricing'
+import {
+  formatDedicatedAddonPrice,
+  formatDedicatedMonthlyPrice,
+} from '@/lib/database-price-format'
 import {
   dedicatedDatabaseSafeguardsBannerId,
   DEDICATED_DB_DAILY_BACKUP_POLICY,

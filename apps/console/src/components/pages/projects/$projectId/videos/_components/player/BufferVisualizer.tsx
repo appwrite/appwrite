@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { formatBytes } from '@/lib/utils/mock-data'
 import { formatBitrate } from '@/lib/utils/video-format'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import type {
   PlaybackStats,
@@ -127,7 +128,7 @@ export function BufferVisualizer({
 
   const health = bufferHealth(stats)
   const colors = qualityColors(levels)
-  const seconds = stats.bufferedAhead.toFixed(1)
+  const seconds = localizeDigits(stats.bufferedAhead.toFixed(1))
   const summary = {
     full: t('The rest of the video is downloaded, so playback cannot stall.'),
     healthy: t(

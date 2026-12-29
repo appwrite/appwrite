@@ -483,7 +483,10 @@ export function OAuth2ConsentCard({
                 setAllRows(tierKey, rows, checked === true)
               }
               disabled={isBusy}
-              aria-label={`${t('Allow all')} ${heading.toLowerCase()} ${t('permissions')}`}
+              aria-label={t('Allow all {category} permissions').replace(
+                '{category}',
+                t(heading).toLowerCase(),
+              )}
             />
             <button
               type="button"
@@ -525,7 +528,7 @@ export function OAuth2ConsentCard({
                       })
                     }
                     disabled={isBusy}
-                    aria-label={`${t('Allow access to')} ${row.title}`}
+                    aria-label={`${t('Allow access to')} ${t(row.title)}`}
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
@@ -843,7 +846,7 @@ export function OAuth2ConsentCard({
             }
           >
             <OAuth2ResourceSelector
-              pluralLabel="projects"
+              resource="projects"
               requested={projectIdentifiers}
               selected={projectSelected}
               onSelectedChange={setProjectSelected}
@@ -867,7 +870,7 @@ export function OAuth2ConsentCard({
             }
           >
             <OAuth2ResourceSelector
-              pluralLabel="organizations"
+              resource="organizations"
               requested={organizationIdentifiers}
               selected={organizationSelected}
               onSelectedChange={setOrganizationSelected}

@@ -1,3 +1,4 @@
+import { useT } from '@/lib/i18n/translate'
 import type { InitRevealSource } from '@/lib/init/dates'
 import {
   formatLaunchEventDayName,
@@ -25,14 +26,15 @@ export function LockedDayDetailCard({
   event,
   currentDay,
 }: LockedDayDetailCardProps) {
+  const t = useT()
   const { setTransientActivity } = useInitPresenceActivity()
-  const name = formatLaunchEventDayName(day)
+  const name = t(formatLaunchEventDayName(day))
 
   return (
     <article
       id={getInitDayCardId(day.day)}
       className={cn(CARD_SHELL, 'scroll-mt-28')}
-      aria-label={`${name} locked`}
+      aria-label={t('{day} locked').replace('{day}', name)}
       onMouseEnter={() => setTransientActivity(buildInitDayPreviewActivity(day, currentDay))}
       onMouseLeave={() => setTransientActivity(null)}
     >
@@ -40,7 +42,7 @@ export function LockedDayDetailCard({
         <span aria-hidden />
         <p className="text-center text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
           {/* A surprise keeps its date to itself until it unlocks. */}
-          {day.surprise ? name : `${name} / ${day.weekdayLabel}`}
+          {day.surprise ? name : `${name} / ${t(day.weekdayLabel)}`}
         </p>
         <div className="flex justify-end">
           <InitDayCardHeaderNav day={day} />
@@ -51,7 +53,7 @@ export function LockedDayDetailCard({
         <span className="flex size-12 items-center justify-center rounded-full border border-border bg-muted/40 text-muted-foreground">
           <Lock className="size-5" aria-hidden />
         </span>
-        <p className="mt-4 text-[15px] font-semibold text-foreground">Coming soon</p>
+        <p className="mt-4 text-[15px] font-semibold text-foreground">{t('Coming soon')}</p>
         <InitDayCountdown
           event={event}
           dayNumber={day.day}
@@ -59,8 +61,8 @@ export function LockedDayDetailCard({
         />
         <p className="mt-3 max-w-sm text-[13px] text-muted-foreground">
           {day.surprise
-            ? 'Init has one more thing to show you. Check back when the countdown ends.'
-            : `This launch unlocks on ${day.dateLabel}. Check back then for announcements, resources, and sessions.`}
+            ? t('Init has one more thing to show you. Check back when the countdown ends.')
+            : t('This launch unlocks on {date}. Check back then for announcements, resources, and sessions.').replace('{date}', t(day.dateLabel))}
         </p>
       </div>
     </article>

@@ -9,6 +9,7 @@ import { useInitPresenceActivity } from '@/lib/init/init-presence-context'
 import { buildInitCheckingScheduleActivity } from '@/lib/init/init-presence-activity'
 import { formatInitScheduleDayDateLabel } from '@/lib/init/schedule-time'
 import { Button } from '@/components/ui/button'
+import { useT } from '@/lib/i18n/translate'
 import { InitScheduleRow } from './InitScheduleRow'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -45,6 +46,7 @@ export function EventSchedulePanel({
   event,
   embedded = false,
 }: EventSchedulePanelProps) {
+  const t = useT()
   // Sessions can sit on a day with no launch-day card (e.g. the community recap).
   const scheduleDays = useMemo(() => {
     const days = new Set(event.days.map((day) => day.day))
@@ -89,8 +91,12 @@ export function EventSchedulePanel({
   const sessionsLabel = event.schedule.some(
     (item) => item.platform === 'youtube',
   )
-    ? 'YouTube streams'
-    : 'Discord events'
+    ? amaCount === 1
+      ? t('YouTube streams and a Reddit AMA')
+      : t('YouTube streams and Reddit AMAs')
+    : amaCount === 1
+      ? t('Discord events and a Reddit AMA')
+      : t('Discord events and Reddit AMAs')
 
   const selectedTitle =
     selectedDayInfo && !isLaunchEventDayLocked(selectedDayInfo)
@@ -118,14 +124,14 @@ export function EventSchedulePanel({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-[15px] font-semibold text-foreground">
-              {event.isRecapMode ? 'Session replays' : 'Schedule'}
+              {event.isRecapMode ? t('Session replays') : t('Schedule')}
             </h3>
             <p className="mt-1 text-[13px] text-muted-foreground">
               {event.isRecapMode
-                ? 'Session replays and community hangouts'
+                ? t('Session replays and community hangouts')
                 : isCalendarToday
-                  ? "Today's sessions"
-                  : `${sessionsLabel} and ${amaCount === 1 ? 'a Reddit AMA' : 'Reddit AMAs'}`}
+                  ? t("Today's sessions")
+                  : sessionsLabel}
             </p>
           </div>
           {scheduleDays.length > 1 ? (
@@ -136,7 +142,7 @@ export function EventSchedulePanel({
                 size="icon"
                 className="size-7"
                 disabled={!canGoPrevious}
-                aria-label="Previous day"
+                aria-label={t('Previous day')}
                 onClick={() => {
                   if (!canGoPrevious) return
                   setSelectedDay(scheduleDays[selectedIndex - 1])
@@ -150,7 +156,7 @@ export function EventSchedulePanel({
                 size="icon"
                 className="size-7"
                 disabled={!canGoNext}
-                aria-label="Next day"
+                aria-label={t('Next day')}
                 onClick={() => {
                   if (!canGoNext) return
                   setSelectedDay(scheduleDays[selectedIndex + 1])
@@ -162,11 +168,13 @@ export function EventSchedulePanel({
           ) : null}
         </div>
         <p className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          {selectedDayInfo
-            ? formatLaunchEventDayName(selectedDayInfo)
-            : `Day ${selectedDay}`}
-          {selectedDateLabel ? ` · ${selectedDateLabel}` : null}
-          {selectedTitle ? ` · ${selectedTitle}` : null}
+          {t(
+            selectedDayInfo
+              ? formatLaunchEventDayName(selectedDayInfo)
+              : `Day ${selectedDay}`,
+          )}
+          {selectedDateLabel ? ` · ${t(selectedDateLabel)}` : null}
+          {selectedTitle ? ` · ${t(selectedTitle)}` : null}
         </p>
       </div>
       <div className="border-t border-border" />
@@ -184,7 +192,7 @@ export function EventSchedulePanel({
       ) : (
         <div className="px-6 py-8 text-center">
           <p className="text-[13px] text-muted-foreground">
-            No sessions scheduled for this day.
+            {t('No sessions scheduled for this day.')}
           </p>
         </div>
       )}

@@ -771,7 +771,9 @@ export function ProjectOAuth2AppDrawer({
                                 variant="info"
                                 className="text-[10px] shrink-0"
                               >
-                                {secrets.length} {t('active')}
+                                {secrets.length === 1
+                ? t('1 active')
+                : t('{count} active').replace('{count}', String(secrets.length))}
                               </Badge>
                             ) : null}
                           </div>

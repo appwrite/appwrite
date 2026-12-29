@@ -34,6 +34,8 @@ import {
   SearchableSelect,
   type SearchableSelectItem,
 } from '@/components/global/shared/SearchableSelect'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import type {
   ReviewAuthor,
   ReviewAuthorRange,
@@ -173,7 +175,7 @@ function usefulRate(item: {
 }
 
 function formatNumber(value: number | null): string {
-  return value === null ? '-' : value.toFixed(1)
+  return value === null ? '-' : localizeDigits(value.toFixed(1))
 }
 
 /**
@@ -480,7 +482,7 @@ export function PerformanceRepositorySelect({
         repository.pulls === 1
           ? '{count} pull request'
           : '{count} pull requests',
-      ).replace('{count}', repository.pulls.toLocaleString()),
+      ).replace('{count}', repository.pulls.toLocaleString(getIntlLocale())),
       inlineDescription: true,
       icon: getVcsProvider(providerOf(repository.repositoryId)).Icon,
     })),
@@ -624,10 +626,10 @@ export function Performance({
     tile(
       {
         label: t('Pull requests'),
-        value: totals.pulls.toLocaleString(),
+        value: totals.pulls.toLocaleString(getIntlLocale()),
         hint: t('{count} reviews').replace(
           '{count}',
-          totals.reviews.toLocaleString(),
+          totals.reviews.toLocaleString(getIntlLocale()),
         ),
       },
       totals.pulls,
@@ -651,7 +653,7 @@ export function Performance({
         value: formatNumber(ratio(totals.findings, totals.pulls)),
         hint: t('{count} critical').replace(
           '{count}',
-          totals.critical.toLocaleString(),
+          totals.critical.toLocaleString(getIntlLocale()),
         ),
         // Fewer findings per pull request means cleaner pull requests.
         invert: true,
@@ -665,7 +667,7 @@ export function Performance({
         value: formatPercent(usefulRate(totals)),
         hint: t('{count} fixed').replace(
           '{count}',
-          totals.resolved.toLocaleString(),
+          totals.resolved.toLocaleString(getIntlLocale()),
         ),
       },
       usefulRate(totals),
@@ -816,7 +818,7 @@ function Authors({
       )}
       count={t('{count} authors').replace(
         '{count}',
-        authors.length.toLocaleString(),
+        authors.length.toLocaleString(getIntlLocale()),
       )}
       searchPlaceholder={t('Search authors...')}
       itemLabel={t('authors')}
@@ -953,7 +955,7 @@ function Repositories({
       )}
       count={t('{count} repositories').replace(
         '{count}',
-        repositories.length.toLocaleString(),
+        repositories.length.toLocaleString(getIntlLocale()),
       )}
       searchPlaceholder={t('Search repositories...')}
       itemLabel={t('repositories')}
@@ -1222,11 +1224,11 @@ function FigureCells({ row }: { row: Figures }) {
   return (
     <>
       <TableCell className={AUTHOR_CELL_CLASS}>
-        {row.pulls.toLocaleString()}
+        {row.pulls.toLocaleString(getIntlLocale())}
         <span className={SUBLINE_CLASS}>
           {t('{count} reviews').replace(
             '{count}',
-            row.reviews.toLocaleString(),
+            row.reviews.toLocaleString(getIntlLocale()),
           )}
         </span>
       </TableCell>
@@ -1352,9 +1354,9 @@ function Categories({ categories }: { categories: ReviewCategory[] }) {
             const outcome = t(
               '{resolved} fixed, {open} open, {dismissed} dismissed',
             )
-              .replace('{resolved}', category.resolved.toLocaleString())
-              .replace('{open}', open.toLocaleString())
-              .replace('{dismissed}', category.dismissed.toLocaleString())
+              .replace('{resolved}', category.resolved.toLocaleString(getIntlLocale()))
+              .replace('{open}', open.toLocaleString(getIntlLocale()))
+              .replace('{dismissed}', category.dismissed.toLocaleString(getIntlLocale()))
             return (
               <TableRow
                 key={category.category}
@@ -1410,13 +1412,13 @@ function Categories({ categories }: { categories: ReviewCategory[] }) {
                   </Tooltip>
                 </TableCell>
                 <TableCell className="px-4 py-3 text-end text-[13px] tabular-nums">
-                  {category.findings.toLocaleString()}
+                  {category.findings.toLocaleString(getIntlLocale())}
                 </TableCell>
                 <TableCell className="px-4 py-3 text-end text-[13px] tabular-nums">
                   {formatPercent(usefulRate(category))}
                 </TableCell>
                 <TableCell className="py-3 ps-4 pe-6 text-end text-[13px] tabular-nums">
-                  {category.dismissed.toLocaleString()}
+                  {category.dismissed.toLocaleString(getIntlLocale())}
                 </TableCell>
               </TableRow>
             )

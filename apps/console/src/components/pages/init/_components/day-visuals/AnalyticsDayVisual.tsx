@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
+import { useT } from '@/lib/i18n/translate'
 import { CoverCard, InitDayCover } from './InitDayCover'
 
 /** A week of visitors: a steady climb with a launch-day bump. */
@@ -16,6 +17,7 @@ function trendPath(width: number, height: number) {
 
 /** Init 5 day 1: a site's traffic at a glance, with no cookies. */
 export function AnalyticsDayVisual() {
+  const t = useT()
   const Icon = ANALYTICS_PRODUCT_ICON
   const fillId = `init-cover-analytics-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const line = trendPath(300, 100)
@@ -28,7 +30,7 @@ export function AnalyticsDayVisual() {
           <span className="font-medium text-white">example.com</span>
           <span className="ms-auto flex items-center gap-[0.4em] text-[0.85em] text-white/60">
             <span className="size-[0.55em] rounded-full bg-[var(--brand-cta)]" />
-            Live
+            {t('Live')}
           </span>
         </div>
         <div className="grid grid-cols-2 gap-[1em] px-[1em] pt-[0.9em]">
@@ -37,7 +39,7 @@ export function AnalyticsDayVisual() {
             ['Pageviews', '38.9k'],
           ].map(([label, value]) => (
             <div key={label}>
-              <p className="text-[0.8em] text-white/50">{label}</p>
+              <p className="text-[0.8em] text-white/50">{t(label)}</p>
               <p className="text-[1.6em] font-semibold tabular-nums leading-tight text-white">
                 {value}
               </p>

@@ -1,3 +1,5 @@
+import { translate } from '@/lib/i18n/translate'
+
 /**
  * OAuth2 provider field requirements aligned with Appwrite server:
  * `appwrite/src/Appwrite/Platform/Modules/Project/Http/Project/OAuth2/`
@@ -196,7 +198,9 @@ export function getOAuth2ProviderFieldErrors(input: {
           if (raw) continue
           const label =
             parameters.find((p) => p.$id === paramId)?.name ?? paramId
-          errors[paramId] = `${label} is required when not using a well-known URL`
+          errors[paramId] = translate(
+            '{label} is required when not using a well-known URL',
+          ).replace('{label}', translate(label))
         }
       } else {
         errors[OIDC_WELL_KNOWN_PARAM_ID] =
@@ -229,7 +233,10 @@ export function getOAuth2ProviderFieldErrors(input: {
       continue
     }
 
-    errors[p.$id] = `${p.name} is required`
+    errors[p.$id] = translate('{label} is required').replace(
+      '{label}',
+      translate(p.name),
+    )
   }
 
   return errors

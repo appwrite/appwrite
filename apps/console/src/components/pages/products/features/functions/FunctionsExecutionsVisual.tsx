@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { EyeOff } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -65,7 +66,7 @@ function ExecutionRow({ execution, index }: { execution: Execution; index: numbe
         {execution.method} {execution.path}
       </span>
       <span dir="ltr" className="shrink-0 font-mono text-[11px] tabular-nums text-foreground">
-        {execution.duration}
+        <Digits>{execution.duration}</Digits>
       </span>
     </ArtPanel>
   )
@@ -111,7 +112,7 @@ function ExecutionDetails() {
         </div>
         <div>
           <dt className="text-muted-foreground">{t('Duration')}</dt>
-          <dd dir="ltr" className="mt-0.5 text-start font-mono text-foreground">{selected.duration}</dd>
+          <dd dir="ltr" className="mt-0.5 text-start font-mono text-foreground"><Digits>{selected.duration}</Digits></dd>
         </div>
       </dl>
 

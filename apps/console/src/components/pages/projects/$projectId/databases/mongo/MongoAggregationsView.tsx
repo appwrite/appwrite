@@ -49,6 +49,7 @@ import {
 } from '@/components/ui/tooltip'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
 import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { usePlatform } from '@/hooks/use-keyboard-shortcuts'
 import { useT } from '@/lib/i18n/translate'
@@ -282,13 +283,13 @@ function StagePreview({
               : documents.length >= limit
                 ? t('{count} documents (sample)').replace(
                     '{count}',
-                    documents.length.toLocaleString(),
+                    documents.length.toLocaleString(getIntlLocale()),
                   )
                 : t('{count} documents').replace(
                     '{count}',
-                    documents.length.toLocaleString(),
+                    documents.length.toLocaleString(getIntlLocale()),
                   )}{' '}
-            · {preview.data.durationMs.toLocaleString()} ms
+            · {preview.data.durationMs.toLocaleString(getIntlLocale())} ms
           </span>
         ) : null}
       </p>
@@ -676,7 +677,7 @@ export function MongoAggregationsView({
                   >
                     {t('{count} documents').replace(
                       '{count}',
-                      item.toLocaleString(),
+                      item.toLocaleString(getIntlLocale()),
                     )}
                   </SelectItem>
                 ))}
@@ -1037,13 +1038,13 @@ export function MongoAggregationsView({
                     : results.documents.length >= RUN_BATCH_SIZE
                       ? t('First {count} documents').replace(
                           '{count}',
-                          RUN_BATCH_SIZE.toLocaleString(),
+                          RUN_BATCH_SIZE.toLocaleString(getIntlLocale()),
                         )
                       : t('{count} documents').replace(
                           '{count}',
-                          results.documents.length.toLocaleString(),
+                          results.documents.length.toLocaleString(getIntlLocale()),
                         )}{' '}
-                  · {results.durationMs.toLocaleString()} ms
+                  · {results.durationMs.toLocaleString(getIntlLocale())} ms
                 </p>
                 <Button
                   variant="ghost"

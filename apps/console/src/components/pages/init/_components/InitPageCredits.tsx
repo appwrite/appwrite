@@ -1,5 +1,6 @@
 import { Heart } from 'lucide-react'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
+import { useT } from '@/lib/i18n/translate'
 
 const APPWRITE_PRESENCES_DOCS_URL = '/docs/apis/realtime/presences'
 
@@ -13,16 +14,17 @@ interface InitPageCreditsProps {
 export function InitPageCredits({
   showPresenceCredit = false,
 }: InitPageCreditsProps) {
+  const t = useT()
   return (
     <div className="space-y-2 text-center">
       <p className="flex items-center justify-center gap-1.5 text-[13px] text-muted-foreground">
-        Built with love
+        {t('Built with love')}
         <Heart className="size-3.5 shrink-0 fill-current text-muted-foreground" aria-hidden />
-        for the Appwrite community
+        {t('for the Appwrite community')}
       </p>
       {showPresenceCredit ? (
         <p className={CREDIT_LINE_CLASS}>
-          Realtime powered by{' '}
+          {t('Realtime powered by')}{' '}
           <DocsRouteLink href={APPWRITE_PRESENCES_DOCS_URL} className={CREDIT_LINK_CLASS}>
             Appwrite Presences
           </DocsRouteLink>

@@ -231,6 +231,7 @@ function useResourceSearchList(
     debouncedSearch: string
   },
 ) {
+  const t = useT()
   const search = debouncedSearch || undefined
   const enabled = open || !!prefetch
 
@@ -308,7 +309,7 @@ function useResourceSearchList(
         return {
           items: (functionQuery.data?.functions ?? []).map((item) => ({
             id: item.$id,
-            label: item.name || 'Unnamed function',
+            label: item.name || t('Unnamed function'),
             runtime: item.runtime,
           })),
           isFetching: functionQuery.isFetching,
@@ -317,7 +318,7 @@ function useResourceSearchList(
         return {
           items: (siteQuery.data?.sites ?? []).map((item) => ({
             id: item.$id,
-            label: item.name || 'Unnamed site',
+            label: item.name || t('Unnamed site'),
             framework: getSiteFramework(
               item as {
                 buildFramework?: string
@@ -441,6 +442,7 @@ function useResourceSearchList(
     videoQuery.isFetching,
     analyticsPropertyQuery.data,
     analyticsPropertyQuery.isFetching,
+    t,
   ])
 }
 

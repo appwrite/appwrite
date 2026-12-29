@@ -796,7 +796,12 @@ export function View() {
     setGzipSize(null)
     runFindInFile()
     toast.success(
-      `${t('Replaced')} ${findMatches.length} ${findMatches.length === 1 ? t('occurrence') : t('occurrences')}`,
+      findMatches.length === 1
+        ? t('Replaced 1 occurrence')
+        : t('Replaced {count} occurrences').replace(
+            '{count}',
+            String(findMatches.length),
+          ),
     )
   }, [findMatches, replaceValue, activeFile, runFindInFile, t])
 
@@ -1430,7 +1435,7 @@ export function View() {
                             onClick={replaceAll}
                             disabled={findMatches.length === 0}
                           >
-                            {t('All')}
+                            {t('Replace all')}
                           </Button>
                         </>
                       )}

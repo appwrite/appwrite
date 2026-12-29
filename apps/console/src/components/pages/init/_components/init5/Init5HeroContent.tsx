@@ -1,5 +1,6 @@
 import { motion } from 'motion/react'
 import type { CSSProperties, ReactNode } from 'react'
+import { useT } from '@/lib/i18n/translate'
 import type { InitDisplayEvent } from '@/lib/init/types'
 import { cn } from '@/lib/utils'
 import { InitWordmark } from '../InitWordmark'
@@ -88,6 +89,7 @@ export function Init5HeroContent({
   presence?: ReactNode
   reduceMotion: boolean
 }) {
+  const t = useT()
   const showCountdown = !event.isRecapMode && event.currentDay <= 0
   const anchorProps = { [INIT5_HERO_ANCHOR_ATTRIBUTE]: '' }
 
@@ -113,7 +115,7 @@ export function Init5HeroContent({
           className={cn(headerAddon && 'mt-4')}
         >
           <p className="text-[11px] font-semibold uppercase tracking-[0.32em] text-foreground/85 sm:text-[12px]">
-            {event.dateRangeLabel}
+            {t(event.dateRangeLabel)}
           </p>
         </Reveal>
 
@@ -121,7 +123,7 @@ export function Init5HeroContent({
 
         <Reveal delay={0.62} reduceMotion={reduceMotion}>
           <p className="mx-auto mt-5 max-w-[34rem] text-[15px] leading-relaxed text-muted-foreground sm:text-[16px] lg:mx-0">
-            {event.description}
+            {t(event.description)}
           </p>
         </Reveal>
 

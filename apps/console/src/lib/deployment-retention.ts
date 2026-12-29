@@ -1,3 +1,4 @@
+import { translate } from '@/lib/i18n/translate'
 import type { Models } from '@appwrite.io/console'
 
 export const MAX_DEPLOYMENT_RETENTION = 36500
@@ -44,7 +45,7 @@ export function getRetentionOptions(
     return options
   }
 
-  return [{ value: retention, label: `${retention} days` }, ...options]
+  return [{ value: retention, label: translate('{count} days').replace('{count}', String(retention)) }, ...options]
 }
 
 export function getDeploymentRetention(resource: {

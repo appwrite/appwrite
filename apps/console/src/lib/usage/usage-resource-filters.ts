@@ -86,7 +86,7 @@ export function formatUsageResourceTypeLabel(value: string): string {
 
   const tableMatch = /^database\/([^/]+)\/table$/.exec(trimmed)
   if (tableMatch) {
-    return `Table (${tableMatch[1]})`
+    return `${translate('Table')} (${tableMatch[1]})`
   }
 
   return trimmed

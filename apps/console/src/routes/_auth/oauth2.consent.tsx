@@ -434,7 +434,7 @@ function OAuth2ConsentPage() {
                   {t('Authorization failed')}
                 </h1>
                 <p className="text-muted-foreground text-[13px] leading-relaxed">
-                  {error}
+                  {error ? t(error) : null}
                 </p>
               </div>
             </div>

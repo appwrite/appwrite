@@ -9,6 +9,8 @@ import type {
   AlertResourceType,
 } from '@/lib/appwrite/monitors'
 import { formatDecimalBytes } from '@/lib/utils/byte-display-unit'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { translate } from '@/lib/i18n/translate'
 
 export type AlertUnit = 'bytes' | 'count' | 'percent' | 'gbHours'
 
@@ -543,16 +545,19 @@ export function formatMetricValue(metric: AlertMetric, value: number): string {
   const definition = metricDefinition(metric)
   if (definition.unit === 'bytes') return formatDecimalBytes(value)
   if (definition.unit === 'percent') {
-    return `${parseFloat(value.toFixed(2))}%`
+    return localizeDigits(`${parseFloat(value.toFixed(2))}%`)
   }
   if (definition.unit === 'gbHours') {
     const hours = value / MB_SECONDS_PER_GB_HOUR
-    return `${parseFloat(hours.toFixed(hours < 1 ? 4 : 2)).toLocaleString('en-US')} GB-hours`
+    return `${localizeDigits(parseFloat(hours.toFixed(hours < 1 ? 4 : 2)).toLocaleString('en-US'))} ${translate('GB-hours')}`
   }
-  const amount = Number.isInteger(value)
-    ? value.toLocaleString('en-US')
-    : parseFloat(value.toFixed(2)).toLocaleString('en-US')
-  return definition.suffix ? `${amount} ${definition.suffix}` : amount
+  const amount = localizeDigits(
+    (Number.isInteger(value)
+      ? value
+      : parseFloat(value.toFixed(2))
+    ).toLocaleString('en-US'),
+  )
+  return definition.suffix ? `${amount} ${translate(definition.suffix)}` : amount
 }
 
 /** `network.outbound > 5 GB` */
@@ -599,7 +604,9 @@ export function thresholdRatio(rule: {
   }
   const times = rule.value / rule.threshold
   if (times < 2) return null
-  return `${times < 10 ? parseFloat(times.toFixed(1)) : Math.round(times).toLocaleString('en-US')}×`
+  return localizeDigits(
+    `${times < 10 ? parseFloat(times.toFixed(1)) : Math.round(times).toLocaleString('en-US')}×`,
+  )
 }
 
 /**

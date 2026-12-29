@@ -184,6 +184,7 @@ function QuickStartTileLink({
   /** No permission to follow the link: the tile dims. */
   disabled: boolean
 }) {
+  const t = useT()
   // `option` is the tile key: a fixed id such as `postgres` or `node`.
   const { trackAttrs, onTrack } = useOverviewTrack({
     event: 'Overview Quick Start Clicked',
@@ -205,9 +206,9 @@ function QuickStartTileLink({
           'mt-1.5 block truncate text-center text-[12px] text-muted-foreground transition-colors',
           interactive && 'group-hover/tile:text-foreground',
         )}
-        title={tile.label}
+        title={t(tile.label)}
       >
-        {tile.label}
+        {t(tile.label)}
       </span>
     </>
   )

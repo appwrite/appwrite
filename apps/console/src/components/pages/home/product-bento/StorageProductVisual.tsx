@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowRight, Image as ImageIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -207,7 +208,7 @@ export function StorageProductVisual() {
             </span>
           </PreviewReductionRing>
           <p className={cn('min-w-0 flex-1 text-[10px] leading-tight', productBentoIdle.text)}>
-            <span className="font-medium tabular-nums">2.4 MB</span>
+            <span className="font-medium tabular-nums"><Digits>2.4 MB</Digits></span>
             <ArrowRight className="mx-0.5 inline size-2.5 shrink-0 align-text-bottom text-muted-foreground sm:mx-1" />
             <span className="font-medium tabular-nums opacity-70 transition-opacity duration-300 group-hover:opacity-100 motion-reduce:opacity-100">
               920 KB

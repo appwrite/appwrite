@@ -558,8 +558,8 @@ export function DocumentsJsonSpreadsheet({
           <DialogHeader className="px-6 pt-6 pb-4 text-start">
             <DialogTitle>{t('Delete documents')}</DialogTitle>
             <DialogDescription className="text-[13px] mt-2">
-              Are you sure you want to delete {selectedRows.size} document
-              {selectedRows.size > 1 ? 's' : ''}? This action cannot be undone.
+              {t('Are you sure you want to delete')} {selectedRows.size}{' '}
+              {selectedRows.size > 1 ? t('documents') : t('document')}? {t('This action cannot be undone.')}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="px-6 py-4 border-t border-border bg-muted/30">

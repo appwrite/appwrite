@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Braces, DatabaseBackup, Layers, Play, Table as TableIcon } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { syntax } from '@/components/pages/home/product-bento/MockSyntax'
@@ -159,7 +160,7 @@ export function DatabasesHeroArt() {
           </span>
           <div dir="ltr" className="text-start">
             <p className="text-[11px] font-medium text-foreground">pgvector</p>
-            <p className="font-mono text-[10px] text-muted-foreground">cosine 0.92</p>
+            <p className="font-mono text-[10px] text-muted-foreground"><Digits>cosine 0.92</Digits></p>
           </div>
         </div>
       </ArtChip>

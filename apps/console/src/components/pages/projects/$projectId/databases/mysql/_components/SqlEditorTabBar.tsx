@@ -215,7 +215,7 @@ function SortableTab({
                   ? 'opacity-70 hover:opacity-100'
                   : 'opacity-0 group-hover:opacity-70 group-hover:hover:opacity-100',
               )}
-              aria-label={`Close ${tab.title}`}
+              aria-label={`${t('Close')} ${tab.title}`}
             >
               <X className="h-3 w-3" />
             </button>

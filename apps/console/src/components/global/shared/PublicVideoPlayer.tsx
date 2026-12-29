@@ -2,6 +2,7 @@ import { Loader2 } from 'lucide-react'
 import { useLongWait } from '@/hooks/use-long-wait'
 import { VideoStreamPlayer } from '@/components/pages/projects/$projectId/videos/_components/player/VideoStreamPlayer'
 import { usePublicHlsPlayback } from '@/lib/react-query/hooks/videos'
+import { useT } from '@/lib/i18n/translate'
 
 /**
  * A public Appwrite Video in the Appwrite player: streamed from its public HLS
@@ -30,6 +31,7 @@ export default function PublicVideoPlayer({
    */
   inline?: boolean
 }) {
+  const t = useT()
   const { data, isLoading } = usePublicHlsPlayback(projectId, videoId)
   const loadingLong = useLongWait(isLoading)
 
@@ -40,11 +42,11 @@ export default function PublicVideoPlayer({
           loadingLong ? (
             <Loader2
               className="size-7 animate-spin"
-              aria-label="Loading video"
+              aria-label={t('Loading video')}
             />
           ) : null
         ) : (
-          <p>This video isn&apos;t ready to play yet.</p>
+          <p>{t("This video isn't ready to play yet.")}</p>
         )}
       </div>
     )

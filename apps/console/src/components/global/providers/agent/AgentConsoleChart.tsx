@@ -10,6 +10,7 @@ import {
   Tooltip,
   XAxis,
 } from 'recharts'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { formatLocalizedDate } from '@/lib/i18n/date-format'
 import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
@@ -170,9 +171,9 @@ export function ConsoleChartView({
   const changePercent = action.changePercent ?? 0
   const changeLabel =
     changePercent > 0
-      ? `+${changePercent}%`
+      ? `+${localizeDigits(String(changePercent))}%`
       : changePercent < 0
-        ? `${changePercent}%`
+        ? `${localizeDigits(String(changePercent))}%`
         : '0%'
 
   const chartColor = 'var(--chart-brand)'

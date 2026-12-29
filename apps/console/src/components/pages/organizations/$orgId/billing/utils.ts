@@ -6,6 +6,8 @@
  */
 
 import { formatLocalizedDateTime } from '@/lib/i18n/date-format'
+import { getActiveLanguage } from '@/lib/i18n/active-language'
+import { translate } from '@/lib/i18n/translate'
 
 /**
  * Format a number as currency
@@ -17,7 +19,8 @@ export function formatCurrency(
   amount: number,
   currency: string = 'USD',
 ): string {
-  return new Intl.NumberFormat('en-US', {
+  const locale = getActiveLanguage() === 'pt-br' ? 'pt-BR' : 'en-US'
+  return new Intl.NumberFormat(locale, {
     style: 'currency',
     currency,
     minimumFractionDigits: 2,
@@ -162,7 +165,7 @@ export function formatPaymentCardBrand(
 ): string {
   const b = normalizePaymentCardBrand(brand)
   if (CARD_BRAND_LABELS[b]) return CARD_BRAND_LABELS[b]
-  if (!b) return 'Card'
+  if (!b) return translate('Card')
   return b
     .split(/[\s_]+/)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
@@ -185,12 +188,14 @@ export function formatPaymentMethodSummary(
   options?: { includeExpiry?: boolean },
 ): string {
   if (!method.last4?.trim()) {
-    return method.name?.trim() || 'Card'
+    return method.name?.trim() || translate('Card')
   }
   const typeLabel = formatPaymentCardBrand(method.brand)
-  let out = `${typeLabel} ending in ${method.last4}`
+  let out = translate('{brand} ending in {last4}')
+    .replace('{brand}', typeLabel)
+    .replace('{last4}', method.last4)
   if (options?.includeExpiry && method.expiryMonth && method.expiryYear) {
-    out += ` · Expires ${formatCardExpiry(method.expiryMonth, method.expiryYear)}`
+    out += ` · ${translate('Expires')} ${formatCardExpiry(method.expiryMonth, method.expiryYear)}`
   }
   return out
 }

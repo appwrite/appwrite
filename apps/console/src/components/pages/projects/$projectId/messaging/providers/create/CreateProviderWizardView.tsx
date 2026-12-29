@@ -1091,7 +1091,7 @@ function FieldRenderer({
           id={id}
           value={typeof value === 'string' ? value : ''}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={field.placeholder}
+          placeholder={field.placeholder ? t(field.placeholder) : undefined}
           className="min-h-[140px] font-mono text-[12px]"
         />
         {field.helper && (
@@ -1122,7 +1122,7 @@ function FieldRenderer({
           typeof value === 'string' || typeof value === 'number' ? value : ''
         }
         onChange={(e) => onChange(e.target.value)}
-        placeholder={field.placeholder}
+        placeholder={field.placeholder ? t(field.placeholder) : undefined}
       />
       {field.helper && (
         <p className="text-[12px] text-muted-foreground">{t(field.helper)}</p>

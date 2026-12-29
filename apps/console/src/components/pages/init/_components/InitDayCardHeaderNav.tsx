@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react'
 import { Button } from '@/components/ui/button'
+import { useT } from '@/lib/i18n/translate'
 import {
   getInitDayCardId,
   scrollToInitDayCard,
@@ -15,6 +16,7 @@ interface InitDayCardHeaderNavProps {
 }
 
 export function InitDayCardHeaderNav({ day }: InitDayCardHeaderNavProps) {
+  const t = useT()
   const hash = `#${getInitDayCardId(day.day)}`
 
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -30,7 +32,7 @@ export function InitDayCardHeaderNav({ day }: InitDayCardHeaderNavProps) {
       size="icon"
       className="size-6 shrink-0 text-muted-foreground"
     >
-      <a href={hash} aria-label={`Link to ${formatLaunchEventDayName(day)}`} onClick={handleClick}>
+      <a href={hash} aria-label={t('Link to {day}').replace('{day}', t(formatLaunchEventDayName(day)))} onClick={handleClick}>
         <Link2 className="size-3.5" aria-hidden />
       </a>
     </Button>

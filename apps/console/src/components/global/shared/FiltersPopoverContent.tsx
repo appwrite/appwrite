@@ -530,7 +530,7 @@ export function FiltersPopoverContent({
           <div key="value-between-size" className="space-y-2">
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <span className={subLabelClass}>{t('Start')}</span>
+                <span className={subLabelClass}>{t('Min')}</span>
                 <Input
                   type="number"
                   min={0}
@@ -542,7 +542,7 @@ export function FiltersPopoverContent({
                 />
               </div>
               <div>
-                <span className={subLabelClass}>{t('End')}</span>
+                <span className={subLabelClass}>{t('Max')}</span>
                 <Input
                   type="number"
                   min={0}
@@ -575,7 +575,7 @@ export function FiltersPopoverContent({
         return (
           <div key="value-between-datetime" className="space-y-2">
             <div>
-              <span className={subLabelClass}>{t('Start')}</span>
+              <span className={subLabelClass}>{t('Start time')}</span>
               <DateTimePicker
                 value={filterValue || null}
                 onChange={(v) => setFilterValue(v ?? '')}
@@ -584,7 +584,7 @@ export function FiltersPopoverContent({
               />
             </div>
             <div>
-              <span className={subLabelClass}>{t('End')}</span>
+              <span className={subLabelClass}>{t('End time')}</span>
               <DateTimePicker
                 value={filterValueEnd || null}
                 onChange={(v) => setFilterValueEnd(v ?? '')}
@@ -603,7 +603,7 @@ export function FiltersPopoverContent({
         return (
           <div key="value-between-number" className="space-y-2">
             <div>
-              <span className={subLabelClass}>{t('Start')}</span>
+              <span className={subLabelClass}>{t('Min')}</span>
               <Input
                 type="number"
                 step={vc.type === 'integer' || vc.type === 'bigint' ? 1 : 'any'}
@@ -614,7 +614,7 @@ export function FiltersPopoverContent({
               />
             </div>
             <div>
-              <span className={subLabelClass}>{t('End')}</span>
+              <span className={subLabelClass}>{t('Max')}</span>
               <Input
                 type="number"
                 step={vc.type === 'integer' || vc.type === 'bigint' ? 1 : 'any'}
@@ -740,7 +740,7 @@ export function FiltersPopoverContent({
     const placeholder = searchOrNotSearch
       ? t('Min. 3 characters')
       : filterOperatorKey === 'regex'
-        ? 'e.g. ^foo.*bar$'
+        ? `${t('e.g.')} ^foo.*bar$`
         : t('Value')
     return (
       <div key="value-text">

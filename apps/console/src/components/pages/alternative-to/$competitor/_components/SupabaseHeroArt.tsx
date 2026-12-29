@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Clapperboard, Star } from 'lucide-react'
 import { ArtChip, riseStyle } from '@/components/pages/products/_components/ArtParts'
 import type { PlatformProductId } from '@/lib/alternatives/platform'
@@ -149,7 +150,7 @@ export function SupabaseHeroArt() {
           </span>
           <div>
             <p className="text-[12px] font-medium leading-4 text-foreground">
-              <bdi>{stars}</bdi> {t('GitHub stars')}
+              <bdi><Digits>{stars}</Digits></bdi> {t('GitHub stars')}
             </p>
             <p className="text-[10px] leading-4 text-muted-foreground">{t('Open source, self-host anywhere')}</p>
           </div>

@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { TrendingUp, TrendingDown } from 'lucide-react'
 
@@ -54,7 +55,7 @@ export function StatsCard({
                   )}
                 >
                   {isPositive && '+'}
-                  {typeof change === 'number' ? change.toFixed(2) : change}%
+                  {typeof change === 'number' ? localizeDigits(change.toFixed(2)) : localizeDigits(String(change))}%
                 </span>
                 <span className="text-[10px] text-muted-foreground/70 sm:text-[11px]">
                   {t('vs last week')}

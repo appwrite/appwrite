@@ -62,6 +62,7 @@ function SavedQueryButton({
   onDelete?: () => void
   isDeleting: boolean
 }) {
+  const t = useT()
   return (
     <div
       className={cn(
@@ -93,7 +94,7 @@ function SavedQueryButton({
           }}
           disabled={isDeleting}
           className="me-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-all hover:bg-muted hover:text-foreground group-hover:opacity-100 disabled:opacity-50"
-          aria-label={`Delete ${query.name}`}
+          aria-label={`${t('Delete')} ${query.name}`}
         >
           {isDeleting ? (
             <Loader2 className="h-3 w-3 animate-spin" />

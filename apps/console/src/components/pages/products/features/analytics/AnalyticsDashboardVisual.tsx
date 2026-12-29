@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { CalendarRange, Filter, GitCompareArrows, X } from 'lucide-react'
 import { ArtChip, ArtPanel } from '@/components/pages/products/_components/ArtParts'
 import {
@@ -71,7 +72,7 @@ export function AnalyticsDashboardVisual() {
               <p className="truncate text-[10.5px] text-muted-foreground">{t(tab.label)}</p>
               <p className="mt-0.5 flex items-baseline gap-1.5">
                 <span dir="ltr" className="font-aeonik-pro text-[16px] tracking-tight text-foreground">
-                  {tab.value}
+                  <Digits>{tab.value}</Digits>
                 </span>
                 <span dir="ltr" className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
                   {tab.change}

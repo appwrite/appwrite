@@ -14,6 +14,7 @@ import {
   type MysqlTableColumnRow,
 } from '@/lib/mysql-sql'
 import type { MysqlRowIdentity } from '@/lib/mysql-row-sql'
+import { translate } from '@/lib/i18n/translate'
 
 export type MysqlColumnEditMeta = {
   typeId: MysqlColumnTypeId
@@ -259,7 +260,7 @@ function parseBooleanInput(raw: string): ParseResult {
   if (['false', 'f', '0', 'no'].includes(normalized)) {
     return { ok: true, value: false }
   }
-  return { ok: false, error: 'Enter true or false.' }
+  return { ok: false, error: translate('Enter true or false.') }
 }
 
 function parseNumericInput(
@@ -271,12 +272,12 @@ function parseNumericInput(
   if (!trimmed) return { ok: true, value: null }
   const parsed = integerOnly ? Number.parseInt(trimmed, 10) : Number(trimmed)
   if (!Number.isFinite(parsed)) {
-    return { ok: false, error: 'Enter a valid number.' }
+    return { ok: false, error: translate('Enter a valid number.') }
   }
   if (meta.numericPrecision != null && integerOnly) {
     const max = 10 ** meta.numericPrecision - 1
     if (Math.abs(parsed) > max) {
-      return { ok: false, error: `Value exceeds allowed range.` }
+      return { ok: false, error: translate('Value exceeds allowed range.') }
     }
   }
   return { ok: true, value: parsed }
@@ -288,7 +289,7 @@ function parseJsonInput(raw: string): ParseResult {
   try {
     return { ok: true, value: JSON.parse(trimmed) }
   } catch {
-    return { ok: false, error: 'Enter valid JSON.' }
+    return { ok: false, error: translate('Enter valid JSON.') }
   }
 }
 
@@ -301,7 +302,7 @@ export function parseAndValidateMysqlCellInput(
   const required = isMysqlColumnRequired(column)
 
   if (!trimmed) {
-    if (required) return { ok: false, error: 'This field is required.' }
+    if (required) return { ok: false, error: translate('This field is required.') }
     return { ok: true, value: null }
   }
 
@@ -310,7 +311,7 @@ export function parseAndValidateMysqlCellInput(
   if (fieldType === 'boolean') return parseBooleanInput(raw)
   if (fieldType === 'enum') {
     if (meta.enumValues?.length && !meta.enumValues.includes(trimmed)) {
-      return { ok: false, error: 'Value is not allowed for this enum.' }
+      return { ok: false, error: translate('Value is not allowed for this enum.') }
     }
     return { ok: true, value: trimmed }
   }
@@ -318,7 +319,7 @@ export function parseAndValidateMysqlCellInput(
   if (isDateTimeInlineFieldType(fieldType)) {
     const date = new Date(trimmed)
     if (Number.isNaN(date.getTime())) {
-      return { ok: false, error: 'Enter a valid date and time.' }
+      return { ok: false, error: translate('Enter a valid date and time.') }
     }
     return { ok: true, value: trimmed }
   }
@@ -333,7 +334,7 @@ export function parseAndValidateMysqlCellInput(
   if (meta.length != null && trimmed.length > meta.length) {
     return {
       ok: false,
-      error: `Maximum length is ${meta.length} characters.`,
+      error: translate('Maximum length is {count} characters.').replace('{count}', String(meta.length)),
     }
   }
 

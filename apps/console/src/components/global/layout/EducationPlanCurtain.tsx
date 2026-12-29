@@ -45,6 +45,7 @@ import {
   type CanonicalPlanId,
 } from '@/lib/utils/plan-filter'
 import { cn } from '@/lib/utils'
+import { formatDollars } from '@/lib/i18n/currency'
 
 const PLAN_FEATURE_LIMIT = 4
 const PRO_CURTAIN_HIGHLIGHTS = [
@@ -377,8 +378,12 @@ export function EducationPlanCurtainView({
                               {marketing
                                 ? marketing.price
                                 : price > 0
-                                  ? `$${Number.isInteger(price) ? price : price.toFixed(2)}`
-                                  : '$0'}
+                                  ? formatDollars(
+                                      Number.isInteger(price)
+                                        ? price
+                                        : price.toFixed(2),
+                                    )
+                                  : formatDollars(0)}
                             </span>
                             {marketing?.priceSuffix ? (
                               <span className="text-[14px] text-muted-foreground">

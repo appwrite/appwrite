@@ -106,9 +106,9 @@ export function formatBreakdownLabel(
       { resourceNamesResolved },
     )
     if (!resolved.name) {
-      return resolved.typeLabel
+      return translate(resolved.typeLabel)
     }
-    return `${resolved.typeLabel} / ${resolved.name}`
+    return `${translate(resolved.typeLabel)} / ${resolved.name}`
   }
   if (dimension === 'resourceId') {
     const computeResource = resolveComputeBreakdownResource(
@@ -116,11 +116,11 @@ export function formatBreakdownLabel(
       computeLookup,
     )
     if (computeResource) {
-      return `${getComputeBreakdownResourceTypeLabel(computeResource.type)} / ${computeResource.name}`
+      return `${translate(getComputeBreakdownResourceTypeLabel(computeResource.type))} / ${computeResource.name}`
     }
     const storageResource = resolveStorageBreakdownResource(label, storageLookup)
     if (storageResource) {
-      return `${getStorageBreakdownResourceTypeLabel()} / ${storageResource.name}`
+      return `${translate(getStorageBreakdownResourceTypeLabel())} / ${storageResource.name}`
     }
     const tableResource = resolveTableBreakdownResource(label, tableLookup)
     if (tableResource) {
@@ -137,10 +137,10 @@ export function formatBreakdownLabel(
     )
   }
   if (dimension === 'service') {
-    return translateUnknownBreakdownLabel(formatUsageServiceLabel(label))
+    return translate(formatUsageServiceLabel(label))
   }
   if (dimension === 'resourceType') {
-    return translateUnknownBreakdownLabel(formatUsageResourceTypeLabel(label))
+    return translate(formatUsageResourceTypeLabel(label))
   }
   if (labelVariant === 'mono') {
     return truncateMiddle(compactUsagePathIds(label), PATH_DISPLAY_MAX)
@@ -304,6 +304,7 @@ export function UsageBreakdownRow({
   monitorMetric,
   resourceNamesResolved = true,
 }: UsageBreakdownRowProps) {
+  const t = useT()
   const usageFilters = useOptionalUsageFilters()
   const showCountryFlags = dimension === 'country' && !!countryLookups
   const showHostnameFavicons = dimension === 'hostname'
@@ -442,7 +443,7 @@ export function UsageBreakdownRow({
       }
       role={canAddFilter ? 'button' : undefined}
       tabIndex={canAddFilter ? 0 : undefined}
-      title={canAddFilter ? `Filter by ${displayLabel}` : displayLabel}
+      title={canAddFilter ? `${t('Filter by')} ${displayLabel}` : displayLabel}
     >
       <div
         className="absolute inset-y-0 start-0 rounded-md bg-accent/30 transition-all group-hover:bg-accent/50"

@@ -1,6 +1,7 @@
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Info } from 'lucide-react'
 import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
+import { useT } from '@/lib/i18n/translate'
 
 interface AdditionalChargeAlertProps {
   /** Singular resource label, e.g. "project" or "member" */
@@ -17,6 +18,7 @@ export function AdditionalChargeAlert({
   currency = 'USD',
   perUnit = false,
 }: AdditionalChargeAlertProps) {
+  const t = useT()
   const formattedPrice = formatCurrency(pricePerMonth, currency)
 
   return (
@@ -26,17 +28,17 @@ export function AdditionalChargeAlert({
         <p>
           {perUnit ? (
             <>
-              Each additional {resourceLabel} will incur a charge of{' '}
+              {t(`Each additional ${resourceLabel} will incur a charge of`)}{' '}
               <span className="font-medium text-foreground">
-                {formattedPrice} per month
+                {formattedPrice} {t('per month')}
               </span>
               .
             </>
           ) : (
             <>
-              This {resourceLabel} will incur an additional charge of{' '}
+              {t(`This ${resourceLabel} will incur an additional charge of`)}{' '}
               <span className="font-medium text-foreground">
-                {formattedPrice} per month
+                {formattedPrice} {t('per month')}
               </span>
               .
             </>

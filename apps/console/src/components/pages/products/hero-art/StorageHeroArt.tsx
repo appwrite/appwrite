@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { FileVideo, Globe, Lock } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import {
@@ -68,7 +69,7 @@ export function StorageHeroArt() {
           ].map((item) => (
             <div key={item.label} className="rounded-md border border-border px-2.5 py-1.5">
               <p className="text-[10px] text-muted-foreground">{t(item.label)}</p>
-              <p dir="ltr" className="font-mono text-[12px] font-medium text-foreground">{item.value}</p>
+              <p dir="ltr" className="font-mono text-[12px] font-medium text-foreground"><Digits>{item.value}</Digits></p>
             </div>
           ))}
         </div>

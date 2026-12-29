@@ -19,6 +19,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   getGenerationConsoleUrl,
   getRepairStatusBadge,
@@ -231,7 +232,7 @@ function GenerationApiKey({
 }
 
 const formatCount = (count: number | null | undefined) =>
-  count == null ? null : count.toLocaleString()
+  count == null ? null : count.toLocaleString(getIntlLocale())
 
 /** What the generation used: the counts the API reported, under their labels. */
 function getUsageItems(

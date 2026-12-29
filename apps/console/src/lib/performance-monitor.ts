@@ -1,3 +1,4 @@
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import type { QueryClient } from '@tanstack/react-query'
 
 declare global {
@@ -233,7 +234,7 @@ class PerformanceMonitor {
               isStale: q.isStale(),
               dataUpdatedAt: new Date(
                 q.state.dataUpdatedAt,
-              ).toLocaleTimeString(),
+              ).toLocaleTimeString(getIntlLocale()),
             })
           })
           console.groupEnd()

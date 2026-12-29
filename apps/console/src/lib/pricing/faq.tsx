@@ -19,7 +19,7 @@ const linkClassName =
 /** Translates a text fragment inside JSX answers at render time. */
 function T({ children }: { children: string }) {
   const t = useT()
-  return <>{t(children)}</>
+  return <>{t(children.trim())}</>
 }
 
 export const pricingFaqItems: readonly FaqItem[] = [
@@ -88,7 +88,7 @@ export const pricingFaqItems: readonly FaqItem[] = [
     answer: (
       <>
         <T>
-          The Reserve Bank of India (RBI) mandates additional security measures for recurring payments on Indian cards. Appwrite is obligated to ask for verification before billing your card. Appwrite asks for verification for up to $150 in case you use add-ons, but will not charge more than the actual amount used or your budget cap. If you need higher limits, // pragma: allowlist secret
+          The Reserve Bank of India (RBI) mandates additional security measures for recurring payments on Indian cards. Appwrite is obligated to ask for verification before billing your card. Appwrite asks for verification for up to $150 in case you use add-ons, but will not charge more than the actual amount used or your budget cap. If you need higher limits, {/* pragma: allowlist secret */}
         </T>{' '}
         <a className={linkClassName} href="mailto:billing@appwrite.io">
           <T>contact us</T>

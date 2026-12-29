@@ -3,9 +3,11 @@ import type { Locale } from 'date-fns'
 import { enUS } from 'date-fns/locale/en-US'
 import { he as heDateFns } from 'date-fns/locale/he'
 import { ja as jaDateFns } from 'date-fns/locale/ja'
+import { ptBR as ptBrDateFns } from 'date-fns/locale/pt-BR'
 import { enUS as enDayPickerLocale } from 'react-day-picker/locale/en-US'
 import { he as heDayPickerLocale } from 'react-day-picker/locale/he'
 import { ja as jaDayPickerLocale } from 'react-day-picker/locale/ja'
+import { ptBR as ptBrDayPickerLocale } from 'react-day-picker/locale/pt-BR'
 import {
   getActiveLanguage,
   type SupportedLanguage,
@@ -17,18 +19,41 @@ const DATE_FNS_LOCALES: Record<SupportedLanguage, Locale> = {
   en: enUS,
   he: heDateFns,
   ja: jaDateFns,
+  'pt-br': ptBrDateFns,
 }
 
 const INTL_LOCALES: Record<SupportedLanguage, string> = {
   en: 'en-US',
   he: 'he-IL',
   ja: 'ja-JP',
+  'pt-br': 'pt-BR',
 }
 
 const DAY_PICKER_LOCALES: Record<SupportedLanguage, DayPickerLocale> = {
   en: enDayPickerLocale,
   he: heDayPickerLocale,
   ja: jaDayPickerLocale,
+  'pt-br': ptBrDayPickerLocale,
+}
+
+/**
+ * `format` patterns are written in English order. Portuguese puts the day
+ * first and uses a 24-hour clock, so each pattern in use has its own form.
+ */
+const DATE_PATTERNS: Partial<
+  Record<SupportedLanguage, Record<string, string>>
+> = {
+  'pt-br': {
+    'MMM d': 'd MMM',
+    'MMM d, HH:mm': 'd MMM, HH:mm',
+    'MMM d, h:mm a': 'd MMM, HH:mm',
+    'MMM d · h:mm a': 'd MMM · HH:mm',
+    'MMM d, yyyy': "d 'de' MMM 'de' yyyy",
+    'MMM d, yyyy HH:mm': "d 'de' MMM 'de' yyyy, HH:mm",
+    'EEE, MMM d, yyyy': "EEE, d 'de' MMM 'de' yyyy",
+    'MMM yyyy': "MMM 'de' yyyy",
+    'h:mm a': 'HH:mm',
+  },
 }
 
 export function getDateFnsLocale(
@@ -55,7 +80,9 @@ export function formatLocalizedDate(
   pattern: string,
   language: SupportedLanguage = getActiveLanguage(),
 ): string {
-  return format(date, pattern, { locale: getDateFnsLocale(language) })
+  return format(date, DATE_PATTERNS[language]?.[pattern] ?? pattern, {
+    locale: getDateFnsLocale(language),
+  })
 }
 
 export function formatLocalizedDateTime(

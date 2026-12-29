@@ -5,6 +5,7 @@
  * validators of Cloud's routes in `Modules/AI/Http/Generations`.
  */
 
+import { localizeDigits } from '@/lib/i18n/currency'
 import type { LucideIcon } from 'lucide-react'
 import { AudioLines, Image, Type, Video } from 'lucide-react'
 import {
@@ -127,7 +128,7 @@ export function formatGenerationDuration(
   const milliseconds = Math.round(seconds * 1000)
   if (milliseconds < 1000) return `${milliseconds}ms`
   const rounded = Number((milliseconds / 1000).toFixed(2))
-  if (rounded < 60) return `${rounded}s`
+  if (rounded < 60) return localizeDigits(`${rounded}s`)
   const whole = Math.round(milliseconds / 1000)
   const minutes = Math.floor(whole / 60)
   const rest = whole % 60

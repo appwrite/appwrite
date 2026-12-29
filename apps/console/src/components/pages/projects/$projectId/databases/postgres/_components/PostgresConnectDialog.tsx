@@ -335,6 +335,7 @@ function PostgresConnectDrizzle({
   context,
   copyContent,
 }: PostgresConnectDrizzleProps) {
+  const t = useT()
   const [activeFile, setActiveFile] =
     useState<PostgresDrizzleSnippetPart>('env')
 
@@ -362,7 +363,7 @@ function PostgresConnectDrizzle({
                   : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
               )}
             >
-              {file.label}
+              {t(file.label)}
             </button>
           ))}
         </div>
@@ -454,15 +455,15 @@ function PostgresConnectPsql({
       </div>
 
       <p className="shrink-0 text-[11px] leading-relaxed text-muted-foreground">
-        After connecting, psql shows a{' '}
+        {t('After connecting, psql shows a')}{' '}
         <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">
           dbname=#
         </code>{' '}
-        prompt. Type SQL ending with a semicolon, or use meta-commands like{' '}
+        {t('prompt. Type SQL ending with a semicolon, or use meta-commands like')}{' '}
         <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">
           \dt
         </code>{' '}
-        that start with a backslash.
+        {t('that start with a backslash.')}
       </p>
     </div>
   )
@@ -689,7 +690,9 @@ export function PostgresConnectDialog({
                   { credentials, endpointInfo },
                 )
                 const panelLabel =
-                  tab.id === 'prisma' ? `${tab.label} setup` : `${tab.label} example`
+                  tab.id === 'prisma'
+                    ? t('{language} setup').replace('{language}', tab.label)
+                    : t('{language} example').replace('{language}', tab.label)
 
                 return (
                 <TabsContent

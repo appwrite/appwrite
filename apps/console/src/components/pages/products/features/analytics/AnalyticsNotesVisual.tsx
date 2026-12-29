@@ -115,14 +115,14 @@ export function AnalyticsNotesVisual() {
             {t('Launched the new pricing page')}
           </p>
           <p className="text-[10.5px] text-muted-foreground">
-            {t('You')} · Nov 21
+            {t('You')} · {t('Nov 21')}
           </p>
         </div>
         <div className="space-y-1 px-3 py-2.5">
           <p className="text-[11.5px] text-foreground">
             {t('Spring campaign went live')}
           </p>
-          <p className="text-[10.5px] text-muted-foreground">Maya · Nov 21</p>
+          <p className="text-[10.5px] text-muted-foreground">Maya · {t('Nov 21')}</p>
         </div>
       </ArtPanel>
     </div>

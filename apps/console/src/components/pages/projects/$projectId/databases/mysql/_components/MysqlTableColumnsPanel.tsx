@@ -195,7 +195,7 @@ export function MysqlTableColumnsPanel({
             {t('No columns')}
           </p>
           <p className="mt-2 max-w-sm text-[13px] text-muted-foreground">
-            Add your first column to define this table&apos;s structure.
+            {t('Add your first column to define this table\'s structure.')}
           </p>
           {canWrite ? (
             <Button size="sm" className="mt-4 h-9" onClick={handleCreate}>
@@ -276,7 +276,7 @@ export function MysqlTableColumnsPanel({
                   )}
                 >
                   <span className="text-[12px] font-medium text-foreground">
-                    Check
+                    {t('Check')}
                   </span>
                 </th>
                 <th
@@ -516,8 +516,8 @@ export function MysqlTableColumnsPanel({
           <DialogHeader className="px-6 pt-6 pb-4 text-start">
             <DialogTitle>{t('Delete column')}</DialogTitle>
             <DialogDescription className="text-[13px] mt-2">
-              Are you sure you want to delete{' '}
-              <strong>{columnToDelete}</strong>? This action cannot be undone.
+              {t('Are you sure you want to delete')}{' '}
+              <strong>{columnToDelete}</strong>? {t('This action cannot be undone.')}
             </DialogDescription>
           </DialogHeader>
           <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

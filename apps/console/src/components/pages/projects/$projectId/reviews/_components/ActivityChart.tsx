@@ -11,6 +11,7 @@ import {
   UsageChartYAxis,
 } from '@/components/global/shared/ChartXAxis'
 import { ChartSeriesDot } from '@/components/global/shared/ChartSeriesDot'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import type { ReviewDay } from '@/lib/appwrite/reviews'
 import { useT } from '@/lib/i18n/translate'
 import { useLocalizedDateFormat } from '@/lib/i18n/use-localized-date-format'
@@ -330,7 +331,7 @@ export function ActivityChart({ days }: { days: ReviewDay[] }) {
               <ChartSeriesDot color={entry.fill} className={entry.dot} />
               {t(entry.label)}
               <span className="font-medium tabular-nums text-foreground">
-                {totals[entry.key].toLocaleString()}
+                {totals[entry.key].toLocaleString(getIntlLocale())}
               </span>
             </li>
           ))}
@@ -447,14 +448,14 @@ function ActivityTooltip({ view, bucket }: { view: View; bucket: Bucket }) {
             {row.label}
           </span>
           <span className="tabular-nums text-foreground">
-            {row.value.toLocaleString()}
+            {row.value.toLocaleString(getIntlLocale())}
           </span>
         </div>
       ))}
       <div className="mt-1 flex justify-between gap-6 border-t border-border pt-1">
         <span className="text-muted-foreground">{t('Total')}</span>
         <span className="font-medium tabular-nums text-foreground">
-          {total.toLocaleString()}
+          {total.toLocaleString(getIntlLocale())}
         </span>
       </div>
     </div>

@@ -69,7 +69,7 @@ function MigrationItem({
       statusLabel = `${t('Import failed to')} ${tableName}`
       break
     default:
-      statusLabel = `Import (${status})`
+      statusLabel = `${t('Import')} (${status})`
   }
 
   return (

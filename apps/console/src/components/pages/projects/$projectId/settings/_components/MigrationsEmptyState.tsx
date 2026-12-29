@@ -13,6 +13,7 @@ import {
   ProductEmptyStateVisual,
   type ProductEmptyStateStep,
 } from '@/components/global/shared/ProductEmptyState'
+import { Digits } from '@/components/global/shared/Dollars'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -97,7 +98,7 @@ function MigrationsVisual() {
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-foreground">{t(resource.label)}</span>
                 <span className="flex items-center gap-1 font-mono tabular-nums text-muted-foreground">
-                  {resource.value.toLocaleString('en-US')}
+                  <Digits>{resource.value.toLocaleString('en-US')}</Digits>
                   {resource.progress === 100 ? (
                     <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                   ) : null}

@@ -1,4 +1,5 @@
 // Database product workspace (see ../Workspace.tsx router).
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import {
   SECONDARY_SIDEBAR_NAV_LINK_GRID_CLASS,
@@ -1274,7 +1275,7 @@ export function Workspace({
             <span className="shrink-0 tabular-nums">
               {sidebarTablesTotal === 0
                 ? `0 ${dbLabels.containerPlural}`
-                : `${(sidebarTablesDisplayedPage - 1) * sidebarTablesPageSize + 1}-${Math.min(sidebarTablesDisplayedPage * sidebarTablesPageSize, sidebarTablesTotal ?? 0)} ${t('of')} ${(sidebarTablesTotal ?? 0).toLocaleString()} ${dbLabels.containerPlural}`}
+                : `${(sidebarTablesDisplayedPage - 1) * sidebarTablesPageSize + 1}-${Math.min(sidebarTablesDisplayedPage * sidebarTablesPageSize, sidebarTablesTotal ?? 0)} ${t('of')} ${(sidebarTablesTotal ?? 0).toLocaleString(getIntlLocale())} ${dbLabels.containerPlural}`}
             </span>
             <div className="flex items-center gap-0.5">
               <Button
@@ -1760,7 +1761,7 @@ export function Workspace({
                         >
                           {t('Enable it in the Settings tab')}
                         </Link>{' '}
-                        to make it available to end users.
+                        {t('to make it available to end users.')}
                       </span>
                     </AlertDescription>
                   </Alert>
@@ -1799,7 +1800,7 @@ export function Workspace({
                         >
                           {t('Enable it in the Settings tab')}
                         </Link>{' '}
-                        to access its data and functionality.
+                        {t('to access its data and functionality.')}
                       </span>
                     </AlertDescription>
                   </Alert>

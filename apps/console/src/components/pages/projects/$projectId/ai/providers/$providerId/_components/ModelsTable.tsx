@@ -9,6 +9,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   AI_GENERATION_TYPE_ICONS,
   AI_GENERATION_TYPE_LABELS,
@@ -31,7 +32,7 @@ type Policy = Pick<Models.PolicyAiData, 'retention' | 'regions' | 'training'>
 export function TokenLimit({ tokens }: { tokens?: number | null }) {
   if (tokens == null) return <span className="text-muted-foreground">-</span>
   return (
-    <span title={tokens.toLocaleString()}>{formatGenerationCount(tokens)}</span>
+    <span title={tokens.toLocaleString(getIntlLocale())}>{formatGenerationCount(tokens)}</span>
   )
 }
 

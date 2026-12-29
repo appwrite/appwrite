@@ -1,4 +1,5 @@
 import { coerceTrimmedString } from '@/lib/databases/dedicated-database-status'
+import { translate } from '@/lib/i18n/translate'
 /**
  * Regions where dedicated database compute and native SQL engines are available.
  * Every Appwrite Cloud region is supported; plan gating is handled separately by
@@ -48,10 +49,10 @@ export function projectSupportsDedicatedDatabaseCompute(
 
 export function getDedicatedDatabaseSupportedRegionsLabel(): string {
   const names = DEDICATED_DATABASE_SUPPORTED_REGIONS.map(
-    (region) => DEDICATED_DATABASE_REGION_DISPLAY_NAMES[region],
+    (region) => translate(DEDICATED_DATABASE_REGION_DISPLAY_NAMES[region]),
   )
-  if (names.length <= 2) return names.join(' and ')
-  return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`
+  if (names.length <= 2) return names.join(` ${translate('and')} `)
+  return `${names.slice(0, -1).join(', ')}${translate(', and')} ${names[names.length - 1]}`
 }
 
 export function getDedicatedDatabaseRegionUnavailableDescription(): string {

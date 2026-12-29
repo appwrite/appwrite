@@ -83,6 +83,8 @@ import type { Models } from '@appwrite.io/console'
 import type { DatabaseRouteKind } from '@/lib/database-routes'
 import { cn } from '@/lib/utils'
 import { useProject, useOrganizationPlan } from '@/lib/react-query/hooks'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getDateFnsLocale, getIntlLocale } from '@/lib/i18n/date-format'
 import { useT } from '@/lib/i18n/translate'
 import {
   getBackupPoliciesPlanLimit,
@@ -285,10 +287,14 @@ export function BackupsView({ databaseId, dbKind }: BackupsViewProps) {
     },
     onSuccess: (_data, variables) => {
       if (variables.length === 1) {
+        const [beforeName, afterName = ''] = t(
+          '{name} policy has been created',
+        ).split('{name}')
         toast.success(
           <div>
-            <b>{variables[0].name || t('Policy')}</b>{' '}
-            {t('policy has been created')}
+            {beforeName}
+            <b>{variables[0].name || t('Backup')}</b>
+            {afterName}
           </div>,
         )
       } else {
@@ -504,9 +510,9 @@ export function BackupsView({ databaseId, dbKind }: BackupsViewProps) {
     if (n <= 0) return '-'
     const mb = n / (1000 * 1000)
     if (mb < 1) {
-      return `${(n / 1000).toFixed(2)} KB`
+      return `${localizeDigits((n / 1000).toFixed(2))} KB`
     }
-    return `${mb.toFixed(2)} MB`
+    return `${localizeDigits(mb.toFixed(2))} MB`
   }
 
   // Calculate next backup date from cron
@@ -1695,7 +1701,7 @@ function CreatePolicyDialog({
                     <div className="space-y-2">
                       <Label className="text-[13px]">{t('Policy Name')}</Label>
                       <Input
-                        placeholder={`${policy.frequency} backup`}
+                        placeholder={t(`${policy.frequency} backup`)}
                         value={policy.name}
                         onChange={(e) => {
                           const updated = [...customPolicies]
@@ -1820,9 +1826,9 @@ function RestoreBackupDialog({
     if (n <= 0) return '-'
     const mb = n / (1000 * 1000)
     if (mb < 1) {
-      return `${(n / 1000).toFixed(2)} KB`
+      return `${localizeDigits((n / 1000).toFixed(2))} KB`
     }
-    return `${mb.toFixed(2)} MB`
+    return `${localizeDigits(mb.toFixed(2))} MB`
   }
 
   const handleSubmit = () => {
@@ -1911,7 +1917,7 @@ function RestoreBackupDialog({
                 <span className="text-muted-foreground">{t('Age')}</span>
                 <span className="text-foreground">
                   {formatDistanceToNow(new Date(backup.$createdAt), {
-                    addSuffix: true})}
+                    addSuffix: true, locale: getDateFnsLocale()})}
                 </span>
               </div>
             </div>
@@ -2151,7 +2157,7 @@ function DeleteBackupDialog({
           <DialogTitle>{t('Delete backup')}</DialogTitle>
           <DialogDescription className="text-[13px] mt-2">
             {t('Are you sure you want to delete the backup from')}{' '}
-            <strong>{new Date(backup.$createdAt).toLocaleString()}</strong>?{' '}
+            <strong>{new Date(backup.$createdAt).toLocaleString(getIntlLocale())}</strong>?{' '}
             {t('This action cannot be undone.')}
           </DialogDescription>
         </DialogHeader>

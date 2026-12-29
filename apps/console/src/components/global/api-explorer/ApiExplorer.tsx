@@ -122,7 +122,7 @@ import {
 import { API_EXPLORER_SEND_REQUEST_SHORTCUT_RAW } from '@/lib/api-explorer/shortcuts'
 import { useApiExplorerShortcuts } from '@/lib/api-explorer/use-api-explorer-shortcuts'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
-import { useT } from '@/lib/i18n/translate'
+import { translate, useT } from '@/lib/i18n/translate'
 import { copyToClipboard } from '@/lib/utils/context-menu'
 import { formatBytes } from '@/lib/utils/mock-data'
 import {
@@ -1408,10 +1408,14 @@ function getDeprecatedWarningCopy(method: ApiExplorerMethod): {
   const descriptionParts: string[] = []
 
   if (meta?.since) {
-    descriptionParts.push(`Deprecated since ${meta.since}.`)
+    descriptionParts.push(
+      translate('Deprecated since {version}.').replace('{version}', meta.since),
+    )
   }
   if (meta?.replaceWith) {
-    descriptionParts.push(`Use ${meta.replaceWith} instead.`)
+    descriptionParts.push(
+      translate('Use {name} instead.').replace('{name}', meta.replaceWith),
+    )
   }
   if (descriptionParts.length === 0) {
     descriptionParts.push(

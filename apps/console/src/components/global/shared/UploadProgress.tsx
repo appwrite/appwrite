@@ -112,7 +112,7 @@ export function UploadProgress({
                     )}
                   {isFailed && upload.error && (
                     <span className="text-[11px] text-destructive truncate max-w-[200px]">
-                      {upload.error}
+                      {t(upload.error)}
                     </span>
                   )}
                 </div>

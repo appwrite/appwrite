@@ -1,3 +1,4 @@
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
@@ -213,7 +214,7 @@ function formatConnectionsLabel(
   if (connections == null) return '-'
   return connections === 1
     ? `1 ${t('connection')}`
-    : `${connections.toLocaleString()} ${t('connections')}`
+    : `${connections.toLocaleString(getIntlLocale())} ${t('connections')}`
 }
 
 function AllDatabasesGridCardShell({

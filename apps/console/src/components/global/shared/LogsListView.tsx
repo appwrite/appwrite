@@ -51,16 +51,17 @@ import {
 } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { toast } from 'sonner'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import type { Models } from '@appwrite.io/console'
 
 function formatDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`
   const seconds = ms / 1000
-  if (seconds < 60) return `${Number(seconds.toFixed(2))}s`
+  if (seconds < 60) return localizeDigits(`${Number(seconds.toFixed(2))}s`)
   const minutes = Math.floor(seconds / 60)
   const secs = Number((seconds % 60).toFixed(2))
-  return `${minutes}m ${secs}s`
+  return localizeDigits(`${minutes}m ${secs}s`)
 }
 
 function formatRequestMethod(method: string | undefined): string {

@@ -9,6 +9,7 @@ import {
 } from '@/lib/domains/search'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
+import { formatDollars } from '@/lib/i18n/currency'
 
 const DOMAIN_CARD_PRICE_BLOCK_MIN_H = 'min-h-[4.25rem]'
 
@@ -145,11 +146,12 @@ export function DomainSuggestionCard({
               <>
                 {price != null && price > 0 ? (
                   <span className="truncate font-mono text-[13px] font-semibold tabular-nums text-foreground animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
-                    $
-                    {price.toLocaleString('en-US', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
+                    {formatDollars(
+                      price.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      }),
+                    )}
                     <span className="font-normal text-[11px] text-muted-foreground">
                       {formatDomainPricePeriod(periodYears)}
                     </span>
@@ -163,11 +165,12 @@ export function DomainSuggestionCard({
                   <span className="truncate text-[11px] leading-snug text-muted-foreground tabular-nums animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
                     {t('Renewal')}{' '}
                     <span className="font-mono font-medium text-foreground/90">
-                      $
-                      {renewalPrice.toLocaleString('en-US', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
+                      {formatDollars(
+                        renewalPrice.toLocaleString('en-US', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        }),
+                      )}
                     </span>
                     <span className="font-normal text-muted-foreground">
                       {formatDomainPricePeriod(

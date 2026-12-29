@@ -162,7 +162,7 @@ function parseCostMetrics(text: string): PostgresQueryPlanMetric[] {
   )
   if (actualTimeMatch) {
     metrics.push({
-      label: 'Time',
+      label: 'Actual time',
       value: `${actualTimeMatch[1]}..${actualTimeMatch[2]} ms`,
     })
     metrics.push({
@@ -308,7 +308,7 @@ function buildJsonPlanMetrics(
     'Actual Total Time',
     'actual_total_time',
   ])
-  if (actualTime) metrics.push({ label: 'Time', value: `${actualTime} ms` })
+  if (actualTime) metrics.push({ label: 'Actual time', value: `${actualTime} ms` })
 
   const actualRows = readJsonMetric(raw, ['Actual Rows', 'actual_rows'])
   if (actualRows) metrics.push({ label: 'Actual rows', value: actualRows })

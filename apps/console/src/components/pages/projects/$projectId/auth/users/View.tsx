@@ -5,6 +5,7 @@ import {
   useLocation,
   useNavigate,
 } from '@tanstack/react-router'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { PUBLIC_ICON_MUTED_CLASSES } from '@/lib/public-icon-classes'
 import { cn } from '@/lib/utils'
 import { formatIpForDisplay } from '@/lib/format-ip'
@@ -2530,7 +2531,7 @@ function IdentityIdTokenCell({ token }: { token: string }) {
   }
 
   const formatClaimDate = (date: Date | null) =>
-    date ? date.toLocaleString() : t('Not set')
+    date ? date.toLocaleString(getIntlLocale()) : t('Not set')
 
   return (
     <>
@@ -2582,7 +2583,7 @@ function IdentityIdTokenCell({ token }: { token: string }) {
                       value={claims.issuer || t('Not set')}
                     />
                     <IdTokenClaimRow
-                      label={t('Subject')}
+                      label={t('Subject ID')}
                       value={claims.subject || t('Not set')}
                     />
                     <IdTokenClaimRow
@@ -2783,7 +2784,7 @@ function IdentitiesTab({
                         />
                       )}
                       <span className="text-[13px] font-medium text-foreground">
-                        {getProviderName(identity.provider)}
+                        {t(getProviderName(identity.provider))}
                       </span>
                     </div>
                   </TableCell>

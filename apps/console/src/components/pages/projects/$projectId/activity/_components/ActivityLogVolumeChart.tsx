@@ -10,7 +10,7 @@ import {
   useState,
   type SyntheticEvent,
 } from 'react'
-import { formatLocalizedDate } from '@/lib/i18n/date-format'
+import { formatLocalizedDate, getIntlLocale } from '@/lib/i18n/date-format'
 import { ChevronDown } from 'lucide-react'
 import {
   Bar,
@@ -359,7 +359,7 @@ function VolumeTooltip({
                   isSelected ? 'text-foreground' : 'text-muted-foreground',
                 )}
               >
-                {(p.value ?? 0).toLocaleString()}
+                {(p.value ?? 0).toLocaleString(getIntlLocale())}
               </span>
             </div>
           )
@@ -367,7 +367,7 @@ function VolumeTooltip({
         <div className="flex items-center justify-between gap-8 border-t border-border pt-1.5">
           <span className="text-[11px] text-muted-foreground">{t('Total')}</span>
           <span className="text-[12px] font-medium text-foreground tabular-nums">
-            {total.toLocaleString()}
+            {total.toLocaleString(getIntlLocale())}
           </span>
         </div>
       </div>

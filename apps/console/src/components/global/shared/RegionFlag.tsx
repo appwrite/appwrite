@@ -2,6 +2,7 @@ import type { Flag } from '@appwrite.io/console'
 import { Globe } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { sdk } from '@/lib/appwrite/sdk'
+import { useT } from '@/lib/i18n/translate'
 
 interface RegionFlagProps {
   region: string
@@ -31,6 +32,7 @@ export function RegionFlag({
   width = 20,
   height = 20,
 }: RegionFlagProps) {
+  const t = useT()
   const countryCode = regionToCountryCode[region]?.toLowerCase()
 
   if (!countryCode) {
@@ -63,10 +65,10 @@ export function RegionFlag({
     >
       <img
         src={flagUrl}
-        alt={`${region} flag`}
+        alt={t('{name} flag').replace('{name}', region)}
         className="h-full w-full object-cover"
         role="img"
-        aria-label={`${region} flag`}
+        aria-label={t('{name} flag').replace('{name}', region)}
       />
     </div>
   )

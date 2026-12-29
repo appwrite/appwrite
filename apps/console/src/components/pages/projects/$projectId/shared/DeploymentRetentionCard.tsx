@@ -71,7 +71,7 @@ export function DeploymentRetentionCard({
 
   const selectedLabel =
     retentionOptions.find((option) => option.value === selectedDays)?.label ??
-    `${selectedDays} days`
+    t('{count} days').replace('{count}', String(selectedDays))
 
   return (
     <div className="rounded-xl border border-border bg-card/50 overflow-hidden">

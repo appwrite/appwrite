@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Check, Clock3, DatabaseBackup, Lock, RotateCcw } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -31,7 +32,7 @@ function RecoveryTimeline() {
         <div className="product-tone-shadow rounded-lg border border-[rgb(var(--tone-rgb)/0.45)] bg-background px-2.5 py-1.5 dark:bg-card">
           <p className="whitespace-nowrap text-[10px] text-muted-foreground">{t('Restore time')}</p>
           <p dir="ltr" className="whitespace-nowrap font-mono text-[11px] font-medium text-foreground">
-            Sep 30, 14:32:05 UTC
+            {t('Sep 30, 14:32:05 UTC')}
           </p>
         </div>
       </div>
@@ -71,14 +72,14 @@ function RecoveryTimeline() {
       <div className="mt-2 hidden justify-between font-mono text-[10px] text-muted-foreground sm:flex">
         {DAYS.slice(0, -1).map((day) => (
           <span key={day} dir="ltr">
-            {day}
+            {t(day)}
           </span>
         ))}
         <span className="font-sans">{t('Now')}</span>
       </div>
       <div className="mt-2 flex justify-between text-[10px] text-muted-foreground sm:hidden">
         <span dir="ltr" className="font-mono">
-          {DAYS[0]}
+          {t(DAYS[0])}
         </span>
         <span>{t('Now')}</span>
       </div>
@@ -125,7 +126,7 @@ export function DatabasesBackupsVisual() {
           <div>
             <p className="text-[11px] font-medium text-foreground">{t('Manual backup')}</p>
             <p dir="ltr" className="font-mono text-[10px] text-muted-foreground">
-              02:14 UTC · 1.8 GB
+              <Digits>02:14 UTC · 1.8 GB</Digits>
             </p>
           </div>
         </div>

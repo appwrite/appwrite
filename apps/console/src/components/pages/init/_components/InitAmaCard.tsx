@@ -3,14 +3,15 @@ import type {
   LaunchEventScheduleItem,
 } from '@/lib/init/types'
 import { useT } from '@/lib/i18n/translate'
+import { useLocalizedDateFormat } from '@/lib/i18n/use-localized-date-format'
 import { InitScheduleRow, INIT_SCHEDULE_PLATFORM_META } from './InitScheduleRow'
 import { PUBLIC_ICON_MUTED_CLASSES } from '@/lib/public-icon-classes'
 import { cn } from '@/lib/utils'
 
 /** Saturday after launch week: the date as the day cards print it (event times are Pacific). */
-function formatAmaDate(startsAt: string) {
+function formatAmaDate(startsAt: string, locale: string) {
   return new Date(startsAt)
-    .toLocaleDateString('en-US', {
+    .toLocaleDateString(locale, {
       weekday: 'long',
       month: 'long',
       day: 'numeric',
@@ -33,6 +34,7 @@ export function InitAmaCard({
   isRecapMode?: boolean
 }) {
   const t = useT()
+  const { intlLocale } = useLocalizedDateFormat()
   const first = items[0]
   if (!first) return null
   const reddit = INIT_SCHEDULE_PLATFORM_META.reddit
@@ -40,12 +42,12 @@ export function InitAmaCard({
   return (
     <article
       id="init-ama"
-      aria-label="Reddit AMA"
+      aria-label={t('Reddit AMA')}
       className="scroll-mt-28 overflow-hidden rounded-xl border border-border bg-card/50"
     >
       <header className="border-b border-border px-6 py-3">
         <p className="text-center text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-          {formatAmaDate(first.startsAt)}
+          {formatAmaDate(first.startsAt, intlLocale)}
         </p>
       </header>
 

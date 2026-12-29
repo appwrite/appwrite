@@ -34,6 +34,7 @@ import {
 } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
 import { formatPlaybackTime } from '@/lib/utils/video-format'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { toast } from 'sonner'
 import { downloadBlob } from '@/lib/analytics/export/archive'
@@ -138,7 +139,7 @@ export function View() {
                 { label: t('Sprite sheets'), value: String(sheets) },
                 {
                   label: t('Interval'),
-                  value: interval > 0 ? `${interval.toFixed(1)}s` : '-',
+                  value: interval > 0 ? localizeDigits(`${interval.toFixed(1)}s`) : '-',
                 },
                 {
                   label: t('Thumbnail size'),

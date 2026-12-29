@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import type { CSSProperties } from 'react'
 import { Bot, Check, EyeOff, Sparkles, User } from 'lucide-react'
 import { riseStyle } from '@/components/pages/products/_components/ArtParts'
@@ -21,6 +22,7 @@ import {
   comparisonHeroGridClassName,
 } from './ComparisonParts'
 import { IntegrationHubSection } from './IntegrationHub'
+import { Dollars } from '@/components/global/shared/Dollars'
 
 /* -------------------------------------------------------------------------------------------------
  * Hero: the shared privacy model, then where the two part ways
@@ -119,7 +121,7 @@ function BotsVisual() {
             {t('Visitors')}
           </p>
           <p dir="ltr" className="mt-1 font-aeonik-pro text-[44px] leading-none tracking-tight text-foreground/70 tabular-nums">
-            4,210
+            <Digits>4,210</Digits>
           </p>
           <div className="mt-6 flex items-center gap-2 rounded-lg border border-dashed border-border px-3 py-3 text-[12px] text-muted-foreground">
             <EyeOff className="size-3.5 shrink-0" aria-hidden />
@@ -137,7 +139,7 @@ function BotsVisual() {
             {t('Visitors')}
           </p>
           <p dir="ltr" className="mt-1 font-aeonik-pro text-[44px] leading-none tracking-tight text-foreground tabular-nums">
-            4,210
+            <Digits>4,210</Digits>
           </p>
           <div className="mt-6 space-y-1.5">
             <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
@@ -183,8 +185,8 @@ function PlansVisual() {
             {t('Plausible Starter')}
           </span>
           <p className="mt-3 font-aeonik-pro text-[52px] leading-none tracking-tight text-foreground/70 tabular-nums" dir="ltr">
-            $9
-            <span className="text-[14px] text-muted-foreground">/mo</span>
+            <Dollars amount={9} />
+            <span className="text-[14px] text-muted-foreground">{t('/mo')}</span>
           </p>
           <ul className="mt-5 space-y-1.5 text-[12.5px] text-muted-foreground">
             <li>{t('10K pageviews a month')}</li>
@@ -198,8 +200,8 @@ function PlansVisual() {
             {t('Appwrite Free')}
           </span>
           <p className="mt-3 font-aeonik-pro text-[52px] leading-none tracking-tight text-foreground tabular-nums" dir="ltr">
-            $0
-            <span className="text-[14px] text-muted-foreground">/mo</span>
+            <Dollars amount={0} />
+            <span className="text-[14px] text-muted-foreground">{t('/mo')}</span>
           </p>
           <ul className="mt-5 space-y-1.5 text-[12.5px] text-muted-foreground">
             <li>{t('50K events a month')}</li>

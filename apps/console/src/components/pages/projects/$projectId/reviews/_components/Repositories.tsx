@@ -23,6 +23,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import {
   serviceHeaderIconOnlyButton,
@@ -623,7 +624,7 @@ function ReviewedRepositories({
             )}
             aside={t('{count} repositories').replace(
               '{count}',
-              total.toLocaleString(),
+              total.toLocaleString(getIntlLocale()),
             )}
           />
         }
@@ -753,7 +754,7 @@ function InstallationRepositories({
               )}
               aside={t('{count} repositories').replace(
                 '{count}',
-                total.toLocaleString(),
+                total.toLocaleString(getIntlLocale()),
               )}
             />
           }

@@ -9,6 +9,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Upload } from 'lucide-react'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 
 interface ImportZoneDialogProps {
@@ -127,7 +128,7 @@ export function ImportZoneDialog({
               {file && !error && (
                 <p className="text-[12px] text-muted-foreground">
                   {t('File selected:')} {file.name} (
-                  {(file.size / 1024).toFixed(2)} KB)
+                  {localizeDigits((file.size / 1024).toFixed(2))} KB)
                 </p>
               )}
             </div>

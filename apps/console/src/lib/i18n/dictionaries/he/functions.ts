@@ -760,4 +760,11 @@ export const heFunctionsDictionary: Record<string, string> = {
   "This function's Git installation can no longer reach its repository, so pushes can't deploy. If the repository was removed from the installation's repository access, add it back with Update repository access. If it was deleted or moved to another installation, disconnect it and connect it again.":
     'התקנת ה-Git של הפונקציה הזו כבר לא מגיעה ל-repo שלה, ולכן Push חדש לא ייפרס. אם ה-repo הוסר מהרשאות הגישה של ההתקנה, הוסיפו אותו חזרה דרך עדכון הגישה ל-repos. אם הוא נמחק או הועבר להתקנה אחרת, נתקו אותו וחברו אותו מחדש.',
   'View executions': 'הצגת הרצות',
+  'Replace all': 'החלפת הכול',
+  '1 required': '1 חובה',
+  '{count} required': '{count} חובה',
+  '1 configured': '1 הוגדרו',
+  '{count} configured': '{count} הוגדרו',
+  '1 active': '1 פעילים',
+  '{count} active': '{count} פעילים',
 }

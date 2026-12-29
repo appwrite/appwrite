@@ -449,7 +449,7 @@ export function InlineTableCell({
         blurEncryptedValue
           ? undefined
           : (title ??
-            (editable ? `${display} · Double-click to edit inline` : display))
+            (editable ? `${display} · ${t('Double-click to edit inline')}` : display))
       }
       onClick={(event) => {
         event.stopPropagation()

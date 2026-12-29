@@ -6,6 +6,7 @@
  * can't be used before the user tries it.
  */
 
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { AIProviderType, AIRegion, type Models } from '@appwrite.io/console'
 
 /** Types a project can create a provider of. `appwrite` is built in. */
@@ -185,6 +186,6 @@ export function joinModel(providerId: string, modelId: string): string {
 export function formatAIListTotal(total: number): string {
   return total >= AI_LIST_TOTAL_LIMIT
     ? `${AI_LIST_TOTAL_LIMIT.toLocaleString('en-US').replace(/,/g, '')}+`
-    : total.toLocaleString()
+    : total.toLocaleString(getIntlLocale())
 }
 

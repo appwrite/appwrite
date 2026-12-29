@@ -16,6 +16,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { sdk } from '@/lib/appwrite/sdk'
 import { ID } from '@appwrite.io/console'
 import { cn } from '@/lib/utils'
@@ -364,7 +365,7 @@ export function BucketsSidebar({
             <span className="shrink-0 tabular-nums">
               {total === 0
                 ? `0 ${t('buckets')}`
-                : `${(page - 1) * SIDEBAR_PAGE_SIZE + 1}-${Math.min(page * SIDEBAR_PAGE_SIZE, total)} ${t('of')} ${total.toLocaleString()} ${t('buckets')}`}
+                : `${(page - 1) * SIDEBAR_PAGE_SIZE + 1}-${Math.min(page * SIDEBAR_PAGE_SIZE, total)} ${t('of')} ${total.toLocaleString(getIntlLocale())} ${t('buckets')}`}
             </span>
             {total > SIDEBAR_PAGE_SIZE ? (
               <div className="flex items-center gap-0.5">

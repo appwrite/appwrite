@@ -60,7 +60,7 @@ export function SiteVariablesCard({
       createMutation={createMutation}
       updateMutation={updateMutation}
       deleteMutation={deleteMutation}
-      scopeLabel={t('Site')}
+      scopeLabel="Site"
       page={page}
       limit={limit}
       onPageChange={setPage}

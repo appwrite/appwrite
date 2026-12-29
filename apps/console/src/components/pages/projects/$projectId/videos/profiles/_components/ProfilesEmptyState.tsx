@@ -6,6 +6,7 @@ import {
   ProductEmptyStateVisual,
   type ProductEmptyStateStep,
 } from '@/components/global/shared/ProductEmptyState'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -87,7 +88,7 @@ function LadderVisual() {
                 </span>
               </div>
               <span className="text-end text-muted-foreground">
-                <span className="text-foreground">{rung.video}</span>
+                <span className="text-foreground">{localizeDigits(rung.video)}</span>
                 <span className="block">{rung.audio}</span>
               </span>
             </li>

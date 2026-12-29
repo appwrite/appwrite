@@ -5,6 +5,8 @@ import type { DateRange } from 'react-day-picker'
 import { WafRuleAction } from '@appwrite.io/console'
 import { Activity, Loader2, Shield, Target, Timer } from 'lucide-react'
 import { DateRangePicker } from '@/components/global/shared/DateRangePicker'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import {
   DEFAULT_USAGE_CHART_INTERVAL,
   resolveUsageChartIntervalForRange,
@@ -279,7 +281,7 @@ export function RuleImpactPreview({
                 <span className="text-[11px]">{t('Matched requests')}</span>
               </div>
               <p className="text-[18px] font-semibold tabular-nums text-foreground">
-                {hideImpactValues ? '-' : summary.matched.toLocaleString()}
+                {hideImpactValues ? '-' : summary.matched.toLocaleString(getIntlLocale())}
               </p>
             </div>
             <div className="rounded-lg border border-border bg-muted/20 p-3">
@@ -288,7 +290,7 @@ export function RuleImpactPreview({
                 <span className="text-[11px]">{t('Share of traffic')}</span>
               </div>
               <p className="text-[18px] font-semibold tabular-nums text-foreground">
-                {hideImpactValues ? '-' : `${(summary.rate * 100).toFixed(1)}%`}
+                {hideImpactValues ? '-' : `${localizeDigits((summary.rate * 100).toFixed(1))}%`}
               </p>
             </div>
           </div>
@@ -308,7 +310,7 @@ export function RuleImpactPreview({
                 <p className="text-[18px] font-semibold tabular-nums text-foreground">
                   {showActivityPlaceholder || !activity
                     ? '-'
-                    : activity.total.toLocaleString()}
+                    : activity.total.toLocaleString(getIntlLocale())}
                 </p>
               </div>
               {isChallenge ? (
@@ -429,7 +431,7 @@ export function RuleImpactPreview({
             errorMessage={t(
               'Could not load this breakdown for the selected period.',
             )}
-            formatValue={(value) => value.toLocaleString()}
+            formatValue={(value) => value.toLocaleString(getIntlLocale())}
           />
         </div>
       ))}

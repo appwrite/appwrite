@@ -1,3 +1,4 @@
+import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { motion, useReducedMotion } from 'motion/react'
 import { useId, useMemo } from 'react'
@@ -72,6 +73,7 @@ export function InitGiveawayRaffleWheel({
   emptyMessage = 'No one is online right now.',
   className,
 }: InitGiveawayRaffleWheelProps) {
+  const t = useT()
   const reduceMotion = useReducedMotion()
   const clipId = `raffle-wheel-${useId().replace(/:/g, '')}`
   const count = wheelSegments.length
@@ -112,7 +114,7 @@ export function InitGiveawayRaffleWheel({
         style={{ width: WHEEL_SIZE, height: WHEEL_SIZE }}
       >
         <p className="max-w-[200px] text-center text-[13px] text-muted-foreground">
-          {emptyMessage}
+          {t(emptyMessage)}
         </p>
       </div>
     )
@@ -146,7 +148,7 @@ export function InitGiveawayRaffleWheel({
             viewBox={`0 0 ${WHEEL_SIZE} ${WHEEL_SIZE}`}
             className="size-full"
             role="img"
-            aria-label="Giveaway raffle wheel"
+            aria-label={t('Giveaway raffle wheel')}
           >
             <defs>
               <clipPath id={clipId}>

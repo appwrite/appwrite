@@ -23,6 +23,7 @@ import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import type { ReviewLearning } from '@/lib/appwrite/reviews'
 import {
   useDeleteReviewLearning,
@@ -193,7 +194,7 @@ export function Learnings({
             </p>
           </div>
           <span className="text-[13px] text-muted-foreground">
-            {t('{count} learnings').replace('{count}', total.toLocaleString())}
+            {t('{count} learnings').replace('{count}', total.toLocaleString(getIntlLocale()))}
           </span>
         </div>
         <div className="border-t border-border" />

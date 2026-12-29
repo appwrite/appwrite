@@ -301,10 +301,12 @@ export function AccountPaymentMethods({
                             </p>
                             {method.expiryMonth && method.expiryYear && (
                               <p className="text-[11px] text-muted-foreground mt-0.5">
-                                {t('Expires')}{' '}
-                                {formatCardExpiry(
-                                  method.expiryMonth,
-                                  method.expiryYear,
+                                {t('Expires {date}').replace(
+                                  '{date}',
+                                  formatCardExpiry(
+                                    method.expiryMonth,
+                                    method.expiryYear,
+                                  ),
                                 )}
                               </p>
                             )}

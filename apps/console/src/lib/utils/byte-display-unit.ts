@@ -3,6 +3,7 @@ import {
   pickUnitWithSmallestIntegerValue,
   type UnitScale,
 } from '@/lib/utils/pick-display-unit'
+import { localizeDigits } from '@/lib/i18n/currency'
 
 export type DecimalByteUnit = 'bytes' | 'KB' | 'MB' | 'GB' | 'TB'
 export type BinaryByteUnit = 'bytes' | 'kb' | 'mb' | 'gb' | 'tb'
@@ -78,7 +79,7 @@ function formatByteDisplayValue(
     return `${value} ${unitLabel}`
   }
 
-  return `${parseFloat(value.toFixed(2))} ${unitLabel}`
+  return localizeDigits(`${parseFloat(value.toFixed(2))} ${unitLabel}`)
 }
 
 export function formatDecimalBytes(bytes: number | bigint): string {

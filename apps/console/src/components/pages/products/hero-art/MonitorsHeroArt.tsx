@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import {
   Bell,
   Gauge,
@@ -122,7 +123,7 @@ function ChartPanel() {
               dir="ltr"
               className="font-aeonik-pro text-[22px] leading-none tracking-tight text-rose-600 dark:text-rose-400"
             >
-              6.2 GB
+              <Digits>6.2 GB</Digits>
             </span>
             <span className="text-[10.5px] text-muted-foreground">
               {t('1.2× the threshold')}
@@ -143,9 +144,9 @@ function ChartPanel() {
         dir="ltr"
         className="mt-2 flex justify-between text-[9.5px] text-muted-foreground"
       >
-        <span>12 AM</span>
-        <span>12 PM</span>
-        <span>11 PM</span>
+        <span>{t('12 AM')}</span>
+        <span>{t('12 PM')}</span>
+        <span>{t('11 PM')}</span>
       </p>
     </ArtPanel>
   )
@@ -207,7 +208,7 @@ export function MonitorsHeroArt() {
                   dir="ltr"
                   className="block truncate font-mono text-[10px] text-muted-foreground"
                 >
-                  {item.detail}
+                  {t(item.detail)}
                 </span>
               </span>
             </ArtPanel>

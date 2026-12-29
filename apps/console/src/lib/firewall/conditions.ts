@@ -1,4 +1,5 @@
 import { Query } from '@appwrite.io/console'
+import { translate } from '@/lib/i18n/translate'
 export {
   FIREWALL_RESOURCE_TYPES,
   type FirewallResourceType,
@@ -734,15 +735,15 @@ export function formatConditionSummary(
   const dynamic = splitDynamicAttribute(condition.attribute)
   const attr = dynamic
     ? `${
-        FIREWALL_CONDITION_ATTRIBUTES.find((a) => a.value === dynamic.attribute)
-          ?.label ?? dynamic.attribute
+        translate(FIREWALL_CONDITION_ATTRIBUTES.find((a) => a.value === dynamic.attribute)
+          ?.label ?? dynamic.attribute)
       } "${dynamic.key}"`
-    : (FIREWALL_CONDITION_ATTRIBUTES.find(
+    : translate(FIREWALL_CONDITION_ATTRIBUTES.find(
         (a) => a.value === condition.attribute,
       )?.label ?? condition.attribute)
   const op =
-    FIREWALL_CONDITION_OPERATORS.find((o) => o.value === condition.operator)
-      ?.label ?? condition.operator
+    translate(FIREWALL_CONDITION_OPERATORS.find((o) => o.value === condition.operator)
+      ?.label ?? condition.operator)
   const value = condition.values.join(', ')
   return value ? `${attr} ${op} ${value}` : `${attr} ${op}`
 }

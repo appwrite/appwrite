@@ -33,6 +33,7 @@ import {
   type MouseEvent,
 } from 'react'
 import { toast } from 'sonner'
+import { useT } from '@/lib/i18n/translate'
 
 type PostgresInlineTableCellProps = {
   tableId: string
@@ -63,6 +64,7 @@ export function PostgresInlineTableCell({
   onCancelDrawerOpen,
   onCellClick,
 }: PostgresInlineTableCellProps) {
+  const t = useT()
   const editSession = usePostgresRowsEditSession()
   const [isEditing, setIsEditing] = useState(false)
   const [draft, setDraft] = useState('')
@@ -98,7 +100,7 @@ export function PostgresInlineTableCell({
   const shownDir = isSpreadsheetRtlText(shownTitle) ? 'rtl' : undefined
   const cellTitle =
     editable
-      ? `${shownTitle} · Double-click to edit inline`
+      ? `${shownTitle} · ${t('Double-click to edit inline')}`
       : shownTitle
 
   const startEditing = useCallback(

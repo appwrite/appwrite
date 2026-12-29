@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { History } from 'lucide-react'
 import {
   ArtIconBadge,
@@ -53,13 +54,13 @@ export function PostgresBackupsVisual() {
                 dir="ltr"
                 className="min-w-0 truncate font-mono text-[11px] text-foreground"
               >
-                {snapshot.taken}
+                {t(snapshot.taken)}
               </span>
               <span
                 dir="ltr"
                 className="ms-auto shrink-0 font-mono text-[10px] text-muted-foreground"
               >
-                {snapshot.size}
+                <Digits>{snapshot.size}</Digits>
               </span>
             </ArtPanel>
           </div>

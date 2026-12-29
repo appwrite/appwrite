@@ -473,7 +473,7 @@ export function TemplateConfigView({ templateParam }: TemplateConfigViewProps) {
             <div className="relative h-full w-full overflow-hidden rounded-lg ring-1 ring-border bg-muted/30">
               <FadeImage
                 src={screenshotUrl}
-                alt={`${template.name} preview`}
+                alt={`${template.name} ${t('preview')}`}
                 className="absolute inset-0 h-full w-full object-cover object-top"
               />
             </div>
@@ -529,7 +529,9 @@ export function TemplateConfigView({ templateParam }: TemplateConfigViewProps) {
               {t('Variables')}
             </span>
             <span className="text-[12px] text-foreground">
-              {template.variables.length} {t('required')}
+              {template.variables.length === 1
+                ? t('1 required')
+                : t('{count} required').replace('{count}', String(template.variables.length))}
             </span>
           </div>
         )}
@@ -915,7 +917,7 @@ export function TemplateConfigView({ templateParam }: TemplateConfigViewProps) {
                     setVariables(newVars)
                   }}
                   placeholder={
-                    templateVar?.placeholder || `Enter ${variable.key}`
+                    templateVar?.placeholder || `${t('Enter')} ${variable.key}`
                   }
                   type={variable.secret ? 'password' : 'text'}
                   className="h-9 text-[13px] font-mono"

@@ -14,6 +14,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { Label } from '@/components/ui/label'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { cn } from '@/lib/utils'
 import { coerceTrimmedString } from '@/lib/databases/dedicated-database-status'
 import { useT } from '@/lib/i18n/translate'
@@ -84,7 +85,7 @@ export function MysqlSchemaSelector({
     return () => observer.disconnect()
   }, [hasNextPage, isFetchingNextPage, onLoadMore, open])
 
-  const displayValue = coerceTrimmedString(value) || 'Select schema'
+  const displayValue = coerceTrimmedString(value) || t('Select schema')
   const showInitialLoading = isLoading && schemas.length === 0
 
   const selector = (
@@ -175,8 +176,8 @@ export function MysqlSchemaSelector({
               </CommandList>
               {total > schemas.length ? (
                 <div className="border-t border-border px-3 py-2 text-[11px] tabular-nums text-muted-foreground">
-                  Showing {schemas.length.toLocaleString()} of{' '}
-                  {total.toLocaleString()} schemas
+                  {t('Showing')} {schemas.length.toLocaleString(getIntlLocale())} {t('of')}{' '}
+                  {total.toLocaleString(getIntlLocale())} {t('schemas')}
                 </div>
               ) : null}
             </Command>

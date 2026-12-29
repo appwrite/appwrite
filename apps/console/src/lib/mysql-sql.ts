@@ -1,4 +1,6 @@
 import type { Models } from '@appwrite.io/console' // pragma: allowlist secret
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { quoteMysqlIdentifier } from '@/lib/mysql-database-routes'
 
 const MYSQL_SYSTEM_SCHEMAS = `('mysql', 'information_schema', 'performance_schema', 'sys')`
@@ -763,7 +765,7 @@ export function readMysqlRowString(
 }
 
 export function formatMysqlRowCount(count: number): string {
-  const formatted = count.toLocaleString()
+  const formatted = count.toLocaleString(getIntlLocale())
   return `${formatted} row${count === 1 ? '' : 's'}`
 }
 
@@ -778,7 +780,7 @@ export function formatMysqlQueryDurationMs(ms: number): string {
   }
   const seconds = ms / 1000
   if (seconds < 60) {
-    return seconds < 10 ? `${seconds.toFixed(2)} s` : `${seconds.toFixed(1)} s`
+    return seconds < 10 ? `${localizeDigits(seconds.toFixed(2))} s` : `${localizeDigits(seconds.toFixed(1))} s`
   }
   const minutes = Math.floor(seconds / 60)
   const remainingSeconds = seconds % 60

@@ -1,4 +1,5 @@
 import { GitPullRequest, MessageSquareWarning } from 'lucide-react'
+import { useT } from '@/lib/i18n/translate'
 import { PRODUCT_REGISTRY } from '@/lib/products/registry'
 import { CoverCard, InitDayCover } from './InitDayCover'
 
@@ -18,6 +19,7 @@ const GIT_PROVIDERS = [
  * supported Git provider.
  */
 export function ReviewsDayVisual() {
+  const t = useT()
   const SitesIcon = PRODUCT_REGISTRY.sites.icon
   const FunctionsIcon = PRODUCT_REGISTRY.functions.icon
   const sources = [
@@ -37,7 +39,7 @@ export function ReviewsDayVisual() {
             className="flex items-center gap-[0.35em] rounded-[0.4em] border border-white/12 bg-white/5 px-[0.5em] py-[0.2em] text-[0.9em] text-white/85"
           >
             <Icon className="size-[1em] text-[var(--brand-cta)]" aria-hidden />
-            {name}
+            {t(name)}
           </span>
         ))}
         <span className="flex items-center gap-[0.45em] rounded-[0.4em] border border-white/12 bg-white/5 px-[0.5em] py-[0.3em]">
@@ -59,7 +61,7 @@ export function ReviewsDayVisual() {
             className="size-[1.3em] text-emerald-400"
             aria-hidden
           />
-          <span className="font-medium text-white">Retry sign-in</span>
+          <span className="font-medium text-white">{t('Retry sign-in')}</span>
           <span className="font-mono text-[0.85em] text-white/50">#482</span>
         </div>
         <div className="p-[0.8em]">
@@ -83,7 +85,7 @@ export function ReviewsDayVisual() {
               Appwrite Reviews
             </p>
             <p className="mt-[0.4em] text-white/75">
-              This loop never stops on a wrong password.
+              {t('This loop never stops on a wrong password.')}
             </p>
           </div>
         </div>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { MarketingHeroSection } from '@/components/pages/marketing/MarketingSections'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useT } from '@/lib/i18n/translate'
 import {
   formatThreadsTotal,
   getThreads,
@@ -27,6 +28,7 @@ export function View({
   q: loaderQuery = '',
   tags: loaderTags,
 }: ViewProps) {
+  const t = useT()
   const navigate = useNavigate()
   const [query, setQuery] = useState(loaderQuery)
   const [selectedTags, setSelectedTags] = useState(loaderTags)
@@ -117,16 +119,16 @@ export function View({
                     handleSearch(event.currentTarget.value, selectedTags)
                   }
                 }}
-                placeholder="Search for threads..."
+                placeholder={t('Search for threads...')}
                 className="ps-9"
-                aria-label="Search for threads..."
+                aria-label={t('Search for threads...')}
               />
             </div>
           </div>
 
           {threads.length > 0 ? (
             <p className="mt-6 text-[13px] text-muted-foreground" aria-live="polite">
-              Found {formatThreadsTotal(total)} results.
+              {t('Found {count} results.').replace('{count}', formatThreadsTotal(total))}
             </p>
           ) : null}
 
@@ -138,10 +140,10 @@ export function View({
             ) : (
               <div className="rounded-xl border border-border bg-card/50 px-6 py-12 text-center">
                 <p className="text-[15px] font-medium text-foreground">
-                  No support threads found
+                  {t('No support threads found')}
                 </p>
                 <p className="mt-2 text-[13px] text-muted-foreground">
-                  Try adjusting your search or clearing filters.
+                  {t('Try adjusting your search or clearing filters.')}
                 </p>
                 <Button
                   type="button"
@@ -153,7 +155,7 @@ export function View({
                     handleSearch('', [])
                   }}
                 >
-                  Clear search
+                  {t('Clear search')}
                 </Button>
               </div>
             )}
@@ -167,7 +169,7 @@ export function View({
                 disabled={loadingMore}
                 onClick={() => void handleLoadMore()}
               >
-                Load more
+                {t('Load more')}
               </Button>
             </div>
           ) : null}

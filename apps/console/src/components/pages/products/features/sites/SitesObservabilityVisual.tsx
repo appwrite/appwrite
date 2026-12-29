@@ -1,10 +1,12 @@
 'use client'
 
+import { Digits } from '@/components/global/shared/Dollars'
 import { useMemo, useState } from 'react'
 import { subDays } from 'date-fns'
 import { Badge } from '@/components/ui/badge'
 import { ArtLiveDot, ArtPanel, riseStyle } from '@/components/pages/products/_components/ArtParts'
 import { formatLocalizedDate } from '@/lib/i18n/date-format'
+import { useI18n } from '@/lib/i18n'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -119,13 +121,14 @@ function buildChartPaths(points: readonly number[]) {
 
 function TrafficPanel() {
   const t = useT()
+  const { language } = useI18n()
   const [activeMetric, setActiveMetric] = useState<MetricId>('requests')
   const metric = METRICS.find((item) => item.id === activeMetric) ?? METRICS[0]
   const paths = useMemo(() => buildChartPaths(metric.points), [metric.points])
   const dateLabels = useMemo(() => {
     const today = new Date()
-    return [29, 15, 0].map((daysAgo) => formatLocalizedDate(subDays(today, daysAgo), 'MMM d'))
-  }, [])
+    return [29, 15, 0].map((daysAgo) => formatLocalizedDate(subDays(today, daysAgo), 'MMM d', language))
+  }, [language])
 
   return (
     <div className="relative min-w-0 pb-6 sm:pb-12">
@@ -152,7 +155,7 @@ function TrafficPanel() {
                   isActive ? 'text-[var(--tone-ink)]' : 'text-foreground',
                 )}
               >
-                {item.total}
+                <Digits>{item.total}</Digits>
               </p>
             </button>
           )
@@ -269,7 +272,7 @@ function LogsPanel() {
               <span dir="ltr" className="min-w-0 flex-1 truncate text-start font-mono text-[11px] text-foreground">
                 {log.path}
               </span>
-              <span dir="ltr" className="shrink-0 font-mono text-[10px] text-muted-foreground">{log.duration}</span>
+              <span dir="ltr" className="shrink-0 font-mono text-[10px] text-muted-foreground"><Digits>{log.duration}</Digits></span>
             </div>
           )
         })}

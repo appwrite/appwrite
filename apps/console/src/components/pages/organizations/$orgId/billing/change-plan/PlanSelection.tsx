@@ -27,6 +27,7 @@ import {
   getUpgradePlanSelectAnalyticsAction,
 } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
+import { formatDollars } from '@/lib/i18n/currency'
 
 const ENTERPRISE_INTRO =
   'Custom plans for teams that need negotiated limits, compliance, premium support, and tailored billing.'
@@ -395,9 +396,11 @@ export function PlanSelection({
 
                     <div className="text-[13px] font-medium text-foreground">
                       {price > 0 ? (
-                        <span>${price.toFixed(2)} {t('per month')}</span>
+                        <span>
+                          {formatDollars(price.toFixed(2))} {t('per month')}
+                        </span>
                       ) : (
-                        <span>$0.00</span>
+                        <span>{formatDollars('0.00')}</span>
                       )}
                     </div>
                   </div>

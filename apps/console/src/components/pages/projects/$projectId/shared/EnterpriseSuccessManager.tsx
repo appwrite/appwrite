@@ -76,7 +76,7 @@ export function EnterpriseSuccessManager({
             <h4 className="text-[14px] font-medium text-foreground">
               {manager.name}
             </h4>
-            <p className="text-[13px] text-muted-foreground">{manager.title}</p>
+            <p className="text-[13px] text-muted-foreground">{t(manager.title)}</p>
             <a
               href={`mailto:${manager.email}`}
               className="mt-1 inline-flex items-center gap-1.5 link-neutral text-[12px]"

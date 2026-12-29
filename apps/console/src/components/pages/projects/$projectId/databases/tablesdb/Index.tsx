@@ -439,7 +439,7 @@ export function IndexDrawer({
             {/* Columns */}
             <div className="space-y-3">
               <Label className="text-[12px] font-medium">
-                Columns <span className="text-destructive">*</span>
+                {t('Columns')} <span className="text-destructive">*</span>
               </Label>
               {formData.columns.map((columnEntry, index) => (
                 <div

@@ -2,6 +2,7 @@ import { Copy, Server } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { productBentoContainer, productBentoIdle } from '@/components/pages/home/product-bento/MockSyntax'
+import { useT } from '@/lib/i18n/translate'
 
 const COMPATIBLE_TOOLS = [
   { id: 'rclone', name: 'rclone', iconSrc: '/icons/rclone.svg' },
@@ -21,6 +22,7 @@ function MockCredentialRow({
   masked?: boolean
   delayMs?: number
 }) {
+  const t = useT()
   return (
     <div
       className={cn(
@@ -31,7 +33,7 @@ function MockCredentialRow({
       style={{ transitionDelay: `${delayMs}ms` }}
     >
       <p className="text-[9px] uppercase tracking-wider text-muted-foreground sm:text-[10px]">
-        {label}
+        {t(label)}
       </p>
       <div className="mt-1 flex items-center gap-1.5">
         <p
@@ -49,6 +51,7 @@ function MockCredentialRow({
 }
 
 export function S3StorageDayVisual() {
+  const t = useT()
   return (
     <div className="absolute inset-0 flex flex-col overflow-hidden">
       <div
@@ -65,10 +68,10 @@ export function S3StorageDayVisual() {
               </span>
               <div className="min-w-0">
                 <p className={cn('text-[11px] font-medium sm:text-[12px]', productBentoIdle.text)}>
-                  S3-compatible access
+                  {t('S3-compatible access')}
                 </p>
                 <p className="mt-0.5 text-[10px] text-muted-foreground sm:text-[11px]">
-                  Project-scoped endpoint with SigV4 signing
+                  {t('Project-scoped endpoint with SigV4 signing')}
                 </p>
               </div>
             </div>
@@ -102,7 +105,7 @@ export function S3StorageDayVisual() {
 
           <div style={{ transitionDelay: '120ms' }}>
             <p className="mb-1.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-[10px]">
-              Works with
+              {t('Works with')}
             </p>
             <div className="grid grid-cols-2 gap-1.5">
               {COMPATIBLE_TOOLS.map((tool, index) => (

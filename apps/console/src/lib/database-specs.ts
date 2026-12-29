@@ -5,7 +5,8 @@
 
 import type { Models } from '@appwrite.io/console'
 import { DatabaseType } from '@/lib/databases/database-type'
-import { formatDedicatedMonthlyPrice } from '@/lib/database-create-pricing'
+import { formatDedicatedMonthlyPrice } from '@/lib/database-price-format'
+import { localizeDigits } from '@/lib/i18n/currency'
 
 export type SpecOption = {
   id: string
@@ -465,7 +466,7 @@ export function formatDedicatedSpecCpu(millicores: number): string {
   if (millicores <= 0) return '-'
   const cores = millicores / 1000
   const label =
-    Number.isInteger(cores) ? String(cores) : cores.toFixed(1).replace(/\.0$/, '')
+    Number.isInteger(cores) ? String(cores) : localizeDigits(cores.toFixed(1).replace(/\.0$/, ''))
   return `${label}-core`
 }
 
@@ -475,7 +476,9 @@ export function formatDedicatedSpecMemory(memoryMb: number): string {
     return `${memoryMb / 1024} GB`
   }
   if (memoryMb >= 1024) {
-    return `${(memoryMb / 1024).toFixed(1).replace(/\.0$/, '')} GB`
+    return localizeDigits(
+      `${(memoryMb / 1024).toFixed(1).replace(/\.0$/, '')} GB`,
+    )
   }
   return `${memoryMb} MB`
 }
@@ -486,7 +489,9 @@ export function formatDedicatedSpecStorage(storageGb: number): string {
     return `${storageGb / 1024} TB`
   }
   if (storageGb >= 1024) {
-    return `${(storageGb / 1024).toFixed(1).replace(/\.0$/, '')} TB`
+    return localizeDigits(
+      `${(storageGb / 1024).toFixed(1).replace(/\.0$/, '')} TB`,
+    )
   }
   return `${storageGb} GB`
 }

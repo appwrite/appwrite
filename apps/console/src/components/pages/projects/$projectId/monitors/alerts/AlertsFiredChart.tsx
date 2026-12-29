@@ -29,7 +29,8 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useUsageChartBrushSelect } from '@/hooks/use-usage-chart-brush'
 import type { MonitorSeverity } from '@/lib/appwrite/monitors'
-import { formatLocalizedDate } from '@/lib/i18n/date-format'
+import { formatLocalizedDate, getIntlLocale } from '@/lib/i18n/date-format'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
 import { useProjectAlertsFiredChart } from '@/lib/react-query/hooks'
@@ -152,7 +153,7 @@ export function AlertsFiredChart({ projectId }: { projectId: string }) {
                     )}
                   >
                     {changePercent > 0 ? '+' : ''}
-                    {changePercent}% {t('vs previous period')}
+                    {localizeDigits(String(changePercent))}% {t('vs previous period')}
                   </span>
                 )}
               </UsageChartRefreshingOverlay>
@@ -184,7 +185,7 @@ export function AlertsFiredChart({ projectId }: { projectId: string }) {
                   <ChartSeriesDot color={level.color} />
                   {t(level.label)}
                   <span className="tabular-nums text-foreground">
-                    {levelTotals[level.value].toLocaleString()}
+                    {levelTotals[level.value].toLocaleString(getIntlLocale())}
                   </span>
                 </li>
               ))}
@@ -391,14 +392,14 @@ function AlertsTooltip({
             {t(level.label)}
           </span>
           <span className="tabular-nums text-foreground">
-            {point[level.value].toLocaleString()}
+            {point[level.value].toLocaleString(getIntlLocale())}
           </span>
         </div>
       ))}
       <div className="mt-1 flex justify-between gap-6 border-t border-border pt-1">
         <span className="text-muted-foreground">{t('Total')}</span>
         <span className="font-medium tabular-nums text-foreground">
-          {point.total.toLocaleString()}
+          {point.total.toLocaleString(getIntlLocale())}
         </span>
       </div>
     </div>

@@ -31,6 +31,7 @@ import {
 import { IntegrationHubSection } from './IntegrationHub'
 import { OpenSourceSection } from './OpenSource'
 import { PlatformBreadthSection } from './PlatformBreadth'
+import { Dollars } from '@/components/global/shared/Dollars'
 
 /* -------------------------------------------------------------------------------------------------
  * Hero: sign-in card
@@ -172,8 +173,8 @@ function PriceGap() {
             {t('Auth0 B2C Essentials')}
           </p>
           <p className="mt-3 font-aeonik-pro text-[52px] leading-none tracking-tight text-foreground/60 tabular-nums" dir="ltr">
-            ${auth0Cost.toLocaleString('en-US')}
-            <span className="text-[14px] text-muted-foreground">/mo</span>
+            <Dollars amount={auth0Cost} />
+            <span className="text-[14px] text-muted-foreground">{t('/mo')}</span>
           </p>
           <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-muted/50">
             <div className="h-full rounded-full bg-foreground/35 transition-[width] duration-500 ease-out" style={fillStyle(100, 0)} />
@@ -186,8 +187,8 @@ function PriceGap() {
             {t('Appwrite Pro')}
           </p>
           <p className="mt-3 font-aeonik-pro text-[52px] leading-none tracking-tight text-foreground tabular-nums" dir="ltr">
-            ${APPWRITE_PRO_PRICE}
-            <span className="text-[14px] text-muted-foreground">/mo</span>
+            <Dollars amount={APPWRITE_PRO_PRICE} />
+            <span className="text-[14px] text-muted-foreground">{t('/mo')}</span>
           </p>
           <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-muted/50">
             <div
@@ -306,7 +307,7 @@ function ImportSnippet() {
 const MIGRATION_STEPS = [
   { title: 'Export', description: 'Request a password hash export from Auth0. Hashes use bcrypt.' },
   { title: 'Import', description: 'Create users with the Users API and their existing bcrypt hashes.' },
-  { title: 'Upgrade', description: 'Each password is rehashed with Argon2 on the next successful sign-in.' },
+  { title: 'Upgrade hashes', description: 'Each password is rehashed with Argon2 on the next successful sign-in.' },
   { title: 'Cut over', description: 'Optionally keep Auth0 as an OAuth provider in Appwrite during the switch.' },
 ]
 

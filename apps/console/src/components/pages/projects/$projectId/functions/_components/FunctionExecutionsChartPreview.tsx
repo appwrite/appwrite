@@ -15,6 +15,7 @@ import {
   Tooltip,
   YAxis,
 } from 'recharts'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { CHART_ANIMATION_DISABLED } from '@/lib/usage/chart-animation'
 import { cn } from '@/lib/utils'
 import { USAGE_CHART_FADE_IN_CLASS_NAME } from '@/lib/usage/usage-chart-loading'
@@ -321,7 +322,7 @@ export function FunctionExecutionsChartPreview({
                     fadeClassName,
                   )}
                 >
-                  {executionsTotal.toLocaleString()}
+                  {executionsTotal.toLocaleString(getIntlLocale())}
                 </span>
               </span>
               <span className="inline-flex items-center gap-1.5 text-[12px] font-medium leading-none text-muted-foreground">

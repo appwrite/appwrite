@@ -35,7 +35,7 @@ const DOMAIN_RULES: DomainRule[] = [
     rule: 'Generated · active deployment',
     icon: Sparkles,
     badge: 'success',
-    label: 'Live',
+    label: 'Online',
     className: 'end-0 top-[14%]',
   },
   {

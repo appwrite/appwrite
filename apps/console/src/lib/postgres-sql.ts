@@ -1,4 +1,6 @@
 import type { Models } from '@appwrite.io/console'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { quotePostgresIdentifier } from '@/lib/postgres-database-routes'
 
 const POSTGRES_NAMESPACE_SYSTEM_FILTER = `
@@ -791,7 +793,7 @@ export function executionResultRows<T extends Record<string, unknown>>(
 }
 
 export function formatPostgresRowCount(count: number): string {
-  const formatted = count.toLocaleString()
+  const formatted = count.toLocaleString(getIntlLocale())
   return `${formatted} row${count === 1 ? '' : 's'}`
 }
 
@@ -806,7 +808,7 @@ export function formatPostgresQueryDurationMs(ms: number): string {
   }
   const seconds = ms / 1000
   if (seconds < 60) {
-    return seconds < 10 ? `${seconds.toFixed(2)} s` : `${seconds.toFixed(1)} s`
+    return seconds < 10 ? `${localizeDigits(seconds.toFixed(2))} s` : `${localizeDigits(seconds.toFixed(1))} s`
   }
   const minutes = Math.floor(seconds / 60)
   const remainingSeconds = seconds % 60

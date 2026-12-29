@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/breadcrumb'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useT } from '@/lib/i18n/translate'
 import { cleanThreadRoleLabel } from '@/lib/threads/content'
 import type { ThreadsAuthorLoaderData } from '@/lib/threads/types'
 import { ThreadCard } from './_components/ThreadCard'
@@ -18,6 +19,7 @@ import { ThreadsPreFooter } from './_components/ThreadsPreFooter'
 type AuthorViewProps = ThreadsAuthorLoaderData
 
 export function AuthorView({ author, threads, total }: AuthorViewProps) {
+  const t = useT()
   const roles = Array.from(
     new Set((author.roles ?? []).map(cleanThreadRoleLabel).filter(Boolean)),
   )
@@ -29,7 +31,7 @@ export function AuthorView({ author, threads, total }: AuthorViewProps) {
           <Button variant="ghost" size="sm" className="-ms-2 mb-6 h-8 px-2" asChild>
             <Link to="/threads">
               <ArrowLeft className="me-1.5 h-4 w-4" />
-              Back
+              {t('Back')}
             </Link>
           </Button>
 
@@ -38,7 +40,7 @@ export function AuthorView({ author, threads, total }: AuthorViewProps) {
               <BreadcrumbItem>
                 <BreadcrumbLink asChild>
                   <Link to="/threads" className="cursor-pointer">
-                    Threads
+                    {t('Threads')}
                   </Link>
                 </BreadcrumbLink>
               </BreadcrumbItem>
@@ -77,13 +79,13 @@ export function AuthorView({ author, threads, total }: AuthorViewProps) {
                   <span className="font-aeonik-pro text-[22px] font-normal text-foreground">
                     {author.thread_count}
                   </span>
-                  <span className="text-[12px] text-muted-foreground">Threads</span>
+                  <span className="text-[12px] text-muted-foreground">{t('Threads')}</span>
                 </li>
                 <li className="flex flex-col gap-1">
                   <span className="font-aeonik-pro text-[22px] font-normal text-foreground">
                     {author.reply_count}
                   </span>
-                  <span className="text-[12px] text-muted-foreground">Replies</span>
+                  <span className="text-[12px] text-muted-foreground">{t('Replies')}</span>
                 </li>
               </ul>
             </div>
@@ -91,11 +93,11 @@ export function AuthorView({ author, threads, total }: AuthorViewProps) {
 
           <div className="mt-10 flex items-center gap-3">
             <h2 className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
-              Threads
+              {t('Threads')}
             </h2>
             {total > threads.length ? (
               <span className="text-[12px] text-muted-foreground">
-                Showing {threads.length} of {total}
+                {t('Showing')} {threads.length} {t('of')} {total}
               </span>
             ) : null}
           </div>
@@ -106,7 +108,7 @@ export function AuthorView({ author, threads, total }: AuthorViewProps) {
                 <ThreadCard key={thread.$id} thread={thread} />
               ))
             ) : (
-              <p className="text-[13px] text-muted-foreground">No threads yet.</p>
+              <p className="text-[13px] text-muted-foreground">{t('No threads yet.')}</p>
             )}
           </div>
         </div>

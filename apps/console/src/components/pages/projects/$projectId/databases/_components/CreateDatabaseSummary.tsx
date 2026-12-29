@@ -8,10 +8,8 @@ import { isBetaDatabaseType } from '@/lib/databases/database-type-display'
 import { cn } from '@/lib/utils'
 import type { Models } from '@appwrite.io/console'
 import { isServerlessDatabaseSpecId, type SpecOption } from '@/lib/database-specs'
-import {
-  formatDedicatedMonthlyPrice,
-  type DedicatedDatabaseMonthlyCost,
-} from '@/lib/database-create-pricing'
+import { type DedicatedDatabaseMonthlyCost } from '@/lib/database-create-pricing'
+import { formatDedicatedMonthlyPrice } from '@/lib/database-price-format'
 import {
   formatDatabaseOperationOverageRate,
   getPlanDatabaseOperationLimits,
@@ -347,7 +345,9 @@ export function CreateDatabaseSummary({
             ) : backupPoliciesLabel ? (
               <span className="font-medium">{backupPoliciesLabel}</span>
             ) : (
-              <span className="text-muted-foreground">{t('None')}</span>
+              <span className="text-muted-foreground">
+                {t('No policies')}
+              </span>
             )}
           </InlineRow>
         )}

@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { Eye, LogIn, MousePointerClick } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import type { LucideIcon } from 'lucide-react'
@@ -81,7 +82,7 @@ export function AnalyticsProductVisual() {
               <div>
                 <p className="text-[10px] text-muted-foreground">{t('Visitors')}</p>
                 <p dir="ltr" className="font-aeonik-pro text-[22px] leading-none tracking-tight text-foreground">
-                  48.2K
+                  <Digits>48.2K</Digits>
                 </p>
               </div>
               <div className="ms-auto flex flex-wrap justify-end gap-x-3 gap-y-1">

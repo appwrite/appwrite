@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import { BellOff, Check, VolumeX, type LucideIcon } from 'lucide-react'
 import {
   ArtChip,
@@ -39,11 +40,11 @@ export function BeepPushVisual() {
               className="product-hero-rise mt-8 scale-[1.02] border-[rgb(var(--tone-rgb)/0.35)] py-3"
               style={riseStyle(260)}
               title={
-                <span dir="ltr">[Warning] Read surge on storefront-prod</span>
+                <span dir="ltr">{t('[Warning] Read surge on storefront-prod')}</span>
               }
               body={
                 <span dir="ltr">
-                  1.2M &gt; 1M · storefront-prod · Acme Inc · Frankfurt
+                  <Digits>1.2M &gt; 1M · storefront-prod · Acme Inc · Frankfurt</Digits>
                 </span>
               }
               time="just now"

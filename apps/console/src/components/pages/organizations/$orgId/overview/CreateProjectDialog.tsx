@@ -384,7 +384,7 @@ export function CreateProjectDialog({
                                   {flagUrl ? (
                                     <img
                                       src={flagUrl}
-                                      alt={`${regionName} flag`}
+                                      alt={t('{name} flag').replace('{name}', regionName)}
                                       className="h-4 w-4 shrink-0 rounded border border-border/50 object-cover"
                                       onError={(e) => {
                                         const target =
@@ -444,7 +444,7 @@ export function CreateProjectDialog({
                                 {flagUrl ? (
                                   <img
                                     src={flagUrl}
-                                    alt={`${regionName} flag`}
+                                    alt={t('{name} flag').replace('{name}', regionName)}
                                     className="h-4 w-4 shrink-0 rounded border border-border/50 object-cover"
                                     onError={(e) => {
                                       const target =

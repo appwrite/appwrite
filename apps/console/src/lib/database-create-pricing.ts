@@ -88,23 +88,6 @@ export function formatDatabaseComputeCreditsNote(amountUsd: number): string {
 /** Marketing fallback when no organization plan is available. */
 export const DATABASE_COMPUTE_CREDITS_NOTE = formatDatabaseComputeCreditsNote(10)
 
-export function formatDedicatedMonthlyPrice(amountUsd: number): string {
-  const rounded =
-    Number.isInteger(amountUsd) ? amountUsd.toFixed(0) : amountUsd.toFixed(2)
-  return `$${rounded}/mo`
-}
-
-export function formatDedicatedAddonPrice(amountUsd: number): string {
-  if (amountUsd <= 0) return formatDedicatedMonthlyPrice(0)
-  const rounded =
-    Number.isInteger(amountUsd) ? amountUsd.toFixed(0) : amountUsd.toFixed(2)
-  return `+$${rounded}/mo`
-}
-
-export function formatDedicatedMonthlyTotal(amountUsd: number): string {
-  return formatDedicatedMonthlyPrice(amountUsd)
-}
-
 export const MAX_DEDICATED_DB_HA_REPLICA_COUNT = 5
 
 export const DEFAULT_DEDICATED_DB_HA_REPLICA_COUNT = 2

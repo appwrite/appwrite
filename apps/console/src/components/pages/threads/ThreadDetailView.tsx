@@ -11,6 +11,7 @@ import {
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { useT } from '@/lib/i18n/translate'
 import {
   getDiscordThreadUrl,
   isThreadResolved,
@@ -30,6 +31,7 @@ export function ThreadDetailView({
   related,
   mentionLookup,
 }: ThreadDetailViewProps) {
+  const t = useT()
   const resolved = isThreadResolved(thread)
   const discordLink = getDiscordThreadUrl(thread.discord_id)
   const replyCount = Math.max(0, messages.length - 1)
@@ -42,7 +44,7 @@ export function ThreadDetailView({
           <Button variant="ghost" size="sm" className="-ms-2 mb-6 h-8 px-2" asChild>
             <Link to="/threads">
               <ArrowLeft className="me-1.5 h-4 w-4" />
-              Back
+              {t('Back')}
             </Link>
           </Button>
 
@@ -53,12 +55,12 @@ export function ThreadDetailView({
                   {resolved ? (
                     <Badge variant="success" className="gap-1 text-[10px]">
                       <Check className="h-3 w-3" />
-                      Resolved
+                      {t('Resolved')}
                     </Badge>
                   ) : null}
                   {(thread.tags ?? []).map((tag) => (
                     <Badge key={tag} variant="info" className="text-[10px]">
-                      {tag}
+                      {t(tag)}
                     </Badge>
                   ))}
                 </div>
@@ -72,7 +74,7 @@ export function ThreadDetailView({
                   </span>
                   {thread.last_activity ? (
                     <span>
-                      Last activity <DateTooltip date={thread.last_activity} />
+                      {t('Last activity')} <DateTooltip date={thread.last_activity} />
                     </span>
                   ) : null}
                 </div>
@@ -82,7 +84,7 @@ export function ThreadDetailView({
                 <ThreadShareActions path={threadPath} title={thread.title} />
                 <Button variant="brandCta" className="shrink-0" asChild>
                   <a href={discordLink} target="_blank" rel="noopener noreferrer">
-                    View on Discord
+                    {t('View on Discord')}
                     <ExternalLink className="ms-1.5 h-4 w-4" />
                   </a>
                 </Button>
@@ -91,28 +93,28 @@ export function ThreadDetailView({
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-xl border border-border bg-card/55 px-4 py-4 shadow-sm shadow-black/5">
-                <p className="text-[12px] text-muted-foreground">Votes</p>
+                <p className="text-[12px] text-muted-foreground">{t('Votes')}</p>
                 <p className="mt-1 inline-flex items-center gap-1.5 font-aeonik-pro text-[22px] font-normal text-foreground">
                   <ArrowUp className="h-4 w-4 text-muted-foreground" />
                   {thread.vote_count}
                 </p>
               </div>
               <div className="rounded-xl border border-border bg-card/55 px-4 py-4 shadow-sm shadow-black/5">
-                <p className="text-[12px] text-muted-foreground">Replies</p>
+                <p className="text-[12px] text-muted-foreground">{t('Replies')}</p>
                 <p className="mt-1 inline-flex items-center gap-1.5 font-aeonik-pro text-[22px] font-normal text-foreground">
                   <MessageSquare className="h-4 w-4 text-muted-foreground" />
                   {replyCount}
                 </p>
               </div>
               <div className="rounded-xl border border-border bg-card/55 px-4 py-4 shadow-sm shadow-black/5">
-                <p className="text-[12px] text-muted-foreground">Participants</p>
+                <p className="text-[12px] text-muted-foreground">{t('Participants')}</p>
                 <p className="mt-1 inline-flex items-center gap-1.5 font-aeonik-pro text-[22px] font-normal text-foreground">
                   <Users className="h-4 w-4 text-muted-foreground" />
-                  {thread.participant_count ?? 'Unknown'}
+                  {thread.participant_count ?? t('Unknown')}
                 </p>
               </div>
               <div className="rounded-xl border border-border bg-card/55 px-4 py-4 shadow-sm shadow-black/5">
-                <p className="text-[12px] text-muted-foreground">Messages</p>
+                <p className="text-[12px] text-muted-foreground">{t('Messages')}</p>
                 <p className="mt-1 font-aeonik-pro text-[22px] font-normal text-foreground">
                   {messages.length}
                 </p>
@@ -136,13 +138,13 @@ export function ThreadDetailView({
               ))}
 
               <div className="rounded-xl border border-border bg-card/70 p-5 shadow-sm shadow-black/5">
-                <p className="text-[15px] font-medium text-foreground">Join the discussion</p>
+                <p className="text-[15px] font-medium text-foreground">{t('Join the discussion')}</p>
                 <p className="mt-2 text-[13px] text-muted-foreground">
-                  Reply to this thread by joining our Discord.
+                  {t('Reply to this thread by joining our Discord.')}
                 </p>
                 <Button className="mt-4" variant="brandCta" asChild>
                   <a href={discordLink} target="_blank" rel="noopener noreferrer">
-                    Reply on Discord
+                    {t('Reply on Discord')}
                     <ExternalLink className="ms-1.5 h-4 w-4" />
                   </a>
                 </Button>
@@ -152,26 +154,26 @@ export function ThreadDetailView({
             <aside className="min-w-0 space-y-4 lg:sticky lg:top-24 lg:self-start">
               <div className="rounded-xl border border-border bg-card/70 p-5 shadow-sm shadow-black/5">
                 <h2 className="text-[13px] font-medium text-foreground">
-                  Discussion summary
+                  {t('Discussion summary')}
                 </h2>
                 <dl className="mt-4 space-y-3 text-[13px]">
                   <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Status</dt>
+                    <dt className="text-muted-foreground">{t('Status')}</dt>
                     <dd className="text-foreground">
-                      {resolved ? 'Resolved' : 'Open'}
+                      {resolved ? t('Resolved') : t('Unresolved')}
                     </dd>
                   </div>
                   <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Replies</dt>
+                    <dt className="text-muted-foreground">{t('Replies')}</dt>
                     <dd className="text-foreground">{replyCount}</dd>
                   </div>
                   <div className="flex items-center justify-between gap-4">
-                    <dt className="text-muted-foreground">Votes</dt>
+                    <dt className="text-muted-foreground">{t('Votes')}</dt>
                     <dd className="text-foreground">{thread.vote_count}</dd>
                   </div>
                   {thread.last_activity ? (
                     <div className="flex items-center justify-between gap-4">
-                      <dt className="text-muted-foreground">Synced</dt>
+                      <dt className="text-muted-foreground">{t('Synced')}</dt>
                       <dd className="text-foreground">
                         <DateTooltip date={thread.last_activity} />
                       </dd>
@@ -179,7 +181,7 @@ export function ThreadDetailView({
                   ) : null}
                 </dl>
                 <div className="mt-5 border-t border-border pt-4">
-                  <p className="mb-3 text-[12px] text-muted-foreground">Share</p>
+                  <p className="mb-3 text-[12px] text-muted-foreground">{t('Share')}</p>
                   <ThreadShareActions path={threadPath} title={thread.title} />
                 </div>
               </div>
@@ -187,7 +189,7 @@ export function ThreadDetailView({
               {related.length > 0 ? (
                 <div className="rounded-xl border border-border bg-card/70 p-5 shadow-sm shadow-black/5">
                   <h2 className="text-[13px] font-medium text-foreground">
-                    Recommended threads
+                    {t('Recommended threads')}
                   </h2>
                   <ul className="mt-4 space-y-4">
                     {related.map((item) => (

@@ -38,6 +38,12 @@ async function loadLanguageCatalog(
     return mod.jaCatalog
   }
 
+  if (language === 'pt-br') {
+    const mod = await import('@/lib/i18n/messages/pt-br')
+    loadedCatalogs['pt-br'] = mod.ptBrCatalog
+    return mod.ptBrCatalog
+  }
+
   return enCatalog
 }
 

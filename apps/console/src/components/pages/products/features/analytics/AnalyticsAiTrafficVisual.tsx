@@ -1,3 +1,4 @@
+import { Digits } from '@/components/global/shared/Dollars'
 import type { CSSProperties } from 'react'
 import { Bot, Sparkles, User } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -141,7 +142,7 @@ export function AnalyticsAiTrafficVisual() {
                   {referrer.label}
                 </span>
                 <span dir="ltr" className="font-medium tabular-nums text-foreground">
-                  {referrer.value}
+                  <Digits>{referrer.value}</Digits>
                 </span>
               </li>
             ))}

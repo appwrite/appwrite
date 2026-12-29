@@ -12,6 +12,7 @@ import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import type { PricingPlan } from '@/lib/pricing/types'
 import { pricingPlans } from '@/lib/pricing/plans'
+import { formatDollars } from '@/lib/i18n/currency'
 
 /** One plan the organization can move to, with its pricing card copy. */
 export type PlanCardOption = {
@@ -156,7 +157,7 @@ function PlanColumn({
 
       <PlanPrice
         prefix={card?.pricePrefix}
-        price={`$${formatPlanPrice(plan.price)}`}
+        price={formatDollars(formatPlanPrice(plan.price))}
         suffix={t('/month')}
       />
 

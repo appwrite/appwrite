@@ -72,7 +72,7 @@ export function useOrgAppUpdate(
         installationRedirectUrl: app.installationRedirectUrl ?? '',
         ...fields,
       })
-      toast.success(options?.successMessage ?? 'App updated')
+      toast.success(options?.successMessage ?? translate('App updated'))
     } catch (error) {
       toast.error(getErrorMessage(error, 'Failed to update app'))
       throw error

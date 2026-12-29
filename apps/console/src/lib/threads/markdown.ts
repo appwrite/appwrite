@@ -1,4 +1,5 @@
 import { THREADS_DISCORD_GUILD_ID } from './constants'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import type { ThreadMentionLookup } from './types'
 
 const DISCORD_SNOWFLAKE_PATTERN = /\d{17,20}/
@@ -43,7 +44,7 @@ function formatDiscordTimestamp(unixSeconds: string): string {
   const date = new Date(Number(unixSeconds) * 1000)
   if (Number.isNaN(date.getTime())) return `<t:${unixSeconds}>`
 
-  return date.toLocaleString(undefined, {
+  return date.toLocaleString(getIntlLocale(), {
     dateStyle: 'medium',
     timeStyle: 'short',
   })

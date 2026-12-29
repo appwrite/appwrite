@@ -2,6 +2,8 @@ import { Link } from '@tanstack/react-router'
 import { Coins } from 'lucide-react'
 import { Progress } from '@/components/ui/progress'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 import { allowsReviewCreditsOverage } from '@/lib/appwrite/organization-review-credits'
 import { isReviewCreditsLimitReached } from '@/lib/billing/billing-limits'
 import {
@@ -85,7 +87,7 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
       percent,
       getUsageLimitApproachingPercentage('reviewCredits', allowance),
     ) === 'approaching'
-  const format = (n: number) => n.toLocaleString()
+  const format = (n: number) => n.toLocaleString(getIntlLocale())
 
   return (
     <div
@@ -140,7 +142,7 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
                     '{extra} extra credits so far, about ${cost} on your next invoice.',
                   )
                     .replace('{extra}', format(extra))
-                    .replace('{cost}', extraCost.toFixed(2))
+                    .replace('{cost}', localizeDigits(extraCost.toFixed(2)))
                 : canBuyMore
                   ? t(
                       'Extra credits past the allowance are billed with your usage, up to your budget cap.',

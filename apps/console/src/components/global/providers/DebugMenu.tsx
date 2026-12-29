@@ -292,6 +292,7 @@ const DEBUG_MENU_LANGUAGE_BADGES = {
   en: 'English',
   he: 'Hebrew',
   ja: 'Japanese',
+  'pt-br': 'Portuguese (Brazil)',
 } as const
 
 function debugMenuUserOsSelectionBadge(
@@ -1369,7 +1370,9 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
         ? languageCopy.activeHebrew
         : overrides.language === 'ja'
           ? languageCopy.activeJapanese
-          : languageCopy.activeEnglish
+          : overrides.language === 'pt-br'
+            ? languageCopy.activePortuguese
+            : languageCopy.activeEnglish
 
     const languageOptions: MenuItem[] = (
       [
@@ -1388,6 +1391,11 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
           value: 'ja' as const,
           description: languageCopy.japaneseDescription,
         },
+        {
+          label: languageCopy.portugueseLabel,
+          value: 'pt-br' as const,
+          description: languageCopy.portugueseDescription,
+        },
       ] as const
     ).map((option) => ({
       label: option.label,
@@ -1398,14 +1406,12 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
           language: option.value,
           ...(option.value === 'he'
             ? { pageDirection: 'rtl' as const }
-            : option.value === 'en' || option.value === 'ja'
-              ? { pageDirection: 'ltr' as const }
-              : {}),
+            : { pageDirection: 'ltr' as const }),
         }))
         setDebugOverride('language', option.value)
         if (option.value === 'he') {
           setDebugOverride('pageDirection', 'rtl')
-        } else if (option.value === 'en' || option.value === 'ja') {
+        } else {
           setDebugOverride('pageDirection', 'ltr')
         }
       },

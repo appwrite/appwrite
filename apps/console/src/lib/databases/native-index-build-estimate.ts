@@ -1,3 +1,5 @@
+import { localizeDigits } from '@/lib/i18n/currency'
+import { getIntlLocale } from '@/lib/i18n/date-format'
 export type NativeDbEngine = 'mysql' | 'postgres'
 
 export type NativeIndexBuildSeverity = 'moderate' | 'significant' | 'major'
@@ -60,16 +62,16 @@ function formatNativeTableBytes(
   const value = parseNativeTableStat(bytes)
   if (value == null) return '-'
   if (value < 1024) return `${value} B`
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
+  if (value < 1024 * 1024) return `${localizeDigits((value / 1024).toFixed(1))} KB`
   if (value < 1024 * 1024 * 1024) {
-    return `${(value / (1024 * 1024)).toFixed(1)} MB`
+    return `${localizeDigits((value / (1024 * 1024)).toFixed(1))} MB`
   }
-  return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`
+  return `${localizeDigits((value / (1024 * 1024 * 1024)).toFixed(2))} GB`
 }
 
 function formatNativeEstimatedRows(rows: number | null): string {
   if (rows == null) return '-'
-  return Math.round(rows).toLocaleString()
+  return Math.round(rows).toLocaleString(getIntlLocale())
 }
 
 export function getNativeIndexBuildEstimate(

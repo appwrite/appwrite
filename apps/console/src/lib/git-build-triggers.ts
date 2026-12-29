@@ -1,3 +1,4 @@
+import { translate } from '@/lib/i18n/translate'
 export type ResourceWithBuildTriggers = {
   installationId?: string | null
   providerRepositoryId?: string | null
@@ -62,7 +63,7 @@ function formatPatternList(patterns: string[]): string {
   if (patterns.length === 0) return ''
   const quoted = patterns.map((pattern) => `"${pattern}"`)
   if (quoted.length <= 3) return quoted.join(', ')
-  return `${quoted.slice(0, 3).join(', ')}, and ${patterns.length - 3} more`
+  return `${quoted.slice(0, 3).join(', ')}${translate(', and')} ${patterns.length - 3} ${translate('more')}`
 }
 
 function isWildcardPattern(pattern: string): boolean {
@@ -128,13 +129,13 @@ function describeRules(
   const parts = rules.steps.map((step, index) =>
     index === 0
       ? `${matching} ${formatPatternList(step.patterns)}`
-      : `${step.exclude ? 'except' : 'but including'} ${formatPatternList(step.patterns)}`,
+      : `${step.exclude ? translate('except') : translate('but including')} ${formatPatternList(step.patterns)}`,
   )
   if (rules.literals.length > 0) {
     parts.push(
       parts.length === 0
         ? `${matching} ${formatPatternList(rules.literals)}`
-        : `and always ${formatPatternList(rules.literals)}`,
+        : `${translate('and always')} ${formatPatternList(rules.literals)}`,
     )
   }
   return parts.join(', ')
@@ -149,19 +150,19 @@ export function describeTriggerBehavior(
 
   const branchPart =
     branchRules.excludedOnly === null
-      ? describeRules(branchRules, 'Only branches matching')
+      ? describeRules(branchRules, translate('Only branches matching'))
       : branchRules.excludedOnly.length > 0
-        ? `All branches except ${formatPatternList(branchRules.excludedOnly)}`
-        : 'All branches'
+        ? `${translate('All branches except')} ${formatPatternList(branchRules.excludedOnly)}`
+        : translate('All branches')
 
   const pathPart =
     pathRules.excludedOnly === null
-      ? describeRules(pathRules, 'only paths matching')
+      ? describeRules(pathRules, translate('only paths matching'))
       : pathRules.excludedOnly.length > 0
-        ? `changes outside ${formatPatternList(pathRules.excludedOnly)}`
-        : 'all file changes'
+        ? `${translate('changes outside')} ${formatPatternList(pathRules.excludedOnly)}`
+        : translate('all file changes')
 
-  return `${branchPart} trigger deployments on ${pathPart}.`
+  return `${branchPart} ${translate('trigger deployments on')} ${pathPart}.`
 }
 
 function isValidGlobPattern(pattern: string): boolean {
@@ -196,7 +197,7 @@ function findIncludeExcludeConflicts(
     if (excludes.has(include)) {
       issues.push({
         field,
-        message: `Pattern "${include}" is both included and excluded.`,
+        message: translate('Pattern "{pattern}" is both included and excluded.').replace('{pattern}', include),
       })
     }
   }
@@ -215,7 +216,7 @@ export function validateTriggerPatterns(
     if (!isValidGlobPattern(pattern)) {
       issues.push({
         field: 'branches',
-        message: `Branch pattern "${pattern}" is invalid.`,
+        message: translate('Branch pattern "{pattern}" is invalid.').replace('{pattern}', pattern),
       })
     }
   }
@@ -224,7 +225,7 @@ export function validateTriggerPatterns(
     if (!isValidGlobPattern(pattern)) {
       issues.push({
         field: 'paths',
-        message: `Path pattern "${pattern}" is invalid.`,
+        message: translate('Path pattern "{pattern}" is invalid.').replace('{pattern}', pattern),
       })
     }
   }
@@ -260,14 +261,14 @@ export function getPathFilterRootNote(
 ): string | null {
   const normalized = rootDirectory?.trim()
   if (!normalized || normalized === './' || normalized === '.') return null
-  return `Paths match from repo root, not ${normalized}.`
+  return translate('Paths match from repo root, not {directory}.').replace('{directory}', normalized)
 }
 
 export function getBranchPlaceholder(productionBranch?: string | null): string {
   const branch = productionBranch?.trim() || 'main'
-  return `Enter or comma to add · e.g. ${branch}, feat/*, !draft/*`
+  return `${translate('Enter or comma to add · e.g.')} ${branch}, feat/*, !draft/*`
 }
 
 export function getPathPlaceholder(_kind: TriggerResourceKind): string {
-  return 'Enter or comma to add · e.g. src/**, !docs/**'
+  return `${translate('Enter or comma to add · e.g.')} src/**, !docs/**`
 }

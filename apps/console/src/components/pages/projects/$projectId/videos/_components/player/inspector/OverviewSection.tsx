@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatBitrate, formatResolution } from '@/lib/utils/video-format'
+import { localizeDigits } from '@/lib/i18n/currency'
 import { useT } from '@/lib/i18n/translate'
 import { BufferVisualizer } from '../BufferVisualizer'
 import { gradeUpscale, type QoeMetrics, type QoeState } from '../useQoeTracker'
@@ -34,10 +35,10 @@ const BANDWIDTH_HEADROOM = 2.5
 
 function formatBitrateAxis(bps: number): string {
   if (bps <= 0) return '0'
-  if (bps >= 1_000_000_000) return `${+(bps / 1_000_000_000).toFixed(1)} Gbps`
+  if (bps >= 1_000_000_000) return localizeDigits(`${+(bps / 1_000_000_000).toFixed(1)} Gbps`)
   if (bps >= 1_000_000) {
     const mbps = bps / 1_000_000
-    return `${+mbps.toFixed(mbps < 10 ? 1 : 0)} Mbps`
+    return localizeDigits(`${+mbps.toFixed(mbps < 10 ? 1 : 0)} Mbps`)
   }
   return `${Math.round(bps / 1000)} kbps`
 }
@@ -183,7 +184,7 @@ export function OverviewSection({
         <Kpi
           label={t('Upscaling')}
           value={
-            metrics.upscale != null ? `${metrics.upscale.toFixed(2)}×` : '-'
+            metrics.upscale != null ? `${localizeDigits(metrics.upscale.toFixed(2))}×` : '-'
           }
           tone={upscaleTone}
           hint={
@@ -372,7 +373,7 @@ function useFindings(
       list.push({
         tone: 'error',
         title: t('Playback failed'),
-        description: player.fatalError,
+        description: t(player.fatalError),
       })
     }
     if (metrics.startupMs != null && metrics.startupMs > 2500) {
@@ -420,7 +421,7 @@ function useFindings(
       list.push({
         tone: upscaleGrade === 'poor' ? 'error' : 'warning',
         title: t('Video is upscaled'),
-        metric: `${metrics.upscale.toFixed(2)}×`,
+        metric: `${localizeDigits(metrics.upscale.toFixed(2))}×`,
         description:
           stats?.autoLevelEnabled === false && larger
             ? t(
@@ -640,7 +641,7 @@ function BufferChart({ qoe }: { qoe: QoeState }) {
             series={series}
             references={[{ value: HEALTHY_BUFFER_SEC, label: t('Target') }]}
             bands={bands}
-            yFormat={(v) => `${v.toFixed(v < 10 ? 1 : 0)} s`}
+            yFormat={(v) => `${localizeDigits(v.toFixed(v < 10 ? 1 : 0))} s`}
             height={190}
           />
           <ChartLegend
@@ -693,7 +694,7 @@ function SessionDetails({
     [t('Playback rate'), stats ? `${stats.playbackRate}×` : '-'],
     [
       t('Live latency'),
-      stats?.latency != null ? `${stats.latency.toFixed(2)} s` : '-',
+      stats?.latency != null ? `${localizeDigits(stats.latency.toFixed(2))} s` : '-',
     ],
     [t('Audio tracks'), String(player.audioTracks.length)],
     [t('Subtitle tracks'), String(player.subtitleTracks.length)],
