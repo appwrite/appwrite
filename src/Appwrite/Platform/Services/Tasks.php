@@ -13,7 +13,6 @@ use Appwrite\Platform\Tasks\Schedule;
 use Appwrite\Platform\Tasks\ScheduleAlerts;
 use Appwrite\Platform\Tasks\ScheduleExecutions;
 use Appwrite\Platform\Tasks\ScheduleFunctions;
-use Appwrite\Platform\Tasks\ScheduleMaintenance;
 use Appwrite\Platform\Tasks\ScheduleMessages;
 use Appwrite\Platform\Tasks\Screenshot;
 use Appwrite\Platform\Tasks\SDKs;
@@ -45,7 +44,6 @@ class Tasks extends Service
             ->addAction('schedule-alerts', ScheduleAlerts::class)
             ->addAction('schedule-functions', ScheduleFunctions::class)
             ->addAction('schedule-executions', ScheduleExecutions::class)
-            ->addAction('schedule-maintenance', ScheduleMaintenance::class)
             ->addAction('schedule-messages', ScheduleMessages::class)
             ->addAction('specs', Specs::class)
             ->addAction('upgrade', Upgrade::class)

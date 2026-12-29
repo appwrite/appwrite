@@ -9,9 +9,14 @@ use Appwrite\Event\Message\Build as BuildMessage;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Filter\BranchDomain as BranchDomainFilter;
+use Appwrite\Functions\Runtimes;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Modules\Compute\Validator\Specification as SpecificationValidator;
 use Appwrite\Platform\Permission as AppwritePermission;
+use Appwrite\Utopia\Database\StaticList;
+use Appwrite\Utopia\Database\Validator\Queries\FunctionRuntimes;
+use Appwrite\Utopia\Response;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
@@ -187,6 +192,11 @@ class Base extends Action
 
     public function redeployVcsFunction(Request $request, Document $function, Document $project, Document $installation, Database $dbForProject, BuildPublisher $publisherForBuilds, Document $template, Git $vcs, bool $activate, Deployments $deployments, int $buildTimeout, array $platform = [], string $referenceType = 'branch', string $reference = ''): Document
     {
+        // A template is committed to the repository before its build is admitted, so refuse a frozen runtime first.
+        if (!$template->isEmpty()) {
+            RuntimeStages::current()->assertBuildable($function->getAttribute('runtime', ''), new \DateTimeImmutable(), 'functions');
+        }
+
         $deploymentId = Id::unique();
         $entrypoint = $function->getAttribute('entrypoint', '');
         $providerInstallationId = $installation->getAttribute('providerInstallationId', '');
@@ -298,6 +308,10 @@ class Base extends Action
 
     public function redeployVcsSite(Request $request, Document $site, Document $project, Document $installation, Database $dbForProject, Database $dbForPlatform, BuildPublisher $publisherForBuilds, Document $template, Git $vcs, bool $activate, Authorization $authorization, Deployments $deployments, int $buildTimeout, Bus $bus, array $platform, string $referenceType = 'branch', string $reference = ''): Document
     {
+        if (!$template->isEmpty()) {
+            RuntimeStages::current()->assertBuildable($site->getAttribute('buildRuntime', ''), new \DateTimeImmutable(), 'sites');
+        }
+
         $deploymentId = Id::unique();
         $providerInstallationId = $installation->getAttribute('providerInstallationId', '');
         if (empty($providerInstallationId)) {
@@ -671,5 +685,59 @@ class Base extends Action
             ])));
             $bus->dispatch(new RuleUpdated($rule->getArrayCopy()));
         }
+    }
+
+    /**
+     * Responds with the runtime versions a `_APP_*_RUNTIMES` allowlist enables,
+     * with each one's lifecycle stage and dates. Functions and Sites list the
+     * same catalog; only the allowlist differs.
+     *
+     * @param array<mixed> $queries
+     */
+    protected function listRuntimes(string $variable, bool $includeTotal, array $queries, Response $response): void
+    {
+        $allowList = Runtimes::allowList(System::getEnv($variable, ''));
+
+        $stages = RuntimeStages::current();
+        $now = new \DateTimeImmutable();
+        $date = fn (string $id, string $stage): ?string => $stages->date($id, $stage)?->format(\DateTimeInterface::RFC3339_EXTENDED);
+
+        $runtimes = [];
+        foreach (Config::getParam('runtimes') as $id => $runtime) {
+            if (!empty($allowList) && !\in_array($id, $allowList, true)) {
+                continue;
+            }
+
+            $runtimes[] = new Document([
+                '$id' => $id,
+                'key' => $runtime['key'],
+                'name' => $runtime['name'],
+                'version' => $runtime['version'],
+                'base' => $runtime['base'],
+                'image' => $runtime['image'],
+                'logo' => $runtime['logo'],
+                'supports' => $runtime['supports'],
+                'stage' => $stages->stage($id, $now),
+            ]);
+        }
+
+        $list = new StaticList('runtimes', FunctionRuntimes::attributes(), $runtimes);
+        ['documents' => $documents, 'total' => $total] = $list->find($queries, $includeTotal);
+
+        // The lifecycle dates aren't queryable, so they are attached after the query.
+        foreach ($documents as $document) {
+            $id = $document->getId();
+            $document
+                ->setAttribute('deprecatedAt', $date($id, RuntimeStages::DEPRECATED))
+                ->setAttribute('frozenAt', $date($id, RuntimeStages::FROZEN))
+                ->setAttribute('migratedAt', $date($id, RuntimeStages::MIGRATED))
+                ->setAttribute('removedAt', $date($id, RuntimeStages::REMOVED))
+                ->setAttribute('replacement', $stages->replacement($id));
+        }
+
+        $response->dynamic(new Document([
+            'total' => $total,
+            'runtimes' => $documents,
+        ]), Response::MODEL_RUNTIME_LIST);
     }
 }

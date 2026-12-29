@@ -104,12 +104,6 @@ class Update extends Base
             throw new Exception(Exception::KEY_CREATION_DENIED);
         }
 
-        $key = $authorization->skip(fn () => $dbForPlatform->getDocument('keys', $keyId));
-
-        if ($key->isEmpty() || $key->getAttribute('resourceType', '') !== 'projects' || $key->getAttribute('resourceInternalId', '') !== $project->getSequence()) {
-            throw new Exception(Exception::KEY_NOT_FOUND);
-        }
-
         $updates = new Document([
             'name' => $name,
             'scopes' => $scopes,
@@ -121,7 +115,26 @@ class Update extends Base
         }
 
         try {
-            $key = $authorization->skip(fn () => $dbForPlatform->updateDocument('keys', $key->getId(), $updates));
+            // Locked, so the key cannot be given more between the check and the write
+            $key = $authorization->skip(fn () => $dbForPlatform->withTransaction(function () use ($dbForPlatform, $project, $apiKey, $keyId, $updates) {
+                $key = $dbForPlatform->getDocument('keys', $keyId, forUpdate: true);
+
+                if ($key->isEmpty() || $key->getAttribute('resourceType', '') !== 'projects' || $key->getAttribute('resourceInternalId', '') !== $project->getSequence()) {
+                    throw new Exception(Exception::KEY_NOT_FOUND);
+                }
+
+                // A key can change another key only if its own grant covers it
+                if ($apiKey !== null && !$apiKey->mayCreate(API_KEY_STANDARD, $key->getAttribute('scopes', []), $key->getAttribute('expire'))) {
+                    throw new Exception(Exception::KEY_CREATION_DENIED);
+                }
+
+                $key = $dbForPlatform->updateDocument('keys', $key->getId(), $updates);
+
+                // The cached project lists the key
+                $dbForPlatform->silent(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
+
+                return $key;
+            }));
         } catch (Duplicate) {
             throw new Exception(Exception::KEY_ALREADY_EXISTS);
         }

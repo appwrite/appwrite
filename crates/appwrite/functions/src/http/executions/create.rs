@@ -300,9 +300,9 @@ async fn enqueue(context: &mut ActionContext<'_>, function: &Document, job: Valu
     // The broker may have accepted the job even when it did not acknowledge it.
     context.commit();
     let config = context.config();
-    if context.publisher().publish_value(&config.queue_functions, job).await.is_err() {
+    if let Err(error) = context.publisher().publish_required(&config.queue_functions, &job).await {
         context.execution_publish_failed("uncertain");
-        return Err(Error::internal("Could not enqueue function execution"));
+        return Err(error.into());
     }
     context.dispatch(&scheduled).await;
     retain_executions(context, function).await;

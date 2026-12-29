@@ -1,11 +1,11 @@
 //! `GET /v1/databases`.
 
 use appwrite_core::platform::params::{Bool, SdkOptions, Text};
-use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::{Result, ok, params};
 use utopia_http::{Method, Response};
 
-use crate::http::schema::{self, CatalogQueries, Resource};
+use crate::http::schema::{CatalogQueries, Resource};
 use crate::{Api, GROUPS, LABELS};
 
 params! { Params {
@@ -21,7 +21,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "list",
     scopes: &["databases.read"],
     groups: GROUPS,
-    labels: Labels { before_auth: Some(schema::database_route), ..LABELS },
+    labels: LABELS,
     summary: "List databases",
     description: "/docs/references/databases/list.md",
     group: "databases",

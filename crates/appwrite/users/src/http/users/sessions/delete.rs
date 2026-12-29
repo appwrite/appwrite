@@ -2,7 +2,8 @@
 
 use utopia_http::Response;
 
-use appwrite_core::database::documents::{self, Session};
+use appwrite_core::database::documents::{self, Session, User};
+use appwrite_core::database::reported;
 use appwrite_core::params;
 use appwrite_core::platform::params::Uid;
 use appwrite_core::platform::{ActionContext, Route};
@@ -47,8 +48,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         _ => return Err(Error::new(ErrorType::UserSessionNotFound)),
     };
     context.commit();
-    db.delete_document("sessions", &session.id).await?;
-    db.purge_cached_document("users", &user.id).await?;
+    User::end_sessions(&db, &user.id, &[&session.id]).await?;
+    reported(db.purge_cached_document("users", &user.id)).await?;
     context.mqtt_revoke(&user.id).await;
     let country = context.country_name(session.country_code.as_deref().unwrap_or(""));
     let model = SessionModel {

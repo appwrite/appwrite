@@ -523,6 +523,10 @@ final class DatabasesCustomServerTest extends Scope
             'past' => ['count32', 10, ['value' => 1, $bound => 10], $limit],
             'big' => ['wide', 9007199254740993, ['value' => 2], 9007199254740993 + 2 * $sign],
             'float' => ['amount', 1.25, ['value' => 0.125], 1.25 + 0.125 * $sign],
+            'floatExact' => ['amount', 1.25, ['value' => 0.125, $bound => 1.25 + 0.125 * $sign], 1.25 + 0.125 * $sign],
+            'floatPast' => ['amount', 1.25, ['value' => 0.25, $bound => 1.25 + 0.125 * $sign], $limit],
+            'fractionalExact' => ['count32', 10, ['value' => 2, $bound => 10 + 2.5 * $sign], 10 + 2 * $sign],
+            'fractionalPast' => ['count32', 10, ['value' => 3, $bound => 10 + 2.5 * $sign], $limit],
             'null' => ['count32', null, ['value' => 3], 3 * $sign],
             'negative' => ['count32', 10, ['value' => -1], 'general_argument_invalid'],
             'round' => ['count32', 10, ['value' => 1.5], 10 + 2 * $sign],
@@ -543,6 +547,7 @@ final class DatabasesCustomServerTest extends Scope
             $this->assertSame(is_string($expected) ? 400 : 200, $result['headers']['status-code'], "$url " . ($result['body']['message'] ?? ''));
             if (is_string($expected)) {
                 $this->assertSame($expected, $result['body']['type'], $url);
+                $values[] = $result['body']['message'];
             } else {
                 $values[] = $result['body'][$column];
             }
@@ -1489,6 +1494,22 @@ final class DatabasesCustomServerTest extends Scope
                 \ksort($cleared['body']);
                 \ksort($stored['body']);
                 $this->assertSame($cleared['body'], $stored['body']);
+            }
+        }
+
+        $runtimes = [[$this->php, $key], [$this->rust, $key + ['x-appwrite-fallback' => '1']]];
+        foreach (['/databases', '/tablesdb'] as $path) {
+            foreach ($runtimes as [$writer, $headers]) {
+                $id = Id::unique();
+                $created = $this->php->call(Client::METHOD_POST, $path, $key, ['databaseId' => $id, 'name' => 'Removable']);
+                $this->assertSame(201, $created['headers']['status-code']);
+                $deleted = $writer->call(Client::METHOD_DELETE, "$path/$id", $headers, followRedirects: false);
+                $this->assertSame(204, $deleted['headers']['status-code']);
+                foreach ($runtimes as [$reader, $credentials]) {
+                    $gone = $reader->call(Client::METHOD_GET, "$path/$id", $credentials, followRedirects: false);
+                    $this->assertSame(404, $gone['headers']['status-code']);
+                    $this->assertSame('database_not_found', $gone['body']['type']);
+                }
             }
         }
     }
@@ -2633,11 +2654,27 @@ final class DatabasesCustomServerTest extends Scope
         $this->assertSame(404, $commitOnVectors['headers']['status-code']);
         $this->assertSame(Exception::TRANSACTION_NOT_FOUND, $commitOnVectors['body']['type']);
 
+        [$tableDatabaseId, $tableId] = $this->createTablesCollection();
+        $stagedOnTables = $this->client->call(Client::METHOD_POST, $families['tablesdb'] . '/' . $tablesdbId . '/operations', $headers, [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $tableDatabaseId,
+                'tableId' => $tableId,
+                'rowId' => 'staged',
+                'data' => ['name' => 'staged', 'counter' => 1],
+            ]],
+        ]);
+        $this->assertSame(201, $stagedOnTables['headers']['status-code']);
+
         $commitOnLegacy = $this->client->call(Client::METHOD_PATCH, $families['legacy'] . '/' . $tablesdbId, $headers, [
             'commit' => true,
         ]);
         $this->assertSame(200, $commitOnLegacy['headers']['status-code']);
         $this->assertSame('committed', $commitOnLegacy['body']['status']);
+
+        $row = $this->client->call(Client::METHOD_GET, "/tablesdb/$tableDatabaseId/tables/$tableId/rows/staged", $headers);
+        $this->assertSame(200, $row['headers']['status-code']);
+        $this->assertSame('staged', $row['body']['name']);
 
         $documentsdb = $this->client->call(Client::METHOD_POST, $families['documentsdb'], $headers);
         $this->assertSame(201, $documentsdb['headers']['status-code']);

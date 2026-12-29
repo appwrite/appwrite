@@ -6,12 +6,15 @@ use Appwrite\AppwriteException;
 use Appwrite\Enums\ProjectAuthMethodId;
 use Appwrite\Enums\ProjectPolicyId;
 use Appwrite\Enums\ProjectProtocolId;
+use Appwrite\Models\Bucket as BucketModel;
 use Appwrite\Models\EnvironmentList;
+use Appwrite\Models\FunctionModel;
 use Appwrite\Models\PolicyAccountDevices;
 use Appwrite\Models\PolicyDenyRealtimeGuests;
 use Appwrite\Models\PolicyPasskey;
 use Appwrite\Models\PolicyPasswordPwned;
 use Appwrite\Models\PolicyPasswordRotation;
+use Appwrite\Models\Site as SiteModel;
 use Appwrite\Query;
 use Appwrite\Services\Functions;
 use Appwrite\Services\Messaging;
@@ -24,6 +27,7 @@ use Appwrite\Services\Teams;
 use Appwrite\Services\Users;
 use Appwrite\Services\Webhooks;
 use Override;
+use Swoole\Coroutine\Channel;
 use Utopia\Client\Destinations;
 use Utopia\Database\Database as UtopiaDatabase;
 use Utopia\Database\DateTime as UtopiaDateTime;
@@ -105,7 +109,7 @@ class Appwrite extends Source
     public const SOURCE_API = 'api';
     public const SOURCE_DATABASE = 'database';
 
-    private const DEFAULT_PAGE_LIMIT = 25;
+    private const DEFAULT_PAGE_LIMIT = 100;
 
     protected Client $client;
 
@@ -156,15 +160,7 @@ class Appwrite extends Source
             ->setConnectTimeout(static::CONNECT_TIMEOUT)
             ->setTimeout(static::REQUEST_TIMEOUT);
 
-        $this->users = new Users($this->client);
-        $this->teams = new Teams($this->client);
-        $this->storage = new Storage($this->client);
-        $this->functions = new Functions($this->client);
-        $this->messaging = new Messaging($this->client);
-        $this->sites = new Sites($this->client);
-        $this->project = new Project($this->client);
-        $this->webhooks = new Webhooks($this->client);
-        $this->proxy = new Proxy($this->client);
+        $this->connect();
 
         $this->headers['x-appwrite-project'] = $this->projectId;
         $this->headers['x-appwrite-key'] = $this->key;
@@ -173,7 +169,6 @@ class Appwrite extends Source
 
         switch ($this->source) {
             case static::SOURCE_API:
-                $this->reader = new APIReader(new TablesDB($this->client));
                 break;
 
             case static::SOURCE_DATABASE:
@@ -189,6 +184,32 @@ class Appwrite extends Source
 
             default:
                 throw new \Exception('Unknown source', Exception::CODE_VALIDATION);
+        }
+    }
+
+    /**
+     * A copy talks to the source over its own connection.
+     */
+    public function __clone(): void
+    {
+        $this->client = clone $this->client;
+        $this->connect();
+    }
+
+    private function connect(): void
+    {
+        $this->users = new Users($this->client);
+        $this->teams = new Teams($this->client);
+        $this->storage = new Storage($this->client);
+        $this->functions = new Functions($this->client);
+        $this->messaging = new Messaging($this->client);
+        $this->sites = new Sites($this->client);
+        $this->project = new Project($this->client);
+        $this->webhooks = new Webhooks($this->client);
+        $this->proxy = new Proxy($this->client);
+
+        if ($this->source === static::SOURCE_API) {
+            $this->reader = new APIReader(new TablesDB($this->client), $this->client);
         }
     }
 
@@ -367,13 +388,18 @@ class Appwrite extends Source
     }
 
     /**
-     * @param array<string> $resources
+     * With a timeout, a report that takes longer returns the counts it finished
+     * by then and names the other requested resources under `incomplete`.
+     *
+     * @param array<string> $resources Resources to report
      * @param array<string, array<string>> $resourceIds
+     * @param float|null $timeout Seconds
      * @return array<string, mixed>
      *
      * @throws \Exception
      */
-    public function report(array $resources = [], array $resourceIds = []): array
+    #[Override]
+    public function report(array $resources = [], array $resourceIds = [], ?float $timeout = null): array
     {
         $this->validateResourceIds($resourceIds);
 
@@ -383,37 +409,81 @@ class Appwrite extends Source
             $resources = $this->getSupportedResources();
         }
 
-        try {
-            $this->reportAuth($resources, $report, $resourceIds);
-            $this->reportDatabases($resources, $report, $resourceIds);
-            $this->reportStorage($resources, $report, $resourceIds);
-            $this->reportFunctions($resources, $report, $resourceIds);
-            $this->reportMessaging($resources, $report, $resourceIds);
-            $this->reportSites($resources, $report, $resourceIds);
-            $this->reportIntegrations($resources, $report, $resourceIds);
-            $this->reportBackups($resources, $report, $resourceIds);
-            $this->reportProjects($resources, $report, $resourceIds);
-            $this->reportDomains($resources, $report, $resourceIds);
+        $collect = function (self $source) use ($resources, &$report, $resourceIds): void {
+            try {
+                $source->reportAuth($resources, $report, $resourceIds);
+                $source->reportDatabases($resources, $report, $resourceIds);
+                $source->reportStorage($resources, $report, $resourceIds);
+                $source->reportFunctions($resources, $report, $resourceIds);
+                $source->reportMessaging($resources, $report, $resourceIds);
+                $source->reportSites($resources, $report, $resourceIds);
+                $source->reportIntegrations($resources, $report, $resourceIds);
+                $source->reportBackups($resources, $report, $resourceIds);
+                $source->reportProjects($resources, $report, $resourceIds);
+                $source->reportDomains($resources, $report, $resourceIds);
 
-            $report['version'] = $this->call(
-                'GET',
-                '/health/version',
-                [
-                    'x-appwrite-key' => '',
-                    'x-appwrite-project' => '',
-                ]
-            )['version'];
-        } catch (\Throwable $e) {
-            if ($e->getCode() === 403) {
-                throw new \Exception('Missing required scopes.', $e->getCode(), $e);
-            } else {
-                throw new \Exception($e->getMessage(), $e->getCode(), $e);
+                $report['version'] = $source->call(
+                    'GET',
+                    '/health/version',
+                    [
+                        'x-appwrite-key' => '',
+                        'x-appwrite-project' => '',
+                    ]
+                )['version'];
+            } catch (\Throwable $e) {
+                if ($e->getCode() === 403) {
+                    throw new \Exception('Missing required scopes.', $e->getCode(), $e);
+                } else {
+                    throw new \Exception($e->getMessage(), $e->getCode(), $e);
+                }
             }
+        };
+
+        if ($timeout === null) {
+            $collect($this);
+        } elseif (!$this->finishes($collect, $timeout)) {
+            $report['incomplete'] = \array_values(\array_filter(
+                $resources,
+                fn (string $resource): bool => !Resource::isSupported(\array_keys($report), [$resource]),
+            ));
         }
 
         $this->previousReport = $report;
 
         return $report;
+    }
+
+    /**
+     * Whether the callback finished within the timeout. It runs on a copy of the
+     * source, so one that did not can be left to stop at its next request.
+     *
+     * @param callable(self): void $callback
+     *
+     * @throws \Throwable
+     */
+    private function finishes(callable $callback, float $timeout): bool
+    {
+        $deadline = \microtime(true) + $timeout;
+        $source = clone $this;
+        $source->client->setDeadline($deadline);
+
+        $outcome = new Channel(1);
+        \go(function () use ($callback, $source, $outcome): void {
+            try {
+                $callback($source);
+                $outcome->push(true);
+            } catch (\Throwable $e) {
+                $outcome->push($e);
+            }
+        });
+
+        $result = $outcome->pop($timeout);
+
+        if ($result instanceof \Throwable && \microtime(true) < $deadline) {
+            throw $result;
+        }
+
+        return $result === true;
     }
 
     /**
@@ -482,13 +552,8 @@ class Appwrite extends Source
         }
 
         if (\in_array(Resource::TYPE_MEMBERSHIP, $resources)) {
-            $report[Resource::TYPE_MEMBERSHIP] = 0;
-            foreach ($teams['teams'] as $team) {
-                $report[Resource::TYPE_MEMBERSHIP] += $this->teams->listMemberships(
-                    $team->id,
-                    [Query::limit(1)]
-                )->total;
-            }
+            // Leaves out invitations nobody accepted yet; counting those takes a request per team.
+            $report[Resource::TYPE_MEMBERSHIP] = \array_sum(\array_column($teams['teams'], 'total'));
         }
 
         if (\in_array(Resource::TYPE_AUTH_METHODS, $resources)) {
@@ -533,8 +598,6 @@ class Appwrite extends Source
         }
 
         if (\in_array(Resource::TYPE_FILE, $resources)) {
-            $report[Resource::TYPE_FILE] = 0;
-            $report['size'] = 0;
             $buckets = [];
             $lastBucket = null;
 
@@ -554,17 +617,11 @@ class Appwrite extends Source
                 }
             }
 
-            foreach ($buckets as $bucket) {
-                $filesResponse = $this->storage->listFiles(
-                    $bucket->id,
-                    [Query::limit(1)]
-                );
-
-                $report['size'] += $bucket->totalSize ?? 0;
-                $report[Resource::TYPE_FILE] += $filesResponse->total;
-            }
-
-            $report['size'] = $report['size'] / 1000 / 1000; // MB
+            $report['size'] = \array_sum(\array_column($buckets, 'totalSize')) / 1000 / 1000; // MB
+            $report[Resource::TYPE_FILE] = $this->client->sum(
+                $buckets,
+                fn (Client $client, BucketModel $bucket): int => (new Storage($client))->listFiles($bucket->id, [Query::limit(1)])->total,
+            );
         }
     }
 
@@ -623,11 +680,11 @@ class Appwrite extends Source
         }
 
         if (\in_array(Resource::TYPE_ENVIRONMENT_VARIABLE, $resources)) {
-            $report[Resource::TYPE_ENVIRONMENT_VARIABLE] = 0;
-            foreach ($functions as $function) {
-                // A function list's `vars` also holds a site's variables when the two share an internal ID.
-                $report[Resource::TYPE_ENVIRONMENT_VARIABLE] += $this->functions->listVariables($function->id)->total;
-            }
+            // A function list's `vars` also holds a site's variables when the two share an internal ID.
+            $report[Resource::TYPE_ENVIRONMENT_VARIABLE] = $this->client->sum(
+                $functions,
+                fn (Client $client, FunctionModel $function): int => (new Functions($client))->listVariables($function->id)->total,
+            );
         }
     }
 
@@ -704,12 +761,11 @@ class Appwrite extends Source
         }
 
         if (\in_array(Resource::TYPE_SITE_VARIABLE, $resources)) {
-            $report[Resource::TYPE_SITE_VARIABLE] = 0;
             try {
-                foreach ($sites as $site) {
-                    $variables = $this->sites->listVariables($site->id);
-                    $report[Resource::TYPE_SITE_VARIABLE] += $variables->total ?? 0;
-                }
+                $report[Resource::TYPE_SITE_VARIABLE] = $this->client->sum(
+                    $sites,
+                    fn (Client $client, SiteModel $site): int => (new Sites($client))->listVariables($site->id)->total,
+                );
             } catch (\Throwable $e) {
                 if ($e->getCode() >= 500 && $e->getCode() < 600) {
                     $report[Resource::TYPE_SITE_VARIABLE] = 0;
@@ -2573,7 +2629,7 @@ class Appwrite extends Source
                     }
 
                     foreach ($topicResponse->topics as $topic) {
-                        $subscriberTotal += $this->messaging->listSubscribers($topic->id, [Query::limit(1)])->total;
+                        $subscriberTotal += $topic->emailTotal + $topic->smsTotal + $topic->pushTotal;
                         $lastTopic = $topic->id;
                     }
 
@@ -3584,9 +3640,9 @@ class Appwrite extends Source
 
         if ($cursor) {
             $queries[] = Query::cursorAfter($cursor);
-        } else {
-            $queries[] = Query::limit($limit);
         }
+
+        $queries[] = Query::limit($limit);
 
         return $queries;
     }

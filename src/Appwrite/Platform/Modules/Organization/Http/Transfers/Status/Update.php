@@ -212,17 +212,39 @@ class Update extends Action
             throw new Exception($this->isAccepted($locked, $current) ? Exception::TRANSFER_ALREADY_ACCEPTED : Exception::TRANSFER_NOT_FOUND);
         }
 
-        $dbForPlatform->deleteDocuments('keys', [
-            Query::equal('resourceType', ['projects']),
-            Query::equal('resourceInternalId', [$project->getSequence()]),
-            ...\array_map(fn (string $id) => Query::notEqual('$id', $id), $keepKeys),
-        ]);
+        $installations = $this->revoke($dbForPlatform, $project, $keepKeys);
 
         // Every other link for the project, so none can be used again
         $dbForPlatform->deleteDocuments('transfers', [
             Query::equal('resourceType', ['projects']),
             Query::equal('resourceInternalId', [$project->getSequence()]),
             Query::notEqual('$id', $transfer->getId()),
+        ]);
+
+        // This one records who accepted it, so its link answers as accepted. It expires as it was created, which
+        // no link can be made with, so nothing else reads as accepted and it can't move the project again
+        $dbForPlatform->updateDocument('transfers', $transfer->getId(), new Document([
+            'recipientType' => 'teams',
+            'recipientId' => $team->getId(),
+            'recipientInternalId' => $team->getSequence(),
+            'expire' => $transfer->getCreatedAt(),
+        ]));
+
+        return $installations;
+    }
+
+    /**
+     * Remove the keys and Git connections the previous owner issued for the project, in the claim's transaction.
+     *
+     * @param array<string> $keepKeys IDs of the project's keys that go with it to the new owner
+     * @return array<Document> the installations removed from the project
+     */
+    protected function revoke(Database $dbForPlatform, Document $project, array $keepKeys = []): array
+    {
+        $dbForPlatform->deleteDocuments('keys', [
+            Query::equal('resourceType', ['projects']),
+            Query::equal('resourceInternalId', [$project->getSequence()]),
+            ...\array_map(fn (string $id) => Query::notEqual('$id', $id), $keepKeys),
         ]);
 
         $installations = [];
@@ -238,15 +260,6 @@ class Update extends Action
                 Query::equal('projectInternalId', [$project->getSequence()]),
             ]);
         }
-
-        // This one records who accepted it, so its link answers as accepted. It expires as it was created, which
-        // no link can be made with, so nothing else reads as accepted and it can't move the project again
-        $dbForPlatform->updateDocument('transfers', $transfer->getId(), new Document([
-            'recipientType' => 'teams',
-            'recipientId' => $team->getId(),
-            'recipientInternalId' => $team->getSequence(),
-            'expire' => $transfer->getCreatedAt(),
-        ]));
 
         return $installations;
     }

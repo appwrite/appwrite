@@ -139,7 +139,7 @@ final class GraphQLCustomServerTest extends Scope
         $graphQLPayload = [
             'query' => $query,
             'variables' => [
-                'url' => 'https://www.google.com/',
+                'url' => self::SCREENSHOT_URL,
             ],
         ];
 
@@ -954,6 +954,26 @@ final class GraphQLCustomServerTest extends Scope
         $this->assertNotEmpty($execution);
     }
 
+    public function testCreateExecutionAnswersInGraphQLForEveryAcceptHeader(): void
+    {
+        $deployment = $this->setupDeployment();
+
+        foreach (['application/json', 'multipart/form-data', '*/*'] as $accept) {
+            $execution = $this->client->call(Client::METHOD_POST, '/graphql', \array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'accept' => $accept,
+            ], $this->getHeaders()), [
+                'query' => $this->getQuery(self::CREATE_EXECUTION),
+                'variables' => ['functionId' => $deployment['resourceId']],
+            ]);
+
+            $this->assertSame(200, $execution['headers']['status-code'], $accept);
+            $this->assertArrayNotHasKey('errors', $execution['body'], $accept);
+            $this->assertNotEmpty($execution['body']['data']['functionsCreateExecution']['_id'], $accept);
+        }
+    }
+
     /**
      * @return void
      * @throws \Exception
@@ -1131,8 +1151,8 @@ final class GraphQLCustomServerTest extends Scope
                 'functionId' => $function['_id'],
                 'name' => 'Test Function Updated',
                 'execute' => [Role::any()->toString()],
-                'entrypoint' => 'index.php',
-                'runtime' => 'php-8.0',
+                'entrypoint' => 'index.js',
+                'runtime' => 'node-22',
                 'vars' => [
                     'name' => 'John Doe',
                     'age' => 42,

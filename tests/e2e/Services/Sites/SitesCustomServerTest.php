@@ -899,6 +899,31 @@ final class SitesCustomServerTest extends Scope
         $this->cleanupSite($siteId);
     }
 
+    public function testUpdateSiteBuildRuntimeMarksItNotLive(): void
+    {
+        $settings = [
+            'buildRuntime' => 'node-22',
+            'fallbackFile' => '',
+            'framework' => 'other',
+            'name' => 'Test Build Runtime Switch',
+            'outputDirectory' => './',
+        ];
+        $site = $this->createSite([...$settings, 'siteId' => ID::unique()]);
+        $this->assertEquals(201, $site['headers']['status-code']);
+        $siteId = $site['body']['$id'];
+
+        $site = $this->updateSite([...$settings, '$id' => $siteId]);
+        $this->assertEquals(200, $site['headers']['status-code']);
+        $this->assertTrue($site['body']['live']);
+
+        // The active build was made on the old runtime.
+        $site = $this->updateSite([...$settings, 'buildRuntime' => 'static-1', '$id' => $siteId]);
+        $this->assertEquals(200, $site['headers']['status-code']);
+        $this->assertFalse($site['body']['live']);
+
+        $this->cleanupSite($siteId);
+    }
+
     public function testUpdateVariableDescription(): void
     {
         $settings = [
@@ -3410,6 +3435,31 @@ final class SitesCustomServerTest extends Scope
         }
         $this->assertNotEmpty($nodeDefaults);
         $this->assertSame(['node-22'], \array_values(\array_unique($nodeDefaults)));
+    }
+
+    public function testListRuntimes(): void
+    {
+        $list = fn (array $queries = []): array => $this->client->call(Client::METHOD_GET, '/sites/runtimes', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), ['queries' => \array_map(fn (Query $query): string => $query->toString(), $queries)]);
+
+        // The test env enables static-1 and node-22 for Sites (_APP_SITES_RUNTIMES), and schedules no stages.
+        $runtimes = $list();
+        $this->assertSame(200, $runtimes['headers']['status-code']);
+        $this->assertEqualsCanonicalizing(['static-1', 'node-22'], \array_column($runtimes['body']['runtimes'], '$id'));
+        $this->assertSame(2, $runtimes['body']['total']);
+        foreach ($runtimes['body']['runtimes'] as $runtime) {
+            $this->assertSame('supported', $runtime['stage']);
+            $this->assertNull($runtime['frozenAt']);
+            $this->assertNull($runtime['replacement']);
+        }
+
+        $runtimes = $list([Query::equal('key', ['node'])]);
+        $this->assertSame(200, $runtimes['headers']['status-code']);
+        $this->assertSame(['node-22'], \array_column($runtimes['body']['runtimes'], '$id'));
+
+        $this->assertSame(0, $list([Query::equal('stage', ['deprecated'])])['body']['total']);
     }
 
     public function testListFrameworksWithQueries(): void

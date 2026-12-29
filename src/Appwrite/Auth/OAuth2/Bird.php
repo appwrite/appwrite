@@ -35,8 +35,9 @@ class Bird extends OAuth2
 
     /**
      * `workspace:read` names the workspace the grant is for, which is the
-     * identity (see getUserID()). It is also Bird's narrowest read-only
-     * scope, so the grant is valid even when no custom scopes are requested.
+     * identity when Bird names no user (see getUserID()). It is also Bird's
+     * narrowest read-only scope, so the grant is valid even when no custom
+     * scopes are requested.
      *
      * @var array
      */
@@ -126,12 +127,13 @@ class Bird extends OAuth2
     }
 
     /**
-     * A Bird grant authorizes an integration in one workspace, not a person:
-     * the consent screen says so, `/v1/auth/me` refuses integration tokens,
-     * and the token response names the workspace instead of a user. The
-     * workspace is therefore the identity, so within a project one Appwrite
-     * user can link a given Bird workspace. Every member of the workspace
-     * gets the same ID, so it cannot sign anyone in (see isLinkOnly()).
+     * The user who approved the grant, when Bird names them. The token response
+     * never does, and `/v1/auth/me` can refuse the token; the workspace is the
+     * identity then, and since every member of it gets the same ID, only one
+     * Appwrite user in a project can link it.
+     *
+     * An outage is not a refusal: falling back on it would link the workspace
+     * for someone who has a user ID.
      *
      * @param string $accessToken
      *
@@ -139,12 +141,35 @@ class Bird extends OAuth2
      */
     public function getUserID(string $accessToken): string
     {
+        try {
+            $response = $this->request(
+                'GET',
+                $this->endpoint . 'auth/me',
+                ['Authorization: Bearer ' . $accessToken]
+            );
+        } catch (Exception $exception) {
+            if ($exception->getCode() >= 500 || $exception->getCode() === 429) {
+                throw $exception;
+            }
+            $response = '{}';
+        }
+
+        // The request never reached Bird
+        if ($response === '') {
+            return '';
+        }
+
+        $user = \json_decode($response, true);
+        if (!empty($user['id'])) {
+            return (string) $user['id'];
+        }
+
         return (string) ($this->tokens['workspace_id'] ?? $this->getWorkspace($accessToken)['id'] ?? '');
     }
 
     /**
-     * The workspace ID is shared by everyone in the workspace, so it can only
-     * attach to an account that is already signed in.
+     * The ID can be the workspace's, which everyone in the workspace shares,
+     * so it can only attach to an account that is already signed in.
      *
      * @return bool
      */

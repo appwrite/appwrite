@@ -700,6 +700,32 @@ fn resolve_named(name: &[u8], all: bool, doctype: Doctype) -> Option<(u32, u32)>
     }
 }
 
+/// Decode HTML entities in UTF-8 text with PHP's default HTML 4.01 and quote flags.
+/// One pass leaves unknown, incomplete and disallowed entities as written.
+pub fn html_entity_decode(input: &str) -> String {
+    let doctype = Doctype::Html401;
+    let mut output = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp) = rest.find('&') {
+        output.push_str(&rest[..amp]);
+        rest = &rest[amp + 1..];
+        let bytes = rest.as_bytes();
+        let decoded = if bytes.first() == Some(&b'#') {
+            numeric_entity(bytes, 1).filter(|(cp, _)| cp_allowed(*cp, doctype))
+        } else {
+            named_entity(bytes, 0).and_then(|end| resolve_named(&bytes[..end], true, doctype).map(|(cp, _)| (cp, end)))
+        };
+        if let Some((ch, end)) = decoded.and_then(|(cp, end)| char::from_u32(cp).map(|ch| (ch, end))) {
+            output.push(ch);
+            rest = &rest[end + 1..];
+        } else {
+            output.push('&');
+        }
+    }
+    output.push_str(rest);
+    output
+}
+
 /// The basic entity of a character (`stage3_table_be_*`): XHTML, XML 1.0
 /// and HTML5 use `apos`, HTML 4.01 `#039`.
 fn basic_entity(c: u32, doctype: Doctype) -> Option<&'static str> {

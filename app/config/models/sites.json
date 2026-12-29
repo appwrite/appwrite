@@ -1,0 +1,648 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "site": {
+            "title": "Site",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Site ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Site creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Site update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Site name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["My Site"]
+                },
+                "description": {
+                    "description": "Optional description for the site.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Marketing site for the spring launch."]
+                },
+                "enabled": {
+                    "description": "Site enabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                },
+                "live": {
+                    "description": "Is the site deployed with the latest configuration? This is set to false if you've changed an environment variables, entrypoint, commands, or other settings that needs redeploy to be applied. When the value is false, redeploy the site to update it with the latest configuration.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                },
+                "logging": {
+                    "description": "When disabled, request logs will exclude logs and errors, and site responses will be slightly faster.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                },
+                "framework": {
+                    "description": "Site framework.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["react"]
+                },
+                "deploymentRetention": {
+                    "description": "How many days to keep the non-active deployments before they will be automatically deleted.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [7]
+                },
+                "deploymentId": {
+                    "description": "Site's active deployment ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "deploymentCreatedAt": {
+                    "description": "Active deployment creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "deploymentScreenshotLight": {
+                    "description": "Screenshot of active deployment with light theme preference file ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "deploymentScreenshotDark": {
+                    "description": "Screenshot of active deployment with dark theme preference file ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "latestDeploymentId": {
+                    "description": "Site's latest deployment ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "latestDeploymentCreatedAt": {
+                    "description": "Latest deployment creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "latestDeploymentStatus": {
+                    "description": "Status of latest deployment. Possible values are \"waiting\", \"processing\", \"building\", \"ready\", and \"failed\".",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["ready"]
+                },
+                "scopes": {
+                    "description": "Allowed permission scopes.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["users.read"]
+                },
+                "vars": {
+                    "description": "Site variables.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "functions.json#/$defs/variable"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "timeout": {
+                    "description": "Site request timeout in seconds.",
+                    "type": "integer",
+                    "default": 15,
+                    "examples": [300]
+                },
+                "installCommand": {
+                    "description": "The install command used to install the site dependencies.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["npm install"]
+                },
+                "buildCommand": {
+                    "description": "The build command used to build the site.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["npm run build"]
+                },
+                "startCommand": {
+                    "description": "Custom command to use when starting site runtime.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["node custom-server.mjs"]
+                },
+                "outputDirectory": {
+                    "description": "The directory where the site build output is located.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["build"]
+                },
+                "installationId": {
+                    "description": "Site VCS (Version Control System) installation id.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["6m40at4ejk5h2u9s1hboo"]
+                },
+                "providerRepositoryId": {
+                    "description": "VCS (Version Control System) Repository ID",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite"]
+                },
+                "providerBranch": {
+                    "description": "VCS (Version Control System) branch name",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["main"]
+                },
+                "providerRootDirectory": {
+                    "description": "Path to site in VCS (Version Control System) repository",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["sites/helloWorld"]
+                },
+                "providerSilentMode": {
+                    "description": "Is VCS (Version Control System) connection is in silent mode? When in silence mode, no comments will be posted on the repository pull or merge requests",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "providerComments": {
+                    "description": "Whether a build summary is posted on pull requests. Commit statuses are still reported when disabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "providerDeployments": {
+                    "description": "Whether pushes that match the branch and path rules are deployed automatically.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "providerStatuses": {
+                    "description": "Whether the build status is reported on each commit.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "providerBranches": {
+                    "description": "List of branch name patterns that trigger automatic deployments. Supports glob wildcards. Empty list deploys on all branches.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["main", "feat/*"]
+                    ]
+                },
+                "providerPaths": {
+                    "description": "List of file path patterns that trigger automatic deployments. Supports glob wildcards. Empty list deploys on all file changes.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["src/**", "!docs/**"]
+                    ]
+                },
+                "buildSpecification": {
+                    "description": "Machine specification for deployment builds.",
+                    "type": "string",
+                    "default": "s-1vcpu-512mb",
+                    "examples": ["s-1vcpu-512mb"]
+                },
+                "runtimeSpecification": {
+                    "description": "Machine specification for SSR executions.",
+                    "type": "string",
+                    "default": "s-1vcpu-512mb",
+                    "examples": ["s-1vcpu-512mb"]
+                },
+                "buildRuntime": {
+                    "description": "Site build runtime.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["node-22"]
+                },
+                "adapter": {
+                    "description": "Site framework adapter.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["static"]
+                },
+                "fallbackFile": {
+                    "description": "Name of fallback file to use instead of 404 page. If null, Appwrite 404 page will be displayed.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["index.html"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "name",
+                "description",
+                "enabled",
+                "live",
+                "logging",
+                "framework",
+                "deploymentRetention",
+                "deploymentId",
+                "deploymentCreatedAt",
+                "deploymentScreenshotLight",
+                "deploymentScreenshotDark",
+                "latestDeploymentId",
+                "latestDeploymentCreatedAt",
+                "latestDeploymentStatus",
+                "scopes",
+                "vars",
+                "timeout",
+                "installCommand",
+                "buildCommand",
+                "startCommand",
+                "outputDirectory",
+                "installationId",
+                "providerRepositoryId",
+                "providerBranch",
+                "providerRootDirectory",
+                "providerSilentMode",
+                "providerComments",
+                "providerDeployments",
+                "providerStatuses",
+                "providerBranches",
+                "providerPaths",
+                "buildSpecification",
+                "runtimeSpecification",
+                "buildRuntime",
+                "adapter",
+                "fallbackFile"
+            ]
+        },
+        "siteList": {
+            "title": "Sites List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of sites that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "sites": {
+                    "description": "List of sites.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/site"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "sites"]
+        },
+        "templateSite": {
+            "title": "Template Site",
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Site Template ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["starter"]
+                },
+                "name": {
+                    "description": "Site Template Name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Starter site"]
+                },
+                "tagline": {
+                    "description": "Short description of template",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Minimal web app integrating with Appwrite."]
+                },
+                "demoUrl": {
+                    "description": "URL hosting a template demo.",
+                    "type": ["string", "null"],
+                    "default": "",
+                    "examples": ["https://nextjs-starter.appwrite.network/"]
+                },
+                "screenshotDark": {
+                    "description": "File URL with preview screenshot in dark theme preference.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://cloud.appwrite.io/images/sites/templates/template-for-blog-dark.png"]
+                },
+                "screenshotLight": {
+                    "description": "File URL with preview screenshot in light theme preference.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://cloud.appwrite.io/images/sites/templates/template-for-blog-light.png"]
+                },
+                "useCases": {
+                    "description": "Site use cases.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["Starter"]
+                },
+                "frameworks": {
+                    "description": "List of frameworks that can be used with this template.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/templateFramework"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "vcsProvider": {
+                    "description": "VCS (Version Control System) Provider.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["github"]
+                },
+                "providerRepositoryId": {
+                    "description": "VCS (Version Control System) Repository ID",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["templates"]
+                },
+                "providerOwner": {
+                    "description": "VCS (Version Control System) Owner.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite"]
+                },
+                "providerVersion": {
+                    "description": "VCS (Version Control System) branch version (tag).",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["main"]
+                },
+                "variables": {
+                    "description": "Site variables.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "functions.json#/$defs/templateVariable"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "scopes": {
+                    "description": "Site scopes.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["users.read"]
+                }
+            },
+            "required": [
+                "key",
+                "name",
+                "tagline",
+                "screenshotDark",
+                "screenshotLight",
+                "useCases",
+                "frameworks",
+                "vcsProvider",
+                "providerRepositoryId",
+                "providerOwner",
+                "providerVersion",
+                "variables",
+                "scopes"
+            ]
+        },
+        "templateSiteList": {
+            "title": "Site Templates List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of templates that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "templates": {
+                    "description": "List of templates.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/templateSite"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "templates"]
+        },
+        "templateFramework": {
+            "title": "Template Framework",
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Parent framework key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["sveltekit"]
+                },
+                "name": {
+                    "description": "Framework Name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["SvelteKit"]
+                },
+                "installCommand": {
+                    "description": "The install command used to install the dependencies.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["npm install"]
+                },
+                "buildCommand": {
+                    "description": "The build command used to build the deployment.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["npm run build"]
+                },
+                "outputDirectory": {
+                    "description": "The output directory to store the build output.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["./build"]
+                },
+                "providerRootDirectory": {
+                    "description": "Path to site in VCS (Version Control System) repository",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["./svelte-kit/starter"]
+                },
+                "buildRuntime": {
+                    "description": "Runtime used during build step of template.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["node-22"]
+                },
+                "adapter": {
+                    "description": "Site framework runtime",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["ssr"]
+                },
+                "fallbackFile": {
+                    "description": "Fallback file for SPA. Only relevant for static serve runtime.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["index.html"]
+                }
+            },
+            "required": [
+                "key",
+                "name",
+                "installCommand",
+                "buildCommand",
+                "outputDirectory",
+                "providerRootDirectory",
+                "buildRuntime",
+                "adapter"
+            ]
+        },
+        "framework": {
+            "title": "Framework",
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Framework key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["sveltekit"]
+                },
+                "name": {
+                    "description": "Framework Name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["SvelteKit"]
+                },
+                "buildRuntime": {
+                    "description": "Default runtime version.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["node-22"]
+                },
+                "runtimes": {
+                    "description": "List of supported runtime versions.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": "",
+                    "examples": [
+                        ["static-1", "node-22"]
+                    ]
+                },
+                "adapters": {
+                    "description": "List of supported adapters.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/frameworkAdapter"
+                    },
+                    "default": "",
+                    "examples": [
+                        [
+                            {
+                                "key": "static",
+                                "buildRuntime": "node-22",
+                                "buildCommand": "npm run build",
+                                "installCommand": "npm install",
+                                "outputDirectory": "./dist"
+                            }
+                        ]
+                    ]
+                }
+            },
+            "required": ["key", "name", "buildRuntime", "runtimes", "adapters"]
+        },
+        "frameworkList": {
+            "title": "Frameworks List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of frameworks that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "frameworks": {
+                    "description": "List of frameworks.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/framework"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "frameworks"]
+        },
+        "frameworkAdapter": {
+            "title": "Framework Adapter",
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Adapter key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["static"]
+                },
+                "installCommand": {
+                    "description": "Default command to download dependencies.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["npm install"]
+                },
+                "buildCommand": {
+                    "description": "Default command to build site into output directory.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["npm run build"]
+                },
+                "outputDirectory": {
+                    "description": "Default output directory of build.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["./dist"]
+                },
+                "fallbackFile": {
+                    "description": "Name of fallback file to use instead of 404 page. If null, Appwrite 404 page will be displayed.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["index.html"]
+                }
+            },
+            "required": ["key", "installCommand", "buildCommand", "outputDirectory"]
+        }
+    }
+}

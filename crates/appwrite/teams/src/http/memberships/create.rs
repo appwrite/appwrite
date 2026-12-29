@@ -93,7 +93,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     context.commit();
     let membership = match invite.store(&db, &team, &user, &address).await {
         Err(error) if created && error.kind == ErrorType::MembershipAlreadyExists => {
-            remove_unused(&db, &user).await?;
+            if remove_unused(&db, &user).await? {
+                context.forget_user(&user.id);
+            }
             return Err(error);
         }
         result => result?,
@@ -241,7 +243,8 @@ async fn register(context: &mut ActionContext<'_>, db: &Database, address: &Addr
     Ok(user)
 }
 
-async fn remove_unused(db: &Database, user: &User) -> Result<()> {
+/// Whether the user is gone.
+async fn remove_unused(db: &Database, user: &User) -> Result<bool> {
     // A competing invite may already have adopted the newly registered user.
     // Take the same user lock as store before checking and removing it.
     Box::pin(db.with_transaction(|| {
@@ -249,18 +252,19 @@ async fn remove_unused(db: &Database, user: &User) -> Result<()> {
             let auth = db.authorization();
             let current = auth.skip(db.get_document("users", &user.id, Vec::new(), true)).await?;
             if current.is_empty() || current.sequence_text() != user.sequence {
-                return Ok(());
+                return Ok(true);
             }
             let queries = vec![Membership::for_user(user)];
-            if auth.skip(db.count("memberships", queries.clone(), Some(1))).await? == 0 {
+            let unused = auth.skip(db.count("memberships", queries.clone(), Some(1))).await? == 0;
+            if unused {
                 auth.skip(db.delete_documents("targets", queries, utopia_database::database::BATCH_SIZE, None)).await?;
                 auth.skip(db.delete_document("users", &user.id)).await?;
             }
-            Ok(())
+            Ok(unused)
         })
     }))
-    .await?;
-    Ok(())
+    .await
+    .map_err(Error::from)
 }
 
 struct Invitation {
@@ -417,14 +421,14 @@ impl Invitation {
             } else {
                 Default::default()
             };
-            context.enqueue_mail(&message).await;
+            context.enqueue_mail_required(&message).await?;
         } else if !address.phone.is_empty() {
             if context.config().sms_provider.is_empty() {
                 return Err(Error::with_message(ErrorType::GeneralPhoneDisabled, "Phone provider not configured"));
             }
             let content = context.template_file("sms-base.tpl")?.param("{{token}}", &redirect, false).render();
             let sms = mail::sms(context.project(), &unique_id(), &content, &address.phone);
-            context.enqueue(&context.config().queue_messaging, &sms).await;
+            context.enqueue_required(&context.config().queue_messaging, &sms).await?;
             if let Some(code) = appwrite_core::validators::calling_code(&address.phone) {
                 context.metric(&format!("auth.method.phone.{code}"), 1);
             }

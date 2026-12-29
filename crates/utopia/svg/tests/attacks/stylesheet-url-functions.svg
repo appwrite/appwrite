@@ -1,0 +1,2 @@
+<!-- GHSA-ww22-4mqv-x5w3: functions that load without a url() -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><style>rect{background:image-set("http://evil.test/a" 1x);background-image:-webkit-image-set(url(http://evil.test/b) 1x);mask-image:image("http://evil.test/c");mask:cross-fade(url(http://evil.test/d),red,50%);fill:src("http://evil.test/e")}</style><rect class="a" id="a" width="99" height="99"/><text y="50">x</text></svg>

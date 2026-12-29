@@ -80,7 +80,7 @@ impl Provider for Google {
         &mut self.base
     }
 
-    fn login_url(&self) -> String {
+    fn login_url(&self, _signing_key: &str) -> String {
         let scope = self.base.scope();
         let state = self.base.state_json();
         let prompt = self.prompt();
@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn the_login_url_asks_for_consent_unless_the_secret_prompts_otherwise() {
         let google = Google::new("app", "secret", "https://cb", Map::new(), &["openid".into(), "extra".into()]);
-        let url = google.login_url();
+        let url = google.login_url("test");
         assert!(
             url.starts_with("https://accounts.google.com/o/oauth2/v2/auth?client_id=app&redirect_uri=https%3A%2F%2Fcb")
         );
@@ -175,7 +175,7 @@ mod tests {
         assert!(url.ends_with("&response_type=code&access_type=offline&prompt=consent"), "{url}");
         let google =
             Google::new("app", r#"{"clientSecret":"cs","prompt":["select_account","consent"]}"#, "", Map::new(), &[]);
-        assert!(google.login_url().ends_with("&prompt=select_account+consent"));
+        assert!(google.login_url("test").ends_with("&prompt=select_account+consent"));
         assert_eq!(google.base.client_secret(), "cs");
     }
 

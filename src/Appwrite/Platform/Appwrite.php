@@ -5,7 +5,6 @@ namespace Appwrite\Platform;
 use Appwrite\Platform\Modules\Account;
 use Appwrite\Platform\Modules\Advisor;
 use Appwrite\Platform\Modules\Alerts;
-use Appwrite\Platform\Modules\Avatars;
 use Appwrite\Platform\Modules\Console;
 use Appwrite\Platform\Modules\Core;
 use Appwrite\Platform\Modules\Databases;
@@ -22,7 +21,6 @@ use Appwrite\Platform\Modules\Project;
 use Appwrite\Platform\Modules\Projects;
 use Appwrite\Platform\Modules\Proxy;
 use Appwrite\Platform\Modules\Reviews;
-use Appwrite\Platform\Modules\S3;
 use Appwrite\Platform\Modules\Sites;
 use Appwrite\Platform\Modules\Tokens;
 use Appwrite\Platform\Modules\Usage;
@@ -37,7 +35,6 @@ class Appwrite extends Platform
     {
         parent::__construct(new Core());
         $this->addModule(new Account\Module());
-        $this->addModule(new Avatars\Module());
         $this->addModule(new Databases\Module());
         $this->addModule(new Projects\Module());
         $this->addModule(new Presences\Module());
@@ -50,7 +47,6 @@ class Appwrite extends Platform
         $this->addModule(new Sites\Module());
         $this->addModule(new Console\Module());
         $this->addModule(new Proxy\Module());
-        $this->addModule(new S3\Module());
         $this->addModule(new Tokens\Module());
         $this->addModule(new Usage\Module());
         $this->addModule(new VCS\Module());

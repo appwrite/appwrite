@@ -1,0 +1,451 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "provider": {
+            "title": "Provider",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Provider ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Provider creation time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Provider update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "The name for the provider instance.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Mailgun"]
+                },
+                "provider": {
+                    "description": "The name of the provider service.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["mailgun"]
+                },
+                "enabled": {
+                    "description": "Is provider enabled?",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "type": {
+                    "description": "Type of provider.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["sms"]
+                },
+                "credentials": {
+                    "description": "Provider credentials. Secret values are write-only and never returned.",
+                    "type": "object",
+                    "default": {},
+                    "examples": [
+                        {
+                            "key": "123456789"
+                        }
+                    ]
+                },
+                "options": {
+                    "description": "Provider options.",
+                    "type": ["object", "null"],
+                    "default": {},
+                    "examples": [
+                        {
+                            "from": "sender-email@mydomain"
+                        }
+                    ]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "name", "provider", "enabled", "type", "credentials"]
+        },
+        "providerList": {
+            "title": "Provider list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of providers that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "providers": {
+                    "description": "List of providers.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/provider"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "providers"]
+        },
+        "message": {
+            "title": "Message",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Message ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Message creation time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Message update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "providerType": {
+                    "description": "Message provider type.",
+                    "type": "string",
+                    "enum": ["email", "sms", "push"],
+                    "default": "",
+                    "examples": ["email"]
+                },
+                "topics": {
+                    "description": "Topic IDs set as recipients.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": "",
+                    "examples": [
+                        ["5e5ea5c16897e"]
+                    ]
+                },
+                "users": {
+                    "description": "User IDs set as recipients.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": "",
+                    "examples": [
+                        ["5e5ea5c16897e"]
+                    ]
+                },
+                "targets": {
+                    "description": "Target IDs set as recipients.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": "",
+                    "examples": [
+                        ["5e5ea5c16897e"]
+                    ]
+                },
+                "scheduledAt": {
+                    "description": "The scheduled time for message.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"],
+                    "x-appwrite": {
+                        "defaultNow": true
+                    }
+                },
+                "deliveredAt": {
+                    "description": "The time when the message was delivered.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "deliveryErrors": {
+                    "description": "Delivery errors if any.",
+                    "type": ["array", "null"],
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": "",
+                    "examples": [
+                        ["Failed to send message to target 5e5ea5c16897e: Credentials not valid."]
+                    ]
+                },
+                "deliveredTotal": {
+                    "description": "Number of recipients the message was delivered to.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                },
+                "data": {
+                    "description": "Data of the message.",
+                    "type": "object",
+                    "default": [],
+                    "examples": [
+                        {
+                            "subject": "Welcome to Appwrite",
+                            "content": "Hi there, welcome to Appwrite family."
+                        }
+                    ]
+                },
+                "status": {
+                    "description": "Status of delivery.",
+                    "type": "string",
+                    "enum": ["draft", "processing", "scheduled", "sent", "failed"],
+                    "default": "draft",
+                    "examples": ["processing"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "providerType",
+                "topics",
+                "users",
+                "targets",
+                "deliveredTotal",
+                "data",
+                "status"
+            ]
+        },
+        "messageList": {
+            "title": "Message list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of messages that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "messages": {
+                    "description": "List of messages.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/message"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "messages"]
+        },
+        "topic": {
+            "title": "Topic",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Topic ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["259125845563242502"]
+                },
+                "$createdAt": {
+                    "description": "Topic creation time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Topic update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "The name of the topic.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["events"]
+                },
+                "description": {
+                    "description": "Optional description for the topic.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Order status updates sent to customers."]
+                },
+                "emailTotal": {
+                    "description": "Total count of email subscribers subscribed to the topic.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [100]
+                },
+                "smsTotal": {
+                    "description": "Total count of SMS subscribers subscribed to the topic.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [100]
+                },
+                "pushTotal": {
+                    "description": "Total count of push subscribers subscribed to the topic.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [100]
+                },
+                "subscribe": {
+                    "description": "Subscribe permissions.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": ["users"],
+                    "examples": ["users"]
+                },
+                "qos": {
+                    "description": "MQTT QoS for delivery on this topic. Null lets the subscriber choose their level.",
+                    "type": ["integer", "null"],
+                    "default": null,
+                    "examples": [1]
+                },
+                "expiry": {
+                    "description": "Message retention in seconds for offline delivery. Null inherits the lowest expiry of the project's enabled Appwrite providers, or the 7-day ledger window if none sets one.",
+                    "type": ["integer", "null"],
+                    "default": null,
+                    "examples": [604800]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "name",
+                "description",
+                "emailTotal",
+                "smsTotal",
+                "pushTotal",
+                "subscribe"
+            ]
+        },
+        "topicList": {
+            "title": "Topic list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of topics that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "topics": {
+                    "description": "List of topics.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/topic"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "topics"]
+        },
+        "subscriber": {
+            "title": "Subscriber",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Subscriber ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["259125845563242502"]
+                },
+                "$createdAt": {
+                    "description": "Subscriber creation time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Subscriber update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "targetId": {
+                    "description": "Target ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["259125845563242502"]
+                },
+                "target": {
+                    "description": "Target.",
+                    "$ref": "users.json#/$defs/target",
+                    "default": [],
+                    "examples": [
+                        {
+                            "$id": "259125845563242502",
+                            "$createdAt": "2020-10-15T06:38:00.000+00:00",
+                            "$updatedAt": "2020-10-15T06:38:00.000+00:00",
+                            "providerType": "email",
+                            "providerId": "259125845563242502",
+                            "name": "ageon-app-email",
+                            "identifier": "random-mail@email.org",
+                            "userId": "5e5ea5c16897e"
+                        }
+                    ]
+                },
+                "userId": {
+                    "description": "Topic ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "userName": {
+                    "description": "User Name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Aegon Targaryen"]
+                },
+                "topicId": {
+                    "description": "Topic ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["259125845563242502"]
+                },
+                "providerType": {
+                    "description": "The target provider type. Can be one of the following: `email`, `sms` or `push`.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["email"]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "targetId", "target", "userId", "userName", "topicId", "providerType"]
+        },
+        "subscriberList": {
+            "title": "Subscriber list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of subscribers that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "subscribers": {
+                    "description": "List of subscribers.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/subscriber"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "subscribers"]
+        }
+    }
+}

@@ -188,6 +188,7 @@ const CARD_TITLE_ICON_KEYS: Record<string, string> = {
   emergent: 'emergent',
   bolt: 'bolt',
   zenflow: 'zenflow',
+  autohive: 'autohive',
   windsurf: 'windsurf',
   zed: 'zed',
   'amazon web services': 'amazon',

@@ -19,7 +19,8 @@ use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::event::BucketContext;
 use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
-use appwrite_core::unported::refuse;
+use appwrite_core::resend::Resend;
+use appwrite_core::upload::File;
 use appwrite_core::validators::{CustomId, uid};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -101,6 +102,8 @@ struct UploadSession<'a> {
     chunks: i64,
     file_size: i64,
     meta: Map<String, Json>,
+    /// The file key `meta`'s envelope opens to, set before the chunk is stored.
+    cipher: Option<Cipher>,
     created_in_request: bool,
 }
 
@@ -140,7 +143,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         .cloned()
         .ok_or_else(|| Error::new(ErrorType::StorageFileEmpty))?;
 
-    let (file_name, file_tmp_name, mut file_size) = upload::extract_upload(&uploaded)?;
+    let File { name: file_name, path: file_tmp_name, size: mut file_size } = File::try_from(&uploaded)?;
     let (file_id, has_content_range, chunk, chunks) = parse_content_range(context, raw_file_id, &mut file_size)?;
 
     if !UnrestrictedFilename.is_valid(&Json::String(file_name.clone())) {
@@ -165,7 +168,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         return Err(Error::with_message(ErrorType::StorageInvalidFileSize, "File size not allowed"));
     }
 
-    let storage = device::files(&context.project.id).map_err(contents::storage_error)?;
+    let storage = device::files(&context.project.id)?;
     let ext = upload::path_extension(&file_name);
     let raw_path = storage.path(&format!("{file_id}.{ext}"));
     let path = upload::insert_bucket_after_root(&raw_path, storage.root(), bucket.id());
@@ -195,11 +198,12 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         chunks,
         file_size,
         meta,
+        cipher: None,
         created_in_request: false,
     };
 
     let lock_key = format!("storage:file:{}:{}:{}", context.project.id, bucket.id(), session.file_id);
-    let lock = Distributed::new(context.state.lock.redis().clone(), lock_key, LOCK_TTL_SECONDS);
+    let lock = Distributed::new(context.state.lock.leases(), lock_key, LOCK_TTL_SECONDS);
     let acquired = lock
         .acquire(Wait::For(Duration::from_secs(LOCK_WAIT_SECONDS)))
         .await
@@ -218,7 +222,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 }
 
 impl UploadSession<'_> {
-    async fn run(&mut self, context: &mut Context, lock: &Distributed) -> Result<Response> {
+    async fn run(&mut self, context: &mut Context, lock: &Distributed<Resend>) -> Result<Response> {
         if let Some(response) = self.prepare(context).await? {
             return Ok(*response);
         }
@@ -249,14 +253,6 @@ impl UploadSession<'_> {
             .authorization()
             .skip(self.db.get_document(&self.collection, &self.file_id, Vec::new(), false))
             .await?;
-        // An unfinished upload whose key a project key wraps is PHP's to continue. Only the lock is taken so
-        // far, and it is released before the refusal leaves.
-        if encryption::project_keyed(&existing)
-            && contents::int(&existing, file_attr::CHUNKS_UPLOADED, 0)
-                != contents::int(&existing, file_attr::CHUNKS_TOTAL, 1)
-        {
-            return Err(refuse(context, contents::ProjectKey));
-        }
         // Past this point the storage device and database may be mutated: never fall back to PHP.
         context.commit();
 
@@ -284,7 +280,7 @@ impl UploadSession<'_> {
 
         let mut device_meta = metadata::to_device_metadata(&self.meta);
         let ct = self.meta.get("content_type").and_then(Json::as_str).unwrap_or_default().to_owned();
-        self.storage.prepare(&self.path, &ct, self.chunks, &mut device_meta).await.map_err(contents::storage_error)?;
+        self.storage.prepare(&self.path, &ct, self.chunks, &mut device_meta).await?;
         metadata::apply_device_metadata(&mut self.meta, &device_meta);
 
         if self.has_content_range {
@@ -331,8 +327,11 @@ impl UploadSession<'_> {
         let raw_bytes =
             utopia_async::fs::read(&self.file_tmp_name).await.map_err(|e| Error::internal(e.to_string()))?;
         let upload_bytes = if let Some(envelope) = self.meta.get("encryption").filter(|v| !v.is_null()).cloned() {
-            let cipher = encryption::unwrap_envelope(context, &envelope)?;
-            encrypt_chunk(&cipher, &raw_bytes, self.chunk, self.chunks, &mut self.meta)?
+            // A key that does not open fails here, before anything of the chunk is written.
+            let cipher = encryption::open_envelope(context, &self.file_id, &envelope).await?;
+            let encrypted = encrypt_chunk(&cipher, &raw_bytes, self.chunk, self.chunks, &mut self.meta)?;
+            self.cipher = Some(cipher);
+            encrypted
         } else {
             raw_bytes
         };
@@ -342,8 +341,7 @@ impl UploadSession<'_> {
         let chunks_uploaded = self
             .storage
             .upload(Body::from(upload_bytes), &self.path, &ct, self.chunk, self.chunks, &mut device_meta)
-            .await
-            .map_err(contents::storage_error)?;
+            .await?;
         metadata::apply_device_metadata(&mut self.meta, &device_meta);
         Ok(chunks_uploaded)
     }
@@ -418,14 +416,11 @@ impl UploadSession<'_> {
 
     async fn complete(&mut self, context: &Context, existing: &Document, chunks_uploaded: i64) -> Result<Document> {
         let mut device_meta = metadata::to_device_metadata(&self.meta);
-        self.storage.finalize(&self.path, self.chunks, &mut device_meta).await.map_err(contents::storage_error)?;
+        self.storage.finalize(&self.path, self.chunks, &mut device_meta).await?;
         metadata::apply_device_metadata(&mut self.meta, &device_meta);
 
-        let info = self.storage.file_info(&self.path).await.map_err(contents::storage_error)?;
-        let mut cipher = match self.meta.get("encryption").filter(|v| !v.is_null()) {
-            Some(envelope) => Some(encryption::unwrap_envelope(context, envelope)?),
-            None => None,
-        };
+        let info = self.storage.file_info(&self.path).await?;
+        let mut cipher = self.cipher.clone();
 
         let has_existing = !existing.is_empty();
         let expected_size = match &cipher {
@@ -443,7 +438,7 @@ impl UploadSession<'_> {
         let mut file_hash = match &cipher {
             None => match info.etag {
                 Some(etag) => etag,
-                None => self.storage.file_hash(&self.path).await.map_err(contents::storage_error)?,
+                None => self.storage.file_hash(&self.path).await?,
             },
             Some(c) if self.chunks > 1 && self.storage.kind() == DeviceType::Local => {
                 upload::stream_decrypted_md5(c, self.storage.as_ref(), &self.path, self.file_size).await?
@@ -473,8 +468,7 @@ impl UploadSession<'_> {
             let stored = self
                 .storage
                 .read(&self.path, 0, None, None, None)
-                .await
-                .map_err(contents::storage_error)?
+                .await?
                 .bytes()
                 .await
                 .map_err(|e| Error::internal(e.to_string()))?;
@@ -493,10 +487,7 @@ impl UploadSession<'_> {
                 file_hash = stripped_hash;
             }
             let len = finalized.data.len() as i64;
-            self.storage
-                .write(&self.path, Body::from(finalized.data), &mime_type)
-                .await
-                .map_err(contents::storage_error)?;
+            self.storage.write(&self.path, Body::from(finalized.data), &mime_type).await?;
             written_size = Some(len);
         }
 
@@ -577,12 +568,11 @@ impl UploadSession<'_> {
                 let stored = self
                     .storage
                     .read(&self.path, 0, None, None, None)
-                    .await
-                    .map_err(contents::storage_error)?
+                    .await?
                     .bytes()
                     .await
                     .map_err(|e| Error::internal(e.to_string()))?;
-                cipher.decrypt(&stored, 0, true).map_err(contents::storage_error)?
+                cipher.decrypt(&stored, 0, true)?
             }
         };
         let host = utopia_system::env_or("_APP_STORAGE_ANTIVIRUS_HOST", "clamav");
@@ -617,7 +607,7 @@ impl UploadSession<'_> {
             } else if let Some(info_mime) = info.mime_type.as_deref().filter(|m| !m.is_empty()) {
                 info_mime.to_owned()
             } else {
-                self.storage.file_mime_type(&self.path).await.map_err(contents::storage_error)?
+                self.storage.file_mime_type(&self.path).await?
             }
         } else {
             meta_ct.to_owned()
@@ -755,7 +745,7 @@ fn encrypt_chunk(
         map.insert(chunk.to_string(), Json::String(metadata::md5_hex(data)));
     }
     let segment_index = (chunk - 1) * (UPLOAD_CHUNK_SIZE / Cipher::SEGMENT);
-    cipher.encrypt(data, segment_index, chunk == chunks).map_err(contents::storage_error)
+    Ok(cipher.encrypt(data, segment_index, chunk == chunks)?)
 }
 
 fn assert_resume_allowed(bucket: &Document, file: &Document, context: &Context, user_id: &str) -> Result<()> {

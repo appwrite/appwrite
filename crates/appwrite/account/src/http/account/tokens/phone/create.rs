@@ -14,7 +14,7 @@ use appwrite_core::validators::calling_code;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::base::{self, new_user, store_target, store_user};
-use crate::http::account::tokens::respond;
+use crate::http::account::tokens::{check_new_id, respond};
 use crate::http::inputs::{PhoneInput, UniqueUserId};
 use crate::{GROUPS_AUTH, SESSIONS_WRITE, audit};
 
@@ -82,6 +82,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     // just changed. The SMS is queued once the token is committed.
     let db = context.db()?;
     let unchecked = db.authorization();
+    context.commit();
     let stored = unchecked
         .skip(Box::pin(db.with_transaction(|| {
             let db = db.clone();
@@ -100,8 +101,13 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let Some(stored) = stored else {
         return Err(Error::new(ErrorType::UserPhoneNotFound));
     };
-    if let Some(sms) = sms {
-        context.enqueue(&context.config().queue_messaging, &sms).await;
+    if let Some(sms) = sms
+        && let Err(e) = context.enqueue_required(&context.config().queue_messaging, &sms).await
+    {
+        // A code that could not be sent is not kept.
+        unchecked.skip(db.delete_document("tokens", stored.id())).await?;
+        db.purge_cached_document("users", recipient.id()).await?;
+        return Err(e);
     }
     db.purge_cached_document("users", recipient.id()).await?;
     if send {
@@ -124,6 +130,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 
 /// A new account for `phone` (`Tokens/Phone/Create.php:96-160`), with an SMS target.
 async fn register(context: &mut ActionContext<'_>, user_id: &str, phone: &str) -> Result<Document> {
+    check_new_id(user_id)?;
     context.check_user_limit(false).await?;
     let now = Value::from(Timestamp::now());
     let mut user = new_user(user_id);

@@ -9,6 +9,7 @@ use Appwrite\Auth\EncryptionKey;
 use Appwrite\Platform\Modules\Console\Http\OAuth2Providers\XList as OAuth2Providers;
 use Appwrite\Platform\Retired;
 use Appwrite\SMTP\Secure;
+use Appwrite\Utopia\Database\WorkerPurges;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Swoole\Constant;
@@ -98,8 +99,11 @@ $http = $swoole->getServer();
 $http->on(Constant::EVENT_WORKER_START, function ($server, $workerId) {
 });
 
+$http->on(Constant::EVENT_WORKER_EXIT, WorkerPurges::drain(...));
+
 $http->on(Constant::EVENT_WORKER_STOP, function ($server, $workerId) {
     Timer::clearAll();
+    WorkerPurges::stop();
     Console::success('Worker ' . ++$workerId . ' stopped successfully');
 });
 
@@ -354,7 +358,7 @@ $http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorke
         if (\is_dir(\dirname($consoleFeatures))) {
             try {
                 $features = [
-                    'providers' => $container->get('vcsProviders')(),
+                    'providers' => $container->get('vcsFactory')->getProviders(),
                     'reviews' => System::getEnv('_APP_REVIEWS_SECRET', '') !== '',
                 ];
                 $temporary = $consoleFeatures . '.tmp';

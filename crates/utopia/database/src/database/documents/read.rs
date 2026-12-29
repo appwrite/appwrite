@@ -6,10 +6,11 @@ use super::super::keys::json;
 use super::super::{BoxFuture, Database, METADATA, TTL, collection_definition};
 use super::cached::{CACHE_EMPTY_MARKER, CachedCopy, CachedDefinition, Validity, served_document};
 use super::joins::{Joined, assert_join_count, joined_by_alias, outer_join_id_selections, with_join_authorization};
+use super::repeats;
 use crate::capability::Capability;
 use crate::collection::Collection;
 use crate::document::{self, Document};
-use crate::error::{Error, Result};
+use crate::error::{Error, Mark, Result};
 use crate::event::{Domain, Event};
 use crate::permission::PermissionType;
 use crate::query::Query;
@@ -20,6 +21,14 @@ use crate::value::{Array, ArrayKey, Str, Value};
 /// PHP's `empty()` of a string.
 pub(crate) fn empty(s: &str) -> bool {
     s.is_empty() || s == "0"
+}
+
+/// Warns that the cache failed, except when its circuit breaker refused the call: the breaker
+/// reports that once.
+fn cache_warning(error: &Error, what: &str) {
+    if !error.is_marked(Mark::CacheRefused) {
+        super::super::warning(format!("{what}: {}", error.message()));
+    }
 }
 
 /// What a read found in a cache slot: a definition's document, or a
@@ -400,10 +409,10 @@ impl Database {
             Ok(None)
         };
         match loaded {
-            Ok(c) => cached = c,
+            Ok(c) => cached = c.filter(|_| !repeats::waits(&document_key)),
             Err(e) if !e.is_engine_error() => {
                 cache_failed = true;
-                super::super::warning(format!("Warning: Failed to get document from cache: {}", e.message()));
+                cache_warning(&e, "Warning: Failed to get document from cache");
             }
             Err(e) => return Err(e),
         }
@@ -426,17 +435,22 @@ impl Database {
                     // On a failed probe keep the ordinary wait and lease checks.
                     if self.cache().refill_blocked(&document_key).await.unwrap_or(false) {
                         fill_epoch = None;
-                    } else if waiting.done().await {
-                        match self.load_cached_document(&document_key, &field, epoch).await {
-                            Ok(c) => cached = c.map(Cached::Document),
-                            Err(e) if !e.is_engine_error() => {
-                                cache_failed = true;
-                                super::super::warning(format!(
-                                    "Warning: Failed to get document from cache: {}",
-                                    e.message()
-                                ));
+                    } else {
+                        match waiting.done().await {
+                            super::fills::Waited::Over => {
+                                match self.load_cached_document(&document_key, &field, epoch).await {
+                                    Ok(c) => {
+                                        cached = c.map(Cached::Document).filter(|_| !repeats::waits(&document_key));
+                                    }
+                                    Err(e) if !e.is_engine_error() => {
+                                        cache_failed = true;
+                                        cache_warning(&e, "Warning: Failed to get document from cache");
+                                    }
+                                    Err(e) => return Err(e),
+                                }
                             }
-                            Err(e) => return Err(e),
+                            super::fills::Waited::Fill(fill) => filling = Some(fill),
+                            super::fills::Waited::Alone => {}
                         }
                     }
                 }
@@ -492,7 +506,7 @@ impl Database {
                     fill_epoch = None;
                     fill_definition = false;
                     cache_failed = true;
-                    super::super::warning(format!("Warning: Failed to get cache version: {e}"));
+                    cache_warning(&e.into(), "Warning: Failed to get cache version");
                 }
             }
         }
@@ -590,7 +604,7 @@ impl Database {
             match saved {
                 Ok(()) => {}
                 Err(e) if !e.is_engine_error() => {
-                    super::super::warning(format!("Failed to save empty document to cache: {}", e.message()));
+                    cache_warning(&e, "Failed to save empty document to cache");
                 }
                 Err(e) => return Err(e),
             }
@@ -668,7 +682,7 @@ impl Database {
                 if definition {
                     self.settings().definition_fills_fail = true;
                 }
-                super::super::warning(format!("Failed to save document to cache: {}", e.message()));
+                cache_warning(&e, "Failed to save document to cache");
             }
             Err(e) => return Err(e),
         }

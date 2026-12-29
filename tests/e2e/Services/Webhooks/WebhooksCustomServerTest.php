@@ -40,13 +40,14 @@ final class WebhooksCustomServerTest extends Scope
             'x-appwrite-key' => $this->getNewKey(['webhooks.read']),
         ];
 
-        $get = $this->client->call(Client::METHOD_GET, '/webhooks/' . $webhookId, $headers);
+        $client = $this->clientWithoutHandover();
+        $get = $client->call(Client::METHOD_GET, '/webhooks/' . $webhookId, $headers);
         $this->assertSame(200, $get['headers']['status-code']);
         $this->assertSame('hook-user', $get['body']['authUsername']);
         $this->assertSame('', $get['body']['authPassword']);
         $this->assertSame('', $get['body']['secret']);
 
-        $list = $this->client->call(Client::METHOD_GET, '/webhooks', $headers);
+        $list = $client->call(Client::METHOD_GET, '/webhooks', $headers);
         $this->assertSame(200, $list['headers']['status-code']);
         $this->assertNotEmpty($list['body']['webhooks']);
         foreach ($list['body']['webhooks'] as $item) {
@@ -55,6 +56,56 @@ final class WebhooksCustomServerTest extends Scope
         }
 
         $this->deleteWebhook($webhookId);
+    }
+
+    public function testWebhookSignIns(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $user = $this->getUser();
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+        $session = $headers + ['cookie' => 'a_session_' . $projectId . '=' . $user['session']];
+        $jwt = $this->client->call(Client::METHOD_POST, '/account/jwts', $session);
+        $this->assertSame(201, $jwt['headers']['status-code']);
+        $console = $headers + ['cookie' => 'a_session_console=' . $this->getRoot()['session']];
+        $scope = 'general_unauthorized_scope';
+
+        $signIns = [
+            'key' => [$headers + ['x-appwrite-key' => $this->getNewKey(['webhooks.read', 'webhooks.write'])], null, null],
+            'read key' => [$headers + ['x-appwrite-key' => $this->getNewKey(['webhooks.read'])], null, $scope],
+            'key without the scope' => [$headers + ['x-appwrite-key' => $this->getNewKey(['locale.read'])], $scope, $scope],
+            'admin' => [$console + ['x-appwrite-mode' => 'admin'], null, null],
+            'console session without admin mode' => [$console, $scope, $scope],
+            'session' => [$session, $scope, $scope],
+            'jwt' => [$headers + ['x-appwrite-jwt' => $jwt['body']['jwt']], $scope, $scope],
+            'guest' => [$headers, $scope, $scope],
+        ];
+
+        $client = $this->clientWithoutHandover();
+        foreach ($signIns as $name => [$signIn, $readError, $writeError]) {
+            $webhook = $this->createWebhook(Id::unique(), 'Sign in', ['users.*.create'], null, 'https://appwrite.io', true, null, null);
+            $this->assertSame(201, $webhook['headers']['status-code'], $name);
+            $webhookId = $webhook['body']['$id'];
+
+            foreach (['/webhooks', '/webhooks/' . $webhookId] as $path) {
+                $read = $client->call(Client::METHOD_GET, $path, $signIn);
+                $this->assertSame($readError === null ? 200 : 401, $read['headers']['status-code'], $name . ' ' . $path);
+                $this->assertSame($readError, $read['body']['type'] ?? null, $name . ' ' . $path);
+            }
+
+            $delete = $client->call(Client::METHOD_DELETE, '/webhooks/' . $webhookId, $signIn);
+            $this->assertSame($writeError === null ? 204 : 401, $delete['headers']['status-code'], $name);
+            $this->assertSame($writeError, $delete['body']['type'] ?? null, $name);
+
+            $left = $this->getWebhook($webhookId);
+            $this->assertSame($writeError === null ? 404 : 200, $left['headers']['status-code'], $name);
+            if ($writeError !== null) {
+                $this->deleteWebhook($webhookId);
+            }
+        }
     }
 
     public function testDeliveryToAPrivateAddressIsRefusedBeforeConnecting(): void

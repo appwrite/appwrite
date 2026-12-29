@@ -62,6 +62,9 @@ pub struct EventState {
     /// Events beyond the route's own, in order: one per document a transaction's commit wrote,
     /// each published as its own (`$queueForEvents` set and triggered once per document).
     pub batch: Vec<Emission>,
+    /// The transaction whose commit wrote the batch, which is then published before the answer, as an
+    /// action that triggers its own events does, rather than with the shutdown's.
+    pub batch_transaction: Option<String>,
     /// `setEvent()`: replaces the route's event pattern (empty after
     /// `reset()`: no event).
     pub event: Option<String>,
@@ -171,6 +174,7 @@ pub struct Context {
     pub sent: Option<Response>,
     /// The file a `token` query parameter grants (`resourceToken`).
     pub resource_token: Option<super::ResourceToken>,
+    pub usage_path: Option<String>,
     /// Whether the security headers were set when [`Context::send`] sent.
     pub sent_secured: bool,
     /// What an edition's hooks resolve for the request and read again later (Cloud's team and
@@ -235,6 +239,7 @@ impl Context {
             store: Store::default(),
             sent: None,
             resource_token: None,
+            usage_path: None,
             sent_secured: false,
             extensions: http::Extensions::new(),
             geo: None,
@@ -287,11 +292,14 @@ impl Context {
         if let Some(db) = &self.db {
             return Ok(db.clone());
         }
-        let db = self.state.databases.project(&self.project, self.authorization.clone())?;
+        let db = self.state.request_database(&self.route, &self.project, self.authorization.clone())?;
         Databases::scope(&db, &self.scope());
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
-        // The console's database is the platform's, without listeners.
-        if !self.project.is_console() && !self.project.id.is_empty() {
+        // Project listeners belong only on project databases.
+        if !self.project.is_console()
+            && !self.project.id.is_empty()
+            && !self.state.hooks.use_platform_database(&self.route, &self.project, &self.state.config.region)
+        {
             database_listeners::listen(&db, &self.listened)?;
             let hooks = self.state.hooks.clone();
             hooks.database(self, &db)?;
@@ -310,10 +318,14 @@ impl Context {
             Some(db) => db,
             None => {
                 let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
-                let Some(db) = self.state.databases.tenant(&dsn, &self.project, self.authorization.clone())? else {
-                    return Ok(None);
-                };
-                db
+                let databases = &self.state.databases;
+                match databases.tenant(&dsn, &self.project, self.authorization.clone())? {
+                    Some(db) => db,
+                    None => match databases.product(&dsn, &self.project, self.authorization.clone()).await? {
+                        Some(db) => db,
+                        None => return Ok(None),
+                    },
+                }
             }
         };
         Databases::scope(&db, &self.scope());
@@ -347,10 +359,24 @@ impl Context {
         Ok(self.platform_db.get_or_init(|| db).clone())
     }
 
+    /// `getProjectDB($project)`: the database of a project the request names itself, rather than
+    /// the one it acts in ([`Context::db`]).
+    pub fn project_db(&self, project: &Project) -> Result<Database> {
+        let db = self.state.databases.project(project, self.authorization.clone())?;
+        Databases::scope(&db, &self.scope());
+        Ok(db)
+    }
+
     /// The `scope` of the databases opened for this request, `api.<method>.<uri>`, as PHP's
     /// `dbForProject` sets it ([`Databases::scope`]).
     pub(crate) fn scope(&self) -> String {
         format!("api.{}.{}", self.request.method(), self.request.uri())
+    }
+
+    /// The request's response format, if it is older than the server's. A `before_auth` check runs
+    /// before [`Self::render`] knows it.
+    pub fn older_format(&self) -> Option<Version> {
+        super::hooks::init::request::older_format(self)
     }
 
     /// Whether sensitive fields are visible (API keys and privileged users).
@@ -440,14 +466,34 @@ impl Context {
         name: &str,
         validator: &utopia_database::validator::queries::base::Queries,
     ) -> Result<Vec<Query>> {
+        self.aliased_queries(name, validator, &[])
+    }
+
+    /// [`Self::named_queries`] for a list whose `aliases` name stored attributes. PHP validates
+    /// the text with every quoted alias replaced, then renames only the attribute each query
+    /// names itself, not those nested in it.
+    pub(super) fn aliased_queries(
+        &self,
+        name: &str,
+        validator: &utopia_database::validator::queries::base::Queries,
+        aliases: &[(&str, &str)],
+    ) -> Result<Vec<Query>> {
         let Some(value) = self.param(name) else {
             return Ok(Vec::new());
         };
         if value.is_null() {
             return Ok(Vec::new());
         }
+        let mut stored = value.clone();
+        for query in stored.as_array_mut().into_iter().flatten() {
+            if let Value::String(text) = query {
+                for (alias, attribute) in aliases {
+                    *text = text.replace(&format!("\"{alias}\""), &format!("\"{attribute}\""));
+                }
+            }
+        }
         let value = utopia_database::Value::from_json(value);
-        if !validator.is_valid(&value) {
+        if !validator.is_valid(&utopia_database::Value::from_json(&stored)) {
             return Err(Error::invalid_param(name, &validator.description()));
         }
         let utopia_database::Value::Array(items) = value else {
@@ -456,8 +502,12 @@ impl Context {
         items
             .values()
             .map(|q| {
-                Query::parse(&utopia_database::value::to_text(q), false)
-                    .map_err(|e| Error::with_message(crate::ErrorType::GeneralQueryInvalid, e.message().to_owned()))
+                let mut query = Query::parse(&utopia_database::value::to_text(q), false)
+                    .map_err(|e| Error::with_message(crate::ErrorType::GeneralQueryInvalid, e.message().to_owned()))?;
+                if let Some((_, attribute)) = aliases.iter().find(|(alias, _)| *alias == query.attribute()) {
+                    query.set_attribute(*attribute);
+                }
+                Ok(query)
             })
             .collect()
     }
@@ -484,6 +534,20 @@ impl Context {
         mqtt_revoke(&self.state, &self.project.id, user_id).await;
     }
 
+    /// `$mqtt->revokeTopic($projectId, $userId, $topicId)`: asks the MQTT brokers to end the
+    /// user's subscription to the topic. Failures are logged, as in PHP.
+    pub async fn mqtt_unsubscribe(&self, user_id: &str, topic_id: &str) {
+        let message = serde_json::json!({
+            "action": "unsubscribe",
+            "project": self.project.id,
+            "userId": user_id,
+            "topic": topic_id,
+        });
+        if let Err(e) = self.state.publish("mqtt", message.to_string().as_bytes()).await {
+            tracing::error!(error = %e, "Failed to unsubscribe MQTT connection");
+        }
+    }
+
     /// `(clone $queueForRealtime)->reset()->setProject($project)
     /// ->setEvent('users.[userId].sessions.delete')->setParam('userId', $id)
     /// ->trigger()`: tells the user's realtime connections, now and with no
@@ -493,7 +557,7 @@ impl Context {
         let params = [("userId".to_owned(), user_id.to_owned())];
         let Ok(events) = crate::event::generate_events(pattern, &params) else { return };
         let Some(target) = crate::event::realtime_target(pattern, &params, None) else { return };
-        let Ok(payload) = serde_json::value::RawValue::from_string("[]".to_owned()) else { return };
+        let Ok(payload) = crate::event::Text::new("[]") else { return };
         let Some(message) = crate::event::realtime_message(&self.project.id, &target, Some(user_id), &events, &payload)
         else {
             return;
@@ -513,7 +577,9 @@ impl Context {
     ) {
         let Ok(events) = crate::event::generate_events(pattern, params) else { return };
         let Some(target) = crate::event::realtime_target(pattern, params, None) else { return };
-        let Ok(payload) = serde_json::value::to_raw_value(payload) else { return };
+        let Ok(payload) = serde_json::to_string(payload).and_then(|json| crate::event::Text::new(&json)) else {
+            return;
+        };
         let Some(message) = crate::event::realtime_message(
             crate::database::Project::CONSOLE,
             &target,
@@ -557,8 +623,8 @@ impl Context {
             };
             target.roles = presence.permissions_by_type("read").unwrap_or_default();
             let json = utopia_database::value::to_plain(&utopia_database::Value::from(presence)).to_json();
-            let Ok(payload) = serde_json::value::RawValue::from_string(
-                php_std::json::to_string(&json, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
+            let Ok(payload) = crate::event::Text::new(
+                &php_std::json::to_string(&json, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
             ) else {
                 continue;
             };
@@ -664,10 +730,7 @@ impl Context {
     }
 
     pub fn no_content(&self) -> Response {
-        // `noContent()` sends the default content type.
-        let mut response = Response::no_content_response();
-        response.set("content-type", "text/html");
-        response
+        Response::no_content_response().with_default_content_type()
     }
 
     /// The `User-Agent` (with `X-Forwarded-User-Agent` for API keys).
@@ -734,6 +797,13 @@ impl Context {
     /// The plan limit for a single transaction, if one is configured.
     pub fn transaction_size_limit(&self) -> Option<i64> {
         self.state.hooks.plan(self)?.get("databasesTransactionSize")?.as_i64()
+    }
+
+    /// The most documents a bulk write takes or answers with.
+    pub fn database_batch_limit(&self) -> i64 {
+        let plan = self.state.hooks.plan(self);
+        let limit = plan.as_ref().and_then(|plan| plan.get("databasesBatchSize")).and_then(Value::as_i64);
+        limit.unwrap_or(self.state.config.database_batch)
     }
 
     /// Plan flags (`$plan`); empty in CE.

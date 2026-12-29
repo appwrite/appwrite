@@ -1,0 +1,599 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "user": {
+            "title": "User",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "User creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "User update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "User name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["John Doe"]
+                },
+                "password": {
+                    "description": "Hashed user password.",
+                    "type": ["string", "null"],
+                    "format": "password",
+                    "default": "",
+                    "examples": ["$argon2id$v=19$m=2048,t=4,p=3$aUZjLnliVWRINmFNTWMudg$5S+x+7uA31xFnrHFT47yFwcJeaP0w92L/4LdgrVRXxE"],
+                    "x-appwrite": {
+                        "credential": true
+                    }
+                },
+                "hash": {
+                    "description": "Password hashing algorithm.",
+                    "type": ["string", "null"],
+                    "default": "",
+                    "examples": ["argon2"],
+                    "x-appwrite": {
+                        "credential": true
+                    }
+                },
+                "hashOptions": {
+                    "description": "Password hashing algorithm configuration.",
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/algoArgon2"
+                        },
+                        {
+                            "$ref": "#/$defs/algoScrypt"
+                        },
+                        {
+                            "$ref": "#/$defs/algoScryptModified"
+                        },
+                        {
+                            "$ref": "#/$defs/algoBcrypt"
+                        },
+                        {
+                            "$ref": "#/$defs/algoPhpass"
+                        },
+                        {
+                            "$ref": "#/$defs/algoSha"
+                        },
+                        {
+                            "$ref": "#/$defs/algoMd5"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": [],
+                    "examples": [{}],
+                    "x-appwrite": {
+                        "credential": true
+                    }
+                },
+                "registration": {
+                    "description": "User registration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "status": {
+                    "description": "User status. Pass `true` for enabled and `false` for disabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "labels": {
+                    "description": "Labels for the user.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["vip"]
+                    ]
+                },
+                "passwordUpdate": {
+                    "description": "Password update time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "email": {
+                    "description": "User email address.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["john@appwrite.io"]
+                },
+                "phone": {
+                    "description": "User phone number in E.164 format.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["+4930901820"]
+                },
+                "emailVerification": {
+                    "description": "Email verification status.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "emailCanonical": {
+                    "description": "Canonical form of the user email address.",
+                    "type": ["string", "null"],
+                    "default": "",
+                    "examples": ["john@appwrite.io"]
+                },
+                "emailIsFree": {
+                    "description": "Whether the user email is from a free email provider.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [true]
+                },
+                "emailIsDisposable": {
+                    "description": "Whether the user email is from a disposable email provider.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [false]
+                },
+                "emailIsCorporate": {
+                    "description": "Whether the user email is from a corporate domain.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [true]
+                },
+                "emailIsCanonical": {
+                    "description": "Whether the user email is in its canonical form.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [true]
+                },
+                "passwordPwned": {
+                    "description": "Whether the password was found in a known data breach the last time it was checked. Null when the password has never been checked.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [false]
+                },
+                "phoneVerification": {
+                    "description": "Phone verification status.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "mfa": {
+                    "description": "Multi factor authentication status.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "prefs": {
+                    "description": "User preferences as a key-value object",
+                    "$ref": "#/$defs/preferences",
+                    "default": {},
+                    "examples": [
+                        {
+                            "theme": "pink",
+                            "timezone": "UTC"
+                        }
+                    ]
+                },
+                "targets": {
+                    "description": "A user-owned message receiver. A single user may have multiple e.g. emails, phones, and a browser. Each target is registered with a single provider.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/target"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "accessedAt": {
+                    "description": "Most recent access date in ISO 8601 format. This attribute is only updated again after 24 hours.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "impersonator": {
+                    "description": "Whether the user can impersonate other users.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "impersonatorUserId": {
+                    "description": "ID of the original actor performing the impersonation. Present only when the current request is impersonating another user. Internal audit logs attribute the action to this user, while the impersonated target is recorded only in internal audit payload data.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["5e5ea5c16897e"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "name",
+                "registration",
+                "status",
+                "labels",
+                "passwordUpdate",
+                "email",
+                "phone",
+                "emailVerification",
+                "phoneVerification",
+                "mfa",
+                "prefs",
+                "targets",
+                "accessedAt"
+            ]
+        },
+        "userList": {
+            "title": "Users List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of users that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "users": {
+                    "description": "List of users.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/user"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "users"]
+        },
+        "algoMd5": {
+            "title": "AlgoMD5",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "md5",
+                    "default": "md5",
+                    "examples": ["md5"]
+                }
+            },
+            "required": ["type"]
+        },
+        "algoSha": {
+            "title": "AlgoSHA",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "sha",
+                    "default": "sha",
+                    "examples": ["sha"]
+                }
+            },
+            "required": ["type"]
+        },
+        "algoPhpass": {
+            "title": "AlgoPHPass",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "phpass",
+                    "default": "phpass",
+                    "examples": ["phpass"]
+                }
+            },
+            "required": ["type"]
+        },
+        "algoBcrypt": {
+            "title": "AlgoBcrypt",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "bcrypt",
+                    "default": "bcrypt",
+                    "examples": ["bcrypt"]
+                }
+            },
+            "required": ["type"]
+        },
+        "algoScrypt": {
+            "title": "AlgoScrypt",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "scrypt",
+                    "default": "scrypt",
+                    "examples": ["scrypt"]
+                },
+                "costCpu": {
+                    "description": "CPU complexity of computed hash.",
+                    "type": "integer",
+                    "default": 8,
+                    "examples": [8]
+                },
+                "costMemory": {
+                    "description": "Memory complexity of computed hash.",
+                    "type": "integer",
+                    "default": 14,
+                    "examples": [14]
+                },
+                "costParallel": {
+                    "description": "Parallelization of computed hash.",
+                    "type": "integer",
+                    "default": 1,
+                    "examples": [1]
+                },
+                "length": {
+                    "description": "Length used to compute hash.",
+                    "type": "integer",
+                    "default": 64,
+                    "examples": [64]
+                }
+            },
+            "required": ["type", "costCpu", "costMemory", "costParallel", "length"]
+        },
+        "algoScryptModified": {
+            "title": "AlgoScryptModified",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "scryptMod",
+                    "default": "scryptMod",
+                    "examples": ["scryptMod"]
+                },
+                "salt": {
+                    "description": "Salt used to compute hash.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["UxLMreBr6tYyjQ=="]
+                },
+                "saltSeparator": {
+                    "description": "Separator used to compute hash.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Bw=="]
+                },
+                "signerKey": {
+                    "description": "Key used to compute hash.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["XyEKE9RcTDeLEsL/RjwPDBv/RqDl8fb3gpYEOQaPihbxf1ZAtSOHCjuAAa7Q3oHpCYhXSN9tizHgVOwn6krflQ=="]
+                }
+            },
+            "required": ["type", "salt", "saltSeparator", "signerKey"]
+        },
+        "algoArgon2": {
+            "title": "AlgoArgon2",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "argon2",
+                    "default": "argon2",
+                    "examples": ["argon2"]
+                },
+                "memoryCost": {
+                    "description": "Memory used to compute hash.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [65536]
+                },
+                "timeCost": {
+                    "description": "Amount of time consumed to compute hash",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [4]
+                },
+                "threads": {
+                    "description": "Number of threads used to compute hash.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [3]
+                }
+            },
+            "required": ["type", "memoryCost", "timeCost", "threads"]
+        },
+        "preferences": {
+            "title": "Preferences",
+            "type": "object",
+            "additionalProperties": true
+        },
+        "mfaChallengeSecret": {
+            "title": "MFA Challenge Secret",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Token ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["bb8ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Token creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "userId": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c168bb8"]
+                },
+                "expire": {
+                    "description": "Token expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "code": {
+                    "description": "Challenge code to be delivered to the end user through a custom channel.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["446372"],
+                    "x-appwrite": {
+                        "credential": true
+                    }
+                }
+            },
+            "required": ["$id", "$createdAt", "userId", "expire", "code"]
+        },
+        "target": {
+            "title": "Target",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Target ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["259125845563242502"]
+                },
+                "$createdAt": {
+                    "description": "Target creation time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Target update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Target Name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Apple iPhone 12"]
+                },
+                "userId": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["259125845563242502"]
+                },
+                "providerId": {
+                    "description": "Provider ID.",
+                    "type": ["string", "null"],
+                    "default": "",
+                    "examples": ["259125845563242502"]
+                },
+                "providerType": {
+                    "description": "The target provider type. Can be one of the following: `email`, `sms` or `push`.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["email"]
+                },
+                "identifier": {
+                    "description": "The target identifier.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["token"]
+                },
+                "expired": {
+                    "description": "Is the target expired.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "name", "userId", "providerType", "identifier", "expired"]
+        },
+        "targetList": {
+            "title": "Target list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of targets that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "targets": {
+                    "description": "List of targets.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/target"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "targets"]
+        },
+        "usageUsers": {
+            "title": "UsageUsers",
+            "type": "object",
+            "properties": {
+                "range": {
+                    "description": "Time range of the usage stats.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["30d"]
+                },
+                "usersTotal": {
+                    "description": "Total aggregated number of statistics of users.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "sessionsTotal": {
+                    "description": "Total aggregated number of active sessions.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "users": {
+                    "description": "Aggregated number of users per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "sessions": {
+                    "description": "Aggregated number of active sessions  per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                }
+            },
+            "required": ["range", "usersTotal", "sessionsTotal", "users", "sessions"]
+        }
+    }
+}

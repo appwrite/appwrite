@@ -39,6 +39,7 @@ pub async fn action(context: &mut ActionContext<'_>, _params: Params) -> Result<
     };
     let db = context.db()?;
     let owned = Query::equal("userInternalId", [user.sequence.to_string()]);
+    context.commit();
     let deleted = db.with_transaction(|| {
         let (db, id, owned) = (db.clone(), user.id.clone(), owned.clone());
         async move {
@@ -47,9 +48,7 @@ pub async fn action(context: &mut ActionContext<'_>, _params: Params) -> Result<
             db.skip_filters(Some(skipped.as_slice()), db.delete_document("users", &id)).await?;
             let identities = vec![owned.clone(), Query::order_asc("", None)];
             db.delete_documents("identities", identities, utopia_database::database::BATCH_SIZE, None).await?;
-            targets::delete(&db, vec![owned.clone()])
-                .await
-                .map_err(|error| utopia_database::Error::new(utopia_database::Kind::Exception, error.to_string()))?;
+            targets::delete(&db, vec![owned.clone()]).await?;
             db.delete_documents("sessions", vec![owned], utopia_database::database::BATCH_SIZE, None).await?;
             Ok(())
         }
