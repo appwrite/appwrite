@@ -1585,6 +1585,14 @@ function RowEditDrawer({
 
       if (!required && isEmptyValue) {
         payload[fieldKey] = null
+        return
+      }
+
+      // The array input keeps a lone minus while a number is typed.
+      if (columnInfo.type === 'bigint' && Array.isArray(currentValue)) {
+        payload[fieldKey] = currentValue.map((item) =>
+          item === '-' ? null : item,
+        )
       }
     })
 
@@ -2266,6 +2274,7 @@ function RowEditDrawer({
                                                           : colType ===
                                                               'bigint'
                                                             ? (() => {
+                                                                if (v === '-') return '-'
                                                                 try {
                                                                   return BigInt(
                                                                     v,
