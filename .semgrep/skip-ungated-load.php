@@ -42,6 +42,10 @@ $transfer = $authorization->skip(fn () => $dbForPlatform->getDocument('transfers
 // ok: php.appwrite.skip-ungated-load
 $row = $authorization->skip(fn () => $dbForPlatform->getDocument('projectKeys', $id));
 
+// Integrity debug tokens have no document permissions; their routes check the project themselves.
+// ok: php.appwrite.skip-ungated-load
+$debugToken = $authorization->skip(fn () => $dbForPlatform->getDocument('integrityDebugTokens', $debugTokenId));
+
 // Intentional lookup / subquery collections (allowlisted).
 // ok: php.appwrite.skip-ungated-load
 $user = $authorization->skip(fn () => $dbForProject->getDocument('users', $userId));

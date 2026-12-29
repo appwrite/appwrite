@@ -225,6 +225,19 @@
                 "type": "integer",
                 "default": 0,
                 "signed": false
+            },
+            {
+                "key": "privateKey",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "publicKey",
+                "type": "string",
+                "size": 16384
             }
         ],
         "indexes": [
@@ -559,6 +572,16 @@
                 "type": "string",
                 "size": 128,
                 "array": true
+            },
+            {
+                "key": "integrity",
+                "type": "string",
+                "size": 16384,
+                "default": [],
+                "filters": [
+                    "json",
+                    "encrypt"
+                ]
             }
         ],
         "indexes": [
@@ -780,6 +803,60 @@
                 "type": "key",
                 "attributes": [
                     "expire"
+                ]
+            }
+        ]
+    },
+    "integrityDebugTokens": {
+        "$collection": "_metadata",
+        "$id": "integrityDebugTokens",
+        "name": "integrityDebugTokens",
+        "attributes": [
+            {
+                "key": "projectInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "hash",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "expire",
+                "type": "datetime",
+                "required": true,
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_project",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
                 ]
             }
         ]

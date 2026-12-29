@@ -158,6 +158,14 @@ class V25 extends Migration
                             Console::warning("Failed to create attribute \"prefs\" in collection {$id}: {$th->getMessage()}");
                         }
 
+                        foreach (['privateKey', 'publicKey'] as $attribute) {
+                            try {
+                                $this->createAttributeFromCollection($this->dbForProject, $id, $attribute);
+                            } catch (Throwable $th) {
+                                Console::warning("Failed to create attribute \"{$attribute}\" in collection {$id}: {$th->getMessage()}");
+                            }
+                        }
+
                         // The project key version new values encrypt with. A missing collection is created whole
                         // at startup and an existing attribute is skipped; any other failure propagates, since
                         // without it no project can record its key.
@@ -246,6 +254,11 @@ class V25 extends Migration
                             $this->createAttributeFromCollection($this->dbForProject, $id, 'fingerprints');
                         } catch (Throwable $th) {
                             Console::warning("Failed to create attribute \"fingerprints\" in collection {$id}: {$th->getMessage()}");
+                        }
+                        try {
+                            $this->createAttributeFromCollection($this->dbForProject, $id, 'integrity');
+                        } catch (Throwable $th) {
+                            Console::warning("Failed to create attribute \"integrity\" in collection {$id}: {$th->getMessage()}");
                         }
                     }
                     $this->dbForProject->purgeCachedCollection($id);
@@ -673,6 +686,7 @@ class V25 extends Migration
                     break;
 
                 case 'transfers':
+                case 'integrityDebugTokens':
                     if ($collectionType === 'console') {
                         $this->createCollection($id);
                     }

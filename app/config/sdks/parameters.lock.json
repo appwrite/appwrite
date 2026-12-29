@@ -570,6 +570,11 @@
         "graphql.query": [
             "query"
         ],
+        "integrity.createAndroidToken": [],
+        "integrity.updateAndroidToken": [
+            "challengeId",
+            "token"
+        ],
         "locale.get": [],
         "locale.listCodes": [
             "total",
@@ -2414,6 +2419,18 @@
         "graphql.query": [
             "query"
         ],
+        "integrity.createDebugToken": [
+            "debugTokenId",
+            "name",
+            "expire"
+        ],
+        "integrity.deleteDebugToken": [
+            "debugTokenId"
+        ],
+        "integrity.listDebugTokens": [
+            "queries",
+            "total"
+        ],
         "locale.get": [],
         "locale.listCodes": [
             "total",
@@ -3272,7 +3289,11 @@
             "platformId",
             "name",
             "applicationId",
-            "fingerprints"
+            "fingerprints",
+            "serviceAccountJSON",
+            "googleProjectNumber",
+            "deviceIntegrity",
+            "allowUnrecognizedVersion"
         ],
         "project.createApplePlatform": [
             "platformId",
@@ -3409,7 +3430,11 @@
             "platformId",
             "name",
             "applicationId",
-            "fingerprints"
+            "fingerprints",
+            "serviceAccountJSON",
+            "googleProjectNumber",
+            "deviceIntegrity",
+            "allowUnrecognizedVersion"
         ],
         "project.updateApplePlatform": [
             "platformId",
@@ -3444,6 +3469,10 @@
             "senderEmail",
             "replyToEmail",
             "replyToName"
+        ],
+        "project.updateIntegrityPolicy": [
+            "mode",
+            "duration"
         ],
         "project.updateKey": [
             "keyId",
@@ -7035,6 +7064,18 @@
         "graphql.query": [
             "query"
         ],
+        "integrity.createDebugToken": [
+            "debugTokenId",
+            "name",
+            "expire"
+        ],
+        "integrity.deleteDebugToken": [
+            "debugTokenId"
+        ],
+        "integrity.listDebugTokens": [
+            "queries",
+            "total"
+        ],
         "locale.get": [],
         "locale.listCodes": [
             "total",
@@ -7853,7 +7894,11 @@
             "platformId",
             "name",
             "applicationId",
-            "fingerprints"
+            "fingerprints",
+            "serviceAccountJSON",
+            "googleProjectNumber",
+            "deviceIntegrity",
+            "allowUnrecognizedVersion"
         ],
         "project.createApplePlatform": [
             "platformId",
@@ -7983,7 +8028,11 @@
             "platformId",
             "name",
             "applicationId",
-            "fingerprints"
+            "fingerprints",
+            "serviceAccountJSON",
+            "googleProjectNumber",
+            "deviceIntegrity",
+            "allowUnrecognizedVersion"
         ],
         "project.updateApplePlatform": [
             "platformId",
@@ -8018,6 +8067,10 @@
             "senderEmail",
             "replyToEmail",
             "replyToName"
+        ],
+        "project.updateIntegrityPolicy": [
+            "mode",
+            "duration"
         ],
         "project.updateKey": [
             "keyId",

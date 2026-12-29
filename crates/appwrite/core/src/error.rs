@@ -342,6 +342,7 @@ error_types! {
     VideoThumbnailNotFound => ("video_thumbnail_not_found", 404, "Video thumbnail with the requested ID could not be found."),
     VideoTimelinesNotFound => ("video_timelines_not_found", 404, "Video timeline could not be found. The video may still be processing."),
     VideoTimelineInProgress => ("video_timeline_in_progress", 409, "Cannot delete a video while its timeline is being generated. Wait for the job to finish, or wait until a stuck timeline is older than the retention window."),
+    IntegrityTokenInvalid => ("integrity_token_invalid", 401, "This project requires an integrity token, and the request has none or it is invalid or expired. Create one with the Integrity service and send it in the X-Appwrite-Integrity header."),
 }
 
 /// An error type of an edition built on CE, as its `errors.php` entry: wire name, default HTTP

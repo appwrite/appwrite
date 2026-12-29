@@ -4,6 +4,7 @@ use appwrite_core::database::project::map_platform_type;
 use appwrite_core::response::{Render, dt};
 use appwrite_core::{Error, Result};
 use serde::Serialize;
+use serde_json::Value;
 use utopia_database::Document;
 
 /// Keep the stored document until its project has been checked.
@@ -44,14 +45,70 @@ pub(crate) struct Platform {
 #[derive(Serialize)]
 #[serde(untagged, rename_all_fields = "camelCase")]
 enum Details {
-    Web { hostname: String, key: String },
-    Apple { bundle_identifier: String },
-    Android { application_id: String, fingerprints: Vec<String> },
-    Windows { package_identifier_name: String },
-    Linux { package_name: String },
-    LegacyWeb { hostname: String, key: String, store: &'static str },
-    LegacyAndroid { fingerprints: Vec<String>, key: String, store: &'static str, hostname: &'static str },
-    Legacy { key: String, store: &'static str, hostname: &'static str },
+    Web {
+        hostname: String,
+        key: String,
+    },
+    Apple {
+        bundle_identifier: String,
+    },
+    Android {
+        application_id: String,
+        fingerprints: Vec<String>,
+        #[serde(flatten)]
+        integrity: Integrity,
+    },
+    Windows {
+        package_identifier_name: String,
+    },
+    Linux {
+        package_name: String,
+    },
+    LegacyWeb {
+        hostname: String,
+        key: String,
+        store: &'static str,
+    },
+    LegacyAndroid {
+        fingerprints: Vec<String>,
+        #[serde(flatten)]
+        integrity: Integrity,
+        key: String,
+        store: &'static str,
+        hostname: &'static str,
+    },
+    Legacy {
+        key: String,
+        store: &'static str,
+        hostname: &'static str,
+    },
+}
+
+/// Settings are shown. The service account stays on the server.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Integrity {
+    integrity: String,
+    google_project_number: String,
+    device_integrity: String,
+    allow_unrecognized_version: bool,
+}
+
+impl From<&Document> for Integrity {
+    fn from(row: &Document) -> Self {
+        let stored = row.json("integrity").unwrap_or_default();
+        let text = |key: &str, default: &str| stored.get(key).and_then(Value::as_str).unwrap_or(default).to_owned();
+
+        Self {
+            integrity: text("provider", ""),
+            google_project_number: text("googleProjectNumber", ""),
+            device_integrity: text("deviceIntegrity", "none"),
+            allow_unrecognized_version: stored
+                .get("allowUnrecognizedVersion")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        }
+    }
 }
 
 impl Details {
@@ -61,8 +118,8 @@ impl Details {
 
         match self {
             Self::Web { hostname, key } => Self::LegacyWeb { hostname, key: filled(key), store: "" },
-            Self::Android { application_id, fingerprints } => {
-                Self::LegacyAndroid { fingerprints, key: filled(application_id), store: "", hostname: "" }
+            Self::Android { application_id, fingerprints, integrity } => {
+                Self::LegacyAndroid { fingerprints, integrity, key: filled(application_id), store: "", hostname: "" }
             }
             Self::Apple { bundle_identifier: key }
             | Self::Windows { package_identifier_name: key }
@@ -79,7 +136,11 @@ impl Platform {
         let key = row.string_or_empty("key");
         let details = match kind.as_str() {
             "apple" => Details::Apple { bundle_identifier: key },
-            "android" => Details::Android { application_id: key, fingerprints: row.strings("fingerprints") },
+            "android" => Details::Android {
+                application_id: key,
+                fingerprints: row.strings("fingerprints"),
+                integrity: Integrity::from(row),
+            },
             "windows" => Details::Windows { package_identifier_name: key },
             "linux" => Details::Linux { package_name: key },
             _ => Details::Web { hostname: row.string_or_empty("hostname"), key },

@@ -48,6 +48,7 @@ final class OwnerTest extends TestCase
     private const array PLATFORM_OWNERS = [
         'projects.smtp' => [['$id' => 'project42', '$sequence' => '42'], '42'],
         'projects.oAuthProviders' => [['$id' => 'project42', '$sequence' => '42'], '42'],
+        'projects.privateKey' => [['$id' => 'project42', '$sequence' => '42'], '42'],
         'schedules.data' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'function'], '42'],
         'schedules.data#execution' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'execution'], '42'],
         'schedules.data#message' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'message'], '42'],
@@ -62,6 +63,7 @@ final class OwnerTest extends TestCase
         'webhooks.httpPass' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
         'installations.personalAccessToken' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
         'installations.personalRefreshToken' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
+        'platforms.integrity' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
         'users.password' => [['email' => 'admin@example.com'], Owner::CONSOLE_PROJECT],
         'users.mfaRecoveryCodes' => [['email' => 'admin@example.com'], Owner::CONSOLE_PROJECT],
         'tokens.secret' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],

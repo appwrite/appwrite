@@ -1,0 +1,119 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "integrityToken": {
+            "title": "Integrity Token",
+            "type": "object",
+            "properties": {
+                "token": {
+                    "description": "Integrity token. Send it in the X-Appwrite-Integrity header until it expires.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["eyJ0eXAiOiJpbnRlZ3JpdHkrand0IiwiYWxnIjoiUlMyNTYifQ.eyJzdWIiOiI1ZTVlYTVjMTY4OTdlIn0.c2lnbmF0dXJl"]
+                },
+                "expire": {
+                    "description": "Token expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": ["token", "expire"]
+        },
+        "integrityChallenge": {
+            "title": "Integrity Challenge",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Challenge ID. Send it back with the answer to receive an integrity token.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["bb8ea5c16897e9"]
+                },
+                "challenge": {
+                    "description": "The value to attest. Pass its hex SHA-256 as the requestHash of the Play Integrity token.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"]
+                },
+                "googleProjectNumber": {
+                    "description": "Google Cloud project number to prepare the standard Play Integrity request with.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["123456789012"]
+                },
+                "expire": {
+                    "description": "Challenge expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": ["$id", "challenge", "googleProjectNumber", "expire"]
+        },
+        "integrityDebugToken": {
+            "title": "Integrity Debug Token",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Debug token ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Debug token creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Debug token name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Android emulator"]
+                },
+                "expire": {
+                    "description": "Debug token expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "token": {
+                    "description": "Integrity token to send in the X-Appwrite-Integrity header, returned only when the debug token is created. Empty everywhere else.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["eyJ0eXAiOiJpbnRlZ3JpdHkrand0IiwiYWxnIjoiUlMyNTYifQ.eyJzdWIiOiI1ZTVlYTVjMTY4OTdlIn0.c2lnbmF0dXJl"]
+                }
+            },
+            "required": ["$id", "$createdAt", "name", "expire", "token"]
+        },
+        "integrityDebugTokenList": {
+            "title": "Integrity Debug Tokens List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of debugTokens that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "debugTokens": {
+                    "description": "List of debugTokens.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/integrityDebugToken"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "debugTokens"]
+        }
+    }
+}

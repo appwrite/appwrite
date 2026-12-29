@@ -38,12 +38,15 @@ pub(super) enum Field {
     Identifier,
     Fingerprints,
     UpdatedFingerprints,
+    DeviceIntegrity,
     Phone,
     Otp,
     NormalizedPhone,
     OptionalFlag,
     RelyingParty,
     DenyList,
+    IntegrityMode,
+    IntegrityDuration,
     Disabled,
     Codec,
     MethodId,
@@ -144,6 +147,9 @@ impl Parameter for Field {
             Self::UpdatedFingerprints => {
                 json!({"validator":"Fingerprint","default":null,"optional":true,"nullable":true,"arrayMax":100})
             }
+            Self::DeviceIntegrity => {
+                json!({"validator":"WhiteList","default":null,"optional":true,"nullable":true,"values":["none","basic","device","strong"],"strict":true,"enum":{"name":"PlayIntegrityDevice"}})
+            }
             Self::Phone => json!({"validator":"Phone","default":null}),
             Self::Otp => json!({"validator":"Text","default":"","max":6,"min":6,"alphabet":"digits"}),
             Self::NormalizedPhone => json!({"validator":"Phone","default":null,"normalize":true}),
@@ -151,6 +157,12 @@ impl Parameter for Field {
             Self::RelyingParty => json!({"validator":"Text","default":"","max":253,"min":0}),
             Self::DenyList => {
                 json!({"validator":"Text","default":null,"optional":true,"nullable":true,"arrayMax":100,"max":256})
+            }
+            Self::IntegrityMode => {
+                json!({"validator":"WhiteList","default":null,"values":["disabled","monitor","enforced"],"strict":true,"enum":{"name":"IntegrityMode"}})
+            }
+            Self::IntegrityDuration => {
+                json!({"validator":"Range","default":null,"optional":true,"nullable":true,"min":1800,"max":604800})
             }
             Self::Disabled => json!({"validator":"Boolean","default":false,"loose":false}),
             Self::Codec => {

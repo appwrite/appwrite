@@ -3373,11 +3373,35 @@
                     "default": [],
                     "examples": ["14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42:E6:1D:BE:A8:8A:04:96:B2:3F:CF:44:E5"]
                 },
+                "integrity": {
+                    "description": "Integrity provider that verifies requests from this app: play-integrity. Empty when none is set up.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["play-integrity"]
+                },
+                "googleProjectNumber": {
+                    "description": "Number of the Google Cloud project the app requests Play Integrity tokens with. Empty when Play Integrity is not set up.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["123456789012"]
+                },
+                "deviceIntegrity": {
+                    "description": "Device level a Play Integrity token must meet: none, basic, device or strong.",
+                    "type": "string",
+                    "default": "none",
+                    "examples": ["none"]
+                },
+                "allowUnrecognizedVersion": {
+                    "description": "Whether versions of the app Google Play does not recognize pass Play Integrity.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
                 "type": {
                     "const": "android"
                 }
             },
-            "required": ["applicationId", "fingerprints"]
+            "required": ["applicationId", "fingerprints", "integrity", "googleProjectNumber", "deviceIntegrity", "allowUnrecognizedVersion"]
         },
         "platformWindows": {
             "title": "Platform Windows",
@@ -3608,6 +3632,9 @@
                             },
                             {
                                 "$ref": "#/$defs/policyAccountDevices"
+                            },
+                            {
+                                "$ref": "#/$defs/policyIntegrity"
                             }
                         ]
                     },
@@ -4174,6 +4201,35 @@
                 }
             },
             "required": ["enabled"]
+        },
+        "policyIntegrity": {
+            "title": "Policy Integrity",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "mode": {
+                    "description": "How client requests without a valid integrity token are treated: disabled, monitor or enforced.",
+                    "type": "string",
+                    "enum": ["disabled", "monitor", "enforced"],
+                    "title": "IntegrityMode",
+                    "default": "disabled",
+                    "examples": ["monitor"]
+                },
+                "duration": {
+                    "description": "Integrity token lifetime in seconds.",
+                    "type": "integer",
+                    "default": 3600,
+                    "examples": [3600]
+                },
+                "$id": {
+                    "const": "integrity"
+                }
+            },
+            "required": ["mode", "duration"]
         },
         "videoProfile": {
             "title": "Video profile",

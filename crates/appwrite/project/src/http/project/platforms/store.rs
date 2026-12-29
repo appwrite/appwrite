@@ -2,6 +2,7 @@
 use appwrite_core::database::{documents, unique_id};
 use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
+use serde_json::{Value as Json, json};
 use utopia_database::{Database, Document, Kind, Value};
 use utopia_validators::object::{Text, Validator};
 
@@ -17,6 +18,79 @@ pub(super) struct NewPlatform<'a> {
     pub key: &'a str,
     pub hostname: &'a str,
     pub fingerprints: Option<Vec<String>>,
+    pub integrity: Option<Json>,
+}
+
+/// The Play Integrity settings a request sends. What it leaves out keeps its stored value.
+#[derive(Default)]
+pub(super) struct PlayIntegrity {
+    pub service_account: Option<String>,
+    pub google_project_number: Option<String>,
+    pub device_integrity: Option<String>,
+    pub allow_unrecognized_version: Option<bool>,
+}
+
+impl PlayIntegrity {
+    /// The settings to store over `stored`, `None` when the request sends none. An empty service
+    /// account turns Play Integrity off.
+    pub fn settings(self, stored: &Json) -> Result<Option<Json>> {
+        if self.service_account.as_deref() == Some("") {
+            return Ok(Some(json!([])));
+        }
+        if self.service_account.is_none()
+            && self.google_project_number.is_none()
+            && self.device_integrity.is_none()
+            && self.allow_unrecognized_version.is_none()
+        {
+            return Ok(None);
+        }
+
+        let text = |key: &str| stored.get(key).and_then(Json::as_str).map(str::to_owned);
+        let secret = match self.service_account {
+            Some(account) => {
+                refuse_service_account(&account)?;
+                account
+            }
+            None => text("secret").ok_or_else(|| {
+                invalid("Param \"serviceAccountJSON\" is required to set up Play Integrity.".to_owned())
+            })?,
+        };
+
+        let number = self.google_project_number.or_else(|| text("googleProjectNumber")).unwrap_or_default();
+        if number.is_empty() || !number.bytes().all(|digit| digit.is_ascii_digit()) {
+            let message = "Param \"googleProjectNumber\" must be the Google Cloud project number, digits only.";
+            return Err(invalid(message.to_owned()));
+        }
+
+        let stored_version = || stored.get("allowUnrecognizedVersion").and_then(Json::as_bool);
+        Ok(Some(json!({
+            "provider": "play-integrity",
+            "secret": secret,
+            "googleProjectNumber": number,
+            "deviceIntegrity": self.device_integrity.or_else(|| text("deviceIntegrity")).unwrap_or_else(|| "none".to_owned()),
+            "allowUnrecognizedVersion": self.allow_unrecognized_version.or_else(stored_version).unwrap_or(false),
+        })))
+    }
+}
+
+/// `new PlayIntegrity($credentials)`, which decodes the app's tokens in PHP.
+fn refuse_service_account(credentials: &str) -> Result<()> {
+    let account: Json = serde_json::from_str(credentials).unwrap_or_default();
+    let field = |key: &str| account.get(key).and_then(Json::as_str);
+    let (Some(_), Some(key)) = (field("client_email"), field("private_key")) else {
+        return Err(invalid("Param \"serviceAccountJSON\" is invalid: Credentials must be a service account key with \"client_email\" and \"private_key\"".to_owned()));
+    };
+    // A `file://` key names a file of the server's.
+    if key.starts_with("file://") || utopia_auth::jwt::rs256(key.as_bytes(), b"").is_err() {
+        let message = "Param \"serviceAccountJSON\" is invalid: Credentials \"private_key\" is not a valid private key";
+        return Err(invalid(message.to_owned()));
+    }
+
+    Ok(())
+}
+
+fn invalid(message: String) -> Error {
+    Error::with_message(ErrorType::GeneralArgumentInvalid, message)
 }
 
 pub(super) async fn create(ctx: &mut ActionContext<'_>, platform: NewPlatform<'_>) -> Result<Document> {
@@ -32,6 +106,9 @@ pub(super) async fn create(ctx: &mut ActionContext<'_>, platform: NewPlatform<'_
     row.put("hostname", Value::from(platform.hostname));
     if let Some(fingerprints) = platform.fingerprints {
         row.put("fingerprints", documents::strings(&fingerprints));
+    }
+    if let Some(integrity) = platform.integrity {
+        row.put("integrity", Value::from_json(&integrity));
     }
 
     let db = ctx.platform_db()?;
@@ -76,6 +153,7 @@ pub(super) async fn update_app(
     name: &str,
     key: &str,
     fingerprints: Option<Vec<String>>,
+    play_integrity: PlayIntegrity,
 ) -> Result<Document> {
     use appwrite_core::database::documents::Attributes;
 
@@ -90,6 +168,9 @@ pub(super) async fn update_app(
     updates.put("key", Value::from(key));
     if let Some(fingerprints) = fingerprints {
         updates.put("fingerprints", documents::strings(&fingerprints));
+    }
+    if let Some(integrity) = play_integrity.settings(&platform.json("integrity").unwrap_or_default())? {
+        updates.put("integrity", Value::from_json(&integrity));
     }
 
     update(ctx, &db, &platform, updates).await

@@ -1,6 +1,7 @@
 //! The project's policies, each with its own fields.
 use crate::passkeys;
 use appwrite_core::database::Project;
+use appwrite_core::integrity;
 use appwrite_core::platform::ProjectPolicy;
 use serde::Serialize;
 use serde_json::Value;
@@ -70,6 +71,10 @@ enum Settings {
     Passkey {
         rp_id: String,
         origins: Vec<String>,
+    },
+    Integrity {
+        mode: String,
+        duration: i64,
     },
 }
 
@@ -150,6 +155,11 @@ impl Policy {
                 ("passkey", Settings::Passkey { rp_id, origins: passkeys::origins(project) })
             }
             "account-devices" => ("account-devices", switch("accountDevices", true)),
+            "integrity" => {
+                let mode = project.auth("integrity").and_then(Value::as_str).unwrap_or("disabled").to_owned();
+                let duration = project.auth_int("integrityDuration", integrity::DURATION);
+                ("integrity", Settings::Integrity { mode, duration })
+            }
             _ => {
                 let policy = extra.iter().find(|policy| policy.id == id)?;
                 let mut settings = (policy.settings)(project);
