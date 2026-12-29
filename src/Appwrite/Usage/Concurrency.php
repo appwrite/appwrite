@@ -79,18 +79,21 @@ class Concurrency
         // window is one interval after `start − window`.
         $readFrom = (clone $start)->sub(new \DateInterval('PT' . ($window - self::INTERVAL_SECONDS) . 'S'));
 
-        $deltas = $this->readDeltas($usage, $readFrom, $end);
+        $read = $this->readDeltas($usage, $readFrom, $end);
 
-        if ($deltas === null) {
+        if ($read === null) {
             Console::warning('Realtime concurrency: a single bucket holds over ' . $this->pageSize . ' tenants; nothing sampled');
 
             return 0;
         }
 
+        [$deltas, $teams] = $read;
+
         $samples = [];
         // Cast: a tenant is a project sequence, so PHP turned the array key into
         // an int, and the store requires a non-empty string.
         foreach ($deltas as $tenant => $byBucket) {
+            $teamOf = $teams[$tenant] ?? [];
             $tenant = (string) $tenant;
 
             \ksort($byBucket);
@@ -99,11 +102,16 @@ class Concurrency
 
             // Slide the window over the emitted buckets: `enter` admits buckets
             // up to the current one, `leave` retires those a full window old.
+            // The sample is billed to the team of the newest delta it holds: the
+            // deltas are stamped with the team that held the project when the
+            // connection opened or closed, so after a move the level follows it.
             $level = 0;
+            $team = [];
             $enter = 0;
             $leave = 0;
             for ($at = $start->getTimestamp(); $at < $end->getTimestamp(); $at += self::INTERVAL_SECONDS) {
                 while ($enter < $count && $buckets[$enter] <= $at) {
+                    $team = $teamOf[$buckets[$enter]] ?? $team;
                     $level += $byBucket[$buckets[$enter++]];
                 }
                 while ($leave < $enter && $buckets[$leave] <= $at - $window) {
@@ -117,12 +125,16 @@ class Concurrency
                 }
 
                 // Negative when the closes we see belong to opens we no longer do.
-                $samples[] = [
+                $sample = [
                     'tenant' => $tenant,
                     'metric' => METRIC_REALTIME_CONNECTIONS,
                     'value' => \max(0, $level),
                     'time' => (new \DateTime('@' . $at))->setTimezone(new \DateTimeZone('UTC')),
                 ];
+                if ($team !== []) {
+                    $sample['tags'] = $team;
+                }
+                $samples[] = $sample;
             }
         }
 
@@ -141,13 +153,15 @@ class Concurrency
      * truncated read would sample levels that are missing deltas, and the
      * resume point would then advance past them for good.
      *
-     * @return array<string, array<int, int>>|null tenant → bucket start → net
-     *         delta, or null when one bucket alone fills a page, which reading
-     *         further pages cannot get past.
+     * @return array{0: array<string, array<int, int>>, 1: array<string, array<int, array<string, string>>>}|null
+     *         tenant → bucket start → net delta, and tenant → bucket start → the
+     *         team its deltas were stamped with; null when one bucket alone fills
+     *         a page, which reading further pages cannot get past.
      */
     private function readDeltas(Usage $usage, \DateTime $from, \DateTime $to): ?array
     {
         $deltas = [];
+        $teams = [];
         $cursor = $from->getTimestamp();
 
         while ($cursor < $to->getTimestamp()) {
@@ -155,7 +169,7 @@ class Concurrency
                 UsageFilter::equal('metric', [METRIC_REALTIME_CONNECTIONS]),
                 UsageFilter::greaterThanEqual('time', \gmdate('Y-m-d H:i:s', $cursor)),
                 UsageFilter::lessThan('time', $to->format('Y-m-d H:i:s')),
-                UsageQuery::groupBy('tenant'),
+                UsageQuery::groupBy(['tenant', 'teamId', 'teamInternalId']),
                 UsageQuery::groupByInterval('time', REALTIME_CONCURRENCY_INTERVAL),
                 UsageFilter::orderAsc('time'),
                 UsageFilter::limit($this->pageSize),
@@ -178,6 +192,14 @@ class Concurrency
                 }
 
                 $deltas[$tenant][$bucket] = ($deltas[$tenant][$bucket] ?? 0) + (int) $row->getValue();
+
+                $teamInternalId = (string) $row->getAttribute('teamInternalId', '');
+                if ($teamInternalId !== '') {
+                    $teams[$tenant][$bucket] = \array_filter([
+                        'teamId' => (string) $row->getAttribute('teamId', ''),
+                        'teamInternalId' => $teamInternalId,
+                    ], static fn (string $value): bool => $value !== '');
+                }
             }
 
             if ($partial === null) {
@@ -193,7 +215,7 @@ class Concurrency
             $cursor = $partial;
         }
 
-        return $deltas;
+        return [$deltas, $teams];
     }
 
     private function bucketOf(Metric $row): int

@@ -215,7 +215,11 @@ final class ConcurrencyTest extends TestCase
                 }
 
                 $from = $to = null;
+                $grouped = ['metric', 'value', 'time'];
                 foreach ($queries as $query) {
+                    if ($query->getMethod() === Method::GroupBy) {
+                        $grouped = [...$grouped, $query->getAttribute(), ...$query->getValues()];
+                    }
                     if ($query->getAttribute() !== 'time') {
                         continue;
                     }
@@ -233,7 +237,8 @@ final class ConcurrencyTest extends TestCase
                     if (($from !== null && $time < $from) || ($to !== null && $time >= $to)) {
                         continue;
                     }
-                    $page[] = $event;
+                    // An aggregated read returns only the columns it grouped by.
+                    $page[] = new Metric(\array_intersect_key($event->getArrayCopy(), \array_flip(\array_filter($grouped))));
                     if (\count($page) >= $pageSize) {
                         break;
                     }
