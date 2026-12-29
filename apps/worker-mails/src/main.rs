@@ -234,6 +234,11 @@ impl MailRunner {
             }
         }
 
+        // Tagged before any exit, so an auth mail that cannot be sent is written too.
+        if obj.get("template").and_then(Value::as_str).is_some_and(|t| SECURITY_TEMPLATES.contains(&t)) {
+            outcome::security(&message_span, "auth.mail");
+        }
+
         let project_smtp = obj.get("smtp").and_then(Value::as_object).filter(|m| !m.is_empty());
         if project_smtp.is_none() && self.default_mailer.is_none() {
             return finish_retry(
@@ -258,9 +263,6 @@ impl MailRunner {
             .set("mail.template", template_name.as_str())
             .set("mail.smtp_type", mail_type)
             .set("mail.recipient_domain", recipient_domain.as_str());
-        if SECURITY_TEMPLATES.contains(&template_name.as_str()) {
-            outcome::security(&message_span, "auth.mail");
-        }
 
         let variables = match extract_variables(obj.get("variables")) {
             Ok(v) => v,

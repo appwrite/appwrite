@@ -499,7 +499,10 @@ async fn process_message(
                 None => {
                     match state.db.get_function(&project, target_fn_id).await.map_err(|e| (QueueFailure::Retry, e))? {
                         Some(f) => f,
-                        None => return Ok(()),
+                        None => {
+                            span.set("execution.skipped", "function_not_found");
+                            return Ok(());
+                        }
                     }
                 }
             };
@@ -535,6 +538,7 @@ async fn process_message(
             let Some(function) =
                 state.db.get_function(&project, target_fn_id).await.map_err(|e| (QueueFailure::Retry, e))?
             else {
+                span.set("execution.skipped", "function_not_found");
                 return Ok(());
             };
             let jwt = resolve_user_jwt(state, &project, &user, &function, &msg.jwt);
