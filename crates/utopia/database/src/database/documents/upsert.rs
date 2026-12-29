@@ -378,6 +378,7 @@ impl Database {
         }
 
         let collection = self.silent(self.get_collection(collection)).await?;
+        self.assert_writable(&collection)?;
         let time = crate::datetime::now();
         let mut created = 0;
         let mut updated = 0;
@@ -403,7 +404,6 @@ impl Database {
         let preparation = if has_relationships { self.nested_preparation(None, false) } else { None };
         let mut input: Vec<(usize, Document)> = Vec::with_capacity(documents.len());
         for (position, document) in documents.into_iter().enumerate() {
-            let document = Box::pin(self.decode_read_as_stored(&collection, document)).await?;
             input.push((position, self.prepare_nested_copy(&collection, document, preparation.as_ref()).await?));
         }
 

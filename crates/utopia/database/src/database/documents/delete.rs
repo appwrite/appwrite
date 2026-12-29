@@ -33,6 +33,7 @@ impl Database {
         }
         Box::pin(async move {
             let collection = self.silent(self.get_collection(collection)).await?;
+            self.assert_writable(&collection)?;
 
             let target = metadata_target(&collection, id);
             let update_listeners = self.listens(Event::DocumentUpdate);
@@ -199,6 +200,7 @@ impl Database {
         }
 
         let collection = self.silent(self.get_collection(collection)).await?;
+        self.assert_writable(&collection)?;
 
         let security = document_security(&collection);
         let authorization = self.authorization();

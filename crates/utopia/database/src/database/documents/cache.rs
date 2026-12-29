@@ -13,6 +13,7 @@ use futures_util::StreamExt;
 use super::super::transactions::{AfterCommit, ContextState, PurgeEvent};
 use super::super::{Database, METADATA, TTL, warning};
 use super::cached::{VERSION, create_document_cache_token, random_hex, text};
+use super::encrypted::DECRYPTED_READS;
 use super::repeats::{self, Purge};
 use crate::cache::{Mutation, Target, Tokens};
 use crate::document::Document;
@@ -506,6 +507,10 @@ impl Database {
     /// cast, checked for TTL expiry and for read permission. The result is not cached
     /// when the callback decoded values of an `encrypt` filter, nor inside a filter.
     ///
+    /// The callback must not decode such values in a task spawned without
+    /// [`inherit`](crate::state::inherit), nor return a document read before
+    /// the call: that is not noticed, and a result holding them is cached decoded.
+    ///
     /// Fails ([`crate::Kind::Authorization`]) when cached documents belong
     /// to a collection the roles cannot read.
     pub async fn with_cache<F, Fut>(&self, key: &str, callback: F, hash: Option<&str>) -> Result<Value>
@@ -519,10 +524,7 @@ impl Database {
         let cache = self.cache();
         // A running filter reads encrypted values as stored, and a cached result would not say which
         // these are.
-        if self.inner.toggles.deferral.get().is_some()
-            || self.inner.adapter.in_transaction()
-            || !cache.supports_versioning()
-        {
+        if Self::is_decoding() || self.inner.adapter.in_transaction() || !cache.supports_versioning() {
             return callback().await;
         }
 
@@ -573,9 +575,8 @@ impl Database {
             }
         };
 
-        let decrypted_reads = &self.inner.toggles.decrypted_reads;
-        let reads = decrypted_reads.get().unwrap_or_default();
-        let value = decrypted_reads.with(Some(reads.clone()), Box::pin(callback())).await?;
+        let reads = DECRYPTED_READS.get().unwrap_or_default();
+        let value = DECRYPTED_READS.with(Some(reads.clone()), Box::pin(callback())).await?;
 
         if !matches!(value, Value::Bool(false))
             && reads.is_cacheable()

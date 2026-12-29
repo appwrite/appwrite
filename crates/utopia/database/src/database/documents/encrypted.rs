@@ -8,14 +8,15 @@
 //! PHP: `Utopia\Database\Cache\Encrypted`, and `decrypt()` of `Database`.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use super::super::Database;
 use super::cached::{assoc, text};
+use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::document::{self, Document};
 use crate::error::{Error, Result};
-use crate::filter::Filter;
+use crate::state::Scoped;
 use crate::value::{Array, ArrayKey, Ext, Value};
 
 /// The filter whose values the cache holds as stored.
@@ -28,6 +29,18 @@ const ATTRIBUTES: &str = "attributes";
 const FILTERS: &str = "filters";
 /// Whether an attribute is a list.
 const ARRAY: &str = "array";
+
+/// Told when the callback of a `withCache()` decodes encrypted values, `None` outside one. Shared
+/// by every database, as the callback may read through another one; each task has its own.
+///
+/// PHP: `Database::$decryptedReads`.
+pub(super) static DECRYPTED_READS: LazyLock<Scoped<Option<Arc<Encrypted>>>> = LazyLock::new(|| Scoped::new(None));
+
+/// Whether a filter decodes a document. Shared by every database, as the filter may write through
+/// another one what it read through this one; each task has its own.
+///
+/// PHP: `Database::$decoding`.
+static DECODING: LazyLock<Scoped<bool>> = LazyLock::new(|| Scoped::new(false));
 
 /// An attribute held as stored.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,8 +71,6 @@ pub(crate) struct Deferred {
 struct Read {
     held: Held,
     stored: Value,
-    /// The document it was read with.
-    document: Document,
 }
 
 #[derive(Debug, Default)]
@@ -72,11 +83,6 @@ struct Reads {
 /// The values the reads of a document, and of its filters, left as stored.
 #[derive(Debug, Default)]
 pub(crate) struct Encrypted(Mutex<Reads>);
-
-/// Whether one of the filters is the application's, so may return documents it read.
-pub(crate) fn can_return_documents<'a>(mut filters: impl Iterator<Item = &'a String>) -> bool {
-    filters.any(|filter| Filter::try_from_value(filter).is_none())
-}
 
 /// What a document or an array holds.
 fn row(value: &Value) -> Option<&Array> {
@@ -121,11 +127,8 @@ impl Encrypted {
         let mut reads = self.reads();
         let values = reads.values.entry((collection.to_owned(), id)).or_default();
         for held in attributes {
-            values.push(Read {
-                held: held.clone(),
-                stored: document.get_str(&held.key).cloned().unwrap_or(Value::Null),
-                document: Document::from_array_unchecked(document.clone()),
-            });
+            values
+                .push(Read { held: held.clone(), stored: document.get_str(&held.key).cloned().unwrap_or(Value::Null) });
         }
     }
 
@@ -138,25 +141,6 @@ impl Encrypted {
                 self.keep(&String::from_utf8_lossy(collection.as_bytes()), node, &place.attributes);
             }
         }
-    }
-
-    /// Where `value` was read as stored, with the collection of each read: only at `attribute` of
-    /// the document `id` of `collection` when it was read there, else everywhere.
-    fn sources_of(&self, value: &Value, collection: &str, id: &str, attribute: &str) -> Vec<(String, Read)> {
-        let holds = |stored: &Value| match stored {
-            Value::Array(values) => values.values().any(|stored| stored == value),
-            stored => stored == value,
-        };
-        let mut sources = Vec::new();
-        for ((name, document), reads) in &self.reads().values {
-            for read in reads.iter().filter(|read| holds(&read.stored)) {
-                if name == collection && document == id && read.held.key == attribute {
-                    return vec![(name.clone(), read.clone())];
-                }
-                sources.push((name.clone(), read.clone()));
-            }
-        }
-        sources
     }
 
     /// Keeps the document that is read from being cached: it may embed values that are decoded.
@@ -217,7 +201,7 @@ impl Reads {
         };
         let name = String::from_utf8_lossy(collection.as_bytes()).into_owned();
         let mut attributes: Vec<Held> = Vec::new();
-        for Read { held, stored, .. } in self.values.get(&(name, id)).into_iter().flatten() {
+        for Read { held, stored } in self.values.get(&(name, id)).into_iter().flatten() {
             if row.get_str(&held.key) == Some(stored) && !attributes.iter().any(|a| a.key == held.key) {
                 attributes.push(held.clone());
             }
@@ -336,79 +320,69 @@ impl Database {
         places.iter().flat_map(|place| &place.attributes).flat_map(|held| &held.filters).all(known)
     }
 
-    /// `document`, which is to be written, with what it holds as stored because a running filter
-    /// read it so decoded (`decodeReadAsStored()`). The write would encode it once more, and see
-    /// it as a change.
-    pub(crate) async fn decode_read_as_stored(
-        &self,
-        collection: &Collection,
-        mut document: Document,
-    ) -> Result<Document> {
-        let toggles = &self.inner.toggles;
-        let Some(encrypted) = toggles.deferral.get().or_else(|| toggles.read_as_stored.get()) else {
-            return Ok(document);
-        };
-        let id = document.id().to_owned();
-        for attribute in collection.attributes()? {
-            if !attribute.filters.iter().any(|filter| filter == ENCRYPT) {
-                continue;
-            }
-            match document.raw(&attribute.key).cloned() {
-                Some(Value::Array(mut values)) if attribute.array => {
-                    for key in values.keys().map(|key| key.to_owned()).collect::<Vec<_>>() {
-                        if let Some(value) = values.get(&key)
-                            && let Some(decoded) =
-                                self.decode_source(&encrypted, value, collection.id(), &id, &attribute.key).await?
-                        {
-                            values.set(key, decoded);
-                        }
-                    }
-                    document.put(attribute.key.as_str(), Value::Array(values));
-                }
-                Some(value) => {
-                    if let Some(decoded) =
-                        self.decode_source(&encrypted, &value, collection.id(), &id, &attribute.key).await?
-                    {
-                        document.put(attribute.key.as_str(), decoded);
-                    }
-                }
-                None => {}
-            }
-        }
-        Ok(document)
+    /// Runs the decode of a filter that may read or write: what it reads leaves its encrypted
+    /// values to `encrypted`.
+    pub(crate) async fn while_decoding<F: Future>(&self, encrypted: &Arc<Encrypted>, decode: F) -> F::Output {
+        DECODING.with(true, self.inner.toggles.deferral.with(Some(encrypted.clone()), decode)).await
     }
 
-    async fn decode_source(
-        &self,
-        encrypted: &Encrypted,
-        value: &Value,
-        collection: &str,
-        id: &str,
-        attribute: &str,
-    ) -> Result<Option<Value>> {
-        if !matches!(value, Value::Str(_)) {
-            return Ok(None);
+    /// Whether a filter decodes a document, of any database (`decoding()`).
+    pub(super) fn is_decoding() -> bool {
+        DECODING.get()
+    }
+
+    /// What a read now leaves its encrypted values to, `None` when it decodes them: outside a
+    /// filter, and in the filters of an encrypted attribute, which may write what they read
+    /// (`deferredTo()`).
+    pub(crate) fn deferred_to(&self) -> Option<Arc<Encrypted>> {
+        if DECODING.get() { self.inner.toggles.deferral.get() } else { None }
+    }
+
+    /// Refuses a cursor to page by an encrypted attribute while a filter decodes a document
+    /// (`assertCursorIsDecoded()`): the cursor holds its value as stored, and would be encoded
+    /// once more.
+    ///
+    /// Fails ([`crate::Kind::Order`]).
+    pub(super) fn assert_cursor_is_decoded(&self, collection: &Collection, orders: &[String]) -> Result<()> {
+        if !DECODING.get() {
+            return Ok(());
         }
-        let mut decoded = None;
-        for (name, read) in encrypted.sources_of(value, collection, id, attribute) {
-            encrypted.prevent_caching();
-            let decode = Box::pin(self.decode_all(&read.held, value.clone(), &read.document, &name));
-            let next = self.inner.toggles.deferral.with(None, decode).await?;
-            if decoded.as_ref().is_some_and(|decoded| *decoded != next) {
-                return Err(Error::database(format!(
-                    "The value for attribute \"{attribute}\" was read from several documents that decode it differently."
-                )));
-            }
-            decoded = Some(next);
+        let is_encrypted = |a: &&Attribute| a.filters.iter().any(|filter| filter == ENCRYPT) && orders.contains(&a.key);
+        match collection.attributes()?.iter().find(is_encrypted) {
+            None => Ok(()),
+            Some(Attribute { key, .. }) => Err(Error::order(
+                format!(
+                    "Cannot use a cursor ordered by encrypted attribute \"{key}\" while a filter decodes a document. Page after the read has returned."
+                ),
+                Some(key.clone()),
+            )),
         }
-        Ok(decoded)
+    }
+
+    /// Refuses a write to a collection with encrypted attributes while a filter decodes a document
+    /// (`assertWritable()`): what the filter read holds these values as stored, and the write would
+    /// encode them once more.
+    ///
+    /// Fails ([`crate::Kind::Database`]).
+    pub(super) fn assert_writable(&self, collection: &Collection) -> Result<()> {
+        if !DECODING.get() {
+            return Ok(());
+        }
+        match collection.attributes()?.iter().find(|a| a.filters.iter().any(|filter| filter == ENCRYPT)) {
+            None => Ok(()),
+            Some(attribute) => Err(Error::database(format!(
+                "Cannot write to collection \"{}\" while a filter decodes a document: attribute \"{}\" is encrypted. Write after the read has returned.",
+                collection.id(),
+                attribute.key
+            ))),
+        }
     }
 
     /// `document`, of `collection`, with the values it holds as stored at `places` decoded
     /// (`decrypt()`).
     pub(crate) async fn decrypt(&self, collection: &str, mut document: Document, places: &[Place]) -> Result<Document> {
         if !places.is_empty()
-            && let Some(reads) = self.inner.toggles.decrypted_reads.get()
+            && let Some(reads) = DECRYPTED_READS.get()
         {
             reads.prevent_caching();
         }
@@ -441,9 +415,14 @@ impl Database {
     }
 
     async fn decode_all(&self, held: &Held, mut value: Value, node: &Document, collection: &str) -> Result<Value> {
-        for filter in held.filters.iter().rev() {
-            value = self.decode_attribute(filter, value, node, &held.key, collection).await?;
-        }
-        Ok(value)
+        // The filters of an encrypted attribute may write, also when a filter made the read.
+        DECODING
+            .with(false, async {
+                for filter in held.filters.iter().rev() {
+                    value = self.decode_attribute(filter, value, node, &held.key, collection).await?;
+                }
+                Ok(value)
+            })
+            .await
     }
 }

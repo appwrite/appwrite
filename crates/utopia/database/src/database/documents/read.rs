@@ -494,7 +494,7 @@ impl Database {
                 if decodes_ahead {
                     super::identities::remember(&document_key, &document);
                 }
-                let document = match self.inner.toggles.deferral.get() {
+                let document = match self.deferred_to() {
                     Some(outer) => {
                         outer.keep_at(&document, &places);
                         document
@@ -576,7 +576,7 @@ impl Database {
         // checked to still have before they are used.
         let identity =
             if decodes_ahead && !for_update { super::identities::recall(&document_key, collection_id) } else { None };
-        let outer = self.inner.toggles.deferral.get();
+        let outer = self.deferred_to();
         let encrypted = outer.clone().unwrap_or_default();
         let ((mut document, from_replica), mut ahead) = match &identity {
             Some(identity) => {

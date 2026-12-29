@@ -143,8 +143,8 @@ impl Database {
             }
 
             let collection = self.silent(self.get_collection(collection)).await?;
+            self.assert_writable(&collection)?;
             self.check_nesting(&collection, &document).await?;
-            let document = Box::pin(self.decode_read_as_stored(&collection, document)).await?;
             let preparation = self.nested_preparation(None, true);
             let new_updated_at = document.updated_at().map(str::to_owned);
             let target = metadata_target(&collection, id);
@@ -526,6 +526,7 @@ impl Database {
         }
 
         let collection = self.silent(self.get_collection(collection)).await?;
+        self.assert_writable(&collection)?;
 
         let mut updates = updates;
         for key in self.round_operators(&collection, &mut updates)? {
