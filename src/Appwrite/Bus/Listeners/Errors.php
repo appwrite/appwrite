@@ -51,9 +51,14 @@ class Errors extends Listener
         $resource = new Document($event->resource);
         $isSite = $execution->getAttribute('resourceType') === 'sites';
         $runtime = (string) $resource->getAttribute($isSite ? 'buildRuntime' : 'runtime', '');
+        // Cut forward to the next character, so the text stays valid UTF-8 within the limit.
+        $start = \max(0, \strlen($errors) - self::TAIL);
+        while ($start < \strlen($errors) && (\ord($errors[$start]) & 0xC0) === 0x80) {
+            $start++;
+        }
         $message = $errors === ''
             ? 'The execution failed with status code ' . $execution->getAttribute('responseStatusCode', 0) . '.'
-            : \mb_strcut($errors, \max(0, \strlen($errors) - self::TAIL));
+            : \substr($errors, $start);
 
         $report = [
             // A retried execution makes the same event, which the errors worker stores once.

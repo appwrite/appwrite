@@ -65,7 +65,9 @@ final class ErrorsTest extends TestCase
             resource: ['$id' => 'site', 'buildRuntime' => 'node-22'],
         ), new ErrorPublisher($publisher, new Queue('errors')));
 
-        $event = $publisher->getEvents('errors')[0]['event'];
+        $events = $publisher->getEvents('errors');
+        $this->assertIsArray($events);
+        $event = $events[0]['event'];
         $this->assertSame('warning', $event['level']);
         $this->assertSame('site', $event['resource_type']);
         $this->assertStringEndsWith('Error: hydration failed', $event['message']);
@@ -90,6 +92,8 @@ final class ErrorsTest extends TestCase
         $this->assertNull($publisher->getEvents('errors'));
 
         (new Errors())->handle(new ExecutionCompleted(execution: $failed, project: ['$id' => 'project']), $publisherForErrors);
-        $this->assertSame('The execution failed with status code 0.', $publisher->getEvents('errors')[0]['event']['message']);
+        $events = $publisher->getEvents('errors');
+        $this->assertIsArray($events);
+        $this->assertSame('The execution failed with status code 0.', $events[0]['event']['message']);
     }
 }
