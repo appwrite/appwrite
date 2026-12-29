@@ -326,8 +326,14 @@ impl Database {
         DECODING.with(true, self.inner.toggles.deferral.with(Some(encrypted.clone()), decode)).await
     }
 
+    /// Whether a filter decodes a document, of any database (`decoding()`).
+    pub(super) fn is_decoding() -> bool {
+        DECODING.get()
+    }
+
     /// What a read now leaves its encrypted values to, `None` when it decodes them: outside a
-    /// filter, and in the decode of `encrypt`, which may write what it reads (`deferredTo()`).
+    /// filter, and in the filters of an encrypted attribute, which may write what they read
+    /// (`deferredTo()`).
     pub(crate) fn deferred_to(&self) -> Option<Arc<Encrypted>> {
         if DECODING.get() { self.inner.toggles.deferral.get() } else { None }
     }
@@ -409,12 +415,14 @@ impl Database {
     }
 
     async fn decode_all(&self, held: &Held, mut value: Value, node: &Document, collection: &str) -> Result<Value> {
-        for filter in held.filters.iter().rev() {
-            let decode = self.decode_attribute(filter, value, node, &held.key, collection);
-            // The decode of `encrypt` may write, also when a filter made the read.
-            let exempt = filter == ENCRYPT && DECODING.get();
-            value = if exempt { DECODING.with(false, decode).await? } else { decode.await? };
-        }
-        Ok(value)
+        // The filters of an encrypted attribute may write, also when a filter made the read.
+        DECODING
+            .with(false, async {
+                for filter in held.filters.iter().rev() {
+                    value = self.decode_attribute(filter, value, node, &held.key, collection).await?;
+                }
+                Ok(value)
+            })
+            .await
     }
 }

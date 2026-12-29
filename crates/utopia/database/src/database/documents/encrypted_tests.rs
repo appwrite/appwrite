@@ -710,11 +710,24 @@ enum Act {
     PageBy(&'static str, Option<Database>),
     /// Gives `c1`, read through the handle it is given.
     Give,
+    /// Reads this document of the collection through this handle.
+    Read(Database, &'static str, &'static str),
+    /// Caches the token of `c1`, read through the handle it is given, through this one.
+    CacheThrough(Database),
     /// Reads `c1` through this handle, and a row joined with it through the one it is given.
     ReadThrough(Database),
 }
 
 struct Special(Act);
+
+/// The token of `c1`, read through `reads` and cached through `caches`.
+async fn cached_token(caches: &Database, reads: &Database) -> Result<Value> {
+    let token = || async {
+        let child = reads.get_document("children", "c1", Vec::new(), false).await?;
+        Ok(child.raw("token").cloned().unwrap())
+    };
+    caches.with_cache("token", token, Some("")).await
+}
 
 async fn after_the_first(database: &Database, attribute: &str, pages: &Database) -> Result<Vec<Document>> {
     let order = || Query::order_asc(attribute, None);
@@ -744,6 +757,10 @@ impl Filter for Special {
             Act::Give => {
                 return Ok(list([Value::from(database.get_document("children", "c1", Vec::new(), false).await?)]));
             }
+            Act::Read(other, collection, id) => {
+                other.get_document(collection, id, Vec::new(), false).await?;
+            }
+            Act::CacheThrough(other) => drop(cached_token(other, database).await?),
             Act::ReadThrough(other) => {
                 other.get_document("children", "c1", Vec::new(), false).await?;
                 joined(database).await?;
@@ -887,6 +904,71 @@ fn the_encrypt_decode_writes_in_a_read_of_a_filter() {
         let audits = fixture.db.find("children", audits, PermissionType::Read).await.unwrap();
         let written: Vec<_> = audits.iter().map(|row| row.get("token").cloned().unwrap()).collect();
         assert_eq!(written, [s("child-two"), s("child-two")]);
+    });
+}
+
+/// Writes a row of `children` with the token of `c2`, read through the handle it has, the first
+/// time it decodes after it is switched on.
+struct Audit(Arc<AtomicBool>, Database);
+
+#[async_trait::async_trait]
+impl Filter for Audit {
+    async fn encode(&self, value: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
+        Ok(value)
+    }
+
+    async fn decode(&self, value: Value, _: &Document, db: &Database, _: &str, _: &str) -> Result<Value> {
+        if self.0.swap(false, Ordering::SeqCst) {
+            let token = self.1.get_document("children", "c2", Vec::new(), false).await?.raw("token").cloned().unwrap();
+            db.create_document("children", doc(vec![("parent", s("audit")), ("token", token)])).await?;
+        }
+        Ok(value)
+    }
+
+    fn signature(&self) -> String {
+        "audit:audit".to_owned()
+    }
+}
+
+#[test]
+fn another_filter_of_an_encrypted_attribute_writes_in_a_read_of_a_filter() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let writes = Arc::new(AtomicBool::new(false));
+        Database::add_filter("audited", Arc::new(Audit(writes.clone(), fixture.db.clone())));
+        let chained = Attribute::string("token", 1024).filters(["audited", ENCRYPT]);
+        collection(&fixture.db, "chained", vec![chained], crud(), false).await;
+        let row = doc(vec![("$id", s("x")), ("token", s("chained-value"))]);
+        fixture.db.create_document("chained", row).await.unwrap();
+        // The adapter both handles use has one authorization.
+        let other = fixture.other();
+        other.set_authorization(fixture.db.authorization());
+
+        Database::add_filter("children", Arc::new(Special(Act::Read(other, "chained", "x"))));
+        writes.store(true, Ordering::SeqCst);
+        let read = fixture.db.get_document("teams", "p1", Vec::new(), false).await;
+        remove_global_filter("audited");
+        read.unwrap();
+
+        let audits = vec![Query::equal("parent", ["audit"])];
+        let audits = fixture.db.find("children", audits, PermissionType::Read).await.unwrap();
+        let written: Vec<_> = audits.iter().map(|row| row.get("token").cloned().unwrap()).collect();
+        assert_eq!(written, [s("child-two")]);
+    });
+}
+
+#[test]
+fn a_caller_owned_cache_of_another_handle_holds_nothing_read_in_a_filter() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        let fixture = Fixture::new().await;
+        let other = fixture.other();
+        other.set_authorization(fixture.db.authorization());
+        Database::add_filter("children", Arc::new(Special(Act::CacheThrough(other.clone()))));
+        fixture.db.get_document("teams", "p1", Vec::new(), false).await.unwrap();
+
+        assert_eq!(cached_token(&other, &fixture.db).await.unwrap(), s("child-one"));
     });
 }
 

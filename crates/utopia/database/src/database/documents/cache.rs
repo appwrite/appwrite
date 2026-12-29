@@ -508,8 +508,8 @@ impl Database {
     /// when the callback decoded values of an `encrypt` filter, nor inside a filter.
     ///
     /// The callback must not decode such values in a task spawned without
-    /// [`inherit`](crate::state::inherit): that is not noticed, and a result
-    /// holding them is cached decoded.
+    /// [`inherit`](crate::state::inherit), nor return a document read before
+    /// the call: that is not noticed, and a result holding them is cached decoded.
     ///
     /// Fails ([`crate::Kind::Authorization`]) when cached documents belong
     /// to a collection the roles cannot read.
@@ -524,7 +524,7 @@ impl Database {
         let cache = self.cache();
         // A running filter reads encrypted values as stored, and a cached result would not say which
         // these are.
-        if self.deferred_to().is_some() || self.inner.adapter.in_transaction() || !cache.supports_versioning() {
+        if Self::is_decoding() || self.inner.adapter.in_transaction() || !cache.supports_versioning() {
             return callback().await;
         }
 
