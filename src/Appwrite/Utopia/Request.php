@@ -3,6 +3,7 @@
 namespace Appwrite\Utopia;
 
 use Appwrite\Network\TrustedProxies;
+use Appwrite\Network\Validator\RequestId;
 use Appwrite\SDK\Method;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request\Filter;
@@ -27,6 +28,7 @@ class Request extends UtopiaRequest
     private ?Route $route = null;
     private ?array $filteredParams = null;
     private readonly TrustedProxies $trustedProxies;
+    private ?string $id = null;
 
     public function __construct(SwooleRequest $request)
     {
@@ -74,6 +76,29 @@ class Request extends UtopiaRequest
         }
 
         return $remoteAddr;
+    }
+
+    /**
+     * The ID that correlates this request across services and the jobs it queues: the
+     * X-Request-Id header when it is a valid {@see RequestId}, else a random UUID. The same
+     * value for every call on one request.
+     */
+    public function getId(): string
+    {
+        if ($this->id !== null) {
+            return $this->id;
+        }
+
+        $id = $this->getHeaderLine('x-request-id');
+        if (!(new RequestId())->isValid($id)) {
+            $bytes = \random_bytes(16);
+            $bytes[6] = \chr((\ord($bytes[6]) & 0x0f) | 0x40); // version 4
+            $bytes[8] = \chr((\ord($bytes[8]) & 0x3f) | 0x80); // RFC 4122 variant
+            $hex = \bin2hex($bytes);
+            $id = \substr($hex, 0, 8) . '-' . \substr($hex, 8, 4) . '-' . \substr($hex, 12, 4) . '-' . \substr($hex, 16, 4) . '-' . \substr($hex, 20);
+        }
+
+        return $this->id = $id;
     }
 
     /**

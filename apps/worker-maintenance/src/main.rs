@@ -158,6 +158,8 @@ async fn handle(
     delivery: &Delivery,
 ) -> Result<(), queue::Failure> {
     let span = span(config, ACTION);
+    let payload = &delivery.envelope.payload;
+    appwrite_worker::continue_trace(&span, payload["traceparent"].as_str(), payload["requestId"].as_str());
     span.set("message.id", delivery.envelope.pid.as_str());
     span.set("message.attempt", i64::try_from(delivery.attempts + 1).unwrap_or(i64::MAX));
     let message = match Message::parse(&delivery.envelope.payload) {

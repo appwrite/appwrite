@@ -10,6 +10,7 @@ use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
 use Utopia\Client\Client;
 use Utopia\Client\Psr18\ResponseStreamingClientInterface;
 use Utopia\Psr7\Request\Factory;
+use Utopia\Span\Span;
 use Utopia\System\System;
 
 /**
@@ -123,6 +124,13 @@ final class Retired
         }
 
         $headers['accept-encoding'] ??= ['identity'];
+
+        // The Rust API logs this request under the same request ID, as a child of this span.
+        $headers['x-request-id'] = [$request->getId()];
+        $traceparent = Span::traceparent();
+        if ($traceparent !== null) {
+            $headers['traceparent'] = [$traceparent];
+        }
 
         $peer = $request->getServer('remote_addr');
         if ($peer) {

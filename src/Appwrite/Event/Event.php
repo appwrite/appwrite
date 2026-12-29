@@ -3,11 +3,13 @@
 namespace Appwrite\Event;
 
 use Appwrite\Event\Message\ProjectContext;
+use Appwrite\Event\Message\TraceContext;
 use Appwrite\Event\Message\UserContext;
 use InvalidArgumentException;
 use Utopia\Database\Document;
 use Utopia\Queue\Publisher\Synchronous as Publisher;
 use Utopia\Queue\Queue;
+use Utopia\Span\Span;
 
 class Event
 {
@@ -370,8 +372,8 @@ class Event
         /** The getter is required since events like Databases need to override the queue name depending on the project */
         $queue = new Queue($this->getQueue(), 'utopia-queue', $this->getTTL());
 
-        // Merge the base payload with any trimmed values
-        $payload = array_merge($this->preparePayload(), $this->trimPayload());
+        // Merge the base payload with any trimmed values, and the trace of the current span for the job to continue
+        $payload = array_merge($this->preparePayload(), $this->trimPayload()) + TraceContext::fromSpan(Span::current())->toArray();
 
         try {
             return $this->publisher->publish($queue, $payload);

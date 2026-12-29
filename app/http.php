@@ -494,10 +494,13 @@ $http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorke
 });
 
 $swoole->onRequest(function ($utopiaRequest, $utopiaResponse) use ($files, $swoole, $setRequestContext) {
-    Span::init('http.request');
-
     $request = new Request($utopiaRequest->getSwooleRequest());
     $response = new Response($utopiaResponse->getSwooleResponse());
+
+    // Continue the caller's W3C trace when it sends one; the request ID follows the jobs this request queues.
+    $traceparent = $request->getHeaderLine('traceparent');
+    Span::init('http.request', $traceparent !== '' ? $traceparent : null);
+    Span::add('request.id', $request->getId());
 
     Span::add('http.method', $request->getMethod());
     Span::add('http.uri', $request->getURI());

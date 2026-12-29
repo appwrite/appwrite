@@ -195,6 +195,7 @@ impl MailRunner {
         payload: &Value,
     ) -> Result<(), queue::Failure> {
         let message_span = span(&self.config, ACTION);
+        appwrite_worker::continue_trace(&message_span, payload["traceparent"].as_str(), payload["requestId"].as_str());
         message_span.set("message.id", pid).set("message.attempt", attempt);
 
         let Some(obj) = payload.as_object().filter(|m| !m.is_empty()) else {
