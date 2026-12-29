@@ -267,7 +267,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params) -> Result<Resp
                     let session = session.id().to_owned();
                     async move {
                         identities::revert_sign_in(&db, &before, &changes, target.as_ref()).await?;
-                        db.delete_document("sessions", &session).await
+                        User::end_sessions(&db, before.id(), &[&session]).await
                     }
                 })))
                 .await?;
@@ -307,7 +307,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params) -> Result<Resp
         if let Some(current) = &current
             && !db.get_document("sessions", current, Vec::new(), false).await?.is_empty()
         {
-            db.delete_document("sessions", current).await?;
+            User::end_sessions(&db, &user.id, &[current]).await?;
         }
         db.purge_cached_document("users", &user.id).await
     };
