@@ -1,6 +1,6 @@
 # worker-functions
 
-The `v1-functions` queue's worker in Rust: executes Appwrite Functions (`http`, `schedule`, `event` fan-out, and one-shot `scheduleId`) via OpenRuntimes Executor, persists execution logs (`v1-executions`), emits usage (`v1-stats-usage`), triggers webhooks (`v1-webhooks`), and publishes Realtime updates.
+The `v1-functions` queue's worker in Rust: executes Appwrite Functions (`http`, `schedule`, `event` fan-out, and one-shot `scheduleId`) via OpenRuntimes Executor, persists execution logs (`v1-executions`), emits usage (`v1-stats-usage`), triggers webhooks (`v1-webhooks`), reports failed executions to Errors (`v1-errors`), and publishes Realtime updates.
 
 ## Build and test
 
@@ -23,6 +23,8 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_EXECUTIONS_QUEUE_NAME` | `queue.executions` | `v1-executions` | Execution persistence queue |
 | `_APP_USAGE_QUEUE_NAME` | `queue.usage` | `v1-stats-usage` | Usage metrics queue |
 | `_APP_WEBHOOK_QUEUE_NAME` | `queue.webhooks` | `v1-webhooks` | Webhook events queue |
+| `_APP_ERRORS_QUEUE_NAME` | `queue.errors` | `v1-errors` | Errors events queue |
+| `_APP_ERRORS` | `errors` | `enabled` | `disabled` stops reporting failed executions to Errors |
 | `_APP_CONNECTIONS_QUEUE` / `_APP_CONNECTIONS_QUEUE_*` | `queue.*_dsn` | `_APP_REDIS_*` | `nats://` or `redis://` queue DSNs |
 | `_APP_EXECUTOR_HOST` / `_APP_EXECUTOR_SECRET` | `executor.*` | required / `""` | OpenRuntimes Executor endpoint and auth secret |
 | `_APP_CONNECTIONS_DB_CONSOLE` / `_APP_CONNECTIONS_DB_PROJECT` / `_APP_DB_*` | `database.*` | `postgresql://postgresql:5432/appwrite` | Platform and project database connections |

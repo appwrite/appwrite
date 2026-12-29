@@ -1,10 +1,12 @@
 //! CE's listeners (PHP: `src/Appwrite/Bus/Listeners`), one file each.
 
+mod errors;
 mod execution_cancelled_cleanup;
 mod log;
 mod mails;
 mod usage;
 
+pub use errors::Errors;
 pub use execution_cancelled_cleanup::ExecutionCancelledCleanup;
 pub use log::Log;
 pub use mails::Mails;

@@ -39,7 +39,7 @@ impl Listener for Usage {
 /// The usage message of a function's execution. A site's has none here: PHP counts only those
 /// of sites that render on the server, and under other metrics.
 fn message(event: &ExecutionCompleted) -> Option<Value> {
-    let ExecutionCompleted { project, execution, memory, cpus } = event;
+    let ExecutionCompleted { project, execution, memory, cpus, .. } = event;
     if execution["resourceType"] != "functions" {
         return None;
     }
@@ -109,6 +109,7 @@ mod tests {
             execution: json!({"resourceType": kind, "resourceId": "r1", "duration": 1.5}),
             memory: 512,
             cpus: 0.5,
+            runtime: "node-22".to_owned(),
         };
         let usage = message(&event("functions")).unwrap();
         assert_eq!(usage["project"], json!({"$id": "p1", "$sequence": "1", "database": ""}));

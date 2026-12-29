@@ -25,6 +25,8 @@ const GLOBAL_COLLECTIONS: &[&str] = &["deployments", "errorIssues", "errorReleas
 pub struct Project {
     pub sequence: String,
     pub database: String,
+    /// The project's `errors` service switch, on unless it is set off.
+    pub errors: bool,
 }
 
 pub struct Databases {
@@ -82,6 +84,12 @@ impl Databases {
         let project = Project {
             sequence: row.sequence().map(to_text).unwrap_or_default(),
             database: row.get("database").map(to_text).unwrap_or_default(),
+            // Read past the filters, `services` is the JSON text of its switches.
+            errors: row
+                .get("services")
+                .map(to_text)
+                .and_then(|services| serde_json::from_str::<serde_json::Value>(&services).ok())
+                .is_none_or(|services| services["errors"] != false),
         };
         Ok((!row.is_empty() && project.sequence == sequence).then_some(project))
     }

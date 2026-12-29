@@ -235,7 +235,13 @@ pub(super) async fn run(
     execution["$updatedAt"] = json!(datetime::now());
     context.execution_ended(if execution["status"] == "completed" { "completed" } else { "failed" });
     let project = job["project"].take();
-    let completed = ExecutionCompleted { project, execution, memory: spec.memory, cpus: spec.cpus };
+    let completed = ExecutionCompleted {
+        project,
+        execution,
+        memory: spec.memory,
+        cpus: spec.cpus,
+        runtime: function.string_or_empty("runtime"),
+    };
     context.dispatch(&completed).await;
     if timeout {
         return Err(Error::new(ErrorType::FunctionSynchronousTimeout));

@@ -36,6 +36,8 @@ pub struct ExecutionCompleted {
     /// The specification it ran with, in MB.
     pub memory: i64,
     pub cpus: f64,
+    /// The runtime it ran on, such as `node-22`.
+    pub runtime: String,
 }
 
 impl Event for ExecutionCompleted {}

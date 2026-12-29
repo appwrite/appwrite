@@ -27,8 +27,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use appwrite_errors::event::{self, Message};
-use appwrite_errors::filters;
 use appwrite_errors::fingerprint::{self, Fingerprint};
+use appwrite_errors::{filters, stack};
 use utopia_cache::{AnyCodec, Cache, Compat, None as NoCache, Redis as RedisCache};
 use utopia_clickhouse::{Client as ClickHouse, Error as ClickHouseError};
 use utopia_database::Database;
@@ -149,15 +149,15 @@ async fn connect(config: &Config) -> Result<(ClickHouse, Databases, Worker), Fai
 
 /// Where a project's issues and releases are kept.
 trait Store {
-    /// The project's database, or `None` once the project is gone.
+    /// The project's database, or `None` once the project is gone or has turned Errors off.
     async fn database(&self, project: &event::Project) -> Result<Option<Database>, String>;
 }
 
 impl Store for Databases {
     async fn database(&self, project: &event::Project) -> Result<Option<Database>, String> {
         match self.project(&project.id, &project.sequence).await? {
-            Some(project) => self.of(&project).map(Some),
-            None => Ok(None),
+            Some(project) if project.errors => self.of(&project).map(Some),
+            _ => Ok(None),
         }
     }
 }
@@ -203,7 +203,7 @@ impl<S: Store> Batch for Events<'_, S> {
     /// Takes in a message's event. One that holds no event is dead-lettered; noise is acknowledged.
     fn add(&mut self, delivery: &Delivery) -> Result<(), utopia_queue::Failure> {
         let payload = &delivery.envelope.payload;
-        let message = serde_json::from_value::<Message>(payload.clone())
+        let mut message = serde_json::from_value::<Message>(payload.clone())
             .map_err(|error| error.to_string())
             .and_then(|message| match message {
                 _ if message.project.id.is_empty() || message.project.sequence.is_empty() => {
@@ -224,6 +224,9 @@ impl<S: Store> Batch for Events<'_, S> {
                 utopia_queue::Failure::Permanent
             })?;
         self.attempt = self.attempt.max(attempt(delivery));
+        // Functions and sites publish their error output unparsed and untrimmed, past the API.
+        stack::expand(&mut message.event);
+        message.event.trim();
         if filters::noise(&message.event, &message.client.user_agent).is_some() {
             self.held.push(Held::Noise);
             return Ok(());
