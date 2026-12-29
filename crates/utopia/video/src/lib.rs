@@ -63,10 +63,10 @@
 //! - The frames a sprite sheet does not need are dropped before the decoder, on an
 //!   ffmpeg that can.
 //!
-//! It drives ffmpeg alone, so the PHP library's adapter interfaces,
-//! its mock and the two-stage packaging for packagers that cannot encode have no
-//! counterpart, and it prints nothing: what PHP hands to a `Reporter` is the
-//! [`Result`].
+//! It has no adapter interfaces and no mock: [`FFmpeg`] does the work, and [`Shaka`]
+//! packages what ffmpeg encoded when the package is to be encrypted for DRM, which
+//! ffmpeg's muxers cannot do. It prints nothing: what PHP hands to a `Reporter` is
+//! the [`Result`].
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -76,6 +76,7 @@ mod error;
 mod ffmpeg;
 mod format;
 mod input;
+mod key;
 mod name;
 mod number;
 mod output;
@@ -83,6 +84,8 @@ mod package;
 mod parser;
 mod probe;
 mod process;
+mod protection;
+mod shaka;
 mod source;
 mod sprite;
 mod watcher;
@@ -91,9 +94,12 @@ pub use error::{Cause, Error, Failure, Interrupt, Result};
 pub use ffmpeg::{FFmpeg, Ladder, Listener};
 pub use format::{Format, Representation};
 pub use input::{Access, Level};
+pub use key::Key;
 pub use output::{Addressing, Dash, Hls, Output};
 pub use package::{Manifest, Medium, Metadata, Package, Progress, Protocol, Segment, Variant, Written};
 pub use probe::{Audio, Chapter, FFprobe, FpsMode, Info, Kind, Media, Track, Video};
+pub use protection::{Protection, Pssh, Scheme, Signalling, System};
+pub use shaka::Shaka;
 pub use sprite::{Cue, Spritesheet, Thumb, Tile};
 
 /// Compiles the README's examples.

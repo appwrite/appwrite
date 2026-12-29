@@ -167,37 +167,43 @@ impl Encryption<'_> {
 
     /// `Appwrite\Encryption\Project\Keys::get()` with `Wrapper\Env`.
     async fn project_key(&self, version: u64) -> Result<Zeroizing<Vec<u8>>> {
-        let id = format!("{}-{version}", self.project);
-        let row = self.platform.get_document("projectKeys", &id, Vec::new(), false).await?;
-        if row.is_empty() {
-            return Err(Error::other(format!("Unable to load the project key: Project key {id} not found.")));
-        }
-        for (field, supported) in [("wrapper", "env"), ("algorithm", "aes-256-gcm")] {
-            let actual = row.text(field);
-            if actual != supported {
-                return Err(Error::other(format!("Project key {id} has {field} {actual}, not {supported}.")));
-            }
-        }
-        let master_version = row.text("wrapperVersion");
-        let master = Zeroizing::new((self.masters)(&master_version));
-        let master = STANDARD
-            .decode(master.as_bytes())
-            .ok()
-            .map(Zeroizing::new)
-            .filter(|master| master.len() == 32)
-            .ok_or_else(|| {
-                Error::other(format!("_APP_OPENSSL_KEY_V{master_version} must be 32 random bytes in base64."))
-            })?;
-        let context = format!("appwrite/project-key/1|{}|{version}", self.project);
-        STANDARD
-            .decode(row.text("wrappedKey"))
-            .ok()
-            .and_then(|wrapped| open(&master, &wrapped, context.as_bytes()))
-            .filter(|key| key.len() == 32)
-            .ok_or_else(|| {
-                Error::other(format!("Project key {id} does not open with master key version {master_version}."))
-            })
+        unwrap_key(self.platform, self.masters, self.project, version).await.map_err(Error::other)
     }
+}
+
+/// `Appwrite\Encryption\Project\Keys::get()` with `Wrapper\Env`.
+pub(crate) async fn unwrap_key(
+    platform: &Database,
+    masters: Masters,
+    project: &str,
+    version: u64,
+) -> Result<Zeroizing<Vec<u8>>, String> {
+    let id = format!("{project}-{version}");
+    let row = platform.get_document("projectKeys", &id, Vec::new(), false).await.map_err(|error| error.to_string())?;
+    if row.is_empty() {
+        return Err(format!("Unable to load the project key: Project key {id} not found."));
+    }
+    for (field, supported) in [("wrapper", "env"), ("algorithm", "aes-256-gcm")] {
+        let actual = row.text(field);
+        if actual != supported {
+            return Err(format!("Project key {id} has {field} {actual}, not {supported}."));
+        }
+    }
+    let master_version = row.text("wrapperVersion");
+    let master = Zeroizing::new(masters(&master_version));
+    let master = STANDARD
+        .decode(master.as_bytes())
+        .ok()
+        .map(Zeroizing::new)
+        .filter(|master| master.len() == 32)
+        .ok_or_else(|| format!("_APP_OPENSSL_KEY_V{master_version} must be 32 random bytes in base64."))?;
+    let context = format!("appwrite/project-key/1|{project}|{version}");
+    STANDARD
+        .decode(row.text("wrappedKey"))
+        .ok()
+        .and_then(|wrapped| open(&master, &wrapped, context.as_bytes()))
+        .filter(|key| key.len() == 32)
+        .ok_or_else(|| format!("Project key {id} does not open with master key version {master_version}."))
 }
 
 /// What AES-256-GCM sealed as its IV, the ciphertext and its tag.

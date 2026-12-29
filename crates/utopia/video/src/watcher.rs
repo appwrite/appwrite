@@ -152,6 +152,11 @@ impl Watcher {
         Ok(written)
     }
 
+    /// How many segments have been reported so far.
+    pub(crate) fn finished(&self) -> usize {
+        self.ledger.len()
+    }
+
     /// Everything reported so far.
     pub(crate) fn ledger(self) -> Ledger {
         self.ledger
