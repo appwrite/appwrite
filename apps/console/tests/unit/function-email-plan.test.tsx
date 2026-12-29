@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, mock, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { Query, type Models } from '@appwrite.io/console'
+import { Query } from '@appwrite.io/console'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createElement, type ReactNode } from 'react'
 import { join } from 'node:path'
@@ -91,6 +91,17 @@ mock.module(apexLimitPath, () => ({
   useNewApexPlanLimit: () => ({ blocked: false, limit: 0 }),
 }))
 
+// Other files leave their own mock of this module behind, without an email zone.
+const consoleVariablesPath = join(
+  consoleRoot,
+  'src/lib/react-query/hooks/console-variables.ts',
+)
+const realConsoleVariables = { ...(await import(consoleVariablesPath)) }
+mock.module(consoleVariablesPath, () => ({
+  ...realConsoleVariables,
+  useConsoleVariables: () => ({ emailDomain: 'appwrite.email' }),
+}))
+
 const { FunctionEmailCard } = await import(
   join(functionsPath, 'settings/FunctionEmailCard.tsx')
 )
@@ -102,9 +113,6 @@ const { AddSmtpDomainWizard } = await import(
 )
 const { AddDomainWizard } = await import(
   join(functionsPath, 'domains/AddDomainWizard.tsx')
-)
-const { consoleVariablesQueryOptions } = await import(
-  join(consoleRoot, 'src/lib/react-query/hooks/console-variables.ts')
 )
 
 const PROMPT = /Email triggers are available on Pro and higher plans\./
@@ -124,6 +132,7 @@ afterAll(async () => {
   mock.module(sdkPath, () => realSdk)
   mock.module(hooksPath, () => realHooks)
   mock.module(apexLimitPath, () => realApexLimit)
+  mock.module(consoleVariablesPath, () => realConsoleVariables)
   await GlobalRegistrator.unregister()
 })
 
@@ -131,9 +140,6 @@ function renderWithData(node: ReactNode) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   })
-  queryClient.setQueryData(consoleVariablesQueryOptions('fra').queryKey, {
-    _APP_DOMAIN_EMAIL: 'appwrite.email',
-  } as Models.ConsoleVariables)
   queryClient.setQueryData(
     realHooks.functionDomainsQueryOptions(
       'project1',
