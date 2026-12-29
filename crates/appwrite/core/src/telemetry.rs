@@ -578,8 +578,8 @@ pub fn longest_call(pools: &utopia_pools::Timings) -> Duration {
 /// request that only waited for a connection is not, nor one a shorter limit of its own stopped:
 /// its [`longest_call`] ended before `limit`, of which 1 % is left for the clocks.
 ///
-/// `worked` is the time on database connections ([`connected`]), or `total` on a route that waits
-/// for work outside the database ([`crate::platform::Labels::waits_outside`]).
+/// `worked` is the time on database connections ([`connected`]), or `total` after a synchronous
+/// execution returned ([`crate::platform::ExecutionStatus`]).
 pub fn slow(total: Duration, worked: Duration, longest: Duration, timed_out: bool, limit: Duration) -> bool {
     (total > SLOW_ANSWER && worked > SLOW_ANSWER) || (timed_out && !limit.is_zero() && longest >= limit * 99 / 100)
 }
