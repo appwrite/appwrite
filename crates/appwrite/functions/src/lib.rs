@@ -4,7 +4,7 @@
 //! deployment, its executions and an execution, its variables and a variable. Every route keeps
 //! the PHP contract: path, parameters and validators (in declaration order), groups, scopes,
 //! labels, status codes, errors and response models, through the client's response format.
-//! Executions are read from the executions store ([`appwrite_core::executions`]), as PHP reads
+//! Executions are read from the executions store ([`appwrite_compute::executions`]), as PHP reads
 //! them.
 //!
 //! Immediate JSON executions run on the executor or queue work when async is true.

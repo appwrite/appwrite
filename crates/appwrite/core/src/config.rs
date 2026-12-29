@@ -479,6 +479,8 @@ pub struct Config {
     pub functions_runtimes: Vec<String>,
     /// `_APP_SITES_RUNTIMES`, read like `functions_runtimes`.
     pub sites_runtimes: Vec<String>,
+    /// `_APP_SITES_TIMEOUT`: the longest request timeout a site may have, in seconds.
+    pub sites_timeout: i64,
     /// `_APP_COMPUTE_RUNTIMES_FILE`: the JSON the empty one of `functions_runtimes` and
     /// `sites_runtimes` is read from at boot ([`crate::runtimes::fill_enabled`]); empty when unset.
     pub runtimes_file: String,
@@ -821,6 +823,7 @@ impl Config {
             functions_runtimes: env("_APP_FUNCTIONS_RUNTIMES")
                 .map(|raw| raw.split(',').map(str::to_owned).collect())
                 .unwrap_or_default(),
+            sites_timeout: env_int("_APP_SITES_TIMEOUT", 30),
             sites_runtimes: env("_APP_SITES_RUNTIMES")
                 .map(|raw| raw.split(',').map(str::to_owned).collect())
                 .unwrap_or_default(),
