@@ -22,6 +22,7 @@ import { useMysqlRowsEditSession } from './MysqlRowsEditSession'
 import { MYSQL_BODY_CELL_BORDER_CLASS } from './mysql-spreadsheet-chrome'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import {
   useCallback,
@@ -53,6 +54,9 @@ const CELL_SURFACE_CLASS =
 const INLINE_INPUT_CLASS =
   'h-7 w-full border-amber-500/40 bg-background px-2 text-[12px] shadow-none'
 
+const INLINE_TEXTAREA_CLASS =
+  'relative z-20 h-auto max-h-32 min-h-7 resize-none py-1 leading-[18px] dark:bg-background'
+
 export function MysqlInlineTableCell({
   tableId,
   rowKey,
@@ -80,6 +84,7 @@ export function MysqlInlineTableCell({
     (editSession?.canWrite ?? true) &&
     isMysqlColumnInlineEditable(column)
   const fieldType = getMysqlInlineFieldType(meta, originalValue)
+  const isMultiline = fieldType === 'string'
   const isRequired = isMysqlColumnRequired(column)
   const displayValue =
     editSession
@@ -197,7 +202,7 @@ export function MysqlInlineTableCell({
   }, [isEditing])
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !(isMultiline && event.shiftKey)) {
       event.preventDefault()
       commitLocalEdit()
     }
@@ -211,7 +216,7 @@ export function MysqlInlineTableCell({
   const renderEditingSurface = () => (
     <div
       ref={editContainerRef}
-      className={CELL_SURFACE_CLASS}
+      className={cn(CELL_SURFACE_CLASS, isMultiline && 'items-start')}
       onClick={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}
     >
@@ -227,6 +232,16 @@ export function MysqlInlineTableCell({
           value={draft || null}
           onChange={(value) => setDraft(value ?? '')}
           className="h-7 w-full text-[12px]"
+        />
+      ) : isMultiline ? (
+        <Textarea
+          ref={inputRef}
+          rows={1}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={handleKeyDown}
+          className={cn(INLINE_INPUT_CLASS, INLINE_TEXTAREA_CLASS)}
+          aria-invalid={validationError ? true : undefined}
         />
       ) : (
         <Input
