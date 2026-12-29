@@ -225,7 +225,8 @@ impl Database {
         skip_encode: &[String],
         respect_filter_settings: bool,
     ) -> Result<Document> {
-        let mut document = Box::pin(self.decode_read_as_stored(collection, document)).await?;
+        let id = document.id().to_owned();
+        let mut document = Box::pin(self.decode_read_as_stored(collection, document, &id)).await?;
         let attributes = collection.attributes_with(self.internal_attributes())?;
         let mut known: Vec<&str> = Vec::with_capacity(attributes.len());
         let filtering = !respect_filter_settings || self.is_filtering();

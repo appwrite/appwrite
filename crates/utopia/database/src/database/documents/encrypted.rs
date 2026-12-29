@@ -8,6 +8,7 @@
 //! PHP: `Utopia\Database\Cache\Encrypted`, and `decrypt()` of `Database`.
 
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use super::super::Database;
@@ -345,17 +346,17 @@ impl Database {
 
     /// `document`, which is to be written, with what it holds as stored because a running filter
     /// read it so decoded (`decodeReadAsStored()`). The write would encode it once more, and see
-    /// it as a change.
+    /// it as a change. `id` is the document written to.
     pub(crate) async fn decode_read_as_stored(
         &self,
         collection: &Collection,
         mut document: Document,
+        id: &str,
     ) -> Result<Document> {
         let toggles = &self.inner.toggles;
         let Some(encrypted) = toggles.deferral.get().or_else(|| toggles.read_as_stored.get()) else {
             return Ok(document);
         };
-        let id = document.id().to_owned();
         for attribute in collection.attributes()? {
             if !attribute.filters.iter().any(|filter| filter == ENCRYPT) {
                 continue;
@@ -365,7 +366,7 @@ impl Database {
                     for key in values.keys().map(|key| key.to_owned()).collect::<Vec<_>>() {
                         if let Some(value) = values.get(&key)
                             && let Some(decoded) =
-                                self.decode_source(&encrypted, value, collection.id(), &id, &attribute.key).await?
+                                self.decode_source(&encrypted, value, collection.id(), id, &attribute.key).await?
                         {
                             values.set(key, decoded);
                         }
@@ -374,7 +375,7 @@ impl Database {
                 }
                 Some(value) => {
                     if let Some(decoded) =
-                        self.decode_source(&encrypted, &value, collection.id(), &id, &attribute.key).await?
+                        self.decode_source(&encrypted, &value, collection.id(), id, &attribute.key).await?
                     {
                         document.put(attribute.key.as_str(), decoded);
                     }
@@ -383,6 +384,17 @@ impl Database {
             }
         }
         Ok(document)
+    }
+
+    /// Runs `encode`, of a document [`Database::decode_read_as_stored`] was called for
+    /// (`encodeDecoded()`). A second pass could take a decoded value for the stored one of another
+    /// document.
+    pub(super) async fn encode_decoded(&self, encode: impl Future<Output = Result<Document>>) -> Result<Document> {
+        let toggles = &self.inner.toggles;
+        if toggles.deferral.get().or_else(|| toggles.read_as_stored.get()).is_none() {
+            return encode.await;
+        }
+        toggles.deferral.with(None, Box::pin(toggles.read_as_stored.with(None, encode))).await
     }
 
     async fn decode_source(

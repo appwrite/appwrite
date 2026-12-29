@@ -601,6 +601,113 @@ fn a_filter_writes_what_it_read() {
     });
 }
 
+/// Stores `E:<value>`.
+struct Tag;
+
+#[async_trait::async_trait]
+impl Filter for Tag {
+    async fn encode(&self, value: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
+        Ok(match &value {
+            Value::Str(text) => s(format!("E:{}", text.as_str().unwrap())),
+            _ => value,
+        })
+    }
+
+    async fn decode(&self, value: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
+        let Value::Str(text) = &value else { return Ok(value) };
+        Ok(text.as_str().and_then(|text| text.strip_prefix("E:")).map_or_else(|| value.clone(), s))
+    }
+
+    fn signature(&self) -> String {
+        "tag:tag".to_owned()
+    }
+}
+
+/// Stores `same`, and decodes it to `of <id>`.
+struct Same;
+
+#[async_trait::async_trait]
+impl Filter for Same {
+    async fn encode(&self, _: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
+        Ok(s("same"))
+    }
+
+    async fn decode(&self, _: Value, document: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
+        Ok(s(format!("of {}", document.id())))
+    }
+
+    fn signature(&self) -> String {
+        "same:same".to_owned()
+    }
+}
+
+/// Reads both rows of `children` and writes the token of `c1` back, without its id.
+struct WriteToken {
+    bulk: bool,
+}
+
+#[async_trait::async_trait]
+impl Filter for WriteToken {
+    async fn encode(&self, _: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
+        Ok(Value::Null)
+    }
+
+    async fn decode(&self, _: Value, _: &Document, database: &Database, _: &str, _: &str) -> Result<Value> {
+        database.get_document("children", "c2", Vec::new(), false).await?;
+        let child = database.get_document("children", "c1", Vec::new(), false).await?;
+        let change = doc(vec![("parent", s("moved")), ("token", child.raw("token").cloned().unwrap())]);
+        if self.bulk {
+            database.update_documents("children", change, vec![Query::equal("$id", ["c1"])], 100, None).await?;
+        } else {
+            database.update_document("children", "c1", change).await?;
+        }
+        Ok(Value::Null)
+    }
+
+    fn signature(&self) -> String {
+        "children:children".to_owned()
+    }
+
+    fn populates(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_value_that_is_stored_by_another_document_is_decoded_once() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        for bulk in [false, true] {
+            Database::add_filter("children", Arc::new(Embed(Gives::Children)));
+            Database::add_filter(ENCRYPT, Arc::new(Tag));
+            let fixture = Fixture::new().await;
+            // What `c1` holds decoded is what `c2` holds as stored.
+            for (id, token) in [("c1", "E:value"), ("c2", "value")] {
+                fixture.db.update_document("children", id, doc(vec![("token", s(token))])).await.unwrap();
+            }
+            Database::add_filter("children", Arc::new(WriteToken { bulk }));
+            fixture.read("teams", "p1").await;
+            let definition = fixture.db.get_collection("children").await.unwrap();
+            let row = fixture.engine.get_document(&definition, "c1", Vec::new(), false).await.unwrap();
+            assert_eq!(row.get("parent"), Some(&s("moved")), "bulk: {bulk}");
+            assert_eq!(row.get("token"), Some(&s("E:E:value")), "bulk: {bulk}");
+        }
+    });
+}
+
+#[test]
+fn an_equal_stored_value_is_decoded_as_the_document_it_is_written_to() {
+    let _filters = Filters::new(Gives::Children);
+    block_on(async {
+        Database::add_filter(ENCRYPT, Arc::new(Same));
+        let fixture = Fixture::new().await;
+        Database::add_filter("children", Arc::new(WriteToken { bulk: false }));
+        // Fails when the value is decoded as every document that holds it.
+        fixture.read("teams", "p1").await;
+        assert_eq!(fixture.read("children", "c1").await.get("parent"), Some(&s("moved")));
+    });
+}
+
 #[test]
 fn a_joined_value_is_not_cached() {
     let _filters = Filters::new(Gives::Joined);
