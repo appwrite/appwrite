@@ -280,7 +280,7 @@ export function parseAndValidateInlineCellInput(
   const isRequired = isInlineColumnRequired(columnInfo)
   const trimmed = raw.trim()
 
-  if (isEmptyDraft(raw)) {
+  if (isTextInlineFieldType(type) ? trimmed === '' : isEmptyDraft(raw)) {
     if (isRequired) {
       return { ok: false, error: 'This field is required' }
     }
