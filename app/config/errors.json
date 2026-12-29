@@ -826,6 +826,11 @@
         "description": "Presence with the requested ID could not be found.",
         "code": 404
     },
+    "errors_event_too_large": {
+        "name": "errors_event_too_large",
+        "description": "The error event is too large, even after trimming. Send fewer contexts, extra data or breadcrumbs.",
+        "code": 400
+    },
     "presence_already_exists": {
         "name": "presence_already_exists",
         "description": "Presence with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",

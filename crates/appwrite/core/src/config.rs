@@ -472,7 +472,7 @@ pub struct Config {
     pub rules_md5: bool,
     pub locking: bool,
     /// The products an operator turns on (`_APP_DOCUMENTSDB`,
-    /// `_APP_VECTORSDB`, `_APP_EMBEDDING`): an SDK namespace and whether it
+    /// `_APP_VECTORSDB`, `_APP_EMBEDDING`, `_APP_ERRORS`): an SDK namespace and whether it
     /// is on.
     pub products: Vec<(&'static str, bool)>,
     /// `_APP_CERTIFICATES_QUEUE_NAME`.
@@ -802,6 +802,7 @@ impl Config {
                 ("documentsdb", env_or("_APP_DOCUMENTSDB", "disabled") == "enabled"),
                 ("vectorsdb", env_or("_APP_VECTORSDB", "disabled") == "enabled"),
                 ("embeddings", env_or("_APP_EMBEDDING", "enabled") == "enabled"),
+                ("errors", env_or("_APP_ERRORS", "enabled") == "enabled"),
             ],
             queue_certificates: env_or("_APP_CERTIFICATES_QUEUE_NAME", "v1-certificates").into_owned(),
             queue_databases: env_or("_APP_DATABASE_QUEUE_NAME", "v1-database").into_owned(),

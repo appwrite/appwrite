@@ -156,7 +156,7 @@ final class SpecParityTest extends TestCase
     {
         $rustOnly = static fn (array $methods) => \array_filter($methods, ParametersTest::rustOnly(...), ARRAY_FILTER_USE_KEY);
 
-        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods([RustRoutes::users(), RustRoutes::storage(), RustRoutes::module('teams'), RustRoutes::module('locale'), RustRoutes::module('avatars')])));
+        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods([RustRoutes::users(), RustRoutes::storage(), RustRoutes::module('teams'), RustRoutes::module('locale'), RustRoutes::module('avatars'), RustRoutes::module('errors')])));
         $locked = \array_filter(\array_map($rustOnly, ParametersTest::locked()));
 
         $this->assertNotEmpty($declared);

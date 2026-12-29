@@ -37,6 +37,7 @@ $member = [
     'subscribers.read',
     'videos.read',
     'videos.write',
+    'errors.write',
 ];
 
 $admins = [
@@ -151,6 +152,8 @@ $admins = [
     'videos.write',
     'reviews.read',
     'reviews.write',
+    'errors.read',
+    'errors.write',
 ];
 
 return [
@@ -177,6 +180,7 @@ return [
             'locale.read',
             'avatars.read',
             'executions.write',
+            'errors.write',
         ],
     ],
     User::ROLE_USERS => [

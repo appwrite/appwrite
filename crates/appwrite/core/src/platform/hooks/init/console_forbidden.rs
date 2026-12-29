@@ -1,7 +1,7 @@
 //! Project services refuse the console (PHP: `app/controllers/general.php`,
 //! the init hook of the `database`, `functions`, `sites` and `messaging`
 //! groups; hooks.json `console-forbidden`), and so do the `project`, `webhooks`
-//! and `alerts` groups. The `projects` and `escalations` groups refuse
+//! and `alerts` groups, and Rust's `errors`. The `projects` and `escalations` groups refuse
 //! everything else (PHP: each module's `Http/Init.php`).
 
 use crate::Result;
@@ -12,8 +12,8 @@ use crate::platform::context::{Context, Mode};
 use crate::platform::hooks::resources::team::load_team;
 
 /// The groups of the project services the console has none of.
-pub(in crate::platform) const CONSOLE_FORBIDDEN: [Group; 4] =
-    [Group::Database, Group::Functions, Group::Sites, Group::Messaging];
+pub(in crate::platform) const CONSOLE_FORBIDDEN: [Group; 5] =
+    [Group::Database, Group::Functions, Group::Sites, Group::Messaging, Group::Errors];
 
 /// `general.php`'s init hook for the `database`, `functions`, `sites` and
 /// `messaging` groups: the console project has no databases, functions,

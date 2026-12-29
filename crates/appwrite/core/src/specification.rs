@@ -5,6 +5,7 @@ mod account;
 mod component;
 mod compute;
 mod database;
+mod errors;
 mod lists;
 mod oauth;
 mod operation;
@@ -43,6 +44,7 @@ pub fn ce_models(config: &std::path::Path, catalogs: &Map<String, Value>) -> std
     usage::register_usage_models(&mut models);
     services::register_services_models(&mut models);
     reviews::register_reviews_models(&mut models);
+    errors::register_errors_models(&mut models);
     Ok(models)
 }
 

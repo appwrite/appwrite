@@ -1,0 +1,18 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "errorEventReceipt": {
+            "title": "ErrorEventReceipt",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "ID of the accepted event.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["fc6d8c0c43fc4630ad850bc2a5e1e3b4"]
+                }
+            },
+            "required": ["$id"]
+        }
+    }
+}

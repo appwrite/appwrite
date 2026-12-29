@@ -26,6 +26,8 @@
         "documentsdb.read",
         "documentsdb.write",
         "embeddings.write",
+        "errors.read",
+        "errors.write",
         "execution.read",
         "execution.write",
         "executions.read",

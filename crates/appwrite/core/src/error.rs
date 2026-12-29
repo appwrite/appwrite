@@ -260,6 +260,7 @@ error_types! {
     MigrationProviderError => ("migration_provider_error", 400, "An error occurred on the provider's side. Please try again later."),
     MigrationInProgress => ("migration_in_progress", 409, "Migration is already in progress. You can check the status of the migration in your Appwrite Console's \"Settings\" > \"Migrations\"."),
     MigrationNotFound => ("migration_not_found", 404, "Migration with the requested ID could not be found. Please verify that the provided ID is correct and try again."),
+    ErrorsEventTooLarge => ("errors_event_too_large", 400, "The error event is too large, even after trimming. Send fewer contexts, extra data or breadcrumbs."),
     PresenceNotFound => ("presence_not_found", 404, "Presence with the requested ID could not be found."),
     PresenceAlreadyExists => ("presence_already_exists", 409, "Presence with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
     ReviewNotFound => ("review_not_found", 404, "Review with the requested ID could not be found."),

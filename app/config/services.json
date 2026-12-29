@@ -565,5 +565,23 @@
             "server",
             "console"
         ]
+    },
+    "errors": {
+        "key": "errors",
+        "name": "Errors",
+        "subtitle": "The Errors service allows you to report errors and crashes from your apps, functions and sites.",
+        "description": "",
+        "controller": "",
+        "sdk": true,
+        "docs": true,
+        "docsUrl": "",
+        "tests": false,
+        "optional": true,
+        "icon": "",
+        "platforms": [
+            "client",
+            "server",
+            "console"
+        ]
     }
 }

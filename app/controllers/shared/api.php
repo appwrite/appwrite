@@ -571,6 +571,7 @@ Http::init()
                 'documentsdb' => ['_APP_DOCUMENTSDB', 'disabled'],
                 'vectorsdb' => ['_APP_VECTORSDB', 'disabled'],
                 'embeddings' => ['_APP_EMBEDDING', 'enabled'],
+                'errors' => ['_APP_ERRORS', 'enabled'],
             ];
             if (
                 isset($products[$namespace])

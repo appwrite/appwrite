@@ -33,6 +33,7 @@ const GUEST_SCOPES: &[&str] = &[
     "locale.read",
     "avatars.read",
     "executions.write",
+    "errors.write",
 ];
 
 const MEMBER_SCOPES: &[&str] = &[
@@ -70,6 +71,7 @@ const MEMBER_SCOPES: &[&str] = &[
     "subscribers.read",
     "videos.read",
     "videos.write",
+    "errors.write",
 ];
 
 const ADMIN_SCOPES: &[&str] = &[
@@ -184,6 +186,8 @@ const ADMIN_SCOPES: &[&str] = &[
     "videos.write",
     "reviews.read",
     "reviews.write",
+    "errors.read",
+    "errors.write",
 ];
 
 const KEY_SCOPES: &[&str] = &["global", "health.read", "graphql"];

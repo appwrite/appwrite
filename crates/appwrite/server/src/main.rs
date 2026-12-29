@@ -238,24 +238,24 @@ mod tests {
         let modules = ["account", "users", "teams", "databases", "tablesdb", "messaging", "functions", "sites"];
         let guard = "!HeaderRegexp(`x-appwrite-hostname`, `.+`)";
 
-        // Development also routes Avatars, DocumentsDB, VectorsDB, Locale, Project, Proxy, Reviews, Console reads, Storage, S3, Videos,
+        // Development also routes Avatars, DocumentsDB, VectorsDB, Locale, Project, Proxy, Reviews, Console reads, Storage, S3, Videos, Errors,
         // Webhooks, monitors and escalations, and the Advisor, Alerts and Migrations reads, and accepts `localhost`.
         let development = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
         let expected = format!(
-            "{hosts} && ({} || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/locale`) || Path(`/v1/project`) || PathPrefix(`/v1/project/`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`) || PathRegexp(`^/v1/vcs/(github|gitlab|gitea|bitbucket|origin|entire)/authorize$`) || PathPrefix(`/v1/vcs/installations`) || PathPrefix(`/v1/vcs/github/installations/`) || PathPrefix(`/v1/tokens/`) || PathPrefix(`/v1/videos`) || PathPrefix(`/v1/webhooks`) || PathRegexp(`^/v1/projects/[^/]+/webhooks`) || PathPrefix(`/v1/monitors`) || PathPrefix(`/v1/organization/escalations`) || (Method(`PATCH`) && PathRegexp(`^/v1/migrations/[^/]+$`)) || (Method(`POST`) && PathRegexp(`^/v1/migrations/(appwrite|firebase|nhost|supabase|csv/exports|json/exports)$`)) || (Method(`GET`) && (PathPrefix(`/v1/reports`) || PathPrefix(`/v1/alerts`) || PathRegexp(`^/v1/migrations/(nhost|supabase)/report$`) || Path(`/v1/migrations`))) || ((Method(`GET`) || Method(`DELETE`)) && PathRegexp(`^/v1/migrations/[^/]+$`))) && {guard}",
+            "{hosts} && ({} || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/locale`) || Path(`/v1/project`) || PathPrefix(`/v1/project/`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`) || PathRegexp(`^/v1/vcs/(github|gitlab|gitea|bitbucket|origin|entire)/authorize$`) || PathPrefix(`/v1/vcs/installations`) || PathPrefix(`/v1/vcs/github/installations/`) || PathPrefix(`/v1/tokens/`) || PathPrefix(`/v1/videos`) || PathPrefix(`/v1/errors`) || PathPrefix(`/v1/webhooks`) || PathRegexp(`^/v1/projects/[^/]+/webhooks`) || PathPrefix(`/v1/monitors`) || PathPrefix(`/v1/organization/escalations`) || (Method(`PATCH`) && PathRegexp(`^/v1/migrations/[^/]+$`)) || (Method(`POST`) && PathRegexp(`^/v1/migrations/(appwrite|firebase|nhost|supabase|csv/exports|json/exports)$`)) || (Method(`GET`) && (PathPrefix(`/v1/reports`) || PathPrefix(`/v1/alerts`) || PathRegexp(`^/v1/migrations/(nhost|supabase)/report$`) || Path(`/v1/migrations`))) || ((Method(`GET`) || Method(`DELETE`)) && PathRegexp(`^/v1/migrations/[^/]+$`))) && {guard}",
             prefixes(&[&modules[..5], &["documentsdb", "vectorsdb"], &modules[5..]].concat())
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
             assert_eq!(normalised(&compose_rule(&development, router)), expected, "{router}");
         }
 
-        // The self-hosted file routes the same modules plus Avatars, Storage, Locale and S3 on the configured domains.
+        // The self-hosted file routes the same modules plus Avatars, Storage, Locale, S3 and Errors on the configured domains.
         let self_hosted = std::fs::read_to_string(root().join("docker-compose.yml")).unwrap();
         let hosts = "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`))";
         let expected = format!(
-            "{hosts} && ({} || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && {guard}",
+            "{hosts} && ({} || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`) || PathPrefix(`/v1/errors`)) && {guard}",
             prefixes(&modules)
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
