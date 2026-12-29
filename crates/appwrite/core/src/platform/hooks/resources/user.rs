@@ -76,6 +76,7 @@ async fn load(context: &mut Context) -> Result<()> {
     if let Some((user, session)) = identity::session_user(&users_db, &store.0, &store.1, invalidated_at).await? {
         context.session = Some(session);
         context.user = Some(user);
+        context.extensions.insert(crate::telemetry::UserCredential("session"));
     }
 
     // JWT
@@ -91,6 +92,7 @@ async fn load(context: &mut Context) -> Result<()> {
         {
             context.session = token.session;
             context.user = Some(token.user);
+            context.extensions.insert(crate::telemetry::UserCredential("jwt"));
         }
     }
 
@@ -121,5 +123,6 @@ async fn account_key_user(context: &mut Context) -> Result<()> {
     };
     context.user = Some(user);
     context.account_keys = keys;
+    context.extensions.insert(crate::telemetry::UserCredential("key"));
     Ok(())
 }

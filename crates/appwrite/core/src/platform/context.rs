@@ -403,6 +403,28 @@ impl Context {
         roles::is_privileged(&self.roles) || self.roles.iter().any(|role| self.state.hooks.privileged_role(role))
     }
 
+    /// The credential the request resolved to, for the access log: its key (an account key
+    /// included, which also names a user), else the credential that resolved its user, else
+    /// none. A user an edition's credential resolved is `bearer` when the edition says a bearer
+    /// credential authenticates the request, `other` otherwise.
+    pub fn authenticated(&self) -> crate::telemetry::Authenticated {
+        use crate::telemetry::{Authenticated, UserCredential};
+        if let Some(key) = &self.key {
+            return Authenticated {
+                scheme: "key",
+                key_type: Some(key.kind.name()),
+                key_id: key.stored.as_ref().map(|stored| stored.id.clone()),
+            };
+        }
+        let scheme = match (&self.user, self.extensions.get::<UserCredential>()) {
+            (None, _) => "none",
+            (Some(_), Some(credential)) => credential.0,
+            (Some(_), None) if self.state.hooks.bearer(self) => "bearer",
+            (Some(_), None) => "other",
+        };
+        Authenticated { scheme, ..Authenticated::default() }
+    }
+
     /// The user whose roles apply (impersonated target or the session user).
     pub fn roles_user(&self) -> Option<&User> {
         self.target_user.as_ref().or(self.user.as_ref())
