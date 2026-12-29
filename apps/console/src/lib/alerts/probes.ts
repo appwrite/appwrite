@@ -4,7 +4,9 @@
  * how it reads their targets and results back.
  */
 
+import { expectedValues } from '@/lib/appwrite/monitors'
 import type {
+  Alert,
   DnsRecord,
   HttpMethod,
   Monitor,
@@ -114,6 +116,90 @@ export const RESULT_LABELS: Record<MonitorResult, string> = {
 
 export function resultLabel(result: MonitorResult): string {
   return RESULT_LABELS[result] ?? result
+}
+
+/** What the failing check found: `Returned 503, expected 200`. */
+export function probeFinding(
+  alert: Pick<Alert, 'result' | 'code' | 'rules'>,
+  t: (text: string) => string,
+): string {
+  if (!alert.result) return '-'
+  const label = t(resultLabel(alert.result))
+  const attribute = alert.result === 'answer_mismatch' ? 'answer' : 'statusCode'
+  const passing = expectedValues(alert.rules ?? [], attribute)
+  const expected = passing?.values.join(passing.range ? '–' : ` ${t('or')} `)
+  switch (alert.result) {
+    case 'status_mismatch':
+      if (alert.code == null) {
+        return expected
+          ? t('Unexpected status code, expected {expected}').replace(
+              '{expected}',
+              expected,
+            )
+          : label
+      }
+      return (
+        expected
+          ? t('Returned {code}, expected {expected}').replace(
+              '{expected}',
+              expected,
+            )
+          : t('Returned {code}')
+      ).replace('{code}', String(alert.code))
+    case 'answer_mismatch':
+      return expected
+        ? t('Unexpected answer, expected {expected}').replace(
+            '{expected}',
+            expected,
+          )
+        : label
+    case 'smtp_rejected':
+      return alert.code ? `${label} (${alert.code})` : label
+    default:
+      return label
+  }
+}
+
+/** What to look at first. It never says whose fault it is: one check cannot tell. */
+export function probeNextStep(alert: Pick<Alert, 'result' | 'code'>): string {
+  switch (alert.result) {
+    case 'status_mismatch':
+      if (alert.code == null) {
+        return 'Look for this request in your logs at the time of the check.'
+      }
+      if ([401, 403, 429].includes(alert.code)) {
+        return 'The request was refused. Check whether a firewall, rate limit or login blocks requests with the user agent Appwrite-Monitors/1.0.'
+      }
+      if (alert.code >= 500) {
+        return 'The server reported an error. Look for this request in your logs at the time of the check.'
+      }
+      if (alert.code >= 400) {
+        return 'Check that the URL and method are still right and that the page still exists.'
+      }
+      return 'If this status is fine, add it to the statuses the monitor expects.'
+    case 'dns_failed':
+      return "Check that the domain's DNS record exists and its nameservers answer."
+    case 'answer_mismatch':
+      return 'Compare the DNS record with the answer the monitor expects. A recent change can take time to spread.'
+    case 'connect_refused':
+    case 'connect_timeout':
+    case 'connect_failed':
+      return 'Check that the server is running and that its firewall allows connections on this port.'
+    case 'tls_failed':
+      return 'Check that the certificate is valid and covers this hostname.'
+    case 'tls_expiring':
+      return 'Renew the certificate, or check why its automatic renewal has not run.'
+    case 'smtp_rejected':
+      return "Look for this session in the mail server's logs at the time of the check."
+    case 'target_denied':
+      return 'Monitors cannot reach private or reserved addresses. Use a public address.'
+    case 'timeout':
+      return "The target did not finish answering within the monitor's timeout. Look for slow requests at the time of the check."
+    case 'rule_matched':
+      return "Compare the check with the rules in the monitor's settings."
+    default:
+      return ''
+  }
 }
 
 /** `GET https://example.com/health`, `A example.com`, `mail.example.com:587` */

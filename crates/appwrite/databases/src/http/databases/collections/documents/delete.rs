@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use serde_json::Value as Json;
-use serde_json::value::RawValue;
 use utopia_database::database::Hook;
 use utopia_database::{Array, Document, Kind, Value};
 use utopia_http::{Method, Response};
@@ -249,7 +248,7 @@ async fn related_updates(
         };
         let text = php_std::json::to_string(&trimmed, php_std::json::Flags::UNESCAPED_UNICODE)
             .unwrap_or_else(|_| "[]".to_owned());
-        let Ok(raw) = RawValue::from_string(text) else { continue };
+        let Ok(raw) = event::Text::new(&text) else { continue };
         let Some(message) = event::realtime_message(&context.project().id, &target, None, &events, &raw) else {
             continue;
         };

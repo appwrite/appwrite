@@ -34,6 +34,7 @@
 //! [`platform::Platform`]. Appwrite Cloud extends CE by registering extra
 //! modules and implementing [`platform::Hooks`], without forking CE.
 
+pub(crate) mod answer;
 pub mod assets;
 pub mod auth;
 pub mod avatars;

@@ -37,7 +37,7 @@ permissions:
 jobs:
   changes:
     name: Changes
-    runs-on: gcrunner=${{ github.run_id }}-changes/runner=standard
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-changes/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       pull-requests: read
@@ -64,6 +64,7 @@ jobs:
         ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x')
         || steps.filter.outputs.database == 'true')
         && '["dedicated","shared"]' || '["dedicated"]' }}
+      # gcrunner refuses jobs from forks, so their pull requests run on ubuntu-24.04.
       same-repo: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - name: Checkout repository
@@ -105,11 +106,11 @@ jobs:
       contents: read
     uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@a345acffa64b0eaede81a3d9aae6141214d9c8fc" # v2.6.0
     with:
-      runs-on: gcrunner=${{ github.run_id }}-dependencies/runner=standard
+      runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-dependencies/runner=standard', github.run_id) || 'ubuntu-24.04' }}
 
   rust-dependencies:
     name: Checks / Rust dependencies
-    runs-on: gcrunner=${{ github.run_id }}-rust-dependencies/runner=standard
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-rust-dependencies/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     permissions:
       contents: read
     steps:
@@ -126,7 +127,7 @@ jobs:
     name: Checks / Image
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.server == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-security/runner=standard
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-security/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       security-events: write
@@ -140,13 +141,16 @@ jobs:
           submodules: 'recursive'
 
       # A pull request that changes the Rust sources misses the layer cache for its Rust stages
-      # anyway, so it compiles them without LTO: the same code, minutes faster. Other pull
-      # requests, main and releases keep Cargo.toml's release profile, the one main's cache holds.
+      # anyway, and one from a fork has no layer cache, so both compile without LTO: the same
+      # code, minutes faster. Other pull requests, main and releases keep Cargo.toml's release
+      # profile, the one main's cache holds.
       - name: Choose the Rust profile
         id: rust
         if: github.event_name == 'pull_request'
+        env:
+          SAME_REPO: ${{ needs.changes.outputs.same-repo }}
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+          if [ "$SAME_REPO" != true ] || ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
             crates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
@@ -210,7 +214,7 @@ jobs:
     timeout-minutes: 35
     needs: [changes, package-extension]
     if: needs.changes.outputs.server == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-checks/runner=standard
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-checks/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -310,7 +314,7 @@ jobs:
     name: Checks / Locale
     needs: changes
     if: needs.changes.outputs.server == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-locale/runner=small
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-locale/runner=small', github.run_id) || 'ubuntu-24.04' }}
     steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -329,7 +333,7 @@ jobs:
 
   workflows:
     name: Checks / Workflows
-    runs-on: gcrunner=${{ github.run_id }}-workflows/runner=standard
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-workflows/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -361,7 +365,7 @@ jobs:
     name: Checks / Rules
     needs: changes
     if: needs.changes.outputs.server == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-rules/runner=standard
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-rules/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       security-events: write
@@ -439,7 +443,7 @@ jobs:
     name: Packages / Changed
     timeout-minutes: 10
     needs: changes
-    runs-on: gcrunner=${{ github.run_id }}-packages/runner=small
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-packages/runner=small', github.run_id) || 'ubuntu-24.04' }}
     outputs:
       matrix: ${{ steps.changed.outputs.matrix }}
       extension: ${{ steps.changed.outputs.extension }}
@@ -539,7 +543,7 @@ jobs:
     if: needs.packages.outputs.extension == 'true' || needs.changes.outputs.server == 'true'
     # The same runner as the package jobs, so the extension links against the libc and the PHP
     # they load it into.
-    runs-on: gcrunner=${{ github.run_id }}-package-extension/runner=standard
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-package-extension/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -597,7 +601,7 @@ jobs:
     if: >-
       !cancelled() && needs.packages.result == 'success' && needs.packages.outputs.matrix != '[]'
       && needs.package-extension.result != 'failure'
-    runs-on: gcrunner=${{ github.run_id }}-package-${{ strategy.job-index }}/runner=small
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-package-{1}/runner=small', github.run_id, strategy.job-index) || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
@@ -685,8 +689,9 @@ jobs:
     name: Extension / ${{ matrix.task }}
     needs: changes
     if: needs.changes.outputs.extension == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-extension-${{ strategy.job-index }}/runner=build/disk=${{ matrix.task == 'tests' && 150 || 100 }}gb
-    timeout-minutes: 45
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-extension-{1}/runner=build/disk={2}gb', github.run_id, strategy.job-index, (matrix.task == 'tests' && 150 || 100)) || 'ubuntu-24.04' }}
+    # A fork's run compiles without a cache.
+    timeout-minutes: ${{ needs.changes.outputs.same-repo == 'true' && 45 || 120 }}
     strategy:
       fail-fast: false
       matrix:
@@ -841,7 +846,7 @@ jobs:
     name: Extension / PHP
     needs: [changes, build]
     if: needs.changes.outputs.extension == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-extension-php/runner=e2e
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-extension-php/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -870,13 +875,14 @@ jobs:
   build:
     name: Build / ${{ matrix.group }}
     needs: changes
-    if: needs.changes.outputs.server == 'true' && needs.changes.outputs.same-repo == 'true'
+    if: needs.changes.outputs.server == 'true'
     strategy:
       fail-fast: false
       matrix:
         group: [Appwrite, Tasks, Workers, Media and maintenance]
-    runs-on: gcrunner=${{ github.run_id }}-build-${{ strategy.job-index }}/runner=build
-    timeout-minutes: 60
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-build-{1}/runner=build', github.run_id, strategy.job-index) || 'ubuntu-24.04' }}
+    # A fork's run compiles without a cache.
+    timeout-minutes: ${{ needs.changes.outputs.same-repo == 'true' && 60 || 90 }}
     env:
       # Each pull request keeps a layer cache of its own beside main's, so builds of other
       # branches cannot evict it: one shared cache meant every build compiled the Rust stages.
@@ -892,13 +898,16 @@ jobs:
           fetch-depth: 2
 
       # A pull request that changes the Rust sources misses the layer cache for its Rust stages
-      # anyway, so it compiles them without LTO: the same code, minutes faster. Other pull
-      # requests, main and releases keep Cargo.toml's release profile, the one main's cache holds.
+      # anyway, and one from a fork has no layer cache, so both compile without LTO: the same
+      # code, minutes faster. Other pull requests, main and releases keep Cargo.toml's release
+      # profile, the one main's cache holds.
       - name: Choose the Rust profile
         id: rust
         if: github.event_name == 'pull_request'
+        env:
+          SAME_REPO: ${{ needs.changes.outputs.same-repo }}
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+          if [ "$SAME_REPO" != true ] || ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
             crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-maintenance apps/worker-screenshots apps/worker-videos apps/worker-webhooks apps/task-schedule-maintenance app/config/locale/templates app/config/locale/languages.json; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
@@ -916,12 +925,19 @@ jobs:
         if: runner.environment == 'self-hosted'
         run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
 
+      - name: Start a local registry
+        if: runner.environment == 'github-hosted'
+        uses: $/.github/actions/registry
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+        with:
+          # The local registry of a GitHub-hosted runner is on the host's loopback.
+          driver-opts: ${{ runner.environment == 'github-hosted' && 'network=host' || '' }}
 
       - parallel:
           - name: Build and push Appwrite
-            if: runner.environment == 'self-hosted' && matrix.group == 'Appwrite'
+            if: matrix.group == 'Appwrite'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -931,7 +947,7 @@ jobs:
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
               # Release branches read main's cache but leave it alone.
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               target: development
               build-args: |
                 DEBUG=false
@@ -940,7 +956,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push task-schedule-maintenance
-            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
+            if: matrix.group == 'Tasks'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -950,13 +966,13 @@ jobs:
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-maintenance
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-maintenance
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push task-schedule-alerts
-            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
+            if: matrix.group == 'Tasks'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -966,13 +982,13 @@ jobs:
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-alerts
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-alerts
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-alerts,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-alerts,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push task-schedule-executions
-            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
+            if: matrix.group == 'Tasks'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -982,13 +998,13 @@ jobs:
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-executions
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-executions
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-executions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-executions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push task-schedule-functions
-            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
+            if: matrix.group == 'Tasks'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -998,13 +1014,13 @@ jobs:
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-functions
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-functions
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-functions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-functions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push task-stats-resources
-            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
+            if: matrix.group == 'Tasks'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -1014,13 +1030,13 @@ jobs:
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-stats-resources
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-stats-resources
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-stats-resources,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-stats-resources,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-executions
-            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            if: matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -1030,13 +1046,13 @@ jobs:
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-executions
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-executions
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-executions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-executions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ needs.changes.outputs.worker-executions == 'true' && steps.rust.outputs.arguments || '' }}
+                ${{ (needs.changes.outputs.worker-executions == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-functions
-            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            if: matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -1046,13 +1062,13 @@ jobs:
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-functions
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-functions
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-functions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-functions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ needs.changes.outputs.worker-functions == 'true' && steps.rust.outputs.arguments || '' }}
+                ${{ (needs.changes.outputs.worker-functions == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-mails
-            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            if: matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -1062,13 +1078,13 @@ jobs:
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-mails
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-mails
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-mails,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-mails,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ needs.changes.outputs.worker-mails == 'true' && steps.rust.outputs.arguments || '' }}
+                ${{ (needs.changes.outputs.worker-mails == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-maintenance
-            if: runner.environment == 'self-hosted' && matrix.group == 'Media and maintenance'
+            if: matrix.group == 'Media and maintenance'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -1078,13 +1094,13 @@ jobs:
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-maintenance
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-maintenance
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ needs.changes.outputs.worker-maintenance == 'true' && steps.rust.outputs.arguments || '' }}
+                ${{ (needs.changes.outputs.worker-maintenance == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-screenshots
-            if: runner.environment == 'self-hosted' && matrix.group == 'Media and maintenance'
+            if: matrix.group == 'Media and maintenance'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -1094,13 +1110,13 @@ jobs:
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-screenshots
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-screenshots
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-screenshots,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-screenshots,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ needs.changes.outputs.worker-screenshots == 'true' && steps.rust.outputs.arguments || '' }}
+                ${{ (needs.changes.outputs.worker-screenshots == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-videos
-            if: runner.environment == 'self-hosted' && matrix.group == 'Media and maintenance'
+            if: matrix.group == 'Media and maintenance'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -1110,13 +1126,13 @@ jobs:
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-videos
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-videos
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-videos,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-videos,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ needs.changes.outputs.worker-videos == 'true' && steps.rust.outputs.arguments || '' }}
+                ${{ (needs.changes.outputs.worker-videos == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
 
           - name: Build and push worker-webhooks
-            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            if: matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -1126,16 +1142,26 @@ jobs:
               cache-from: |
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-webhooks
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-webhooks
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-webhooks,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-webhooks,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
-                ${{ needs.changes.outputs.worker-webhooks == 'true' && steps.rust.outputs.arguments || '' }}
+                ${{ (needs.changes.outputs.worker-webhooks == 'true' || needs.changes.outputs.same-repo != 'true') && steps.rust.outputs.arguments || '' }}
+
+      - name: Upload the images
+        if: runner.environment == 'github-hosted'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: images-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/registry
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
 
   spec-parity:
     name: Tests / Rust SDK specs
     # The Appwrite image includes the exporter even when build-rust is skipped.
     needs: [changes, build]
-    runs-on: gcrunner=${{ github.run_id }}-spec-parity/runner=e2e
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-spec-parity/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -1155,7 +1181,7 @@ jobs:
 
   unit:
     name: Tests / Unit
-    runs-on: gcrunner=${{ github.run_id }}-unit/runner=e2e
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-unit/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 15
     needs: [build, changes]
     permissions:
@@ -1222,7 +1248,7 @@ jobs:
     name: Tests / Database / Build the runner
     needs: changes
     if: needs.changes.outputs.database == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-database-compat-build/runner=e2e
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-database-compat-build/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - name: Checkout repository
@@ -1263,7 +1289,7 @@ jobs:
     name: Tests / Database / PHP and Rust (${{ matrix.label }})
     needs: [changes, build, database-compat-build]
     if: needs.changes.outputs.database == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-database-compat-${{ strategy.job-index }}/runner=e2e
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-database-compat-{1}/runner=e2e', github.run_id, strategy.job-index) || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -1333,7 +1359,7 @@ jobs:
     name: Tests / Database / Crate (${{ matrix.suite }})
     needs: changes
     if: needs.changes.outputs.database == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-database-crate-${{ matrix.suite }}/runner=e2e
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-database-crate-{1}/runner=e2e', github.run_id, matrix.suite) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -1431,10 +1457,8 @@ jobs:
   build-rust:
     name: Build / Rust
     needs: changes
-    # gcrunner refuses jobs from forks, and the registry this pushes to is the runners'.
     # Every E2E job runs the Rust API: Users and other retired modules have no PHP code.
-    if: needs.changes.outputs.same-repo == 'true'
-    runs-on: gcrunner=${{ github.run_id }}/runner=build
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}/runner=build', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
       CACHE: ${{ github.event_name == 'pull_request' && format('rust-buildcache-{0}', github.event.pull_request.number) || 'rust-buildcache' }}
@@ -1453,6 +1477,7 @@ jobs:
             apps/task-schedule-executions
             apps/task-schedule-functions
             apps/task-stats-resources
+            apps/worker-functions
             app/assets/security
             app/assets/fonts
             app/config/avatars
@@ -1465,23 +1490,33 @@ jobs:
       - name: Choose the Rust profile
         id: rust
         if: github.event_name == 'pull_request'
+        env:
+          SAME_REPO: ${{ needs.changes.outputs.same-repo }}
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+          if [ "$SAME_REPO" != true ] || ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
             crates Dockerfile.rust; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
       - name: Expose the runner registry to workflow expressions
+        if: runner.environment == 'self-hosted'
         run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
+
+      - name: Start a local registry
+        if: runner.environment == 'github-hosted'
+        uses: $/.github/actions/registry
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+        with:
+          # The local registry of a GitHub-hosted runner is on the host's loopback.
+          driver-opts: ${{ runner.environment == 'github-hosted' && 'network=host' || '' }}
 
       - name: Set up kache
         id: kache
         uses: $/.github/actions/kache
         with:
-          bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
+          bucket: ${{ runner.environment == 'self-hosted' && 'appwrite-gha-runners-kache' || '' }}
           repository: kache-rust
 
       - name: Build and push the Rust API
@@ -1499,15 +1534,25 @@ jobs:
           cache-from: |
             type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
             type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
-          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+          cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
           build-args: ${{ steps.rust.outputs.arguments }}
+
+      - name: Upload the images
+        if: runner.environment == 'github-hosted'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: images-rust
+          path: ${{ runner.temp }}/registry
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
 
   # Traefik sends the selected module prefixes to Rust. PHP serves unmatched requests.
   # Exercise the Cloud engines (MariaDB and MySQL) and the self-hosted default (PostgreSQL).
   e2e-rust:
     name: Tests / E2E / Users on Rust (${{ matrix.engine }})
     needs: [changes, build, build-rust]
-    runs-on: gcrunner=${{ github.run_id }}/runner=e2e
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -2427,8 +2472,7 @@ jobs:
   build-realtime-rust:
     name: Build / Rust realtime
     needs: [changes, build-rust]
-    if: needs.changes.outputs.same-repo == 'true'
-    runs-on: gcrunner=${{ github.run_id }}/runner=build
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}/runner=build', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
       CACHE: ${{ github.event_name == 'pull_request' && format('realtime-rust-buildcache-{0}', github.event.pull_request.number) || 'realtime-rust-buildcache' }}
@@ -2447,6 +2491,7 @@ jobs:
             apps/task-schedule-executions
             apps/task-schedule-functions
             apps/task-stats-resources
+            apps/worker-functions
             app/assets/security
             app/assets/fonts
             app/config/avatars
@@ -2459,23 +2504,33 @@ jobs:
       - name: Choose the Rust profile
         id: rust
         if: github.event_name == 'pull_request'
+        env:
+          SAME_REPO: ${{ needs.changes.outputs.same-repo }}
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+          if [ "$SAME_REPO" != true ] || ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
             crates Dockerfile.rust; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
       - name: Expose the runner registry to workflow expressions
+        if: runner.environment == 'self-hosted'
         run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
+
+      - name: Start a local registry
+        if: runner.environment == 'github-hosted'
+        uses: $/.github/actions/registry
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+        with:
+          # The local registry of a GitHub-hosted runner is on the host's loopback.
+          driver-opts: ${{ runner.environment == 'github-hosted' && 'network=host' || '' }}
 
       - name: Set up kache
         id: kache
         uses: $/.github/actions/kache
         with:
-          bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
+          bucket: ${{ runner.environment == 'self-hosted' && 'appwrite-gha-runners-kache' || '' }}
           repository: kache-rust
 
       - name: Build and push the Rust realtime server
@@ -2496,13 +2551,23 @@ jobs:
             ${{ github.event_name == 'pull_request' && format('type=registry,ref={0}/appwrite:rust-buildcache-{1}', env.GCRUNNER_REGISTRY, github.event.pull_request.number) || '' }}
             type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:realtime-rust-buildcache
             type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
-          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+          cache-to: ${{ runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
           build-args: ${{ steps.rust.outputs.arguments }}
+
+      - name: Upload the images
+        if: runner.environment == 'github-hosted'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: images-realtime-rust
+          path: ${{ runner.temp }}/registry
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
 
   e2e-realtime-rust:
     name: Tests / E2E / Realtime on Rust (${{ matrix.engine }})
     needs: [changes, build, build-rust, build-realtime-rust]
-    runs-on: gcrunner=${{ github.run_id }}/runner=e2e
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -2609,7 +2674,7 @@ jobs:
   e2e-rust-dry-run:
     name: Tests / E2E / Account dry-run on Rust (${{ matrix.engine }})
     needs: [changes, build, build-rust]
-    runs-on: gcrunner=${{ github.run_id }}/runner=e2e
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -2765,7 +2830,7 @@ jobs:
 
   e2e_general:
     name: Tests / E2E / General
-    runs-on: gcrunner=${{ github.run_id }}-e2e-general/runner=e2e
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-e2e-general/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 15
     needs: [build, changes, build-rust]
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-rust.result != 'failure' && needs.build-rust.result != 'cancelled' }}
@@ -2842,7 +2907,7 @@ jobs:
 
   e2e_security:
     name: Tests / E2E / Security
-    runs-on: gcrunner=${{ github.run_id }}-e2e-security/runner=e2e
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-e2e-security/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 25
     needs: [build, changes, build-rust]
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-rust.result != 'failure' && needs.build-rust.result != 'cancelled' }}
@@ -2911,7 +2976,7 @@ jobs:
 
   e2e_service:
     name: Tests / E2E / ${{ matrix.database }} (${{ matrix.mode }}) / ${{ matrix.service.name }}
-    runs-on: gcrunner=${{ github.run_id }}-e2e-service-${{ strategy.job-index }}/runner=${{ matrix.service.runner }}
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-e2e-service-{1}/runner={2}', github.run_id, strategy.job-index, matrix.service.runner) || 'ubuntu-24.04' }}
     timeout-minutes: 35
     needs: [build, changes, build-rust]
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-rust.result != 'failure' && needs.build-rust.result != 'cancelled' && needs.changes.outputs.services != '[]' }}
@@ -3120,7 +3185,7 @@ jobs:
   # as an operator would, so it runs where no other test's jobs are in flight.
   e2e_grouped:
     name: Tests / E2E / ${{ matrix.config.label }} (${{ matrix.mode }})
-    runs-on: gcrunner=${{ github.run_id }}-e2e-grouped-${{ strategy.job-index }}/runner=e2e
+    runs-on: ${{ needs.changes.outputs.same-repo == 'true' && format('gcrunner={0}-e2e-grouped-{1}/runner=e2e', github.run_id, strategy.job-index) || 'ubuntu-24.04' }}
     timeout-minutes: 35
     needs: [build, changes, build-rust]
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-rust.result != 'failure' && needs.build-rust.result != 'cancelled' && needs.changes.outputs.groups != '[]' }}
@@ -3575,6 +3640,8 @@ jobs:
             fi
             sleep 1
           done
+          # A fresh install creates no keys; migrate as an upgrade does
+          docker compose exec -T appwrite migrate
 
       - name: Prepare benchmark files
         run: rm -f benchmark-before-summary.json benchmark-after-summary.json benchmark-before-samples.json benchmark-after-samples.json
@@ -3649,6 +3716,8 @@ jobs:
             fi
             sleep 1
           done
+          # A fresh install creates no keys; migrate as an upgrade does
+          docker compose exec -T appwrite migrate
 
       - name: Benchmark after
         id: benchmark_after
@@ -3733,7 +3802,7 @@ jobs:
       - e2e_security
       - e2e_service
       - e2e_grouped
-    runs-on: gcrunner=${{ github.run_id }}-gate/runner=standard
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-gate/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     steps:
       - name: Check results
         env:

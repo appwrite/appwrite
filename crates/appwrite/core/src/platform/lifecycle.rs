@@ -129,12 +129,18 @@ async fn options(platform: &Platform, request: Request) -> Response {
 /// page's title) as it injects it, then runs `router()`.
 async fn routed_preflight(context: &mut Context) -> Result<()> {
     let platform_db = context.platform_db()?;
-    let host = router::lookup(&context.state, &platform_db, context.hostname.clone()).await?;
-    if let Some(reason) = router::declined(&context.request, &host, context.state.config.development) {
-        return Err(unported::refuse(context, reason));
-    }
+    let host = served_host(context, &platform_db).await?;
     resources::project::resolve_alone(context).await;
     router::route(context, &platform_db, &host).await
+}
+
+/// The host the request is sent to, declined when PHP serves its domain.
+async fn served_host(context: &mut Context, platform_db: &utopia_database::Database) -> Result<router::Host> {
+    let host = router::lookup(&context.state, platform_db, context.hostname.clone()).await?;
+    match router::declined(&context.request, &host, context.state.config.development) {
+        Some(reason) => Err(unported::refuse(context, reason)),
+        None => Ok(host),
+    }
 }
 
 /// Decline a matched request before any of its hooks or action run.
@@ -226,10 +232,10 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
     if !run.wants_effects() {
         return response;
     }
-    let body = match serde_json::from_slice::<serde_json::Value>(&body) {
-        Ok(json) => json,
-        Err(_) if body.is_empty() => serde_json::Value::Null,
-        Err(_) => serde_json::Value::String(String::from_utf8_lossy(&body).into_owned()),
+    let body = match crate::answer::read(&body) {
+        Some(json) => json,
+        None if body.is_empty() => serde_json::Value::Null,
+        None => serde_json::Value::String(String::from_utf8_lossy(&body).into_owned()),
     };
     let envelope = serde_json::json!({
         "mode": run.mode().as_str(),
@@ -300,16 +306,23 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     // scope polls it, and the hooks' and action's futures are large.
     let result = utopia_cache::ReadAhead::scope(Box::pin(
         AssertUnwindSafe(async {
-            // Every init hook is bound to a group (`api`, `web`, ...): a route
-            // outside them (the OAuth2 callbacks) runs its action alone.
+            // A route outside these groups (the OAuth2 callbacks) runs its action
+            // alone, once the router leaves its domain to Rust. The internal
+            // routes have no group and are never sent to a project's domain.
             if context.route.has_group(Group::Api) {
                 authenticate(&mut context, !unmatched).await?;
                 state.hooks.init(&mut context).await?;
             } else if context.route.has_group(Group::S3) {
                 init_s3(&mut context).await?;
                 state.hooks.init(&mut context).await?;
-            } else if context.route.groups().iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
-                resources::project::resolve_alone(&mut context).await;
+            } else {
+                if !context.route.groups().is_empty() && state.config.fallback.is_some() {
+                    let platform_db = context.platform_db()?;
+                    served_host(&mut context, &platform_db).await?;
+                }
+                if context.route.groups().iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
+                    resources::project::resolve_alone(&mut context).await;
+                }
             }
             // Hooks run group by group, in the route's order: these groups'
             // come after every `api` hook.
@@ -641,7 +654,7 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
 
     // A response a hook sent stays as it was sent (with the CORS and
     // security headers when they came before it); an error after it only
-    // skips the shutdown hooks.
+    // skips the shutdown hooks, but for the event of a user already created.
     if let Some(mut sent) = context.sent.take() {
         if let Err(error) = &result {
             context.failed = true;
@@ -695,6 +708,15 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
     send(context, response, api || s3, true)
 }
 
+/// Whether a failed request leaves side effects to flush ([`shutdown::prepare_committed`]).
+fn stored_before_failing(context: &Context) -> bool {
+    let events = &context.events;
+    !events.batch.is_empty()
+        || !events.deletes.is_empty()
+        || !events.queued.is_empty()
+        || !context.listened.lock().unwrap_or_else(|e| e.into_inner()).users.is_empty()
+}
+
 /// The shutdown work of a success, prepared while the context exists: it
 /// goes with the response to [`super::layers::ShutdownLayer`], which
 /// schedules it once the response is compressed and its size known.
@@ -703,7 +725,7 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
 /// audits, events, realtime, queues, deletes, abuse resets or onboarding.
 /// A dry run of a write prepares it, and [`dry_run`] records what it would
 /// have published instead of scheduling it.
-fn send(context: Context, mut response: Response, api: bool, action: bool) -> Response {
+fn send(mut context: Context, mut response: Response, api: bool, action: bool) -> Response {
     if context.committed() {
         response.remove_header(unported::HEADER);
         response.extensions_mut().insert(crate::fallback::Committed);
@@ -715,16 +737,20 @@ fn send(context: Context, mut response: Response, api: bool, action: bool) -> Re
         let body = response.staged().cloned().unwrap_or_default();
         let job = shutdown::prepare(context, response.status(), response.content_type().to_owned(), body, action);
         response.extensions_mut().insert(job);
-    } else if is_error
-        && api
-        && !context.failed
-        && scheduled
-        && (!context.events.batch.is_empty() || !context.events.deletes.is_empty() || !context.events.queued.is_empty())
-    {
+    } else if (is_error || context.failed) && api && scheduled {
         // A multi-item operation (such as S3 DeleteObjects) may commit earlier items before a later
         // item fails; flush only those explicitly queued side effects so committed deletes are not lost.
-        let job = shutdown::prepare_committed(context, response.status());
-        response.extensions_mut().insert(job);
+        // A user created before the failure is announced too, and is all that is left of a request
+        // that failed once its response was sent.
+        if context.failed {
+            context.events.batch.clear();
+            context.events.deletes.clear();
+            context.events.queued.clear();
+        }
+        if stored_before_failing(&context) {
+            let job = shutdown::prepare_committed(context, response.status());
+            response.extensions_mut().insert(job);
+        }
     }
     response
 }

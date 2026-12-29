@@ -29,6 +29,8 @@ interface DateTooltipProps {
   className?: string
   /** If true, shows formatted date instead of relative time */
   showFormattedDate?: boolean
+  /** If true, formatted dates include seconds, for matching against logs */
+  showSeconds?: boolean
   /** If true, keeps relative time labels updated on an interval */
   live?: boolean
   /** Refresh interval for live mode (default: 30s) */
@@ -54,6 +56,7 @@ export function DateTooltip({
   date,
   className,
   showFormattedDate = false,
+  showSeconds = false,
   live = false,
   liveUpdateMs = 30_000,
   disableTooltip = false,
@@ -75,6 +78,7 @@ export function DateTooltip({
       dateObj={dateObj}
       className={className}
       showFormattedDate={showFormattedDate}
+      showSeconds={showSeconds}
       live={live}
       liveUpdateMs={liveUpdateMs}
       disableTooltip={disableTooltip}
@@ -87,6 +91,7 @@ function DateTooltipContent({
   dateObj,
   className,
   showFormattedDate = false,
+  showSeconds = false,
   live = false,
   liveUpdateMs = 30_000,
   disableTooltip = false,
@@ -196,6 +201,7 @@ function DateTooltipContent({
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
+      second: showSeconds ? '2-digit' : undefined,
       hour12: false,
       timeZone,
     })

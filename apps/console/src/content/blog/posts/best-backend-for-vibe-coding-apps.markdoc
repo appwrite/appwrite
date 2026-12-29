@@ -3,6 +3,7 @@ layout: post
 title: "Best backend for vibe coding apps in 2026"
 description: "What to look for in a backend for vibe-coded apps: MCP, scoped keys, typed primitives, and the trade-offs between Appwrite, Supabase, Firebase, and Convex."
 date: 2026-05-12
+lastUpdated: 2026-12-28
 cover: /images/blog/best-backend-for-vibe-coding-apps/cover.avif
 timeToRead: 10
 author: aditya-oberai
@@ -10,13 +11,13 @@ category: ai
 unlisted: true
 faqs:
   - question: "What makes a backend good for vibe coding?"
-    answer: "Four things: an MCP server so AI agents can act on the project through tool calls, a docs MCP or equivalent so agents read current reference material instead of stale training data, typed and clearly named primitives so agents plan cleaner edits, and scoped API keys so an agent can run in production without master access to the project. Without these, an agent in Cursor or Claude Code will produce code that compiles but breaks in real use."
+    answer: "Four things: a remote MCP server so AI agents can act on the project and read live docs at call time, clean typed primitives so agents make fewer mistakes, built-in hosting alongside databases and auth so you do not stitch multiple vendors together, and scoped API keys so agents never need master access."
   - question: "Is Firebase good for vibe coding?"
-    answer: "Firebase ships an MCP server through firebase-tools that exposes Firestore, Auth, Data Connect, Storage, Cloud Messaging, Functions, Remote Config, and Crashlytics. It is a credible agent-native option, especially for teams already on Google Cloud. The trade-off is the Firestore data model, vendor lock-in, and pricing at scale."
+    answer: "Firebase ships an MCP server through firebase-tools that exposes Firestore, Auth, Storage, Cloud Messaging, and Functions. It fits teams already committed to Google Cloud, though Firestore rules are easy for AI tools to misconfigure, SQL requires a separate Cloud SQL add-on, and there is no self-hosting."
   - question: "Is Supabase good for vibe coding?"
-    answer: "Supabase exposes SQL and Edge Function tools through a managed MCP server with read-only and project-scoped modes. It is a strong pick if your team is comfortable writing SQL and wants Postgres semantics, including RLS. The trade-off is that vibe-coded apps often need permissions structured at a higher level than RLS, and AI tools occasionally produce policies that are syntactically valid but semantically open."
+    answer: "Supabase offers an MCP server for Postgres and TypeScript Edge Functions, but it leaves out frontend hosting, push notifications, and other server languages, and AI tools often generate SQL access policies that look valid while accidentally leaving data exposed."
   - question: "Is Appwrite a good backend for vibe coding?"
-    answer: "Yes. Appwrite covers Auth, Databases, Storage, Functions, Sites, and Realtime under one model, ships an [API MCP server](/docs/tooling/ai/mcp-servers) and a [Docs MCP server](/docs/tooling/ai/mcp-servers), provides [Agent Skills](/docs/tooling/ai/skills) for every major SDK, and bundles all of that into editor plugins for [Claude Code](/docs/tooling/ai/agents/claude-code) and [Cursor](/docs/tooling/ai/ai-dev-tools/cursor). The primitives are small and named, which produces fewer agent hallucinations than a sprawling cloud surface."
+    answer: "Yes. Appwrite gives coding agents the entire stack in one project: Auth, five database models (Appwrite TablesDB with joins and aggregations, DocumentsDB, VectorsDB, plus Managed PostgreSQL 19 with branching and MySQL on Appwrite Cloud), Storage, 13+ Function runtimes, Appwrite Push without Firebase, Sites web hosting, and Realtime. Agents connect to one remote MCP server (`https://mcp.appwrite.io`), use [Agent Skills](/docs/tooling/ai/skills), or spin up a live cloud project without sign-up using [Appwrite Zero](/zero)."
   - question: "Should a solo founder use a different backend than a team?"
     answer: "Probably not in 2026. The cost of switching backends after launch is high, the vibe coding tools work better against a consistent platform, and the production checklist applies regardless of team size. Pick a backend you can grow on. A solo founder shipping a vibe-coded app on [Appwrite Cloud](https://cloud.appwrite.io) keeps the same primitives when the second engineer joins."
 ---
@@ -46,15 +47,15 @@ The category of agent-native backends has been forming since MCP shipped. Here i
 
 ## Appwrite
 
-[Appwrite Cloud](https://cloud.appwrite.io) covers the eight requirements under one platform. [Auth](/docs/products/auth) handles email, OAuth, magic URL, email and phone OTP, MFA, sessions, and Teams. [Databases](/docs/products/databases) provide tables, typed columns, rows, relationships, queries, and transactions. [Storage](/docs/products/storage) gives you buckets with size and MIME limits, antivirus, encryption, and image transformations. [Functions](/docs/products/functions) cover server-side logic in Node, Python, Go, PHP, Dart, Ruby, Deno, Rust, and more, with execution logs, env vars, CRON, and event triggers. [Sites](/docs/products/sites) handles hosting with custom domains, env vars, rollbacks, and logs. [Realtime](/docs/apis/realtime) covers live updates.
+[Appwrite Cloud](https://cloud.appwrite.io) covers all eight requirements in one platform. [Auth](/docs/products/auth) handles email, 40+ OAuth providers, magic URL, email and phone OTP, MFA, sessions, and Teams. [Databases](/docs/products/databases) give you five models in one project: [Appwrite TablesDB](/docs/products/databases/tablesdb) (with joins, aggregations, and simple table and row permissions tied to Auth), [DocumentsDB](/docs/products/databases/documentsdb), [VectorsDB](/docs/products/databases/vectorsdb) for built-in vector search, plus dedicated [Managed PostgreSQL 19](/products/postgres) (with direct SQL, branching, and pgvector) and [MySQL](/docs/products/databases/mysql). [Storage](/docs/products/storage) gives you buckets with permissions, encryption, and image transforms. [Functions](/docs/products/functions) run in 13+ languages with 15-minute async jobs, schedules, and event triggers. [Messaging](/docs/products/messaging) includes [Appwrite Push](/docs/products/messaging/appwrite-push) without Firebase, [Realtime](/docs/apis/realtime) covers every service, and [Appwrite Sites](/products/sites) deploys your frontend in the same project.
 
-For the agent loop, the [API MCP server](/docs/tooling/ai/mcp-servers) lets the agent create users, manage tables, run queries, invoke functions, and operate on storage; the API key's scopes decide which of those the agent can actually call. The [Docs MCP server](/docs/tooling/ai/mcp-servers) lets the agent read current docs at call time. [Agent Skills](/docs/tooling/ai/skills) cover the Appwrite CLI and every major SDK, including TypeScript, Dart, .NET, Go, Kotlin, PHP, Python, Ruby, Rust, and Swift. Editor plugins for [Claude Code](/docs/tooling/ai/agents/claude-code) and [Cursor](/docs/tooling/ai/ai-dev-tools/cursor) install MCP, docs MCP, and skills in one command.
+For the agent loop, one hosted remote MCP server (`https://mcp.appwrite.io`) handles both API actions and live docs search, with API key scopes controlling exactly what the agent can touch. [Appwrite Zero](/zero) even lets an agent spin up a real cloud project in one command with no sign-up, build and deploy the app, and hand you a claim link. [Agent Skills](/docs/tooling/ai/skills) cover the Appwrite CLI and every major SDK across Claude Code, Codex, Grok Build, ChatGPT, and VS Code.
 
 ## Supabase
 
-Supabase exposes a managed MCP server at `mcp.supabase.com/mcp` with tools grouped into Database, Debugging, Development, Edge Functions, Account management, Docs, and experimental Branching. Database tools include `list_tables`, `apply_migration`, and `execute_sql`. Edge Functions can be listed, fetched, and deployed. OAuth, read-only mode, and project scoping contain blast radius.
+Supabase exposes a managed MCP server for Postgres queries and TypeScript Edge Functions. Because Supabase is a Postgres-only backend, it leaves out frontend hosting, push notifications, and non-TypeScript runtimes, so production vibe-coded apps still need separate paid tools.
 
-If your team is comfortable in Postgres and wants SQL as the primary interface, Supabase is a strong agent-native option. The trade-off for vibe-coded apps is that Row Level Security policies are easy for an AI to generate incorrectly, with rules that look right and grant too much. The same vibe coding instincts that produce a clean component can produce a too-permissive policy. The fix is review, not the platform, but the cost is real.
+Another common pain point in vibe-coded apps is Row Level Security: AI tools frequently generate SQL access policies that look valid while accidentally leaving tables open to unauthorized users. Reviewing and fixing broken SQL policies adds friction right when you are trying to ship fast.
 
 ## Firebase
 
@@ -76,11 +77,9 @@ Neon is a great database for a vibe coding workflow. It is not a full backend on
 
 ## Netlify and Cloudflare
 
-Netlify ships an MCP server that lets clients like Windsurf, Cursor, VS Code, Claude, Goose, and Sourcegraph Amp create projects, deploy, modify access controls, install extensions, enable forms, and manage environment variables and secrets. It is the strongest agent-native hosting pitch.
+Netlify ships an MCP server for creating sites, deploying frontends, and managing environment variables. Because Netlify is frontend and edge hosting only, it does not include Auth, databases, vector search, or push notifications, so you still have to wire up and pay for a separate backend. By contrast, [Appwrite Sites](/products/sites) deploys your frontend right next to your databases, auth, storage, and functions through one project and one MCP server.
 
-Cloudflare's Agents SDK takes the runtime angle. You build agents on top of Durable Objects, each with its own SQL database, WebSocket connections, scheduling, and tool support. It is an agent runtime more than an MCP surface.
-
-Both are reasonable as part of a stack. Neither is a full backend.
+Cloudflare's Agents SDK focuses on edge agent runtimes on Durable Objects rather than a full application backend. Both tools can play a role as one piece of a stack, but neither gives a vibe-coded app a complete backend on its own.
 
 # The trade-offs that actually decide the pick
 

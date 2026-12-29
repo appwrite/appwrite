@@ -4,9 +4,10 @@
  * Where a library is in the move from PHP to Rust, read from the utopia PHP extension (crates/extension):
  * `rust`: the extension always serves it and no PHP class of it is left; `partial`: the extension always
  * serves some of its classes and the rest are still PHP; `switchable`: the extension takes its PHP classes
- * over when switched on; `planned`: PHP only.
+ * over when switched on; `planned`: PHP only; `unplanned`: PHP only, and no crate will replace it
+ * (`unplanned` in content/categories.json).
  */
-export type Status = 'rust' | 'partial' | 'switchable' | 'planned'
+export type Status = 'rust' | 'partial' | 'switchable' | 'planned' | 'unplanned'
 
 /** Lines of source: code, comments (doc comments included) and blank lines. */
 export interface Lines {
@@ -26,6 +27,8 @@ export interface Size {
 export interface LibrarySummary {
   slug: string
   title: string
+  /** What Rust uses in place of a library no crate will replace (`unplanned`). */
+  replacement?: string
   /** Listed only while the debug menu is open (`debug` in content/categories.json); never in the site-wide figures. */
   debug?: boolean
   category: string
@@ -299,10 +302,11 @@ export const STATUS: Record<Status, { label: string; note: string }> = {
   partial: { label: 'Partly Rust', note: 'The Rust crate is published and runs in Appwrite alongside the remaining PHP classes.' },
   switchable: { label: 'Rust, switchable', note: 'The Rust crate serves the PHP classes when switched on; the PHP source is still there to fall back to.' },
   planned: { label: 'PHP', note: 'Appwrite runs the PHP package.' },
+  unplanned: { label: 'No crate planned', note: 'These go away with the PHP code. Rust uses something else in their place.' },
 }
 
 /** Furthest along first. */
-export const STATUSES: Status[] = ['rust', 'partial', 'switchable', 'planned']
+export const STATUSES: Status[] = ['rust', 'partial', 'switchable', 'planned', 'unplanned']
 
 /** Whether a library is listed: always, or only while the debug menu is open (`debug`). */
 export function listed(library: { debug?: boolean }, debug: boolean) {
@@ -319,10 +323,11 @@ export function crates<T extends { rust: unknown; debug?: boolean }>(libraries: 
 
 /**
  * How many of the PHP libraries have a Rust crate behind them (partly or switchable included), of how
- * many PHP libraries there are. Crates with no PHP library are not part of the move.
+ * many PHP libraries there are. Crates with no PHP library, and libraries no crate will replace, are not
+ * part of the move.
  */
 export function progress(libraries: Pick<LibrarySummary, 'status' | 'php'>[]) {
-  const php = libraries.filter((l) => l.php)
+  const php = libraries.filter((l) => l.php && l.status !== 'unplanned')
   return { rust: php.filter((l) => l.status !== 'planned').length, total: php.length }
 }
 
