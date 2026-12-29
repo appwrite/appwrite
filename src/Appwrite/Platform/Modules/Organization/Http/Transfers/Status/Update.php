@@ -57,7 +57,7 @@ class Update extends Action
 
                 Once claimed, getting the transfer with its secret answers with the status `accepted` instead of an error.
 
-                The project's API keys are deleted, because the previous owner may still hold them. Create new keys for the project once you have claimed it.
+                The project's API keys and integrity debug tokens are deleted, because the previous owner may still hold them. Create new ones for the project once you have claimed it.
 
                 The project's Git connections are removed too, because they act with the previous owner's Git accounts. Its functions and sites keep their active deployments but are disconnected from their repositories. Connect your own Git account to deploy from a repository again.
                 EOT,
@@ -216,6 +216,10 @@ class Update extends Action
             Query::equal('resourceType', ['projects']),
             Query::equal('resourceInternalId', [$project->getSequence()]),
             ...\array_map(fn (string $id) => Query::notEqual('$id', $id), $keepKeys),
+        ]);
+
+        $dbForPlatform->deleteDocuments('integrityDebugTokens', [
+            Query::equal('projectInternalId', [$project->getSequence()]),
         ]);
 
         // Every other link for the project, so none can be used again
