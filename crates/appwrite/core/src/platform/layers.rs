@@ -566,13 +566,16 @@ where
                     .is_some_and(|error| error.0 == crate::ErrorType::DatabaseTimeout.name());
                 let (connected, longest) = (telemetry::connected(&pools), telemetry::longest_call(&pools));
                 let limit = answer.state.config.statement_timeout;
-                if telemetry::slow(served.duration, connected, longest, timed_out, limit) {
+                // Outside work takes the place of the time on a connection.
+                let worked = if answer.waits_outside { served.duration } else { connected };
+                if telemetry::slow(served.duration, worked, longest, timed_out, limit) {
                     let hooks = answer.state.hooks.clone();
                     let answer = super::SlowAnswer {
                         state: answer.state,
                         project: answer.project,
                         plan: answer.plan,
                         route: served.route.unwrap_or(""),
+                        waits_outside: answer.waits_outside,
                         status: served.status,
                         total: served.duration,
                         connected,

@@ -422,6 +422,7 @@ pub(super) struct MaybeSlow {
     pub state: Arc<super::State>,
     pub project: Arc<crate::database::Project>,
     pub plan: Option<serde_json::Map<String, serde_json::Value>>,
+    pub waits_outside: bool,
 }
 
 impl MaybeSlow {
@@ -433,7 +434,8 @@ impl MaybeSlow {
         }
         let state = context.state.clone();
         let plan = state.hooks.plan(context);
-        Some(Self { state, project: context.project.clone(), plan })
+        let waits_outside = context.route.labels().waits_outside;
+        Some(Self { state, project: context.project.clone(), plan, waits_outside })
     }
 }
 

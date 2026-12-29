@@ -301,6 +301,9 @@ pub struct Labels {
     /// Rust only: the refusals a live process answers on the route are logged
     /// ([`crate::telemetry::log_refused`]).
     pub log_refusals: bool,
+    /// Rust only: the route waits for work outside the database, so its answer is slow by the total
+    /// time alone ([`crate::telemetry::slow`]).
+    pub waits_outside: bool,
     /// `resourceType`: the kind of project resource the route acts on (`databases`), whose
     /// `:<kind>Id` path param names it; `None` for the project itself. An edition's resource
     /// blocks read it.
@@ -339,6 +342,7 @@ impl Labels {
         cache_negotiate: &[],
         dry_run: false,
         log_refusals: false,
+        waits_outside: false,
         resource_type: None,
         services: &[],
         usage_resource: "",
@@ -1349,6 +1353,8 @@ pub struct SlowAnswer {
     /// The request's plan ([`Hooks::plan`]).
     pub plan: Option<Map<String, Value>>,
     pub route: &'static str,
+    /// The route's [`Labels::waits_outside`].
+    pub waits_outside: bool,
     pub status: u16,
     /// From the request's arrival to its answer.
     pub total: std::time::Duration,

@@ -42,6 +42,7 @@ pub const ROUTE: Route = appwrite_core::route! {
         before_auth: Some(before_auth),
         usage_resource: "function/{request.functionId}",
         dry_run: true,
+        waits_outside: true,
         ..crate::LABELS
     },
     summary: "Create execution",
