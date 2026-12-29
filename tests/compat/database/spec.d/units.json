@@ -1,6 +1,7 @@
 {
   "tests_waived": {
     "vendor/utopia-php/database/tests/unit/Hook/PreimagesTest.php": "Hook\\Preimages: not yet ported (https://github.com/appwrite/appwrite/issues/16630). Only Cloud's PHP write-shadow Capture registers it, and Rust is the replay target, not a recorder",
+    "vendor/utopia-php/database/tests/unit/StoredValueCacheTest.php": "Every test runs with global filters the test registers as closures: Rust has its own tests of the same cache entries (crates/utopia/database/src/database/documents/encrypted_tests.rs), which also read entries recorded from PHP",
     "vendor/utopia-php/database/tests/unit/FilterArgumentsTest.php": "Every test registers global filters that record their arguments: ported as a Rust test (crates/utopia/database/tests/filter_arguments.rs); the ones of three and four argument callbacks have no Rust counterpart",
     "vendor/utopia-php/database/tests/unit/Adapter/AddTableColumnTest.php": "Every test stubs PDO/PDOStatement (PHPUnit test doubles scripting the driver's replies)",
     "vendor/utopia-php/database/tests/unit/Adapter/BuilderStatementTest.php": "Every test stubs PDO/PDOStatement (PHPUnit test doubles scripting the driver's replies)",
