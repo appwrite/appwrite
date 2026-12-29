@@ -98,10 +98,15 @@ pub(crate) fn check_credentials(context: &mut ActionContext<'_>, installation: &
     Err(context.refuse(Unported::ProviderCredentials))
 }
 
-/// Leaves stopping a build to PHP when this process has no access to the jobs service that runs it.
+/// Stopping a build calls Jobs and removes its staged source from build storage.
 pub(crate) fn check_jobs(context: &mut ActionContext<'_>) -> Result<()> {
     let config = context.config();
-    if config.jobs_host.is_empty() || config.jobs_secret.expose().is_empty() {
+    if config.jobs_host.is_empty()
+        || config.jobs_secret.expose().is_empty()
+        || !appwrite_core::device::code_configured()
+        || context.is_shadow()
+        || appwrite_core::shadow::dry_run().is_some()
+    {
         return Err(context.refuse(Unported::DeploymentAccess));
     }
     Ok(())
