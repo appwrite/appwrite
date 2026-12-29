@@ -67,7 +67,7 @@ where
 
     fn call(&mut self, mut request: Request) -> Self::Future {
         let id = request_id::resolve(request.header(request_id::HEADER));
-        request.set_header(request_id::HEADER, id.clone());
+        request.set_request_id(request_id::HEADER, id.clone());
         let span = if self.span {
             // The project the request names; the one it resolves to is recorded once known.
             let project = request.header("x-appwrite-project").filter(|project| !project.is_empty());
