@@ -344,7 +344,19 @@ async fn account_writes_story() {
     let signature = php_std::encoding::base64_encode(&signature).replace('+', "-").replace('/', "_").replace('=', "");
     let route = "/v1/account/sessions/id-token";
     let body = json!({"provider": "google", "idToken": format!("{input}.{signature}")});
-    rig.write("POST", route, route, &[], Some(body), 201).await;
+    let first = rig.write("POST", route, route, &[], Some(body.clone()), 201).await;
+    let cookie = session_cookie(&first);
+    let headers = [("cookie", cookie.as_str())];
+    let second = rig.write("POST", route, route, &headers, Some(body.clone()), 201).await;
+    assert_eq!(first.body["userId"], second.body["userId"]);
+    assert_ne!(first.body["$id"], second.body["$id"]);
+    let session = |answer: &Answer| answer.body["$id"].as_str().unwrap().to_owned();
+    assert!(rig.project_db.get_document("sessions", &session(&first), Vec::new(), false).await.unwrap().is_empty());
+
+    // A different account cannot link this identity. The owner's new session survives.
+    let conflict = send_json(&rig.live, "POST", route, &[ADA], Some(&body)).await;
+    assert_eq!(conflict.status, 409);
+    assert!(!rig.project_db.get_document("sessions", &session(&second), Vec::new(), false).await.unwrap().is_empty());
 
     // Sessions are extended and end, an account is blocked and another deleted.
     let route = "/v1/account/sessions/:sessionId";
