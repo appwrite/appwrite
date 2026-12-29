@@ -520,6 +520,10 @@ export function ColumnDrawer({
       if (minParsed !== null && maxParsed !== null && minParsed > maxParsed) {
         newErrors.max = t('Max must be greater than or equal to min')
       }
+
+      if (!formData.required && !formData.array && formData.xdefault === '-') {
+        newErrors.xdefault = int64RangeHint
+      }
     }
 
     setErrors(newErrors)
@@ -545,9 +549,7 @@ export function ColumnDrawer({
       if (formData.required || formData.array) {
         submitData.xdefault = null
       }
-      if (formData.type === 'bigint' && submitData.xdefault === '-') {
-        submitData.xdefault = null
-      }
+
       // For spatial types, array is not supported
       if (['point', 'linestring', 'polygon'].includes(formData.type)) {
         submitData.array = false
@@ -1559,48 +1561,55 @@ export function ColumnDrawer({
                 ) : formData.type === 'integer' ||
                   formData.type === 'bigint' ||
                   formData.type === 'double' ? (
-                  <Input
-                    id="column-default"
-                    type={formData.type === 'bigint' ? 'text' : 'number'}
-                    inputMode="numeric"
-                    value={
-                      formData.xdefault !== null &&
-                      formData.xdefault !== undefined
-                        ? String(formData.xdefault)
-                        : ''
-                    }
-                    onChange={(e) => {
-                      const value =
-                        e.target.value === ''
-                          ? null
-                          : formData.type === 'bigint'
-                            ? (() => {
-                                if (e.target.value === '-') return '-'
-                                try {
-                                  return BigInt(e.target.value)
-                                } catch {
-                                  return null
-                                }
-                              })()
-                            : formData.type === 'integer'
-                              ? parseInt(e.target.value, 10)
-                              : parseFloat(e.target.value)
-                      setFormData((prev) => ({ ...prev, xdefault: value }))
-                    }}
-                    min={
-                      formData.type === 'bigint'
-                        ? undefined
-                        : formData.min?.toString()
-                    }
-                    max={
-                      formData.type === 'bigint'
-                        ? undefined
-                        : formData.max?.toString()
-                    }
-                    step={formData.type === 'double' ? 'any' : 1}
-                    placeholder={t('Enter value')}
-                    disabled={isLoading}
-                  />
+                  <>
+                    <Input
+                      id="column-default"
+                      type={formData.type === 'bigint' ? 'text' : 'number'}
+                      inputMode="numeric"
+                      value={
+                        formData.xdefault !== null &&
+                        formData.xdefault !== undefined
+                          ? String(formData.xdefault)
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const value =
+                          e.target.value === ''
+                            ? null
+                            : formData.type === 'bigint'
+                              ? (() => {
+                                  if (e.target.value === '-') return '-'
+                                  try {
+                                    return BigInt(e.target.value)
+                                  } catch {
+                                    return null
+                                  }
+                                })()
+                              : formData.type === 'integer'
+                                ? parseInt(e.target.value, 10)
+                                : parseFloat(e.target.value)
+                        setFormData((prev) => ({ ...prev, xdefault: value }))
+                      }}
+                      min={
+                        formData.type === 'bigint'
+                          ? undefined
+                          : formData.min?.toString()
+                      }
+                      max={
+                        formData.type === 'bigint'
+                          ? undefined
+                          : formData.max?.toString()
+                      }
+                      step={formData.type === 'double' ? 'any' : 1}
+                      placeholder={t('Enter value')}
+                      disabled={isLoading}
+                    />
+                    {errors.xdefault && (
+                      <p className="text-[11px] text-destructive">
+                        {errors.xdefault}
+                      </p>
+                    )}
+                  </>
                 ) : formData.type === 'varchar' ? (
                   (formData.size ?? 255) < 50 ? (
                     <Input
