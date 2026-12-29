@@ -95,7 +95,7 @@ impl Database {
             let mut document = self.decode(&collection, document, &[]).await?;
 
             if self.document_type(collection.id()).is_some() {
-                document = self.new_document(collection.id(), document.array_copy())?.with_cache_forms_of(&document);
+                document = self.new_document(collection.id(), document.array_copy())?;
             }
 
             let document = self.decorate_document(Event::DocumentCreate, &collection, document).await?;

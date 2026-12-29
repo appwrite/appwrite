@@ -541,7 +541,7 @@ impl Database {
                 node.remove(&qualified_id(&id.source));
             }
             if custom_type {
-                node = self.new_document(collection_id, node.array_copy())?.with_cache_forms_of(&node);
+                node = self.new_document(collection_id, node.array_copy())?;
             }
             if !node.is_empty() {
                 // Re-appended so $collection stays the last key, where find() has always returned it.

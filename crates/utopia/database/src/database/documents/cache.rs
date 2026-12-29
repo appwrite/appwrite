@@ -7,12 +7,14 @@
 //! in `cached.rs`.
 
 use std::future::Future;
+use std::sync::Arc;
 
 use futures_util::StreamExt;
 
 use super::super::transactions::{AfterCommit, ContextState, PurgeEvent};
 use super::super::{Database, METADATA, TTL, warning};
 use super::cached::{create_document_cache_token, random_hex, text};
+use super::encrypted::Encrypted;
 use super::repeats::{self, Purge};
 use crate::cache::{Mutation, Target, Tokens};
 use crate::document::Document;
@@ -503,9 +505,9 @@ impl Database {
     /// hash is `""`.
     ///
     /// Cached documents are read back as documents of their collection,
-    /// cast, checked for TTL expiry and for read permission. Documents of a
-    /// collection with encrypted attributes, or embedding such documents, are
-    /// not cached.
+    /// cast, checked for TTL expiry and for read permission. Documents of a collection with an
+    /// `encrypt` attribute, or that embed such documents, are not cached: the callback gets their
+    /// values decoded. Nor is a result whose callback read encrypted values through a join.
     ///
     /// Fails ([`crate::Kind::Authorization`]) when cached documents belong
     /// to a collection the roles cannot read.
@@ -569,17 +571,26 @@ impl Database {
             }
         };
 
-        let value = callback().await?;
+        let joined = Arc::new(Encrypted::default());
+        let value = self.inner.toggles.joined_reads.with(Some(joined.clone()), callback()).await?;
 
         if !matches!(value, Value::Bool(false))
+            && joined.is_cacheable()
             && let Some(encoded) = encode_cache_value(&value)
-            // Its key is the caller's, so it cannot be told apart from one an older version reads as decoded.
-            && !self.is_encrypted_in_cache(&encoded).await?
+            && !matches!(&encoded, php_std::Value::Array(entry) if self.has_encrypted_entry(entry).await?)
             && let Err(e) = cache.save_with_lease(&physical_key, &encoded, "", version.as_str()).await
         {
             warning(format!("Warning: Failed to save cache value: {}", Error::from(e).message()));
         }
         Ok(value)
+    }
+
+    /// Whether a [`Database::with_cache`] entry has a document with encrypted values.
+    async fn has_encrypted_entry(&self, entry: &php_std::Array) -> Result<bool> {
+        match entry.get_str("value") {
+            Some(value) => self.has_encrypted(value).await,
+            None => Ok(false),
+        }
     }
 
     /// What a [`Database::with_cache`] entry holds, as the caller gets it;
@@ -592,6 +603,10 @@ impl Database {
             return Ok(None);
         };
         if matches!(value, php_std::Value::Bool(false)) {
+            return Ok(None);
+        }
+        // Saved by a version that cached decoded values.
+        if self.has_encrypted(value).await? {
             return Ok(None);
         }
         let collection_id = match cached.get_str("collection") {
@@ -623,10 +638,6 @@ impl Database {
             let php_std::Value::Array(item) = item else {
                 return Ok(None);
             };
-            // Saved by a version that caches encrypted values decoded.
-            if self.is_encrypted_in_cache(&php_std::Value::Array(item.clone())).await? {
-                return Ok(None);
-            }
             let item = item.assign_map(from_plain_ref);
             let document = self.new_document(collection.id(), item)?;
             let document = self.casting(&collection, document)?;

@@ -13,7 +13,7 @@ use std::sync::{Mutex, OnceLock};
 
 use super::super::memo::{self, Memo};
 use super::super::{Database, METADATA, TTL};
-use super::stored::CacheEntry;
+use super::encrypted::{self, Place};
 use crate::cache::{Epoch, Mutation};
 use crate::capability::Capability;
 use crate::collection::Collection;
@@ -31,8 +31,11 @@ pub(crate) const EPOCH: &str = "epoch";
 pub(crate) const FIELD: &str = "field";
 /// `DOCUMENT_CACHE_VALUE`.
 pub(crate) const VALUE: &str = "document";
-/// `DOCUMENT_CACHE_STORED`.
-pub(crate) const STORED: &str = "stored";
+/// `DOCUMENT_CACHE_ENCRYPTED`: where the document holds encrypted values as stored.
+pub(crate) const ENCRYPTED: &str = "encrypted";
+/// `DOCUMENT_CACHE_VERSION`: part of every field, so versions that cache another form neither read
+/// nor overwrite each other's copies.
+pub(crate) const VERSION: &str = "2";
 /// `DOCUMENT_CACHE_COLLECTION_EPOCH`.
 pub(crate) const COLLECTION_EPOCH: &str = "collectionEpoch";
 /// `DOCUMENT_CACHE_BLOCKED_AT`.
@@ -149,15 +152,21 @@ fn is_text(value: Option<&php_std::Value>, expected: &str) -> bool {
 pub(crate) struct CachedCopy {
     /// `document`.
     pub(crate) document: php_std::Array,
-    /// `stored`: where the copy holds values as stored.
-    pub(crate) stored: php_std::Array,
+    /// Where it holds encrypted values as stored.
+    pub(crate) encrypted: Vec<Place>,
     /// Whether the entry is shared with the cache's kept values.
     pub(crate) kept: bool,
 }
 
 /// What a read under `epoch` may serve from a document slot's `entry` as
-/// loaded for `field` (`loadCachedDocument()` once the entry is read).
-pub(crate) fn served_document(entry: Option<php_std::Value>, field: &str, epoch: &str) -> Option<CachedCopy> {
+/// loaded for `field` (`loadCachedDocument()` once the entry is read). `encrypted` names the
+/// attributes a read leaves as stored.
+pub(crate) fn served_document(
+    entry: Option<php_std::Value>,
+    field: &str,
+    epoch: &str,
+    encrypted: &[String],
+) -> Option<CachedCopy> {
     let Some(php_std::Value::Array(entry)) = entry else {
         return None;
     };
@@ -167,12 +176,12 @@ pub(crate) fn served_document(entry: Option<php_std::Value>, field: &str, epoch:
     if !is_text(entry.get_str(EPOCH), epoch) || !is_text(entry.get_str(FIELD), field) {
         return None;
     }
-    let stored = match entry.get_str(STORED) {
-        None | Some(php_std::Value::Null) => php_std::Array::new(),
-        Some(php_std::Value::Array(stored)) => stored.clone(),
-        Some(_) => return None,
+    let places = if document.get_str(CACHE_EMPTY_MARKER).is_some() {
+        Vec::new()
+    } else {
+        encrypted::from_cache_entry(entry.get_str(ENCRYPTED), document, encrypted)?
     };
-    Some(CachedCopy { document: document.clone(), stored, kept: entry.is_shared() })
+    Some(CachedCopy { document: document.clone(), encrypted: places, kept: entry.is_shared() })
 }
 
 impl Database {
@@ -192,14 +201,15 @@ impl Database {
         document_key: &str,
         field: &str,
         epoch: &str,
+        encrypted: &[String],
     ) -> Result<Option<CachedCopy>> {
         let entry = self.cache().load(document_key, TTL, field).await?;
-        Ok(served_document(entry, field, epoch))
+        Ok(served_document(entry, field, epoch, encrypted))
     }
 
     /// The document of a document slot's cached copy, the one built the
     /// last time this slot served the same kept copy for the same document
-    /// type (`newDocument()`). Values the copy holds as stored are not decoded.
+    /// type (`newDocument()`).
     pub(crate) fn cached_document(&self, document_key: &str, collection: &str, copy: &CachedCopy) -> Result<Document> {
         if !memo::is_enabled() {
             return self.new_document(collection, plain_array(&copy.document));
@@ -228,21 +238,25 @@ impl Database {
         Ok(document)
     }
 
-    /// Caches a document's copy (or the absence marker) under `epoch`
+    /// Caches a document's copy, which holds encrypted values as stored at
+    /// `places` (or the absence marker), under `epoch`
     /// (`saveCachedDocument()`).
     pub(crate) async fn save_cached_document(
         &self,
         document_key: &str,
         field: &str,
         epoch: &str,
-        CacheEntry { document, stored }: CacheEntry,
+        document: php_std::Array,
+        places: &[Place],
         version: &str,
     ) -> Result<()> {
-        let mut pairs = vec![(EPOCH, text(epoch)), (FIELD, text(field)), (VALUE, php_std::Value::Array(document))];
-        if !stored.is_empty() {
-            pairs.push((STORED, php_std::Value::Array(stored)));
-        }
-        self.cache().save_with_lease(document_key, &assoc(pairs), field, version).await?;
+        let entry = assoc(vec![
+            (EPOCH, text(epoch)),
+            (FIELD, text(field)),
+            (VALUE, php_std::Value::Array(document)),
+            (ENCRYPTED, encrypted::to_cache_entry(places)),
+        ]);
+        self.cache().save_with_lease(document_key, &entry, field, version).await?;
         Ok(())
     }
 

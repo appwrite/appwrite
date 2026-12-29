@@ -361,7 +361,7 @@ impl Database {
 
             // Convert to the custom document type when one is mapped.
             if self.document_type(collection.id()).is_some() {
-                document = self.new_document(collection.id(), document.array_copy())?.with_cache_forms_of(&document);
+                document = self.new_document(collection.id(), document.array_copy())?;
             }
 
             let document = self.decorate_document(Event::DocumentUpdate, &collection, document).await?;

@@ -8,10 +8,10 @@ use async_trait::async_trait;
 use utopia_query::schema::ColumnType;
 
 use super::Database;
-use super::documents::stored::ENCRYPT;
+use super::documents::encrypted::{Deferred, ENCRYPT, Encrypted, Held, can_return_documents};
 use crate::attribute::Attribute;
 use crate::collection::Collection;
-use crate::document::{self, CacheForm, Document};
+use crate::document::{self, Document};
 use crate::error::{Error, Result};
 use crate::validator::big_int::BigInt;
 use crate::value::{Array, ArrayKey, Ext, KeyRef, Str, Value, to_text};
@@ -358,20 +358,30 @@ impl Database {
     /// Fails ([`crate::Kind::NotFound`]) for an unknown filter (`Filter
     /// "<name>" not found for attribute "<key>"`), and as a filter does.
     pub async fn decode(&self, collection: &Collection, document: Document, selections: &[String]) -> Result<Document> {
-        self.decode_with(collection, document, selections, None).await
+        let outer = self.inner.toggles.deferral.get();
+        let encrypted = outer.clone().unwrap_or_default();
+        let (document, deferred) = self.decode_deferred(collection, document, selections, None, &encrypted).await?;
+        if outer.is_some() {
+            return Ok(document);
+        }
+        let places = encrypted.find(&document, deferred);
+        self.decrypt(document, &places).await
     }
 
-    /// [`Database::decode`] with the [`Filter::independent`] decodes already made, by
+    /// [`Database::decode`] but for the values of `encrypt` filters, which the document and what
+    /// its filters read keep as stored: `encrypted` is told of them, and the document's own are
+    /// returned with it (`decodeDeferred()`). With the [`Filter::independent`] decodes already made, by
     /// attribute key, when `ahead` holds them ([`Database::decode_ahead`]): for a document
     /// whose `$id`, `$sequence`, `$tenant` and `$collection` are the ones they were made for,
     /// those decodes are what the document's own would return.
-    pub(crate) async fn decode_with(
+    pub(crate) async fn decode_deferred(
         &self,
         collection: &Collection,
         mut document: Document,
         selections: &[String],
         ahead: Option<Vec<(String, Result<Value>)>>,
-    ) -> Result<Document> {
+        encrypted: &Arc<Encrypted>,
+    ) -> Result<(Document, Deferred)> {
         let all = collection.attributes()?;
         let adapter = &self.inner.adapter;
         let (relationships, mut attributes): (Vec<&Attribute>, Vec<&Attribute>) =
@@ -407,10 +417,12 @@ impl Database {
         let mut filtering: Option<bool> = None;
         let mut disabled: Option<Vec<String>> = None;
         let mut filtered_values: Vec<(String, Value)> = Vec::new();
-        let mut cache_forms: Vec<(String, Option<CacheForm>)> = Vec::new();
+        let mut deferred = Deferred::default();
         let mut decoded_ahead = match ahead {
             Some(ahead) => ahead,
-            None => self.decode_independent(collection.id(), &attributes, &document, selections, false).await,
+            None => {
+                self.decode_independent(collection.id(), &attributes, &document, selections, false, encrypted).await
+            }
         };
 
         for attribute in attributes {
@@ -421,11 +433,7 @@ impl Database {
             let selected = !has_selections || select_all || (selections_map && selections.iter().any(|s| s == key));
             let filters = &attribute.filters;
             let decodes = !filters.is_empty() && (selected || has_relationship_selections);
-            let encrypted = filters.iter().any(|f| f == ENCRYPT);
-            if !decodes
-                && !encrypted
-                && !has_relationship_selections
-                && document.get(key).is_some_and(|v| !matches!(v, Value::Null))
+            if !decodes && !has_relationship_selections && document.get(key).is_some_and(|v| !matches!(v, Value::Null))
             {
                 continue;
             }
@@ -444,45 +452,47 @@ impl Database {
             }
             let value = if attribute.array { value } else { Value::Array(Array::from_list(vec![value])) };
             let mut value = if matches!(value, Value::Null) { Value::Array(Array::new()) } else { value };
-            let stored = if encrypted { value.clone() } else { Value::Null };
-            let mut active: Vec<String> = Vec::new();
 
             if decodes {
                 let on = *filtering.get_or_insert_with(|| self.is_filtering());
                 let off = disabled.get_or_insert_with(|| {
                     self.filter_exclusions().map(|e| e.iter().map(|(n, _)| n.clone()).collect()).unwrap_or_default()
                 });
-                if on && let Value::Array(nodes) = &mut value {
-                    let keys: Vec<ArrayKey> = nodes.keys().map(|k| k.to_owned()).collect();
-                    let off = off.clone();
-                    if encrypted {
-                        active = filters.iter().filter(|f| !off.contains(f)).cloned().collect();
+                let active: Vec<&String> =
+                    if on { filters.iter().filter(|f| !off.contains(f)).collect() } else { Vec::new() };
+                if active.iter().any(|f| *f == ENCRYPT) {
+                    if !matches!(&value, Value::Array(nodes) if nodes.is_empty()) {
+                        let filters = active.into_iter().cloned().collect();
+                        deferred.attributes.push(Held { key: key.to_owned(), filters, array: attribute.array });
                     }
+                } else if !active.is_empty()
+                    && let Value::Array(nodes) = &mut value
+                {
+                    let embeds = can_return_documents(active.iter().copied());
+                    if embeds {
+                        deferred.embedding.push(key.to_owned());
+                    }
+                    let keys: Vec<ArrayKey> = nodes.keys().map(|k| k.to_owned()).collect();
                     for k in keys {
                         let mut node = nodes.get(&k).cloned().unwrap_or(Value::Null);
-                        for filter in filters.iter().rev() {
-                            if !off.contains(filter) {
-                                node = match decoded_ahead.iter().position(|(k, _)| k == key) {
-                                    Some(at) => decoded_ahead.swap_remove(at).1?,
-                                    None => {
-                                        self.decode_attribute(filter, node, &document, key, collection.id()).await?
+                        for filter in active.iter().rev() {
+                            node = match decoded_ahead.iter().position(|(k, _)| k == key) {
+                                Some(at) => decoded_ahead.swap_remove(at).1?,
+                                None => {
+                                    let decode = self.decode_attribute(filter, node, &document, key, collection.id());
+                                    if embeds {
+                                        self.inner.toggles.deferral.with(Some(encrypted.clone()), decode).await?
+                                    } else {
+                                        decode.await?
                                     }
-                                };
-                            }
+                                }
+                            };
                         }
                         nodes.set(k, node);
                     }
                 }
             }
             let resolved = if attribute.array { value } else { first(&value) };
-            if encrypted {
-                let stored = if attribute.array { stored } else { first(&stored) };
-                let empty = |v: &Value| matches!(v, Value::Null) || matches!(v, Value::Array(a) if a.is_empty());
-                if !empty(&stored) || !empty(&resolved) {
-                    let form = CacheForm { stored, decoded: resolved.clone(), filters: active, array: attribute.array };
-                    cache_forms.push((key.to_owned(), Some(form)));
-                }
-            }
             if has_relationship_selections {
                 match filtered_values.iter_mut().find(|(k, _)| k == key) {
                     Some(entry) => entry.1 = resolved.clone(),
@@ -508,23 +518,26 @@ impl Database {
                 }
             }
         }
-        document.set_cache_forms(cache_forms);
-        Ok(document)
+        // A selection leaves out the ones only decoded for a relationship.
+        deferred.attributes.retain(|held| document.has(&held.key));
+        encrypted.keep(collection.id(), document.as_array(), &deferred.attributes);
+        Ok((document, deferred))
     }
 
     /// The [`Filter::independent`] decodes [`Database::decode`] would make for a document of
     /// `collection` whose `$id`, `$sequence`, `$tenant` and `$collection` are `identity`'s,
-    /// made now: what [`Database::decode_with`] takes as `ahead`. `None` when there is none to
+    /// made now: what [`Database::decode_deferred`] takes as `ahead`. `None` when there is none to
     /// make, or inside a transaction.
     pub(crate) async fn decode_ahead(
         &self,
         collection: &Collection,
         identity: &Document,
         selections: &[String],
+        encrypted: &Arc<Encrypted>,
     ) -> Option<Vec<(String, Result<Value>)>> {
         let all = collection.attributes().ok()?;
         let attributes: Vec<&Attribute> = all.iter().filter(|a| a.relationship.is_none()).collect();
-        let ahead = self.decode_independent(collection.id(), &attributes, identity, selections, true).await;
+        let ahead = self.decode_independent(collection.id(), &attributes, identity, selections, true, encrypted).await;
         (!ahead.is_empty()).then_some(ahead)
     }
 
@@ -558,6 +571,7 @@ impl Database {
         document: &Document,
         selections: &[String],
         reading: bool,
+        encrypted: &Arc<Encrypted>,
     ) -> Vec<(String, Result<Value>)> {
         if !self.is_filtering() || self.inner.adapter.in_transaction() {
             return Vec::new();
@@ -568,7 +582,7 @@ impl Database {
         let independent = |name: &str| {
             let codec =
                 codecs.as_ref().is_some_and(|c| c.read().unwrap_or_else(|e| e.into_inner()).get(name).is_some());
-            !codec && Database::global_filter(name).is_some_and(|f| f.independent())
+            !codec && name != ENCRYPT && Database::global_filter(name).is_some_and(|f| f.independent())
         };
         let selects_all = selections.is_empty() || selections.iter().any(|s| s == "*");
         let mut ahead: Vec<(&str, &str)> = Vec::new();
@@ -603,7 +617,8 @@ impl Database {
         let decode = |at: usize| {
             let (key, filter) = ahead[at];
             let value = document.get(key).cloned().unwrap_or(Value::Null);
-            async move { (at, self.decode_attribute(filter, value, document, key, collection).await) }
+            let decode = self.decode_attribute(filter, value, document, key, collection);
+            async move { (at, self.inner.toggles.deferral.with(Some(encrypted.clone()), decode).await) }
         };
         // A decode starts as soon as any running one ends, not only when the first one
         // still running does: a slow sub-query holds back no other.
@@ -630,9 +645,19 @@ impl Database {
     /// An alias whose `$id` is `null` matched no row, and stays `null`.
     pub(crate) async fn decode_joins(
         &self,
-        mut document: Document,
+        document: Document,
         collections: &[(String, Collection)],
     ) -> Result<Document> {
+        let deferral = &self.inner.toggles.deferral;
+        if let Some(encrypted) = deferral.get() {
+            // The document has these values under another name than they were read with, so they
+            // are decoded now.
+            encrypted.prevent_caching();
+        }
+        deferral.with(None, self.decode_joined(document, collections)).await
+    }
+
+    async fn decode_joined(&self, mut document: Document, collections: &[(String, Collection)]) -> Result<Document> {
         for (alias, row) in joined_rows(&document, collections) {
             let Some((_, collection)) = collections.iter().find(|(a, _)| *a == alias) else { continue };
             let keys: Vec<String> = row.keys().map(|k| key_text(&k)).collect();
@@ -642,15 +667,15 @@ impl Database {
             let joined = self.cast_after_document(collection, joined)?;
             let joined = self.casting(collection, joined)?;
             let joined = self.decode(collection, joined, &keys).await?;
-            // How a joined value was read is not known to the document: one encrypted is never cached.
-            let mut forms = document.cache_forms().to_vec();
+            let reads_encrypted = |a: &Attribute| keys.contains(&a.key) && a.filters.iter().any(|f| f == ENCRYPT);
+            if let Some(reads) = self.inner.toggles.joined_reads.get()
+                && collection.attributes()?.iter().any(reads_encrypted)
+            {
+                reads.prevent_caching();
+            }
             for key in &keys {
                 document.put(format!("{alias}.{key}"), joined.raw(key).cloned().unwrap_or(Value::Null));
-                if joined.cache_forms().iter().any(|(k, _)| k == key) {
-                    forms.push((format!("{alias}.{key}"), None));
-                }
             }
-            document.set_cache_forms(forms);
         }
         Ok(document)
     }
