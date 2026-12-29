@@ -17,7 +17,7 @@ async fn a_guest_event_is_accepted_and_queued() {
         ]}}]},
         "breadcrumbs": [{"category": "navigation", "message": "/settings"}],
         "tags": {"retries": 3},
-        "request": {"url": "https://example.com", "headers": {"Cookie": "secret", "Accept": "*/*"}},
+        "httpRequest": {"url": "https://example.com", "headers": {"Cookie": "secret", "Accept": "*/*"}},
     });
 
     let answer = bench.send(&[], &event).await;
@@ -77,6 +77,8 @@ async fn invalid_events_are_refused() {
         json!({"message": "a", "level": "loud"}),
         json!({"message": "a", "tags": {"nested": {"a": 1}}}),
         json!({"exception": "text"}),
+        json!({"message": "a", "release": "r".repeat(129)}),
+        json!({"message": "a", "httpRequest": "text"}),
     ] {
         assert_eq!(bench.send(&[], &event).await.refusal(), (400, "general_argument_invalid"), "{event}");
     }
