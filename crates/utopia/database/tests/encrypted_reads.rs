@@ -13,20 +13,35 @@ use utopia_database::database::Filter;
 use utopia_database::filter::Callback;
 use utopia_database::{Adapter, Attribute, Authorization, Collection, Database, Document, Error, Kind, Query, Value};
 
-/// A stand-in for `encrypt`, registered under its name: the stored value is `<iv>|<plain>`.
+/// A stand-in for `encrypt`, registered under its name: the stored value is `<collection>:<iv>|<plain>`, and reads only
+/// as a value of that collection, a join's own for its values.
 struct Sealed;
 
 #[async_trait]
 impl Filter for Sealed {
-    async fn encode(&self, value: Value, _: &Document, _: &Database) -> utopia_database::Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _: &Document,
+        _: &Database,
+        _: &str,
+        _: &str,
+    ) -> utopia_database::Result<Value> {
         Ok(value)
     }
 
-    async fn decode(&self, value: Value, _: &Document, _: &Database, _: &str) -> utopia_database::Result<Value> {
+    async fn decode(
+        &self,
+        value: Value,
+        _: &Document,
+        _: &Database,
+        _: &str,
+        collection: &str,
+    ) -> utopia_database::Result<Value> {
         let stored = utopia_database::value::to_text(&value);
-        match stored.split_once('|') {
+        match stored.strip_prefix(&format!("{collection}:")).and_then(|sealed| sealed.split_once('|')) {
             Some((_, plain)) => Ok(Value::from(plain)),
-            None => Err(Error::new(Kind::Runtime, format!("'{stored}' is not encrypted"))),
+            None => Err(Error::new(Kind::Runtime, format!("'{stored}' is not encrypted for '{collection}'"))),
         }
     }
 
@@ -75,10 +90,10 @@ async fn databases() -> (Database, Database) {
         reader.create_collection(collection).await.unwrap();
     }
     for (collection, id, pairs) in [
-        ("customers", "c1", [("name", "ann"), ("secret", "iv-c1|red")]),
-        ("customers", "c2", [("name", "bob"), ("secret", "iv-c2|blue")]),
-        ("notes", "n1", [("customerId", "c1"), ("secret", "iv-n1|one")]),
-        ("notes", "n2", [("customerId", "c2"), ("secret", "iv-n2|two")]),
+        ("customers", "c1", [("name", "ann"), ("secret", "customers:iv-c1|red")]),
+        ("customers", "c2", [("name", "bob"), ("secret", "customers:iv-c2|blue")]),
+        ("notes", "n1", [("customerId", "c1"), ("secret", "notes:iv-n1|one")]),
+        ("notes", "n2", [("customerId", "c2"), ("secret", "notes:iv-n2|two")]),
     ] {
         let mut document = Document::default();
         document.put("$id", Value::from(id));
@@ -173,7 +188,7 @@ async fn group_by_refuses_an_encrypted_attribute() {
     let mut code = Document::default();
     code.put("$id", Value::from("k1"));
     code.put("customerId", Value::from("c1"));
-    code.put("code", Value::from("iv-k1|x"));
+    code.put("code", Value::from("codes:iv-k1|x"));
     writer.create_document("codes", code).await.unwrap();
     let codes = || Query::join("codes", "k", vec![Query::on("$id", "customerId", "=")]).unwrap();
 
@@ -255,7 +270,7 @@ async fn distinct_does_not_resolve_a_bare_name_to_a_join() {
 async fn distinct_reads_an_encrypted_attribute_through_a_join_wildcard() {
     let (reader, writer) = databases().await;
     let mut twin = Document::default();
-    for (key, value) in [("$id", "n3"), ("customerId", "c1"), ("secret", "iv-n3|one")] {
+    for (key, value) in [("$id", "n3"), ("customerId", "c1"), ("secret", "notes:iv-n3|one")] {
         twin.put(key, Value::from(value));
     }
     writer.create_document("notes", twin).await.unwrap();
@@ -335,7 +350,7 @@ async fn an_encrypted_attribute_selected_through_an_inner_join_decodes() {
 async fn an_outer_join_tells_unmatched_rows_of_an_encrypted_selection_apart() {
     let (reader, writer) = databases().await;
     let mut lone = Document::default();
-    for (key, value) in [("$id", "c3"), ("name", "cat"), ("secret", "iv-c3|green")] {
+    for (key, value) in [("$id", "c3"), ("name", "cat"), ("secret", "customers:iv-c3|green")] {
         lone.put(key, Value::from(value));
     }
     lone.put("rank", Value::Int(3));

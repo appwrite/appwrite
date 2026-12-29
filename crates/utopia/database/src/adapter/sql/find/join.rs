@@ -18,6 +18,7 @@ use utopia_query::hook::{Hook, Map};
 use utopia_query::{CursorDirection, Method, OrderDirection};
 
 use super::super::{Engine, Sql};
+use super::cursor::BoundedSorts;
 use super::{
     FOJ_COLUMN_PREFIX, FOJ_ROWS_ALIAS, JOIN_ATTRIBUTES, JOIN_INDEXED, JoinAlias, PAIRED_ROWS, UNPAIRED_JOINED_ROWS,
     UNPAIRED_MAIN_ROWS, add_hook, aliases_of, all_of, any_of, assoc_set, from_sub, is_numeric_str,
@@ -257,6 +258,7 @@ impl Sql {
             cursor_direction,
             false,
             &join_aliases,
+            &BoundedSorts::default(),
         )?;
         let columns = self.full_outer_join_columns(
             &aggregation_queries,
@@ -303,6 +305,7 @@ impl Sql {
                 cursor_direction,
                 &join_aliases,
                 false,
+                &BoundedSorts::default(),
             )?;
             halves.push(half);
         }
@@ -517,6 +520,7 @@ impl Sql {
         order_types: &[OrderDirection],
         has_selection_projection: bool,
         joins: &[JoinAlias],
+        bounded: &BoundedSorts,
     ) -> Result<()> {
         let random = |i: usize| order_types.get(i).copied().unwrap_or(OrderDirection::Asc) == OrderDirection::Random;
         if (0..order_attributes.len()).all(random) {
@@ -534,7 +538,10 @@ impl Sql {
             if random(i) {
                 continue;
             }
-            let expression = self.quote_order_column(&self.qualify_order_attribute(attribute, &join_aliases), alias);
+            let key = self.qualify_order_attribute(attribute, &join_aliases);
+            let expression = self
+                .bounded_sort_column(attribute, &key, bounded)
+                .unwrap_or_else(|| self.quote_order_column(&key, alias));
             builder.select_raw(
                 &format!(
                     "{expression} AS {}",

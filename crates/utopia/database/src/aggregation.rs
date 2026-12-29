@@ -232,10 +232,9 @@ impl Aggregation {
             keys.push((name, key));
         }
 
-        // Decoded as a read of the collection the groups come from: a filter such as `encrypt`
-        // finds the key of a value by that collection
+        // Decoded as a read of the collection the groups come from, which the filters are given:
+        // `encrypt` finds the key of a value by it
         let id = lookup(&self.collections, alias).map_or(alias, String::as_str);
-        stored.put(document::COLLECTION, Value::Str(Str::from(id)));
         let mut definition = Document::empty();
         definition.put(document::ID, Value::Str(Str::from(id)));
         definition.put("attributes", Value::Array(Array::from_list(definitions)));
