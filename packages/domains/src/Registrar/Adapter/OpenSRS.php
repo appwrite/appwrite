@@ -240,12 +240,17 @@ class OpenSRS extends Adapter
         }
     }
 
-    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null): string
+    /**
+     * @param array<Contact>|Contact $contacts Registrant details; the registrar's account defaults apply when empty
+     */
+    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null, array|Contact $contacts = []): string
     {
         $regType = Registrar::REG_TYPE_TRANSFER;
 
         try {
-            $result = $this->register($domain, $regType, $this->user, [], [], 1, $authCode, $purchasePrice);
+            $contacts = $contacts === [] ? [] : $this->sanitizeContacts(\is_array($contacts) ? $contacts : [$contacts]);
+
+            $result = $this->register($domain, $regType, $this->user, $contacts, [], 1, $authCode, $purchasePrice);
             $result = $this->response($result);
             return $result['id'];
 
@@ -258,6 +263,9 @@ class OpenSRS extends Adapter
             }
             if ($code === self::RESPONSE_CODE_DOMAIN_TAKEN) {
                 throw new DomainTakenException('Domain is already in this account', $code, $e);
+            }
+            if ($code === self::RESPONSE_CODE_INVALID_CONTACT && str_contains($e->getMessage(), 'Invalid data')) {
+                throw new InvalidContactException('Failed to transfer domain: ' . $e->getMessage(), $code, $e);
             }
             throw new DomainsException('Failed to transfer domain: ' . $e->getMessage(), $e->getCode(), $e);
         }

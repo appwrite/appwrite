@@ -87,7 +87,7 @@ fn refusal(op: Operation, path: &str, code: u16, message: &str) -> Error {
         (Kind::InvalidAuthCode, "Invalid auth code")
     } else if matches!(op, Transfer) && code == 404 && m.contains("the requested domain does not exist.") {
         (Kind::DomainNotTransferable, "The requested domain does not exist.")
-    } else if matches!(op, Operation::Purchase)
+    } else if matches!(op, Operation::Purchase | Transfer)
         && m.contains("invalid value for")
         && !m.contains("invalid value for years")
     {
@@ -307,8 +307,19 @@ impl Registrar for NameCom {
             "autorenewEnabled":p.auto_renew,"privacyEnabled":true},"years":p.years});
         Ok(self.order(Operation::Purchase, "domains", data, p.price).await?.0)
     }
-    async fn transfer(&self, domain: &str, auth_code: &str, price: Option<f64>) -> Result<String> {
-        let data = json!({"domainName":domain,"authCode":auth_code,"privacyEnabled":true});
+    async fn transfer(
+        &self,
+        domain: &str,
+        auth_code: &str,
+        price: Option<f64>,
+        registrant: Option<&Contact>,
+    ) -> Result<String> {
+        let mut data = json!({"domainName":domain,"authCode":auth_code,"privacyEnabled":true});
+        if let Some(registrant) = registrant {
+            let registrant = contact(registrant);
+            data["contacts"] =
+                json!({"registrant":registrant,"admin":registrant,"tech":registrant,"billing":registrant});
+        }
         Ok(self.order(Transfer, "transfers", data, price).await?.0)
     }
     async fn renew(&self, domain: &str, years: u32) -> Result<Renewal> {
