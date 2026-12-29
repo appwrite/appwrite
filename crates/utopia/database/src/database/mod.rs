@@ -282,9 +282,9 @@ pub(crate) struct Toggles {
     /// `$deferral`: what the reads of a running filter leave their encrypted values to, `None`
     /// when none runs.
     pub(crate) deferral: Scoped<Option<Arc<documents::encrypted::Encrypted>>>,
-    /// `$joinedReads`: told when a callback of `withCache()` reads encrypted values through a
-    /// join, `None` outside one.
-    pub(crate) joined_reads: Scoped<Option<Arc<documents::encrypted::Encrypted>>>,
+    /// `$decryptedReads`: told when the callback of a `withCache()` decodes encrypted values,
+    /// `None` outside one.
+    pub(crate) decrypted_reads: Scoped<Option<Arc<documents::encrypted::Encrypted>>>,
     /// `$readAsStored`: what the filter that makes the running write read as stored, `None`
     /// outside one.
     pub(crate) read_as_stored: Scoped<Option<Arc<documents::encrypted::Encrypted>>>,
@@ -306,7 +306,7 @@ impl Default for Toggles {
             rewriting: Scoped::new(true),
             relationship_columns: Scoped::new(false),
             deferral: Scoped::new(None),
-            joined_reads: Scoped::new(None),
+            decrypted_reads: Scoped::new(None),
             read_as_stored: Scoped::new(None),
         }
     }

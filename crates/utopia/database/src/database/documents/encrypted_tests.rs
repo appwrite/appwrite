@@ -672,6 +672,9 @@ fn a_caller_owned_cache_holds_no_encrypted_value() {
             fixture.db.with_cache(&format!("own-{name}"), read, Some("")).await.unwrap();
             assert_eq!(fixture.holds(&format!("own-{name}#")), cached, "{name}");
         }
+        let token = || async { Ok(fixture.read("children", "c1").await.get("token").cloned().unwrap()) };
+        fixture.db.with_cache("own-token", token, Some("")).await.unwrap();
+        assert!(!fixture.holds("own-token#"));
     });
 }
 

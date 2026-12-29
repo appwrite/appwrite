@@ -669,12 +669,6 @@ impl Database {
             let joined = self.cast_after_document(collection, joined)?;
             let joined = self.casting(collection, joined)?;
             let joined = self.decode(collection, joined, &keys).await?;
-            let reads_encrypted = |a: &Attribute| keys.contains(&a.key) && a.filters.iter().any(|f| f == ENCRYPT);
-            if let Some(reads) = self.inner.toggles.joined_reads.get()
-                && collection.attributes()?.iter().any(reads_encrypted)
-            {
-                reads.prevent_caching();
-            }
             for key in &keys {
                 document.put(format!("{alias}.{key}"), joined.raw(key).cloned().unwrap_or(Value::Null));
             }
