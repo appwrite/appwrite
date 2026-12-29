@@ -709,7 +709,10 @@ class V25 extends Migration
                 case 'reviewChats':
                 case 'reviewLearnings':
                 case 'reviewUsage':
-                    // Videos are new in 2.6.0, reviews in 2.7.0, DRM providers and keys after 2.8.2.
+                case 'errorIssues':
+                case 'errorReleases':
+                case 'errorArtifacts':
+                    // Videos are new in 2.6.0, reviews in 2.7.0, DRM providers, keys and errors after 2.8.2.
                     // All are created even when the feature is disabled, so turning it on later
                     // needs no migration, and the document pass visits them regardless.
                     // On shared tables the collection is global: created with a project's tenant, its

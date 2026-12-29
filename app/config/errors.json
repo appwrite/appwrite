@@ -831,6 +831,26 @@
         "description": "The error event is too large, even after trimming. Send fewer contexts, extra data or breadcrumbs.",
         "code": 400
     },
+    "errors_event_not_found": {
+        "name": "errors_event_not_found",
+        "description": "Error event with the requested ID could not be found.",
+        "code": 404
+    },
+    "errors_issue_not_found": {
+        "name": "errors_issue_not_found",
+        "description": "Issue with the requested ID could not be found.",
+        "code": 404
+    },
+    "errors_release_not_found": {
+        "name": "errors_release_not_found",
+        "description": "Release with the requested ID could not be found.",
+        "code": 404
+    },
+    "errors_release_already_exists": {
+        "name": "errors_release_already_exists",
+        "description": "A release with the same ID, or the same version and environment, already exists.",
+        "code": 409
+    },
     "presence_already_exists": {
         "name": "presence_already_exists",
         "description": "Presence with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",

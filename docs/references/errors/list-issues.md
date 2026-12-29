@@ -1,0 +1,1 @@
+List the project's issues, the errors grouped by fingerprint, most recently seen first. Filter by `status` to show only unresolved issues, and by `environment` to show only issues with events in that environment, of which the 5,000 most recently seen are matched.

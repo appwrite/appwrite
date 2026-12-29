@@ -13,6 +13,742 @@
                 }
             },
             "required": ["$id"]
+        },
+        "errorIssue": {
+            "title": "ErrorIssue",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Issue ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Issue creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Issue update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "title": {
+                    "description": "Issue title: the error type and message.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["TypeError: x is undefined"]
+                },
+                "culprit": {
+                    "description": "Where the error happened, such as a function or a route.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["app.js in render"]
+                },
+                "level": {
+                    "description": "Severity level of the latest event.",
+                    "type": "string",
+                    "default": "error",
+                    "examples": ["error"]
+                },
+                "platform": {
+                    "description": "Platform the error happened on.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["javascript"]
+                },
+                "status": {
+                    "description": "Issue status: `unresolved`, `resolved`, `ignored` or `muted`.",
+                    "type": "string",
+                    "default": "unresolved",
+                    "examples": ["unresolved"]
+                },
+                "substatus": {
+                    "description": "Issue substatus: `new`, `ongoing`, `regressed` or `escalating`.",
+                    "type": "string",
+                    "default": "new",
+                    "examples": ["new"]
+                },
+                "fingerprint": {
+                    "description": "Hash of what groups events into this issue.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["a1b2c3d4e5f6789012345678abcdef01"]
+                },
+                "resolvedAt": {
+                    "description": "When the issue was resolved, in ISO 8601 format.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "resolvedInRelease": {
+                    "description": "Release the issue is resolved in: only events of it or a later release reopen it.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1.4.3"]
+                },
+                "assigneeId": {
+                    "description": "ID of the team member the issue is assigned to.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["610fc2f985ee0"]
+                },
+                "notes": {
+                    "description": "Notes on the issue.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Fixed in 1.4.3"]
+                },
+                "ignoreUntil": {
+                    "description": "When an ignored issue reopens, in ISO 8601 format.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "ignoreCount": {
+                    "description": "Event count at which an ignored issue reopens.",
+                    "type": ["integer", "null"],
+                    "default": null,
+                    "examples": [500]
+                },
+                "resourceType": {
+                    "description": "Appwrite resource the errors come from: `function` or `site`.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["function"]
+                },
+                "resourceId": {
+                    "description": "ID of the Appwrite resource the errors come from.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["sendEmail"]
+                },
+                "count": {
+                    "description": "Number of events.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128]
+                },
+                "userCount": {
+                    "description": "Number of affected users.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [12]
+                },
+                "firstSeen": {
+                    "description": "When the first event happened, in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "lastSeen": {
+                    "description": "When the latest event happened, in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "firstRelease": {
+                    "description": "Release of the first event.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1.4.0"]
+                },
+                "lastRelease": {
+                    "description": "Release of the latest event.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1.4.2"]
+                },
+                "environments": {
+                    "description": "Environments the events come from.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["production"]
+                    ]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "title",
+                "culprit",
+                "level",
+                "platform",
+                "status",
+                "substatus",
+                "fingerprint",
+                "resolvedInRelease",
+                "assigneeId",
+                "notes",
+                "resourceType",
+                "resourceId",
+                "count",
+                "userCount",
+                "firstSeen",
+                "lastSeen",
+                "firstRelease",
+                "lastRelease",
+                "environments"
+            ]
+        },
+        "errorEvent": {
+            "title": "ErrorEvent",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Event ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["fc6d8c0c43fc4630ad850bc2a5e1e3b4"]
+                },
+                "issueId": {
+                    "description": "ID of the issue the event belongs to.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "time": {
+                    "description": "When the error happened, in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "level": {
+                    "description": "Severity level.",
+                    "type": "string",
+                    "default": "error",
+                    "examples": ["error"]
+                },
+                "type": {
+                    "description": "Exception type.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["TypeError"]
+                },
+                "message": {
+                    "description": "Error message.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["x is undefined"]
+                },
+                "culprit": {
+                    "description": "Where the error happened, such as a function or a route.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["app.js in render"]
+                },
+                "transaction": {
+                    "description": "Transaction or route that was running.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["/settings"]
+                },
+                "handled": {
+                    "description": "Whether the application caught the error.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "mechanism": {
+                    "description": "How the error was captured.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["onerror"]
+                },
+                "platform": {
+                    "description": "Platform the error happened on.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["javascript"]
+                },
+                "sdk": {
+                    "description": "Name of the SDK that sent the event.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite.web"]
+                },
+                "sdkVersion": {
+                    "description": "Version of the SDK that sent the event.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1.0.0"]
+                },
+                "environment": {
+                    "description": "Environment name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["production"]
+                },
+                "release": {
+                    "description": "Release version.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1.4.2"]
+                },
+                "deploymentId": {
+                    "description": "ID of the Appwrite deployment that raised the error.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "resourceType": {
+                    "description": "Appwrite resource the error came from: `function` or `site`.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["function"]
+                },
+                "resourceId": {
+                    "description": "ID of the Appwrite resource the error came from.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["sendEmail"]
+                },
+                "executionId": {
+                    "description": "ID of the execution the error happened in.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "userId": {
+                    "description": "ID of the affected user.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["610fc2f985ee0"]
+                },
+                "userEmail": {
+                    "description": "Email of the affected user.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["jane@example.com"]
+                },
+                "ip": {
+                    "description": "IP address of the affected user.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["127.0.0.1"]
+                },
+                "country": {
+                    "description": "Country code of the client, in ISO 3166-1 alpha-2.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["US"]
+                },
+                "os": {
+                    "description": "Operating system name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Android"]
+                },
+                "osVersion": {
+                    "description": "Operating system version.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["15"]
+                },
+                "browser": {
+                    "description": "Browser name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Chrome"]
+                },
+                "browserVersion": {
+                    "description": "Browser version.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["131.0"]
+                },
+                "device": {
+                    "description": "Device model.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Pixel 9"]
+                },
+                "appVersion": {
+                    "description": "Version of the app that raised the error.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1.4.2"]
+                },
+                "tags": {
+                    "description": "Tags, as a flat object of strings.",
+                    "type": "object",
+                    "default": {},
+                    "examples": [{"runtime": "node"}]
+                },
+                "exception": {
+                    "description": "Exception chain, oldest cause first.",
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    },
+                    "default": [],
+                    "examples": [
+                        [{"type": "TypeError", "value": "x is undefined"}]
+                    ]
+                },
+                "breadcrumbs": {
+                    "description": "Breadcrumbs, oldest first.",
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    },
+                    "default": [],
+                    "examples": [
+                        [{"category": "navigation", "message": "/settings"}]
+                    ]
+                },
+                "request": {
+                    "description": "HTTP request that was being handled.",
+                    "type": "object",
+                    "default": {},
+                    "examples": [{"url": "https://example.com/settings", "method": "GET"}]
+                },
+                "contexts": {
+                    "description": "Device, OS, browser, runtime and app contexts, keyed by name.",
+                    "type": "object",
+                    "default": {},
+                    "examples": [
+                        {
+                            "os": {
+                                "name": "Android"
+                            }
+                        }
+                    ]
+                },
+                "extra": {
+                    "description": "Free-form data sent with the event.",
+                    "type": "object",
+                    "default": {},
+                    "examples": [{"cartSize": 3}]
+                }
+            },
+            "required": [
+                "$id",
+                "issueId",
+                "time",
+                "level",
+                "type",
+                "message",
+                "culprit",
+                "transaction",
+                "handled",
+                "mechanism",
+                "platform",
+                "sdk",
+                "sdkVersion",
+                "environment",
+                "release",
+                "deploymentId",
+                "resourceType",
+                "resourceId",
+                "executionId",
+                "userId",
+                "userEmail",
+                "ip",
+                "country",
+                "os",
+                "osVersion",
+                "browser",
+                "browserVersion",
+                "device",
+                "appVersion",
+                "tags",
+                "exception",
+                "breadcrumbs",
+                "request",
+                "contexts",
+                "extra"
+            ]
+        },
+        "errorTag": {
+            "title": "ErrorTag",
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Tag key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["runtime"]
+                },
+                "total": {
+                    "description": "Number of events with the tag.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [410]
+                }
+            },
+            "required": ["key", "total"]
+        },
+        "errorTagValue": {
+            "title": "ErrorTagValue",
+            "type": "object",
+            "properties": {
+                "value": {
+                    "description": "Tag value.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["node-22"]
+                },
+                "count": {
+                    "description": "Number of events with the value.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [310]
+                },
+                "firstSeen": {
+                    "description": "When the first event with the value happened, in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "lastSeen": {
+                    "description": "When the latest event with the value happened, in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": ["value", "count", "firstSeen", "lastSeen"]
+        },
+        "errorRelease": {
+            "title": "ErrorRelease",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Release ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Release creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Release update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "version": {
+                    "description": "Release version, as error events name it.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1.4.2"]
+                },
+                "environment": {
+                    "description": "Environment the release is deployed to.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["production"]
+                },
+                "deploymentId": {
+                    "description": "ID of the Appwrite deployment the release is.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "commit": {
+                    "description": "Commit hash the release was built from.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["7c3b1f0"]
+                },
+                "url": {
+                    "description": "Link to the release.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://github.com/org/repo/releases/tag/1.4.2"]
+                },
+                "dateReleased": {
+                    "description": "When the release went out, in ISO 8601 format.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "ordinal": {
+                    "description": "Order of the release: when it went out, in Unix seconds.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1734000000]
+                },
+                "status": {
+                    "description": "Release status: `active` or `archived`.",
+                    "type": "string",
+                    "default": "active",
+                    "examples": ["active"]
+                },
+                "notes": {
+                    "description": "Release notes.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Fixes the crash on sign in."]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "version",
+                "environment",
+                "deploymentId",
+                "commit",
+                "url",
+                "ordinal",
+                "status",
+                "notes"
+            ]
+        },
+        "errorUsage": {
+            "title": "ErrorUsage",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Number of events in the period.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [12840]
+                },
+                "series": {
+                    "description": "Number of events per interval, oldest first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [
+                        []
+                    ]
+                }
+            },
+            "required": ["total", "series"]
+        },
+        "errorIssueList": {
+            "title": "Error Issues List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of issues that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "issues": {
+                    "description": "List of issues.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/errorIssue"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "issues"]
+        },
+        "errorEventList": {
+            "title": "Error Events List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of events that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "events": {
+                    "description": "List of events.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/errorEvent"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "events"]
+        },
+        "errorTagList": {
+            "title": "Error Tags List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of tags that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "tags": {
+                    "description": "List of tags.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/errorTag"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "tags"]
+        },
+        "errorTagValueList": {
+            "title": "Error Tag Values List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of values that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "values": {
+                    "description": "List of values.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/errorTagValue"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "values"]
+        },
+        "errorReleaseList": {
+            "title": "Error Releases List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of releases that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "releases": {
+                    "description": "List of releases.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/errorRelease"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "releases"]
         }
     }
 }

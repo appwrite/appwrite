@@ -230,6 +230,8 @@ fn schema(name: &str, p: &Value, catalogs: &Map<String, Value>) -> io::Result<Va
             | "CurrenciesQueries"
             | "Databases"
             | "Deployments"
+            | "ErrorIssues"
+            | "ErrorReleases"
             | "EscalationsQueries"
             | "Executions"
             | "FileTokens"

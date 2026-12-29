@@ -119,6 +119,11 @@ pub fn general_and_list_models() -> Models {
     models.insert("rowList".into(), list("Rows List", "rows", "row"));
     models.insert("documentList".into(), list("Documents List", "documents", "document"));
     models.insert("presenceList".into(), list("Presences List", "presences", "presence"));
+    models.insert("errorIssueList".into(), list("Error Issues List", "issues", "errorIssue"));
+    models.insert("errorEventList".into(), list("Error Events List", "events", "errorEvent"));
+    models.insert("errorTagList".into(), list("Error Tags List", "tags", "errorTag"));
+    models.insert("errorTagValueList".into(), list("Error Tag Values List", "values", "errorTagValue"));
+    models.insert("errorReleaseList".into(), list("Error Releases List", "releases", "errorRelease"));
     models.insert("tableList".into(), list("Tables List", "tables", "table"));
     models.insert("collectionList".into(), list("Collections List", "collections", "collection"));
     models.insert("databaseList".into(), list("Databases List", "databases", "database"));

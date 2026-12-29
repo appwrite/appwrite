@@ -503,6 +503,9 @@ pub struct Config {
     pub executions_dsn: String,
     /// `_APP_MAINTENANCE_RETENTION_EXECUTION`: how long an execution is kept, in seconds; 0 keeps it forever.
     pub executions_retention: i64,
+    /// The ClickHouse error events are kept in (`errorStore`): `_APP_CONNECTIONS_DB_ERRORS`, else
+    /// [`Self::executions_dsn`]'s; empty when there is none.
+    pub errors_dsn: String,
 }
 
 /// The entries of a comma-separated list of domains as `general.php` reads them: `explode(',')`
@@ -527,6 +530,11 @@ pub(crate) fn usage_dsn() -> String {
 /// `executionStore`'s DSN, from the variables PHP reads for it.
 fn executions_dsn() -> String {
     env("_APP_CONNECTIONS_DB_EXECUTIONS").unwrap_or_else(usage_dsn)
+}
+
+/// `errorStore`'s DSN, from the variables PHP reads for it.
+fn errors_dsn() -> String {
+    env("_APP_CONNECTIONS_DB_ERRORS").unwrap_or_else(executions_dsn)
 }
 
 /// The port a database server of `scheme` listens on unless told otherwise.
@@ -826,6 +834,7 @@ impl Config {
             executions_retention: php_std::format::str_to_int(
                 env_or("_APP_MAINTENANCE_RETENTION_EXECUTION", "1209600").as_bytes(),
             ),
+            errors_dsn: errors_dsn(),
             domain,
             console_domain,
         }

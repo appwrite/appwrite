@@ -1,0 +1,1 @@
+Create a release. Error events name their release in `release`; registering it with a date orders it against other releases, so an issue resolved in a release reopens only on events of that release or a later one.

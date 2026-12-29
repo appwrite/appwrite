@@ -111,6 +111,40 @@ pub const PRESENCES: Schema = Schema {
     ],
 };
 
+/// `Queries\ErrorIssues`.
+pub const ERROR_ISSUES: Schema = Schema {
+    attributes: &[
+        ("status", STRING, false),
+        ("substatus", STRING, false),
+        ("level", STRING, false),
+        ("platform", STRING, false),
+        ("assigneeId", STRING, false),
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("firstRelease", STRING, false),
+        ("lastRelease", STRING, false),
+        ("firstSeen", DATETIME, false),
+        ("lastSeen", DATETIME, false),
+        ("count", INTEGER, false),
+        ("userCount", INTEGER, false),
+        ("search", STRING, false),
+    ],
+};
+
+/// `Queries\ErrorReleases`.
+pub const ERROR_RELEASES: Schema = Schema {
+    attributes: &[
+        ("version", STRING, false),
+        ("environment", STRING, false),
+        ("deploymentId", STRING, false),
+        ("commit", STRING, false),
+        ("status", STRING, false),
+        ("dateReleased", DATETIME, false),
+        ("ordinal", INTEGER, false),
+        ("search", STRING, false),
+    ],
+};
+
 /// `Queries\Notifications` on the platform database.
 pub const NOTIFICATIONS: Schema = Schema {
     attributes: &[
@@ -816,6 +850,9 @@ pub const PROJECT_COLLECTIONS: &[&str] = &[
     "reviewEvents",
     "reviewChats",
     "reviewUsage",
+    "errorIssues",
+    "errorReleases",
+    "errorArtifacts",
     "cache",
     "users",
     "tokens",

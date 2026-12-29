@@ -16,6 +16,8 @@ use Appwrite\Utopia\Database\Validator\Queries\Buckets;
 use Appwrite\Utopia\Database\Validator\Queries\Continents;
 use Appwrite\Utopia\Database\Validator\Queries\Countries;
 use Appwrite\Utopia\Database\Validator\Queries\Currencies;
+use Appwrite\Utopia\Database\Validator\Queries\ErrorIssues;
+use Appwrite\Utopia\Database\Validator\Queries\ErrorReleases;
 use Appwrite\Utopia\Database\Validator\Queries\Files;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Languages;
@@ -33,6 +35,9 @@ use Utopia\Database\PermissionType;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
 use Utopia\Database\Validator\Key;
 use Utopia\Database\Validator\Permissions;
+use Utopia\Database\Validator\Queries\Base as Queries;
+use Utopia\Database\Validator\Query\Limit;
+use Utopia\Database\Validator\Query\Offset;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\System\System;
@@ -136,6 +141,9 @@ final class Declaration
                 : new Text($param['max'], $param['min'] ?? 1),
             'Datetime' => new DatetimeValidator(),
             'JSON' => new JSON(),
+            'ErrorIssues' => new ErrorIssues(),
+            'ErrorReleases' => new ErrorReleases(),
+            'LimitOffset' => new Queries([new Limit(), new Offset()]),
             default => throw new \LogicException('Unknown GraphQL parameter validator: ' . (string) $param['validator']),
         };
         if ($param['nullable'] ?? false) {

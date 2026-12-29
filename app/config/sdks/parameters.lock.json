@@ -2253,6 +2253,78 @@
             "resourceId",
             "executionId"
         ],
+        "errors.createRelease": [
+            "releaseId",
+            "version",
+            "environment",
+            "deploymentId",
+            "commit",
+            "url",
+            "dateReleased",
+            "status",
+            "notes"
+        ],
+        "errors.deleteIssue": [
+            "issueId"
+        ],
+        "errors.deleteRelease": [
+            "releaseId"
+        ],
+        "errors.getIssue": [
+            "issueId"
+        ],
+        "errors.getIssueEvent": [
+            "issueId",
+            "eventId"
+        ],
+        "errors.getIssueTag": [
+            "issueId",
+            "key"
+        ],
+        "errors.getRelease": [
+            "releaseId"
+        ],
+        "errors.getUsage": [
+            "issueId",
+            "period",
+            "interval"
+        ],
+        "errors.listIssueEvents": [
+            "issueId",
+            "queries",
+            "total"
+        ],
+        "errors.listIssueTags": [
+            "issueId"
+        ],
+        "errors.listIssues": [
+            "queries",
+            "environment",
+            "total"
+        ],
+        "errors.listReleases": [
+            "queries",
+            "total"
+        ],
+        "errors.updateIssue": [
+            "issueId",
+            "status",
+            "resolvedInRelease",
+            "ignoreUntil",
+            "ignoreCount",
+            "assigneeId",
+            "notes"
+        ],
+        "errors.updateRelease": [
+            "releaseId",
+            "environment",
+            "deploymentId",
+            "commit",
+            "url",
+            "dateReleased",
+            "status",
+            "notes"
+        ],
         "functions.create": [
             "functionId",
             "name",
@@ -6903,6 +6975,78 @@
             "resourceType",
             "resourceId",
             "executionId"
+        ],
+        "errors.createRelease": [
+            "releaseId",
+            "version",
+            "environment",
+            "deploymentId",
+            "commit",
+            "url",
+            "dateReleased",
+            "status",
+            "notes"
+        ],
+        "errors.deleteIssue": [
+            "issueId"
+        ],
+        "errors.deleteRelease": [
+            "releaseId"
+        ],
+        "errors.getIssue": [
+            "issueId"
+        ],
+        "errors.getIssueEvent": [
+            "issueId",
+            "eventId"
+        ],
+        "errors.getIssueTag": [
+            "issueId",
+            "key"
+        ],
+        "errors.getRelease": [
+            "releaseId"
+        ],
+        "errors.getUsage": [
+            "issueId",
+            "period",
+            "interval"
+        ],
+        "errors.listIssueEvents": [
+            "issueId",
+            "queries",
+            "total"
+        ],
+        "errors.listIssueTags": [
+            "issueId"
+        ],
+        "errors.listIssues": [
+            "queries",
+            "environment",
+            "total"
+        ],
+        "errors.listReleases": [
+            "queries",
+            "total"
+        ],
+        "errors.updateIssue": [
+            "issueId",
+            "status",
+            "resolvedInRelease",
+            "ignoreUntil",
+            "ignoreCount",
+            "assigneeId",
+            "notes"
+        ],
+        "errors.updateRelease": [
+            "releaseId",
+            "environment",
+            "deploymentId",
+            "commit",
+            "url",
+            "dateReleased",
+            "status",
+            "notes"
         ],
         "functions.create": [
             "functionId",

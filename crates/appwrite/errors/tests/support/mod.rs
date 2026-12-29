@@ -1,7 +1,10 @@
 //! A platform serving the Errors module over SQLite files: the platform database (`console`)
 //! with project `p1`, whose services are `services`, and the project's database
-//! (`database_db_main`) with user `u1` and session `s1`. A fake Redis keeps the abuse counts and
-//! records what is published to the queues.
+//! (`database_db_main`) with user `u1`, session `s1` and the errors collections. A fake Redis keeps
+//! the abuse counts and records what is published to the queues; a fake [`ClickHouse`] answers the
+//! event reads.
+
+#![allow(dead_code)]
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -155,10 +158,17 @@ async fn seed(pools: &HashMap<String, Connections>, services: &str) -> Database 
         filtered("auths", "json"),
         filtered("services", "json"),
         filtered("keys", "subQueryKeys"),
+        filtered("webhooks", "subQueryWebhooks"),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();
     let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
     platform.create_collection(collection("keys", keys)).await.unwrap();
+    let webhooks = vec![
+        Attribute::string("projectInternalId", 64),
+        Attribute::boolean("enabled"),
+        Attribute::string("events", 256).array(true),
+    ];
+    platform.create_collection(collection("webhooks", webhooks)).await.unwrap();
     let fields = [
         ("name", Value::from("Errors")),
         ("database", Value::from("database_db_main")),
@@ -167,6 +177,13 @@ async fn seed(pools: &HashMap<String, Connections>, services: &str) -> Database 
         ("services", Value::from(services)),
     ];
     let project = platform.create_document("projects", document("p1", &["read(\"any\")"], &fields)).await.unwrap();
+    // A webhook makes the issue events observable: they reach no realtime channel.
+    let hook = [
+        ("projectInternalId", project.sequence().cloned().unwrap()),
+        ("enabled", Value::from(true)),
+        ("events", utopia_database::value::list([Value::from("issues.*.update"), Value::from("issues.*.delete")])),
+    ];
+    platform.create_document("webhooks", document("hook", &[], &hook)).await.unwrap();
 
     let mut p1 = appwrite_core::database::Project::empty();
     p1.id = "p1".to_owned();
@@ -215,12 +232,64 @@ async fn seed(pools: &HashMap<String, Connections>, services: &str) -> Database 
         ("expire", Value::from("2099-01-01T00:00:00.000+00:00")),
     ];
     db.create_document("sessions", document("s1", &["read(\"user:u1\")"], &session)).await.unwrap();
+    configured(&db, &["errorIssues", "errorReleases"]).await;
     db
+}
+
+/// Creates the collections `ids` as `projects.json` has them, with their unique indexes.
+async fn configured(db: &Database, ids: &[&str]) {
+    let config: Json =
+        serde_json::from_str(include_str!("../../../../../app/config/collections/projects.json")).unwrap();
+    for &id in ids {
+        let attributes = config[id]["attributes"].as_array().unwrap().iter().map(|attribute| {
+            let key = attribute["key"].as_str().unwrap();
+            let mut built = match attribute["type"].as_str().unwrap() {
+                "integer" => Attribute::integer(key),
+                "datetime" => Attribute::datetime(key),
+                _ => Attribute::string(key, attribute["size"].as_u64().unwrap_or(0) as _),
+            };
+            built.filters.extend(
+                attribute["filters"].as_array().into_iter().flatten().filter_map(Json::as_str).map(str::to_owned),
+            );
+            built.array(attribute["array"].as_bool().unwrap_or(false))
+        });
+        let indexes = config[id]["indexes"].as_array().into_iter().flatten().filter(|index| index["type"] == "unique");
+        let indexes = indexes.map(|index| {
+            let attributes: Vec<&str> =
+                index["attributes"].as_array().unwrap().iter().filter_map(Json::as_str).collect();
+            utopia_database::Index::unique(index["key"].as_str().unwrap(), attributes, vec![], vec![]).unwrap()
+        });
+        let collection =
+            Collection::create(id, id, attributes.collect(), indexes.collect(), None, true, Default::default());
+        db.create_collection(collection.unwrap()).await.unwrap();
+    }
+}
+
+/// Stores issue `id` with `fields` over a new, unresolved one seen 128 times.
+pub async fn issue(bench: &Bench, id: &str, fields: &[(&str, Value)]) {
+    let mut all = vec![
+        ("fingerprint", Value::from(format!("fp-{id}").as_str())),
+        ("title", Value::from("TypeError: x is undefined")),
+        ("level", Value::from("error")),
+        ("status", Value::from("unresolved")),
+        ("substatus", Value::from("new")),
+        ("count", Value::Int(128)),
+        ("userCount", Value::Int(3)),
+        ("firstSeen", Value::from("2026-12-01T00:00:00.000+00:00")),
+        ("lastSeen", Value::from("2026-12-20T00:00:00.000+00:00")),
+    ];
+    for (key, value) in fields {
+        all.retain(|(existing, _)| existing != key);
+        all.push((key, value.clone()));
+    }
+    bench.db.create_document("errorIssues", document(id, &[], &all)).await.unwrap();
 }
 
 /// What a test serves: the platform and every command its Redis got.
 pub struct Bench {
     pub platform: Platform,
+    /// The project's database.
+    pub db: Database,
     sent: Arguments,
 }
 
@@ -232,7 +301,7 @@ impl Bench {
     /// A bench whose project has `services` and whose configuration `configure` changes.
     pub async fn with(test: &str, services: &str, configure: impl FnOnce(&mut Config)) -> Self {
         let pools = pools(test).await;
-        seed(&pools, services).await;
+        let db = seed(&pools, services).await;
         let sent = Arguments::default();
         let port = redis(sent.clone());
         let mut config = Config::from_env();
@@ -257,7 +326,7 @@ impl Bench {
         };
         let state = State::with_backends(config, Arc::new(DefaultHooks), None, backends).await.unwrap();
         let platform = Platform::new(Arc::new(state)).module(&appwrite_errors::Errors);
-        Self { platform, sent }
+        Self { platform, db, sent }
     }
 
     /// The payloads published to `v1-errors`, oldest first.
@@ -270,8 +339,27 @@ impl Bench {
             .collect()
     }
 
+    /// The events queued for the project's webhook, after the response's shutdown work runs.
+    pub async fn events(&self) -> Vec<String> {
+        utopia_async::sleep(std::time::Duration::from_millis(300)).await;
+        let sent = self.sent.lock().unwrap();
+        let key = "utopia-queue.queue.v1-webhooks";
+        let messages =
+            sent.iter().filter(|args| args.len() == 3 && args[0].eq_ignore_ascii_case("LPUSH") && args[1] == key);
+        let messages = messages.map(|args| serde_json::from_str::<Json>(&args[2]).unwrap());
+        messages
+            .flat_map(|message| message["payload"]["events"].as_array().cloned().unwrap_or_default())
+            .filter_map(|event| event.as_str().map(str::to_owned))
+            .collect()
+    }
+
     /// `POST /v1/errors/events` in project `p1` with a JSON body.
     pub async fn send(&self, headers: &[(&str, &str)], payload: &Json) -> Answer {
+        self.call("POST", "/v1/errors/events", headers, payload).await
+    }
+
+    /// `method path` in project `p1` with a JSON body.
+    pub async fn call(&self, method: &str, path: &str, headers: &[(&str, &str)], payload: &Json) -> Answer {
         let mut service = self.platform.clone().into_service();
         std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
         let mut all = vec![("host", "localhost"), ("content-type", "application/json")];
@@ -280,7 +368,7 @@ impl Bench {
         }
         all.extend_from_slice(headers);
         let body = Bytes::from(serde_json::to_vec(payload).unwrap());
-        let request = utopia_http::Request::new("POST", "/v1/errors/events", all, body);
+        let request = utopia_http::Request::new(method, path, all, body);
         let response = service.call(request).await.unwrap().into_http();
         let status = response.status().as_u16();
         let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
@@ -307,4 +395,119 @@ pub fn key(scopes: &[&str]) -> String {
     claims.insert("scopes".to_owned(), Json::Array(scopes.iter().map(|scope| (*scope).into()).collect()));
     claims.insert(appwrite_core::auth::PURPOSE_CLAIM.to_owned(), appwrite_core::auth::PURPOSE.into());
     format!("ephemeral_{}", appwrite_core::auth::jwt::encode(OPENSSL_KEY, claims, 900))
+}
+
+/// A query the fake ClickHouse received: its SQL and its bound parameters.
+#[derive(Debug, Clone)]
+pub struct Received {
+    pub sql: String,
+    pub params: HashMap<String, String>,
+}
+
+/// A ClickHouse answering `SELECT`s over HTTP: `answer` gives the `FORMAT JSON` body of each
+/// query. Records what it receives.
+#[derive(Clone)]
+pub struct ClickHouse {
+    port: u16,
+    received: Arc<Mutex<Vec<Received>>>,
+}
+
+impl ClickHouse {
+    pub fn start(answer: impl Fn(&Received) -> Json + Send + Sync + 'static) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let received: Arc<Mutex<Vec<Received>>> = Arc::default();
+        let (seen, answer) = (received.clone(), Arc::new(answer));
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let (seen, answer) = (seen.clone(), answer.clone());
+                std::thread::spawn(move || clickhouse_session(stream, &seen, answer.as_ref()));
+            }
+        });
+        Self { port, received }
+    }
+
+    pub fn dsn(&self) -> String {
+        format!("http://appwrite:password@127.0.0.1:{}/appwrite", self.port)
+    }
+
+    pub fn received(&self) -> Vec<Received> {
+        self.received.lock().unwrap().clone()
+    }
+}
+
+fn clickhouse_session(
+    stream: TcpStream,
+    seen: &Mutex<Vec<Received>>,
+    answer: &(dyn Fn(&Received) -> Json + Send + Sync),
+) {
+    let mut writer = stream.try_clone().unwrap();
+    let mut reader = BufReader::new(stream);
+    loop {
+        let mut request_line = String::new();
+        if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
+            return;
+        }
+        let body = read_body(&mut reader);
+        let target = request_line.split(' ').nth(1).unwrap_or_default();
+        let params = target
+            .split_once('?')
+            .map(|(_, query)| query)
+            .unwrap_or_default()
+            .split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .filter_map(|(name, value)| Some((name.strip_prefix("param_")?.to_owned(), decode(value))))
+            .collect();
+        let received = Received { sql: String::from_utf8_lossy(&body).into_owned(), params };
+        let reply = answer(&received).to_string();
+        seen.lock().unwrap().push(received);
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}",
+            reply.len()
+        );
+        if writer.write_all(response.as_bytes()).is_err() {
+            return;
+        }
+    }
+}
+
+fn read_body(reader: &mut BufReader<TcpStream>) -> Vec<u8> {
+    let mut length = 0;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        if line == "\r\n" || line.is_empty() {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = value.trim().parse().unwrap();
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+    body
+}
+
+/// A percent-decoded query string value.
+fn decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' if i + 2 < bytes.len() => {
+                out.push(u8::from_str_radix(&value[i + 1..i + 3], 16).unwrap());
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            byte => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }

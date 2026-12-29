@@ -269,6 +269,7 @@ Settings for [usage monitors](/docs/products/monitors/usage) and the alerts they
 | `_APP_MAINTENANCE_RETENTION_ABUSE`              | **version >= 0.7.0** - The maximum duration (in seconds) upto which to retain abuse logs. The default value is `86400` seconds (1 day).                                               |
 | `_APP_MAINTENANCE_RETENTION_SCHEDULES`          | Schedules deletion interval (in seconds).                                                                                                                     |
 | `_APP_MAINTENANCE_RETENTION_USAGE_TTL`          | **version >= 2.2.0** Retention in days for raw and daily usage events stored in ClickHouse. Gauges have no TTL. The default value is `180`. Set to `0` to disable event TTLs. |
+| `_APP_MAINTENANCE_RETENTION_ERRORS`             | **version >= 2.9.0** Retention in days for error events stored in ClickHouse. The default value is `30`. Set to `0` to keep them forever. Hourly issue aggregates are kept for 400 days. |
 | `_APP_MAINTENANCE_RETENTION_ALERTS` | **version >= 2.7.0** How long a resolved alert is kept, in seconds. A firing alert is always kept. The default value is `7776000` seconds (90 days). |
 | `_APP_MAINTENANCE_RETENTION_RENDITION` | **version >= 2.8.0** - The maximum age (in seconds) of an in-flight video rendition (`pending`, `started`, or `ended`) or caption (`pending` or `started`) before maintenance marks it as `aborted`. The default value is `43200` seconds (12 hours). |
 
