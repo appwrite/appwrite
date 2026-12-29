@@ -103,4 +103,25 @@ export const heErrorsDictionary: Record<string, string> = {
   'No issues match your filters': 'אין בעיות שתואמות למסננים',
   'Errors your apps report through an Appwrite SDK will appear here.':
     'שגיאות שהאפליקציות שלכם מדווחות דרך Appwrite SDK יופיעו כאן.',
+  // Releases
+  'Release updated': 'הגרסה עודכנה',
+  'Release created': 'הגרסה נוצרה',
+  'Update release': 'עדכון גרסה',
+  'Create release': 'יצירת גרסה',
+  'The release value your apps send with their events. It cannot change once created.':
+    'ערך ה-release שהאפליקציות שלכם שולחות עם האירועים. אי אפשר לשנות אותו אחרי היצירה.',
+  Released: 'תאריך שחרור',
+  'Releases are ordered by this date.': 'הגרסאות ממוינות לפי התאריך הזה.',
+  'Releases are ordered by this date. Leave it empty to use now.':
+    'הגרסאות ממוינות לפי התאריך הזה. השאירו ריק כדי להשתמש בזמן הנוכחי.',
+  'Release deleted': 'הגרסה נמחקה',
+  "You don't have permission to manage releases.": 'אין לכם הרשאה לנהל גרסאות.',
+  'Open release link': 'פתיחת הקישור של הגרסה',
+  releases: 'גרסאות',
+  'No releases yet': 'אין גרסאות עדיין',
+  'Create a release for each version you ship, so issues can be resolved in it.':
+    'צרו גרסה לכל גרסה שאתם משחררים, כדי שאפשר יהיה לסמן בעיות כנפתרו בה.',
+  'Delete release': 'מחיקת גרסה',
+  'Error events that name this release keep it. This action cannot be undone.':
+    'אירועי שגיאה שמציינים את הגרסה הזו ישמרו אותה. אי אפשר לבטל את הפעולה.',
 }

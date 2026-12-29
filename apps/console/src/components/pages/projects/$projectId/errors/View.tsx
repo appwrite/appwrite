@@ -39,6 +39,7 @@ import {
 import { useT } from '@/lib/i18n/translate'
 import { ServiceHeader } from '../shared/ServiceHeader'
 import { EventsChart } from './_components/EventsChart'
+import { errorsTabs } from './_components/errors-tabs'
 import { IssueStatusBadge, LevelBadge } from './_components/IssueBadges'
 import { IssueContextMenu, IssueRowMenu } from './_components/IssueContextMenu'
 
@@ -135,6 +136,8 @@ export function View() {
     <div className="flex flex-col">
       <ServiceHeader
         title={t('Errors')}
+        tabs={errorsTabs(t, projectId)}
+        activeTab="issues"
         searchPlaceholder={t('Search issues...')}
         searchValue={searchInput}
         onSearchChange={setSearchInput}
