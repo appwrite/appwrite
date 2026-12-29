@@ -15,6 +15,55 @@ use crate::platform::BootError;
 use crate::platform::params::StaticList;
 use crate::{Error, ErrorType, Result};
 
+/// Fills each of `functions_runtimes` and `sites_runtimes` that `_APP_*_RUNTIMES` left empty from
+/// `_APP_COMPUTE_RUNTIMES_FILE`, as PHP's `Runtimes::enabled()` does. An empty list enables every
+/// runtime, so a file that can't be read or lists nothing for one stops the server from starting.
+pub async fn fill_enabled(config: &mut crate::config::Config) -> std::result::Result<(), BootError> {
+    if config.runtimes_file.is_empty() {
+        return Ok(());
+    }
+    let file = Path::new(&config.runtimes_file);
+    let unset = |ids: &[String]| ids.iter().all(|id| id.trim().is_empty());
+    if !unset(&config.functions_runtimes) && !unset(&config.sites_runtimes) {
+        return Ok(());
+    }
+    let contents = utopia_async::fs::read_to_string(file)
+        .await
+        .map_err(|_| format!("The enabled runtimes file {} can't be read.", file.display()))?;
+    let lists: Value =
+        serde_json::from_str(&contents).map_err(|error| format!("{} is not valid JSON: {error}", file.display()))?;
+    for (kind, ids) in [("functions", &mut config.functions_runtimes), ("sites", &mut config.sites_runtimes)] {
+        if unset(ids) {
+            *ids = enabled_in(&lists, kind).map_err(|reason| format!("{} {reason}", file.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// The ids `{"<kind>": {"node": ["22", "24"]}}` lists for `kind`: `node-22`, `node-24`.
+fn enabled_in(lists: &Value, kind: &str) -> std::result::Result<Vec<String>, String> {
+    let runtimes = lists
+        .get(kind)
+        .and_then(Value::as_object)
+        .filter(|runtimes| !runtimes.is_empty())
+        .ok_or_else(|| format!(r#"must map "{kind}" to each runtime's enabled versions."#))?;
+    let mut ids = Vec::new();
+    for (runtime, versions) in runtimes {
+        let versions = versions
+            .as_array()
+            .filter(|versions| !versions.is_empty())
+            .ok_or_else(|| format!(r#"lists no versions for {kind} runtime "{runtime}"."#))?;
+        for version in versions {
+            let version = version
+                .as_str()
+                .filter(|version| !version.is_empty())
+                .ok_or_else(|| format!(r#"lists an invalid version for {kind} runtime "{runtime}"."#))?;
+            ids.push(format!("{runtime}-{version}"));
+        }
+    }
+    Ok(ids)
+}
+
 /// Each stage after `supported`, in order, with the schedule field that starts it.
 const STAGES: [(&str, &str); 4] =
     [("deprecated", "deprecatedAt"), ("frozen", "frozenAt"), ("migrated", "migratedAt"), ("removed", "removedAt")];
@@ -270,6 +319,16 @@ pub async fn list(enabled: &[String], stages: &Stages, queries: StaticList, tota
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_runtimes_file_lists_each_version_of_a_kind() {
+        let lists: Value =
+            serde_json::from_str(r#"{"functions": {"node": ["22", "24"], "bun": ["1.3"]}, "sites": {}}"#).unwrap();
+        assert_eq!(enabled_in(&lists, "functions").unwrap(), ["node-22", "node-24", "bun-1.3"]);
+        assert!(enabled_in(&lists, "sites").is_err());
+        assert!(enabled_in(&serde_json::json!({"functions": {"node": []}}), "functions").is_err());
+        assert!(enabled_in(&serde_json::json!({"functions": {"node": [22]}}), "functions").is_err());
+    }
 
     const SCHEDULE: &str = r#"{
         "node-16.0": {"deprecatedAt": "2026-12-22", "frozenAt": "2027-02-01", "migratedAt": "2027-04-01", "replacement": "node-26"},

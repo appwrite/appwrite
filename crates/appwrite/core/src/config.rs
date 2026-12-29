@@ -428,6 +428,9 @@ pub struct Config {
     pub functions_runtimes: Vec<String>,
     /// `_APP_SITES_RUNTIMES`, read like `functions_runtimes`.
     pub sites_runtimes: Vec<String>,
+    /// `_APP_COMPUTE_RUNTIMES_FILE`: the JSON the empty one of `functions_runtimes` and
+    /// `sites_runtimes` is read from at boot ([`crate::runtimes::fill_enabled`]); empty when unset.
+    pub runtimes_file: String,
     /// `_APP_COMPUTE_RUNTIME_STAGES` and `_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES` ([`crate::runtimes::Stages`]).
     pub runtime_stages: String,
     pub runtime_stages_overrides: String,
@@ -768,6 +771,7 @@ impl Config {
             sites_runtimes: env("_APP_SITES_RUNTIMES")
                 .map(|raw| raw.split(',').map(str::to_owned).collect())
                 .unwrap_or_default(),
+            runtimes_file: env_or("_APP_COMPUTE_RUNTIMES_FILE", "").into_owned(),
             runtime_stages: env_or("_APP_COMPUTE_RUNTIME_STAGES", "disabled").into_owned(),
             runtime_stages_overrides: env_or("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", "").into_owned(),
             compute_cpus: env("_APP_COMPUTE_CPUS").and_then(|cpus| cpus.trim().parse().ok()).unwrap_or_default(),

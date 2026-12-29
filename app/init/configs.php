@@ -1,5 +1,6 @@
 <?php
 
+use Appwrite\Functions\Runtimes;
 use Appwrite\Functions\RuntimeStages;
 use Utopia\Config\Config;
 use Utopia\System\System;
@@ -9,6 +10,11 @@ $json = static fn (string $file): array => \json_decode((string) \file_get_conte
 require_once __DIR__ . '/../config/storage/resource_limits.php';
 
 Config::setParam('runtimes', include __DIR__ . '/../config/runtimes.php');
+Config::setParam('runtimes-enabled', Runtimes::enabled(
+    System::getEnv('_APP_FUNCTIONS_RUNTIMES', ''),
+    System::getEnv('_APP_SITES_RUNTIMES', ''),
+    System::getEnv('_APP_COMPUTE_RUNTIMES_FILE', ''),
+));
 Config::setParam('runtimes-v2', include __DIR__ . '/../config/runtimes-v2.php');
 Config::setParam('template-runtimes', include __DIR__ . '/../config/template-runtimes.php');
 Config::setParam('runtime-stages', RuntimeStages::load(
