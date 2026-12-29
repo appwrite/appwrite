@@ -56,6 +56,10 @@ $usage->setup(); // Creates events, gauges, and daily MV tables, then applies re
 $usage->migrate(); // Adds what an existing schema lacks, leaving retention as it is
 ```
 
+Retention (`retention: 180`, in days) drops a whole month once its last day is
+older than the window, so a row is kept for up to a month longer than the
+window. Nothing is dropped early.
+
 ### Using Database Adapter
 
 ```php

@@ -304,7 +304,7 @@ class ClickHouseSchemaTest extends ClickHouseTestCase
             $this->assertStringContainsString($expected, $eventsDdl);
         }
         $this->assertStringNotContainsString('TTL', $eventsDdl, 'migrate() must leave an existing table\'s retention as it is');
-        $this->assertStringContainsString('TTL toDateTime(time) + toIntervalDay(30)', $this->showCreateFor($adapter, $dailyTable), 'A table migrate() creates must carry the retention');
+        $this->assertStringContainsString('TTL (toStartOfMonth(time) + toIntervalMonth(1)) + toIntervalDay(30)', $this->showCreateFor($adapter, $dailyTable), 'A table migrate() creates must carry the retention');
 
         $this->assertTrue($usage->addBatch([[
             'tenant' => '1',
@@ -315,8 +315,10 @@ class ClickHouseSchemaTest extends ClickHouseTestCase
 
         $usage->setup();
 
-        $this->assertStringContainsString('TTL toDateTime(time)', $this->showCreateFor($adapter, $eventsTable));
-        $this->assertStringContainsString('TTL toDateTime(time)', $this->showCreateFor($adapter, $dailyTable));
+        $this->assertStringContainsString('TTL (toStartOfMonth(time) + toIntervalMonth(1)) + toIntervalDay(30)', $this->showCreateFor($adapter, $eventsTable));
+        $this->assertStringContainsString('TTL (toStartOfMonth(time) + toIntervalMonth(1)) + toIntervalDay(30)', $this->showCreateFor($adapter, $dailyTable));
+        $this->assertStringContainsString('ttl_only_drop_parts = 1', $this->showCreateFor($adapter, $eventsTable));
+        $this->assertStringContainsString('ttl_only_drop_parts = 1', $this->showCreateFor($adapter, $dailyTable));
     }
 
     public function testMigrateConvergesColumnsThatPredateTheirTypeAndCodec(): void
@@ -537,8 +539,8 @@ class ClickHouseSchemaTest extends ClickHouseTestCase
 
         new Usage($adapter)->migrate();
 
-        $this->assertStringContainsString('TTL toDateTime(time) + toIntervalDay(30)', $this->showCreateFor($adapter, $eventsTable));
-        $this->assertStringContainsString('TTL toDateTime(time) + toIntervalDay(30)', $this->showCreateFor($adapter, $dailyTable));
+        $this->assertStringContainsString('TTL (toStartOfMonth(time) + toIntervalMonth(1)) + toIntervalDay(30)', $this->showCreateFor($adapter, $eventsTable));
+        $this->assertStringContainsString('TTL (toStartOfMonth(time) + toIntervalMonth(1)) + toIntervalDay(30)', $this->showCreateFor($adapter, $dailyTable));
         $this->assertStringNotContainsString('TTL', $this->showCreateFor($adapter, $gaugesTable));
     }
 
@@ -570,11 +572,13 @@ class ClickHouseSchemaTest extends ClickHouseTestCase
         $usage->setup();
 
         $eventsDdl = $this->showCreateFor($adapter, "`{$database}`.`{$eventsTable}`");
-        $this->assertStringContainsString('TTL toDateTime(time)', $eventsDdl);
+        $this->assertStringContainsString('TTL (toStartOfMonth(time) + toIntervalMonth(1)) + toIntervalDay(30)', $eventsDdl);
+        $this->assertStringContainsString('ttl_only_drop_parts = 1', $eventsDdl);
 
         // Aggregated daily table shares the same retention window.
         $dailyDdl = $this->showCreateFor($adapter, "`{$database}`.`{$dailyTable}`");
-        $this->assertStringContainsString('TTL toDateTime(time)', $dailyDdl);
+        $this->assertStringContainsString('TTL (toStartOfMonth(time) + toIntervalMonth(1)) + toIntervalDay(30)', $dailyDdl);
+        $this->assertStringContainsString('ttl_only_drop_parts = 1', $dailyDdl);
 
         // Gauges are point-in-time state and never carry a TTL.
         $gaugesDdl = $this->showCreateFor($adapter, "`{$database}`.`{$gaugesTable}`");

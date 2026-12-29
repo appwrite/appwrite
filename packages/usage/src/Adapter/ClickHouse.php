@@ -152,8 +152,8 @@ class ClickHouse extends SQL
 
     /**
      * Retention window in days. When set, setup() applies a TTL to the raw
-     * events and aggregated events_daily tables so rows older than the window
-     * are dropped by background merges. Gauges are left untouched. Null
+     * events and aggregated events_daily tables that drops a month once its
+     * last day is older than the window. Gauges are left untouched. Null
      * disables TTL (the default).
      */
     private readonly ?int $retention;
@@ -180,9 +180,10 @@ class ClickHouse extends SQL
      *   entry if the totals diverge by >1%. Use 0.01 for a production canary
      *   or 1.0 in CI.
      * @param  int|null  $retention  Retention window in days for the events and
-     *   events_daily tables. When set, setup() applies a TTL that drops rows
-     *   older than the window; gauges are left untouched. Null disables TTL
-     *   (default). Must be positive.
+     *   events_daily tables. When set, setup() applies a TTL that drops a month
+     *   once its last day is older than the window, so a row is kept for up to a
+     *   month longer; gauges are left untouched. Null disables TTL (default).
+     *   Must be positive.
      */
     public function __construct(
         string $host,
@@ -1856,9 +1857,15 @@ class ClickHouse extends SQL
         }
     }
 
+    /**
+     * Every row of a monthly partition expires at the same moment. With
+     * ttl_only_drop_parts, ClickHouse then drops the parts whole. A per-row
+     * expiry rewrites the partition each time some of its rows expire, and
+     * rebuilds every projection from the rows that are left.
+     */
     private function getRetentionExpression(): string
     {
-        return "toDateTime(time) + INTERVAL {$this->retention} DAY";
+        return "toStartOfMonth(time) + INTERVAL 1 MONTH + INTERVAL {$this->retention} DAY";
     }
 
     /**
@@ -1866,8 +1873,8 @@ class ClickHouse extends SQL
      * ALTER. CREATE TABLE IF NOT EXISTS won't add a TTL to an existing table,
      * and MODIFY TTL is a no-op when unchanged, so setup() stays re-runnable.
      * The raw events and aggregated events_daily tables share the same window;
-     * gauges are left untouched. materialize_ttl_after_modify = 0 defers the
-     * purge to background merges rather than an immediate mutation.
+     * gauges are left untouched. materialize_ttl_after_modify = 0 leaves the
+     * expiry stored in existing parts as it is, so no mutation runs here.
      *
      * @throws Exception
      */
@@ -1877,6 +1884,7 @@ class ClickHouse extends SQL
             . '.' . $this->escapeIdentifier($tableName);
 
         if ($this->retention !== null) {
+            $this->query("ALTER TABLE {$escapedTable} MODIFY SETTING ttl_only_drop_parts = 1");
             $this->query(
                 "ALTER TABLE {$escapedTable} "
                 . 'MODIFY TTL ' . $this->getRetentionExpression() . ' '
@@ -2335,7 +2343,11 @@ class ClickHouse extends SQL
         $table->engine(Engine::MergeTree)
             ->orderBy($this->sharedTables ? ['tenant', 'metric', 'time', 'id'] : ['metric', 'time', 'id'])
             ->partitionBy('toYYYYMM(time)')
-            ->settings(['index_granularity' => 8192, 'allow_nullable_key' => 1]);
+            ->settings([
+                'index_granularity' => 8192,
+                'allow_nullable_key' => 1,
+                ...($type === Usage::TYPE_EVENT ? ['ttl_only_drop_parts' => 1] : []),
+            ]);
 
         if ($type === Usage::TYPE_EVENT) {
             $this->declareRetention($table);
@@ -2429,7 +2441,7 @@ class ClickHouse extends SQL
         $table->engine(Engine::SummingMergeTree)
             ->orderBy($dailyOrderBy)
             ->partitionBy('toYYYYMM(time)')
-            ->settings(['index_granularity' => 8192, 'allow_nullable_key' => 1]);
+            ->settings(['index_granularity' => 8192, 'allow_nullable_key' => 1, 'ttl_only_drop_parts' => 1]);
 
         $this->declareRetention($table);
 
