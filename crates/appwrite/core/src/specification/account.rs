@@ -407,16 +407,15 @@ fn jwt() -> Model {
 
 fn integrity_token() -> Model {
     let mut model = Model::named("Integrity Token");
-    model.required("token", "string", "Integrity token. Send it in the X-Appwrite-Integrity header until it expires.", "", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c");
+    model.required(
+        "token",
+        "string",
+        "Integrity token. Send it in the X-Appwrite-Integrity header until it expires.",
+        "",
+        "eyJ0eXAiOiJpbnRlZ3JpdHkrand0IiwiYWxnIjoiUlMyNTYifQ.eyJzdWIiOiI1ZTVlYTVjMTY4OTdlIn0.c2lnbmF0dXJl",
+    );
     model.rules["token"]["format"] = json!("password");
     model.required("expire", "datetime", "Token expiration date in ISO 8601 format.", "", DATETIME);
-    model.required(
-        "ttl",
-        "integer",
-        "Token lifetime in seconds, so a client can refresh it without relying on its own clock.",
-        0,
-        3600,
-    );
     model
 }
 
@@ -437,7 +436,7 @@ fn integrity_challenge() -> Model {
         "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
     );
     model.required(
-        "cloudProjectNumber",
+        "googleProjectNumber",
         "string",
         "Google Cloud project number to prepare the standard Play Integrity request with.",
         "",
@@ -452,14 +451,9 @@ fn integrity_debug_token() -> Model {
     model.required("$id", "string", "Debug token ID.", "", "5e5ea5c16897e");
     model.required("$createdAt", "datetime", "Debug token creation date in ISO 8601 format.", "", DATETIME);
     model.required("name", "string", "Debug token name.", "", "Android emulator");
-    model.required(
-        "secret",
-        "string",
-        "Debug token secret, returned only when the token is created. Empty everywhere else.",
-        "",
-        "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-    );
-    model.rules["secret"]["format"] = json!("password");
+    model.required("expire", "datetime", "Debug token expiration date in ISO 8601 format.", "", DATETIME);
+    model.required("token", "string", "Integrity token to send in the X-Appwrite-Integrity header, returned only when the debug token is created. Empty everywhere else.", "", "eyJ0eXAiOiJpbnRlZ3JpdHkrand0IiwiYWxnIjoiUlMyNTYifQ.eyJzdWIiOiI1ZTVlYTVjMTY4OTdlIn0.c2lnbmF0dXJl");
+    model.rules["token"]["format"] = json!("password");
     model
 }
 

@@ -377,7 +377,7 @@ fn platform_android() -> Model {
         "",
         "play-integrity",
     );
-    model.required("cloudProjectNumber", "string", "Number of the Google Cloud project the app requests Play Integrity tokens with. Empty when Play Integrity is not set up.", "", "123456789012");
+    model.required("googleProjectNumber", "string", "Number of the Google Cloud project the app requests Play Integrity tokens with. Empty when Play Integrity is not set up.", "", "123456789012");
     model.required(
         "deviceIntegrity",
         "string",
