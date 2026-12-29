@@ -174,6 +174,11 @@ def differences(php, rust, prefix=''):
         yield prefix[:-1], f'write={shown(php)} dry run={shown(rust)}'
 
 
+# The message of a form that is not UTF-8. A live Rust API hands such a request to PHP
+# (`InvalidFormEncoding` in appwrite_core::unported); a dry run only says so.
+DECLINED_FORM = 'Form field names and text values must be valid UTF-8.'
+
+
 def passkey_option(answer, path):
     value = answer.get('body')
     for key in ('publicKey', *path):
@@ -194,7 +199,10 @@ def compared(write, dry, route):
     found = []
     if write.get('status') != dry.get('status'):
         found.append(('status', f"write={write.get('status')} dry run={dry.get('status')}"))
-    found.extend(differences(Scrub().value(write.get('body')), Scrub().value(dry.get('body')), 'body.'))
+    body = dry.get('body')
+    if write.get('status') == dry.get('status') == 400 and isinstance(body, dict) and body.get('message') == DECLINED_FORM:
+        return found
+    found.extend(differences(Scrub().value(write.get('body')), Scrub().value(body), 'body.'))
     if write.get('status') != 201 or dry.get('status') != 201:
         return found
     for path in DRAWN.get(route, []):
@@ -217,6 +225,11 @@ def lost_race(record, batch, route, prefix):
     won does. It lost when another write of its batch to the same route won with the very answer its
     own dry run gave (that write's dry run matching it), and it was answered otherwise."""
     dry = record['dryRun']
+    # A QR token is decided once, so of concurrent decisions all but one are refused, whoever made
+    # them and however they decided. Their answers name different deciders than the winner's.
+    if route == 'PATCH /v1/account/tokens/qr/:tokenId/status' and record.get('status') == 401 and dry.get('status') == 200:
+        return any(other is not record and other['path'] == record['path'] and other.get('status') == 200
+                   and not compared(other, other['dryRun'], route) for other in batch)
     for other in batch:
         if other is record or other['method'] != record['method']:
             continue
