@@ -23,7 +23,7 @@ pub async fn fill_enabled(config: &mut crate::config::Config) -> std::result::Re
         return Ok(());
     }
     let file = Path::new(&config.runtimes_file);
-    let unset = |ids: &[String]| ids.iter().all(|id| id.trim().is_empty());
+    let unset = |ids: &[String]| ids.iter().all(|id| matches!(id.trim(), "" | "0"));
     if !unset(&config.functions_runtimes) && !unset(&config.sites_runtimes) {
         return Ok(());
     }
