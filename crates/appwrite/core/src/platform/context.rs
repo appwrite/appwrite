@@ -266,6 +266,12 @@ impl Context {
         }
     }
 
+    /// The request's correlation ID (`X-Request-Id`, [`crate::request_id`]): empty only for a
+    /// request that did not come through the platform's service.
+    pub fn request_id(&self) -> &str {
+        self.request.header(crate::request_id::HEADER).unwrap_or_default()
+    }
+
     /// Keeps the request from PHP from here on ([`crate::fallback`]): what it declines after this
     /// is an error. An action calls it just before work PHP would do a second time if it served the
     /// request too, such as publishing a job that runs a function. The publish itself may fail
