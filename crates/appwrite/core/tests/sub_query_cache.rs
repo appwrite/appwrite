@@ -160,9 +160,15 @@ async fn check(files: &[&str], console: bool, collection: &str, key: &str, filte
         database("_7").await
     };
 
-    // First what the filter reads: it also runs for the document created below.
-    let schema = attributes(&[files[0], files[1], "projects"], related);
+    // First what the filter reads, and what the rows' own filters read: they also run for the documents
+    // created below.
+    let sources = [files[0], files[1], "projects"];
+    let schema = attributes(&sources, related);
     create(&db, related, schema.clone()).await;
+    for own in schema.iter().flat_map(|attribute| &attribute.filters).filter(|own| own.starts_with("subQuery")) {
+        let (nested, _) = reads(own);
+        create(&db, nested, attributes(&sources, nested)).await;
+    }
     if filter == "subQueryTopicTargets" {
         create(&db, "subscribers", attributes(files, "subscribers")).await;
     }

@@ -113,10 +113,15 @@ final class SubQueryCacheTest extends TestCase
         [$related, $link] = self::READS[$filter];
         $database = $set === 'console' ? $this->dbForPlatform : $this->project();
 
-        // First what the filter reads: it also runs for the document created below
+        // First what the filter reads, and what the rows' own filters read: they also run for the documents created below
         $collections = Config::getParam('collections', []);
         $schema = $collections[$set][$related] ?? $collections['projects'][$related];
         $this->create($database, $related, $schema['attributes']);
+        foreach ($schema['attributes'] as $attribute) {
+            foreach (\array_intersect_key(self::READS, \array_flip($attribute->filters)) as [$nested]) {
+                $this->create($database, $nested, ($collections[$set][$nested] ?? $collections['projects'][$nested])['attributes']);
+            }
+        }
         if ($filter === 'subQueryTopicTargets') {
             $this->create($database, 'subscribers', $collections[$set]['subscribers']['attributes']);
         }
@@ -167,7 +172,8 @@ final class SubQueryCacheTest extends TestCase
         }
 
         [, $cacheKey] = $database->getCacheKeys($collection, 'parent');
-        $entry = \json_encode($this->cache->store[$cacheKey]['data'] ?? null, JSON_THROW_ON_ERROR);
+        // The cache lowercases its keys
+        $entry = \json_encode($this->cache->store[\strtolower($cacheKey)]['data'] ?? null, JSON_THROW_ON_ERROR);
         $this->assertStringContainsString('"child"', $entry, 'The document is cached with the rows nested in it');
         $this->assertStringNotContainsString('plaintext', $entry);
         $this->assertSame(\count($encrypted), \substr_count($entry, '\"iv\":'));
