@@ -615,6 +615,132 @@ async fn a_source_on_s3_is_read_through_a_url_that_outlives_the_encode() {
     assert!(source.path.contains("X-Amz-Expires=25200") && source.path.contains("film.mp4?"), "{}", source.path);
 }
 
+/// Answers S3 HEAD and GET until the listener is dropped.
+async fn serve_s3(listener: tokio::net::TcpListener, body: Vec<u8>) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    loop {
+        let Ok((mut stream, _)) = listener.accept().await else { return };
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            match stream.read_u8().await {
+                Ok(byte) => request.push(byte),
+                Err(_) => break,
+            }
+        }
+        let head = request.starts_with(b"HEAD ");
+        let payload = if head { &[][..] } else { body.as_slice() };
+        let response = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+        let _ = stream.write_all(response.as_bytes()).await;
+        let _ = stream.write_all(payload).await;
+    }
+}
+
+#[utopia_async::test]
+async fn a_source_is_located_for_every_way_it_can_be_stored() {
+    let bench = Bench::new(Some("exit 1")).await;
+    let scratch = bench.dir.path().join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let local = Local::new("/");
+    let api = Api { host: "", signing_key: "signing" };
+
+    let locate_local = async |fields: Json, contents: &[u8]| {
+        let path = bench.dir.path().join("uploads/source");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, contents).unwrap();
+        let mut fields = fields;
+        let file = fields.as_object_mut().unwrap();
+        file.insert("$id".into(), json!("f1"));
+        file.insert("path".into(), json!(path));
+        file.insert("sizeOriginal".into(), json!(6));
+        let file = attributes(&fields);
+        let encryption =
+            Encryption { file: &file, project: "7", platform: &bench.platform, masters: bench.service.masters };
+        source::locate(&local, &encryption, &bench.project, &api, 21600, &scratch).await.unwrap()
+    };
+
+    let plain = locate_local(json!({}), b"a film").await;
+    assert_eq!((plain.read, plain.why.as_str()), ("local", "stored as is on a local device"));
+    assert_eq!(std::fs::read_to_string(&plain.path).unwrap(), "a film");
+
+    let whole = |version: &str, tag: &str| {
+        json!({
+            "openSSLCipher": "aes-128-gcm", "openSSLVersion": version, "openSSLIV": "6162636465666768696a6b6c",
+            "openSSLTag": tag,
+        })
+    };
+    let cipher = Cipher::generate();
+    let wrapped = STANDARD.encode(cipher.wrap(MASTERS[0].as_bytes()).unwrap());
+    let gzip = Gzip.compress(b"a film").unwrap();
+    let zstd = Zstd::default().compress(b"a film").unwrap();
+    let sealed_gzip = cipher.encrypt(&gzip, 0, true).unwrap();
+
+    for (fields, contents, why) in [
+        (whole("1", "a4bcd4a310f072cdcc0aa8bc751c7008"), b"7LiTvjyi".as_slice(), "encrypted whole, not in segments"),
+        (json!({"algorithm": "gzip"}), gzip.as_slice(), "compressed with gzip"),
+        (json!({"algorithm": "zstd"}), zstd.as_slice(), "compressed with zstd"),
+        (
+            json!({"openSSLCipher": Cipher::NAME, "algorithm": "gzip", "metadata": {"encryption": {"key": wrapped.clone(), "version": "1"}}}),
+            sealed_gzip.as_slice(),
+            "encrypted, and compressed with gzip",
+        ),
+    ] {
+        let source = locate_local(fields, contents).await;
+        assert_eq!((source.read, source.why.as_str()), ("copy", why));
+        assert_eq!(std::fs::read_to_string(&source.path).unwrap(), "a film");
+    }
+
+    let segmented = cipher.encrypt(b"a film", 0, true).unwrap();
+    let segmented_fields = json!({
+        "$id": "f1", "bucketId": "b1", "path": "bucket/film.mp4", "sizeOriginal": 6,
+        "openSSLCipher": Cipher::NAME, "metadata": {"encryption": {"key": wrapped, "version": "1"}},
+    });
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = listener.local_addr().unwrap().to_string();
+    let file = attributes(&segmented_fields);
+    let encryption =
+        Encryption { file: &file, project: "7", platform: &bench.platform, masters: bench.service.masters };
+    let api = Api { host: &host, signing_key: "signing" };
+    let device = S3::new("bucket", "key", "secret", "http://127.0.0.1:1", "us-east-1").unwrap();
+    let (source, _) = tokio::join!(
+        source::locate(&device, &encryption, &bench.project, &api, 21600, &scratch),
+        answer(listener, "206 Partial Content", "a")
+    );
+    let source = source.unwrap();
+    assert_eq!((source.read, source.refused), ("appwrite", false));
+    assert!(source.path.contains("/v1/storage/buckets/b1/files/f1/download"), "{}", source.path);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let device =
+        S3::new("bucket", "key", "secret", &format!("http://{}", listener.local_addr().unwrap()), "us-east-1").unwrap();
+    let file = attributes(&json!({"$id": "f1", "path": "bucket/film.mp4"}));
+    let encryption =
+        Encryption { file: &file, project: "7", platform: &bench.platform, masters: bench.service.masters };
+    let api = Api { host: "", signing_key: "signing" };
+    let server = tokio::spawn(serve_s3(listener, b"a film".to_vec()));
+    for (cap, why) in
+        [(0, "no encode timeout bounds a presigned URL"), (604_800, "the encode timeout outlasts a presigned URL")]
+    {
+        let source = source::locate(&device, &encryption, &bench.project, &api, cap, &scratch).await.unwrap();
+        assert_eq!((source.read, source.why.as_str()), ("copy", why));
+        assert_eq!(std::fs::read_to_string(&source.path).unwrap(), "a film");
+    }
+    server.abort();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let device =
+        S3::new("bucket", "key", "secret", &format!("http://{}", listener.local_addr().unwrap()), "us-east-1").unwrap();
+    let file = attributes(&segmented_fields);
+    let encryption =
+        Encryption { file: &file, project: "7", platform: &bench.platform, masters: bench.service.masters };
+    let api = Api { host: "", signing_key: "signing" };
+    let server = tokio::spawn(serve_s3(listener, segmented));
+    let source = source::locate(&device, &encryption, &bench.project, &api, 21600, &scratch).await.unwrap();
+    server.abort();
+    assert_eq!((source.read, source.why.as_str()), ("copy", "encrypted in segments, and no API host is set"));
+    assert_eq!(std::fs::read_to_string(&source.path).unwrap(), "a film");
+}
+
 #[utopia_async::test]
 async fn a_caption_that_is_neither_format_is_the_owner_s_to_fix() {
     let bench = Bench::new(Some("exit 1")).await;
