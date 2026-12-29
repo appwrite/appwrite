@@ -140,6 +140,16 @@ export function isNumericInlineFieldType(type: string): boolean {
   )
 }
 
+export function isTextInlineFieldType(type: string): boolean {
+  return (
+    type === 'string' ||
+    type === 'varchar' ||
+    type === 'text' ||
+    type === 'mediumtext' ||
+    type === 'longtext'
+  )
+}
+
 export function isDateTimeInlineFieldType(type: string): boolean {
   return type === 'datetime' || type === 'date'
 }
@@ -346,7 +356,7 @@ export function parseAndValidateInlineCellInput(
     (type === 'string' || type === 'varchar') &&
     col.size &&
     col.size > 0 &&
-    trimmed.length > col.size
+    raw.length > col.size
   ) {
     return {
       ok: false,
@@ -354,7 +364,7 @@ export function parseAndValidateInlineCellInput(
     }
   }
 
-  return { ok: true, value: trimmed }
+  return { ok: true, value: isTextInlineFieldType(type) ? raw : trimmed }
 }
 
 export function parseAndValidateInlineCellValue(
