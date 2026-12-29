@@ -570,11 +570,8 @@
         "graphql.query": [
             "query"
         ],
-        "integrity.createDebugToken": [
-            "secret"
-        ],
-        "integrity.createPlayIntegrityToken": [],
-        "integrity.updatePlayIntegrityToken": [
+        "integrity.createAndroidToken": [],
+        "integrity.updateAndroidToken": [
             "challengeId",
             "token"
         ],
@@ -2422,6 +2419,18 @@
         "graphql.query": [
             "query"
         ],
+        "integrity.createDebugToken": [
+            "debugTokenId",
+            "name",
+            "expire"
+        ],
+        "integrity.deleteDebugToken": [
+            "debugTokenId"
+        ],
+        "integrity.listDebugTokens": [
+            "queries",
+            "total"
+        ],
         "locale.get": [],
         "locale.listCodes": [
             "total",
@@ -3280,7 +3289,11 @@
             "platformId",
             "name",
             "applicationId",
-            "fingerprints"
+            "fingerprints",
+            "serviceAccountJSON",
+            "googleProjectNumber",
+            "deviceIntegrity",
+            "allowUnrecognizedVersion"
         ],
         "project.createApplePlatform": [
             "platformId",
@@ -3297,10 +3310,6 @@
             "scopes",
             "expire",
             "description"
-        ],
-        "project.createIntegrityDebugToken": [
-            "debugTokenId",
-            "name"
         ],
         "project.createLinuxPlatform": [
             "platformId",
@@ -3343,9 +3352,6 @@
         "project.delete": [],
         "project.deleteKey": [
             "keyId"
-        ],
-        "project.deleteIntegrityDebugToken": [
-            "debugTokenId"
         ],
         "project.deleteMockPhone": [
             "number"
@@ -3396,10 +3402,6 @@
             "queries",
             "total"
         ],
-        "project.listIntegrityDebugTokens": [
-            "queries",
-            "total"
-        ],
         "project.listMockPhones": [
             "queries",
             "total"
@@ -3428,12 +3430,9 @@
             "platformId",
             "name",
             "applicationId",
-            "fingerprints"
-        ],
-        "project.updateAndroidPlatformIntegrity": [
-            "platformId",
+            "fingerprints",
             "serviceAccountJSON",
-            "cloudProjectNumber",
+            "googleProjectNumber",
             "deviceIntegrity",
             "allowUnrecognizedVersion"
         ],
@@ -7065,6 +7064,18 @@
         "graphql.query": [
             "query"
         ],
+        "integrity.createDebugToken": [
+            "debugTokenId",
+            "name",
+            "expire"
+        ],
+        "integrity.deleteDebugToken": [
+            "debugTokenId"
+        ],
+        "integrity.listDebugTokens": [
+            "queries",
+            "total"
+        ],
         "locale.get": [],
         "locale.listCodes": [
             "total",
@@ -7883,7 +7894,11 @@
             "platformId",
             "name",
             "applicationId",
-            "fingerprints"
+            "fingerprints",
+            "serviceAccountJSON",
+            "googleProjectNumber",
+            "deviceIntegrity",
+            "allowUnrecognizedVersion"
         ],
         "project.createApplePlatform": [
             "platformId",
@@ -7893,10 +7908,6 @@
         "project.createEphemeralKey": [
             "scopes",
             "duration"
-        ],
-        "project.createIntegrityDebugToken": [
-            "debugTokenId",
-            "name"
         ],
         "project.createLinuxPlatform": [
             "platformId",
@@ -7939,9 +7950,6 @@
         "project.delete": [],
         "project.deleteKey": [
             "keyId"
-        ],
-        "project.deleteIntegrityDebugToken": [
-            "debugTokenId"
         ],
         "project.deleteMockPhone": [
             "number"
@@ -7992,10 +8000,6 @@
             "queries",
             "total"
         ],
-        "project.listIntegrityDebugTokens": [
-            "queries",
-            "total"
-        ],
         "project.listMockPhones": [
             "queries",
             "total"
@@ -8024,12 +8028,9 @@
             "platformId",
             "name",
             "applicationId",
-            "fingerprints"
-        ],
-        "project.updateAndroidPlatformIntegrity": [
-            "platformId",
+            "fingerprints",
             "serviceAccountJSON",
-            "cloudProjectNumber",
+            "googleProjectNumber",
             "deviceIntegrity",
             "allowUnrecognizedVersion"
         ],
