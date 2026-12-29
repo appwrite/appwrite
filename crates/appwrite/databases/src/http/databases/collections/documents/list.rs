@@ -276,7 +276,27 @@ pub(crate) async fn list(
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata.clone()))?;
 
+    // The edition hears of a read the database stopped at its time limit (`Hooks::query_timeout`).
+    let timeout_ms = databases_db.adapter().timeouts().map_or(0, |timeouts| timeouts.timeout(Event::All));
+    let stopped = |context: &ActionContext<'_>,
+                   error: &utopia_database::Error,
+                   stage: &'static str,
+                   since: Instant,
+                   queries: &[Query]| {
+        if error.kind() == Failure::Timeout {
+            context.query_timeout(&TimedOutQuery {
+                duration_ms: since.elapsed().as_secs_f64() * 1000.0,
+                timeout_ms,
+                stage,
+                database: &parents.database,
+                collection: &parents.collection,
+                queries,
+            });
+        }
+    };
+
     if let Some(id) = cursor_id(&queries)? {
+        let looked_up = Instant::now();
         let cursor = queries.iter().find(|q| matches!(q.method(), Method::CursorAfter | Method::CursorBefore));
         let direction = match cursor.map(|q| q.method()) {
             Some(Method::CursorBefore) => CursorDirection::Before,
@@ -295,16 +315,19 @@ pub(crate) async fn list(
         // answers exactly like one that does not exist (`XList.php`).
         if !api::trusted(context) {
             let read = databases_db.get_document(&parents.table, &id, Vec::new(), false);
-            let readable = databases_db
-                .skip_relationships(read)
-                .await
-                .map_err(|e| tagged(context, api, Stage::Cursor, fail(e)))?;
+            let readable = databases_db.skip_relationships(read).await.map_err(|e| {
+                stopped(context, &e, "cursor", looked_up, &queries);
+                tagged(context, api, Stage::Cursor, fail(e))
+            })?;
             if readable.is_empty() {
                 return Err(not_found());
             }
         }
         let resolved = databases_db.resolve_cursor(&parents.table, &id, direction, queries.clone()).await;
-        let document = resolved.map_err(|e| tagged(context, api, Stage::Cursor, fail(e)))?;
+        let document = resolved.map_err(|e| {
+            stopped(context, &e, "cursor", looked_up, &queries);
+            tagged(context, api, Stage::Cursor, fail(e))
+        })?;
         if document.is_empty() {
             return Err(not_found());
         }
@@ -324,19 +347,8 @@ pub(crate) async fn list(
     };
     let read = || read(&databases_db, &parents, &queries, parsed.is_aggregation(), selects);
     let count = || databases_db.count(&parents.table, queries.clone(), Some(LIMIT_COUNT));
-    // The edition hears of a page or count the database stopped at its time limit (`Hooks::query_timeout`).
-    let timeout_ms = databases_db.adapter().timeouts().map_or(0, |timeouts| timeouts.timeout(Event::All));
     let timed_out = |context: &ActionContext<'_>, error: &utopia_database::Error, stage: &'static str| {
-        if error.kind() == Failure::Timeout {
-            context.query_timeout(&TimedOutQuery {
-                duration_ms: started.elapsed().as_secs_f64() * 1000.0,
-                timeout_ms,
-                stage,
-                database: &parents.database,
-                collection: &parents.collection,
-                queries: &queries,
-            });
-        }
+        stopped(context, error, stage, started, &queries);
     };
 
     // A list within a transaction is never cached (`XList.php`).

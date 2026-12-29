@@ -961,10 +961,10 @@ impl appwrite_core::platform::Hooks for Slowed {
 /// A timeout `Hooks::query_timeout` was given: database, collection, stage, limit and number of queries.
 type Timeout = (String, String, &'static str, i64, usize);
 
-/// Times out the first list of `table` as [`TimesOut`] does, and records what
-/// `Hooks::query_timeout` and `Hooks::after_query` are given.
+/// Times out what `times_out` does, and records what `Hooks::query_timeout` and
+/// `Hooks::after_query` are given.
 struct Stopped {
-    times_out: std::sync::Arc<TimesOut>,
+    times_out: utopia_database::database::Hook,
     timeouts: std::sync::Mutex<Vec<Timeout>>,
     listed: std::sync::atomic::AtomicUsize,
 }
@@ -979,7 +979,7 @@ impl appwrite_core::platform::Hooks for Stopped {
             let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
             let opened = context.state.databases.tenant(&dsn, &context.project, context.authorization.clone())?;
             if let Some(db) = &opened {
-                db.add_hook(utopia_database::database::Hook::lifecycle(self.times_out.clone()))?;
+                db.add_hook(self.times_out.clone())?;
             }
             Ok(opened)
         })
@@ -1016,7 +1016,10 @@ async fn an_edition_sees_a_list_the_database_stopped() {
     let pools = support::pools("stopped").await;
     let seeded = support::seed(&pools).await;
     let hooks = std::sync::Arc::new(Stopped {
-        times_out: std::sync::Arc::new(TimesOut { table: seeded.books.clone(), left: 1.into() }),
+        times_out: utopia_database::database::Hook::lifecycle(std::sync::Arc::new(TimesOut {
+            table: seeded.books.clone(),
+            left: 1.into(),
+        })),
         timeouts: Default::default(),
         listed: Default::default(),
     });
@@ -1030,7 +1033,8 @@ async fn an_edition_sees_a_list_the_database_stopped() {
 
     let answer = support::get(&platform, &with(BOOKS, &[Query::limit(1)]), &keyed).await;
     assert_eq!((answer.status, answer.kind()), (408, "database_timeout"), "{}", answer.raw);
-    // The limit is the adapter's: these SQLite files have none, so it is 0 here.
+    // The limit is the adapter's: these SQLite files have none, so it is 0 here. `slow_answers.rs`
+    // reads one a server has.
     assert_eq!(*hooks.timeouts.lock().unwrap(), [("legacy".to_owned(), "books".to_owned(), "page", 0, 1)]);
     assert_eq!(hooks.listed.load(std::sync::atomic::Ordering::SeqCst), 0, "a stopped list was not read");
 
@@ -1042,6 +1046,67 @@ async fn an_edition_sees_a_list_the_database_stopped() {
     remove_databases("stopped");
 }
 
+/// Times out the read of `table` in the stage it holds, once.
+struct StopsAt {
+    table: String,
+    stage: std::sync::Mutex<Option<&'static str>>,
+}
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for StopsAt {
+    async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
+        use utopia_database::event::Domain;
+        let (stage, table) = match event {
+            Domain::DocumentRead { collection, .. } => ("cursor", collection),
+            Domain::DocumentFound { collection, .. } => ("page", collection),
+            Domain::DocumentCounted { collection, .. } => ("count", collection),
+            _ => return Ok(()),
+        };
+        if *table == self.table && self.stage.lock().unwrap().take_if(|at| *at == stage).is_some() {
+            return Err(utopia_database::Error::new(utopia_database::Kind::Timeout, "Query timed out"));
+        }
+        Ok(())
+    }
+}
+
+/// The edition is told which read of a list the database stopped: the document its cursor names,
+/// its page or its count, whether the list is cached or not.
+#[utopia_async::test]
+async fn an_edition_sees_which_read_of_a_list_the_database_stopped() {
+    let pools = support::pools("stopped-stages").await;
+    let seeded = support::seed(&pools).await;
+    let stops = std::sync::Arc::new(StopsAt { table: seeded.books.clone(), stage: Default::default() });
+    let hooks = std::sync::Arc::new(Stopped {
+        times_out: utopia_database::database::Hook::lifecycle(stops.clone()),
+        timeouts: Default::default(),
+        listed: Default::default(),
+    });
+    let redis = support::fake_redis(support::Commands::default());
+    let cache = std::sync::Arc::new(Hashes::default());
+    let platform = support::platform_with(&pools, cache, redis, None, "self-hosted", hooks.clone())
+        .await
+        .module(&appwrite_databases::Databases);
+    let key = key(&["documents.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let after = with_json(BOOKS, &[&cursor("cursorAfter", "b1")]);
+
+    for (stage, target, queries) in [
+        ("cursor", after.clone(), 1),
+        ("page", after, 1),
+        ("count", BOOKS.to_owned(), 0),
+        ("page", format!("{BOOKS}?ttl=60"), 0),
+        ("count", format!("{BOOKS}?ttl=60"), 0),
+    ] {
+        *stops.stage.lock().unwrap() = Some(stage);
+        let answer = support::get(&platform, &target, &keyed).await;
+        assert_eq!((answer.status, answer.kind()), (408, "database_timeout"), "{stage} {target}: {}", answer.raw);
+        let told = std::mem::take(&mut *hooks.timeouts.lock().unwrap());
+        assert_eq!(told, [("legacy".to_owned(), "books".to_owned(), stage, 0, queries)], "{target}");
+        assert_eq!(hooks.listed.load(std::sync::atomic::Ordering::SeqCst), 0, "{stage} {target}");
+    }
+    remove_databases("stopped-stages");
+}
+
 /// A list over a transaction's staged rows is stopped by the database as any other, and the edition
 /// is told of it as of the others.
 #[utopia_async::test]
@@ -1050,7 +1115,10 @@ async fn an_edition_sees_a_transaction_list_the_database_stopped() {
     let seeded = support::seed(&pools).await;
     support::transaction_collections(&seeded.db).await;
     let hooks = std::sync::Arc::new(Stopped {
-        times_out: std::sync::Arc::new(TimesOut { table: seeded.books.clone(), left: 1.into() }),
+        times_out: utopia_database::database::Hook::lifecycle(std::sync::Arc::new(TimesOut {
+            table: seeded.books.clone(),
+            left: 1.into(),
+        })),
         timeouts: Default::default(),
         listed: Default::default(),
     });

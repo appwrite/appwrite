@@ -1312,18 +1312,18 @@ pub struct ListedQuery<'a> {
 /// A list of a database's documents the database stopped at its time limit, as
 /// [`Hooks::query_timeout`] sees it.
 pub struct TimedOutQuery<'a> {
-    /// How long the list had run, in milliseconds.
+    /// How long the list had run, in milliseconds; for `cursor`, how long its lookup had.
     pub duration_ms: f64,
     /// The limit the database stopped it at, in milliseconds (`x-appwrite-timeout` in development).
     pub timeout_ms: i64,
-    /// What was being read when it stopped: `page` or `count`, or `transaction` for a list over a
-    /// transaction's staged rows, whose reads are one.
+    /// What was being read when it stopped: `cursor` for the document a cursor names, `page` or
+    /// `count`, or `transaction` for a list over a transaction's staged rows, whose reads are one.
     pub stage: &'static str,
     /// The database (`databases` document).
     pub database: &'a utopia_database::Document,
     /// The collection or table (`database_<sequence>` document).
     pub collection: &'a utopia_database::Document,
-    /// The parsed queries, the cursor resolved to its document.
+    /// The parsed queries, the cursor resolved to its document except in stage `cursor`.
     pub queries: &'a [utopia_database::Query],
 }
 
