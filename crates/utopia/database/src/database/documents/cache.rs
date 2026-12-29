@@ -507,6 +507,10 @@ impl Database {
     /// cast, checked for TTL expiry and for read permission. The result is not cached
     /// when the callback decoded values of an `encrypt` filter, nor inside a filter.
     ///
+    /// The callback must not decode such values in a task spawned without
+    /// [`inherit`](crate::state::inherit): that is not noticed, and a result
+    /// holding them is cached decoded.
+    ///
     /// Fails ([`crate::Kind::Authorization`]) when cached documents belong
     /// to a collection the roles cannot read.
     pub async fn with_cache<F, Fut>(&self, key: &str, callback: F, hash: Option<&str>) -> Result<Value>
