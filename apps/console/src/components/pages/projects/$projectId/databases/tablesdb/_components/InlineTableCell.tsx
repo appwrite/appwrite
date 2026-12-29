@@ -85,7 +85,8 @@ export function InlineTableCell({
   const [isEditing, setIsEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [validationError, setValidationError] = useState<string | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
+  const initialDraftRef = useRef('')
   const editContainerRef = useRef<HTMLDivElement>(null)
   const commitLocalEditRef = useRef<() => boolean>(() => false)
 
@@ -130,7 +131,13 @@ export function InlineTableCell({
           commit: () => commitLocalEditRef.current(),
         }) ?? true
       if (!started) return
-      setDraft(valueToInlineEditString(displayValue, resolvedColumnInfo, columnKey))
+      const value = valueToInlineEditString(
+        displayValue,
+        resolvedColumnInfo,
+        columnKey,
+      )
+      initialDraftRef.current = value
+      setDraft(value)
       setIsEditing(true)
     },
     [
@@ -146,8 +153,11 @@ export function InlineTableCell({
   )
 
   const commitLocalEdit = useCallback((): boolean => {
-    if (!editSession) {
+    // Parsing can rewrite a value, so an untouched draft is not an edit.
+    if (!editSession || draft === initialDraftRef.current) {
+      setValidationError(null)
       setIsEditing(false)
+      editSession?.endInlineEdit(tableId, rowId, columnKey)
       return true
     }
 
@@ -327,7 +337,7 @@ export function InlineTableCell({
             }}
           />
           <span className="text-[11px] text-muted-foreground">
-            {boolValue ? 'true' : 'false'}
+            {draft === '' ? 'NULL' : boolValue ? 'true' : 'false'}
           </span>
           <button
             type="button"

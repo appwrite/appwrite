@@ -69,7 +69,8 @@ export function MysqlInlineTableCell({
   const [isEditing, setIsEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [validationError, setValidationError] = useState<string | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
+  const initialDraftRef = useRef('')
   const editContainerRef = useRef<HTMLDivElement>(null)
   const commitLocalEditRef = useRef<() => boolean>(() => false)
 
@@ -120,7 +121,9 @@ export function MysqlInlineTableCell({
           commit: () => commitLocalEditRef.current(),
         }) ?? true
       if (!started) return
-      setDraft(valueToMysqlEditString(displayValue, meta))
+      const value = valueToMysqlEditString(displayValue, meta)
+      initialDraftRef.current = value
+      setDraft(value)
       setIsEditing(true)
     },
     [
@@ -136,8 +139,11 @@ export function MysqlInlineTableCell({
   )
 
   const commitLocalEdit = useCallback((): boolean => {
-    if (!editSession) {
+    // Parsing can rewrite a value, so an untouched draft is not an edit.
+    if (!editSession || draft === initialDraftRef.current) {
+      setValidationError(null)
       setIsEditing(false)
+      editSession?.endInlineEdit(tableId, rowKey, column.column_name)
       return true
     }
 
