@@ -83,16 +83,30 @@ fn cursor_value(cursor: &Array, attribute: &str) -> Value {
     cursor.get_str(attribute).cloned().unwrap_or(Value::Null)
 }
 
-/// A cursor value as `Query::lessThan()` / `greaterThan()` take it
-/// (`string|int|float|bool`). `Utopia\Query\Query` is the utopia extension's
-/// class, which refuses `null`, a list and an object with a `TypeError`
-/// before the statement is built (`crates/extension/src/query/value.rs`,
-/// `scalar()`).
-fn comparable(value: &Value) -> Result<utopia_query::Value> {
-    if matches!(value, Value::Null | Value::Array(_) | Value::Object(_) | Value::Ext(_)) {
-        return Err(crate::error::Error::new(
-            crate::error::Kind::TypeError,
-            "Argument must be of type string|int|float|bool",
+/// Whether a cursor value is the `string|int|float|bool` a comparison takes.
+fn is_comparable(value: &Value) -> bool {
+    !matches!(value, Value::Null | Value::Array(_) | Value::Object(_) | Value::Ext(_))
+}
+
+/// A cursor value as `Query::lessThan()` / `greaterThan()` take it. `Utopia\Query\Query` is the utopia
+/// extension's class, which refuses any other value with a `TypeError` before the statement is built
+/// (`crates/extension/src/query/value.rs`, `scalar()`).
+fn sequence_value(value: &Value) -> Result<utopia_query::Value> {
+    if !is_comparable(value) {
+        return Err(Error::new(crate::Kind::TypeError, "Argument must be of type string|int|float|bool"));
+    }
+    Ok(crate::value::to_query(value))
+}
+
+/// A cursor value as `SQL::cursorComparison()` takes it: PHP refuses any other with its own `TypeError`.
+fn comparison_value(value: &Value) -> Result<utopia_query::Value> {
+    if !is_comparable(value) {
+        return Err(Error::new(
+            crate::Kind::TypeError,
+            format!(
+                "Utopia\\Database\\Adapter\\SQL::cursorComparison(): Argument #2 ($value) must be of type string|int|float|bool, {} given, called in /usr/src/code/vendor/utopia-php/database/src/Database/Adapter/SQL.php on line 5940",
+                value.debug_type()
+            ),
         ));
     }
     Ok(crate::value::to_query(value))
@@ -284,7 +298,7 @@ impl Sql {
             let internal = self.qualify_order_attribute(original, join_aliases);
 
             if !nullable && order_attributes.len() == 1 && i == 0 && original == crate::document::SEQUENCE {
-                let value = comparable(&cursor_value(cursor, original))?;
+                let value = sequence_value(&cursor_value(cursor, original))?;
                 conditions.push(wrap(if direction == OrderDirection::Desc {
                     utopia_query::Query::less_than(internal, value)
                 } else {
@@ -305,7 +319,7 @@ impl Sql {
                     None => continue,
                 }
             } else {
-                let value = comparable(&value)?;
+                let value = comparison_value(&value)?;
                 and.push(wrap(if direction == OrderDirection::Desc {
                     utopia_query::Query::less_than(internal, value)
                 } else {

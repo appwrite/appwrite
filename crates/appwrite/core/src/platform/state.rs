@@ -128,6 +128,7 @@ pub struct State {
     pub unported: Counter,
     /// The database connections each project's lists hold ([`crate::share`]).
     pub shares: crate::share::Shares,
+    pub(crate) compute_lists: Option<Arc<crate::share::ComputeLists>>,
     /// `fallback.requests` ([`crate::fallback`]).
     pub fallback: Counter,
     /// The work done after the answers, which a stopping process finishes ([`crate::jobs`]).
@@ -329,6 +330,8 @@ impl State {
         self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
         self.shares = crate::share::Shares::with_percent(&*telemetry, self.config.db_project_share_percent);
+        self.compute_lists = (!self.is_shadow() && self.config.telemetry_endpoint.is_some())
+            .then(|| Arc::new(crate::share::ComputeLists::new(&*telemetry)));
         self.fallback = fallback(&*telemetry);
         if let Some(shadow) = &self.shadow {
             shadow.set_telemetry(&*telemetry);
@@ -490,6 +493,7 @@ impl State {
             dry_run_results: dry_run_results(&NoTelemetry),
             write_results: write_results(&NoTelemetry),
             execution_list_reads: None,
+            compute_lists: None,
             unported: unported(&NoTelemetry),
             jobs: crate::jobs::Jobs::default(),
             cleanups: crate::cleanups::Cleanups::default(),

@@ -531,7 +531,7 @@ final class EncryptionProjectKeysTest extends TestCase
         foreach (['not json', '""', '"text"', 'false'] as $plain) {
             $this->setSmtp($stored = $this->legacy($plain));
 
-            $this->assertIncomplete('1 rows were skipped and stay on the server key: projects 1.');
+            $this->assertIncomplete('1 rows were skipped, nothing in them was moved: projects 1.');
 
             $this->assertSame($stored, $this->envelopeRaw($this->dbForPlatform, 'projects', 'project', 'smtp'), $plain);
         }
@@ -554,7 +554,7 @@ final class EncryptionProjectKeysTest extends TestCase
             $adapter->updateDocument($collection, $id, new Document([...$adapter->getDocument($collection, $id)->getArrayCopy(), 'secrets' => $secrets]), true);
         }
 
-        $this->assertIncomplete('1 rows were skipped and stay on the server key: identities 1.');
+        $this->assertIncomplete('1 rows were skipped, nothing in them was moved: identities 1.');
 
         $this->assertSame($broken, $this->envelopeRaw($this->dbForProject, 'identities', 'broken', 'secrets'));
         $this->assertSame(['a' => 1], $this->dbForProject->getDocument('identities', 'sound')->getAttribute('secrets'));
@@ -573,12 +573,12 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->raw($this->dbForProject, 'variables', ['$id' => 'broken', 'value' => $broken]);
         $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
 
-        $this->assertIncomplete('1 rows were skipped and stay on the server key: variables 1.');
+        $this->assertIncomplete('1 rows were skipped, nothing in them was moved: variables 1.');
 
         $this->assertSame($broken, $this->envelopeRaw($this->dbForProject, 'variables', 'broken', 'value'));
         // The run goes on past it, and one with nothing else to move still fails
         $this->assertSame('one', $this->dbForProject->getDocument('variables', 'first')->getAttribute('value'));
-        $this->assertIncomplete('1 rows were skipped and stay on the server key: variables 1.');
+        $this->assertIncomplete('1 rows were skipped, nothing in them was moved: variables 1.');
     }
 
     public function testAnEncryptedEmptyValueMovesAndStaysEmpty(): void
@@ -610,6 +610,26 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame('{}', $this->envelopeRaw($this->dbForProject, 'variables', 'empty', 'value'));
     }
 
+    public function testAValueThatIsNotEncryptedFailsTheRunOnItsOwn(): void
+    {
+        // Nothing beside it is left to move: a plain text, and an envelope without its tag
+        $broken = (string) \json_encode(\array_diff_key((array) \json_decode($this->legacy('one'), true), ['tag' => '']));
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'plain', 'value' => 'plain']);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'broken', 'value' => $broken]);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'sound', 'value' => $this->legacy('two')]);
+        // A platform row is read on the console's walk and on its project's, and counted once
+        $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'plain', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => 'plain']);
+        // One without an owning project is only read on the console's
+        $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'unowned', 'projectInternalId' => null, 'httpPass' => 'plain']);
+
+        $this->assertIncomplete('4 rows were skipped, nothing in them was moved: webhooks 2, variables 2.');
+
+        $this->assertSame('plain', $this->envelopeRaw($this->dbForProject, 'variables', 'plain', 'value'));
+        $this->assertSame($broken, $this->envelopeRaw($this->dbForProject, 'variables', 'broken', 'value'));
+        $this->assertSame('two', $this->dbForProject->getDocument('variables', 'sound')->getAttribute('value'));
+        $this->assertSame('plain', $this->envelopeRaw($this->dbForPlatform, 'webhooks', 'plain', 'httpPass'));
+    }
+
     public function testARowThatAlsoHoldsAnUnencryptedEmptyValueIsLeftAsItIs(): void
     {
         // Only a project's row may hold an empty value as it is: anywhere else it does not decrypt, and a row is encoded whole
@@ -627,7 +647,7 @@ final class EncryptionProjectKeysTest extends TestCase
         }
         $this->raw($this->dbForProject, 'variables', ['$id' => 'last', 'value' => $this->legacy('last')]);
 
-        $this->assertIncomplete('3 rows were skipped and stay on the server key: identities 3.');
+        $this->assertIncomplete('3 rows were skipped, nothing in them was moved: identities 3.');
 
         foreach (['text' => ['refresh', ''], 'list' => ['secrets', '[]'], 'object' => ['secrets', '{}']] as $id => [$attribute, $empty]) {
             $this->assertSame($token, $this->envelopeRaw($this->dbForProject, 'identities', $id, 'token'), $id);

@@ -95,6 +95,7 @@ import {
   serializeRuntimeConfig,
   shouldWarnAboutMissingAppwriteEndpoint,
 } from './src/lib/runtime-config-shared.ts'
+import { isConsoleHost, readHostSplit } from './src/lib/console-host-split.ts'
 import {
   applyNoIndexResponseHeaders,
   getCanonicalHostRedirectResponse,
@@ -163,6 +164,19 @@ const PRE_LAUNCH_PRERENDER_ALLOWED = new Set([
   '/cookies',
 ])
 const MARKDOWN_TWIN_PAGE_SET = new Set<string>(MARKDOWN_TWIN_PAGES)
+const HOST_SPLIT = readHostSplit(RUNTIME_CONFIG)
+
+/**
+ * Prerendered pages are website pages. On the Console host of a split they go
+ * through SSR instead, whose root route sends them to the website host
+ * (src/lib/console-host-split.ts).
+ */
+function isConsoleHostRequest(req: Request): boolean {
+  return isConsoleHost(
+    HOST_SPLIT,
+    getRequestHostFromHeaders(req.headers, req.url),
+  )
+}
 
 function isBlogIndexOrPaginationPath(urlPath: string): boolean {
   if (urlPath === '/blog') return true
@@ -182,6 +196,7 @@ function shouldBypassPrerenderedMarketingRoute(
 ): boolean {
   if (req.method !== 'GET' && req.method !== 'HEAD') return true
   if (SELF_HOSTED_PROFILE) return true
+  if (isConsoleHostRequest(req)) return true
   if (PRE_LAUNCH_ENABLED && !PRE_LAUNCH_PRERENDER_ALLOWED.has(urlPath)) {
     return true
   }
@@ -208,6 +223,7 @@ function shouldBypassPrerenderedMarketingRoute(
 
 function shouldBypassPrerenderedInitRoute(req: Request): boolean {
   if (req.method !== 'GET' && req.method !== 'HEAD') return true
+  if (isConsoleHostRequest(req)) return true
   return (req.headers.get('cookie') ?? '').includes('debug_console_profile=')
 }
 

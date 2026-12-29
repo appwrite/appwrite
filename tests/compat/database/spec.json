@@ -22,6 +22,13 @@
     "ops": {},
     "generators": {},
     "waivers": {
+        "Utopia\\Database\\Cache\\Repeater::add": "Internal cache retry queue. Rust queues pending purges in database/documents/repeats.rs",
+        "Utopia\\Database\\Cache\\Repeater::count": "PHP worker shutdown checks the process-local queue before draining it",
+        "Utopia\\Database\\Cache\\Repeater::finish": "PHP worker and CLI shutdown drain the Swoole retry queue",
+        "Utopia\\Database\\Cache\\Repeater::holds": "Internal cache read check. Rust checks pending purges in repeats::waits",
+        "Utopia\\Database\\Cache\\Unpurged::__construct": "Internal cache retry record. Rust builds a Purge in database/documents/repeats.rs",
+        "Utopia\\Database\\Cache\\Unpurged::purge": "Internal document retry handled by the document branch of Purge::run in Rust",
+        "Utopia\\Database\\Cache\\Unpurged::retire": "Internal collection retry handled by the collection branch of Purge::run in Rust",
         "Utopia\\Database\\Preimage::*": "Hook\\Preimages: not yet ported (https://github.com/appwrite/appwrite/issues/16630). Only Cloud's PHP write-shadow Capture registers it, and Rust is the replay target, not a recorder",
         "Utopia\\Database\\PDO::*": "PHP runtime plumbing: a PDO wrapper that reconnects; the Rust adapters own their connections (reconnect behaviour is converted with Adapter::reconnect)",
         "Utopia\\Database\\Adapter\\SQL\\Plan::__construct": "Accessors subsumed by Rust types: the readonly value SQL::plan() builds for find(), count() and sum(), which no caller constructs; its effect is covered by their cases",
