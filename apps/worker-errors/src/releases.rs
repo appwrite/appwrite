@@ -10,14 +10,12 @@ use utopia_database::value::to_text;
 use utopia_database::{Database, Document, Kind, Query, id};
 
 const COLLECTION: &str = "errorReleases";
-/// `errorReleases.version` and `errorIssues.firstRelease`/`lastRelease` hold this many characters.
-pub const VERSION: usize = 128;
 const CACHED: usize = 10_000;
 
 /// What an event's release resolves to.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Release {
-    /// `errorReleases.version`: the event's release, cut to fit.
+    /// `errorReleases.version`: the event's release.
     pub version: String,
     pub environment: String,
     pub deployment_id: String,
@@ -32,7 +30,7 @@ pub struct Releases {
 impl Releases {
     /// The event's release, created when it is new. `project` is the project's sequence.
     pub async fn resolve(&self, db: &Database, project: &str, event: &Event) -> utopia_database::Result<Release> {
-        let version = clip(&event.release, VERSION);
+        let version = event.release.clone();
         if version.is_empty() {
             return Ok(Release { environment: event.environment.clone(), ..Release::default() });
         }
@@ -95,7 +93,7 @@ impl Releases {
 
 /// The ordinal of `version` in any environment, `None` when it has no release.
 pub async fn ordinal_of(db: &Database, version: &str) -> utopia_database::Result<Option<i64>> {
-    let release = db.find_one(COLLECTION, vec![Query::equal("version", [clip(version, VERSION).as_str()])]).await?;
+    let release = db.find_one(COLLECTION, vec![Query::equal("version", [version])]).await?;
     Ok((!release.is_empty()).then(|| release.get("ordinal").map(to_text).and_then(|o| o.parse().ok()).unwrap_or(0)))
 }
 
