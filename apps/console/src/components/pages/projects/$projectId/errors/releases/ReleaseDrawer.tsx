@@ -164,7 +164,8 @@ export function ReleaseDrawer({
                   value={form.dateReleased}
                   onChange={(value) => set('dateReleased', value)}
                   timeZoneMode="preferred"
-                  clearable
+                  // The API keeps a stored date when sent none, so only a new release can leave it empty.
+                  clearable={!release}
                   className="w-full"
                 />
                 <p className="text-[12px] text-muted-foreground">

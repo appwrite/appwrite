@@ -78,6 +78,8 @@ export function View({
       onSuccess: () => {
         toast.success(t('Release deleted'))
         setDeleting(null)
+        // The last release of a later page goes back a page, not to the empty state.
+        if (releases.length === 1 && page > 1) onPageChange(page - 1)
       },
       onError: (error) => toast.error(getErrorMessage(error)),
     })
