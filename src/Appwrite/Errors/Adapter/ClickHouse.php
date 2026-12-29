@@ -29,6 +29,11 @@ class ClickHouse extends Adapter
      */
     public const int ISSUE_HOURLY_RETENTION_DAYS = 400;
 
+    /**
+     * Recent insert blocks remembered on a non-replicated table, so a retried batch is not stored twice.
+     */
+    public const int DEDUPLICATION_WINDOW = 1000;
+
     private readonly RequestFactory $requestFactory;
 
     private ?string $host = null;
@@ -67,6 +72,9 @@ class ClickHouse extends Adapter
 
         $this->query("CREATE DATABASE IF NOT EXISTS {$database}");
         $replicated = $this->replicated() ? 'Replicated' : '';
+        // Replicated tables dedupe retried inserts already; plain ones only with this window. The hourly
+        // table needs it too, or a retried batch the events table drops is still counted by the view.
+        $deduplication = $replicated === '' ? ', non_replicated_deduplication_window = ' . self::DEDUPLICATION_WINDOW : '';
 
         // Retention is per row so an override (a plan, a project) needs no second table; a part
         // then mixes retentions, so expired rows are deleted instead of whole parts dropped.
@@ -121,7 +129,7 @@ class ClickHouse extends Adapter
             PARTITION BY toYYYYMM(`timestamp`)
             ORDER BY (`projectId`, `issueId`, `timestamp`, `eventId`)
             TTL toDateTime(`timestamp`) + toIntervalDay(`retentionDays`) WHERE `retentionDays` > 0
-            SETTINGS ttl_only_drop_parts = 0
+            SETTINGS ttl_only_drop_parts = 0{$deduplication}
             SQL);
 
         // CREATE TABLE IF NOT EXISTS keeps the first default, so a changed retention is applied here.
@@ -146,8 +154,15 @@ class ClickHouse extends Adapter
             PARTITION BY toYYYYMM(`hour`)
             ORDER BY (`projectId`, `issueId`, `hour`, `environment`, `release`)
             TTL `hour` + INTERVAL {$hourlyRetention} DAY
-            SETTINGS ttl_only_drop_parts = 1
+            SETTINGS ttl_only_drop_parts = 1{$deduplication}
             SQL);
+
+        // Tables created before the window was set get it here.
+        if ($replicated === '') {
+            foreach ([$events, $hourly] as $table) {
+                $this->query("ALTER TABLE {$table} MODIFY SETTING non_replicated_deduplication_window = " . self::DEDUPLICATION_WINDOW);
+            }
+        }
 
         // A view only sees rows inserted after it exists, so it is created before any event is written.
         // NULL (neither a user id nor an IP) is skipped by uniq.
