@@ -1337,6 +1337,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         lock(&self.last).as_ref().map_or("pool", |last| last.engine_name())
     }
 
+    fn read_pool_identity(&self) -> Option<usize> {
+        Some(self.read_pool().identity())
+    }
+
     fn spare_connections(&self) -> Option<Spare> {
         let pool = self.read_pool();
         let free = if self.pin().is_some() { 0 } else { pool.count() };

@@ -1,5 +1,5 @@
 {
-    "description": "File keys wrapped by a project key ({key, projectKey} in metadata.encryption), as Storage\\Encryption opens them. A key opens for any file of its project. `stored` is `content` encrypted by Storage\\Cipher with the file key.",
+    "description": "File keys wrapped by a project key ({key, projectKey} in metadata.encryption), as Storage\\Encryption and Rust storage write and open them. A key opens for any file of its project. `stored` is `content` encrypted by Storage\\Cipher with the file key.",
     "layout": "base64(iv[12] . aes-256-gcm(fileKey[32]) . tag[16])",
     "masterKey": {
         "variable": "_APP_OPENSSL_KEY_V3",
@@ -43,6 +43,32 @@
             "fileKey": "0123456789abcdeffedcba98765432100f1e2d3c4b5a69788796a5b4c3d2e1f0",
             "content": "pixels wrapped by a project key",
             "stored": "oLQEu9+n9GW7EGYUJ8DvI8cgXJ1vXQqSX82t+q1L//yPMCGLLcDAojFwH0uF/Uo/HzMxCmaLqD16p7o="
+        },
+        {
+            "name": "made by PHP's Storage\\Encryption::create()",
+            "projectInternalId": "1",
+            "fileId": "phpcreated",
+            "envelope": {
+                "key": "oRYIFNxNqaiD1DuCpGOd76tROSFyfnxdNy4/6ZrljJ6paiaL4GxQDfGKuuRibuvOjq+vD5icm6Kny7Sa",
+                "projectKey": "1:1"
+            },
+            "iv": "a1160814dc4da9a883d43b82",
+            "fileKey": "80907a43b51cde082e24ed16730f6f54c6de27e14b93ed0689a88a8b3c63ce9b",
+            "content": "pixels wrapped by php",
+            "stored": "OkCBQNzIFs39R64zXujAXJeh1UyAJp9haO7YEZyS4e4TRzryt56psy6ZzBb6blM3Xw=="
+        },
+        {
+            "name": "made by Rust's project_keys::new_file_key()",
+            "projectInternalId": "1",
+            "fileId": "rustcreated",
+            "envelope": {
+                "key": "/Lx9B+mnv2GwU4EQ5hHCWLRGTTgQxxWLC2PcMVTBPOFftGDgHDbmyIJiAYRTBbbaN3M7NhmrFRWZE09e",
+                "projectKey": "1:1"
+            },
+            "iv": "fcbc7d07e9a7bf61b0538110",
+            "fileKey": "889b3556792980c7cb6cefd20f134941f0d6b4c29fc6d566fb547dcaeb663d5d",
+            "content": "pixels wrapped by rust",
+            "stored": "o7zOBzpiitE0stQBAHIkQ/xNOLmK+kA5Jpi1dZNqolHaiRAxf32zBGZdCvs1bilp1hc="
         }
     ],
     "rejects": [

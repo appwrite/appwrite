@@ -21,7 +21,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     event: Some("databases.[databaseId].collections.[collectionId].delete"),
     audit: Some(Audit { event: "collection.delete", resource: "database/{request.databaseId}/collection/{request.collectionId}" }),
     groups: &[Group::Api, Group::Database, Group::Schema],
-    labels: Labels { usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", before_auth: Some(schema::database_route), ..LABELS },
+    labels: Labels { usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", ..LABELS },
     summary: "Delete collection",
     description: "/docs/references/databases/delete-collection.md",
     group: "collections",
@@ -30,7 +30,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(204, "none")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.deleteTable" },
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
