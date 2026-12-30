@@ -86,7 +86,7 @@ export const AI_COST_DESCRIPTION =
   "What requests to Appwrite's models cost during the selected period, in US dollars. Requests through your own providers are not included: they bill you directly."
 
 export const AI_COST_BY_MODEL_DESCRIPTION =
-  'What AI requests cost during the selected period, by the model they asked for.'
+  'What AI requests cost during the selected period, by model.'
 
 /** A model with what it cost and how often it was asked for. */
 export type AIModelSpend = {

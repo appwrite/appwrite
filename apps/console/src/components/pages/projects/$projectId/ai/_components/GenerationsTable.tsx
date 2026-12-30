@@ -51,23 +51,27 @@ import {
 } from './GenerationCells'
 
 // The layout of the function executions list, with the columns of a generation.
-const TABLE_CLASS = 'w-full min-w-[76.75rem] table-fixed'
+const TABLE_CLASS = 'w-full min-w-[76.25rem] table-fixed'
 
-const CELL_CLASS = 'min-w-0 px-4 py-3'
+// Narrower padding than the executions list, so a model's name fits next to
+// the cost in a 1440px window.
+const CELL_CLASS = 'min-w-0 px-3 py-3'
+
+const HEAD_CLASS = cn(LOGS_TABLE_HEAD_CLASS, 'px-3')
 
 function GenerationsColGroup() {
   return (
     <colgroup>
       <col className="w-10" />
-      <col className="w-[9.5rem]" />
-      <col className="w-[5.5rem]" />
+      <col className="w-[9rem]" />
+      <col className="w-[5rem]" />
       <col />
-      <col className="w-[7.5rem]" />
-      <col className="w-[6.5rem]" />
-      <col className="w-[10.25rem]" />
-      <col className="w-[6.5rem]" />
-      <col className="w-[6.5rem]" />
       <col className="w-[7rem]" />
+      <col className="w-[6rem]" />
+      <col className="w-[9.75rem]" />
+      <col className="w-[6rem]" />
+      <col className="w-[6rem]" />
+      <col className="w-[6.5rem]" />
       <col className="w-[4.5rem]" />
     </colgroup>
   )
@@ -95,22 +99,18 @@ function GenerationsTableHead({
             aria-label={t('Select all')}
           />
         </TableHead>
-        <TableHead
-          className={cn(LOGS_TABLE_HEAD_CLASS, LOGS_TABLE_START_CELL_CLASS)}
-        >
+        <TableHead className={cn(HEAD_CLASS, LOGS_TABLE_START_CELL_CLASS)}>
           {t('Generation ID')}
         </TableHead>
-        <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Type')}</TableHead>
-        <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Model')}</TableHead>
-        <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Status')}</TableHead>
-        <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Mode')}</TableHead>
-        <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Usage')}</TableHead>
-        <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Cost')}</TableHead>
-        <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Duration')}</TableHead>
-        <TableHead className={LOGS_TABLE_HEAD_CLASS}>{t('Created')}</TableHead>
-        <TableHead
-          className={cn(LOGS_TABLE_HEAD_CLASS, LOGS_TABLE_END_CELL_CLASS)}
-        />
+        <TableHead className={HEAD_CLASS}>{t('Type')}</TableHead>
+        <TableHead className={HEAD_CLASS}>{t('Model')}</TableHead>
+        <TableHead className={HEAD_CLASS}>{t('Status')}</TableHead>
+        <TableHead className={HEAD_CLASS}>{t('Mode')}</TableHead>
+        <TableHead className={HEAD_CLASS}>{t('Usage')}</TableHead>
+        <TableHead className={HEAD_CLASS}>{t('Cost')}</TableHead>
+        <TableHead className={HEAD_CLASS}>{t('Duration')}</TableHead>
+        <TableHead className={HEAD_CLASS}>{t('Created')}</TableHead>
+        <TableHead className={cn(HEAD_CLASS, LOGS_TABLE_END_CELL_CLASS)} />
       </TableRow>
     </TableHeader>
   )

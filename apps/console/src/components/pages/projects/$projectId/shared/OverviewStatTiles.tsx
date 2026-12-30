@@ -94,6 +94,8 @@ export function OverviewStatTiles({
             key={item.label}
             className={cn(
               'px-4 py-3 sm:px-6',
+              // Seven in a row are narrow until the window is wide.
+              count >= 7 && 'xl:px-4 2xl:px-6',
               showBottomBorderMobile && 'border-b border-border',
               !showBottomBorderSm && 'sm:border-b-0',
               'xl:border-b-0',
@@ -113,14 +115,15 @@ export function OverviewStatTiles({
               ) : null}
             </div>
             <div className="mt-0.5 flex min-w-0 items-end justify-between gap-2">
-              <div className="flex min-w-0 items-baseline gap-x-2">
+              {/* A change without room goes below the value, never over it. */}
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                 {item.loading ? (
                   <span className="h-6 w-14 animate-pulse rounded bg-muted" />
                 ) : (
                   <>
                     <div
                       className={cn(
-                        'min-w-0 truncate text-[20px] font-semibold tabular-nums text-foreground',
+                        'min-w-0 max-w-full truncate text-[20px] font-semibold tabular-nums text-foreground',
                         USAGE_CHART_FADE_IN_CLASS_NAME,
                       )}
                     >

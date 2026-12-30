@@ -106,7 +106,7 @@ export const jaAIDictionary: Record<string, string> = {
   'Billed by your provider': 'ご利用のプロバイダーが請求',
   "What requests to Appwrite's models cost during the selected period, in US dollars. Requests through your own providers are not included: they bill you directly.":
     '選択した期間に Appwrite のモデルへのリクエストにかかったコスト (米ドル)。ご自身のプロバイダー経由のリクエストは、プロバイダーが直接請求するため含まれません。',
-  'What AI requests cost during the selected period, by the model they asked for.':
+  'What AI requests cost during the selected period, by model.':
     '選択した期間の AI リクエストのコスト (モデル別)。',
 
   // AI: usage card

@@ -106,7 +106,7 @@ export const heAIDictionary: Record<string, string> = {
   'Billed by your provider': 'החיוב דרך הספק שלכם',
   "What requests to Appwrite's models cost during the selected period, in US dollars. Requests through your own providers are not included: they bill you directly.":
     'עלות הבקשות למודלים של Appwrite בתקופה שנבחרה, בדולר אמריקאי. בקשות דרך הספקים שלכם אינן נכללות: הם מחייבים אתכם ישירות.',
-  'What AI requests cost during the selected period, by the model they asked for.':
+  'What AI requests cost during the selected period, by model.':
     'עלות בקשות ה-AI בתקופה שנבחרה, לפי המודל שהתבקש.',
 
   // AI: usage card
