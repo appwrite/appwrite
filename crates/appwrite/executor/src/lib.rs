@@ -108,6 +108,7 @@ pub struct Executor {
     endpoint: String,
     secret: String,
     client: Client,
+    context: Option<(String, String)>,
 }
 
 impl Executor {
@@ -115,7 +116,35 @@ impl Executor {
         // Connect timeout generous/unbounded, matching PHP's `withConnectTimeout(0)`.
         // No Accept-Encoding so the executor never spends CPU compressing responses.
         let client = Client::new().with_follow_redirects(true).with_connect_timeout(Duration::from_secs(3600));
-        Self { endpoint: endpoint.into().trim_end_matches('/').to_owned(), secret: secret.into(), client }
+        Self {
+            endpoint: endpoint.into().trim_end_matches('/').to_owned(),
+            secret: secret.into(),
+            client,
+            context: None,
+        }
+    }
+
+    /// Scope the outer HTTP headers to this call. Leave the cached client and the
+    /// headers and variables sent to the runtime untouched.
+    pub fn for_request(&self, context: (String, String)) -> Self {
+        Self { context: Some(context), ..self.clone() }
+    }
+
+    fn correlate<'a>(
+        &self,
+        request: utopia_client::RequestBuilder<'a>,
+    ) -> Result<utopia_client::RequestBuilder<'a>, ExecutorError> {
+        if let Some((id, traceparent)) = &self.context {
+            return Ok(request.header("x-request-id", id.as_str()).header("traceparent", traceparent.as_str()));
+        }
+        // Outside a request, give each call its own UUID v4 and omit the trace.
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).map_err(|error| ExecutorError::Transport(error.to_string()))?;
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        let hex = hex::encode(bytes);
+        let id = format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]);
+        Ok(request.header("x-request-id", id))
     }
 
     /// Runs a function execution on the OpenRuntimes Executor (`Executor::createExecution`).
@@ -165,8 +194,8 @@ impl Executor {
             Duration::from_secs(req.request_timeout.unwrap_or_else(|| req.timeout.saturating_add(15)));
 
         let client = self.client.clone().with_timeout(request_timeout);
-        let request = client
-            .post(&url)
+        let request = self
+            .correlate(client.post(&url))?
             .header("authorization", format!("Bearer {}", self.secret))
             .header("x-opr-addressing-method", "anycast-efficient")
             .header("x-edge-bypass-gateway", "1")
@@ -256,8 +285,8 @@ impl Executor {
         const TIMEOUT: u64 = 30;
         let rt_id = runtime_id(project_id, deployment_id);
         let client = self.client.clone().with_timeout(Duration::from_secs(TIMEOUT));
-        let request = client
-            .delete(format!("{}/runtimes/{rt_id}", self.endpoint))
+        let request = self
+            .correlate(client.delete(format!("{}/runtimes/{rt_id}", self.endpoint)))?
             .header("authorization", format!("Bearer {}", self.secret))
             .header("x-opr-addressing-method", "broadcast")
             .header("content-type", "application/json")
@@ -558,7 +587,9 @@ mod tests {
             runtime_entrypoint: "nohup helpers/start.sh \"bash helpers/server.sh\"".into(),
             request_timeout: None,
         };
-        let res = executor.create_execution(request.clone()).await.unwrap();
+        let parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        let scoped = executor.for_request(("req-12345678".into(), parent.into()));
+        let res = scoped.create_execution(request.clone()).await.unwrap();
 
         assert_eq!(res.status_code, 201);
         assert_eq!(res.logs, "hello log");
@@ -574,6 +605,8 @@ mod tests {
         // Fixed input from worker-functions' create_execution_sends_multipart_and_decodes_multipart_response.
         // Compare every byte of the worker format except its random boundary.
         let (head, body) = raw_req.split_once("\r\n\r\n").unwrap();
+        assert!(head.lines().any(|line| line == "x-request-id: req-12345678"));
+        assert!(head.lines().any(|line| line == format!("traceparent: {parent}")));
         let boundary = head.lines().find_map(extract_boundary).unwrap();
         let mut expected = String::new();
         for (name, value) in [
@@ -623,6 +656,8 @@ mod tests {
             let result = Executor::new(endpoint, "exec-secret").create_execution(request.clone()).await.unwrap();
             assert_eq!((result.status_code, result.missing_status), (code, missing), "{answer}");
             let sent = captured.lock().unwrap();
+            assert!(sent.contains("x-request-id: "));
+            assert!(!sent.contains("traceparent:"));
             assert!(sent.contains("name=\"runtimeId\""));
             assert!(!sent.contains("name=\"body\""));
         }

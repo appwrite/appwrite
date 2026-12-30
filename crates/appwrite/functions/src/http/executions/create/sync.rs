@@ -197,7 +197,7 @@ pub(super) async fn run(
     // From here the function runs: PHP must not run it again.
     context.commit();
     let start = Instant::now();
-    let result = executor(context).create_execution(request).await;
+    let result = executor(context).for_request(context.executor_context()).create_execution(request).await;
     let duration = start.elapsed().as_secs_f64();
 
     let mut execution = job["execution"].take();
