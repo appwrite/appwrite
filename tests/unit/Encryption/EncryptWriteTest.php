@@ -649,7 +649,10 @@ final class EncryptWriteTest extends TestCase
      */
     public static function processes(): array
     {
-        return ['a request' => ['request'], 'a job' => ['worker']];
+        return [
+            'a request' => ['request'],
+            'a job' => ['worker'],
+        ];
     }
 
     public function testConsoleValuesUseTheConsoleKey(): void
