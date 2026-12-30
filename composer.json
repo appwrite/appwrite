@@ -156,7 +156,7 @@
         "ext-sockets": "*",
         "appwrite/php-runtimes": "0.20.*",
         "appwrite/php-clamav": "2.0.*",
-        "utopia-php/database": "dev-main#db06d4808e150e68b421f0d053e9e4788898715f as 10.6.9",
+        "utopia-php/database": "^11.0",
         "utopia-php/fetch": "*",
         "mustangostang/spyc": "0.6.*",
         "dragonmantank/cron-expression": "3.4.*",

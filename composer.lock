@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "81e7e08312d0630f22f15f5373fcd451",
+    "content-hash": "097d14cabdc4be0827ac922e86772b9a",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4248,7 +4248,7 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "dev-main",
+            "version": "11.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
@@ -4289,7 +4289,6 @@
                 "ext-redis": "Needed to support Redis Cache Adapter",
                 "ext-swoole": "Needed to scope lifecycle hook silencing per coroutine and to detect lost connections"
             },
-            "default-branch": true,
             "type": "library",
             "extra": {
                 "branch-alias": {
@@ -4316,9 +4315,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/main"
+                "source": "https://github.com/utopia-php/database/tree/11.0.0"
             },
-            "time": "2026-12-30T06:38:38+00:00"
+            "time": "2026-12-30T06:38:38+00:00",
+            "published-time": "2026-12-30T06:41:33+00:00"
         },
         {
             "name": "utopia-php/fetch",
@@ -7784,18 +7784,9 @@
             "published-time": "2026-12-21T08:00:16+00:00"
         }
     ],
-    "aliases": [
-        {
-            "package": "utopia-php/database",
-            "version": "dev-main",
-            "alias": "10.6.9",
-            "alias_normalized": "10.6.9.0"
-        }
-    ],
+    "aliases": [],
     "minimum-stability": "dev",
-    "stability-flags": {
-        "utopia-php/database": 20
-    },
+    "stability-flags": {},
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
