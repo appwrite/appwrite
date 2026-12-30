@@ -74,4 +74,4 @@ cargo fmt --all --check
 
 ## License
 
-The code is BSD-3-Clause, see [LICENSE](LICENSE). The embedded database is DB-IP's, under CC BY 4.0.
+The code is MIT, see [LICENSE](LICENSE). The embedded database is DB-IP's, under CC BY 4.0.

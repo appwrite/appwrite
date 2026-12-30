@@ -4,7 +4,7 @@ description = "Request value validators: booleans, integers, floats, numbers, ra
 version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository.workspace = true
 publish.workspace = true
 

@@ -132,4 +132,4 @@ The utopia PHP extension serves this crate as every class of `Utopia\Compression
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

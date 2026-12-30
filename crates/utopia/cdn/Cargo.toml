@@ -4,7 +4,7 @@ description = "CDN cache purges (Cloudflare, Fastly, and a fan-out over several)
 version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/cdn"
 publish.workspace = true
 

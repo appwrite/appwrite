@@ -155,4 +155,4 @@ The crate ports `packages/video`. `tests/commands.rs` holds the ffmpeg commands,
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

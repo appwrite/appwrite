@@ -4,7 +4,7 @@ description = "Rate limits: fixed windows, sliding windows and token buckets ove
 version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/abuse"
 publish.workspace = true
 

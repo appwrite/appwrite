@@ -4,7 +4,7 @@ description = "Environment variables and machine facts: OS, architecture, CPU, m
 version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/system"
 publish.workspace = true
 

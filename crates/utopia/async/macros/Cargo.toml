@@ -4,7 +4,7 @@ description = "The #[utopia_async::main] and #[utopia_async::test] attributes: r
 version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/async"
 publish.workspace = true
 

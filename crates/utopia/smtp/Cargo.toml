@@ -4,7 +4,7 @@ description = "An async RFC 5321/5322 SMTP client and MIME message builder with 
 version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository.workspace = true
 publish.workspace = true
 

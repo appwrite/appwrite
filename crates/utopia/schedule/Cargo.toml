@@ -4,7 +4,7 @@ description = "A scheduler that reconciles schedules from a source of truth and 
 version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository.workspace = true
 publish.workspace = true
 

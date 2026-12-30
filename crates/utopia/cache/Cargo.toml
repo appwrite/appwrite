@@ -4,7 +4,7 @@ description = "Key-value caching with expiring entries over memory, files, Redis
 version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/cache"
 publish.workspace = true
 

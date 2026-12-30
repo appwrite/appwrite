@@ -4,7 +4,7 @@ description = "Span tracing: attributes on the current span of each task, W3C tr
 version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository.workspace = true
 publish.workspace = true
 

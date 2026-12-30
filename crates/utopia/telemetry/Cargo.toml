@@ -4,7 +4,7 @@ description = "Metrics instruments (counters, histograms, gauges, observable gau
 version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/telemetry"
 publish.workspace = true
 

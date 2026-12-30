@@ -4,7 +4,7 @@ description = "Data source names (connection strings), parsed into scheme, crede
 version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository.workspace = true
 publish.workspace = true
 

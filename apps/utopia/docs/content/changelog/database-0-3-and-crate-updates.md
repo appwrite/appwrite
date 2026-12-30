@@ -1,11 +1,13 @@
 ---
-title: Database 0.3.0 and updates to 35 more crates
+title: Utopia crates move to the MIT licence
 date: 2026-12-30
 tag: Release
-packages: abuse, async, auth, balancer, cache, cdn, circuit-breaker, clickhouse, client, compression, config, database, detector, dns, domains, dsn, emails, geo, http, image, messaging, mongo, pools, query, queue, schedule, smtp, span, storage, system, telemetry, validators, vcs, video
+packages: abuse, async, auth, balancer, cache, cdn, circuit-breaker, clickhouse, client, compression, config, database, detector, dns, domains, dsn, emails, feed, geo, http, image, locale, lock, messaging, mongo, mqtt, pools, query, queue, schedule, smtp, span, storage, svg, system, telemetry, user-agent, validators, vcs, video
 ---
 
-36 Utopia crates have new versions on crates.io. 13 of them have breaking changes, either in their own API or because a type they expose comes from a crate that does.
+From these versions on, the crates are licensed under MIT. Earlier versions stay under BSD-3-Clause.
+
+All 43 Utopia crates have new versions on crates.io. 13 of them have breaking changes, either in their own API or because a type they expose comes from a crate that does.
 
 - [`utopia-database`](/database) `0.3.0` opens adapters from a DSN and reports commit outcomes. Encrypted attributes are cached as they are stored. Related documents can be nested up to 32 levels in one write.
 - [`utopia-queue`](/queue) `0.2.0` adds a Redis broker next to NATS, a publisher, and batch and concurrent consume.

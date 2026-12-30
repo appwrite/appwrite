@@ -1,10 +1,10 @@
 [package]
 name = "utopia-mqtt"
 description = "MQTT 3.1.1 and 5 packets, subscriptions and transport-independent broker dispatch."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository.workspace = true
 publish.workspace = true
 

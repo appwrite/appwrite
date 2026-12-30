@@ -6556,7 +6556,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-async"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bytes",
  "futures-util",
@@ -6888,7 +6888,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-feed"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "redis",
@@ -6962,7 +6962,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-locale"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "foldhash",
  "indexmap",
@@ -6974,7 +6974,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-lock"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "getrandom 0.3.4",
  "redis",
@@ -7022,7 +7022,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-mqtt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "thiserror 2.0.24",
 ]
@@ -7176,7 +7176,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-svg"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "encoding_rs",
  "html5ever",
@@ -7214,7 +7214,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-user-agent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aho-corasick",
  "memchr",

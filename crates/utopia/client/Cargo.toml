@@ -4,7 +4,7 @@ description = "An async HTTP client over hyper and utopia-async with SSRF destin
 version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/client"
 publish.workspace = true
 

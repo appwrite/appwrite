@@ -4,7 +4,7 @@ description = "Email addresses parsed, validated and canonicalized, optional fre
 version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository.workspace = true
 publish.workspace = true
 
@@ -50,7 +50,7 @@ opentelemetry = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["sync", "time"], optional = true }
 utopia-client = { workspace = true, optional = true }
-utopia-cdn = { path = "../cdn", version = "0.1.0", optional = true }
+utopia-cdn = { path = "../cdn", version = "0.1.1", optional = true }
 utopia-smtp = { workspace = true, optional = true }
 
 [dev-dependencies]

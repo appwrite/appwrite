@@ -4,7 +4,7 @@ description = "Version control system adapters: GitHub, GitLab, Gitea, Forgejo, 
 version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository = "https://github.com/utopia-rs/vcs"
 publish.workspace = true
 
