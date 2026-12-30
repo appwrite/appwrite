@@ -1142,9 +1142,19 @@ Http::shutdown()
             $auditContext->user = $user;
         }
 
+        // Details the route declares for every request, under those its action set
+        $routeData = $route->getLabel('audits.data', []);
+        $auditContext->setData(\array_merge(\is_array($routeData) ? $routeData : [], $auditContext->data));
+
         $auditUser = $auditContext->user;
         if (! empty($auditContext->resource) && ! $auditUser->isEmpty()) {
             $publisherForAudits->enqueue(AuditMessage::fromContext($auditContext));
+        }
+
+        if (! $auditUser->isEmpty()) {
+            foreach (AuditMessage::fromContextEvents($auditContext) as $message) {
+                $publisherForAudits->enqueue($message);
+            }
         }
     });
 
