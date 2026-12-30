@@ -9,16 +9,19 @@ use serde_json::Value;
 impl ActionContext<'_> {
     /// Correlation for an executor call. The HTTP layer already resolved the ID used on
     /// the access line and response. Keep trace state local to this request.
-    pub fn executor_context(&self) -> (String, Option<String>) {
+    pub fn executor_context(&self) -> (String, String) {
         use crate::request_id;
         use utopia_span::Span;
 
         let id = request_id::resolve(Some(self.0.request_id()));
-        let traceparent = Span::current_traceparent().or_else(|| {
-            let trace = self.0.request.header(request_id::TRACEPARENT).and_then(request_id::trace_id)?;
+        let traceparent = Span::current_traceparent().unwrap_or_else(|| {
+            // PHP starts an http.request span even without an incoming trace. Avoid
+            // installing a current span in storage shared with other requests.
             let span = Span::new("http.request");
-            span.set("span.trace_id", trace);
-            Some(span.traceparent())
+            if let Some(trace) = self.0.request.header(request_id::TRACEPARENT).and_then(request_id::trace_id) {
+                span.set("span.trace_id", trace);
+            }
+            span.traceparent()
         });
         (id, traceparent)
     }

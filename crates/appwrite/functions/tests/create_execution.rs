@@ -1097,14 +1097,14 @@ async fn a_queued_create_is_answered_in_json_whatever_the_caller_accepts() {
     remove_databases("execution-accept");
 }
 
-// One executor answer on a local socket; returns its URL and the request it got.
+// Answer both synchronous requests and keep the last one for inspection.
 fn executor(answer: &'static str) -> (String, Arc<std::sync::Mutex<String>>) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let seen = Arc::new(std::sync::Mutex::new(String::new()));
     let captured = seen.clone();
-    std::thread::spawn(move || {
+    let serve = move || {
         let (mut socket, _) = listener.accept().unwrap();
         let mut buf = Vec::new();
         let mut chunk = [0u8; 8192];
@@ -1135,6 +1135,10 @@ fn executor(answer: &'static str) -> (String, Arc<std::sync::Mutex<String>>) {
             )
             .as_bytes(),
         );
+    };
+    std::thread::spawn(move || {
+        serve();
+        serve();
     });
     (url, seen)
 }
@@ -1173,7 +1177,7 @@ async fn sync_executions_run_on_the_executor() {
         |config| config.executor_host = url,
     )
     .await;
-    // A multipart reply must be declined before consuming the one executor answer.
+    // A multipart reply must be declined before reaching the executor.
     let declined = send_body(
         &api,
         "POST",
@@ -1226,14 +1230,40 @@ async fn sync_executions_run_on_the_executor() {
     utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
         .await
         .expect("execution shutdown did not finish");
-    let calls = recorder.calls.lock().unwrap();
-    assert!(calls.starts_with(&["v1-executions".to_owned(), "v1-stats-usage".to_owned()]), "{calls:?}");
-    assert!(!calls.contains(&"v1-functions".to_owned()));
-    // The edition completes the execution's usage. The request's own goes through `Hooks::usage`.
-    let messages = recorder.messages.lock().unwrap();
-    let usage: Vec<_> = messages.iter().filter(|message| message["metrics"].is_array()).collect();
-    assert_eq!(usage.len(), 2);
-    assert_eq!((&usage[0]["metrics"][0]["key"], &usage[0]["edition"]), (&json!("executions"), &json!("p1")));
-    assert!(usage[1].get("edition").is_none());
+    {
+        let calls = recorder.calls.lock().unwrap();
+        assert!(calls.starts_with(&["v1-executions".to_owned(), "v1-stats-usage".to_owned()]), "{calls:?}");
+        assert!(!calls.contains(&"v1-functions".to_owned()));
+        // The edition completes the execution's usage. The request's own goes through `Hooks::usage`.
+        let messages = recorder.messages.lock().unwrap();
+        let usage: Vec<_> = messages.iter().filter(|message| message["metrics"].is_array()).collect();
+        assert_eq!(usage.len(), 2);
+        assert_eq!((&usage[0]["metrics"][0]["key"], &usage[0]["edition"]), (&json!("executions"), &json!("p1")));
+        assert!(usage[1].get("edition").is_none());
+    }
+
+    // A second HTTP request starts a new trace and uses the ID returned to its caller.
+    let second = send_body(
+        &api,
+        "POST",
+        "/v1/functions/fn1/executions",
+        &[("content-type", "application/json")],
+        r#"{"async":false}"#.into(),
+    )
+    .await;
+    assert_eq!(second.status, 201);
+    let id = &second.headers["x-request-id"];
+    assert!(appwrite_core::request_id::valid(id));
+    assert_ne!(id, "exec-12345678");
+    let request = seen.lock().unwrap().clone();
+    let (outer, multipart) = request.split_once("\r\n\r\n").unwrap();
+    assert!(outer.contains(&format!("x-request-id: {id}\r\n")));
+    let parent = outer.lines().find_map(|line| line.strip_prefix("traceparent: ")).unwrap();
+    let trace = appwrite_core::request_id::trace_id(parent).unwrap();
+    assert_ne!(trace, "0af7651916cd43dd8448eb211c80319c");
+    assert!(!multipart.contains(id) && !multipart.contains(trace));
+    utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
+        .await
+        .expect("second execution shutdown did not finish");
     remove_databases("sync");
 }

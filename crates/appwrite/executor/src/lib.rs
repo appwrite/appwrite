@@ -108,7 +108,7 @@ pub struct Executor {
     endpoint: String,
     secret: String,
     client: Client,
-    context: Option<(String, Option<String>)>,
+    context: Option<(String, String)>,
 }
 
 impl Executor {
@@ -126,7 +126,7 @@ impl Executor {
 
     /// Scope the outer HTTP headers to this call. Leave the cached client and the
     /// headers and variables sent to the runtime untouched.
-    pub fn for_request(&self, context: (String, Option<String>)) -> Self {
+    pub fn for_request(&self, context: (String, String)) -> Self {
         Self { context: Some(context), ..self.clone() }
     }
 
@@ -135,11 +135,7 @@ impl Executor {
         request: utopia_client::RequestBuilder<'a>,
     ) -> Result<utopia_client::RequestBuilder<'a>, ExecutorError> {
         if let Some((id, traceparent)) = &self.context {
-            let request = request.header("x-request-id", id.as_str());
-            return Ok(match traceparent {
-                Some(parent) => request.header("traceparent", parent.as_str()),
-                None => request,
-            });
+            return Ok(request.header("x-request-id", id.as_str()).header("traceparent", traceparent.as_str()));
         }
         // Outside a request, give each call its own UUID v4 and omit the trace.
         let mut bytes = [0; 16];
@@ -592,7 +588,7 @@ mod tests {
             request_timeout: None,
         };
         let parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
-        let scoped = executor.for_request(("req-12345678".into(), Some(parent.into())));
+        let scoped = executor.for_request(("req-12345678".into(), parent.into()));
         let res = scoped.create_execution(request.clone()).await.unwrap();
 
         assert_eq!(res.status_code, 201);
