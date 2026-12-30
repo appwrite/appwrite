@@ -94,6 +94,10 @@ class Encryption extends Action
             if ($after !== '' || $projectId !== '' || $only !== '' || $to !== self::TO_CURRENT_VERSION) {
                 throw new \RuntimeException('--purge does not re-encrypt: give it without --after, --projectId, --only and --to. Nothing was deleted.');
             }
+            // Another server than the default holds the cache: an empty one would look like a finished purge
+            if ($getCachePurge === null && System::getEnv('_APP_CONNECTIONS_CACHE', '') !== '') {
+                throw new \RuntimeException('--purge only knows the cache at _APP_REDIS_HOST, and _APP_CONNECTIONS_CACHE names another. Nothing was deleted.');
+            }
             $getCachePurge ??= fn (): CachePurge => new CachePurge([$this->connect()], Config::getParam('collections', []));
 
             return $getCachePurge()->run(\strval($commit) === 'true' || $commit === true, $pattern, (int) $batch, (int) $pause);

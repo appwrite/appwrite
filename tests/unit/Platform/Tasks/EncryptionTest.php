@@ -29,7 +29,7 @@ use Utopia\Storage\Device\Local;
 
 final class EncryptionTest extends TestCase
 {
-    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3'];
+    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3', '_APP_CONNECTIONS_CACHE'];
 
     /** @var array<string, string|false> */
     private array $environment = [];
@@ -343,6 +343,23 @@ final class EncryptionTest extends TestCase
 
         $this->assertSame([[true, 'lists', 50, 25]], $purge->runs);
         $this->assertSame([], $database->cursors);
+    }
+
+    public function testPurgeRefusesACacheItWasGivenNoConnectionTo(): void
+    {
+        \putenv('_APP_CONNECTIONS_CACHE=cache=redis://another-server:6379');
+        $database = new CursorRecordingDatabase(rows: [], collections: []);
+
+        try {
+            new Encryption()->action('true', '', '', 100, '', 'current-version', 0, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, purge: 'true');
+            $this->fail('--purge ran against a server that is not the cache');
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString('_APP_CONNECTIONS_CACHE', $error->getMessage());
+        }
+
+        $purge = new RecordingCachePurge([], []);
+        $this->purge($purge);
+        $this->assertCount(1, $purge->runs);
     }
 
     public function testAPatternWithoutPurgeReEncryptsNothing(): void
