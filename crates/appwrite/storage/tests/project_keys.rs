@@ -9,19 +9,26 @@
 
 mod support;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use appwrite_core::config::Config;
+use appwrite_core::database::Connections;
 use appwrite_core::database::documents::Attributes;
-use appwrite_core::platform::Platform;
+use appwrite_core::platform::{Hooks, Platform};
+use appwrite_core::queue::Publisher;
 use serde_json::Value as Json;
 use support::{
-    ADA, Arguments, Commands, OPENSSL_KEY, Raw, document, fake_redis, key, platform, platform_cloud, pools, raw,
-    recording_redis, remove_databases, seed, send_multipart,
+    ADA, Arguments, Commands, OPENSSL_KEY, Raw, document, fake_redis, key, platform, platform_cloud, platform_with,
+    pools, raw, recording_redis, remove_databases, seed, send_multipart,
 };
 use utopia_compression::{Algorithm, Gzip};
+use utopia_database::database::Hook;
+use utopia_database::datetime::Timestamp;
+use utopia_database::hook::Transform;
 use utopia_database::value::list;
-use utopia_database::{Attribute, Collection, Database, Document, Value};
+use utopia_database::{Attribute, Collection, Database, Document, Event, Value};
 use utopia_image::{Canvas, Limits, OutputFormat};
 use utopia_storage::Cipher;
 
@@ -445,6 +452,18 @@ async fn metadata(db: &Database, id: &str) -> Json {
 /// A platform whose `public` bucket takes any file, encrypted unless `encryption` is off, and stores
 /// uploads in its own directory. Project `p1` is at key version `version`, and has key 1 when `keyed`.
 async fn uploading(test: &str, version: i64, keyed: bool, encryption: bool) -> (Platform, Database, Database) {
+    let (pools, platform_db, db) = uploads(test, version, keyed, encryption).await;
+    let app = platform_cloud(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default())).await;
+    (app, platform_db, db)
+}
+
+/// The databases of [`uploading`].
+async fn uploads(
+    test: &str,
+    version: i64,
+    keyed: bool,
+    encryption: bool,
+) -> (HashMap<String, Connections>, Database, Database) {
     let fixture = fixture();
     // SAFETY: set before anything in this process reads them.
     unsafe {
@@ -465,8 +484,7 @@ async fn uploading(test: &str, version: i64, keyed: bool, encryption: bool) -> (
         ("compression", Value::from("none")),
     ];
     set(&db, "buckets", "public", &fields).await;
-    let app = platform_cloud(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default())).await;
-    (app, platform_db, db)
+    (pools, platform_db, db)
 }
 
 async fn set(db: &Database, collection: &str, id: &str, fields: &[(&str, Value)]) {
@@ -549,6 +567,71 @@ async fn an_upload_is_stored_under_the_project_key() {
         assert_eq!(preview.status, 200, "{id}: {}", String::from_utf8_lossy(&preview.body));
     }
     assert_ne!(metadata(&db, "whole").await["encryption"], metadata(&db, "compressed").await["encryption"]);
+    remove_databases(test);
+}
+
+/// The statements run on the platform database.
+#[derive(Default)]
+struct Statements(Mutex<Vec<String>>);
+
+impl Statements {
+    /// Those on the `projects` table since the last call.
+    fn projects(&self) -> Vec<String> {
+        let statements = std::mem::take(&mut *self.0.lock().unwrap());
+        statements.into_iter().filter(|statement| statement.contains("_console_projects")).collect()
+    }
+}
+
+impl Transform for Statements {
+    fn transform(&self, _event: Event, query: String) -> utopia_database::Result<String> {
+        self.0.lock().unwrap().push(query.clone());
+        Ok(query)
+    }
+}
+
+struct Recorded(Arc<Statements>);
+
+impl Hooks for Recorded {
+    fn platform_hooks(&self, _config: &Config, _publisher: &Publisher) -> Vec<Hook> {
+        vec![Hook::transform(self.0.clone())]
+    }
+}
+
+/// A new file's key takes its version from the project the request read, and a resumed upload and a download take
+/// theirs from the envelope: once the project is cached, none reads the `projects` table.
+#[utopia_async::test]
+async fn an_upload_reads_no_projects_row_for_the_key_version() {
+    let test = "project-key-statements";
+    let (pools, platform_db, db) = uploads(test, 1, true, true).await;
+    // Accessed today, so no request stamps it.
+    set(&platform_db, "projects", "p1", &[("accessedAt", Timestamp::now().into())]).await;
+    let statements = Arc::new(Statements::default());
+    let hooks = Arc::new(Recorded(statements.clone()));
+    let cache = Arc::new(utopia_cache::Memory::new());
+    let app = platform_with(&pools, cache, fake_redis(Commands::default()), None, hooks).await;
+
+    // The first request records the onboarding stages, which drops the cached project: the second caches it.
+    for id in ["first", "second"] {
+        let answer = upload(&app, id, "photo.bin", b"first", None).await;
+        assert_eq!(answer.status, 201, "{id}: {:?}", answer.body);
+        support::settle().await;
+    }
+    assert_ne!(statements.projects(), Vec::<String>::new(), "the project itself is read");
+
+    let (start, end) = (vec![b'A'; CHUNK], b"the last chunk".to_vec());
+    let total = start.len() + end.len();
+    for (id, bytes, range) in
+        [("whole", &end, None), ("chunked", &start, Some((0, total))), ("chunked", &end, Some((CHUNK, total)))]
+    {
+        let answer = upload(&app, id, "photo.bin", bytes, range).await;
+        assert_eq!(answer.status, 201, "{id}: {:?}", answer.body);
+        assert_wrapped_by_the_project_key(&metadata(&db, id).await["encryption"]);
+        support::settle().await;
+        assert_eq!(statements.projects(), Vec::<String>::new(), "{id} {range:?}");
+    }
+    assert_eq!(download(&app, "whole").await.body, end);
+    support::settle().await;
+    assert_eq!(statements.projects(), Vec::<String>::new(), "download");
     remove_databases(test);
 }
 

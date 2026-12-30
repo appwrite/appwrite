@@ -12,6 +12,7 @@ use utopia_database::value::to_text;
 use utopia_database::{Database, Document, Kind, Query, WeakDatabase};
 use zeroize::Zeroizing;
 
+use super::Project;
 use crate::crypto;
 
 /// Opens the platform database (`dbForPlatform`), which holds the `projectKeys` rows.
@@ -388,12 +389,16 @@ pub async fn file_key(
     .ok_or_else(failed)
 }
 
-/// `Storage\Encryption::wrap()`: the envelope of a new file key, sealed with the current key of the
-/// project `project_internal_id`, read from `platform`. Fails with PHP's messages when the project
-/// has no key; never falls back to the server key.
-pub async fn new_file_key(platform: &Database, project_internal_id: &str) -> Result<Value, String> {
+/// `Storage\Encryption::wrap()`: the envelope of a new file key, sealed with the key of `project` read
+/// from `platform`, at the version `project` was read with, else its row's. Fails with PHP's messages
+/// when the project has no key; never falls back to the server key.
+pub async fn new_file_key(platform: &Database, project: &Project) -> Result<Value, String> {
     let unreadable = |e: String| format!("Unable to load the project key: {e}");
-    let version = current(platform, project_internal_id).await.map_err(unreadable)?;
+    let project_internal_id = project.sequence.as_str();
+    let version = match version(&project.document) {
+        0 => current(platform, project_internal_id).await.map_err(unreadable)?,
+        version => version,
+    };
     let project_key = key(platform, platform, project_internal_id, version).await.map_err(unreadable)?;
     let file_key = Zeroizing::new(
         <[u8; FILE_KEY_LENGTH]>::try_from(utopia_auth::random_bytes(FILE_KEY_LENGTH).as_slice())
