@@ -6642,7 +6642,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-cdn"
-version = "0.2.0"
+version = "0.1.1"
 dependencies = [
  "getrandom 0.3.4",
  "hmac 0.12.1",
@@ -6659,7 +6659,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-circuit-breaker"
-version = "0.2.0"
+version = "0.1.1"
 dependencies = [
  "event-listener",
  "hex",
@@ -6686,7 +6686,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-client"
-version = "0.2.0"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -6888,7 +6888,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-feed"
-version = "0.2.0"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "redis",
@@ -6986,7 +6986,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-messaging"
-version = "0.2.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -7145,7 +7145,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-storage"
-version = "0.2.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -7201,7 +7201,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-telemetry"
-version = "0.2.0"
+version = "0.1.1"
 dependencies = [
  "futures-executor",
  "opentelemetry",

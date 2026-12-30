@@ -116,9 +116,9 @@ utopia-async = { path = "crates/utopia/async", version = "0.1.1" }
 utopia-auth = { path = "crates/utopia/auth", version = "0.2.0" }
 utopia-balancer = { path = "crates/utopia/balancer", version = "0.1.0" }
 utopia-cache = { path = "crates/utopia/cache", version = "0.2.0" }
-utopia-circuit-breaker = { path = "crates/utopia/circuit-breaker", version = "0.2.0", default-features = false }
+utopia-circuit-breaker = { path = "crates/utopia/circuit-breaker", version = "0.1.0", default-features = false }
 utopia-clickhouse = { path = "crates/utopia/clickhouse", version = "0.1.0" }
-utopia-client = { path = "crates/utopia/client", version = "0.2.0" }
+utopia-client = { path = "crates/utopia/client", version = "0.1.1" }
 utopia-compression = { path = "crates/utopia/compression", version = "0.1.0" }
 utopia-config = { path = "crates/utopia/config", version = "0.1.0" }
 utopia-database = { path = "crates/utopia/database", version = "0.3.0" }
@@ -139,10 +139,10 @@ utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
 utopia-queue = { path = "crates/utopia/queue", version = "0.2.0" }
 utopia-smtp = { path = "crates/utopia/smtp", version = "0.2.0" }
 utopia-span = { path = "crates/utopia/span", version = "0.1.1", default-features = false }
-utopia-storage = { path = "crates/utopia/storage", version = "0.2.0", default-features = false }
+utopia-storage = { path = "crates/utopia/storage", version = "0.1.0", default-features = false }
 utopia-svg = { path = "crates/utopia/svg", version = "0.1.0" }
 utopia-system = { path = "crates/utopia/system", version = "0.1.1" }
-utopia-telemetry = { path = "crates/utopia/telemetry", version = "0.2.0", default-features = false }
+utopia-telemetry = { path = "crates/utopia/telemetry", version = "0.1.0", default-features = false }
 utopia-user-agent = { path = "crates/utopia/user-agent", version = "0.1.0" }
 utopia-vcs = { path = "crates/utopia/vcs", version = "0.2.0" }
 utopia-validators = { path = "crates/utopia/validators", version = "0.1.1" }

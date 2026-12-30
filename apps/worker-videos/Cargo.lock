@@ -3015,7 +3015,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-circuit-breaker"
-version = "0.2.0"
+version = "0.1.1"
 dependencies = [
  "event-listener",
  "hex",
@@ -3027,7 +3027,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-client"
-version = "0.2.0"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -3213,7 +3213,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-storage"
-version = "0.2.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
@@ -3255,7 +3255,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-telemetry"
-version = "0.2.0"
+version = "0.1.1"
 dependencies = [
  "futures-executor",
  "opentelemetry",
