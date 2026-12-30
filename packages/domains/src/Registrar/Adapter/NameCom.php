@@ -46,6 +46,19 @@ class NameCom extends Adapter
     private const array MINIMUM_TERM_YEARS = ['ai' => 2];
 
     /**
+     * Countries a registrant may be in, for TLDs that restrict them. Name.com takes an order for
+     * any other registrant, then never submits the transfer to the registry.
+     *
+     * @see https://docs.name.com/api/v1/reference/domain-info/get-specific-tld-requirements
+     */
+    private const array REGISTRANT_COUNTRIES = [
+        'eu' => [
+            'AT', 'AX', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GF', 'GP', 'GR', 'HR', 'HU',
+            'IE', 'IT', 'LT', 'LU', 'LV', 'MQ', 'MT', 'NL', 'NO', 'PL', 'PT', 'RE', 'RO', 'SE', 'SI', 'SK',
+        ],
+    ];
+
+    /**
      * Name.com API Error Keys
      */
     public const string ERROR_NOT_FOUND = 'Not Found';
@@ -442,6 +455,17 @@ class NameCom extends Adapter
         }
     }
 
+    #[\Override]
+    public function validateRegistrant(string $domain, ?Contact $registrant): void
+    {
+        $tld = \strtolower(\substr((string) \strrchr($domain, '.'), 1));
+        $countries = self::REGISTRANT_COUNTRIES[$tld] ?? null;
+
+        if ($countries !== null && !\in_array(\strtoupper($registrant->country ?? ''), $countries, true)) {
+            throw new InvalidContactException("A .{$tld} domain needs a registrant in an eligible country", 400);
+        }
+    }
+
     /**
      * Transfer a domain to this registrar
      *
@@ -453,6 +477,13 @@ class NameCom extends Adapter
      */
     public function transfer(string $domain, string $authCode, ?float $purchasePrice = null, array|Contact $contacts = []): string
     {
+        $contacts = \is_array($contacts) ? $contacts : [$contacts];
+        $sanitized = $contacts === [] ? [] : $this->sanitizeContacts($contacts);
+        $this->validateRegistrant($domain, $contacts[self::CONTACT_TYPE_REGISTRANT]
+            ?? $contacts[self::CONTACT_TYPE_OWNER]
+            ?? $contacts[0]
+            ?? \array_first($contacts));
+
         try {
             $data = [
                 'domainName' => $domain,
@@ -464,8 +495,8 @@ class NameCom extends Adapter
                 $data['purchasePrice'] = $purchasePrice;
             }
 
-            if ($contacts !== []) {
-                $data['contacts'] = $this->sanitizeContacts(\is_array($contacts) ? $contacts : [$contacts]);
+            if ($sanitized !== []) {
+                $data['contacts'] = $sanitized;
             }
 
             $result = $this->send('POST', '/core/v1/transfers', $data);

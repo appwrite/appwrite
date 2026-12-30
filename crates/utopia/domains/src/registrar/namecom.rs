@@ -8,6 +8,13 @@ use time::format_description::well_known::Rfc3339;
 // NameCom.php AVAILABILITY_CACHE_TTL, in seconds.
 const AVAILABILITY_TTL: i64 = 60;
 
+// NameCom.php REGISTRANT_COUNTRIES. Name.com takes an order for any other registrant, then never
+// submits the transfer to the registry.
+const EU_COUNTRIES: &[&str] = &[
+    "AT", "AX", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GF", "GP", "GR", "HR", "HU", "IE", "IT",
+    "LT", "LU", "LV", "MQ", "MT", "NL", "NO", "PL", "PT", "RE", "RO", "SE", "SI", "SK",
+];
+
 /// Name.com registrar using the Core v1 endpoints.
 pub struct NameCom {
     http: Http,
@@ -307,6 +314,14 @@ impl Registrar for NameCom {
             "autorenewEnabled":p.auto_renew,"privacyEnabled":true},"years":p.years});
         Ok(self.order(Operation::Purchase, "domains", data, p.price).await?.0)
     }
+    fn validate_registrant(&self, domain: &str, registrant: Option<&Contact>) -> Result<()> {
+        let eu = domain.rsplit_once('.').is_some_and(|(_, tld)| tld.eq_ignore_ascii_case("eu"));
+        let country = registrant.map_or("", |registrant| registrant.country.as_str());
+        if eu && !EU_COUNTRIES.iter().any(|eligible| eligible.eq_ignore_ascii_case(country)) {
+            return Err(Kind::InvalidContact.error(400, "A .eu domain needs a registrant in an eligible country"));
+        }
+        Ok(())
+    }
     async fn transfer(
         &self,
         domain: &str,
@@ -314,6 +329,7 @@ impl Registrar for NameCom {
         price: Option<f64>,
         registrant: Option<&Contact>,
     ) -> Result<String> {
+        self.validate_registrant(domain, registrant)?;
         let mut data = json!({"domainName":domain,"authCode":auth_code,"privacyEnabled":true});
         if let Some(registrant) = registrant {
             let registrant = contact(registrant);

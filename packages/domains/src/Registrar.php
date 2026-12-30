@@ -8,6 +8,7 @@ use Utopia\Domains\Registrar\Adapter as RegistrarAdapter;
 use Utopia\Domains\Registrar\Contact;
 use Utopia\Domains\Registrar\DelegationSigner;
 use Utopia\Domains\Registrar\Domain;
+use Utopia\Domains\Registrar\Exception\InvalidContactException;
 use Utopia\Domains\Registrar\Price;
 use Utopia\Domains\Registrar\Renewal;
 use Utopia\Domains\Registrar\TransferStatus;
@@ -188,6 +189,17 @@ class Registrar
     public function renew(string $domain, int $periodYears): Renewal
     {
         return $this->adapter->renew($domain, $periodYears);
+    }
+
+    /**
+     * Check that the registrar accepts this registrant for the domain, without calling its API
+     *
+     * @param Contact|null $registrant Null when the registrar's account defaults would apply
+     * @throws InvalidContactException
+     */
+    public function validateRegistrant(string $domain, ?Contact $registrant): void
+    {
+        $this->adapter->validateRegistrant($domain, $registrant);
     }
 
     /**

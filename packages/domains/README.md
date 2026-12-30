@@ -163,6 +163,8 @@ $transferOrderId = $registrar->transfer('example.com', 'auth-code', contacts: $c
 $registrar->updateDomain('example.com', new UpdateDetails(autoRenew: true));
 ```
 
+Some TLDs only accept registrants from certain countries. `validateRegistrant('example.eu', $contact)` throws `InvalidContactException` before you take a payment. The Name.com adapter checks .eu, and `transfer()` runs the same check; other adapters accept everyone.
+
 The Name.com adapter asks for WHOIS privacy on every purchase and transfer, and Name.com adds it where the TLD supports it. Pass `new UpdateDetails(privacy: false)` to `updateDomain()` to turn it off.
 
 The registrar API also provides `tlds()`, `updateNameservers()`, `getDelegationSigners()`, `addDelegationSigner()`, `removeDelegationSigner()`, `removeDnssec()`, `getPrice()`, `getAuthCode()`, `cancelPurchase()`, and `checkTransferStatus()`.
