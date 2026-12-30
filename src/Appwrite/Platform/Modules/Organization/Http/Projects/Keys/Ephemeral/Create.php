@@ -71,6 +71,7 @@ class Create extends Action
             ->inject('dbForPlatform')
             ->inject('team')
             ->inject('apiKey')
+            ->inject('bearer')
             ->inject('auditContext')
             ->inject('request')
             ->callback($this->action(...));
@@ -85,6 +86,7 @@ class Create extends Action
         Database $dbForPlatform,
         Document $team,
         ?Key $apiKey,
+        ?object $bearer,
         AuditContext $auditContext,
         Request $request,
     ) {
@@ -99,6 +101,11 @@ class Create extends Action
         // A key hands out no more than it holds: no broader scopes and no later expiry
         if ($apiKey !== null && !$apiKey->mayCreate(API_KEY_EPHEMERAL, $scopes, $expire)) {
             throw new Exception(Exception::KEY_CREATION_DENIED);
+        }
+
+        // A key made through an OAuth2 token reaches no further than the grant behind it
+        if ($bearer !== null && !$bearer->mayCreate($apiKey?->getScopes() ?? [], $scopes, $expire)) {
+            throw new Exception(Exception::KEY_CREATION_DENIED, 'An OAuth2 token can only give a key scopes it holds and an expiry no later than its grant\'s.');
         }
 
         $project = $this->getProject($projectId, $team, $dbForPlatform, $apiKey, self::SCOPE_WRITE);

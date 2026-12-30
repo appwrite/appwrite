@@ -1046,6 +1046,8 @@ return function (Container $context): void {
         return '';
     }, ['request', 'apiKey']);
 
+    $context->set('bearer', fn () => null, []);
+
     $context->set('apiKey', function (Request $request, Document $project, Document $team, Document $user): ?Key {
         $key = $request->getHeaderLine('x-appwrite-key');
 

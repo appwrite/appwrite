@@ -61,6 +61,7 @@ class Get extends Base
             ->inject('authorization')
             ->inject('request')
             ->inject('apiKey')
+            ->inject('bearer')
             ->callback($this->action(...));
     }
 
@@ -72,6 +73,7 @@ class Get extends Base
         Authorization $authorization,
         Request $request,
         ?Key $apiKey,
+        ?object $bearer,
     ) {
         $key = $authorization->skip(fn () => $dbForPlatform->getDocument('keys', $keyId));
 
@@ -85,6 +87,7 @@ class Get extends Base
             !\in_array('keys.write', $request->getScopes(), true)
             || $request->getHeaderLine('x-appwrite-jwt', '') !== ''
             || ($apiKey !== null && !$apiKey->mayCreate(API_KEY_STANDARD, $key->getAttribute('scopes', []), $key->getAttribute('expire')))
+            || ($bearer !== null && !$bearer->mayCreate($apiKey?->getScopes() ?? [], $key->getAttribute('scopes', []), $key->getAttribute('expire')))
         ) {
             $key->setAttribute('secret', '');
         }

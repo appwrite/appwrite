@@ -2,7 +2,9 @@ use super::store;
 use crate::http::project::inputs::{Expiry, KeyName, Scopes, UpdatedText};
 use crate::http::project::*;
 use crate::model::{Key, KeyRow};
+use appwrite_core::auth::GrantEnd;
 use appwrite_core::database::documents;
+use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::params::PlatformUid;
 use appwrite_core::platform::{ActionContext, Audit, Reply};
 use appwrite_core::{Error, ErrorType, Result};
@@ -49,19 +51,26 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     ctx.commit();
     let project = ctx.project().sequence.clone();
     let caller = ctx.api_key().cloned();
+    let grant = ctx.extension::<GrantEnd>().copied();
     // Locked, so that the key cannot be given more between the check and the write.
     let transaction = db.with_transaction(|| async {
         let key = KeyRow(db.get_document(store::COLLECTION, &key_id, Vec::new(), true).await?);
         if !key.belongs_to(&project) {
-            return Ok(Err(ErrorType::KeyNotFound));
+            return Ok(Err(Error::new(ErrorType::KeyNotFound)));
         }
         // A key can change another key only if its own grant covers it.
         if caller.as_ref().is_some_and(|caller| !key.may_be_created_by(caller)) {
-            return Ok(Err(ErrorType::KeyCreationDenied));
+            return Ok(Err(Error::new(ErrorType::KeyCreationDenied)));
+        }
+        if grant.is_some_and(|grant| !grant.covers(key.0.datetime("expire"))) {
+            return Ok(Err(Error::with_message(
+                ErrorType::KeyCreationDenied,
+                "An OAuth2 token can only change a key its grant covers.",
+            )));
         }
         db.update_document(store::COLLECTION, key.0.id(), updates.clone()).await.map(Ok)
     });
-    let updated = db.authorization().skip(transaction).await?.map_err(Error::new)?;
+    let updated = db.authorization().skip(transaction).await??;
     ctx.forget_project(&db).await?;
     ctx.event_param("keyId", updated.id());
 
