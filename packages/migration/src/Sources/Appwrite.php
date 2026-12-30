@@ -2497,6 +2497,7 @@ class Appwrite extends Source
         $variables = [];
 
         do {
+            $known = \count($variables);
             $queries = [Query::limit(self::DEFAULT_PAGE_LIMIT)];
 
             if (!empty($variables)) {
@@ -2504,12 +2505,15 @@ class Appwrite extends Source
             }
 
             $response = $service->listVariables($resourceId, $queries);
-            array_push($variables, ...$response->variables);
 
-            // Older sources ignore the queries and return every variable at once, so a full page can be the last.
-        } while (!empty($response->variables) && \count($variables) < $response->total);
+            foreach ($response->variables as $variable) {
+                $variables[$variable->id] = $variable;
+            }
 
-        return $variables;
+            // Older sources ignore the queries and return the same variables again, so stop when a page adds none.
+        } while (\count($response->variables) === self::DEFAULT_PAGE_LIMIT && \count($variables) > $known);
+
+        return \array_values($variables);
     }
 
     /**

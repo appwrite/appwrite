@@ -3208,6 +3208,18 @@ trait MigrationsBase
         ]);
         $this->assertSame(201, $variable['headers']['status-code'], 'Create site variable failed: ' . json_encode($variable['body'], JSON_PRETTY_PRINT));
 
+        // Bring both to 101 variables, one more than the source reads per page
+        foreach (['/functions/' . $functionId => 99, '/sites/' . $siteId => 100] as $path => $count) {
+            for ($i = 0; $i < $count; $i++) {
+                $variable = $this->client->call(Client::METHOD_POST, $path . '/variables', $sourceHeaders, [
+                    'variableId' => Id::unique(),
+                    'key' => 'EXTRA_' . $i,
+                    'value' => 'extra',
+                ]);
+                $this->assertSame(201, $variable['headers']['status-code']);
+            }
+        }
+
         $result = $this->performMigrationSync([
             'resources' => [
                 Resource::TYPE_FUNCTION,
@@ -3222,9 +3234,9 @@ trait MigrationsBase
 
         $this->assertSame('completed', $result['status'], 'Migration failed: ' . json_encode($result['errors'] ?? [], JSON_PRETTY_PRINT));
         $this->assertSame(1, $result['statusCounters'][Resource::TYPE_FUNCTION]['success']);
-        $this->assertSame(2, $result['statusCounters'][Resource::TYPE_ENVIRONMENT_VARIABLE]['success']);
+        $this->assertSame(101, $result['statusCounters'][Resource::TYPE_ENVIRONMENT_VARIABLE]['success']);
         $this->assertSame(1, $result['statusCounters'][Resource::TYPE_SITE]['success']);
-        $this->assertSame(1, $result['statusCounters'][Resource::TYPE_SITE_VARIABLE]['success']);
+        $this->assertSame(101, $result['statusCounters'][Resource::TYPE_SITE_VARIABLE]['success']);
 
         $function = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId, $destinationHeaders);
 
@@ -3234,9 +3246,12 @@ trait MigrationsBase
         $this->assertSame('', $function['body']['schedule']);
         $this->assertSame(7, $function['body']['deploymentRetention']);
 
-        $functionVariables = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/variables', $destinationHeaders);
+        $functionVariables = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/variables', $destinationHeaders, [
+            'queries' => [Query::limit(2)->toString()],
+        ]);
 
         $this->assertSame(200, $functionVariables['headers']['status-code']);
+        $this->assertSame(101, $functionVariables['body']['total'], 'The function must not take the site\'s variables.');
         $this->assertSame(['Function variable context'], \array_values(\array_unique(\array_column($functionVariables['body']['variables'], 'description'))));
         $secrets = \array_column($functionVariables['body']['variables'], 'secret', 'key');
         \ksort($secrets);
@@ -3248,9 +3263,12 @@ trait MigrationsBase
         $this->assertSame('sveltekit', $site['body']['framework']);
         $this->assertSame('ssr', $site['body']['adapter']);
 
-        $siteVariables = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/variables', $destinationHeaders);
+        $siteVariables = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/variables', $destinationHeaders, [
+            'queries' => [Query::limit(1)->toString()],
+        ]);
 
         $this->assertSame(200, $siteVariables['headers']['status-code']);
+        $this->assertSame(101, $siteVariables['body']['total']);
         $this->assertSame(['Site variable context'], \array_column($siteVariables['body']['variables'], 'description'));
         $this->assertSame(['STRIPE_KEY' => true], \array_column($siteVariables['body']['variables'], 'secret', 'key'));
 
