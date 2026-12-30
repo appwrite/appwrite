@@ -1148,6 +1148,13 @@ fn executor(answer: &'static str) -> (String, Arc<std::sync::Mutex<String>>) {
 
 #[utopia_async::test]
 async fn sync_executions_run_on_the_executor() {
+    fn header<'a>(head: &'a str, prefix: &str) -> &'a str {
+        let mut values = head.lines().filter_map(|line| line.strip_prefix(prefix));
+        let value = values.next().unwrap();
+        assert!(values.next().is_none(), "duplicate {prefix}");
+        value
+    }
+
     let pools = pools("sync").await;
     let seeded = seed(&pools).await;
     let db = &seeded.project;
@@ -1224,9 +1231,10 @@ async fn sync_executions_run_on_the_executor() {
     assert_eq!(*recorder.measured.lock().unwrap(), [(201, Some("completed")), (404, None)]);
     let request = seen.lock().unwrap().clone();
     let (outer, multipart) = request.split_once("\r\n\r\n").unwrap();
-    assert!(outer.lines().any(|line| line == "x-request-id: exec-12345678"));
-    assert!(outer.contains("traceparent: 00-0af7651916cd43dd8448eb211c80319c-"));
-    assert!(!outer.contains("b7ad6b7169203331"));
+    assert_eq!(header(outer, "x-request-id: "), "exec-12345678");
+    let parent = header(outer, "traceparent: ");
+    assert_eq!(appwrite_core::request_id::trace_id(parent), Some("0af7651916cd43dd8448eb211c80319c"));
+    assert!(!parent.contains("b7ad6b7169203331"));
     assert!(!multipart.contains("exec-12345678") && !multipart.contains("0af7651916cd43dd8448eb211c80319c"));
     assert!(request.contains("APPWRITE_FUNCTION_ID") && request.contains("ping"));
     assert!(request.contains(r#"nohup helpers/start.sh "bash helpers/express/server.sh""#));
@@ -1257,10 +1265,10 @@ async fn sync_executions_run_on_the_executor() {
     assert_eq!(second.status, 201);
     let request = seen.lock().unwrap().clone();
     let (outer, multipart) = request.split_once("\r\n\r\n").unwrap();
-    let id = outer.lines().find_map(|line| line.strip_prefix("x-request-id: ")).unwrap();
+    let id = header(outer, "x-request-id: ");
     assert!(appwrite_core::request_id::valid(id));
     assert_ne!(id, "exec-12345678");
-    let parent = outer.lines().find_map(|line| line.strip_prefix("traceparent: ")).unwrap();
+    let parent = header(outer, "traceparent: ");
     let trace = appwrite_core::request_id::trace_id(parent).unwrap();
     assert_ne!(trace, "0af7651916cd43dd8448eb211c80319c");
     assert!(!multipart.contains(id) && !multipart.contains(trace));
