@@ -6,6 +6,7 @@ use Appwrite\Alert\Escalations;
 use Appwrite\Alert\Monitors;
 use Appwrite\Alert\Severity;
 use Appwrite\Certificates\LetsEncrypt;
+use Appwrite\Encryption\PlaintextRows;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Project\Owner;
 use Appwrite\Encryption\Wrapper\Env;
@@ -40,6 +41,10 @@ class V25 extends Migration
         if ($this->project->getSequence() === Owner::CONSOLE_PROJECT) {
             Console::info('Migrating project keys');
             $this->migrateProjectKeys();
+
+            // With the keys above, which the values are encrypted with
+            Console::info('Encrypting webhook signature keys');
+            $this->migrateSignatureKeys();
         }
 
         Console::info('Migrating buckets');
@@ -81,6 +86,29 @@ class V25 extends Migration
                     ]));
                 }
             }));
+        }
+    }
+
+    /**
+     * Encrypt the webhook signature keys stored before the attribute was encrypted. One that is not is still read as it
+     * is, so it does not fail the migration.
+     */
+    private function migrateSignatureKeys(): void
+    {
+        if ($this->dbForPlatform->findCollection('webhooks') === null) {
+            return;
+        }
+
+        try {
+            $result = (new PlaintextRows($this->dbForPlatform))->encrypt('webhooks', ['signatureKey']);
+        } catch (\LogicException $error) {
+            Console::warning('Webhook signature keys stay as they are: ' . $error->getMessage());
+
+            return;
+        }
+        Console::log('Encrypted the signature keys of ' . $result['encrypted'] . ' webhooks');
+        foreach ($result['skipped'] as $id => $reason) {
+            Console::warning("Failed to encrypt the signature key of webhook {$id}: {$reason}");
         }
     }
 
@@ -288,6 +316,13 @@ class V25 extends Migration
                             $this->dbForProject->updateAttribute($id, 'httpPass', new AttributeUpdate(type: ColumnType::Text, size: Database::MAX_TEXT_BYTES));
                         } catch (Throwable $th) {
                             Console::warning("Failed to convert attribute \"httpPass\" to text in collection {$id}: {$th->getMessage()}");
+                        }
+                        try {
+                            // Text first: an encrypted key is longer than the one the column was made for
+                            $this->dbForProject->updateAttribute($id, 'signatureKey', new AttributeUpdate(type: ColumnType::Text, size: Database::MAX_TEXT_BYTES));
+                            $this->dbForProject->updateAttribute($id, 'signatureKey', new AttributeUpdate(filters: ['encrypt']));
+                        } catch (Throwable $th) {
+                            Console::warning("Failed to encrypt attribute \"signatureKey\" in collection {$id}: {$th->getMessage()}");
                         }
                         try {
                             $this->createAttributeFromCollection($this->dbForProject, $id, 'description');

@@ -845,8 +845,11 @@
             },
             {
                 "key": "signatureKey",
-                "type": "string",
-                "size": 2048
+                "type": "text",
+                "size": 65535,
+                "filters": [
+                    "encrypt"
+                ]
             },
             {
                 "key": "enabled",
