@@ -1325,9 +1325,9 @@ class Deletes extends Action
      */
     protected function deleteProjectsByTeam(Database $dbForPlatform, callable $getProjectDB, callable $getDatabasesDB, Telemetry $telemetry, Provider $certificates, Document $document, Bus $bus, ?Store $executionStore = null, ?Logs $logs = null): void
     {
-        // deleteProject() removes the project's keys, so neither its row nor a retry may decrypt the settings
+        // The settings are not needed to delete a project, and its keys may be gone, so they stay sealed
         $filters = [...APP_PROJECTS_SUBQUERIES, 'encrypt'];
-        // Deleted rows leave the result set, so each query returns the next batch.
+        // deleteProject() removes the row, so each query returns the next batch.
         do {
             $projects = $dbForPlatform->skipFilters(fn () => $dbForPlatform->find('projects', [
                 Query::equal('teamInternalId', [$document->getSequence()]),
@@ -1336,7 +1336,6 @@ class Deletes extends Action
 
             foreach ($projects as $project) {
                 $this->deleteProject($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $project, $bus, $executionStore, $logs);
-                $dbForPlatform->skipFilters(fn () => $dbForPlatform->deleteDocument('projects', $project->getId()), $filters);
             }
         } while ($projects !== []);
 
@@ -1351,7 +1350,19 @@ class Deletes extends Action
         }
     }
 
+    /**
+     * In two steps, so an extending worker can add its own cleanup between them.
+     */
     protected function deleteProject(Database $dbForPlatform, callable $getProjectDB, callable $getDatabasesDB, Telemetry $telemetry, Provider $certificates, Document $document, Bus $bus, ?Store $executionStore = null, ?Logs $logs = null): void
+    {
+        $this->deleteProjectData($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $document, $bus, $executionStore, $logs);
+        $this->deleteProjectRecord($dbForPlatform, $document);
+    }
+
+    /**
+     * Everything but the project's row and its keys, which a retry needs if a step here fails.
+     */
+    protected function deleteProjectData(Database $dbForPlatform, callable $getProjectDB, callable $getDatabasesDB, Telemetry $telemetry, Provider $certificates, Document $document, Bus $bus, ?Store $executionStore = null, ?Logs $logs = null): void
     {
         $projectId = $document->getId();
 
@@ -1611,13 +1622,24 @@ class Deletes extends Action
             $dbForProject->setValidation(true);
         }
 
-        // Delete the project's data keys, every version, after the data: if the cleanup above throws, the keys stay with the data.
-        // A failed delete fails the job, so its retry removes the keys.
-        new Keys($dbForPlatform, new Env())->delete($document);
-
-        // Last, so an unreachable execution store fails the job without leaving the
-        // project's rules, keys and databases behind; a retry deletes the rows.
+        // The last of the data, so an unreachable execution store fails the job without leaving the
+        // project's rules, API keys and databases behind; a retry deletes the rows.
         $executionStore?->deleteProject($projectId);
+    }
+
+    /**
+     * The project's row, then every version of its keys. An organization's delete finds the project by its row when it
+     * retries, so the row goes after the data. A job that loads a row without its keys fails, so the keys go last.
+     */
+    protected function deleteProjectRecord(Database $dbForPlatform, Document $project): void
+    {
+        // By sequence: a new project may have its ID
+        $dbForPlatform->skipFilters(
+            fn () => $dbForPlatform->deleteDocuments('projects', [Query::equal('$sequence', [$project->getSequence()])]),
+            [...APP_PROJECTS_SUBQUERIES, 'encrypt']
+        );
+
+        new Keys($dbForPlatform, new Env())->delete($project);
     }
 
     private function deleteTeam(callable $getProjectDB, Document $document, Document $project): void

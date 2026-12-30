@@ -443,6 +443,26 @@ final class DeletesTest extends TestCase
         $this->assertSame(['kept'], $this->keyOwners());
     }
 
+    public function testAFailureBetweenTheDataAndTheRecordLeavesTheRowAndTheKeysForTheRetry(): void
+    {
+        $this->addSealedProjects();
+
+        $failure = null;
+        try {
+            $this->work($this->organization(), $this->database, $this->projectDatabase('1'), worker: new InterruptedDeletes());
+        } catch (\RuntimeException $error) {
+            $failure = $error->getMessage();
+        }
+        $this->assertSame('Cleanup failed', $failure);
+        $this->assertSame(['first', 'second', 'kept'], $this->projectIds());
+        $this->assertSame(['first', 'second', 'kept'], $this->keyOwners());
+
+        $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
+
+        $this->assertSame(['kept'], $this->projectIds());
+        $this->assertSame(['kept'], $this->keyOwners());
+    }
+
     public function testAJobThatStartsOnceAProjectsKeysAreGoneFindsNoProject(): void
     {
         $this->addSealedProjects();
@@ -969,10 +989,10 @@ final class DeletesTest extends TestCase
         return $dbForProject;
     }
 
-    private function work(DeleteMessage $message, Database $dbForPlatform, Database $dbForProject, ?ExecutionStore $executionStore = null): void
+    private function work(DeleteMessage $message, Database $dbForPlatform, Database $dbForProject, ?ExecutionStore $executionStore = null, Deletes $worker = new Deletes()): void
     {
         $device = $this->createStub(Device::class);
-        (new Deletes())->action(
+        $worker->action(
             message: (new Message())->setPayload($message->toArray()),
             project: new Document(),
             dbForPlatform: $dbForPlatform,
