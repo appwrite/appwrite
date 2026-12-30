@@ -106,20 +106,22 @@ final class BranchDomainTest extends TestCase
         $second = $filter->apply(['branch' => 'main', 'resourceId' => 'site12', 'projectId' => '3', 'sitesDomain' => 'appwrite.network']);
 
         $this->assertNotSame($first, $second);
-        $this->assertSame('branch-main-' . \substr(\hash('sha256', '23:site1'), 0, BranchDomainFilter::RESOURCE_HASH_LENGTH) . '.appwrite.network', $first);
+        $this->assertSame('branch-main-' . \substr(\hash('sha256', '23:site1:main'), 0, BranchDomainFilter::RESOURCE_HASH_LENGTH) . '.appwrite.network', $first);
     }
 
-    public function testLegacyDomainIsUnchanged(): void
+    public function testOldDomainsAreUnchanged(): void
     {
-        $domain = (new BranchDomainFilter())->apply([
+        $domains = (new BranchDomainFilter())->oldDomains([
             'branch' => 'feature/login',
             'resourceId' => 'site123',
             'projectId' => 'proj456',
             'sitesDomain' => 'appwrite.network',
-            'legacy' => true,
         ]);
 
-        $this->assertSame('branch-feature-login-4b08480.appwrite.network', $domain);
+        $this->assertSame([
+            'branch-feature-login-4b08480.appwrite.network',
+            'branch-feature-login-9cff6d18ba9545bf.appwrite.network',
+        ], $domains);
     }
 
     public function testInvalidHostnameIsRefused(): void
