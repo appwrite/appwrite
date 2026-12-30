@@ -11,7 +11,7 @@ cargo test --manifest-path apps/worker-functions/Cargo.toml
 
 ## Extending
 
-Downstream editions call `worker_functions::run_with` with a `RunPolicy`. It is asked before each event and scheduled run, and either allows the run or names the reason to skip it. `run` allows every run.
+Downstream editions call `worker_functions::run_with` with a `RunPolicy`. It is asked before each run, and either allows it or names the reason to skip it. A skipped run that was created through the API is marked as failed. `run` allows every run.
 
 ## Configuration
 

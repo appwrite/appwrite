@@ -66,6 +66,9 @@ const SENTRY_FLUSH: Duration = Duration::from_secs(2);
 /// `APP_PROJECT_ACCESS` / `BILLING_TEAM_ACCESS` (24 hours).
 const PROJECT_ACCESS_TTL_SECS: i64 = 24 * 60 * 60;
 const EVENT_PAGE_LIMIT: usize = 100;
+/// The error of an execution whose run the policy refused.
+const REFUSED: &str =
+    "The execution was not started because the project or its organization can no longer run this function.";
 
 struct AppState {
     config: Config,
@@ -296,8 +299,8 @@ async fn process_message(
     }
 
     // Fast path for enriched async `http` executions: `Executions/Create.php` already validated
-    // project existence, blocks, billing limits, recorded access, and attached `$function` +
-    // `$deployment` + `$user`, so zero DB reads are needed.
+    // project existence, recorded access, and attached `$function` + `$deployment` + `$user`, so
+    // only the policy may read: the project can be blocked while the run waits.
     if msg.msg_type == "http" && msg.function.is_some() && msg.deployment.is_some() {
         let project = msg.project.clone();
         let function = msg.function.clone().unwrap();
@@ -310,6 +313,10 @@ async fn process_message(
                 .await
                 .map_err(|e| (QueueFailure::Retry, e))?
                 .unwrap_or_default();
+        }
+        if skipped(policy, span, "execution.skipped", &project, &function.id).await? {
+            refuse(state, span, &project, &function, "http", &msg, &user).await;
+            return Ok(());
         }
         let jwt = resolve_user_jwt(state, &project, &user, &function, &msg.jwt);
         let platform = resolve_platform(state, &msg.platform);
@@ -487,6 +494,10 @@ async fn process_message(
                     }
                 }
             };
+            if skipped(policy, span, "execution.skipped", &project, &function.id).await? {
+                refuse(state, span, &project, &function, "http", &msg, &user).await;
+                return Ok(());
+            }
             let jwt = resolve_user_jwt(state, &project, &user, &function, &msg.jwt);
             span.set("function.id", function.id.as_str());
             execute(
@@ -512,7 +523,9 @@ async fn process_message(
         }
         "schedule" => {
             span.set("function.id", target_fn_id);
-            if skipped(policy, span, "execution.skipped", &project, target_fn_id).await? {
+            let refused = skipped(policy, span, "execution.skipped", &project, target_fn_id).await?;
+            // A cron run has no execution yet; a delayed one was created through the API and does.
+            if refused && msg.execution_id().is_empty() {
                 return Ok(());
             }
             // Scheduler snapshots omit variables; always read fresh function + vars from Project DB.
@@ -521,6 +534,10 @@ async fn process_message(
             else {
                 return Ok(());
             };
+            if refused {
+                refuse(state, span, &project, &function, "schedule", &msg, &user).await;
+                return Ok(());
+            }
             let jwt = resolve_user_jwt(state, &project, &user, &function, &msg.jwt);
             span.set("function.id", function.id.as_str());
             execute(
@@ -634,13 +651,12 @@ async fn update_project_access(state: &AppState, project: &ProjectContext, acces
     let _ = lock.release().await;
 }
 
-/// Dispatches a failed `ExecutionCompleted` snapshot when deployment validation fails before execution.
+/// The failed execution of a run that never reached the executor.
+///
+/// A run created through the API already has an execution, so it keeps that ID and creation time.
 #[expect(clippy::too_many_arguments)]
-async fn fail_before_execution(
-    state: &AppState,
-    span: &Span,
+fn failed_execution(
     message: &str,
-    project: &ProjectContext,
     function: &FunctionRecord,
     trigger: &str,
     path: &str,
@@ -648,8 +664,10 @@ async fn fail_before_execution(
     user: &UserContext,
     jwt: Option<&str>,
     event: Option<&str>,
-) {
-    let execution_id = id::unique().unwrap_or_default();
+    execution_id: Option<&str>,
+    created_at: Option<&str>,
+) -> Map<String, Value> {
+    let execution_id = execution_id.map(str::to_owned).unwrap_or_else(|| id::unique().unwrap_or_default());
     let mut headers = Map::new();
     headers.insert("x-appwrite-execution-id".into(), Value::String(execution_id.clone()));
     headers.insert("x-appwrite-trigger".into(), Value::String(trigger.to_owned()));
@@ -661,8 +679,8 @@ async fn fail_before_execution(
     let now = datetime::now();
 
     let mut execution = Map::new();
-    execution.insert("$id".into(), Value::String(execution_id.clone()));
-    execution.insert("$createdAt".into(), Value::String(now.clone()));
+    execution.insert("$id".into(), Value::String(execution_id));
+    execution.insert("$createdAt".into(), Value::String(created_at.unwrap_or(&now).to_owned()));
     execution.insert("$updatedAt".into(), Value::String(now));
     execution.insert("$permissions".into(), permissions);
     execution.insert("resourceInternalId".into(), Value::String(function.sequence.clone()));
@@ -681,14 +699,65 @@ async fn fail_before_execution(
     execution.insert("logs".into(), Value::String(String::new()));
     execution.insert("duration".into(), Value::from(0.0));
 
+    execution
+}
+
+fn record_failed(span: &Span, function: &FunctionRecord, execution: &Map<String, Value>, trigger: &str) {
     span.set("function.id", function.id.as_str());
-    span.set("execution.id", execution_id.as_str());
+    span.set("execution.id", execution.get("$id").and_then(Value::as_str).unwrap_or_default());
     span.set("deployment.id", "");
     span.set("execution.trigger", trigger);
     span.set("execution.status", "failed");
+}
 
+/// Dispatches a failed `ExecutionCompleted` snapshot when deployment validation fails before execution.
+#[expect(clippy::too_many_arguments)]
+async fn fail_before_execution(
+    state: &AppState,
+    span: &Span,
+    message: &str,
+    project: &ProjectContext,
+    function: &FunctionRecord,
+    trigger: &str,
+    path: &str,
+    method: &str,
+    user: &UserContext,
+    jwt: Option<&str>,
+    event: Option<&str>,
+    execution_id: Option<&str>,
+    created_at: Option<&str>,
+) {
+    let execution =
+        failed_execution(message, function, trigger, path, method, user, jwt, event, execution_id, created_at);
+    record_failed(span, function, &execution, trigger);
     let spec = specification(&function.runtime_specification);
     dispatch_execution_completed(state, span, project, function, &execution, spec).await;
+}
+
+/// Fails the execution of a run the policy refused, so it does not stay `waiting`. It is not metered.
+async fn refuse(
+    state: &AppState,
+    span: &Span,
+    project: &ProjectContext,
+    function: &FunctionRecord,
+    trigger: &str,
+    msg: &FunctionMessage,
+    user: &UserContext,
+) {
+    let execution = failed_execution(
+        REFUSED,
+        function,
+        trigger,
+        &msg.path,
+        &msg.method,
+        user,
+        None,
+        None,
+        non_empty_opt(&msg.execution_id()),
+        non_empty_opt(&msg.execution_created_at()),
+    );
+    record_failed(span, function, &execution, trigger);
+    log_execution(state, span, project, &execution).await;
 }
 
 /// Build the worker inputs without opening a connection to any service.
@@ -880,17 +949,62 @@ async fn execute(
 
     let Some(deployment) = deployment else {
         let msg = "The execution could not be completed because a corresponding deployment was not found. A function deployment needs to be created before it can be executed. Please create a deployment for your function and try again.";
-        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
+        fail_before_execution(
+            state,
+            span,
+            msg,
+            project,
+            function,
+            trigger,
+            path,
+            method,
+            user,
+            jwt,
+            event,
+            execution_id,
+            created_at,
+        )
+        .await;
         return Ok(());
     };
     if deployment.resource_id != function.id {
         let msg = "The execution could not be completed because a corresponding deployment was not found. A function deployment needs to be created before it can be executed. Please create a deployment for your function and try again.";
-        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
+        fail_before_execution(
+            state,
+            span,
+            msg,
+            project,
+            function,
+            trigger,
+            path,
+            method,
+            user,
+            jwt,
+            event,
+            execution_id,
+            created_at,
+        )
+        .await;
         return Ok(());
     }
     if deployment.status != "ready" {
         let msg = "The execution could not be completed because the build is not ready. Please wait for the build to complete and try again.";
-        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
+        fail_before_execution(
+            state,
+            span,
+            msg,
+            project,
+            function,
+            trigger,
+            path,
+            method,
+            user,
+            jwt,
+            event,
+            execution_id,
+            created_at,
+        )
+        .await;
         return Ok(());
     }
 
@@ -1002,6 +1116,15 @@ async fn dispatch_execution_completed(
     execution: &Map<String, Value>,
     spec: crate::runtimes::Specification,
 ) {
+    log_execution(state, span, project, execution).await;
+
+    let usage_msg = build_usage_message(project, execution, function, spec);
+    if let Err(err) = state.publishers.publish_usage(&usage_msg).await {
+        span.set("execution.usage.error", err);
+    }
+}
+
+async fn log_execution(state: &AppState, span: &Span, project: &ProjectContext, execution: &Map<String, Value>) {
     if should_drop_execution_log(project.sequence_i64(), &state.sample_rates) {
         span.set("execution.sampled", true);
     } else {
@@ -1009,11 +1132,6 @@ async fn dispatch_execution_completed(
         if let Err(err) = state.publishers.publish_execution(&exec_msg).await {
             span.set("execution.log.error", err);
         }
-    }
-
-    let usage_msg = build_usage_message(project, execution, function, spec);
-    if let Err(err) = state.publishers.publish_usage(&usage_msg).await {
-        span.set("execution.usage.error", err);
     }
 }
 
@@ -1232,6 +1350,33 @@ mod tests {
         assert_eq!(run("other").await, Err((QueueFailure::Retry, "lookup failed".to_owned())));
 
         assert_eq!(skipped(&DefaultRunPolicy, &span, "default", &project, "refused").await, Ok(false));
+    }
+
+    #[test]
+    fn a_failed_run_keeps_the_execution_it_was_created_with() {
+        let function = FunctionRecord { id: "function".into(), ..Default::default() };
+        let user = UserContext { id: "user".into(), ..Default::default() };
+        let failed = |execution_id: Option<&str>, created_at: Option<&str>| {
+            failed_execution(REFUSED, &function, "http", "/", "POST", &user, None, None, execution_id, created_at)
+        };
+
+        let created = failed(Some("execution"), Some("2026-12-30 09:00:00.000"));
+        assert_eq!(created["$id"], "execution");
+        assert_eq!(created["$createdAt"], "2026-12-30 09:00:00.000");
+        assert_eq!(created["$permissions"], json!(["read(\"user:user\")"]));
+        assert_eq!(created["status"], "failed");
+        assert_eq!(created["errors"], REFUSED);
+        assert!(
+            created["requestHeaders"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|header| header["name"] != "x-appwrite-execution-id" || header["value"] == "execution")
+        );
+
+        let event = failed(None, None);
+        assert_ne!(event["$id"], "");
+        assert_eq!(event["$createdAt"], event["$updatedAt"]);
     }
 
     #[tokio::test]

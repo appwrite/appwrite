@@ -3,14 +3,14 @@ use std::future::Future;
 use crate::config::Config;
 use crate::events::ProjectContext;
 
-/// Decides whether an event or scheduled run may start.
+/// Decides whether a run taken from the queue may start.
 pub trait RunPolicy: Send + Sync {
     /// Called before each run, once per subscribed function for an event.
     ///
     /// `Ok(Some(reason))` skips the run and records the reason on the span: `execution.skipped` for
-    /// a scheduled run, `event.subscriber.skipped.<functionId>` for an event's. `Err` does not start
-    /// the run and returns the message to the queue. Executions created through the API are not asked about:
-    /// the API checked them.
+    /// an API or scheduled run, `event.subscriber.skipped.<functionId>` for an event's. A run created
+    /// through the API already has an execution, which is marked as failed. `Err` does not start the
+    /// run and returns the message to the queue.
     fn before_run(
         &self,
         project: &ProjectContext,
