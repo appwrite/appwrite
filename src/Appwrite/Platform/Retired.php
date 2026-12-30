@@ -104,7 +104,7 @@ final class Retired
     /** Returns the Rust API endpoint for `$request`, supporting split Storage deployments. */
     public static function endpoint(Request $request): string
     {
-        if (\in_array(self::module(self::path($request)), ['storage', 's3', 'avatars'], true)) {
+        if (\in_array(self::module(self::path($request)), ['storage', 's3', 'avatars', 'videos'], true)) {
             return System::getEnv('_APP_RUST_STORAGE_ENDPOINT', '') ?: System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
         }
 

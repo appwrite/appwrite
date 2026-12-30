@@ -141,7 +141,7 @@ final class RetiredTest extends TestCase
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Object)));
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($avatars)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
-            $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($videos)));
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($videos)));
         } finally {
             \putenv($prevGraphql === false ? '_APP_RUST_GRAPHQL_ENDPOINT' : "_APP_RUST_GRAPHQL_ENDPOINT={$prevGraphql}");
             \putenv($prevStorage === false ? '_APP_RUST_STORAGE_ENDPOINT' : "_APP_RUST_STORAGE_ENDPOINT={$prevStorage}");
