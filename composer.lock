@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e78f10249c4e5d0469b9e9d47ff879df",
+    "content-hash": "81e7e08312d0630f22f15f5373fcd451",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4248,16 +4248,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "dev-feat-cache-stored-values",
+            "version": "dev-main",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "a7d84073b00523dcff9802e847e0b96cf03309f8"
+                "reference": "db06d4808e150e68b421f0d053e9e4788898715f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/a7d84073b00523dcff9802e847e0b96cf03309f8",
-                "reference": "a7d84073b00523dcff9802e847e0b96cf03309f8",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/db06d4808e150e68b421f0d053e9e4788898715f",
+                "reference": "db06d4808e150e68b421f0d053e9e4788898715f",
                 "shasum": ""
             },
             "require": {
@@ -4289,6 +4289,7 @@
                 "ext-redis": "Needed to support Redis Cache Adapter",
                 "ext-swoole": "Needed to scope lifecycle hook silencing per coroutine and to detect lost connections"
             },
+            "default-branch": true,
             "type": "library",
             "extra": {
                 "branch-alias": {
@@ -4315,9 +4316,9 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/feat-cache-stored-values"
+                "source": "https://github.com/utopia-php/database/tree/main"
             },
-            "time": "2026-12-29T10:55:32+00:00"
+            "time": "2026-12-30T06:38:38+00:00"
         },
         {
             "name": "utopia-php/fetch",
@@ -7786,9 +7787,9 @@
     "aliases": [
         {
             "package": "utopia-php/database",
-            "version": "dev-feat-cache-stored-values",
-            "alias": "10.6.8",
-            "alias_normalized": "10.6.8.0"
+            "version": "dev-main",
+            "alias": "10.6.9",
+            "alias_normalized": "10.6.9.0"
         }
     ],
     "minimum-stability": "dev",
