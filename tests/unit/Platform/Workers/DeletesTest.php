@@ -471,7 +471,7 @@ final class DeletesTest extends TestCase
     {
         $this->addSealedProjects();
         $sequence = $this->sequence('first');
-        $this->database->deleteDocuments('projectKeys', [Query::equal('projectId', ['first'])]);
+        $this->projectKeys->delete(new Document(['$sequence' => $sequence]));
 
         $this->expectExceptionMessage("Project key {$sequence}-1 not found.");
 
