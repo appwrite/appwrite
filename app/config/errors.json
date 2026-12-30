@@ -1783,6 +1783,36 @@
         "description": "Cannot delete a video while its timeline is being generated. Wait for the job to finish, or wait until a stuck timeline is older than the retention window.",
         "code": 409
     },
+    "video_protection_output_unsupported": {
+        "name": "video_protection_output_unsupported",
+        "description": "A protected video cannot be packaged as HLS, whose segments are MPEG-TS. Create a CMAF rendition instead; HLS players read it too.",
+        "code": 400
+    },
+    "video_protection_unavailable": {
+        "name": "video_protection_unavailable",
+        "description": "No enabled video provider can license this video for the requested DRM system. Connect and enable a provider in the project settings.",
+        "code": 409
+    },
+    "video_protection_in_use": {
+        "name": "video_protection_in_use",
+        "description": "The protection of a video cannot change while it has renditions. Delete its renditions first, then change the protection and create them again.",
+        "code": 409
+    },
+    "video_key_not_found": {
+        "name": "video_key_not_found",
+        "description": "The video has no encryption key for this output yet. Licences can be requested once a rendition of the output is ready.",
+        "code": 404
+    },
+    "video_license_not_valid": {
+        "name": "video_license_not_valid",
+        "description": "The licence request is not valid. Send the request body exactly as the device's DRM module wrote it.",
+        "code": 400
+    },
+    "video_license_failed": {
+        "name": "video_license_failed",
+        "description": "The DRM provider refused or failed the licence request. Check the provider's credentials and endpoint.",
+        "code": 424
+    },
     "review_not_found": {
         "name": "review_not_found",
         "description": "Review with the requested ID could not be found.",

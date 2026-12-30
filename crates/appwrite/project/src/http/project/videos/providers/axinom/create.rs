@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     scopes: &["project.videos.drm.providers.write"], groups: GROUPS, labels: Labels::NONE,
     summary: "Create Axinom video provider",
     description: "Connect an Axinom DRM tenant, which licenses protected videos for Widevine, PlayReady and FairPlay. Appwrite passes each device's licence request to the tenant's licence service of that system, together with the video's key, encrypted and signed with the tenant's communication key. The provider licenses the systems it has an endpoint for, and FairPlay only with its certificate. The communication key is stored encrypted and never returned.",
-    group: "providers", auth: &["Admin","Key"], preview_only: true,
+    group: "providers", auth: &["Admin","Key"],
     params: Params, responses: &[(201, "videoProvider")],
     serve: Php,
 );

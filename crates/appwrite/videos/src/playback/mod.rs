@@ -14,6 +14,7 @@ use appwrite_core::platform::Context;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::codec::{self, H264};
+use crate::protection::{self, Signals};
 use crate::{CAPTION_SEGMENTS, CAPTIONS, LIMIT_SUBQUERY, RENDITION_SEGMENTS, RENDITIONS, access, status};
 
 mod dash;
@@ -133,6 +134,10 @@ async fn renditions(db: &Database, video: &Document, output: &str) -> Result<Vec
             db.authorization().skip(access::without_lists(db, find)).await?
         }
     };
+    // Encrypted and clear media never share a manifest: a player given both would stall on the
+    // ones it holds no licence for, or play in the clear what the project meant to protect.
+    let protected = protection::protected(video);
+    renditions.retain(|rendition| protection::encrypted(rendition) == protected);
     let codec_of = |rendition: &Document| codec::normalize(&rendition.string_or_empty("codec"));
     let Some(first) = renditions.first().map(codec_of) else {
         return Err(Error::new(ErrorType::VideoRenditionNotFound));
@@ -200,6 +205,46 @@ fn manifest(body: String, content_type: &str) -> Response {
     response
 }
 
+/// What the manifest of a protected `video` tells a device, for the systems its format can name;
+/// none for a video in the clear.
+async fn signals(
+    context: &Context,
+    db: &Database,
+    video: &Document,
+    output: &str,
+    renditions: &[Document],
+    named: &[utopia_video::System],
+    links: &Links,
+) -> Result<Option<Signals>> {
+    if !protection::protected(video) {
+        return Ok(None);
+    }
+    Signals::of(context, db, video, output, renditions, named, links).await.map(Some)
+}
+
+/// The key lines of an HLS playlist of `video`: none for a video in the clear. A protected video
+/// with none to write is refused, since a player would take its media for clear and fail on it.
+async fn hls_keys(
+    context: &Context,
+    db: &Database,
+    video: &Document,
+    output: &str,
+    renditions: &[Document],
+    links: &Links,
+) -> Result<Vec<String>> {
+    let Some(signals) = signals(context, db, video, output, renditions, protection::HLS_SYSTEMS, links).await? else {
+        return Ok(Vec::new());
+    };
+    let keys = signals.hls_keys();
+    if keys.is_empty() {
+        return Err(Error::with_message(
+            ErrorType::VideoProtectionUnavailable,
+            "The protected video has no signalling to name.",
+        ));
+    }
+    Ok(keys)
+}
+
 /// `sendHlsMaster()`.
 pub(crate) async fn hls_master(context: &mut Context, video_id: &str, output: &str) -> Result<Response> {
     let video = access::video(context, video_id, true).await?;
@@ -207,7 +252,8 @@ pub(crate) async fn hls_master(context: &mut Context, video_id: &str, output: &s
     let renditions = renditions(&db, &video, output).await?;
     let captions = captions(&db, &video).await?;
     let links = Links::new(&context.request, &video);
-    Ok(manifest(hls::master(&video, output, &renditions, &captions, &links), HLS_TYPE))
+    let keys = hls_keys(context, &db, &video, output, &renditions, &links).await?;
+    Ok(manifest(hls::master(&video, output, &renditions, &captions, &links, &keys), HLS_TYPE))
 }
 
 /// `sendDashMaster()`.
@@ -218,8 +264,9 @@ pub(crate) async fn dash_master(context: &mut Context, video_id: &str, output: &
     let renditions = renditions(&db, &video, output).await?;
     let captions = captions(&db, &video).await?;
     let links = Links::new(&context.request, &video);
+    let signals = signals(context, &db, &video, output, &renditions, protection::DASH_SYSTEMS, &links).await?;
 
-    let mut presentation = dash::Presentation::new(&video, output, &links);
+    let mut presentation = dash::Presentation::new(&video, output, &links, signals.as_ref());
     for mut rendition in renditions {
         let Some(packaged) = rendition.json("metadata").and_then(|mut metadata| Some(metadata.get_mut("mpd")?.take()))
         else {
@@ -269,15 +316,18 @@ pub(crate) async fn stream_playlist(
         return Err(Error::new(ErrorType::VideoRenditionSegmentNotFound));
     }
     let links = Links::new(&context.request, &video);
-    Ok(manifest(hls::playlist(&video, output, &rendition, &segments, &links), HLS_TYPE))
+    let keys = hls_keys(context, &db, &video, output, std::slice::from_ref(&rendition), &links).await?;
+    Ok(manifest(hls::playlist(&video, output, &rendition, &segments, &links, &keys), HLS_TYPE))
 }
 
-/// Whether `rendition` is `video`'s, ready, and packaged for `output`.
+/// Whether `rendition` is `video`'s, ready, packaged for `output`, and protected as the video is:
+/// what no manifest lists is not served by its address either.
 pub(crate) fn published(rendition: &Document, video: &Document, output: &str) -> bool {
     !rendition.is_empty()
         && rendition.string("videoInternalId") == Some(sequence_text(video))
         && rendition.string("status").as_deref() == Some(status::READY)
         && rendition.string("output").as_deref() == Some(output)
+        && protection::encrypted(rendition) == protection::protected(video)
 }
 
 /// The HLS playlist of a caption, from its own segments list when it was loaded.

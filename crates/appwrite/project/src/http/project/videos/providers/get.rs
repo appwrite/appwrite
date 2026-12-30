@@ -12,7 +12,7 @@ pub const ROUTE: Route = route!(
     scopes: &["project.videos.drm.providers.read"], groups: GROUPS, labels: Labels::NONE,
     summary: "Get video provider",
     description: "Get a video DRM provider by its unique ID. Credentials are never returned.",
-    group: "providers", auth: &["Admin","Key"], preview_only: true,
+    group: "providers", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("videoProvider")],
     serve: Php,
 );

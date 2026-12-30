@@ -16,6 +16,7 @@ use utopia_database::value::to_text;
 use appwrite_core::database::documents::Attributes;
 
 use super::{Links, base, float, int, text};
+use crate::protection::Signals;
 
 /// The timescale of a stream whose packager gave none: microseconds.
 const TIMESCALE: i64 = 1_000_000;
@@ -96,11 +97,13 @@ pub(super) struct Presentation<'a> {
     /// The attributes of the packaged manifests, alike but for the last one winning.
     attributes: Map<String, Json>,
     entries: Vec<Entry>,
+    /// What a protected video tells a device, in every set of media.
+    signals: Option<&'a Signals>,
 }
 
 impl<'a> Presentation<'a> {
-    pub(super) fn new(video: &Document, output: &str, links: &'a Links) -> Self {
-        Self { base: base(video, output), links, attributes: Map::new(), entries: Vec::new() }
+    pub(super) fn new(video: &Document, output: &str, links: &'a Links, signals: Option<&'a Signals>) -> Self {
+        Self { base: base(video, output), links, attributes: Map::new(), entries: Vec::new(), signals }
     }
 
     /// Adds `rendition`, packaged as `packaged`, with the stored segments of each of its
@@ -198,12 +201,14 @@ impl<'a> Presentation<'a> {
         };
         let captions: Vec<(&Document, String)> =
             captions.iter().map(|caption| (caption, caption_url(caption, &self.base, self.links))).collect();
+        // Captions are served in the clear, so only the sets of media say how they are opened.
+        let protection = self.signals.map(|signals| signals.dash_elements(escape)).unwrap_or_default();
         let (attributes, sets) = self.sets();
         let labels = labels(&sets);
 
-        let mut out = open(&attributes);
+        let mut out = open(&attributes, !protection.is_empty());
         for (id, (set, label)) in sets.iter().zip(labels).enumerate() {
-            render_set(&mut out, id, set, label.as_deref());
+            render_set(&mut out, id, set, label.as_deref(), &protection);
         }
         // An adaptation set's ID is unique in the period, so the captions' go on from the media's.
         for (id, (caption, url)) in (sets.len()..).zip(&captions) {
@@ -247,17 +252,26 @@ fn labels(sets: &[Vec<Entry>]) -> Vec<Option<String>> {
     labels
 }
 
-/// Up to the period's first adaptation set.
-fn open(attributes: &Map<String, Json>) -> String {
+/// Up to the period's first adaptation set. A `protected` presentation declares the namespaces
+/// its `ContentProtection` elements are written in.
+fn open(attributes: &Map<String, Json>, protected: bool) -> String {
     let mut out = concat!(
         r#"<?xml version="1.0" encoding="utf-8"?>"#,
         "\n",
         r#"<MPD xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="urn:mpeg:dash:schema:mpd:2011""#,
         r#" xmlns:xlink="http://www.w3.org/1999/xlink""#,
-        r#" xsi:schemaLocation="urn:mpeg:DASH:schema:MPD:2011 http://standards.iso.org/ittf/"#,
-        r#"PubliclyAvailableStandards/MPEG-DASH_schema_files/DASH-MPD.xsd""#,
     )
     .to_owned();
+    if protected {
+        out.push_str(concat!(
+            r#" xmlns:cenc="urn:mpeg:cenc:2013" xmlns:mspr="urn:microsoft:playready""#,
+            r#" xmlns:dashif="https://dashif.org/CPS""#,
+        ));
+    }
+    out.push_str(concat!(
+        r#" xsi:schemaLocation="urn:mpeg:DASH:schema:MPD:2011 http://standards.iso.org/ittf/"#,
+        r#"PubliclyAvailableStandards/MPEG-DASH_schema_files/DASH-MPD.xsd""#,
+    ));
     for key in ["profiles", "type", "mediaPresentationDuration", "maxSegmentDuration", "minBufferTime"] {
         let _ = write!(out, " {key}=\"{}\"", escape(&attribute(attributes, key).unwrap_or_default()));
     }
@@ -280,7 +294,7 @@ fn write_attributes(out: &mut String, attributes: &Map<String, Json>, keys: &[&s
     }
 }
 
-fn render_set(out: &mut String, id: usize, set: &[Entry], label: Option<&str>) {
+fn render_set(out: &mut String, id: usize, set: &[Entry], label: Option<&str>, protection: &[String]) {
     let mut attributes = set[0].adaptation.clone();
     attributes.insert("segmentAlignment".to_owned(), "true".into());
     attributes.insert("startWithSAP".to_owned(), "1".into());
@@ -291,6 +305,9 @@ fn render_set(out: &mut String, id: usize, set: &[Entry], label: Option<&str>) {
         &["contentType", "startWithSAP", "segmentAlignment", "frameRate", "maxWidth", "par", "lang"],
     );
     out.push_str(">\n");
+    for element in protection {
+        let _ = writeln!(out, "      {element}");
+    }
     if let Some(label) = label {
         let _ = writeln!(out, "      <Label>{}</Label>", escape(label));
     }

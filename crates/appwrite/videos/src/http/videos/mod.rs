@@ -3,23 +3,34 @@
 use http::StatusCode;
 use serde_json::{Value as Json, json};
 use utopia_database::validator::permissions::Permissions;
-use utopia_database::{Document, Kind, Permission, PermissionType, Query, Value};
+use utopia_database::{Database, Document, Kind, Permission, PermissionType, Query, Value};
 use utopia_http::{Method, Response};
 use utopia_validators::object::{self, Nullable, Range, Type, Validator, Verdict, WhiteList};
+use utopia_video::System;
 
 use appwrite_core::database::collections;
 use appwrite_core::database::documents::{Attributes, is_text, sequence_text};
 use appwrite_core::platform::params::{
     Bool, CustomId, Input, OptionalUid, Parameter, QueryList, SdkOptions, StaticQueryList, Text, Uid,
 };
-use appwrite_core::platform::{ActionContext, Audit, Context, Labels, Route};
+use appwrite_core::platform::{ActionContext, Audit, Context, Labels, Limit, Part, Route};
 use appwrite_core::validators::LIMIT_ARRAY_PARAMS_SIZE;
 use appwrite_core::{Error, ErrorType, Result, params, route};
 
 use crate::jobs::{self, Job};
-use crate::{AUTH, GROUPS, LABELS, READ, VIDEO, VIDEOS, WRITE, access, codec, listing, model, playback, status};
+use crate::{
+    AUTH, GROUPS, LABELS, READ, VIDEO, VIDEOS, WRITE, access, codec, listing, model, playback, protection, status,
+};
 
 const LOCATION_AUTH: SdkOptions = SdkOptions::LocationAuth(&["Project", "Environment", "ImpersonateUserId"]);
+
+/// [`VIDEO`] of a licence route. A device asks once per playback and again when its licence runs
+/// out, so a caller is held to 60 requests a minute for one video: a licence is the one request
+/// that costs the project's provider something.
+const LICENSE: Labels = Labels {
+    abuse: &[Limit::attempts(&[Part::ProjectId, Part::Ip, Part::Url, Part::Param("videoId")], 60, 60)],
+    ..VIDEO
+};
 
 /// A caption's name goes into quoted and line-delimited manifests, so the characters that
 /// structure one are refused at the door.
@@ -250,6 +261,40 @@ impl Parameter for Output {
     }
 }
 
+/// How a video is protected, `none` when the request does not say.
+struct ProtectionChoice;
+
+impl Input for ProtectionChoice {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let choice = context.optional_str(name, protection::NONE, &WhiteList::strict(protection::PROTECTIONS))?;
+        Ok(choice.unwrap_or_else(|| protection::NONE.to_owned()))
+    }
+}
+
+impl Parameter for ProtectionChoice {
+    fn metadata(&self) -> Json {
+        json!({"default":protection::NONE,"validator":"WhiteList","values":protection::PROTECTIONS,"strict":true,"optional":true,"enum":{"name":"VideoProtection"}})
+    }
+}
+
+/// How a video is to be protected from now on, nothing when the request leaves it as it is.
+struct NullableProtection;
+
+impl Input for NullableProtection {
+    type Output = Option<String>;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<String>> {
+        let validator = Nullable(WhiteList::strict(protection::PROTECTIONS));
+        Ok(context.optional(name, Json::Null, &validator)?.as_str().map(str::to_owned))
+    }
+}
+
+impl Parameter for NullableProtection {
+    fn metadata(&self) -> Json {
+        json!({"default":null,"validator":"WhiteList","values":protection::PROTECTIONS,"strict":true,"nullable":true,"optional":true,"enum":{"name":"VideoProtection"}})
+    }
+}
+
 /// `$segmentCache->purge()`: drops the public copies of the video's segments, whose addresses a
 /// write to its children does not change.
 async fn purge_segments(context: &Context, video: &Document) -> Result<()> {
@@ -293,5 +338,10 @@ pub(crate) const ROUTES: &[Route] = &[
     outputs::renditions::segments::get::ROUTE,
     outputs::captions::manifest::get::ROUTE,
     outputs::captions::segments::get::ROUTE,
+    outputs::licenses::widevine::create::ROUTE,
+    outputs::licenses::playready::create::ROUTE,
+    outputs::licenses::fairplay::create::ROUTE,
+    outputs::licenses::fairplay::certificate::get::ROUTE,
+    outputs::licenses::clearkey::create::ROUTE,
     codecs::list::ROUTE,
 ];

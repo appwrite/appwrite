@@ -923,7 +923,8 @@
             "bucketId",
             "fileId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.createCaption": [
             "videoId",
@@ -932,6 +933,22 @@
             "name",
             "language",
             "default"
+        ],
+        "videos.createClearKeyLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createFairPlayLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createPlayReadyLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createWidevineLicense": [
+            "videoId",
+            "output"
         ],
         "videos.delete": [
             "videoId"
@@ -971,6 +988,10 @@
         ],
         "videos.getDashManifest": [
             "videoId"
+        ],
+        "videos.getFairPlayCertificate": [
+            "videoId",
+            "output"
         ],
         "videos.getHlsManifest": [
             "videoId"
@@ -1021,7 +1042,8 @@
         "videos.update": [
             "videoId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.updateCaption": [
             "videoId",
@@ -5586,7 +5608,8 @@
             "bucketId",
             "fileId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.createCaption": [
             "videoId",
@@ -5596,9 +5619,25 @@
             "language",
             "default"
         ],
+        "videos.createClearKeyLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createFairPlayLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createPlayReadyLicense": [
+            "videoId",
+            "output"
+        ],
         "videos.createRendition": [
             "videoId",
             "profileId",
+            "output"
+        ],
+        "videos.createWidevineLicense": [
+            "videoId",
             "output"
         ],
         "videos.delete": [
@@ -5639,6 +5678,10 @@
         ],
         "videos.getDashManifest": [
             "videoId"
+        ],
+        "videos.getFairPlayCertificate": [
+            "videoId",
+            "output"
         ],
         "videos.getHlsManifest": [
             "videoId"
@@ -5689,7 +5732,8 @@
         "videos.update": [
             "videoId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.updateCaption": [
             "videoId",
@@ -10084,7 +10128,8 @@
             "bucketId",
             "fileId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.createCaption": [
             "videoId",
@@ -10094,9 +10139,25 @@
             "language",
             "default"
         ],
+        "videos.createClearKeyLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createFairPlayLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createPlayReadyLicense": [
+            "videoId",
+            "output"
+        ],
         "videos.createRendition": [
             "videoId",
             "profileId",
+            "output"
+        ],
+        "videos.createWidevineLicense": [
+            "videoId",
             "output"
         ],
         "videos.delete": [
@@ -10137,6 +10198,10 @@
         ],
         "videos.getDashManifest": [
             "videoId"
+        ],
+        "videos.getFairPlayCertificate": [
+            "videoId",
+            "output"
         ],
         "videos.getHlsManifest": [
             "videoId"
@@ -10187,7 +10252,8 @@
         "videos.update": [
             "videoId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.updateCaption": [
             "videoId",

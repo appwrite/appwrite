@@ -346,6 +346,12 @@ error_types! {
     VideoThumbnailNotFound => ("video_thumbnail_not_found", 404, "Video thumbnail with the requested ID could not be found."),
     VideoTimelinesNotFound => ("video_timelines_not_found", 404, "Video timeline could not be found. The video may still be processing."),
     VideoTimelineInProgress => ("video_timeline_in_progress", 409, "Cannot delete a video while its timeline is being generated. Wait for the job to finish, or wait until a stuck timeline is older than the retention window."),
+    VideoProtectionOutputUnsupported => ("video_protection_output_unsupported", 400, "A protected video cannot be packaged as HLS, whose segments are MPEG-TS. Create a CMAF rendition instead; HLS players read it too."),
+    VideoProtectionUnavailable => ("video_protection_unavailable", 409, "No enabled video provider can license this video for the requested DRM system. Connect and enable a provider in the project settings."),
+    VideoProtectionInUse => ("video_protection_in_use", 409, "The protection of a video cannot change while it has renditions. Delete its renditions first, then change the protection and create them again."),
+    VideoKeyNotFound => ("video_key_not_found", 404, "The video has no encryption key for this output yet. Licences can be requested once a rendition of the output is ready."),
+    VideoLicenseNotValid => ("video_license_not_valid", 400, "The licence request is not valid. Send the request body exactly as the device's DRM module wrote it."),
+    VideoLicenseFailed => ("video_license_failed", 424, "The DRM provider refused or failed the licence request. Check the provider's credentials and endpoint."),
 }
 
 /// An error type of an edition built on CE, as its `errors.php` entry: wire name, default HTTP

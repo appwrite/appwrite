@@ -66,6 +66,7 @@ pub(crate) static VIDEO: Model = Model {
         choice("timelineStatus", "pending"),
         string("timelineError"),
         Rule { model: Some(&RENDITION), ..array(rule("renditions", "videoRendition", Default::List)) },
+        choice("protection", "none"),
     ],
     filter: video_filter,
 };
@@ -93,6 +94,7 @@ pub(crate) static RENDITION: Model = Model {
         choice("output", "hls"),
         choice("codec", "h264"),
         integer("size"),
+        string("encryption"),
     ],
     filter: rendition_filter,
 };

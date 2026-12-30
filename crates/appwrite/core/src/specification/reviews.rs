@@ -527,6 +527,15 @@ fn video() -> Model {
         json!([]),
     );
     model.rules["renditions"]["array"] = json!(true);
+    model.required(
+        "protection",
+        "enum",
+        "How the video is protected: `none`, or `drm` when its renditions are encrypted and play only with a licence from one of the project's video providers.",
+        "none",
+        "none",
+    );
+    model.rules["protection"]["enum"] = json!(["none", "drm"]);
+    model.rules["protection"]["enumSDKName"] = json!("VideoProtection");
     model
 }
 
@@ -635,6 +644,13 @@ fn video_rendition() -> Model {
     model.rules["codec"]["enum"] = json!(["h264", "hevc", "vp9"]);
     model.rules["codec"]["enumSDKName"] = json!("VideoCodecId");
     model.required("size", "integer", "Stored rendition size in bytes.", 0, 18350080);
+    model.required(
+        "encryption",
+        "string",
+        "Encryption scheme the rendition is packaged with: `cenc` for DASH or `cbcs` for CMAF. Empty when the rendition is in the clear.",
+        "",
+        "cbcs",
+    );
     model
 }
 

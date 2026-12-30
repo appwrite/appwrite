@@ -22,7 +22,7 @@ pub const ROUTE: Route = route!(
     scopes: &["project.videos.drm.providers.write"], groups: GROUPS, labels: Labels::NONE,
     summary: "Update Axinom video provider",
     description: "Update an Axinom video provider. Leave out what should stay as it is. Changing an endpoint requires the communication key again, since it is only used for the licence services it was given for.",
-    group: "providers", auth: &["Admin","Key"], preview_only: true,
+    group: "providers", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("videoProvider")],
     serve: Php,
 );

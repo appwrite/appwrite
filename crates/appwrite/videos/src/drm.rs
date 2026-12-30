@@ -2,8 +2,7 @@
 //!
 //! A project stores one provider per type. Each row says which licence services the
 //! project uses and holds what they are reached with, and [`provider`] turns it into
-//! the [`Drm`] that answers a device. No route asks for one yet: playback of protected
-//! videos, and with it the licence routes, is not served from here so far.
+//! the [`Drm`] that answers a device.
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
