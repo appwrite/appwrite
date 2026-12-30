@@ -2784,6 +2784,22 @@ trait MigrationsBase
         $this->assertNotEmpty($bucket['body']['$id']);
         $this->assertEquals('Test Bucket', $bucket['body']['name']);
 
+        // One more than a list returns by default
+        $bucketIds = [$bucket['body']['$id']];
+        for ($i = 0; $i < 25; $i++) {
+            $extra = $this->client->call(Client::METHOD_POST, '/storage/buckets', [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ], [
+                'bucketId' => Id::unique(),
+                'name' => 'Extra Bucket ' . $i,
+            ]);
+
+            $this->assertSame(201, $extra['headers']['status-code']);
+            $bucketIds[] = $extra['body']['$id'];
+        }
+
         $result = $this->performMigrationSync([
             'resources' => [
                 Resource::TYPE_BUCKET
@@ -2799,7 +2815,7 @@ trait MigrationsBase
 
         $this->assertEquals(0, $result['statusCounters'][Resource::TYPE_BUCKET]['error']);
         $this->assertEquals(0, $result['statusCounters'][Resource::TYPE_BUCKET]['pending']);
-        $this->assertEquals(1, $result['statusCounters'][Resource::TYPE_BUCKET]['success']);
+        $this->assertSame(\count($bucketIds), $result['statusCounters'][Resource::TYPE_BUCKET]['success']);
         $this->assertEquals(0, $result['statusCounters'][Resource::TYPE_BUCKET]['processing']);
         $this->assertEquals(0, $result['statusCounters'][Resource::TYPE_BUCKET]['warning']);
 
@@ -2825,17 +2841,15 @@ trait MigrationsBase
         $this->assertEquals($bucket['body']['antivirus'], $response['body']['antivirus']);
 
         // Cleanup
-        $this->client->call(Client::METHOD_DELETE, '/storage/buckets/' . $bucket['body']['$id'], [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getDestinationProject()['$id'],
-            'x-appwrite-key' => $this->getDestinationProject()['apiKey'],
-        ]);
-
-        $this->client->call(Client::METHOD_DELETE, '/storage/buckets/' . $bucket['body']['$id'], [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey'],
-        ]);
+        foreach ([$this->getDestinationProject(), $this->getProject()] as $project) {
+            foreach ($bucketIds as $bucketId) {
+                $this->client->call(Client::METHOD_DELETE, '/storage/buckets/' . $bucketId, [
+                    'content-type' => 'application/json',
+                    'x-appwrite-project' => $project['$id'],
+                    'x-appwrite-key' => $project['apiKey'],
+                ]);
+            }
+        }
     }
 
     public function testAppwriteMigrationStorageFiles(): void
@@ -3194,6 +3208,18 @@ trait MigrationsBase
         ]);
         $this->assertSame(201, $variable['headers']['status-code'], 'Create site variable failed: ' . json_encode($variable['body'], JSON_PRETTY_PRINT));
 
+        // Bring both to 101 variables, one more than the source reads per page
+        foreach (['/functions/' . $functionId => 99, '/sites/' . $siteId => 100] as $path => $count) {
+            for ($i = 0; $i < $count; $i++) {
+                $variable = $this->client->call(Client::METHOD_POST, $path . '/variables', $sourceHeaders, [
+                    'variableId' => Id::unique(),
+                    'key' => 'EXTRA_' . $i,
+                    'value' => 'extra',
+                ]);
+                $this->assertSame(201, $variable['headers']['status-code']);
+            }
+        }
+
         $result = $this->performMigrationSync([
             'resources' => [
                 Resource::TYPE_FUNCTION,
@@ -3208,9 +3234,9 @@ trait MigrationsBase
 
         $this->assertSame('completed', $result['status'], 'Migration failed: ' . json_encode($result['errors'] ?? [], JSON_PRETTY_PRINT));
         $this->assertSame(1, $result['statusCounters'][Resource::TYPE_FUNCTION]['success']);
-        $this->assertSame(2, $result['statusCounters'][Resource::TYPE_ENVIRONMENT_VARIABLE]['success']);
+        $this->assertSame(101, $result['statusCounters'][Resource::TYPE_ENVIRONMENT_VARIABLE]['success']);
         $this->assertSame(1, $result['statusCounters'][Resource::TYPE_SITE]['success']);
-        $this->assertSame(1, $result['statusCounters'][Resource::TYPE_SITE_VARIABLE]['success']);
+        $this->assertSame(101, $result['statusCounters'][Resource::TYPE_SITE_VARIABLE]['success']);
 
         $function = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId, $destinationHeaders);
 
@@ -3220,7 +3246,9 @@ trait MigrationsBase
         $this->assertSame('', $function['body']['schedule']);
         $this->assertSame(7, $function['body']['deploymentRetention']);
 
-        $functionVariables = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/variables', $destinationHeaders);
+        $named = ['queries' => [Query::equal('key', ['API_TOKEN', 'REGION', 'STRIPE_KEY'])->toString()]];
+
+        $functionVariables = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/variables', $destinationHeaders, $named);
 
         $this->assertSame(200, $functionVariables['headers']['status-code']);
         $this->assertSame(['Function variable context'], \array_values(\array_unique(\array_column($functionVariables['body']['variables'], 'description'))));
@@ -3234,7 +3262,7 @@ trait MigrationsBase
         $this->assertSame('sveltekit', $site['body']['framework']);
         $this->assertSame('ssr', $site['body']['adapter']);
 
-        $siteVariables = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/variables', $destinationHeaders);
+        $siteVariables = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/variables', $destinationHeaders, $named);
 
         $this->assertSame(200, $siteVariables['headers']['status-code']);
         $this->assertSame(['Site variable context'], \array_column($siteVariables['body']['variables'], 'description'));

@@ -30,6 +30,8 @@
 
 ### Fixed
 
+- The Appwrite source exports every bucket, function variable and site variable. It read only the first page of each
+  list, so a migration left out anything after the 25th, and the files in those buckets, and still reported success.
 - The Appwrite destination imports a bucket whose maximum file size its destination refuses with the destination's
   limit, and a function or site whose build or runtime specification its destination does not offer with the
   destination's default, instead of failing it and every file, variable and deployment that belongs to it. A project

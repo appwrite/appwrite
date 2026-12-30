@@ -4897,12 +4897,6 @@ parameters:
 			path: src/Sources/Appwrite.php
 
 		-
-			message: '#^Property Appwrite\\Models\\VariableList\:\:\$variables \(list\<Appwrite\\Models\\Variable\>\) on left side of \?\? is not nullable\.$#'
-			identifier: nullCoalesce.property
-			count: 1
-			path: src/Sources/Appwrite.php
-
-		-
 			message: '#^Property Utopia\\Migration\\Source\:\:\$previousReport \(array\<string, int\|string\>\) does not accept array\.$#'
 			identifier: assign.propertyType
 			count: 1
