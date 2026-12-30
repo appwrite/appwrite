@@ -12,6 +12,7 @@ use serde_json::Value as Json;
 use utopia_async::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use utopia_database::adapter::Spare;
 use utopia_database::database::Hook;
+use utopia_database::event::Event;
 use utopia_database::query::ParsedQuery;
 use utopia_database::{Document, Kind as Failure, PermissionType, Query};
 use utopia_http::{Method as HttpMethod, Response};
@@ -21,7 +22,7 @@ use utopia_validators::object::Range;
 use appwrite_core::database::cursor::{cursor_id, set_cursor};
 use appwrite_core::database::{LIMIT_COUNT, server};
 use appwrite_core::platform::params::{Bool, Input, Parameter, ProjectUid, SdkOptions, Uid};
-use appwrite_core::platform::{ActionContext, Context, Labels, ListedQuery, Route};
+use appwrite_core::platform::{ActionContext, Context, Labels, ListedQuery, Route, TimedOutQuery};
 use appwrite_core::telemetry::ListTimeoutStage as Stage;
 use appwrite_core::unported::Reason as _;
 use appwrite_core::{Error, ErrorType, Result, ok, params};
@@ -276,7 +277,27 @@ pub(crate) async fn list(
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata.clone()))?;
 
+    // The edition hears of a read the database stopped at its time limit (`Hooks::query_timeout`).
+    let stopped = |context: &ActionContext<'_>,
+                   error: &utopia_database::Error,
+                   stage: &'static str,
+                   event: Event,
+                   since: Instant,
+                   queries: &[Query]| {
+        if error.kind() == Failure::Timeout {
+            context.query_timeout(&TimedOutQuery {
+                duration_ms: since.elapsed().as_secs_f64() * 1000.0,
+                timeout_ms: databases_db.adapter().timeouts().map_or(0, |timeouts| timeouts.timeout(event)),
+                stage,
+                database: &parents.database,
+                collection: &parents.collection,
+                queries,
+            });
+        }
+    };
+
     if let Some(id) = cursor_id(&queries)? {
+        let looked_up = Instant::now();
         let cursor = queries.iter().find(|q| matches!(q.method(), Method::CursorAfter | Method::CursorBefore));
         let direction = match cursor.map(|q| q.method()) {
             Some(Method::CursorBefore) => CursorDirection::Before,
@@ -295,16 +316,19 @@ pub(crate) async fn list(
         // answers exactly like one that does not exist (`XList.php`).
         if !api::trusted(context) {
             let read = databases_db.get_document(&parents.table, &id, Vec::new(), false);
-            let readable = databases_db
-                .skip_relationships(read)
-                .await
-                .map_err(|e| tagged(context, api, Stage::Cursor, fail(e)))?;
+            let readable = databases_db.skip_relationships(read).await.map_err(|e| {
+                stopped(context, &e, "cursor", Event::DocumentRead, looked_up, &queries);
+                tagged(context, api, Stage::Cursor, fail(e))
+            })?;
             if readable.is_empty() {
                 return Err(not_found());
             }
         }
         let resolved = databases_db.resolve_cursor(&parents.table, &id, direction, queries.clone()).await;
-        let document = resolved.map_err(|e| tagged(context, api, Stage::Cursor, fail(e)))?;
+        let document = resolved.map_err(|e| {
+            stopped(context, &e, "cursor", Event::DocumentRead, looked_up, &queries);
+            tagged(context, api, Stage::Cursor, fail(e))
+        })?;
         if document.is_empty() {
             return Err(not_found());
         }
@@ -324,6 +348,10 @@ pub(crate) async fn list(
     };
     let read = || read(&databases_db, &parents, &queries, parsed.is_aggregation(), selects);
     let count = || databases_db.count(&parents.table, queries.clone(), Some(LIMIT_COUNT));
+    let timed_out = |context: &ActionContext<'_>, error: &utopia_database::Error, stage: &'static str| {
+        let event = if stage == "count" { Event::DocumentCount } else { Event::DocumentFind };
+        stopped(context, error, stage, event, started, &queries);
+    };
 
     // A list within a transaction is never cached (`XList.php`).
     let mut cached = ttl > 0 && transaction_id.is_none();
@@ -343,8 +371,14 @@ pub(crate) async fn list(
         if let Some(in_flight) = &in_flight {
             in_flight.reading();
         }
-        let listed = staged_list(&databases_db, &parents, &queries, &parsed, &staged, include_total);
-        let Some((mut documents, total)) = listed.await.map_err(&fail)? else {
+        let mut reading = Event::DocumentFind;
+        let listed =
+            staged_list(&databases_db, &parents, &queries, &parsed, &staged, include_total, &mut reading).await;
+        let Some((mut documents, total)) = listed.map_err(|e| {
+            stopped(context, &e, "transaction", reading, started, &queries);
+            fail(e)
+        })?
+        else {
             return Err(context.refuse(Unported::Transaction));
         };
         // `stampTransactionRead()`.
@@ -397,7 +431,10 @@ pub(crate) async fn list(
                     Some(rows) => rows.find(read()).await,
                     None => read().await,
                 };
-                let documents = documents.map_err(|e| tagged(context, api, Stage::Page, fail(e)))?;
+                let documents = documents.map_err(|e| {
+                    timed_out(context, &e, "page");
+                    tagged(context, api, Stage::Page, fail(e))
+                })?;
                 let counts = counts(&documents);
                 let fields = (saves && !documents.is_empty()).then(|| {
                     vec![
@@ -424,7 +461,10 @@ pub(crate) async fn list(
             match list_cache::cached_total(cache.load(&total_field, ttl, version).await) {
                 Some(total) => total,
                 None => {
-                    let total = count().await.map_err(|e| tagged(context, api, Stage::Count, fail(e)))?;
+                    let total = count().await.map_err(|e| {
+                        timed_out(context, &e, "count");
+                        tagged(context, api, Stage::Count, fail(e))
+                    })?;
                     if saves {
                         cache.save(vec![(total_field, list_cache::total_value(total))], version).await;
                     }
@@ -443,8 +483,10 @@ pub(crate) async fn list(
         }
         let page = read().map_err(|e| (Stage::Page, e));
         let total = total.map(|future| future.map_err(|e| (Stage::Count, e)));
-        let (documents, total) =
-            page_and_total(page, total).await.map_err(|(stage, e)| tagged(context, api, stage, fail(e)))?;
+        let (documents, total) = page_and_total(page, total).await.map_err(|(stage, e)| {
+            timed_out(context, &e, if matches!(stage, Stage::Count) { "count" } else { "page" });
+            tagged(context, api, stage, fail(e))
+        })?;
         let reads = counts(&documents).iter().sum();
         (documents, total, reads)
     };
@@ -490,6 +532,7 @@ async fn staged_list(
     parsed: &ParsedQuery,
     staged: &[(String, Staged)],
     include_total: bool,
+    reading: &mut Event,
 ) -> utopia_database::Result<Option<(Vec<Document>, i64)>> {
     // `resolveStaged()`: the staged rows stored and readable by the caller, then those of them
     // the filters match, in batches of as many IDs as a query takes.
@@ -553,6 +596,7 @@ async fn staged_list(
 
     // `countDocuments()`: the stored count, less the staged rows it counted, plus those that match.
     let total = if include_total {
+        *reading = Event::DocumentCount;
         let counted = db.count(&parents.table, queries.to_vec(), Some(LIMIT_COUNT)).await?;
         (counted - stored_matches.len() as i64 + matching).max(0)
     } else {
