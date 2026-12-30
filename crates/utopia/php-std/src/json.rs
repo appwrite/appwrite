@@ -314,8 +314,14 @@ const HEX: &[u8; 16] = b"0123456789abcdef";
 /// Appends `s` as `json_encode()` writes a string without options, and says whether it
 /// could: PHP refuses one that is not UTF-8, and what is appended then is not JSON.
 pub fn push_string(out: &mut Vec<u8>, s: &[u8]) -> bool {
+    push_string_with_flags(out, s, Flags::NONE)
+}
+
+/// Append one JSON string with the given escaping options. On failure the
+/// caller must discard any partial output, as for [`push_string`].
+pub fn push_string_with_flags(out: &mut Vec<u8>, s: &[u8], flags: Flags) -> bool {
     let mut encoder = Encoder { out: std::mem::take(out), depth: 0, max_depth: 0, error: ErrorCode::None };
-    let written = encoder.string(s, Flags::NONE).is_ok();
+    let written = encoder.string(s, flags).is_ok();
     *out = encoder.out;
     written
 }

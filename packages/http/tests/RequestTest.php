@@ -150,6 +150,13 @@ final class RequestTest extends TestCase
         $this->assertSame('test', $this->request->getCookie('unknown', 'test'));
     }
 
+    public function testGetCookieReturnsDefaultForArray(): void
+    {
+        $_COOKIE['key'] = ['value'];
+
+        $this->assertSame('test', $this->request->getCookie('key', 'test'));
+    }
+
     public function testCanGetCookieParams(): void
     {
         $_COOKIE['key'] = 'value';

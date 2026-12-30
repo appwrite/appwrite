@@ -527,6 +527,89 @@ test.describe('email template preview (mocked API)', () => {
   })
 })
 
+test.describe('email template variables (mocked API)', () => {
+  test('a variable goes in at the subject caret', async ({ page }) => {
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: true })
+    await openTemplates(page)
+
+    const subject = page.getByLabel('Subject')
+    await expect(subject).toHaveValue('Verify your email')
+    await subject.click()
+    await subject.evaluate((el: HTMLInputElement) => el.setSelectionRange(6, 6))
+    await page.getByRole('button', { name: '{{user}}' }).click()
+
+    await expect(subject).toHaveValue('Verify{{user}} your email')
+    // Typing carries on after the variable, so the caret stayed in the field.
+    await page.keyboard.type('!')
+    await expect(subject).toHaveValue('Verify{{user}}! your email')
+  })
+
+  test('a variable replaces the selected subject text', async ({ page }) => {
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: true })
+    await openTemplates(page)
+
+    const subject = page.getByLabel('Subject')
+    await subject.click()
+    await subject.evaluate((el: HTMLInputElement) =>
+      el.setSelectionRange(12, 17),
+    )
+    await page.getByRole('button', { name: '{{project}}' }).click()
+
+    await expect(subject).toHaveValue('Verify your {{project}}')
+  })
+
+  test('a variable goes in at the message cursor', async ({ page }) => {
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: true })
+    await openTemplates(page)
+
+    const source = sourceEditor(page, 'Message')
+    await expect(source).toContainText('{{user}}')
+    await source.click()
+    await page.keyboard.press('ControlOrMeta+A')
+    await page.keyboard.type('Hi')
+    await page.getByRole('button', { name: '{{project}}' }).click()
+    await page.keyboard.type('!')
+
+    await viewOption(page, 'Preview').click()
+    await expect(previewFrame(page).getByText('Hi{{project}}!')).toBeVisible()
+  })
+
+  test('a variable is copied when no field was focused', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: true })
+    await openTemplates(page)
+
+    await page.getByRole('button', { name: '{{user}}' }).click()
+
+    await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      '{{user}}',
+    )
+    await expect(page.getByLabel('Subject')).toHaveValue('Verify your email')
+  })
+
+  test('a variable is copied when the message is read-only', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: false })
+    await openTemplates(page)
+
+    await viewOption(page, 'Source').click()
+    await sourceEditor(page, 'Message').click()
+    await page.getByRole('button', { name: '{{user}}' }).click()
+
+    await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      '{{user}}',
+    )
+  })
+})
+
 test.describe('project navigation with pending requests', () => {
   for (const scenario of [
     { screen: 'overview', pending: '/project/keys', content: RECIPIENT.name },

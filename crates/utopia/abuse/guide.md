@@ -104,7 +104,7 @@ echo $headers['X-RateLimit-Limit'], "\n"; // 60
 
 ## Count in Redis
 
-The Redis stores keep one counter per key and window, `abuse__<key>__<window start>`, expiring with the window, and count with a script so concurrent servers never overshoot. PHP and Rust write the same keys and values, so both runtimes count against the same limits.
+The Redis stores keep one counter per key and window, `abuse__<key>__<window start>`, expiring with the window, and count with a script so concurrent servers never overshoot.
 
 ```no_run
 use utopia_abuse::{Adapter, TimeLimit, time_limit};

@@ -1,0 +1,21 @@
+---
+layout: changelog
+title: Announcing Appwrite 2.8.1 for self-hosted deployments
+date: 2026-12-18
+cover: /images/changelog/2026-12-18-2.avif
+tags: security, infrastructure
+---
+
+Appwrite 2.8.1 is now available for self-hosting. It is a security patch for the 2.8 line, and we recommend every 2.8.0 install upgrades.
+
+This release includes:
+
+- PHP 8.5.14 in the server and the executor, the [2026-12-17 PHP security release](https://www.php.net/archive/2026.php#2026-12-17-1), which fixes 15 advisories.
+- Base image `appwrite/base` 2.7.2 and executor `openruntimes/executor` 1.3.12.
+- Security updates to `webonyx/graphql-php`, `symfony/http-client` and `symfony/serializer`. The GraphQL update fixes queries that could exhaust memory or CPU during validation.
+
+There are no API or schema changes, and the Console stays at 1.2.401.
+
+{% arrow_link href="https://github.com/appwrite/appwrite/releases/tag/2.8.1" %}
+View the release notes on GitHub
+{% /arrow_link %}

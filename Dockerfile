@@ -12,43 +12,9 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
     --no-plugins --no-scripts --prefer-dist \
     `if [ "$TESTING" != "true" ]; then echo "--no-dev"; fi`
 
-FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS ffmpeg
-
-# The FFmpeg line packages/video is written against (docs/design.md).
-# Alpine's apk ffmpeg is an older line.
-# GnuTLS gives ffmpeg its https protocol: the videos worker reads S3 sources over
-# a presigned URL, and without a TLS library ffmpeg has no https at all.
-# Cloned from the GitHub mirror at the release tag, like every other pinned source
-# the utopia libraries build; ffmpeg.org drops connections from CI runners.
-ARG FFMPEG_VERSION=8.1.2
-
-RUN apk add --no-cache \
-        build-base nasm pkgconf git \
-        x264-dev x265-dev libvpx-dev opus-dev lame-dev zlib-dev \
-        libtheora-dev libvorbis-dev gnutls-dev \
-    && git clone --depth 1 --branch "n${FFMPEG_VERSION}" https://github.com/FFmpeg/FFmpeg.git /tmp/ffmpeg \
-    && cd /tmp/ffmpeg \
-    && ./configure \
-        --prefix=/opt/ffmpeg \
-        --enable-gpl \
-        --enable-libx264 \
-        --enable-libx265 \
-        --enable-libvpx \
-        --enable-libopus \
-        --enable-libmp3lame \
-        --enable-libtheora \
-        --enable-libvorbis \
-        --enable-gnutls \
-        --disable-debug \
-        --disable-doc \
-        --disable-ffplay \
-    && make -j"$(nproc)" \
-    && make install \
-    && rm -rf /tmp/ffmpeg
-
 # The utopia extension, built against the base image's own PHP headers and
 # libheif so the ABI matches. The recipe is crates/extension/build.sh.
-FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS extension-toolchain
+FROM appwrite/base:2.7.4@sha256:b1986dc723d965d3c3321a490d6767a2094664f17d58589909386a571b2fc9c1 AS extension-toolchain
 
 WORKDIR /usr/local/src
 
@@ -56,11 +22,51 @@ COPY rust-toolchain.toml ./
 COPY crates/extension/build.sh /tmp/
 RUN /tmp/build.sh toolchain
 
+# The PHP specs task needs a musl executable in this Alpine image.
+FROM extension-toolchain AS spec-exporter
+COPY Cargo.toml Cargo.lock rustfmt.toml ./
+COPY .cargo ./.cargo
+COPY crates ./crates
+# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
+COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
+COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
+COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
+COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
+COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
+COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
+COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
+COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
+COPY apps/worker-functions/Cargo.toml ./apps/worker-functions/
+COPY apps/worker-functions/src/lib.rs ./apps/worker-functions/src/
+# Use a dedicated cache so Cargo can build alongside the PHP extension.
+# The SDK tests run spec-routes and specs. Skip debug data and server optimizations.
+RUN --mount=type=cache,id=appwrite-spec-exporter,target=/usr/local/src/target \
+    --mount=type=cache,target=/root/.cargo/registry,sharing=private \
+    apk add --no-cache openssl-dev && . "$HOME/.cargo/env" \
+    && cargo build --locked --config profile.dev.debug=0 --config profile.dev.incremental=false -p appwrite-server \
+    && cp target/debug/appwrite-rust /usr/local/bin/appwrite-rust
+
+# Published by route-exporter.yml, so a consumer need not compile the exporter.
+FROM scratch AS route-exporter
+
+COPY --from=spec-exporter /usr/local/bin/appwrite-rust /appwrite-rust
+
 FROM extension-toolchain AS extension-build
 
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
+# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
+COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
+COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
+COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
+COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
+COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
+COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
+COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
+COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
+COPY apps/worker-functions/Cargo.toml ./apps/worker-functions/
+COPY apps/worker-functions/src/lib.rs ./apps/worker-functions/src/
 
 # Stamped into phpversion('utopia') by the published image; empty here keeps the crate version.
 ARG UTOPIA_EXTENSION_VERSION=""
@@ -80,7 +86,7 @@ FROM scratch AS extension
 
 COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
 
-FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS base
+FROM appwrite/base:2.7.4@sha256:b1986dc723d965d3c3321a490d6767a2094664f17d58589909386a571b2fc9c1 AS base
 
 LABEL maintainer="team@appwrite.io"
 
@@ -94,24 +100,6 @@ ENV _APP_VERSION=$VERSION \
 RUN if [ "$DEBUG" == "true" ]; then \
     apk add boost boost-dev; \
     fi
-
-# Runtime libs for the source-built ffmpeg 8.1.2; mediainfo is unused by the
-# worker today (probe is ffprobe) but kept until that Dockerfile comment is retired.
-RUN apk add --no-cache \
-        mediainfo \
-        x264-libs \
-        x265-libs \
-        libvpx \
-        opus \
-        lame-libs \
-        libtheora \
-        libvorbis \
-        gnutls \
-        libstdc++ \
-    && rm -rf /var/cache/apk/*
-
-COPY --from=ffmpeg /opt/ffmpeg/bin/ffmpeg /usr/local/bin/ffmpeg
-COPY --from=ffmpeg /opt/ffmpeg/bin/ffprobe /usr/local/bin/ffprobe
 
 WORKDIR /usr/src/code
 
@@ -166,7 +154,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/interval && \
     chmod +x /usr/local/bin/maintenance &&  \
     chmod +x /usr/local/bin/migrate && \
-    chmod +x /usr/local/bin/stats-resources && \
     chmod +x /usr/local/bin/realtime && \
     chmod +x /usr/local/bin/mqtt && \
     chmod +x /usr/local/bin/schedule && \
@@ -174,7 +161,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/schedule-functions && \
     chmod +x /usr/local/bin/schedule-executions && \
     chmod +x /usr/local/bin/schedule-messages && \
-    chmod +x /usr/local/bin/schedule-maintenance && \
     chmod +x /usr/local/bin/sdks && \
     chmod +x /usr/local/bin/specs && \
     chmod +x /usr/local/bin/ssl && \
@@ -189,20 +175,18 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/worker-alerts && \
     chmod +x /usr/local/bin/worker-builds && \
     chmod +x /usr/local/bin/worker-jobs && \
-    chmod +x /usr/local/bin/worker-screenshots && \
     chmod +x /usr/local/bin/worker-certificates && \
     chmod +x /usr/local/bin/worker-databases && \
     chmod +x /usr/local/bin/worker-deletes && \
-    chmod +x /usr/local/bin/worker-maintenance && \
     chmod +x /usr/local/bin/worker-messaging && \
     chmod +x /usr/local/bin/worker-notifications && \
     chmod +x /usr/local/bin/worker-migrations && \
-    chmod +x /usr/local/bin/worker-videos && \
     chmod +x /usr/local/bin/worker-stats-resources && \
-    chmod +x /usr/local/bin/worker-stats-usage && \
-    chmod +x /usr/local/bin/worker-webhooks
+    chmod +x /usr/local/bin/worker-stats-usage
 
 RUN mkdir -p /etc/letsencrypt/live/ && chmod -Rf 755 /etc/letsencrypt/live/
+
+COPY --from=spec-exporter /usr/local/bin/appwrite-rust /usr/local/bin/appwrite-rust
 
 # Registers Utopia\Image\Canvas; see crates/extension/README.md. CI's Extension job swaps in the
 # build it tested with --build-context extension=<dir holding utopia.so>.
@@ -210,6 +194,9 @@ COPY --from=extension /utopia.so /usr/local/lib/php/utopia.so
 RUN echo 'extension=/usr/local/lib/php/utopia.so' > /usr/local/etc/php/conf.d/utopia.ini
 
 FROM base AS production
+
+# The SDK renderer reads Markdown descriptions from the route declarations.
+COPY ./docs/references /usr/src/code/docs/references
 
 RUN rm -rf /usr/src/code/app/config/specs && \
     find /usr -name '*.a' -delete 2>/dev/null || true && \
@@ -220,7 +207,7 @@ EXPOSE 80
 
 CMD [ "php", "app/http.php" ]
 
-FROM appwrite/base:2.7.0-xdebug@sha256:4afa822287c61cbc2d20d4f7566013b957ac96f0b9a1a0d91f0147a4e3677e0b AS xdebug
+FROM appwrite/base:2.7.4-xdebug@sha256:2f4c115500f7fd53e326f6e04bc93ff07c1d5ac746d61aed0895ef774835f1b8 AS xdebug
 
 FROM base AS development
 

@@ -88,3 +88,7 @@ export const dedicatedReplicationService = dedicatedDatabaseService
 /** Native MySQL settings / monitor screens. */
 export const MYSQL_DATABASE_SPECS_SOURCE: DedicatedDatabaseSource =
   dedicatedDatabaseSourceFromEngine('mysql')
+
+/** Native MongoDB settings / monitor screens. */
+export const MONGO_DATABASE_SPECS_SOURCE: DedicatedDatabaseSource =
+  dedicatedDatabaseSourceFromEngine('mongodb')

@@ -166,8 +166,8 @@ pub struct Screenshots {
     pub timeout: u64,
     #[key(env = "_APP_OPTIONS_FORCE_HTTPS", path = "platform.force_https", default = "disabled")]
     pub force_https: String,
-    #[key(env = "_APP_OPENSSL_KEY_CURRENT", path = "openssl.current", default = "1")]
-    pub openssl_key_current: String,
+    #[key(env = "_APP_SIGNING_KEY_CURRENT", path = "signing.current", default = "1")]
+    pub signing_key_current: String,
 }
 
 /// One configured project SQL shard (`pool_name` e.g. `database_selfhosted_fra1_1` → `dsn`).
@@ -177,18 +177,18 @@ pub struct ShardDsn {
     pub dsn: String,
 }
 
-/// Versioned `_APP_OPENSSL_KEY_V*` map for signing ephemeral capture JWTs.
+/// Versioned `_APP_SIGNING_KEY_V*` map; the current version signs ephemeral capture JWTs.
 #[derive(Debug, Clone, Default)]
-pub struct OpenSslKeys {
+pub struct SigningKeys {
     pub versions: HashMap<String, String>,
     pub current: String,
 }
 
-impl OpenSslKeys {
+impl SigningKeys {
     pub fn from_env(current_version: &str) -> Self {
         let mut versions = HashMap::new();
         for (k, v) in std::env::vars() {
-            if let Some(ver) = k.strip_prefix("_APP_OPENSSL_KEY_V")
+            if let Some(ver) = k.strip_prefix("_APP_SIGNING_KEY_V")
                 && !ver.is_empty()
                 && !v.is_empty()
             {
@@ -200,14 +200,14 @@ impl OpenSslKeys {
         Self { versions, current }
     }
 
-    /// Returns the active signing key (`_APP_OPENSSL_KEY_V{_APP_OPENSSL_KEY_CURRENT}`), matching
-    /// `Appwrite\Auth\EncryptionKey::current()`.
-    pub fn current_key(&self) -> Result<&str, String> {
+    /// Returns `_APP_SIGNING_KEY_V{_APP_SIGNING_KEY_CURRENT}`, matching
+    /// `Appwrite\Auth\SigningKey::current()`, or the error to stop with when it is not set.
+    pub fn signing_key(&self) -> Result<&str, String> {
         self.versions
             .get(&self.current)
             .map(String::as_str)
             .filter(|k| !k.is_empty())
-            .ok_or_else(|| format!("OpenSSL key version '{}' is not configured", self.current))
+            .ok_or_else(|| format!("_APP_SIGNING_KEY_V{} is not set. Set it to sign tokens.", self.current))
     }
 }
 
@@ -316,10 +316,13 @@ impl Config {
         let scheme = match self.database.adapter.trim().to_ascii_lowercase().as_str() {
             "mariadb" | "mysql" => "mysql",
             "postgresql" | "postgres" | "pgsql" => "postgresql",
+            "mongodb" | "mongo" => "mongodb",
             _ => {
                 let host_lower = self.database.host.to_ascii_lowercase();
                 if host_lower.contains("mariadb") || host_lower.contains("mysql") || self.database.port == 3306 {
                     "mysql"
+                } else if host_lower.contains("mongo") || self.database.port == 27017 {
+                    "mongodb"
                 } else {
                     "postgresql"
                 }
@@ -523,11 +526,17 @@ mod tests {
     }
 
     #[test]
-    fn openssl_keys_picks_current_version() {
-        let mut keys = OpenSslKeys { versions: HashMap::new(), current: "2".to_owned() };
+    fn signing_keys_picks_current_version() {
+        let mut keys = SigningKeys { versions: HashMap::new(), current: "2".to_owned() };
         keys.versions.insert("1".to_owned(), "old-secret".to_owned());
         keys.versions.insert("2".to_owned(), "new-secret".to_owned());
-        assert_eq!(keys.current_key().unwrap(), "new-secret");
+        assert_eq!(keys.signing_key().unwrap(), "new-secret");
+    }
+
+    #[test]
+    fn signing_key_is_required() {
+        let keys = SigningKeys { versions: HashMap::new(), current: "1".to_owned() };
+        assert_eq!(keys.signing_key().unwrap_err(), "_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.");
     }
 
     #[test]
@@ -559,5 +568,27 @@ mod tests {
         .unwrap();
         assert_eq!(overridden.platform_namespace(), "_custom");
         assert_eq!(overridden.cache_namespace(), "v3:");
+    }
+
+    #[test]
+    fn resolves_mongodb_fallback_dsn() {
+        let by_adapter = Config::load(&[&Environment::from_iter([
+            ("_APP_DB_ADAPTER", "mongodb"),
+            ("_APP_DB_HOST", "mongodb"),
+            ("_APP_DB_PORT", "27017"),
+            ("_APP_DB_USER", "user"),
+            ("_APP_DB_PASS", "p@ss"),
+            ("_APP_DB_SCHEMA", "appwrite"),
+        ])])
+        .unwrap();
+        assert_eq!(by_adapter.platform_db_dsn(), "mongodb://user:p%40ss@mongodb:27017/appwrite");
+
+        let by_host = Config::load(&[&Environment::from_iter([
+            ("_APP_DB_HOST", "mongodb"),
+            ("_APP_DB_PORT", "27017"),
+            ("_APP_DB_SCHEMA", "appwrite"),
+        ])])
+        .unwrap();
+        assert_eq!(by_host.platform_db_dsn(), "mongodb://mongodb:27017/appwrite");
     }
 }

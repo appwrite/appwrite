@@ -14,6 +14,7 @@ default = ["redis"]
 redis = ["dep:redis"]
 
 [dependencies]
+event-listener.workspace = true
 hex.workspace = true
 php-std.workspace = true
 redis = { workspace = true, optional = true }
@@ -25,7 +26,7 @@ utopia-telemetry.workspace = true
 utopia-async.workspace = true
 
 [package.metadata.utopia]
-category = "platform"
+category = "runtime"
 php-sync = "d814e60996261a03a48ebd4d602b4578cc3da558"
 
 [lints]

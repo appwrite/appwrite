@@ -9,6 +9,9 @@ use Appwrite\Platform\Modules\Reviews\Base;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
+use Utopia\Database\Document;
+use Utopia\Database\Exception\Duplicate;
+use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
@@ -97,19 +100,9 @@ class Create extends Base
             // An answer that resolved or dismissed a finding is not counted either: settling a
             // finding is part of the review it came from, and each settles only once. The first
             // report decides, so a retry that settles nothing does not count it later.
-            // The chat row is locked so concurrent reports for it cannot both count it.
-            $answered = $authorization->skip(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $chat, $documents) {
-                $dbForProject->getDocument('reviewChats', $chat->getId(), forUpdate: true);
-
-                $answered = !$dbForProject->findOne('reviewUsage', [
-                    Query::equal('resourceType', ['reviewChats']),
-                    Query::equal('resourceInternalId', [(string) $chat->getSequence()]),
-                ])->isEmpty();
-
-                $dbForProject->createDocuments('reviewUsage', $documents);
-
-                return $answered;
-            }));
+            // The chat row is locked so concurrent reports for it cannot both count it, and its
+            // first usage has a fixed ID, so a second first usage is refused.
+            $answered = $authorization->skip(fn () => $this->createUsage($dbForProject, $chat, $documents));
 
             $this->publishTokens($project, $chat, $documents, $publisherForUsage);
 
@@ -119,6 +112,45 @@ class Create extends Base
         }
 
         $response->noContent();
+    }
+
+    /**
+     * Stores the usage of a chat, and returns whether the chat had usage before.
+     *
+     * @param array<Document> $documents
+     */
+    private function createUsage(Database $dbForProject, Document $chat, array $documents): bool
+    {
+        $first = 'first-' . \substr(\hash('sha256', (string) $chat->getSequence()), 0, 36 - \strlen('first-'));
+
+        try {
+            return $dbForProject->withTransaction(function () use ($dbForProject, $chat, $documents, $first) {
+                $dbForProject->getDocument('reviewChats', $chat->getId(), forUpdate: true);
+
+                $answered = !$dbForProject->findOne('reviewUsage', [
+                    Query::equal('resourceType', ['reviewChats']),
+                    Query::equal('resourceInternalId', [(string) $chat->getSequence()]),
+                ])->isEmpty();
+
+                if (!$answered) {
+                    $documents[0]->setAttribute('$id', $first);
+                }
+
+                $dbForProject->createDocuments('reviewUsage', $documents);
+
+                return $answered;
+            });
+        } catch (Duplicate $error) {
+            // The check can read a view from before the lock, and miss the report that held it.
+            if ($documents[0]->getId() !== $first || $dbForProject->getDocument('reviewUsage', $first)->isEmpty()) {
+                throw $error;
+            }
+
+            $documents[0]->setAttribute('$id', Id::unique());
+            $dbForProject->createDocuments('reviewUsage', $documents);
+
+            return true;
+        }
     }
 
     /**

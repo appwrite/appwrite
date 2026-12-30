@@ -3,6 +3,7 @@
 namespace Appwrite\Alert;
 
 use Appwrite\Extend\Exception;
+use Appwrite\Notification\Events;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
@@ -17,7 +18,7 @@ use Utopia\Database\Query;
  */
 readonly class Acknowledgements
 {
-    public function __construct(private Database $dbForPlatform)
+    public function __construct(private Database $dbForPlatform, private ?Events $events = null)
     {
     }
 
@@ -69,15 +70,21 @@ readonly class Acknowledgements
     public function updateNotifications(Document $alert, string $readerId = ''): void
     {
         $acknowledged = $alert->getAttribute('acknowledgedAt') !== null;
+        $updated = [];
+        $collect = function (Document $notification) use (&$updated): void {
+            $updated[] = $notification;
+        };
         $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocuments('notifications', new Document([
             'status' => $acknowledged ? Change::Acknowledged->value : Change::Firing->value,
         ]), [
             Query::equal('subjectType', [RESOURCE_TYPE_ALERTS]),
             Query::equal('subjectId', [$alert->getId()]),
             Query::equal('status', [$acknowledged ? Change::Firing->value : Change::Acknowledged->value]),
-        ]));
+        ], onNext: $collect));
+        $this->events?->updated($updated);
 
         if ($acknowledged && $readerId !== '') {
+            $updated = [];
             $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocuments('notifications', new Document([
                 'read' => true,
             ]), [
@@ -88,7 +95,9 @@ readonly class Acknowledgements
                 Query::equal('resourceType', [RESOURCE_TYPE_USERS]),
                 Query::equal('resourceId', [$readerId]),
                 Query::equal('read', [false]),
-            ]));
+            ], onNext: $collect));
+            $this->events?->updated($updated);
+            $this->events?->read($updated);
         }
     }
 

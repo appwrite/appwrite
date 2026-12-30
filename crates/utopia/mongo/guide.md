@@ -1,4 +1,4 @@
-A client for one MongoDB server: run commands, insert, find, update and delete documents, manage collections and indexes, and group writes in transactions. It is the Rust port of `utopia-php/mongo`, on MongoDB's official driver: the commands, the replies and the errors are the ones PHP's client sends and reports, so a PHP service and a Rust service can share a deployment. This guide covers the common tasks, then how the crate is built.
+A client for one MongoDB server: run commands, insert, find, update and delete documents, manage collections and indexes, and group writes in transactions. It runs on MongoDB's official driver. This guide covers the common tasks, then how the crate is built.
 
 ## Connect and write a document
 
@@ -23,11 +23,9 @@ utopia_async::Runtime::new()?.block_on(async {
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-PHP: `$client->insert('movies', ['name' => 'Inception', 'year' => 2010])` and `$client->find('movies', ['name' => 'Inception'])->cursor->firstBatch`.
-
 ## Tell failures apart
 
-Every failure is an `Error` whose variant is PHP's exception class. A server's refusal carries its code (`11000` for a duplicate key), and an `Error::Unsent` never reached the server, so it is safe to replay.
+Every failure is an `Error`. A server's refusal carries its code (`11000` for a duplicate key), and an `Error::Unsent` never reached the server, so it is safe to replay.
 
 ```
 use utopia_mongo::bson::doc;
@@ -81,11 +79,9 @@ utopia_async::Runtime::new()?.block_on(async {
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-PHP: `startSession()`, `startTransaction($session)`, `insert('orders', [...], ['session' => $session])`, `commitTransaction($session)`, `getSessionState($session)['state']` and `endSessions([$session])`.
-
 ## Build concerns
 
-`create_write_concern` and `create_read_concern` turn the shapes PHP's options accept into the documents the commands carry, and refuse the invalid ones.
+`create_write_concern` and `create_read_concern` turn a concern given as a string, a number or a document into the documents the commands carry, and refuse the invalid ones.
 
 ```
 use utopia_mongo::bson::{Bson, doc};
@@ -114,8 +110,8 @@ try {
 
 ## How the crate is built
 
-- **`Client`** (`client.rs`) holds one `mongodb::Client` (direct connection, SCRAM-SHA-256, no automatic retries, as PHP's single socket) and the state PHP's client keeps per connection: whether it is connected, the cluster and operation times of the last reply (commands outside a transaction read at or after them, as PHP's do), and the sessions it started with their transaction state. Every command goes through `query_in`, which runs it with `run_command`, in the session's driver session when there is one, and reads the reply as PHP does: write errors and error replies become `Error::Exception` with the server's code, a reply with `n` becomes `Reply::Count`.
-- **Sessions and transactions** are the driver's: it numbers transactions and their commands and starts a transaction with its first command. The client keeps PHP's bookkeeping beside them (`txnNumber`, `state`, `lastUse`) and its rules: a transaction started twice, committed or aborted when none is in progress fails as PHP's does.
-- **`Auth`** (`auth.rs`) is the SCRAM-SHA-256 conversation PHP's client runs by hand, as a value; the driver authenticates `Client`.
-- **`Error`** (`error.rs`) has one variant per PHP exception class; `Failure` holds what `Utopia\Mongo\Exception` carries and its classification (network, timeout, duplicate key, transient, ...).
-- **Ids**: `create_uuid` makes UUIDv7 ids that grow monotonically within a millisecond, as `ramsey/uuid` makes them for PHP.
+- **`Client`** (`client.rs`) holds one `mongodb::Client` (direct connection, SCRAM-SHA-256, no automatic retries) and the state of that connection: whether it is connected, the cluster and operation times of the last reply (commands outside a transaction read at or after them), and the sessions it started with their transaction state. Every command goes through `query_in`, which runs it with `run_command`, in the session's driver session when there is one, and reads the reply: write errors and error replies become `Error::Exception` with the server's code, a reply with `n` becomes `Reply::Count`.
+- **Sessions and transactions** are the driver's: it numbers transactions and their commands and starts a transaction with its first command. The client keeps its own bookkeeping beside them (`txnNumber`, `state`, `lastUse`) and checks it: a transaction started twice, or committed or aborted when none is in progress, fails.
+- **`Auth`** (`auth.rs`) is the SCRAM-SHA-256 conversation as a value; the driver authenticates `Client`.
+- **`Error`** (`error.rs`) has one variant per kind of failure; `Failure` holds the details (message, code, error labels, write errors, the operation) and their classification (network, timeout, duplicate key, transient, ...).
+- **Ids**: `create_uuid` makes UUIDv7 ids that grow monotonically within a millisecond.

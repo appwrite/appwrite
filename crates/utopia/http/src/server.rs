@@ -16,6 +16,7 @@
 //! PHP: replaces the Swoole and FPM adapters, keeping the behaviour the
 //! Swoole adapter defines (`max_concurrency`, `max_wait_time`).
 
+pub(crate) mod after_send;
 mod app;
 mod compression_layer;
 mod header_timer;
@@ -30,8 +31,8 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -40,6 +41,7 @@ use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
+use opentelemetry::metrics::Counter;
 use tower::Service;
 use utopia_async::hyper::Io;
 use utopia_async::net::TcpListener;
@@ -50,7 +52,7 @@ use crate::{Request, Response};
 
 pub use app::App;
 pub use compression_layer::{Compressed, CompressionLayer};
-use header_timer::HeaderTimer;
+use header_timer::{HeaderTimer, Marked};
 use in_flight::InFlight;
 pub use mode::Mode;
 pub use server_options::ServerOptions;
@@ -112,19 +114,25 @@ where
         utopia_async::spawn(async move {
             let keep_alive = options.keep_alive;
             let header_read_timeout = options.header_read_timeout;
+            let (timer, started) = HeaderTimer::new(header_read_timeout, options.idle_timeout);
+            let pending = after_send::Pending::default();
+            let io = after_send::Flush(Io::new(Marked(stream, started)), pending.clone());
             let service = service_fn(move |req: hyper::Request<Incoming>| {
                 let app = app.clone();
                 let options = options.clone();
                 let in_flight = in_flight.clone();
                 let buffered = buffered.clone();
-                detached(app, req, remote, options, in_flight, buffered)
+                let pending = pending.clone();
+                async move {
+                    detached(app, req, remote, options, in_flight, buffered).await.map(|response| pending.arm(response))
+                }
             });
             let conn = http1::Builder::new()
                 .keep_alive(keep_alive)
                 .title_case_headers(true)
-                .timer(HeaderTimer::default())
+                .timer(timer)
                 .header_read_timeout(header_read_timeout)
-                .serve_connection(Io::new(stream), service);
+                .serve_connection(io, service);
             utopia_async::pin!(conn);
             utopia_async::select! {
                 result = conn.as_mut() => {
@@ -140,6 +148,9 @@ where
         });
     }
 
+    // Stop new TCP handshakes while accepted connections drain. Leaving the
+    // listener open here queues requests that no task will ever accept.
+    drop(listener);
     let _ = stop_tx.send(true);
     // Drain: wait for in-flight requests, up to the grace period.
     let deadline = std::time::Instant::now() + options.shutdown_grace;
@@ -349,6 +360,28 @@ impl Drop for Held<'_> {
     }
 }
 
+/// Counts a failed or dropped body read before the request can reach the application.
+struct BodyRead {
+    incomplete: bool,
+}
+
+impl Drop for BodyRead {
+    fn drop(&mut self) {
+        if self.incomplete {
+            static INCOMPLETE: OnceLock<Counter<u64>> = OnceLock::new();
+            INCOMPLETE
+                .get_or_init(|| {
+                    opentelemetry::global::meter("utopia-http")
+                        .u64_counter("http.server.request.body.incomplete")
+                        .with_unit("{request}")
+                        .with_description("Request body reads that ended before completion.")
+                        .build()
+                })
+                .add(1, &[]);
+        }
+    }
+}
+
 /// The body, read within `max_body`, the server-wide body memory and
 /// `body_read_timeout`.
 async fn collect_body(body: &mut Incoming, options: &ServerOptions, held: &mut Held<'_>) -> Collected {
@@ -357,6 +390,7 @@ async fn collect_body(body: &mut Incoming, options: &ServerOptions, held: &mut H
     if hyper::body::Body::is_end_stream(body) {
         return Collected::Body(Bytes::new());
     }
+    let mut reading = BodyRead { incomplete: true };
     let mut collected = Vec::new();
     let read = async {
         loop {
@@ -377,11 +411,13 @@ async fn collect_body(body: &mut Incoming, options: &ServerOptions, held: &mut H
             }
         }
     };
-    match utopia_async::timeout(options.body_read_timeout, read).await {
+    let result = match utopia_async::timeout(options.body_read_timeout, read).await {
         Ok(Collected::Body(_)) => Collected::Body(Bytes::from(collected)),
         Ok(other) => other,
         Err(_) => Collected::Failed,
-    }
+    };
+    reading.incomplete = matches!(result, Collected::Failed);
+    result
 }
 
 /// Reads and drops what is left of a rejected body, `read` bytes in, until
@@ -406,7 +442,7 @@ mod tests {
 
     #[utopia_async::test]
     async fn each_header_read_uses_its_own_deadline() {
-        let timer = HeaderTimer::default();
+        let (timer, _) = HeaderTimer::new(Duration::from_secs(30), Duration::from_secs(30));
         let now = std::time::Instant::now();
         let mut first = timer.sleep_until(now + Duration::from_millis(30));
         assert!(futures_util::poll!(&mut first).is_pending());

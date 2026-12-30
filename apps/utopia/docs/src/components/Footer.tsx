@@ -48,7 +48,7 @@ export function Footer({ index }: { index: Index }) {
         <Field label="License">
           <a href="https://github.com/utopia-rs" target="_blank" rel="noopener" className={`inline-flex items-center gap-1.5 ${link}`}>
             <GitHubMark className="size-3" />
-            MIT · utopia-rs
+            BSD-3-Clause · utopia-rs
           </a>
         </Field>
       </div>

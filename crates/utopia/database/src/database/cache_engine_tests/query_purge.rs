@@ -108,3 +108,21 @@ fn purge_cached_queries_returns_false_when_the_cache_fails() {
 fn unavailable<T>() -> Option<utopia_cache::Result<T>> {
     Some(Err(utopia_cache::Error::Runtime("Cache unavailable".into())))
 }
+
+/// PHP: `fetch()` reads a locking find past the query cache (`! $forUpdate`): the rows it
+/// locks are the stored ones, never a cached page that predates them.
+#[test]
+fn a_locking_find_is_not_served_from_the_query_cache() {
+    run(|| async {
+        let (reader, bypass) = databases(&unique("posts_"), None).await;
+        assert_eq!(find(&reader).await, ["first"]);
+        bypass.create_document("posts", with_id("second")).await.unwrap();
+        assert_eq!(find(&reader).await, ["first"], "a plain find is served from the query cache");
+
+        let definition = reader.get_collection("posts").await.unwrap();
+        let queries = vec![Query::order_asc("$id", None)];
+        let locked = reader.fetch(&definition, queries, PermissionType::Read, false, true).await.unwrap();
+
+        assert_eq!(ids(&locked), ["first", "second"], "a locking find reads the stored rows");
+    });
+}

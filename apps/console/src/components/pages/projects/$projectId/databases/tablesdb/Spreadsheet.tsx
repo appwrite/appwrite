@@ -2,7 +2,11 @@ import { useEventCallback } from '@/hooks/use-event-callback'
 import type { TableColumn } from '@/lib/utils/database-columns'
 // Table spreadsheet UI (rows, columns, indexes, security, settings) for this database product.
 import { cn } from '@/lib/utils'
-import { resolveRowSaveTarget } from '@/lib/database-row-save'
+import {
+  buildSparseRowUpdatePayload,
+  payloadForRowSave,
+  resolveRowSaveTarget,
+} from '@/lib/database-row-save'
 import {
   applyColumnResizeRailPosition,
   horizontalResizeDeltaPx,
@@ -1020,6 +1024,9 @@ function RowEditDrawer({
   const [formData, setFormData] = useState<
     Record<string, string | number | bigint | boolean | unknown[] | null>
   >({})
+  const initialFormDataRef = useRef<
+    Record<string, string | number | bigint | boolean | unknown[] | null>
+  >({})
   const [touchedFields, setTouchedFields] = useState<Set<string>>(new Set())
   const [customRowId, setCustomRowId] = useState<string | undefined>(undefined)
   const fieldRefs = useRef<
@@ -1118,6 +1125,7 @@ function RowEditDrawer({
         if (!colKey || colKey in initialData) continue
         initialData[colKey] = defaultFormValueForColumn(col)
       }
+      initialFormDataRef.current = initialData
       setFormData(initialData)
       setTouchedFields(new Set())
       fieldRefs.current = {}
@@ -1136,6 +1144,7 @@ function RowEditDrawer({
       })
       initialData['$createdAt'] = new Date().toISOString()
       initialData['$updatedAt'] = new Date().toISOString()
+      initialFormDataRef.current = initialData
       setFormData(initialData)
       setTouchedFields(new Set())
       fieldRefs.current = {}
@@ -1507,7 +1516,10 @@ function RowEditDrawer({
       delete payload.$sequence
       onSave(
         idToSaveInline,
-        payload as Record<string, string | number | bigint | boolean | unknown[] | null>,
+        payloadForRowSave(isCreateMode, payload, row?.data) as Record<
+          string,
+          string | number | bigint | boolean | unknown[] | null
+        >,
         customIdFromJson,
         permissionsInline,
       )
@@ -1521,6 +1533,7 @@ function RowEditDrawer({
         .filter((key): key is string => Boolean(key && !key.startsWith('$'))),
     )
     const missingRequiredFields: string[] = []
+    const invalidNumberFields: string[] = []
 
     columns.forEach((col) => {
       const columnInfo = col as Record<string, unknown>
@@ -1535,6 +1548,15 @@ function RowEditDrawer({
 
       const fieldKey = String(colKey)
       const currentValue = payload[fieldKey]
+      // A minus with no digits yet stays in the form as text.
+      if (
+        columnInfo.type === 'bigint' &&
+        (currentValue === '-' ||
+          (Array.isArray(currentValue) && currentValue.includes('-')))
+      ) {
+        invalidNumberFields.push(fieldKey)
+        return
+      }
       const fieldType = getFieldType(
         fieldKey,
         currentValue as string | number | bigint | boolean | unknown[] | null,
@@ -1588,21 +1610,42 @@ function RowEditDrawer({
       return
     }
 
-    if (
-      payload['$createdAt'] === null ||
-      payload['$createdAt'] === undefined ||
-      payload['$createdAt'] === ''
-    ) {
-      payload['$createdAt'] = now
+    if (invalidNumberFields.length > 0) {
+      toast.error(
+        `${t('Enter a valid number')}: ${invalidNumberFields.join(', ')}`,
+      )
+      return
     }
-    if (
-      payload['$updatedAt'] === null ||
-      payload['$updatedAt'] === undefined ||
-      payload['$updatedAt'] === ''
-    ) {
-      payload['$updatedAt'] = now
+
+    if (isCreateMode) {
+      if (
+        payload['$createdAt'] === null ||
+        payload['$createdAt'] === undefined ||
+        payload['$createdAt'] === ''
+      ) {
+        payload['$createdAt'] = now
+      }
+      if (
+        payload['$updatedAt'] === null ||
+        payload['$updatedAt'] === undefined ||
+        payload['$updatedAt'] === ''
+      ) {
+        payload['$updatedAt'] = now
+      }
     }
-    onSave(idToSave, payload, customIdToSave, permissionsToSave)
+    onSave(
+      idToSave,
+      (isCreateMode
+        ? payload
+        : buildSparseRowUpdatePayload({
+            converted: payload,
+            current: formData,
+            initial: initialFormDataRef.current,
+            original: row?.data,
+          })) as typeof payload,
+      customIdToSave,
+      permissionsToSave,
+    )
     // Don't close drawer here - wait for mutation to complete
   }
 
@@ -2057,6 +2100,7 @@ function RowEditDrawer({
                                         ? null
                                         : fieldType === 'bigint'
                                           ? (() => {
+                                              if (e.target.value === '-') return '-'
                                               try {
                                                 return BigInt(e.target.value)
                                               } catch {
@@ -2229,7 +2273,6 @@ function RowEditDrawer({
                                                     autoFocus={
                                                       shouldFocus && index === 0
                                                     }
-                                                    disabled={isNull}
                                                     onFocus={focusGuard}
                                                     onChange={(e) => {
                                                       const v = e.target.value
@@ -2241,6 +2284,7 @@ function RowEditDrawer({
                                                           : colType ===
                                                               'bigint'
                                                             ? (() => {
+                                                                if (v === '-') return '-'
                                                                 try {
                                                                   return BigInt(
                                                                     v,
@@ -2442,6 +2486,10 @@ function RowEditDrawer({
                             ) : fieldType === 'datetime' ? (
                               <DateTimePicker
                                 id={key}
+                                disabled={
+                                  !isCreateMode &&
+                                  (key === '$createdAt' || key === '$updatedAt')
+                                }
                                 value={(currentValue as string | null) ?? null}
                                 onChange={(val) => handleFieldChange(key, val)}
                                 triggerRef={(el) => {
@@ -4470,7 +4518,15 @@ export function RowsSpreadsheet({
         if (!Object.prototype.hasOwnProperty.call(data, key)) continue
         data[key] = toRelationshipPayloadValue(data[key], findColumnInfo(key))
       }
-      return createProjectTableRow(projectId, databaseId, DB_KIND, tableId, data)
+      return createProjectTableRow(
+        projectId,
+        databaseId,
+        DB_KIND,
+        tableId,
+        data,
+        undefined,
+        row.$permissions,
+      )
     },
     onSuccess: async () => {
       await queryClient.refetchQueries({
@@ -5571,12 +5627,14 @@ export function RowsSpreadsheet({
                       const systemKey = gridKey as SystemDateColumnKey
                       const originalValue = row[systemKey] ?? null
                       const displayValue =
-                        editSession?.getCellDisplayValue(
-                          tableId,
-                          row.$id,
-                          systemKey,
-                          originalValue,
-                        ) ?? originalValue
+                        editSession
+                          ? editSession.getCellDisplayValue(
+                            tableId,
+                            row.$id,
+                            systemKey,
+                            originalValue,
+                          )
+                          : originalValue
                       const { full, display, isNull } =
                         formatSystemDateCellDisplay(
                           displayValue as string | null,
@@ -5632,18 +5690,20 @@ export function RowsSpreadsheet({
                             | null
                             | undefined
                           const displayValue =
-                            editSession?.getCellDisplayValue(
-                              tableId,
-                              row.$id,
-                              col,
-                              (originalValue ?? null) as
-                                | string
-                                | number
-                                | bigint
-                                | boolean
-                                | unknown[]
-                                | null,
-                            ) ?? originalValue
+                            editSession
+                              ? editSession.getCellDisplayValue(
+                                tableId,
+                                row.$id,
+                                col,
+                                (originalValue ?? null) as
+                                  | string
+                                  | number
+                                  | bigint
+                                  | boolean
+                                  | unknown[]
+                                  | null,
+                              )
+                              : originalValue
                           const { full, display, isNull } = formatCellValue(
                             displayValue as
                               | string

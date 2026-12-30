@@ -2,6 +2,10 @@
 
 namespace Utopia\Migration;
 
+use Utopia\Migration\Resources\Functions\Deployment;
+use Utopia\Migration\Resources\Sites\Deployment as SiteDeployment;
+use Utopia\Migration\Resources\Storage\File;
+
 abstract class Source extends Target
 {
     protected static int $defaultBatchSize = 100;
@@ -71,6 +75,11 @@ abstract class Source extends Target
         return static::$defaultBatchSize;
     }
 
+    public function getAnalyticsBatchSize(): int
+    {
+        return static::$defaultBatchSize;
+    }
+
     /**
      * @param array<Resource> $resources
      * @return void
@@ -78,6 +87,31 @@ abstract class Source extends Target
     public function callback(array $resources): void
     {
         ($this->transferCallback)($resources);
+    }
+
+    /**
+     * Inclusive HTTP byte ranges for a file of known size.
+     *
+     * @return \Generator<int, int> start => end
+     */
+    protected function ranges(int $size): \Generator
+    {
+        for ($start = 0; $start < $size; $start += Transfer::STORAGE_MAX_CHUNK_SIZE) {
+            yield $start => \min($start + Transfer::STORAGE_MAX_CHUNK_SIZE, $size) - 1;
+        }
+    }
+
+    protected function exportChunk(File|Deployment|SiteDeployment $file, string $url, int $start, int $end): void
+    {
+        $bytes = $this->download($url, ['range' => "bytes=$start-$end"]);
+        $expected = $end - $start + 1;
+        $received = \strlen($bytes);
+        if ($received !== $expected) {
+            throw new \UnexpectedValueException("Expected $expected bytes, received $received for range $start-$end");
+        }
+
+        $file->setData($bytes)->setStart($start)->setEnd($end);
+        $this->callback([$file]);
     }
 
     /**
@@ -173,6 +207,7 @@ abstract class Source extends Target
                 Transfer::GROUP_BACKUPS => Transfer::GROUP_BACKUPS_RESOURCES,
                 Transfer::GROUP_PROJECTS => Transfer::GROUP_PROJECTS_RESOURCES,
                 Transfer::GROUP_DOMAINS => Transfer::GROUP_DOMAINS_RESOURCES,
+                Transfer::GROUP_ANALYTICS => Transfer::GROUP_ANALYTICS_RESOURCES,
             ];
 
             foreach ($mapping as $group => $resources) {
@@ -218,6 +253,9 @@ abstract class Source extends Target
                     break;
                 case Transfer::GROUP_DOMAINS:
                     $this->exportGroupDomains($this->getDomainsBatchSize(), $resources);
+                    break;
+                case Transfer::GROUP_ANALYTICS:
+                    $this->exportGroupAnalytics($this->getAnalyticsBatchSize(), $resources);
                     break;
             }
         }
@@ -302,4 +340,16 @@ abstract class Source extends Target
      * @param array<string> $resources Resources to export
      */
     abstract protected function exportGroupDomains(int $batchSize, array $resources): void;
+
+    /**
+     * Export Analytics Group
+     *
+     * Not abstract: only analytics sources implement it.
+     *
+     * @param int $batchSize
+     * @param array<string> $resources Resources to export
+     */
+    protected function exportGroupAnalytics(int $batchSize, array $resources): void
+    {
+    }
 }

@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram};
 use serde_json::Value;
+use utopia_cache::telemetry::OpenTelemetry;
 use utopia_cache::{AnyCodec, Cache, Codec, Error as CacheError, None as NoCache, Redis as RedisCache};
 use utopia_database::datetime::Timestamp;
 use utopia_queue::{self as queue, Consume, Delivery, Worker};
@@ -24,7 +25,7 @@ use utopia_span::{Failure as SpanFailure, Level, Span, Stdout};
 use crate::browser::{
     BrowserClient, BrowserError, HttpBrowserClient, build_capture_headers, framework_screenshot_sleep,
 };
-use crate::config::{Config, OpenSslKeys};
+use crate::config::{Config, SigningKeys};
 use crate::db::{BucketRow, Databases, NewFileRow, ProjectContext, ScreenshotStore};
 use crate::realtime::{RealtimePublisher, RedisRealtimePublisher};
 use crate::storage::{ScreenshotStorage, UtopiaScreenshotStorage};
@@ -94,7 +95,7 @@ pub struct ScreenshotRunner {
     storage: Arc<dyn ScreenshotStorage>,
     browser: Arc<dyn BrowserClient>,
     realtime: Arc<dyn RealtimePublisher>,
-    openssl_keys: OpenSslKeys,
+    signing_keys: SigningKeys,
     router_override: String,
     force_https: bool,
     is_cloud: bool,
@@ -109,7 +110,7 @@ impl ScreenshotRunner {
         storage: Arc<dyn ScreenshotStorage>,
         browser: Arc<dyn BrowserClient>,
         realtime: Arc<dyn RealtimePublisher>,
-        openssl_keys: OpenSslKeys,
+        signing_keys: SigningKeys,
         router_override: String,
         force_https: bool,
         is_cloud: bool,
@@ -122,7 +123,7 @@ impl ScreenshotRunner {
             storage,
             browser,
             realtime,
-            openssl_keys,
+            signing_keys,
             router_override,
             force_https,
             is_cloud,
@@ -373,7 +374,7 @@ impl ScreenshotRunner {
         rule_domain: &str,
         rule_deployment_id: &str,
     ) -> Result<BTreeMap<String, String>, CaptureError> {
-        let signing_key = self.openssl_keys.current_key().map_err(CaptureError::Transient)?;
+        let signing_key = self.signing_keys.signing_key().map_err(CaptureError::Transient)?;
         let zero_secret = if self.is_cloud {
             self.resolve_zero_secret(project).await.map_err(CaptureError::Transient)?
         } else {
@@ -516,6 +517,10 @@ fn main() -> ExitCode {
         }
     };
 
+    let telemetry = meters
+        .as_ref()
+        .filter(|_| config.is_cloud())
+        .map(|provider| Arc::new(OpenTelemetry::from_provider(provider.clone())));
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => {
@@ -533,7 +538,7 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        match connect(config).await {
+        match connect(config, telemetry).await {
             Ok((config, runner, worker)) => {
                 start.finish();
                 let consume = Consume::fixed(usize::try_from(config.concurrency).unwrap_or(1).max(1), 0);
@@ -603,7 +608,10 @@ pub(crate) fn configure_cache(raw: Cache, config: &Config) -> Arc<Cache> {
     Arc::new(cache)
 }
 
-async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), SpanFailure> {
+async fn connect(
+    config: Config,
+    telemetry: Option<Arc<OpenTelemetry>>,
+) -> Result<(Config, ScreenshotRunner, Worker), SpanFailure> {
     let start_err = |message: String| SpanFailure::new("process.start", message);
 
     let cache = match config.cache_dsn() {
@@ -614,7 +622,14 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
                 .await
                 .map_err(|e| start_err(format!("cache connect: {e}")))?;
             let writer = AnyCodec::named(config.redis.cache_codec.as_deref().unwrap_or_default()).map_err(start_err)?;
-            configure_cache(Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, DirectCompat { writer }))), &config)
+            let cache = configure_cache(
+                Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, DirectCompat { writer }))),
+                &config,
+            );
+            if let Some(telemetry) = telemetry {
+                cache.set_telemetry(telemetry);
+            }
+            cache
         }
         None => Arc::new(Cache::from_dyn(Arc::new(NoCache))),
     };
@@ -628,7 +643,8 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
         config.screenshots.browser_host.clone(),
         Duration::from_secs(config.screenshots.timeout),
     ));
-    let openssl_keys = OpenSslKeys::from_env(&config.screenshots.openssl_key_current);
+    let signing_keys = SigningKeys::from_env(&config.screenshots.signing_key_current);
+    signing_keys.signing_key().map_err(|e| start_err(e.to_owned()))?;
 
     let queue_name = config.queue_name().to_owned();
     let queue_dsn = config.screenshots_queue_dsn();
@@ -639,7 +655,7 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
         storage,
         browser,
         realtime,
-        openssl_keys,
+        signing_keys,
         config.screenshots.router.clone(),
         config.screenshots.force_https != "disabled",
         config.is_cloud(),
@@ -907,8 +923,8 @@ mod tests {
         })
     }
 
-    fn test_keys() -> OpenSslKeys {
-        OpenSslKeys {
+    fn test_keys() -> SigningKeys {
+        SigningKeys {
             versions: HashMap::from([("1".to_owned(), "test-secret-key".to_owned())]),
             current: "1".to_owned(),
         }

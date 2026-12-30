@@ -78,34 +78,36 @@ impl StringLiteral {
     /// # Ok::<(), utopia_query::Error>(())
     /// ```
     pub fn quote(self, value: &str) -> Result<String> {
-        if self.refuses_nul() && value.contains('\0') {
+        // Only ASCII delimiters are inserted, so UTF-8 input always stays UTF-8.
+        Ok(String::from_utf8(self.quote_bytes(value.as_bytes())?).expect("quoting preserves UTF-8"))
+    }
+
+    /// Quote a PHP byte string without replacing bytes outside UTF-8.
+    pub fn quote_bytes(self, value: &[u8]) -> Result<Vec<u8>> {
+        if self.refuses_nul() && value.contains(&0) {
             return Err(refused("String literal contains a NUL byte"));
         }
-        let escapes = self.escapes_backslash() && value.contains('\\');
-        if escapes && self.refuses_backslash_after_high_byte() {
-            let mut before = '\0';
-            for c in value.chars() {
-                if c == '\\' && !before.is_ascii() {
-                    return Err(refused(
-                        "String literal has a backslash after a byte of 0x80 or above, which a multibyte connection charset can read as part of the preceding character",
-                    ));
-                }
-                before = c;
-            }
+        let escapes = self.escapes_backslash() && value.contains(&b'\\');
+        if escapes
+            && self.refuses_backslash_after_high_byte()
+            && value.windows(2).any(|pair| !pair[0].is_ascii() && pair[1] == b'\\')
+        {
+            return Err(refused(
+                "String literal has a backslash after a byte of 0x80 or above, which a multibyte connection charset can read as part of the preceding character",
+            ));
         }
-        let mut out = String::with_capacity(value.len() + 3);
+        let mut out = Vec::with_capacity(value.len() + 3);
         if escapes {
-            out.push_str(self.escape_prefix());
+            out.extend_from_slice(self.escape_prefix().as_bytes());
         }
-        out.push('\'');
-        for c in value.chars() {
-            match c {
-                '\'' => out.push_str("''"),
-                '\\' if escapes => out.push_str("\\\\"),
-                c => out.push(c),
+        out.push(b'\'');
+        for &byte in value {
+            if byte == b'\'' || (escapes && byte == b'\\') {
+                out.push(byte);
             }
+            out.push(byte);
         }
-        out.push('\'');
+        out.push(b'\'');
         Ok(out)
     }
 

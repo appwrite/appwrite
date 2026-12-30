@@ -32,35 +32,21 @@ pub fn set_cursor(queries: &mut [Query], document: Document) {
 /// `collection`, or fails with `general_cursor_not_found` naming the
 /// cursor as a `label`.
 pub async fn resolve_cursor(db: &Database, collection: &str, queries: &mut [Query], label: &str) -> Result<()> {
-    let Some(id) = cursor_id(queries)? else {
-        return Ok(());
-    };
-    let document = db.get_document(collection, &id, Vec::new(), false).await?;
-    if document.is_empty() {
-        return Err(Error::with_message(
-            ErrorType::GeneralCursorNotFound,
-            format!("{label} '{id}' for the 'cursor' value not found."),
-        ));
-    }
-    set_cursor(queries, document);
-    Ok(())
+    resolve_visible_cursor(db, collection, queries, label, |_| true).await
 }
 
-/// [`resolve_cursor`] with the cursor document read whatever the caller may read, as
-/// `Authorization::skip(fn () => $dbForProject->getDocument(...))` does in the PHP lists
-/// that skip authorization for their cursor (Messaging topics, subscribers, messages and
-/// providers).
-pub async fn resolve_cursor_skipping_authorization(
+pub(crate) async fn resolve_visible_cursor(
     db: &Database,
     collection: &str,
     queries: &mut [Query],
     label: &str,
+    visible: impl FnOnce(&Document) -> bool,
 ) -> Result<()> {
     let Some(id) = cursor_id(queries)? else {
         return Ok(());
     };
-    let document = db.authorization().skip(db.get_document(collection, &id, Vec::new(), false)).await?;
-    if document.is_empty() {
+    let document = db.get_document(collection, &id, Vec::new(), false).await?;
+    if document.is_empty() || !visible(&document) {
         return Err(Error::with_message(
             ErrorType::GeneralCursorNotFound,
             format!("{label} '{id}' for the 'cursor' value not found."),

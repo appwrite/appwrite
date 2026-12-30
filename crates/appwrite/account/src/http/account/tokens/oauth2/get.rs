@@ -3,9 +3,10 @@
 use utopia_http::Response;
 
 use appwrite_core::Result;
-use appwrite_core::platform::{Context, Labels, Route};
+use appwrite_core::platform::{ActionContext, Labels, Route};
 
 use crate::SESSIONS_WRITE;
+use crate::http::account::sessions::oauth2::Params;
 use crate::http::account::sessions::oauth2::get::LIMITS;
 
 pub const ROUTE: Route = route!(
@@ -14,12 +15,20 @@ pub const ROUTE: Route = route!(
     sdk: "createOAuth2Token",
     scopes: SESSIONS_WRITE,
     labels: Labels { abuse: LIMITS, error_page: true, ..Labels::NONE },
-    action: action
+    summary: "Create OAuth2 token",
+    description: "/docs/references/account/create-token-oauth2.md",
+    group: "tokens",
+    auth: &["Admin", "Session", "JWT"],
+    method_type: "webAuth",
+    content_type: "text/html",
+    params: Params,
+    responses: &[(301, "none")],
+    serve: Rust(action)
 );
 
 /// `GET /v1/account/tokens/oauth2/:provider`: the provider's login page, after which the
 /// redirect hands the app a token (its `userId` and `secret` in the success URL) to trade for a
 /// session.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    crate::http::account::sessions::oauth2::start(context, true).await
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    crate::http::account::sessions::oauth2::start(context, params, true).await
 }

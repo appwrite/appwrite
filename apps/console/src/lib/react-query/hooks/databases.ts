@@ -58,6 +58,7 @@ import {
   dedicatedDatabaseSourceKey,
   POSTGRES_DATABASE_SPECS_SOURCE,
   MYSQL_DATABASE_SPECS_SOURCE,
+  MONGO_DATABASE_SPECS_SOURCE,
   type DedicatedDatabaseSource,
 } from '@/lib/databases/dedicated-database-source'
 import { requireOperationalDatabase } from '@/lib/databases/dedicated-database-write-lock'
@@ -100,6 +101,7 @@ import {
   serializeRowDataForApi,
   type PendingRowCellEdit,
 } from '@/lib/database-row-inline-edits'
+import { stripSystemRowAttributes } from '@/lib/database-row-save'
 import {
   buildIdLookupQueryBatches,
   fetchLookupBatches,
@@ -432,6 +434,12 @@ async function probeNativeDatabaseSchemasList(
 ): Promise<boolean> {
   try {
     const projectSdk = sdk.forProject(projectId)
+    if (engine === 'mongo') {
+      // Cloud has no MongoDB executions endpoint yet, so a command cannot be
+      // the probe: the database answering a get is the workspace being ready.
+      await projectSdk.mongo.get({ databaseId })
+      return true
+    }
     if (engine === 'postgres') {
       const sql = buildPostgresListSchemasSql({ limit: 1, offset: 0 })
       const execution = await projectSdk.postgresql.createExecution({
@@ -1899,7 +1907,8 @@ export async function deleteProjectDatabase(
 export type { NativeDatabaseEngine } from '@/lib/databases/native-database-engines'
 
 /**
- * Create a native Postgres or MySQL database via the engine-specific SDK service.
+ * Create a native PostgreSQL, MySQL or MongoDB database via the engine-specific
+ * SDK service.
  */
 export async function createNativeDatabase(
   projectId: string,
@@ -2098,6 +2107,7 @@ export {
   dedicatedDatabaseSourceFromRouteKind,
   POSTGRES_DATABASE_SPECS_SOURCE,
   MYSQL_DATABASE_SPECS_SOURCE,
+  MONGO_DATABASE_SPECS_SOURCE,
 }
 
 /** True when at least one native DB engine (PostgreSQL/MySQL/MongoDB) is available. */
@@ -3472,7 +3482,7 @@ export async function createProjectTableRow(
       collectionId: tableId,
       documentId: id,
       data: payload,
-      ...(permissions && permissions.length > 0 ? { permissions } : {}),
+      ...(permissions ? { permissions } : {}),
     })
     return flattenDocumentForTableRow(created)
   }
@@ -3483,7 +3493,7 @@ export async function createProjectTableRow(
       collectionId: tableId,
       documentId: id,
       data: payload,
-      ...(permissions && permissions.length > 0 ? { permissions } : {}),
+      ...(permissions ? { permissions } : {}),
     })
     return flattenDocumentForTableRow(created)
   }
@@ -3493,7 +3503,7 @@ export async function createProjectTableRow(
     tableId,
     rowId: id,
     data: payload,
-    ...(permissions && permissions.length > 0 ? { permissions } : {}),
+    ...(permissions ? { permissions } : {}),
   })
 }
 
@@ -3522,8 +3532,7 @@ export async function updateProjectTableRow(
   const projectSdk = sdk.forProject(projectId)
   const kind = resolveProjectDatabaseType(dbKind)
 
-  const payload = { ...data } as Record<string, unknown>
-  if (payload.$id) delete payload.$id
+  const payload = stripSystemRowAttributes(data)
 
   if (kind === DatabaseType.Documentsdb) {
     const updated = await projectSdk.documentsDB.updateDocument({

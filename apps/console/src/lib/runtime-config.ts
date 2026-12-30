@@ -50,11 +50,14 @@ const EMPTY_CONFIG: RuntimeConfig = {
   cookieBanner: '',
   browserApi: '',
   browserAlerts: '',
+  popupBanners: '',
   blogDrafts: '',
   screenshotMode: '',
   databasePitrRestore: '',
   usageStats: '',
   preLaunch: '',
+  consoleOrigin: '',
+  websiteOrigin: '',
 }
 
 /**

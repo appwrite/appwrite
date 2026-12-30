@@ -18,6 +18,7 @@ import { ROWS_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { tablesQueryOptions } from '@/lib/react-query/hooks/databases'
 import { postgresDatabaseHome } from '@/lib/postgres-database-routes'
 import { mysqlDatabaseHome } from '@/lib/mysql-database-routes'
+import { mongoDatabaseHome } from '@/lib/mongo-database-routes'
 
 export type DatabaseSwitcherSelection = {
   id: string
@@ -105,6 +106,14 @@ export function resolveDatabaseSwitcherHomeLink(
         params: link.params,
       }
     }
+
+    if (isMongoEngine(engineHint ?? undefined)) {
+      const link = mongoDatabaseHome({ projectId, databaseId: selection.id })
+      return {
+        to: link.to,
+        params: link.params,
+      }
+    }
   }
 
   const type = resolveProductDatabaseType(selection)
@@ -118,7 +127,9 @@ export function resolveDatabaseSwitcherHomeLink(
 function isNativeDatabaseHomeLink(link: TanStackNavLink): boolean {
   const to = String(link.to)
   return (
-    to.includes('/databases/postgres/') || to.includes('/databases/mysql/')
+    to.includes('/databases/postgres/') ||
+    to.includes('/databases/mysql/') ||
+    to.includes('/databases/mongo/')
   )
 }
 

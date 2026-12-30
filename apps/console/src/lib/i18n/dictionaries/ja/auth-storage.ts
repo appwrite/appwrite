@@ -1328,8 +1328,8 @@ export const jaAuthStorageDictionary: Record<string, string> = {
     'クライアント認証情報を入力する際は、プロバイダーダッシュボードに表示される項目名に合わせて以下のラベルを使用してください。',
   'Use the token-based URL below to access this file securely.':
     'このファイルへ安全にアクセスするには、以下のトークン付き URL を使用してください。',
-  'Use these variables in your message to insert dynamic content. Click a variable to copy it.':
-    'メッセージ内でこれらの変数を使うと動的コンテンツを挿入できます。変数をクリックするとコピーされます。',
+  'Use these variables in your message to insert dynamic content. Click a variable to insert it at the cursor in the subject or message, or to copy it.':
+    'メッセージ内でこれらの変数を使うと動的コンテンツを挿入できます。変数をクリックすると、件名またはメッセージのカーソル位置に挿入されます。挿入先がない場合はコピーされます。',
   User: 'ユーザー',
   'User ID': 'ユーザー ID',
   'User ID:': 'ユーザー ID:',

@@ -1,0 +1,16 @@
+rules:
+  - id: php.appwrite.list-search-param
+    message: >
+      A list endpoint must not declare a separate 'search' param. Callers
+      pass search through Query.search() in the 'queries' param, so the
+      term goes through the same validation, limits and cursor handling
+      as every other filter.
+    languages: [php]
+    severity: ERROR
+    metadata:
+      category: maintainability
+      technology: [php]
+    paths:
+      include:
+        - "**/src/Appwrite/Platform/Modules/**/XList.php"
+    pattern: $ROUTE->param('search', ...)

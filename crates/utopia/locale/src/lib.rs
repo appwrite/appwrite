@@ -6,9 +6,14 @@
 //! texts with [`Locale::text`]. Whether a missing language or key is an
 //! error is a setting of the [`Languages`].
 //!
-//! PHP: ports `utopia-php/locale`. PHP keeps every language, and whether
-//! missing keys throw, in static state shared by all `Locale` objects; here
-//! that state is the [`Languages`] value.
+//! Translations are strings. A translation file that cannot be read, or is
+//! not a JSON object or list, registers a language that holds no
+//! translations: lookups in it fail with [`Error::Type`]. A file whose values
+//! are not all strings is refused ([`Error::Unsupported`]).
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/locale`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -25,11 +30,15 @@
 //! | `$locale->getTranslations()` | [`Locale::translations`] |
 //! | `\Exception`, `\TypeError` | [`Error::Exception`], [`Error::Type`] |
 //!
-//! PHP: translations are strings. PHP stores whatever `json_decode` returns for a
-//! translation file; a file that is not JSON (or is unreadable) becomes a
-//! language PHP cannot use, and so it is here: lookups in it fail with the
-//! same `TypeError` (see [`Error::Type`]). A file whose values are not all
-//! strings is refused ([`Error::Unsupported`]), a recorded deviation.
+//! PHP keeps every language, and whether missing keys throw, in static state
+//! shared by all `Locale` objects; here that state is the [`Languages`]
+//! value.
+//!
+//! PHP stores whatever `json_decode` returns for a translation file; a file
+//! that is not JSON (or is unreadable) becomes a language PHP cannot use, and
+//! so it is here: lookups in it fail with the same `TypeError` (see
+//! [`Error::Type`]). PHP also stores a file whose values are not all strings;
+//! Rust refuses it ([`Error::Unsupported`]), a recorded deviation.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

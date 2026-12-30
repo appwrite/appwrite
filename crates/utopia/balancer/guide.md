@@ -82,7 +82,7 @@ echo $balancer->run()->getState('hostname'), "\n"; // worker-3
 
 ## Reproduce random choices
 
-`Random` picks uniformly with PHP's Mersenne Twister. Seed it to replay a sequence in a test: `Random::seeded(7)` picks what PHP picks after `mt_srand(7)`.
+`Random` picks uniformly with a Mersenne Twister (MT19937). Seed it to replay a sequence in a test: `Random::seeded(7)` makes the same picks on every run.
 
 ```
 use utopia_balancer::{Balancer, Random};

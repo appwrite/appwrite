@@ -140,15 +140,15 @@ export const forAgentsCompareRows = [
     pick: 'Appwrite',
   },
   {
-    need: 'A managed Postgres database with direct SQL and pgvector, next to auth, storage, and hosting',
+    need: 'Managed PostgreSQL 19 (direct SQL and pgvector) or Appwrite VectorsDB, alongside auth, storage, functions, and hosting',
     pick: 'Appwrite',
   },
   {
-    need: 'Auth and storage modeled inside Postgres, secured with Row Level Security policies',
+    need: 'A Postgres-only stack where browser queries go straight to Postgres tables via SQL policies',
     pick: 'Supabase',
   },
   {
-    need: 'Google Cloud managed stack and Gemini-in-console assistance',
+    need: 'A Google Cloud project already built on Firestore and Google services',
     pick: 'Firebase',
   },
 ] as const

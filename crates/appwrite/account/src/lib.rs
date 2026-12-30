@@ -3,7 +3,7 @@
 //! The routes a signed-in user reads their own account with, the writes on
 //! it (among them the ones that end sessions or the account, which delete the
 //! session cookies), and the sign-up and sign-in routes: the account,
-//! anonymous, email and password, token and OAuth2 sessions, and the email,
+//! anonymous, email and password, token, ID token and OAuth2 sessions, and the email,
 //! magic URL, phone and OAuth2 tokens. Every route
 //! keeps the PHP contract: path, parameters and validators (in declaration
 //! order), groups, scopes, labels, events, audits, status codes and response
@@ -12,8 +12,9 @@
 //! group's hooks; nothing here loads them again.
 //!
 //! OAuth2 sign-ins and session extensions are served for the providers
-//! [`oauth2`] has ported (the others are refused, so PHP serves them). ID token
-//! sign-ins, MFA challenges and passkey sign-ins stay on PHP.
+//! [`oauth2`] has ported (the others are refused, so PHP serves them). Native
+//! ID token sign-ins support Apple and Google. Passkey sign-in uses a challenge
+//! and a short-lived token.
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Audit, Group, Labels, Limit, Module, Part, Route};
@@ -26,6 +27,7 @@ const GROUPS: &[Group] = &[Group::Api, Group::Account];
 const GROUPS_MFA: &[Group] = &[Group::Api, Group::Account, Group::Mfa];
 const GROUPS_MFA_PROTECTED: &[Group] = &[Group::Api, Group::Account, Group::MfaProtected];
 const GROUPS_RECENT_SESSION: &[Group] = &[Group::Api, Group::Account, Group::RecentSession];
+const GROUPS_AUTH_RECENT_SESSION: &[Group] = &[Group::Api, Group::Account, Group::Auth, Group::RecentSession];
 const GROUPS_AUTH: &[Group] = &[Group::Api, Group::Account, Group::Auth];
 const GROUPS_AUTH_SESSION: &[Group] = &[Group::Api, Group::Account, Group::Auth, Group::Session];
 const GROUPS_SESSION: &[Group] = &[Group::Api, Group::Account, Group::Session];
@@ -61,11 +63,25 @@ macro_rules! route {
         $(groups: $groups:expr,)?
         $(labels: $labels:expr,)?
         $(dry_run: $dry_run:literal,)?
-        action: $action:path
+        $(
+            summary: $summary:literal,
+            description: $description:literal,
+            group: $group:literal,
+            auth: $auth:expr,
+            $(preview_only_platforms: $preview_only_platforms:expr,)?
+            $(method_type: $method_type:expr,)?
+            $(content_type: $content_type:expr,)?
+            params: $params:ident,
+            responses: $responses:expr,
+            $(sdk_options: $options:expr,)?
+            $(sdk_current: $sdk_current:literal,)?
+            $(sdk_aliases: $sdk_aliases:expr,)?
+        )?
+        serve: $serve:ident $(($handler:path))?
     ) => {
         appwrite_core::route! {
             $crate::Method::$method, $path,
-            namespace: "account",
+            namespace: if $sdk.is_empty() { "" } else { "account" },
             aliases: route!(@aliases $($aliases)?),
             name: $name,
             sdk: $sdk,
@@ -74,7 +90,21 @@ macro_rules! route {
             audit: route!(@audit $($audit)?),
             groups: route!(@groups $($groups)?),
             labels: route!(@labels [$($labels)?] [$($dry_run)?]),
-            action: $action,
+            $(
+                summary: $summary,
+                description: $description,
+                group: $group,
+                auth: $auth,
+                $(preview_only_platforms: $preview_only_platforms,)?
+                $(method_type: $method_type,)?
+                $(content_type: $content_type,)?
+                params: $params,
+                responses: $responses,
+                $(sdk_options: $options,)?
+                $(sdk_current: $sdk_current,)?
+                $(sdk_aliases: $sdk_aliases,)?
+            )?
+            serve: $serve $(($handler))?,
         }
     };
     (@aliases) => { &[] };
@@ -94,11 +124,14 @@ macro_rules! route {
 mod base;
 mod changes;
 mod http;
+mod id_token;
 mod identities;
 mod links;
 pub mod mock;
 #[doc(hidden)]
 pub mod oauth2;
+mod passkeys;
+mod receipts;
 pub mod unported;
 mod url;
 
@@ -108,7 +141,13 @@ impl Module for Account {
     }
 
     fn routes(&self) -> Vec<Route> {
-        http::ROUTES.to_vec()
+        http::ROUTES.iter().map(|(route, _)| route.clone()).collect()
+    }
+
+    fn rust_routes(&self) -> std::vec::IntoIter<Route> {
+        let mut routes: Vec<_> = http::ROUTES.iter().filter(|(route, _)| route.is_rust()).collect();
+        routes.sort_unstable_by_key(|(_, order)| *order);
+        routes.into_iter().map(|(route, _)| route.clone()).collect::<Vec<_>>().into_iter()
     }
 }
 
@@ -118,17 +157,17 @@ mod tests {
 
     #[test]
     fn every_write_is_labelled_for_dry_runs_and_no_read_is() {
-        for route in Account.routes() {
-            let write = route.method.as_str() != "GET";
-            assert_eq!(route.labels.dry_run, write, "{} {}", route.method.as_str(), route.path);
+        for route in Account.rust_routes() {
+            let write = route.method().as_str() != "GET";
+            assert_eq!(route.labels().dry_run, write, "{} {}", route.method().as_str(), route.path());
         }
     }
 
     #[test]
     fn routes_keep_their_order() {
-        let routes = Account.routes();
+        let routes: Vec<_> = Account.rust_routes().collect();
         let routes: Vec<(&str, &str, &str)> =
-            routes.iter().map(|route| (route.method.as_str(), route.path, route.name)).collect();
+            routes.iter().map(|route| (route.method().as_str(), route.path(), route.name())).collect();
         let expected = [
             ("GET", "/v1/account", "get"),
             ("GET", "/v1/account/prefs", "getPrefs"),
@@ -190,6 +229,11 @@ mod tests {
             ("PUT", "/v1/account/recovery", "updateRecovery"),
             ("POST", "/v1/account/recovery/otp", "createRecoveryOTP"),
             ("PUT", "/v1/account/recovery/otp", "updateRecoveryOTP"),
+            ("GET", "/v1/account/tokens/qr/:tokenId", "getQRToken"),
+            ("GET", "/v1/account/tokens/qr/:tokenId/status", "getQRTokenStatus"),
+            ("POST", "/v1/account/sessions/id-token", "createIdTokenSession"),
+            ("POST", "/v1/account/tokens/passkey", "createPasskeyToken"),
+            ("PUT", "/v1/account/tokens/passkey", "updatePasskeyToken"),
         ];
         assert_eq!(routes, expected);
     }

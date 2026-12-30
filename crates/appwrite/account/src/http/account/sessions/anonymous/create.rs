@@ -6,14 +6,16 @@ use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents::User;
-use appwrite_core::database::users::check_user_limit;
-use appwrite_core::platform::{Authentication, Context, Labels, Limit, Part, Route};
+use appwrite_core::params;
+use appwrite_core::platform::{ActionContext, Authentication, Labels, Limit, Part, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::base::{self, Issued, PROVIDER_ANONYMOUS, new_user, owner_permissions, store_user, user_role};
 use crate::{GROUPS_AUTH_SESSION, SESSIONS_WRITE, audit};
 
 const LIMITS: &[Limit] = &[Limit::attempts(&[Part::Ip], 50, 3600)];
+
+params! { Params {} }
 
 pub const ROUTE: Route = route!(
     POST "/v1/account/sessions/anonymous",
@@ -25,17 +27,23 @@ pub const ROUTE: Route = route!(
     groups: GROUPS_AUTH_SESSION,
     labels: Labels { abuse: LIMITS, authentication: Some(Authentication::Anonymous), ..Labels::NONE },
     dry_run: true,
-    action: action
+    summary: "Create anonymous session",
+    description: "/docs/references/account/create-session-anonymous.md",
+    group: "sessions",
+    auth: &["Admin", "Session", "JWT"],
+    params: Params,
+    responses: &[(201, "session")],
+    serve: Rust(action)
 );
 
 /// `POST /v1/account/sessions/anonymous`: a new account with no address and
 /// a session of it. Never on the console.
-pub async fn action(context: &mut Context) -> Result<Response> {
+pub async fn action(context: &mut ActionContext<'_>, _params: Params) -> Result<Response> {
     let device = context.auth_device().await?;
-    if context.project.is_console() {
+    if context.project().is_console() {
         return Err(Error::with_message(ErrorType::UserAnonymousConsoleProhibited, "Failed to create anonymous user"));
     }
-    check_user_limit(context, false).await?;
+    context.check_user_limit(false).await?;
 
     let user_id = appwrite_core::database::unique_id();
     let proof = proofs::proof();
@@ -66,7 +74,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let mut session =
         base::new_session(context, &user, device.as_ref(), PROVIDER_ANONYMOUS, &["anonymous"], &secret, expire).await?;
     session.put("$permissions", owner_permissions(&user.id));
-    context.authorization.add_role(&user_role(&user.id));
+    context.authorization().add_role(&user_role(&user.id));
     let db = context.db()?;
     let session = db.create_document("sessions", session).await?;
     db.purge_cached_document("users", &user.id).await?;

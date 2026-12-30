@@ -222,6 +222,7 @@ function source(
     case 'realtime.messages.sent':
     case 'renditions.success':
     case 'renditions.failed':
+    case 'sandboxes.mbSeconds':
       return whole('counter')
     case 'network.bandwidth':
       return {
@@ -241,7 +242,11 @@ function source(
       return {
         series: [
           {
-            metrics: ['executions.mbSeconds', 'builds.mbSeconds'],
+            metrics: [
+              'executions.mbSeconds',
+              'builds.mbSeconds',
+              'sandboxes.mbSeconds',
+            ],
             queries: [],
           },
         ],

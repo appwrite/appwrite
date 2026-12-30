@@ -17,7 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { InitialsAvatar } from '@/components/global/shared/Avatar'
+import { TeamAvatar } from '@/components/global/shared/Avatar'
 import { DeletionFeedback } from '@/components/global/shared/DeletionFeedback'
 import { WarningAlert } from '@/components/global/shared/WarningAlert'
 import { useAuth } from '@/components/global/auth/RequireAuth'
@@ -273,7 +273,7 @@ export function DeleteOrganization({
               )}
 
               <div className="flex items-center gap-3 rounded-lg border border-border p-3">
-                <InitialsAvatar name={name} size="sm" />
+                <TeamAvatar teamId={organizationId} name={name} size="sm" />
                 <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
                   {name}
                 </p>

@@ -3,22 +3,34 @@
 use serde_json::Value;
 use utopia_database::Value as DbValue;
 use utopia_database::datetime::Timestamp;
-use utopia_emails::EmailValidator;
 use utopia_http::Response;
-use utopia_validators::object::{AllOf, Text, Validator};
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents::{self, User};
-use appwrite_core::database::users::{Metadata, check_email_policy, check_user_limit, identity_email_taken};
-use appwrite_core::platform::{Authentication, Context, Labels, Limit, Part, Route};
+use appwrite_core::database::users::{Metadata, identity_email_taken};
+use appwrite_core::params;
+use appwrite_core::platform::params::Text;
+use appwrite_core::platform::{ActionContext, Authentication, Labels, Limit, Part, Route};
 use appwrite_core::response::AccountModel;
-use appwrite_core::validators::{CustomId, PasswordDictionary, PasswordStrength, personal_data_ok};
+use appwrite_core::validators::personal_data_ok;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::base::{new_user, store_target, store_user, user_role};
+use crate::http::inputs::{EmailInput, NewPassword, NewUserId};
 use crate::{GROUPS_AUTH, SESSIONS_WRITE, audit};
 
-const LIMITS: &[Limit] = &[Limit::attempts(&[Part::Url, Part::Ip], 10, 3600)];
+const LIMITS: &[Limit] = &[
+    // One account a week per address; on the console every alias of one inbox counts as one address
+    Limit::successes(&[Part::ProjectId, Part::Url, Part::Param("email")], 1, 604800),
+    Limit::attempts(&[Part::Url, Part::Ip], 10, 3600),
+];
+
+params! { Params {
+    user_id: param!("userId", NewUserId, "User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+    email: param!("email", EmailInput, "User email."),
+    password: param!("password", NewPassword, "New user password. Must be between 8 and 256 chars."),
+    name: param!("name", Text(128, ""), "User name. Max length: 128 chars."),
+} }
 
 pub const ROUTE: Route = route!(
     POST "/v1/account",
@@ -27,48 +39,43 @@ pub const ROUTE: Route = route!(
     scopes: SESSIONS_WRITE,
     audit: audit("user.create", "user/{response.$id}"),
     groups: GROUPS_AUTH,
-    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), log_refusals: true, ..Labels::NONE },
     dry_run: true,
-    action: action
+    summary: "Create account",
+    description: "/docs/references/account/create.md",
+    group: "account",
+    auth: &["Admin", "Session", "JWT"],
+    params: Params,
+    responses: &[(201, "user")],
+    serve: Rust(action)
 );
 
 /// `POST /v1/account`: a new account with an email and a password. The
 /// request's user becomes the account (no session is created).
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let user_id = context.required_str("userId", &CustomId)?;
-    let email = context.required_str("email", &EmailValidator::default())?;
-    let state = context.state.clone();
-    let password_validator = AllOf::new(vec![
-        Box::new(PasswordStrength::from_policy(context.project.auth("passwordStrength"), false))
-            as Box<dyn Validator + '_>,
-        Box::new(PasswordDictionary {
-            dictionary: &state.dictionary,
-            enabled: context.project.auth_bool("passwordDictionary", false),
-            allow_empty: false,
-            deny_list: context.project.auth_strings("passwordDictionaryDenyList"),
-        }),
-    ]);
-    let password = context.required_str("password", &password_validator)?;
-    let name = context.optional_str("name", "", &Text::new(128))?.unwrap_or_default();
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let user_id = params.user_id;
+    let email = params.email;
+    let password = params.password;
+    let name = params.name;
     let email = email.to_lowercase();
 
-    if context.project.is_console() {
-        let emails = &context.project.auth_whitelist_emails;
+    if context.project().is_console() {
+        let emails = &context.project().auth_whitelist_emails;
         if !emails.is_empty() && !whitelisted(emails, &email) {
             return Err(Error::new(ErrorType::UserEmailNotWhitelisted));
         }
-        let ips = &context.project.auth_whitelist_ips;
-        if !ips.is_empty() && !ips.contains(&context.ip) {
+        let ips = &context.project().auth_whitelist_ips;
+        if !ips.is_empty() && !ips.iter().any(|ip| ip == context.ip()) {
             return Err(Error::new(ErrorType::UserIpNotWhitelisted));
         }
     }
-    check_user_limit(context, true).await?;
+    context.check_user_limit(true).await?;
     let db = context.db()?;
     // A generic bad request, so existing accounts are not exposed.
     if identity_email_taken(&db, &email, None).await? {
         return Err(Error::new(ErrorType::GeneralBadRequest));
     }
-    if context.project.auth_bool("personalDataCheck", false)
+    if context.project().auth_bool("personalDataCheck", false)
         && !personal_data_ok(
             Some(&password),
             &user_id,
@@ -76,28 +83,28 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             Some(&name),
             None,
             false,
-            &context.project.auth_strings("personalDataDenyList"),
+            &context.project().auth_strings("personalDataDenyList"),
         )
     {
         return Err(Error::new(ErrorType::UserPasswordPersonalData));
     }
     // `null` when the policy did not look, `false` when it looked and found nothing.
-    let policy = context.project.auth("passwordPwned").cloned().unwrap_or(Value::Null);
+    let policy = context.project().auth("passwordPwned").cloned().unwrap_or(Value::Null);
     let password_pwned = match policy.get("enabled").map(php_std::value::truthy).unwrap_or(true) {
-        true => Some(context.state.pwned.is_pwned(&password).await?),
+        true => Some(context.is_pwned(&password).await?),
         false => None,
     };
     if password_pwned == Some(true) && policy.get("users").map(php_std::value::truthy).unwrap_or(false) {
         return Err(Error::new(ErrorType::UserPasswordPwned));
     }
-    context.state.hooks.password_validator(context, &password, None).await?;
+    context.validate_password(&password, None).await?;
 
-    let history = context.project.auth_int("passwordHistory", 0);
+    let history = context.project().auth_int("passwordHistory", 0);
     let hash = proofs::hash_password(password).await?;
     let Some(meta) = Metadata::parse(&email) else {
         return Err(Error::new(ErrorType::GeneralInvalidEmail));
     };
-    check_email_policy(context, &meta)?;
+    context.check_email_policy(&meta)?;
 
     let user_id = if user_id == "unique()" { appwrite_core::database::unique_id() } else { user_id };
     let proof = proofs::proof();
@@ -127,24 +134,24 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let created = store_user(context, user).await?;
     let target = match store_target(context, &created, "email", &email).await? {
         Some(target) => Some(target),
-        None => appwrite_core::database::users::target_by_identifier(&db, &email).await?,
+        None => appwrite_core::database::users::target_by_identifier(&db, &email, None).await?,
     };
     db.purge_cached_document("users", created.id()).await?;
     let mut user = User::from(&created);
     user.targets.extend(target);
 
-    context.authorization.remove_role("guests");
-    context.authorization.add_role(&user_role(&user.id));
-    context.authorization.add_role("users");
-    let extension = context.state.hooks.account_model(context, &user).await?;
+    context.authorization().remove_role("guests");
+    context.authorization().add_role(&user_role(&user.id));
+    context.authorization().add_role("users");
+    let extension = context.account_model(&user).await?;
     let response = context.created(&AccountModel {
         user: &user,
         render: context.render(),
         impersonator_user_id: None,
         extension: &extension,
     });
-    context.events.actor = Some(user.message_payload());
-    context.user = Some(user);
+    context.events().actor = Some(user.message_payload());
+    context.set_user(user);
     Ok(response)
 }
 

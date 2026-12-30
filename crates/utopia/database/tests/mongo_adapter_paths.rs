@@ -1097,3 +1097,22 @@ async fn test_a_failed_drop_during_the_rollback_skips_its_create_and_is_reported
         "An index whose drop fails is not created over it, and the rollback carries on"
     );
 }
+
+/// Only the requested keys reach the driver, including an explicit null.
+/// Check the command even in the workspace job without database services.
+#[utopia_async::test]
+async fn mongo_link_update_sets_only_requested_fields() {
+    use utopia_database::Collection;
+    let driver = Fake::new();
+    let mongo = adapter(driver.clone()).await;
+    let children = Collection::create("children", "", vec![], vec![], None, true, Default::default()).unwrap();
+    let requested = Document::from_pairs([("parent", Value::from("p")), ("note", Value::Null)]).unwrap();
+    let mut full = requested.clone();
+    full.put("$id", Value::from("c"));
+    full.put("other", Value::from("old"));
+    full.put("$updatedAt", Value::from("2020-01-01T00:00:00.000+00:00"));
+    mongo.update_document_fields(&children, "c", full, &requested, true).await.unwrap();
+    let calls = driver.updates();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].1, doc! { "$set": { "parent": "p", "note": null } });
+}

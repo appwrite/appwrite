@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   Link2,
   Receipt,
+  Shield,
   ShieldAlert,
   ShieldBan,
   UsersRound,
@@ -26,6 +27,7 @@ const GROUPS = [
     items: [
       { to: '/admin/threats', label: 'Threats', icon: ShieldAlert },
       { to: '/admin/blocks', label: 'Blocks', icon: ShieldBan },
+      { to: '/admin/firewall', label: 'Firewall', icon: Shield },
     ],
   },
   {

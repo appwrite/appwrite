@@ -25,10 +25,10 @@ const NO_FILE: i64 = 4;
 ///
 /// PHP: Swoole's parser, then `Swoole\Request::dropSpoofedUploads()`, which
 /// finds nothing to drop on Swoole 6.2.5.
-pub(crate) fn parse(content_type: &str, body: &[u8]) -> (Params, Params, Uploads) {
+pub(crate) fn parse(content_type: &str, body: &[u8]) -> (Option<Params>, Params, Uploads) {
     let mut uploads = Uploads::default();
     let Some(boundary) = boundary(content_type) else {
-        return (Params::new(), Params::new(), uploads);
+        return (Some(Params::new()), Params::new(), uploads);
     };
     let mut post = Array::new();
     let mut files = Array::new();
@@ -37,7 +37,7 @@ pub(crate) fn parse(content_type: &str, body: &[u8]) -> (Params, Params, Uploads
     delimiter.extend_from_slice(boundary);
 
     let Some(first) = find(body, &delimiter) else {
-        return (Params::new(), Params::new(), uploads);
+        return (Some(Params::new()), Params::new(), uploads);
     };
     let mut rest = &body[first + delimiter.len()..];
     let mut separator = Vec::with_capacity(delimiter.len() + 2);
@@ -82,7 +82,12 @@ pub(crate) fn parse(content_type: &str, body: &[u8]) -> (Params, Params, Uploads
         }
         let Some(name) = name else { continue };
         match filename {
-            None => php_std::encoding::register_variable(&mut post, &name, Php::Str(Str::copy_from(data)), false),
+            None => {
+                if std::str::from_utf8(&name).is_err() || std::str::from_utf8(data).is_err() {
+                    return (None, Params::new(), uploads);
+                }
+                php_std::encoding::register_variable(&mut post, &name, Php::Str(Str::copy_from(data)), false);
+            }
             Some(filename) => {
                 let (tmp_name, size, error) = if filename.is_empty() {
                     // Swoole reports no type for a part without a file.
@@ -101,7 +106,7 @@ pub(crate) fn parse(content_type: &str, body: &[u8]) -> (Params, Params, Uploads
             }
         }
     }
-    (array_to_params(&post), array_to_params(&files), uploads)
+    (Some(array_to_params(&post)), array_to_params(&files), uploads)
 }
 
 /// The temporary files a request's uploads were written to, removed on drop.
@@ -228,6 +233,31 @@ mod tests {
             [("content-type", "multipart/form-data; boundary=b")],
             bytes::Bytes::from_static(body.as_bytes()),
         )
+    }
+
+    #[test]
+    fn only_multipart_text_requires_utf8() {
+        let form = |body| {
+            Request::new(
+                "POST",
+                "/",
+                [("content-type", "multipart/form-data; boundary=b")],
+                bytes::Bytes::from_static(body),
+            )
+        };
+        let upload = form(
+            b"--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.bin\"\r\n\r\n\xff\0\x80\r\n--b--\r\n",
+        );
+        assert!(!upload.has_invalid_form_encoding());
+        assert_eq!(std::fs::read(tmp_name(&upload)).unwrap(), b"\xff\0\x80");
+        assert!(
+            form(b"--b\r\nContent-Disposition: form-data; name=\"f\"\r\n\r\n\xff\r\n--b--\r\n")
+                .has_invalid_form_encoding()
+        );
+        assert!(
+            form(b"--b\r\nContent-Disposition: form-data; name=\"a[\xff]\"\r\n\r\nok\r\n--b--\r\n")
+                .has_invalid_form_encoding()
+        );
     }
 
     fn tmp_name(request: &Request) -> std::path::PathBuf {

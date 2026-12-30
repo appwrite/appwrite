@@ -310,3 +310,25 @@ Swoole\Coroutine\run(function () use ($out) {
         return [$statement->query, $statement->bindings];
     });
 });
+
+// Re-enter while setValues() is dropping the old array under a mutable borrow.
+$filter = Query::equal('a', [1]);
+$other = Query::equal('b', [2]);
+$nested = Query::and([$other, $filter]);
+$filter->setValues([new class (function () use ($out, $filter, $other, $nested) {
+    $out('borrow grouping', fn () => count(Query::groupByType([$other, $filter])->filters));
+    $out('borrow shape', fn () => $nested->shape());
+    $out('borrow encoding', fn () => $nested->toString());
+    $out('borrow builder', fn () => (new Utopia\Query\Builder\MySQL())->compileFilter($filter));
+}) {
+    public function __construct(private Closure $check)
+    {
+    }
+
+    public function __destruct()
+    {
+        ($this->check)();
+    }
+}]);
+$filter->setValues([3]);
+$out('group after borrow', fn () => count(Query::groupByType([$other, $filter])->filters));

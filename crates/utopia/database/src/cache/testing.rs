@@ -477,6 +477,10 @@ impl Adapter for Leasable {
         true
     }
 
+    async fn refill_blocked(&self, key: &str) -> Result<bool> {
+        Ok(self.state().tombstones.get(key).is_some_and(|deadline| *deadline > microtime()))
+    }
+
     fn version(&self, key: &str) -> impl Future<Output = Result<String>> + Send {
         self.count();
         if let Some(answer) = self.intercepts.read().unwrap().generation.as_ref().and_then(|i| i(key, "", &Value::Null))

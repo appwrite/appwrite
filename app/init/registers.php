@@ -5,6 +5,7 @@ use Appwrite\Extend\Exception;
 use Appwrite\GraphQL\Promises\Adapter\Swoole;
 use Appwrite\Hooks\Hooks;
 use Appwrite\PubSub\Adapter\Redis as PubSub;
+use Appwrite\SMTP\Secure;
 use Appwrite\URL\URL as AppwriteURL;
 use Utopia\Cache\Adapter\Pool as CachePool;
 use Utopia\Cache\Adapter\Redis as RedisCache;
@@ -379,7 +380,7 @@ $register->set('smtp', function () {
             port: (int) System::getEnv('_APP_SMTP_PORT', 25),
             username: $username,
             password: $password,
-            smtpSecure: System::getEnv('_APP_SMTP_SECURE', ''),
+            smtpSecure: System::getEnv('_APP_SMTP_SECURE', Secure::Legacy->value),
             smtpAutoTLS: false,
             xMailer: 'Appwrite Mailer',
             timeout: 10,

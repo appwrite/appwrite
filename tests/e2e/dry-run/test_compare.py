@@ -146,15 +146,28 @@ class Junit(unittest.TestCase):
     def case(self, name, failed=False):
         return f'<testcase name="{name}" class="T">' + ('<failure/>' if failed else '') + '</testcase>'
 
-    def test_reports_that_list_other_tests_but_count_the_same_are_the_same(self):
-        a = self.REPORT.format(tests=98, failures=0, cases=self.case('one'))
-        b = self.REPORT.format(tests=98, failures=0, cases=self.case('two') + self.case('three'))
+    def test_cases_can_finish_in_any_order(self):
+        a = self.REPORT.format(tests=2, failures=0, cases=self.case('one') + self.case('two'))
+        b = self.REPORT.format(tests=2, failures=0, cases=self.case('two') + self.case('one'))
         code, output = self.run_junit(a, b)
         self.assertEqual(code, 0, output)
 
+    def test_matching_partial_reports_fail(self):
+        partial = self.REPORT.format(tests=2, failures=0, cases=self.case('one'))
+        code, output = self.run_junit(partial, partial)
+        self.assertEqual(code, 1)
+        self.assertIn('lists 1 of 2', output)
+
+    def test_different_tests_with_the_same_totals_fail(self):
+        a = self.REPORT.format(tests=1, failures=0, cases=self.case('one'))
+        b = self.REPORT.format(tests=1, failures=0, cases=self.case('two'))
+        code, output = self.run_junit(a, b)
+        self.assertEqual(code, 1)
+        self.assertIn('T::one: passed with the dry runs, missing without', output)
+
     def test_other_totals_fail(self):
-        a = self.REPORT.format(tests=98, failures=1, cases=self.case('one', failed=True))
-        b = self.REPORT.format(tests=98, failures=0, cases=self.case('one'))
+        a = self.REPORT.format(tests=1, failures=1, cases=self.case('one', failed=True))
+        b = self.REPORT.format(tests=1, failures=0, cases=self.case('one'))
         code, output = self.run_junit(a, b)
         self.assertEqual(code, 1)
         self.assertIn('T::one: failure with the dry runs, passed without', output)

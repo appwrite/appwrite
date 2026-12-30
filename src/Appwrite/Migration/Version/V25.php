@@ -6,6 +6,9 @@ use Appwrite\Alert\Escalations;
 use Appwrite\Alert\Monitors;
 use Appwrite\Alert\Severity;
 use Appwrite\Certificates\LetsEncrypt;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Project\Owner;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Migration\Migration;
 use Appwrite\OpenSSL\OpenSSL;
 use Exception;
@@ -33,11 +36,78 @@ class V25 extends Migration
         Console::info('Migrating collections');
         $this->migrateCollections();
 
+        // The console migrates last, once the platform has projectKeys and projects.encryptionKeyVersion
+        if ($this->project->getSequence() === Owner::CONSOLE_PROJECT) {
+            Console::info('Migrating project keys');
+            $this->migrateProjectKeys();
+        }
+
         Console::info('Migrating buckets');
         $this->migrateBuckets();
 
         Console::info('Migrating documents');
         $this->forEachDocument($this->migrateDocument(...), self::DOCUMENT_COLLECTIONS);
+    }
+
+    /**
+     * Give the console, then each project made before project keys, key version 1. A project's key and its
+     * `encryptionKeyVersion` are written in one transaction that locks its row, so a delete waits or wins. A key
+     * that already exists is kept if it opens, so a re-run finishes an interrupted one. A missing or wrong
+     * `_APP_OPENSSL_KEY_V3` fails the migration.
+     *
+     * @throws \UnexpectedValueException When a key version 1 exists and does not open; it is never replaced
+     */
+    private function migrateProjectKeys(): void
+    {
+        $keys = new Keys($this->dbForPlatform, new Env());
+        $this->ensureProjectKey($keys, $this->project);
+
+        foreach ($this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->cursor('projects', batchSize: $this->limit)) as $project) {
+            if ((int) $project->getAttribute('encryptionKeyVersion', 0) >= 1) {
+                continue;
+            }
+
+            $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->withTransaction(function () use ($keys, $project): void {
+                $locked = $this->dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true);
+                if ($locked->isEmpty()) {
+                    return;
+                }
+
+                $this->ensureProjectKey($keys, $locked);
+
+                if ((int) $locked->getAttribute('encryptionKeyVersion', 0) < 1) {
+                    $this->dbForPlatform->updateDocument('projects', $locked->getId(), new Document([
+                        'encryptionKeyVersion' => 1,
+                    ]));
+                }
+            }));
+        }
+    }
+
+    /**
+     * Create the project's key version 1, or check that the one already stored opens.
+     *
+     * @throws \UnexpectedValueException When key version 1 exists and does not open
+     */
+    private function ensureProjectKey(Keys $keys, Document $project): void
+    {
+        // Read before the insert: a duplicate insert would abort the surrounding transaction on PostgreSQL
+        $row = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $project->getSequence() . '-1'));
+        if ($row->isEmpty()) {
+            try {
+                $keys->create($project, 1);
+
+                return;
+            } catch (Duplicate) {
+                // Another server created it since the read: check it as an existing key
+            }
+        }
+
+        try {
+            $keys->get($project, 1);
+        } catch (\RuntimeException $error) {
+            throw new \UnexpectedValueException('Key version 1 of project ' . $project->getId() . ' exists and does not open.', previous: $error);
+        }
     }
 
     /**
@@ -86,6 +156,16 @@ class V25 extends Migration
                             $this->createAttributeFromCollection($this->dbForProject, $id, 'prefs');
                         } catch (Throwable $th) {
                             Console::warning("Failed to create attribute \"prefs\" in collection {$id}: {$th->getMessage()}");
+                        }
+
+                        // The project key version new values encrypt with. A missing collection is created whole
+                        // at startup and an existing attribute is skipped; any other failure propagates, since
+                        // without it no project can record its key.
+                        if ($this->dbForProject->findCollection($id) !== null) {
+                            try {
+                                $this->createAttributeFromCollection($this->dbForProject, $id, 'encryptionKeyVersion');
+                            } catch (Duplicate) {
+                            }
                         }
 
                         try {
@@ -621,15 +701,17 @@ class V25 extends Migration
                 case 'videosProfiles':
                 case 'videosCaptions':
                 case 'videosCaptionsSegments':
+                case 'videosDrmProviders':
+                case 'videosDrmKeys':
                 case 'reviews':
                 case 'reviewFindings':
                 case 'reviewEvents':
                 case 'reviewChats':
                 case 'reviewLearnings':
                 case 'reviewUsage':
-                    // Videos are new in 2.6.0, reviews in 2.7.0. Both are created even when the
-                    // feature is disabled, so turning it on later needs no migration, and the
-                    // document pass visits them regardless.
+                    // Videos are new in 2.6.0, reviews in 2.7.0, DRM providers and keys after 2.8.2.
+                    // All are created even when the feature is disabled, so turning it on later
+                    // needs no migration, and the document pass visits them regardless.
                     // On shared tables the collection is global: created with a project's tenant, its
                     // metadata row would belong to that project only and be missing for every other one.
                     $tenant = $this->dbForProject->getTenant();
@@ -663,11 +745,19 @@ class V25 extends Migration
                             }
                             $this->dbForProject->purgeCachedCollection($id);
                         }
-                        // Segments created before each row stored its bytes. An existing
-                        // attribute is skipped; a second migrate hits that path.
-                        if ($existed && $id === 'videosRenditionsSegments') {
+                        // Attributes added to video collections since they were created:
+                        // segment bytes, and after 2.8.2 a video's protection and the
+                        // encryption of a rendition. An existing attribute is skipped; a
+                        // second migrate hits that path.
+                        $added = match ($id) {
+                            'videosRenditionsSegments' => 'size',
+                            'videos' => 'protection',
+                            'videosRenditions' => 'encryption',
+                            default => null,
+                        };
+                        if ($existed && $added !== null) {
                             try {
-                                $this->createAttributeFromCollection($this->dbForProject, $id, 'size');
+                                $this->createAttributeFromCollection($this->dbForProject, $id, $added);
                             } catch (Duplicate) {
                             }
                             $this->dbForProject->purgeCachedCollection($id);
@@ -732,6 +822,11 @@ class V25 extends Migration
                     } catch (Duplicate) {
                     }
                     $this->dbForProject->purgeCachedCollection($id);
+                    break;
+
+                case 'projectKeys':
+                    // Each project's wrapped data keys. A platform collection, so only the console project visits it.
+                    $this->createCollection($id);
                     break;
 
                 case 'pushLedger':

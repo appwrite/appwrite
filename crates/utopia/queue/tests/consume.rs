@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use async_nats::jetstream::{self, Context, consumer, stream};
 use futures_util::StreamExt;
-use utopia_queue::{Batch, Batches, Consume, Delivery, Failure, Flushed, Provision, Worker};
+use utopia_queue::{Batch, Batches, Consume, Delivery, Failure, Flushed, Provision, Publisher, Worker};
 
 /// A fresh queue, provisioned by its worker: each delivery gets `ack_wait`, three attempts, and
 /// retries on the same backoff.
@@ -48,6 +48,11 @@ async fn until(done: impl Fn() -> bool) {
     while !done() && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// The queue's waiting and failed counts, as the publisher reads them.
+async fn sizes(publisher: &Publisher, queue: &str) -> (u64, u64) {
+    (publisher.size(queue, false).await.unwrap(), publisher.size(queue, true).await.unwrap())
 }
 
 /// Messages still to deliver or awaiting an acknowledgement, and those dead-lettered.
@@ -90,6 +95,8 @@ async fn a_task_queue_fills_each_slot_as_it_frees() {
 async fn each_message_is_settled_by_its_result() {
     let (js, queue, stream, worker) = queue("results", Duration::from_secs(1)).await;
     publish(&js, &queue, 3).await;
+    let publisher = Publisher::nats(js.clone(), Provision::default());
+    assert_eq!(sizes(&publisher, &queue).await, (3, 0), "all three wait");
     let calls = Mutex::new(Vec::new());
 
     // 0 is committed, 1 given up on, and 2 retried once.
@@ -107,6 +114,7 @@ async fn each_message_is_settled_by_its_result() {
     calls.sort();
     assert_eq!(calls, [0, 1, 2, 2], "only 2 comes back");
     assert_eq!(left(&js, &queue).await, (0, 1), "1 is dead-lettered, the rest committed");
+    assert_eq!(sizes(&publisher, &queue).await, (0, 1), "the publisher counts the same");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
@@ -147,6 +155,25 @@ async fn a_stop_lets_the_running_calls_finish_and_settles_them() {
     let ran = started.into_inner().unwrap().unwrap().elapsed();
     assert!(ran >= Duration::from_millis(1_500), "consume returned after {ran:?}, before the call ended");
     assert_eq!(left(&js, &queue).await, (0, 0), "the call's message is committed");
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn a_queue_consumed_until_empty_returns() {
+    let (js, queue, stream, worker) = queue("empty", Duration::from_secs(30)).await;
+    publish(&js, &queue, 2).await;
+    let calls = AtomicUsize::new(0);
+
+    let handler = async |_: &Delivery| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    };
+    let consume = worker.consume(Consume::fixed(1, 0).until_empty(), std::future::pending::<()>(), handler);
+    tokio::time::timeout(Duration::from_secs(20), consume).await.expect("the queue is empty").unwrap();
+
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(left(&js, &queue).await, (0, 0), "every message is committed");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
@@ -260,7 +287,7 @@ async fn no_prefetch_takes_no_more_than_the_slots() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-/// One write: its messages, how long after the batch's first message it began, and when it began
+/// One write: its messages, how long after the batch opened it began, and when it began
 /// and ended.
 type Write = (Vec<i64>, Duration, Instant, Instant);
 
@@ -268,7 +295,7 @@ type Write = (Vec<i64>, Duration, Instant, Instant);
 struct Recorder<'a> {
     written: &'a Mutex<Vec<Write>>,
     held: Vec<(i64, u64)>,
-    opened: Option<Instant>,
+    opened: Instant,
     /// Full at this many messages; 0 never.
     full_at: usize,
     /// How long a write takes.
@@ -277,7 +304,9 @@ struct Recorder<'a> {
 
 impl<'a> Recorder<'a> {
     fn new(written: &'a Mutex<Vec<Write>>, full_at: usize, takes: Duration) -> Self {
-        Self { written, held: Vec::new(), opened: None, full_at, takes }
+        // The worker sets the deadline just after constructing the batch. Rejecting
+        // delivery 0 takes time and does not restart the linger for delivery 1.
+        Self { written, held: Vec::new(), opened: Instant::now(), full_at, takes }
     }
 }
 
@@ -287,7 +316,6 @@ impl Batch for Recorder<'_> {
         if number(delivery) == 0 {
             return Err(Failure::Permanent);
         }
-        self.opened.get_or_insert_with(Instant::now);
         self.held.push((number(delivery), delivery.attempts));
         Ok(())
     }
@@ -301,7 +329,7 @@ impl Batch for Recorder<'_> {
         let began = Instant::now();
         tokio::time::sleep(self.takes).await;
         let numbers = self.held.iter().map(|(n, _)| *n).collect();
-        let after = began - self.opened.unwrap();
+        let after = began - self.opened;
         self.written.lock().unwrap().push((numbers, after, began, Instant::now()));
         Ok(self
             .held
@@ -329,7 +357,7 @@ async fn a_batch_is_written_once_its_linger_ends() {
     let mut first = written[0].0.clone();
     first.sort();
     assert_eq!(first, [1, 2, 3], "one write for the messages that arrived together, 0 refused by add");
-    assert!(written[0].1 >= Duration::from_millis(500), "written {:?} after its first message", written[0].1);
+    assert!(written[0].1 >= batches.linger, "written {:?} after the batch opened", written[0].1);
     assert_eq!(written[1].0, [2], "only the message its write failed comes back");
     assert_eq!(left(&js, &queue).await, (0, 1), "0 is dead-lettered, the rest committed");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();

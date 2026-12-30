@@ -50,6 +50,19 @@ enum RemoteAddr {
     Text(String),
 }
 
+#[derive(Debug, Clone, Default)]
+struct Post {
+    fields: Params,
+    files: Params,
+    _uploads: Option<Arc<multipart::Uploads>>,
+    invalid_utf8: bool,
+}
+
+/// Bytes in `name: v1, v2`, including the separators between repeated values.
+fn header_size(name: &str, values: &[String]) -> usize {
+    name.len() + 2 + values.iter().map(String::len).sum::<usize>() + 2 * values.len().saturating_sub(1)
+}
+
 /// An incoming HTTP request.
 ///
 /// Query, body and cookie params and uploaded files are parsed on first use.
@@ -65,6 +78,8 @@ pub struct Request {
     time: f64,
     /// `setServer()` values and keys this adapter does not model.
     server: IndexMap<String, String>,
+    /// The correlation header and its original line length, zero when absent.
+    original_id: Option<(&'static str, usize)>,
     headers: Headers,
     cookie_lines: Vec<String>,
     body: Bytes,
@@ -72,9 +87,11 @@ pub struct Request {
     trusted: Arc<TrustedHeaders>,
     query: OnceLock<Params>,
     payload: OnceLock<Params>,
+    /// Set once the JSON body is parsed and holds a number beyond the range of a float.
+    infinite: OnceLock<()>,
     /// The body's fields and files, with the uploads' temporary files,
     /// shared by clones and removed when the last of them is dropped.
-    post: OnceLock<(Params, Params, Option<Arc<multipart::Uploads>>)>,
+    post: OnceLock<Post>,
     cookies: OnceLock<Params>,
 }
 
@@ -102,6 +119,7 @@ impl Clone for Request {
             server_port: self.server_port,
             time: self.time,
             server: self.server.clone(),
+            original_id: self.original_id,
             headers: self.headers.clone(),
             cookie_lines: self.cookie_lines.clone(),
             body: self.body.clone(),
@@ -109,6 +127,7 @@ impl Clone for Request {
             trusted: self.trusted.clone(),
             query: cell(&self.query),
             payload: cell(&self.payload),
+            infinite: self.infinite.clone(),
             post,
             cookies: cell(&self.cookies),
         }
@@ -131,7 +150,7 @@ impl Request {
         let mut form = Form::None;
         for (name, value) in headers {
             if name.eq_ignore_ascii_case("cookie") {
-                // Swoole parses cookies out of the headers (`http_parse_cookie`).
+                // Keep cookie parsing separate from normal header lookups.
                 cookie_lines.push(value.to_owned());
                 continue;
             }
@@ -163,6 +182,7 @@ impl Request {
             server_port: None,
             time: now(),
             server: IndexMap::new(),
+            original_id: None,
             headers: map,
             cookie_lines,
             body,
@@ -170,6 +190,7 @@ impl Request {
             trusted: TrustedHeaders::shared_default(),
             query: OnceLock::new(),
             payload: OnceLock::new(),
+            infinite: OnceLock::new(),
             post: OnceLock::new(),
             cookies: OnceLock::new(),
         }
@@ -408,6 +429,13 @@ impl Request {
         self.headers.line(name).unwrap_or_else(|| default.to_owned())
     }
 
+    /// Sets the correlation header while preserving its contribution to the incoming size.
+    pub fn set_request_id(&mut self, name: &'static str, value: String) {
+        let size = self.headers.get(name).map_or(0, |values| header_size(name, values));
+        self.original_id.get_or_insert((name, size));
+        self.headers.set(name, value);
+    }
+
     /// Sets a header to one value, replacing the others.
     ///
     /// PHP: `setHeader($key, $value)`.
@@ -640,16 +668,25 @@ impl Request {
 
     // -- params ------------------------------------------------------------
 
-    fn post(&self) -> &(Params, Params, Option<Arc<multipart::Uploads>>) {
-        self.post.get_or_init(|| match self.form {
-            Form::Urlencoded => (params::parse_query_bytes(&self.body), Map::new(), None),
-            Form::Multipart => {
-                let ct = self.headers.first("content-type").unwrap_or("");
-                let (post, files, uploads) = multipart::parse(ct, &self.body);
-                (post, files, Some(Arc::new(uploads)))
-            }
-            Form::None => (Map::new(), Map::new(), None),
+    fn post(&self) -> &Post {
+        self.post.get_or_init(|| {
+            let (fields, files, uploads) = match self.form {
+                Form::Urlencoded => (params::parse_form(&self.body), Params::new(), None),
+                Form::Multipart => {
+                    let ct = self.headers.first("content-type").unwrap_or("");
+                    let (fields, files, uploads) = multipart::parse(ct, &self.body);
+                    (fields, files, Some(Arc::new(uploads)))
+                }
+                Form::None => return Post::default(),
+            };
+            Post { invalid_utf8: fields.is_none(), fields: fields.unwrap_or_default(), files, _uploads: uploads }
         })
+    }
+
+    /// Whether a decoded form field name or text value cannot be represented
+    /// as UTF-8. File parts and non-form bodies are excluded.
+    pub fn has_invalid_form_encoding(&self) -> bool {
+        self.form != Form::None && self.post().invalid_utf8
     }
 
     /// The query string parameters, parsed on first use.
@@ -663,6 +700,9 @@ impl Request {
     /// `application/json` content type, else the form fields (urlencoded or
     /// multipart).
     pub fn payload_params(&self) -> &Params {
+        if self.form != Form::None {
+            return self.payload.get().unwrap_or_else(|| &self.post().fields);
+        }
         self.payload.get_or_init(|| {
             let ct = self.headers.line("content-type").unwrap_or_default();
             // substr($ct, 0, strpos($ct, ';') ?: strlen($ct))
@@ -670,8 +710,24 @@ impl Request {
                 Some(n) if n > 0 => &ct[..n],
                 _ => ct.as_str(),
             };
-            if ct == "application/json" { params::decode_payload(&self.body) } else { self.post().0.clone() }
+            if ct != "application/json" {
+                return Params::new();
+            }
+            let (params, infinite) = params::decode_json(&self.body);
+            if infinite {
+                let _ = self.infinite.set(());
+            }
+            params
         })
+    }
+
+    /// Whether the params come from a JSON body holding a number beyond the range
+    /// of a float, which they cannot represent.
+    pub fn has_infinite_number(&self) -> bool {
+        self.has_body_params() && {
+            self.payload_params();
+            self.infinite.get().is_some()
+        }
     }
 
     /// The request's params: the body params for `POST`, `PUT`, `PATCH` and
@@ -725,6 +781,7 @@ impl Request {
     /// PHP: `setPayload($params)`.
     pub fn set_payload(&mut self, params: Params) -> &mut Self {
         self.payload = OnceLock::from(params);
+        self.infinite = OnceLock::new();
         self
     }
 
@@ -748,6 +805,7 @@ impl Request {
         };
         self.body = body;
         self.payload = OnceLock::new();
+        self.infinite = OnceLock::new();
         self.post = OnceLock::new();
         self
     }
@@ -766,12 +824,12 @@ impl Request {
     ///
     /// PHP: `getFiles($key)`; lowercased as the Swoole adapter does.
     pub fn files(&self, key: &str) -> Option<&Value> {
-        self.post().1.get(&key.to_ascii_lowercase())
+        self.post().files.get(&key.to_ascii_lowercase())
     }
 
     /// Every uploaded file, by field name.
     pub fn all_files(&self) -> &Params {
-        &self.post().1
+        &self.post().files
     }
 
     // -- size and ranges ---------------------------------------------------
@@ -782,18 +840,27 @@ impl Request {
     /// PHP: `getSize()`, which reads the body through `getRawPayload()`
     /// (Swoole's `rawContent()`).
     pub fn size(&self) -> usize {
-        let mut total = 0usize;
-        for (i, (name, values)) in self.headers.iter().enumerate() {
-            if i > 0 {
-                total += 1;
+        self.measure(None)
+    }
+
+    /// The size with the caller's original ID header. A replay counts the restored write.
+    pub fn incoming_size(&self) -> usize {
+        self.measure(self.original_id)
+    }
+
+    fn measure(&self, original_id: Option<(&str, usize)>) -> usize {
+        let mut total = 0;
+        for (name, values) in self.headers.iter() {
+            let size = match original_id {
+                Some((header, size)) if name.eq_ignore_ascii_case(header) => size,
+                _ => header_size(name, values),
+            };
+            if size > 0 {
+                total += usize::from(total > 0) + size;
             }
-            total += name.len() + 2;
-            for (j, v) in values.iter().enumerate() {
-                if j > 0 {
-                    total += 2;
-                }
-                total += v.len();
-            }
+        }
+        if !self.cookie_lines.is_empty() {
+            total += usize::from(total > 0) + header_size("cookie", &self.cookie_lines);
         }
         total + self.raw_payload().len()
     }

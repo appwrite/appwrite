@@ -1,4 +1,32 @@
-//! The checks of `utopia-php/validators` (`packages/validators`), as PHP runs them.
+//! Checks for the values a request carries: booleans, integers, floats, numbers, ranges, ports,
+//! hex colors, text, identifiers, white lists, substrings, DNS labels, hostnames, domains, IP
+//! addresses, URLs, phone numbers, JSON lengths, FCM service accounts and globstar patterns.
+//!
+//! Each check is a function of the value and of what it is checked against (a range's bounds,
+//! a text's length, the hostnames allowed), and returns whether the value passed. A check that
+//! takes more than one type takes an [`Input`]: null, a bool, an int, a float, a string as
+//! bytes, or anything else (an array, an object), which no check takes for a number or a
+//! string. A number may arrive as text: [`Input::numeric`] reads a numeric string (whitespace
+//! around it allowed, no hex) as a [`Number`], an integer that overflows becoming a float.
+//! Next to the checks are the messages that tell whoever sent an invalid value what a valid
+//! one is, as functions that write them ([`range_description`], [`text_description`]) or as
+//! constants ([`LABEL_DESCRIPTION`], [`HOSTNAME_DESCRIPTION`]).
+//!
+//! A caller that wants the value back in its type, not a `bool`, uses a [`Validator`]:
+//! [`Boolean`], [`Integer`], [`Float`], [`Range`], [`Port`], [`Text`], [`Hostname`] and
+//! [`WhiteList`] run the same checks and return what passed, a port as a `u16` or a range as an
+//! `i64`. They accept a value in its own type or as its text (`6379` and `"6379"`), since an
+//! environment variable is always text.
+//!
+//! The `object` feature adds the `object` module: each validator as a type over a JSON request
+//! value or a `php_std::Value`, those that compose others included (`Nullable`, `ArrayList`,
+//! `AllOf`, `AnyOf`, `NoneOf`, `Multiple`). `utopia-database`'s structure and query validators
+//! build on them.
+//!
+//! # PHP
+//!
+//! This crate replaces the checks of `utopia-php/validators` (`packages/validators`), as PHP
+//! runs them.
 //!
 //! Each function is the body of a PHP validator's method over a value as PHP sees it
 //! ([`Input`]): the same coercions (`is_numeric()`, `$value + 0`), the same comparisons and
@@ -34,10 +62,6 @@
 //! mostly ask the validators they wrap, which the extension does through the engine, as do the
 //! PHP functions whose state is observable (`json_decode()`, `json_encode()`, `preg_match()`,
 //! `filter_var()`).
-//!
-//! A Rust caller that wants the value back in its type, not a `bool`, uses a [`Validator`]:
-//! [`Boolean`], [`Integer`], [`Float`], [`Range`], [`Port`], [`Text`], [`Hostname`] and
-//! [`WhiteList`], which run the same checks.
 //!
 //! Comparing a value with the PHP values a validator holds (the loose `in_array()` of `Text`'s
 //! allow list and of `WhiteList`, `(string)` of a pattern, `Domain`'s restrictions) is left to

@@ -76,6 +76,67 @@ $missing = Resolver::lookup(Message::query(new Question('example.org', Record::T
 echo $missing->header->responseCode, "\n"; // 3
 ```
 
+## Sign a zone with DNSSEC
+
+`dnssec::Signer` answers queries for a zone like `zone::lookup`, and signs each answer as it is made for clients that ask for signatures. Keys are ECDSA P-256 (algorithm 13).
+
+```
+use utopia_dns::dnssec::{Key, Signer};
+use utopia_dns::message::{Edns, Message, Question, Record};
+use utopia_dns::Zone;
+
+let zone = Zone::new(
+    "example.com",
+    vec![Record::new("www.example.com", Record::TYPE_A).with_ttl(60).with_rdata("192.0.2.1")],
+    Record::new("example.com", Record::TYPE_SOA)
+        .with_ttl(3600)
+        .with_rdata("ns1.example.com hostmaster.example.com 1 7200 3600 1209600 300"),
+)?;
+
+// Store this: losing it takes the zone offline. The secret is 32 random bytes, kept elsewhere.
+let secret = [7; 32];
+let stored = Key::encrypt(&Key::generate()?, &secret, "example.com")?;
+
+let key = Key::decrypt(&stored, &secret, "example.com")?;
+// What the parent zone publishes as the DS record
+let (tag, digest) = (key.tag(), key.digest("example.com")?);
+println!("{tag} {} {} {digest}", Key::ALGORITHM, Key::DIGEST_TYPE);
+
+let signer = Signer::new(key);
+let query = Message::query(Question::new("www.example.com", Record::TYPE_A), None, true)
+    .with_edns(Edns { dnssec: true, ..Edns::default() });
+let response = signer.lookup(&query, &zone)?;
+assert_eq!(response.answers()[1].ty(), Record::TYPE_RRSIG);
+# Ok::<(), utopia_dns::Error>(())
+```
+
+```php
+use Utopia\DNS\DNSSEC\Key;
+use Utopia\DNS\DNSSEC\Signer;
+use Utopia\DNS\Message;
+use Utopia\DNS\Message\Edns;
+use Utopia\DNS\Message\Question;
+use Utopia\DNS\Message\Record;
+use Utopia\DNS\Zone;
+
+$zone = new Zone(
+    'example.com',
+    [new Record('www.example.com', Record::TYPE_A, ttl: 60, rdata: '192.0.2.1')],
+    new Record('example.com', Record::TYPE_SOA, ttl: 3600, rdata: 'ns1.example.com hostmaster.example.com 1 7200 3600 1209600 300'),
+);
+$secret = random_bytes(32);
+$stored = Key::encrypt(Key::generate(), $secret, 'example.com');
+
+$key = Key::decrypt($stored, $secret, 'example.com');
+$signer = new Signer($key, published: [$key]);
+$query = Message::query(new Question('www.example.com', Record::TYPE_A), edns: new Edns(dnssec: true));
+var_dump($signer->lookup($query, $zone)->answers[1]->type === Record::TYPE_RRSIG); // bool(true)
+```
+
+Publish the DS record only once every nameserver signs and cached unsigned answers have expired. To turn signing off, remove the DS record and keep signing until its TTL has passed. To replace a key, publish both keys, then both DS records, then sign with the new key, and only then remove the old ones (RFC 6781 section 4.1.2).
+
+Missing names are proven with compact denial (RFC 9824), so clients that ask for signatures get `NOERROR` with a proof instead of `NXDOMAIN`.
+
 ## Import a zone file
 
 `zone::import` reads the master file format; `zone::export` writes it back.
@@ -179,3 +240,11 @@ var_dump((new Name(Record::TYPE_A))->isValid('_dmarc.example.com'));   // bool(f
 var_dump((new CAA())->isValid('0 issue "letsencrypt.org"'));            // bool(true)
 var_dump((new CAA())->isValid('256 issue "letsencrypt.org"'));          // bool(false)
 ```
+
+## Retry an unanswered UDP query
+
+`Client::new` and `validator::Dns::new` send each UDP query once by default.
+Use `.with_udp_retry(true)` to allow a second attempt if the first receive
+times out or fails. The client sends the same packet on the same socket and
+starts a fresh receive timeout. A reply ends the wait, even for NXDOMAIN.
+TCP and the fallback to TCP on truncation are unchanged.

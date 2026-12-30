@@ -1,0 +1,14 @@
+[package]
+name = "appwrite-runtimes"
+description = "Runtime catalog and deployment scopes shared by the API and functions worker."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+utopia-system.workspace = true
+
+[lints]
+workspace = true

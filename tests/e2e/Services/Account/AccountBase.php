@@ -531,6 +531,46 @@ trait AccountBase
         $this->assertEquals($session['headers']['status-code'], 429);
     }
 
+    #[Group('abuseEnabled')]
+    public function testAccountCreateLimitPerInbox(): void
+    {
+        if (System::getEnv('_APP_OPTIONS_ABUSE', 'enabled') === 'disabled') {
+            $this->markTestSkipped('Abuse checks are disabled.');
+        }
+
+        // Gmail ignores dots and anything after a plus, so each of these reaches one inbox
+        $inbox = 'inbox' . bin2hex(random_bytes(6));
+        $aliases = [];
+        for ($i = 0; $i < 2; $i++) {
+            $local = $i % 2 === 0 ? $inbox : \implode('.', \str_split($inbox, 3));
+            $aliases[] = $local . '+' . $i . ($i % 3 === 0 ? '@googlemail.com' : '@gmail.com');
+        }
+
+        $create = fn (string $email, string $password = 'password'): array => $this->client->call(Client::METHOD_POST, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            // Inbox aliases share a count on the console only
+            'x-appwrite-project' => 'console',
+            // A fresh address each time, so only the per-inbox limit can refuse
+            'x-forwarded-for' => '198.51.100.' . random_int(1, 254),
+        ], [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => $password,
+        ]);
+
+        // Test for SUCCESS
+        // A failed signup costs nothing: only accounts created count
+        $this->assertEquals(400, $create($aliases[1], 'short')['headers']['status-code']);
+        $this->assertEquals(201, $create($aliases[0])['headers']['status-code']);
+
+        // Test for FAILURE
+        $this->assertEquals(429, $create($aliases[1])['headers']['status-code']);
+
+        // Another inbox keeps its own count
+        $this->assertEquals(201, $create('other' . bin2hex(random_bytes(6)) . '@gmail.com')['headers']['status-code']);
+    }
+
     /**
      * Configure the mock OAuth2 provider on the project under test: the
      * browser flow through the console endpoint, native sign-in through the

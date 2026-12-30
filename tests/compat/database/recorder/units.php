@@ -92,10 +92,7 @@ $waived = json_decode((string) file_get_contents($root . '/tests/compat/database
 
 Classes::load();
 
-\PHPUnit\TextUI\Configuration\Registry::init(
-    (new \PHPUnit\TextUI\CliArguments\Builder())->fromParameters([]),
-    \PHPUnit\TextUI\XmlConfiguration\DefaultConfiguration::create(),
-);
+(new \PHPUnit\TextUI\Configuration\Builder())->build(['phpunit', '--no-configuration']);
 
 $filters = isset($argv[1]) && $argv[1] !== '' ? explode(',', $argv[1]) : [];
 

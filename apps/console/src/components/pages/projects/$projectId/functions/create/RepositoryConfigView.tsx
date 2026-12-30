@@ -75,8 +75,6 @@ import {
 } from '@/lib/utils/error-formatting'
 import { useVcsInstallationReconnect } from '@/lib/vcs/use-installation-reconnect'
 import { cn } from '@/lib/utils'
-
-
 import { useFunctionWizard } from './WizardContext'
 import { useT } from '@/lib/i18n/translate'
 import { useActiveEnvironmentId } from '@/lib/active-environment'
@@ -218,7 +216,18 @@ export function RepositoryConfigView({
   useEffect(() => {
     selectedFrameworkRef.current = selectedFramework
   }, [selectedFramework])
-
+  // Detection can name a framework before the list has loaded: pick it once both are there.
+  const [detectedFramework, setDetectedFramework] = useState('')
+  const pickDetectedFramework = useEventCallback(() => {
+    if (!detectedFramework) return
+    const found = frameworks.find((f) => f.key === detectedFramework)
+    if (!found) return
+    setDetectedFramework('')
+    if (framework === NO_FRAMEWORK) chooseFramework(found.key)
+  })
+  useEffect(() => {
+    pickDetectedFramework()
+  }, [detectedFramework, frameworks, pickDetectedFramework])
 
   const detectRuntimeMutation = useMutation({
     mutationFn: async () => {
@@ -247,6 +256,7 @@ export function RepositoryConfigView({
       }
       if (data.entrypoint != null) setEntrypoint(data.entrypoint)
       if (data.commands != null) setCommands(data.commands)
+      if (data.framework) setDetectedFramework(data.framework)
     },
   })
 

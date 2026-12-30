@@ -13,6 +13,20 @@ class Resend extends EmailAdapter
 
     protected const MAX_ATTACHMENT_BYTES = 40 * 1024 * 1024;
 
+    private const TEMPORARY_REFUSALS = [
+        'throttl',
+        'rate exceeded',
+        'rate limit',
+        'too many requests',
+        '429',
+        'quota',
+        'service unavailable',
+        '503',
+        'timed out',
+        'timeout',
+        'temporarily',
+    ];
+
     /**
      * @param  string  $apiKey  Your Resend API key to authenticate with the API.
      */
@@ -161,29 +175,47 @@ class Resend extends EmailAdapter
         }
 
         if ($statusCode === 200) {
-            $responseData = $result['response'];
-
-            if (\is_array($responseData) && isset($responseData['errors']) && ! empty($responseData['errors'])) {
-                $failedIndices = [];
-                foreach ($responseData['errors'] as $error) {
-                    $failedIndices[$error['index']] = $error['message'];
-                }
-
-                foreach ($message->getTo() as $index => $to) {
-                    if (isset($failedIndices[$index])) {
-                        $response->addResult($to['email'], $failedIndices[$index]);
-                    } else {
-                        $response->addResult($to['email']);
+            $recipients = array_values($message->getTo());
+            $body = \is_array($result['response']) ? $result['response'] : [];
+            $data = $body['data'] ?? [];
+            $errors = array_key_exists('errors', $body) ? $body['errors'] : [];
+            $failed = [];
+            $valid = \is_array($errors) && array_is_list($errors);
+            if ($valid) {
+                foreach ($errors as $error) {
+                    $index = $error['index'] ?? null;
+                    if (! \is_int($index) || ! isset($recipients[$index]) || isset($failed[$index])) {
+                        $valid = false;
+                        break;
                     }
+                    // Only an indexed refusal proves this recipient was not accepted.
+                    // Preserve transient refusals without returning provider text.
+                    $reason = $error['message'] ?? null;
+                    $reason = \is_string($reason) ? strtolower($reason) : '';
+                    $temporary = array_any(self::TEMPORARY_REFUSALS, static fn (string $hint): bool => str_contains($reason, $hint));
+                    $failed[$index] = $temporary ? 'Resend temporarily refused recipient' : 'Resend rejected recipient';
+                }
+            }
+
+            // Errors use original indices. Only successful submissions occupy data slots.
+            if (! $valid || ! \is_array($data) || ! array_is_list($data) || \count($data) + \count($failed) > \count($recipients)) {
+                $data = [];
+                $failed = [];
+            }
+            $position = 0;
+            foreach ($recipients as $index => $to) {
+                if (isset($failed[$index])) {
+                    $response->addResult($to['email'], $failed[$index]);
+                    continue;
                 }
 
-                $successCount = \count($message->getTo()) - \count($failedIndices);
-                $response->setDeliveredTo($successCount);
-            } else {
-                $response->setDeliveredTo(\count($message->getTo()));
-                foreach ($message->getTo() as $to) {
-                    $response->addResult($to['email']);
+                $id = $data[$position++]['id'] ?? null;
+                if (! \is_string($id) || trim($id) === '') {
+                    $response->addResult($to['email'], 'Resend delivery unconfirmed');
+                    continue;
                 }
+                $response->addResult($to['email']);
+                $response->incrementDeliveredTo();
             }
         } elseif ($statusCode >= 400 && $statusCode < 500) {
             $errorMessage = $this->extractErrorMessage($result['response'], 'Unknown error');

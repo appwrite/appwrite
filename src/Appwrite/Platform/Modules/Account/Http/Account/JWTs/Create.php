@@ -4,7 +4,7 @@ namespace Appwrite\Platform\Modules\Account\Http\Account\JWTs;
 
 use Ahc\Jwt\JWT;
 use Appwrite\Abuse\Limit;
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
@@ -40,6 +40,7 @@ class Create extends Action
             ->label('scope', 'account')
             ->label('auth.type', 'jwt')
             ->label('impersonation', 'allow')
+            ->label('adminMode', 'allow')
             ->label('sdk', new Method(
                 namespace: 'account',
                 group: 'tokens',
@@ -92,7 +93,11 @@ class Create extends Action
             throw new Exception(Exception::USER_SESSION_NOT_FOUND);
         }
 
-        $jwt = new JWT(EncryptionKey::current(), 'HS256', $duration, 0);
+        if ($duration <= 0) {
+            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid `duration` param: Value must be a valid range between 1 and 3,600');
+        }
+
+        $jwt = new JWT(SigningKey::current(), 'HS256', $duration, 0);
 
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)

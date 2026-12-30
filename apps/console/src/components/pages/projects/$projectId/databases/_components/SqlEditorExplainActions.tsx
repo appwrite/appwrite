@@ -101,7 +101,7 @@ export function SqlEditorExplainActions({
           size="sm"
           aria-pressed={explainActive}
           className={cn(
-            'h-8 gap-1.5 rounded-r-none border-r-0 px-3 text-[12px] font-medium',
+            'h-8 gap-1.5 rounded-e-none border-e-0 px-3 text-[12px] font-medium',
             activeButtonClass(explainActive),
           )}
           onClick={onExplain}
@@ -127,7 +127,7 @@ export function SqlEditorExplainActions({
           size="sm"
           aria-pressed={analyzeActive}
           className={cn(
-            'h-8 gap-1.5 rounded-l-none px-3 text-[12px] font-medium',
+            'h-8 gap-1.5 rounded-s-none px-3 text-[12px] font-medium',
             activeButtonClass(analyzeActive),
           )}
           onClick={onAnalyze}

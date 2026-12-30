@@ -42,6 +42,7 @@ type RegisteredMetric =
   | 'videos'
   | 'videos.storage'
   | 'files.imagesTransformed'
+  | 'sandboxes.mbSeconds'
 
 export type AlertMetric = `${Metric}` | RegisteredMetric
 
@@ -106,6 +107,10 @@ export type Alert = Omit<
   metric?: AlertMetric | null
   comparator?: AlertComparator | null
   result?: MonitorResult | null
+  /** Status or reply code the failing check got; missing on older alerts and servers. */
+  code?: number | null
+  /** When the failing check ran; missing on older alerts and servers. */
+  checkedAt?: string | null
 }
 
 export type AlertList = { total: number; alerts: Alert[] }

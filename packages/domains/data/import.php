@@ -7,29 +7,6 @@ if ($data === false) {
 
 $list = explode("\n", $data);
 
-function arrayToCode(array $data, $level = 0): string
-{
-    $output = '[' . "\n";
-
-    $level++;
-
-    $tabs = str_repeat("\t", $level);
-
-    foreach ($data as $key => $node) {
-        $key = is_int($key) ? '' : var_export($key, true) . ' => ';
-        $value = is_array($node) ? arrayToCode($node, $level) : var_export($node, true);
-        $output .= $tabs . $key . $value . ",\n";
-    }
-
-    $level--;
-
-    $tabs = str_repeat("\t", $level);
-
-    $output .= $tabs . ']';
-
-    return $output;
-}
-
 $type = null;
 $comments = [];
 $domains = [];
@@ -84,4 +61,19 @@ if (! isset($domains['com'])) {
     throw new RuntimeException('.com is missing from public suffix list; it must be corrupted');
 }
 
-file_put_contents(__DIR__ . '/data.php', "<?php\n\nreturn " . arrayToCode($domains) . ';');
+$output = '';
+foreach ($domains as $rule => $entry) {
+    foreach ($entry['comments'] as $comment) {
+        $output .= "#\t" . $comment . "\n";
+    }
+    $output .= match ($entry['type']) {
+        'ICANN' => 'ICANN',
+        'PRIVATE' => 'PRIVATE',
+        default => '-',
+    } . "\t" . $rule . "\n";
+}
+
+$target = dirname(__DIR__, 3) . '/crates/utopia/domains/data/public-suffix-list.txt';
+if (file_put_contents($target, $output) === false) {
+    throw new RuntimeException('Could not write public suffix list to ' . $target);
+}

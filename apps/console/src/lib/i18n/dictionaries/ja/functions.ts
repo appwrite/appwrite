@@ -744,6 +744,14 @@ export const jaFunctionsDictionary: Record<string, string> = {
     'このアドレスでメールを受信するには、メールトリガーを有効にしてください。',
   'Mail is delivered when this function has an active deployment.':
     'この関数にアクティブなデプロイがある場合にメールが配信されます。',
+  'Email triggers are available on Pro and higher plans.':
+    'メールトリガーは Pro 以上のプランで利用できます。',
+  'to use email triggers.': 'すると、メールトリガーを使用できます。',
+  'Email triggers are not available on your plan':
+    'ご利用のプランではメールトリガーを利用できません',
+  'Mail to this function is not delivered, even though its email trigger is on.':
+    'メールトリガーは有効ですが、この関数宛てのメールは配信されません。',
+  'to receive mail again.': 'すると、再びメールを受信できます。',
   // Inbound email (SMTP) custom domains
   'Email domain verified': 'メールドメインを検証しました',
   'Failed to add email domain': 'メールドメインの追加に失敗しました',

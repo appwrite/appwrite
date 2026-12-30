@@ -12,7 +12,7 @@ async fn a_deployment_is_one_of_the_site_s() {
     let headers = [("x-appwrite-key", key.as_str())];
     let answer = get(&platform, "/v1/sites/st1/deployments/d1", &headers).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
-    assert_eq!(answer.keys().len(), 27, "{:?}", answer.keys());
+    assert_eq!(answer.keys().len(), 28, "{:?}", answer.keys());
     assert_eq!(answer.body["sourceSize"], 10);
     assert_eq!(answer.body["resourceType"], "sites");
     assert_eq!(answer.body["status"], "ready");

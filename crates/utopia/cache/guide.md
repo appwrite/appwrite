@@ -2,7 +2,7 @@ A cache keeps the results of expensive work (a database read, a rendered page, a
 
 ## Cache a value for a while
 
-Wrap an adapter in a `Cache`, then save and load values. A load takes a TTL in seconds: an entry saved longer ago than that is a miss (`None`). Values are PHP values (`php_std::types::Value`): strings, numbers, arrays.
+Wrap an adapter in a `Cache`, then save and load values. A load takes a TTL in seconds: an entry saved longer ago than that is a miss (`None`). Values are `php_std::types::Value`s: strings, numbers, arrays.
 
 ```
 use php_std::types::Value;
@@ -101,9 +101,9 @@ echo $cache->getSize(), "\n"; // 13
 exec('rm -rf ' . escapeshellarg($dir));
 ```
 
-## Share a cache with PHP through Redis
+## Share a cache through Redis
 
-The Redis adapter stores each entry as a field of a Redis hash, encoded exactly as the PHP library encodes it, so a PHP service and a Rust service can share one cache: either one can read, refresh or purge what the other wrote.
+The Redis adapter stores each entry as a field of a Redis hash, so several services can share one cache: any of them can read, refresh or purge what another wrote.
 
 ```no_run
 use php_std::types::Value;
@@ -134,11 +134,11 @@ echo $cache->load('guide:profile', 60), "\n"; // Ada
 $cache->purge('guide:profile');
 ```
 
-## Cache Rust-only data natively
+## Cache typed data natively
 
-A cache shared with a PHP runtime keeps PHP's codec; a cache only Rust reads uses the native codec. `save_native` and `load_native` store any `serde` type as a compact binary entry, with the same TTL, versioned saves and purges as other entries, and without building PHP values. Keep such entries in fields PHP never reads (a purge of the key still drops them), and change the field when the type changes: the format carries no field names.
+`save_native` and `load_native` store any `serde` type as a compact binary entry, with the same TTL, versioned saves and purges as other entries, and without building `Value`s. Keep such entries in fields of their own (a purge of the key still drops them), and change the field when the type changes: the format carries no field names.
 
-The native format is [postcard](https://docs.rs/postcard) behind a three-byte header (`0xF5`, `N`, the format version) and the save time. Postcard was picked on numbers: on a user document it encodes about six times and decodes about twice as fast as PHP's igbinary, and its entries are smaller. It is maintained, pure Rust, has a documented stable wire format, and fails cleanly on truncated or hostile input: every length is checked against the bytes left, so a corrupt entry is a miss, never a panic or an oversized allocation. bincode is no longer maintained, bitcode's derive cannot encode recursive types such as JSON trees, and rkyv needs its own derives and an aligned copy of each entry before reading it.
+The native format is [postcard](https://docs.rs/postcard) behind a three-byte header (`0xF5`, `N`, the format version) and the save time. Postcard was picked on numbers: on a user document it encodes about six times and decodes about twice as fast as igbinary, and its entries are smaller. It is maintained, pure Rust, has a documented stable wire format, and fails cleanly on truncated or hostile input: every length is checked against the bytes left, so a corrupt entry is a miss, never a panic or an oversized allocation. bincode is no longer maintained, bitcode's derive cannot encode recursive types such as JSON trees, and rkyv needs its own derives and an aligned copy of each entry before reading it.
 
 ```
 use serde::{Deserialize, Serialize};

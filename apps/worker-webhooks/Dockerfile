@@ -15,7 +15,7 @@ WORKDIR /usr/src/appwrite
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install
 
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml ./
 COPY crates ./crates
 COPY app/config/locale/templates/email-webhook-failed.tpl ./app/config/locale/templates/email-webhook-failed.tpl
 COPY apps/worker-webhooks ./apps/worker-webhooks

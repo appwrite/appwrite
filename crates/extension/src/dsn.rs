@@ -8,7 +8,7 @@ use ext_php_rs::exception::PhpException;
 use ext_php_rs::ffi::zend_wrong_parameters_count_error;
 use ext_php_rs::flags::DataType;
 use ext_php_rs::prelude::*;
-use ext_php_rs::types::{ArrayKey, ZendHashTable, Zval};
+use ext_php_rs::types::{ArrayKey, ClassRef, ZendHashTable, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ce};
 use utopia_dsn::Error;
 
@@ -287,17 +287,25 @@ pub fn retarget() {
 
 /// `$this` of a getter called with no arguments, as ext-php-rs's handler resolves it:
 /// otherwise the same error is thrown and `None` returned.
-fn receiver(ex: &mut ExecuteData) -> Option<&Dsn> {
+fn receiver(ex: &mut ExecuteData) -> Option<ClassRef<'_, Dsn>> {
     if engine::args_count(ex) != 0 {
         // SAFETY: called from a method's handler, as `zend_parse_parameters_none()` is.
         unsafe { zend_wrong_parameters_count_error(0, 0) };
         return None;
     }
-    let dsn = ex.get_object::<Dsn>().and_then(|this| this.obj.as_ref());
-    if dsn.is_none() {
-        PhpException::from_message("Failed to retrieve reference to `$this`".into()).throw();
+    match ex.get_object::<Dsn>() {
+        Some(this) => match this.try_borrow() {
+            Ok(dsn) => Some(dsn),
+            Err(error) => {
+                PhpException::from(error).throw();
+                None
+            }
+        },
+        None => {
+            PhpException::from_message("Failed to retrieve reference to `$this`".into()).throw();
+            None
+        }
     }
-    dsn
 }
 
 fn returned(retval: &mut Zval, value: Option<Shared>) {

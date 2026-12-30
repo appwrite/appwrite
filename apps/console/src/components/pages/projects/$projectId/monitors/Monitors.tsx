@@ -175,6 +175,8 @@ interface MonitorsProps {
   prefill?: Partial<RuleForm>
   /** Opens the create form on this endpoint check, e.g. from the Uptime tab. */
   probe?: ProbeType
+  /** Opens the create form empty, e.g. from the header's create menu. */
+  create?: boolean
   onPrefillConsumed?: () => void
 }
 
@@ -184,6 +186,7 @@ export function Monitors({
   createDisabledTooltip,
   prefill,
   probe,
+  create = false,
   onPrefillConsumed,
 }: MonitorsProps) {
   const t = useT()
@@ -211,12 +214,12 @@ export function Monitors({
   }
 
   useEffect(() => {
-    if ((!prefill && !probe) || createDisabled) return
+    if ((!prefill && !probe && !create) || createDisabled) return
     setInitial(prefill)
-    setInitialType(prefill ? 'usage' : probe!)
+    setInitialType(prefill ? 'usage' : (probe ?? 'usage'))
     setCreateOpen(true)
     onPrefillConsumed?.()
-  }, [prefill, probe, createDisabled, onPrefillConsumed])
+  }, [prefill, probe, create, createDisabled, onPrefillConsumed])
 
   const counts = useMemo(() => {
     const result: Record<Filter, number> = {

@@ -140,6 +140,16 @@ export function isNumericInlineFieldType(type: string): boolean {
   )
 }
 
+export function isTextInlineFieldType(type: string): boolean {
+  return (
+    type === 'string' ||
+    type === 'varchar' ||
+    type === 'text' ||
+    type === 'mediumtext' ||
+    type === 'longtext'
+  )
+}
+
 export function isDateTimeInlineFieldType(type: string): boolean {
   return type === 'datetime' || type === 'date'
 }
@@ -148,7 +158,8 @@ export function isColumnInlineEditable(
   columnInfo: unknown,
   columnKey?: string,
 ): boolean {
-  if (columnKey && isSystemDateColumnKey(columnKey)) return true
+  // Row updates never send system dates.
+  if (columnKey && isSystemDateColumnKey(columnKey)) return false
   const col = getColumnMeta(columnInfo)
   if (col.array) return false
   if (col.type && NON_INLINE_EDITABLE_TYPES.has(col.type)) return false
@@ -269,7 +280,7 @@ export function parseAndValidateInlineCellInput(
   const isRequired = isInlineColumnRequired(columnInfo)
   const trimmed = raw.trim()
 
-  if (isEmptyDraft(raw)) {
+  if (isTextInlineFieldType(type) ? trimmed === '' : isEmptyDraft(raw)) {
     if (isRequired) {
       return { ok: false, error: 'This field is required' }
     }
@@ -345,7 +356,7 @@ export function parseAndValidateInlineCellInput(
     (type === 'string' || type === 'varchar') &&
     col.size &&
     col.size > 0 &&
-    trimmed.length > col.size
+    raw.length > col.size
   ) {
     return {
       ok: false,
@@ -353,7 +364,7 @@ export function parseAndValidateInlineCellInput(
     }
   }
 
-  return { ok: true, value: trimmed }
+  return { ok: true, value: isTextInlineFieldType(type) ? raw : trimmed }
 }
 
 export function parseAndValidateInlineCellValue(
@@ -423,9 +434,11 @@ export function groupEditsIntoUpdateOperations(
     const first = rowEdits[0]
     const data: Record<string, unknown> = {}
     for (const edit of rowEdits) {
+      if (edit.columnKey.startsWith('$')) continue
       const serialized = serializeRowDataForApi({ [edit.columnKey]: edit.value })
       data[edit.columnKey] = serialized[edit.columnKey]
     }
+    if (Object.keys(data).length === 0) continue
     operations.push(
       usesCollectionDocumentIds(kind)
         ? {

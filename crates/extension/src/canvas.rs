@@ -124,8 +124,10 @@ fn drawing(object: &ZendObject) -> Result<Drawing, Error> {
         invalid(format!("Expected {NAMESPACE}Path or {NAMESPACE}Text, {given} given"))
     })?;
     let font = property::<&ZendObject>(object, "font")?;
-    let font =
-        ZendClassObject::<Font>::from_zend_obj(font).ok_or_else(|| invalid("$font must be a Utopia\\Image\\Font"))?;
+    let font = ZendClassObject::<Font>::from_zend_obj(font)
+        .ok_or_else(|| invalid("$font must be a Utopia\\Image\\Font"))?
+        .try_borrow()
+        .map_err(|error| invalid(error.to_string()))?;
     Ok(Drawing::Text {
         text: property(object, "text")?,
         font: Arc::clone(&font.0),

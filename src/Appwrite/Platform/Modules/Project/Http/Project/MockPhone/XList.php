@@ -49,6 +49,7 @@ class XList extends Action
                     )
                 ]
             ))
+            // Only limit and offset: a project has at most APP_LIMIT_MOCK_PHONES mock phones, so filtering adds nothing
             ->param('queries', [], new Base([new Limit(), new Offset()]), 'Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Only supported methods are limit and offset', true)
             ->param('total', true, new Boolean(true), 'When set to false, the total count returned will be 0 and will not be calculated.', true)
             ->inject('response')

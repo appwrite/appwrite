@@ -187,7 +187,10 @@ export function AddressModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className={cn('sm:max-w-md p-0', elevatedForWizard && 'z-[9999]')}
+        className={cn(
+          'sm:max-w-md p-0 max-h-[calc(100dvh-2rem)] overflow-auto overscroll-contain',
+          elevatedForWizard && 'z-[9999]',
+        )}
         overlayClassName={elevatedForWizard ? 'z-[9999]' : undefined}
       >
         <DialogHeader className="px-6 pt-6 text-start">
@@ -344,7 +347,7 @@ export function AddressModal({
             </div>
           </div>
 
-          <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <div className="sticky bottom-0 z-10 px-6 py-4 border-t border-border bg-[color-mix(in_oklch,var(--muted)_30%,var(--background))] flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button
               type="button"
               variant="outline"

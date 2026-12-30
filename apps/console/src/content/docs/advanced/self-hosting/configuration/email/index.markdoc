@@ -24,7 +24,7 @@ At this stage, we assume that you have already installed Appwrite. If not, you c
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------ |
 | `_APP_SMTP_HOST`                | SMTP server host name address. Use an empty string to disable all mail sending from the server.                     | Empty string             |
 | `_APP_SMTP_PORT`                | SMTP server TCP port.                                                                                                 | Empty                    |
-| `_APP_SMTP_SECURE`              | SMTP secure connection protocol. Change to 'tls' if running on a secure connection. Valid values: empty, 'tls', 'ssl'. | Empty                    |
+| `_APP_SMTP_SECURE`              | SMTP secure connection protocol. Valid values: 'tls' (STARTTLS), 'ssl' (implicit TLS) and 'none' (plaintext). An empty value is deprecated and also sends in plaintext. | Installer: 'tls'. Unset: empty (deprecated plaintext) |
 | `_APP_SMTP_USERNAME`            | SMTP server user name.                                                                                               | Empty                    |
 | `_APP_SMTP_PASSWORD`            | SMTP server user password.                                                                                           | Empty                    |
 | `_APP_SYSTEM_EMAIL_ADDRESS`     | Configured sender email address, seen by recipients.                                                                  | "noreply@appwrite.io"    |

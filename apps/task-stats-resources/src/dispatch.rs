@@ -75,7 +75,11 @@ pub async fn dispatch<Q: StatsQueue, U: UsageStore>(
         let failure = match occurrence.payload {
             ScheduleItem::Concurrency => {
                 match concurrency::sample(usage_store, now, schedule_interval, concurrency::MAX_ROWS).await {
-                    Ok(SampleOutcome::Written(_)) => None,
+                    Ok(SampleOutcome::Written(written)) => {
+                        // A run that writes nothing looks like any other without this.
+                        span.set("concurrency.samples", written as i64);
+                        None
+                    }
                     Ok(SampleOutcome::TruncatedBucket) => {
                         span.set(
                             "warning.message",

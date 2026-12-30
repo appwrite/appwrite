@@ -402,11 +402,12 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Failed to send verification email': 'שליחת אימייל האימות נכשלה',
   'Forgot your password?': 'שכחתם את הסיסמה?',
   'Go to console': 'מעבר לקונסולה',
-  'Login to your account': 'התחברות לחשבון שלכם',
-  'Login with Bitbucket': 'התחברות עם Bitbucket',
-  'Login with GitHub': 'התחברות עם GitHub',
-  'Login with GitLab': 'התחברות עם GitLab',
+  'Sign in to your account': 'התחברו לחשבון שלכם',
+  'Sign in with Bitbucket': 'התחברות עם Bitbucket',
+  'Sign in with GitHub': 'התחברות עם GitHub',
+  'Sign in with GitLab': 'התחברות עם GitLab',
   'Sign in with Google': 'התחברות עם Google',
+  'Sign in with ChatGPT': 'התחברות עם ChatGPT',
   Login: 'התחברות',
   'New Password': 'סיסמה חדשה',
   'No verification methods are available for this account. Contact support if you need help signing in.':
@@ -434,6 +435,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Sign in': 'התחברות',
   'Sign up': 'הירשמו',
   'Sign up with Bitbucket': 'הרשמה עם Bitbucket',
+  'Sign up with ChatGPT': 'הרשמה עם ChatGPT',
   'Sign up with GitHub': 'הרשמה עם GitHub',
   'Sign up with GitLab': 'הרשמה עם GitLab',
   'Sign up with Google': 'הרשמה עם Google',
@@ -452,6 +454,11 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Enter the right address and your password. We will send a new verification link there.':
     'הזינו את הכתובת הנכונה ואת הסיסמה שלכם. נשלח אליה קישור אימות חדש.',
   'Wrong email?': 'האימייל שגוי?',
+  'This account has no email address yet.': 'לחשבון הזה עדיין אין כתובת אימייל.',
+  'Add your email': 'הוסיפו את האימייל שלכם',
+  'Add email': 'הוספת אימייל',
+  'Your account has no email address yet. Enter one and choose a password. We will send a verification link there.':
+    'לחשבון שלכם עדיין אין כתובת אימייל. הזינו כתובת ובחרו סיסמה. נשלח אליה קישור אימות.',
   'Verify your email': 'אמתו את האימייל שלכם',
   'Verifying your email': 'מאמת את האימייל שלכם',
   // pragma: allowlist secret
@@ -470,6 +477,8 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   // Account access blocked screen
   'Account access blocked': 'הגישה לחשבון חסומה',
   // pragma: allowlist secret
+  'This account cannot use the Appwrite Console - access is blocked or restricted. Contact the administrator of this Appwrite instance to restore access.':
+    'חשבון זה אינו יכול להשתמש בקונסולת Appwrite. הגישה חסומה או מוגבלת. פנו למנהל של מופע Appwrite זה כדי לשחזר את הגישה.',
   'This account cannot use the Appwrite Console - access is blocked or restricted, which may include a Terms of Service violation. For questions about this restriction or to request a review of your account, contact support@appwrite.io.':
     'חשבון זה אינו יכול להשתמש בקונסולת Appwrite. הגישה חסומה או מוגבלת, ייתכן שבשל הפרת תנאי השימוש. לשאלות על ההגבלה או לבקשת בדיקה מחודשת של החשבון, פנו אל support@appwrite.io.', // pragma: allowlist secret
 
@@ -1145,6 +1154,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'By clicking continue, you agree to our': 'בלחיצה על המשך, אתם מקבלים את',
   'By continuing, you agree to our': 'בהמשך התהליך, אתם מקבלים את',
   'Failed to initiate Bitbucket login': 'התחלת ההתחברות עם Bitbucket נכשלה',
+  'Failed to initiate ChatGPT login': 'התחלת ההתחברות עם ChatGPT נכשלה',
   'Failed to initiate GitHub login': 'התחלת ההתחברות עם GitHub נכשלה',
   'Failed to initiate GitLab login': 'התחלת ההתחברות עם GitLab נכשלה',
   'Failed to initiate Google login': 'התחלת ההתחברות עם Google נכשלה',
@@ -1386,7 +1396,6 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'תוקף ההתחברות עם מפתח הגישה פג. נסו שוב.',
   'Passkey sign-in is not available right now.':
     'התחברות עם מפתח גישה אינה זמינה כרגע.',
-  'This account has been blocked.': 'החשבון הזה נחסם.',
   'Your browser could not use a passkey. Please try again.':
     'הדפדפן שלכם לא הצליח להשתמש במפתח גישה. נסו שוב.',
   'For your security, sign in again before changing your passkeys.':

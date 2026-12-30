@@ -3,7 +3,8 @@
 //!
 //! PHP: `SQL::applyFindCursor()`, `cursorConditions()`, `cursorEquality()`,
 //! `nullableCursorComparison()`, `getVectorCursorCondition()`,
-//! `applyFindPage()`, `boundsJoinedSort()` (MariaDB, MySQL),
+//! `applyFindPage()`, `boundsJoinedSort()` and `sortKeyLength()` (MariaDB,
+//! MySQL), `boundedSorts()`, `boundedSortColumn()`, `boundedSortValue()`,
 //! `boundedPage()`, `joinFromBoundedPage()`, `isMainSearch()`,
 //! `mainOrderPrefix()`, `isMainRowCondition()`, `joinAliasOf()`,
 //! `getNullOrder()`, `getVectorOrderRaw()`, `getSqlReadableDistance()` (and
@@ -11,13 +12,16 @@
 
 use utopia_query::Compiler as _;
 use utopia_query::builder::Statement;
+use utopia_query::schema::ColumnType;
 use utopia_query::{CursorDirection, Method, OrderDirection};
 
 use super::super::{Engine, Sql};
 use super::{
-    COLLECTION_GRANTED, Expression, JoinAlias, ROW_CONDITION_GROUPS, UNBOUNDED_LIMIT, all_of, any_of, from_sub, wrap,
+    COLLECTION_GRANTED, Expression, JOIN_DEFINITIONS, JoinAlias, ROW_CONDITION_GROUPS, UNBOUNDED_LIMIT, all_of, any_of,
+    from_sub, wrap,
 };
 use crate::adapter::Adapter as _;
+use crate::attribute::Attribute;
 use crate::builder::SqlBuilder;
 use crate::collection::Collection;
 use crate::document;
@@ -42,6 +46,33 @@ const DEFERRED_PAGE_ALIAS: &str = "page_ids";
 
 /// The column of a deferred page's ids.
 const DEFERRED_PAGE_ID: &str = "page_id";
+
+/// How many leading characters MariaDB and MySQL sort and page a text column
+/// on (`sortKeyLength()`).
+const SORT_KEY_LENGTH: i64 = 256;
+
+/// The column types that `boundedSorts()` bounds when the engine stores them
+/// as one of [`BOUNDED_SQL_TYPES`].
+const TEXT_TYPES: [ColumnType; 4] =
+    [ColumnType::String, ColumnType::Text, ColumnType::MediumText, ColumnType::LongText];
+
+/// The SQL types no index serves the order of.
+const BOUNDED_SQL_TYPES: [&str; 3] = ["TEXT", "MEDIUMTEXT", "LONGTEXT"];
+
+/// The order attributes a read sorts and pages on their leading
+/// [`SORT_KEY_LENGTH`] characters, and the alias of its main table. None by
+/// default.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct BoundedSorts {
+    attributes: Vec<String>,
+    alias: String,
+}
+
+impl BoundedSorts {
+    fn contains(&self, attribute: &str) -> bool {
+        self.attributes.iter().any(|bounded| bounded == attribute)
+    }
+}
 
 /// The main rows a left-joined read's page can come from: the first `rows`
 /// main documents in the main order of the read that meet its main
@@ -83,19 +114,67 @@ fn cursor_value(cursor: &Array, attribute: &str) -> Value {
     cursor.get_str(attribute).cloned().unwrap_or(Value::Null)
 }
 
-/// A cursor value as `Query::lessThan()` / `greaterThan()` take it
-/// (`string|int|float|bool`). `Utopia\Query\Query` is the utopia extension's
-/// class, which refuses `null`, a list and an object with a `TypeError`
-/// before the statement is built (`crates/extension/src/query/value.rs`,
-/// `scalar()`).
-fn comparable(value: &Value) -> Result<utopia_query::Value> {
-    if matches!(value, Value::Null | Value::Array(_) | Value::Object(_) | Value::Ext(_)) {
-        return Err(crate::error::Error::new(
-            crate::error::Kind::TypeError,
-            "Argument must be of type string|int|float|bool",
-        ));
+/// Whether a cursor value is the `string|int|float|bool` a comparison takes.
+fn is_comparable(value: &Value) -> bool {
+    !matches!(value, Value::Null | Value::Array(_) | Value::Object(_) | Value::Ext(_))
+}
+
+/// A cursor value as `Query::lessThan()` / `greaterThan()` take it. `Utopia\Query\Query` is the utopia
+/// extension's class, which refuses any other value with a `TypeError` before the statement is built
+/// (`crates/extension/src/query/value.rs`, `scalar()`).
+fn sequence_value(value: &Value) -> Result<utopia_query::Value> {
+    if !is_comparable(value) {
+        return Err(Error::new(crate::Kind::TypeError, "Argument must be of type string|int|float|bool"));
     }
     Ok(crate::value::to_query(value))
+}
+
+/// Refuses a cursor value `SQL::cursorComparison()` does not take, with PHP's `TypeError`.
+fn assert_comparable(value: &Value) -> Result<()> {
+    if !is_comparable(value) {
+        return Err(Error::new(
+            crate::Kind::TypeError,
+            format!(
+                "Utopia\\Database\\Adapter\\SQL::cursorComparison(): Argument #2 ($value) must be of type string|int|float|bool, {} given, called in /usr/src/code/vendor/utopia-php/database/src/Database/Adapter/SQL.php on line 5940",
+                value.debug_type()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// A cursor value cut to what a bounded sort reads of it (`boundedSortValue()`).
+fn bounded_sort_value(value: &Value) -> Result<utopia_query::Value> {
+    let Value::Str(text) = value else {
+        return Ok(crate::value::to_query(value));
+    };
+    let cut = php_std::mb::mb_substr(text.as_bytes(), 0, Some(SORT_KEY_LENGTH))
+        .map_err(|e| Error::new(crate::Kind::ValueError, e.to_string()))?;
+    Ok(utopia_query::Value::Str(cut.into()))
+}
+
+/// The rows after a cursor value in one order position (`cursorComparison()`).
+/// With `bounded`, the expression the read sorts the attribute on, the value
+/// is cut to the same length: compared whole, it would skip or repeat rows
+/// the sort ties.
+fn cursor_comparison(
+    attribute: &str,
+    value: &Value,
+    direction: OrderDirection,
+    bounded: Option<String>,
+) -> Result<utopia_query::Query> {
+    let descending = direction == OrderDirection::Desc;
+    if let Some(column) = bounded {
+        let operator = if descending { "<" } else { ">" };
+        let bindings = utopia_query::list([bounded_sort_value(value)?]);
+        return Ok(utopia_query::Query::raw(format!("{column} {operator} ?"), bindings));
+    }
+    let value = crate::value::to_query(value);
+    Ok(if descending {
+        utopia_query::Query::less_than(attribute, value)
+    } else {
+        utopia_query::Query::greater_than(attribute, value)
+    })
 }
 
 /// The direction an order runs in, flipped before a cursor.
@@ -122,6 +201,58 @@ impl Sql {
     /// a derived table of the main rows it can come from.
     pub(crate) fn bounds_joined_sort(&self) -> bool {
         self.engine.is_mariadb_family()
+    }
+
+    /// `boundedSorts()`: the orders on attributes, the main collection's or a
+    /// joined one's, that MariaDB and MySQL store as `TEXT`, `MEDIUMTEXT` or
+    /// `LONGTEXT`. No index serves their order, and MySQL's `NO PAD`
+    /// collations sort on a whole value, so one larger than the sort buffer
+    /// fails the read ("Out of sort memory"); `PAD SPACE` ones tie values
+    /// past `max_sort_length` bytes that a cursor on whole values tells apart.
+    pub(crate) fn bounded_sorts(
+        &self,
+        collection: &Collection,
+        order_attributes: &[String],
+        joins: &[JoinAlias],
+        alias: &str,
+    ) -> Result<BoundedSorts> {
+        let mut bounded = BoundedSorts { attributes: Vec::new(), alias: alias.to_owned() };
+        if !self.engine.is_mariadb_family() || order_attributes.is_empty() {
+            return Ok(bounded);
+        }
+        let declared = collection.attributes()?;
+        for order in order_attributes {
+            // A joined attribute wins over a main one of the same name, as PHP's map of them has it.
+            let joined = order.split_once('.').and_then(|(prefix, key)| {
+                let join = joins.iter().rfind(|join| join.alias == prefix)?;
+                let Some(Value::Array(definitions)) = collection.get(JOIN_DEFINITIONS) else { return None };
+                let Some(Value::Array(definitions)) = definitions.get_str(&join.table) else { return None };
+                match definitions.get_str(key) {
+                    Some(Value::Ext(crate::value::Ext::Document(definition))) => Some(definition),
+                    _ => None,
+                }
+            });
+            let attribute = match joined {
+                Some(definition) => Some(Attribute::from_document(definition)?),
+                None => declared.iter().rfind(|attribute| attribute.key == *order).cloned(),
+            };
+            if let Some(attribute) = attribute
+                && !attribute.array
+                && TEXT_TYPES.contains(&attribute.kind)
+                && BOUNDED_SQL_TYPES.contains(&self.attribute_sql_type(&attribute)?.as_str())
+            {
+                bounded.attributes.push(order.clone());
+            }
+        }
+        Ok(bounded)
+    }
+
+    /// `boundedSortColumn()`: what a read sorts and pages `attribute` on, by
+    /// its column `key`, when it is one of the `bounded` ones.
+    pub(crate) fn bounded_sort_column(&self, attribute: &str, key: &str, bounded: &BoundedSorts) -> Option<String> {
+        bounded
+            .contains(attribute)
+            .then(|| format!("LEFT({}, {SORT_KEY_LENGTH})", self.quote_order_column(key, &bounded.alias)))
     }
 
     /// `getVectorOrderRaw()`: PostgreSQL's distance of a vector query, the
@@ -251,12 +382,20 @@ impl Sql {
         cursor_direction: CursorDirection,
         join_aliases: &[String],
         nullable: bool,
+        bounded: &BoundedSorts,
     ) -> Result<()> {
         if cursor.is_empty() {
             return Ok(());
         }
-        let conditions =
-            self.cursor_conditions(order_attributes, order_types, cursor, cursor_direction, join_aliases, nullable)?;
+        let conditions = self.cursor_conditions(
+            order_attributes,
+            order_types,
+            cursor,
+            cursor_direction,
+            join_aliases,
+            nullable,
+            bounded,
+        )?;
         if conditions.is_empty() {
             return Ok(());
         }
@@ -265,6 +404,10 @@ impl Sql {
     }
 
     /// `cursorConditions()`: one condition per order position.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     fn cursor_conditions(
         &self,
         order_attributes: &[String],
@@ -273,6 +416,7 @@ impl Sql {
         cursor_direction: CursorDirection,
         join_aliases: &[String],
         nullable: bool,
+        bounded: &BoundedSorts,
     ) -> Result<Vec<Query>> {
         let mut conditions = Vec::new();
         for (i, original) in order_attributes.iter().enumerate() {
@@ -284,7 +428,7 @@ impl Sql {
             let internal = self.qualify_order_attribute(original, join_aliases);
 
             if !nullable && order_attributes.len() == 1 && i == 0 && original == crate::document::SEQUENCE {
-                let value = comparable(&cursor_value(cursor, original))?;
+                let value = sequence_value(&cursor_value(cursor, original))?;
                 conditions.push(wrap(if direction == OrderDirection::Desc {
                     utopia_query::Query::less_than(internal, value)
                 } else {
@@ -295,22 +439,19 @@ impl Sql {
 
             let mut and = Vec::new();
             for previous in &order_attributes[..i] {
-                and.push(self.cursor_equality(previous, cursor, join_aliases, nullable));
+                and.push(self.cursor_equality(previous, cursor, join_aliases, nullable, bounded)?);
             }
 
             let value = cursor_value(cursor, original);
+            let column = self.bounded_sort_column(original, &internal, bounded);
             if nullable {
-                match self.nullable_cursor_comparison(&internal, &value, direction) {
+                match self.nullable_cursor_comparison(&internal, &value, direction, column)? {
                     Some(comparison) => and.push(comparison),
                     None => continue,
                 }
             } else {
-                let value = comparable(&value)?;
-                and.push(wrap(if direction == OrderDirection::Desc {
-                    utopia_query::Query::less_than(internal, value)
-                } else {
-                    utopia_query::Query::greater_than(internal, value)
-                }));
+                assert_comparable(&value)?;
+                and.push(wrap(cursor_comparison(&internal, &value, direction, column)?));
             }
             conditions.push(all_of(and));
         }
@@ -318,32 +459,51 @@ impl Sql {
     }
 
     /// `cursorEquality()`: the rows tied with the cursor on an attribute.
-    fn cursor_equality(&self, attribute: &str, cursor: &Array, join_aliases: &[String], nullable: bool) -> Query {
+    fn cursor_equality(
+        &self,
+        attribute: &str,
+        cursor: &Array,
+        join_aliases: &[String],
+        nullable: bool,
+        bounded: &BoundedSorts,
+    ) -> Result<Query> {
         let column = self.qualify_order_attribute(attribute, join_aliases);
         let value = cursor_value(cursor, attribute);
         if nullable && value == Value::Null {
-            return wrap(utopia_query::Query::is_null(column));
+            return Ok(wrap(utopia_query::Query::is_null(column)));
         }
-        wrap(utopia_query::Query::equal(column, vec![crate::value::to_query(&value)]))
+        if let Some(column) = self.bounded_sort_column(attribute, &column, bounded) {
+            let bindings = utopia_query::list([bounded_sort_value(&value)?]);
+            return Ok(wrap(utopia_query::Query::raw(format!("{column} = ?"), bindings)));
+        }
+        Ok(wrap(utopia_query::Query::equal(column, vec![crate::value::to_query(&value)])))
     }
 
     /// `nullableCursorComparison()`: the rows after a cursor value in one
     /// order position, nulls placed as the engine sorts them.
-    fn nullable_cursor_comparison(&self, attribute: &str, value: &Value, direction: OrderDirection) -> Option<Query> {
+    fn nullable_cursor_comparison(
+        &self,
+        attribute: &str,
+        value: &Value,
+        direction: OrderDirection,
+        bounded: Option<String>,
+    ) -> Result<Option<Query>> {
         let nulls_first = direction == self.null_order();
         if *value == Value::Null {
-            return nulls_first.then(|| wrap(utopia_query::Query::is_not_null(attribute)));
+            return Ok(nulls_first.then(|| wrap(utopia_query::Query::is_not_null(attribute))));
         }
-        let value = crate::value::to_query(value);
-        let comparison = if direction == OrderDirection::Desc {
-            utopia_query::Query::less_than(attribute, value)
-        } else {
-            utopia_query::Query::greater_than(attribute, value)
-        };
+        let comparison = cursor_comparison(attribute, value, direction, bounded)?;
         if nulls_first {
-            return Some(wrap(comparison));
+            return Ok(Some(wrap(comparison)));
         }
-        Some(wrap(utopia_query::Query::or([comparison, utopia_query::Query::is_null(attribute)])))
+        Ok(Some(wrap(utopia_query::Query::or([comparison, utopia_query::Query::is_null(attribute)]))))
+    }
+
+    /// The engine's random order, as SQL.
+    fn random_order(&self) -> Result<String> {
+        let mut dialect = self.dialect_builder();
+        let query = utopia_query::Query::order_random();
+        crate::each_builder!(&mut dialect, b => b.compile_order(&query)).map_err(crate::query::query_error)
     }
 
     /// `applyFindPage()`: the order, limit and offset; after a union, the
@@ -362,16 +522,13 @@ impl Sql {
         cursor_direction: CursorDirection,
         after_union: bool,
         join_aliases: &[String],
+        bounded: &BoundedSorts,
     ) -> Result<()> {
         let limit = if limit.is_none() && offset.is_some() { Some(UNBOUNDED_LIMIT) } else { limit };
 
         if after_union {
             let quote = self.identifier_quote();
-            let random = {
-                let mut dialect = self.dialect_builder();
-                let query = utopia_query::Query::order_random();
-                crate::each_builder!(&mut dialect, b => b.compile_order(&query)).map_err(crate::query::query_error)?
-            };
+            let random = self.random_order()?;
             let types: Vec<OrderDirection> = (0..order_attributes.len()).map(|i| order_type(order_types, i)).collect();
             builder_after_build(builder, move |result: Statement| {
                 let mut sql = result.query.clone();
@@ -410,13 +567,29 @@ impl Sql {
             return Ok(());
         }
 
+        // The builder emits raw orders before its own, so once one order is raw every order is, to keep their places.
+        let raw = order_attributes.iter().any(|attribute| bounded.contains(attribute));
         for (i, original) in order_attributes.iter().enumerate() {
             let kind = order_type(order_types, i);
             if kind == OrderDirection::Random {
-                builder.sort_random();
+                if raw {
+                    let random = self.random_order()?;
+                    crate::each_builder!(&mut *builder, b => { b.order_by_raw(random, Vec::<utopia_query::Value>::new()); });
+                } else {
+                    builder.sort_random();
+                }
                 continue;
             }
             let internal = self.qualify_order_attribute(original, join_aliases);
+            if raw {
+                let column = self
+                    .bounded_sort_column(original, &internal, bounded)
+                    .unwrap_or_else(|| self.quote_order_column(&internal, &bounded.alias));
+                let descending = directed(kind, cursor_direction) == OrderDirection::Desc;
+                let order = format!("{column} {}", if descending { "DESC" } else { "ASC" });
+                crate::each_builder!(&mut *builder, b => { b.order_by_raw(order, Vec::<utopia_query::Value>::new()); });
+                continue;
+            }
             if directed(kind, cursor_direction) == OrderDirection::Desc {
                 builder.sort_desc(&internal);
             } else {
@@ -502,7 +675,17 @@ impl Sql {
         let ids = page.build().map_err(crate::query::query_error)?;
 
         let mut rows = self.simple_builder(name, alias)?;
-        self.apply_find_page(&mut rows, order_attributes, order_types, None, None, cursor_direction, false, &[])?;
+        self.apply_find_page(
+            &mut rows,
+            order_attributes,
+            order_types,
+            None,
+            None,
+            cursor_direction,
+            false,
+            &[],
+            &BoundedSorts::default(),
+        )?;
         let mut statement = rows.build().map_err(crate::query::query_error)?;
         let from = format!("SELECT * FROM {table} AS {main} ");
         let Some(rest) = statement.query.strip_prefix(&from) else {
@@ -561,6 +744,34 @@ impl Sql {
     pub(crate) fn ignore_primary_order(&self, statement: &mut Statement, name: &str, alias: &str) {
         let from = format!("FROM {} AS {}", self.table(name), self.quote(alias));
         statement.query = statement.query.replacen(&from, &format!("{from} IGNORE INDEX FOR ORDER BY (PRIMARY)"), 1);
+    }
+
+    /// The index a locking read of `queries` must use on MariaDB and MySQL
+    /// (`lockingIndex()`). InnoDB locks every row it examines, and for many
+    /// ids the optimizer prefers an index on the tenant or a scan of the
+    /// table: the read then locks rows no id asked for, in shared tables
+    /// also those of other tenants.
+    pub(crate) fn locking_index(&self, queries: &[Query]) -> Option<&'static str> {
+        if !matches!(self.engine, Engine::MariaDb | Engine::MySql) {
+            return None;
+        }
+        let equals = |keys: [&str; 2]| {
+            queries.iter().any(|query| query.method() == Method::Equal && keys.contains(&query.attribute()))
+        };
+        if equals([document::SEQUENCE, storage::SEQUENCE]) {
+            Some("PRIMARY")
+        } else if equals([document::ID, storage::UID]) {
+            Some(storage::UID)
+        } else {
+            None
+        }
+    }
+
+    /// Reads `statement`, a read of `name` as `alias`, through `index`
+    /// (`FORCE INDEX`).
+    pub(crate) fn force_index(&self, statement: &mut Statement, name: &str, alias: &str, index: &str) {
+        let from = format!("FROM {} AS {}", self.table(name), self.quote(alias));
+        statement.query = statement.query.replacen(&from, &format!("{from} FORCE INDEX ({})", self.quote(index)), 1);
     }
 
     /// `boundedPage()`: the main rows a left-joined read ordered by a
@@ -678,6 +889,8 @@ impl Sql {
             super::add_hook(&mut page, hook.into())?;
         }
 
+        let bounded = self.bounded_sorts(collection, &bound.order_attributes, &[], alias)?;
+
         if !cursor.is_empty() {
             let mut conditions = self.cursor_conditions(
                 &bound.order_attributes,
@@ -686,12 +899,13 @@ impl Sql {
                 cursor_direction,
                 join_aliases,
                 true,
+                &bounded,
             )?;
             let equalities = bound
                 .order_attributes
                 .iter()
-                .map(|attribute| self.cursor_equality(attribute, cursor, join_aliases, true))
-                .collect();
+                .map(|attribute| self.cursor_equality(attribute, cursor, join_aliases, true, &bounded))
+                .collect::<Result<_>>()?;
             conditions.push(all_of(equalities));
             page.filter(vec![any_of(conditions).into_inner()]);
         }
@@ -705,6 +919,7 @@ impl Sql {
             cursor_direction,
             false,
             &[],
+            &bounded,
         )?;
 
         from_sub(builder, page, alias);

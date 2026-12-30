@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
+use std::hash::Hash;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -25,6 +26,12 @@ type Slot = (usize, String, String, i64);
 /// A load started ahead, its entry once it is read.
 type Pending = oneshot::Receiver<Result<Option<Value>>>;
 
+/// A key's version read ahead: the adapter (by address) and the key as the adapter stores it.
+type Leased = (usize, String);
+
+/// A version read ahead, once it is read.
+type Lease = oneshot::Receiver<Result<String>>;
+
 /// A load started ahead, run by the scope's task.
 pub(crate) type Load = Pin<Box<dyn Future<Output = ()> + Send>>;
 
@@ -43,9 +50,13 @@ pub(crate) type Load = Pin<Box<dyn Future<Output = ()> + Send>>;
 /// conditional write) drops the loads of its key not yet served, and a flush
 /// drops them all. Outside a scope, [`crate::Cache::read_ahead`] does nothing
 /// and every load goes to the adapter.
+///
+/// A key's version read ahead ([`crate::Cache::read_ahead_lease`]) serves one
+/// [`crate::Cache::lease`] the same way.
 #[derive(Default)]
 pub struct ReadAhead {
     pending: Mutex<HashMap<Slot, VecDeque<Pending>>>,
+    leases: Mutex<HashMap<Leased, VecDeque<Lease>>>,
     running: Mutex<Vec<Load>>,
 }
 
@@ -66,6 +77,10 @@ impl ReadAhead {
         self.pending.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn leases(&self) -> std::sync::MutexGuard<'_, HashMap<Leased, VecDeque<Lease>>> {
+        self.leases.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn running(&self) -> std::sync::MutexGuard<'_, Vec<Load>> {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -79,32 +94,40 @@ impl ReadAhead {
         });
     }
 
+    /// [`ReadAhead::start`] for a key's version.
+    pub(crate) fn start_lease(key: Leased, receiver: Lease, load: Load) {
+        let _ = SCOPE.try_with(|scope| {
+            scope.leases().entry(key).or_default().push_back(receiver);
+            scope.running().push(load);
+        });
+    }
+
     /// The first load of `slot` started ahead and not yet served, taken:
     /// `None` when there is none.
     pub(crate) fn take(slot: &Slot) -> Option<Pending> {
-        SCOPE
-            .try_with(|scope| {
-                let mut pending = scope.pending();
-                let loads = pending.get_mut(slot)?;
-                let first = loads.pop_front();
-                if loads.is_empty() {
-                    pending.remove(slot);
-                }
-                first
-            })
-            .ok()
-            .flatten()
+        SCOPE.try_with(|scope| first(&mut scope.pending(), slot)).ok().flatten()
     }
 
-    /// Drops the loads of `key` (every field) of the adapter at `address` not yet served: a
-    /// write to it in the scope.
+    /// [`ReadAhead::take`] for a key's version.
+    pub(crate) fn take_lease(key: &Leased) -> Option<Lease> {
+        SCOPE.try_with(|scope| first(&mut scope.leases(), key)).ok().flatten()
+    }
+
+    /// Drops the loads of `key` (every field, and its version) of the adapter at `address` not
+    /// yet served: a write to it in the scope.
     pub(crate) fn forget(address: usize, key: &str) {
-        let _ = SCOPE.try_with(|scope| scope.pending().retain(|(a, k, _, _), _| *a != address || k != key));
+        let _ = SCOPE.try_with(|scope| {
+            scope.pending().retain(|(a, k, _, _), _| *a != address || k != key);
+            scope.leases().retain(|(a, k), _| *a != address || k != key);
+        });
     }
 
     /// Drops every load not yet served (a flush in the scope).
     pub(crate) fn forget_all() {
-        let _ = SCOPE.try_with(|scope| scope.pending().clear());
+        let _ = SCOPE.try_with(|scope| {
+            scope.pending().clear();
+            scope.leases().clear();
+        });
     }
 
     /// Polls the running loads, keeping those not done. One that panics is dropped: the load
@@ -122,6 +145,16 @@ impl ReadAhead {
         loads.append(&mut running);
         *running = loads;
     }
+}
+
+/// The first of the loads of `key`, taken.
+fn first<K: Hash + Eq, T>(loads: &mut HashMap<K, VecDeque<T>>, key: &K) -> Option<T> {
+    let started = loads.get_mut(key)?;
+    let first = started.pop_front();
+    if started.is_empty() {
+        loads.remove(key);
+    }
+    first
 }
 
 /// A scope's work and the loads started ahead in it, polled together.

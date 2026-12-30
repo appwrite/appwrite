@@ -12,6 +12,7 @@ mod alert;
 mod config;
 mod db;
 mod delivery;
+mod project_key;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -747,7 +748,7 @@ mod tests {
             vec![WebhookRecord {
                 id: "wh-1".into(),
                 sequence: "77".into(),
-                name: "Bad\r\nName".into(),
+                name: "Café\r\n通知 🚀".into(),
                 url: url.clone(),
                 http_user: "alice".into(),
                 http_pass: "secret".into(),
@@ -785,7 +786,7 @@ mod tests {
         let (headers, body) = &reqs[0];
         assert_eq!(body, r#"{"hello":"world"}"#);
         assert_eq!(headers["x-appwrite-webhook-id"], "wh-1");
-        assert_eq!(headers["x-appwrite-webhook-name"], "BadName");
+        assert_eq!(headers["x-appwrite-webhook-name"], "Café通知 🚀");
         assert_eq!(headers["x-appwrite-webhook-user-id"], "u1");
         assert_eq!(headers["x-appwrite-webhook-project-id"], "proj-1");
         assert_eq!(headers["x-appwrite-webhook-events"], "users.u1.create,users.*.create");

@@ -59,8 +59,9 @@ class Telnyx extends SMSAdapter
                 $response->addResult($to);
             }
         } else {
+            $error = $result['response']['errors'][0] ?? [];
             foreach ($message->getTo() as $to) {
-                $response->addResult($to, 'Unknown error.');
+                $response->addResult($to, $error['detail'] ?? $error['title'] ?? 'Unknown error.');
             }
         }
 

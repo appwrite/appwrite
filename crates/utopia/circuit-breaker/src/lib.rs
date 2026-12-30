@@ -59,7 +59,9 @@
 //! echo $breaker->getState()->value, "\n"; // open
 //! ```
 //!
-//! PHP: ports `utopia-php/circuit-breaker`.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/circuit-breaker`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -379,6 +381,22 @@ impl Options {
     }
 }
 
+/// A call counted in: dropped with the call, also when it is cancelled.
+struct Entered<'a> {
+    tally: &'a Mutex<Tally>,
+    probing: bool,
+}
+
+impl Drop for Entered<'_> {
+    fn drop(&mut self) {
+        let mut tally = lock(self.tally);
+        tally.active_calls -= 1;
+        if self.probing {
+            tally.half_open_in_flight -= 1;
+        }
+    }
+}
+
 struct Instruments {
     calls: Counter,
     callback_failures: Counter,
@@ -391,6 +409,7 @@ struct Shared {
     options: Options,
     cache: Option<Arc<dyn Adapter>>,
     tally: Mutex<Tally>,
+    opened: event_listener::Event,
     instruments: RwLock<Option<Arc<Instruments>>>,
     telemetry: Mutex<Option<Arc<dyn Telemetry>>>,
 }
@@ -511,6 +530,7 @@ impl CircuitBreaker {
                 options,
                 cache,
                 tally: Mutex::new(Tally::default()),
+                opened: event_listener::Event::new(),
                 instruments: RwLock::new(None),
                 telemetry: Mutex::new(None),
             }),
@@ -633,16 +653,14 @@ impl CircuitBreaker {
         let mut initial = lock(&shared.tally).state();
         let mut outcome = "unknown";
         let mut exception: Option<String> = None;
-        let mut entered = false;
-        let mut probing = false;
+        let mut entered = None;
 
         let result: Result<T, Error> = async {
             shared.refresh(instruments.as_deref()).await?;
             {
                 let mut tally = lock(&shared.tally);
                 initial = tally.state();
-                tally.active_calls += 1;
-                entered = true;
+                let mut probing = false;
                 if initial == State::Open {
                     outcome = "short_circuit";
                 } else if initial == State::HalfOpen {
@@ -653,6 +671,8 @@ impl CircuitBreaker {
                         tally.half_open_in_flight += 1;
                     }
                 }
+                tally.active_calls += 1;
+                entered = Some(Entered { tally: &shared.tally, probing });
             }
             if outcome == "short_circuit" {
                 let reason = if initial == State::Open { "open" } else { "half_open_saturated" };
@@ -737,13 +757,8 @@ impl CircuitBreaker {
                 _ => "short_circuit_exception",
             };
         }
-        let state = {
-            let mut tally = lock(&shared.tally);
-            if probing {
-                tally.half_open_in_flight -= 1;
-            }
-            tally.state()
-        };
+        drop(entered);
+        let state = lock(&shared.tally).state();
         if let Some(i) = &instruments {
             let mut attributes = vec![
                 ("circuit_breaker.name", Value::from(shared.options.key.as_str())),
@@ -764,10 +779,23 @@ impl CircuitBreaker {
                 );
             }
         }
-        if entered {
-            lock(&shared.tally).active_calls -= 1;
-        }
         result
+    }
+
+    /// The last state observed in this process, without polling a shared store or
+    /// advancing the circuit to half open.
+    pub fn local_state(&self) -> State {
+        lock(&self.shared.tally).state()
+    }
+
+    /// Waits until this process observes the circuit leave the closed state.
+    /// Returns immediately if open or half open. Does not poll a shared store.
+    pub async fn wait_for_open(&self) {
+        // Subscribe first so even a full cycle between the check and await wakes us.
+        let opened = self.shared.opened.listen();
+        if self.local_state() == State::Closed {
+            opened.await;
+        }
     }
 
     /// Where the circuit stands now: an open circuit whose timeout has
@@ -956,10 +984,15 @@ impl Shared {
         if state != State::HalfOpen || opened_at != tally.opened_at {
             tally.half_open_slow = 0;
         }
+        let opened = tally.state() == State::Closed && state != State::Closed;
         tally.state = Some(state);
         tally.failures = failures;
         tally.successes = successes;
         tally.opened_at = opened_at;
+        drop(tally);
+        if opened {
+            self.opened.notify(usize::MAX);
+        }
         Ok(())
     }
 
@@ -1128,6 +1161,9 @@ impl Shared {
 
     async fn set_state(&self, state: State) -> Result<(), Error> {
         lock(&self.tally).state = Some(state);
+        if state == State::Open {
+            self.opened.notify(usize::MAX);
+        }
         self.cache_set(&self.field(STATE), Stored::from(state.as_str())).await
     }
 

@@ -29,6 +29,15 @@
   replicated, and throws for a replicated table without one rather than
   checking a single replica.
 
+### Changed
+
+- Retention drops whole months. The events and `events_daily` TTL is now
+  `toDateTime(toStartOfMonth(time) + INTERVAL 1 MONTH, 'UTC') + INTERVAL N DAY` with
+  `ttl_only_drop_parts = 1`, so a row is kept for up to a month longer than the
+  window and never less. The per-row TTL rewrote the oldest month and rebuilt
+  its projections each time some rows expired. `setup()` moves an existing
+  table over; `migrate()` still leaves an existing table's retention as it is.
+
 ### Fixed
 
 - The ClickHouse adapter sends a read (`SELECT`, `WITH`, `SHOW`, `DESCRIBE`,

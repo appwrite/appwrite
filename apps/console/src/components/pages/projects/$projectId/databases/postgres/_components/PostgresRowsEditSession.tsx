@@ -176,7 +176,8 @@ export function PostgresRowsEditSessionProvider({
       originalValue: RowCellValue,
     ) => {
       const key = makePostgresPendingEditKey(editTableId, rowKey, columnKey)
-      return pendingEdits.get(key)?.value ?? originalValue
+      const edit = pendingEdits.get(key)
+      return edit ? edit.value : originalValue
     },
     [pendingEdits],
   )

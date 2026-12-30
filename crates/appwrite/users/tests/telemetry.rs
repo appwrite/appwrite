@@ -7,18 +7,24 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, DefaultHooks, Platform, State};
+use appwrite_core::platform::params::Uid;
+use appwrite_core::platform::{
+    ActionContext, Backends, Context, DefaultHooks, Group, Labels, Module, Platform, Route, State,
+};
+use appwrite_core::unported;
 use bytes::Bytes;
 use tower::Service;
 use utopia_cache::Memory;
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::{Attribute, Collection, Document, Value};
+use utopia_http::Response;
 use utopia_telemetry::{Kind, MemoryTelemetry, Telemetry};
 
 const KEY: &str = "standard_0123456789abcdef";
@@ -368,23 +374,144 @@ async fn a_request_no_route_matches_has_no_route_and_a_fast_one_is_not_logged() 
     remove_databases("unmatched");
 }
 
-/// A PHP API answering every request with a `200` of 12 bytes. Returns its endpoint.
-fn fake_php() -> String {
+/// A PHP API answering every request with a `200` of 12 bytes. Returns its endpoint and received bodies.
+fn fake_php() -> (String, std::sync::mpsc::Receiver<Vec<u8>>) {
+    let (sent, received) = std::sync::mpsc::channel();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut line = String::new();
+            let mut length = 0;
             while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                if let Some((name, value)) = line.split_once(':')
+                    && name.eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse().unwrap();
+                }
                 line.clear();
             }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let _ = sent.send(body);
             let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 12\r\n\
                 connection: close\r\n\r\n{\"php\":true}";
             let _ = stream.write_all(answer.as_bytes());
         }
     });
-    endpoint
+    (endpoint, received)
+}
+
+/// Startup reports what the registered routes matched, even before the first refusal.
+#[utopia_async::test]
+async fn fallback_retirement_at_startup() {
+    let pools = pools("retirement", &MemoryTelemetry::new()).await;
+    for (edition, export, entries, expected) in [
+        ("cloud", true, vec!["GET /v1/users", "get /v1/users", "POST /v1/users", "typo"], Some((2, 1))),
+        ("cloud", true, vec![], Some((0, 0))),
+        ("cloud", false, vec!["GET /v1/users"], None),
+        ("self-hosted", true, vec!["GET /v1/users"], None),
+    ] {
+        let telemetry = Arc::new(MemoryTelemetry::new());
+        let api = platform(&pools, telemetry.clone(), Duration::ZERO, |config| {
+            config.edition = edition.to_owned();
+            config.telemetry_endpoint = export.then(|| "http://localhost:4318/v1/metrics".to_owned());
+            config.fallback = Some("http://localhost".to_owned());
+            config.fallback_retired = entries.into_iter().map(str::to_owned).collect();
+        })
+        .await;
+        let _service = api.into_service();
+        let points = telemetry.points(Kind::Gauge, "fallback.retirement").unwrap_or_default();
+        let Some((retired, unknown)) = expected else {
+            assert!(points.is_empty());
+            continue;
+        };
+        assert_eq!(points.len(), 2);
+        for (status, count) in [("retired", retired), ("unknown", unknown)] {
+            let point = points.iter().find(|p| p.attributes == [("status".to_owned(), status.into())]).unwrap();
+            assert_eq!(point.value, count.into());
+        }
+    }
+}
+
+#[utopia_async::test]
+async fn an_unrepresentable_body_reaches_php_unchanged_before_authentication() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("form-password", &*telemetry).await;
+    let (php, received) = fake_php();
+    let form = (
+        "application/x-www-form-urlencoded",
+        &b"userId=alice&email=alice%40example.org&password=abcdefgh%FF"[..],
+        "invalidFormEncoding",
+    );
+    let json = ("application/json", &br#"{"userId":"alice","email":1e999}"#[..], "infiniteNumber");
+    for (retired, (content_type, body, reason)) in [(false, form), (true, form), (false, json), (true, json)] {
+        let api = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+            config.fallback = Some(php.clone());
+            if retired {
+                config.fallback_retired = vec!["POST /v1/users".to_owned()];
+            }
+        })
+        .await;
+        let mut service = api.into_service();
+        std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+        // No project or key. Authentication must not run ahead of the decline.
+        let headers = [("host", "localhost"), ("content-type", content_type)];
+        let request = utopia_http::Request::new("POST", "/v1/users", headers, Bytes::from_static(body));
+        let answer = service.call(request).await.unwrap();
+        if retired {
+            assert_eq!(answer.status().as_u16(), 400);
+            assert_eq!(answer.header_line("x-appwrite-unported-reason").as_deref(), Some(reason));
+            assert!(received.try_recv().is_err());
+        } else {
+            assert_eq!(answer.status().as_u16(), 200);
+            assert_eq!(received.try_recv().unwrap().as_slice(), body);
+            let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
+            assert!(points.iter().any(|point| {
+                point.attributes.iter().any(|(name, value)| name == "reason" && value.as_str() == Some(reason))
+            }));
+        }
+    }
+    remove_databases("form-password");
+}
+
+/// A deployment owns the request even when its path matches a retired API route.
+#[utopia_async::test]
+async fn a_custom_domain_receives_invalid_form_text_despite_api_retirement() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("form-domain", &*telemetry).await;
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
+    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), Duration::ZERO);
+    let db = databases.platform(Databases::unchecked()).unwrap();
+    let attributes = vec![Attribute::string("domain", 256), Attribute::string("type", 64)];
+    let rules = Collection::create("rules", "rules", attributes, vec![], None, false, Default::default()).unwrap();
+    db.create_collection(rules).await.unwrap();
+    let mut rule = Document::default();
+    rule.put("domain", Value::from("site.example"));
+    rule.put("type", Value::from("deployment"));
+    db.create_document("rules", rule).await.unwrap();
+
+    let (php, received) = fake_php();
+    let api = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.rules_md5 = false;
+        config.fallback = Some(php);
+        config.fallback_retired = vec!["POST /v1/users".to_owned()];
+    })
+    .await;
+    let mut service = api.into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let headers = [("host", "site.example"), ("content-type", "application/x-www-form-urlencoded")];
+    let body = b"field=%FF";
+    let request = utopia_http::Request::new("POST", "/v1/users", headers, Bytes::from_static(body));
+    let answer = service.call(request).await.unwrap();
+    assert_eq!(answer.status().as_u16(), 200);
+    assert_eq!(received.try_recv().unwrap().as_slice(), body);
+    let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
+    assert!(points.iter().any(|point| {
+        point.attributes.iter().any(|(name, value)| name == "reason" && value.as_str() == Some("domainDeployment"))
+    }));
+    remove_databases("form-domain");
 }
 
 /// A request PHP serves in Rust's place (`_APP_RUST_FALLBACK_ENDPOINT`) is recorded with PHP's
@@ -393,7 +520,7 @@ fn fake_php() -> String {
 async fn a_fallback_is_recorded_as_php_answered_it() {
     let telemetry = Arc::new(MemoryTelemetry::new());
     let pools = pools("fallback", &*telemetry).await;
-    let php = fake_php();
+    let (php, _) = fake_php();
     let platform = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
         config.fallback = Some(php);
         config.routes_disabled = vec!["users".to_owned()];
@@ -423,4 +550,435 @@ async fn a_fallback_is_recorded_as_php_answered_it() {
     assert_eq!(counted("fallback.requests", "http.route"), ["/v1/users"]);
 
     remove_databases("fallback");
+}
+
+/// `POST /v1/commits`: declines, after it committed when `?commit=` says when it does.
+struct Commits;
+
+impl Module for Commits {
+    fn name(&self) -> &'static str {
+        "commits"
+    }
+
+    fn routes(&self) -> Vec<Route> {
+        vec![
+            appwrite_core::route! {
+                utopia_http::Method::POST, "/v1/commits",
+                namespace: "commits",
+                name: "createCommit",
+                sdk: "create",
+                scopes: &[],
+                groups: &[Group::Mock],
+                labels: Labels::NONE,
+                action: commits,
+            },
+            appwrite_core::route! {
+                utopia_http::Method::DELETE, "/v1/commits/:stage",
+                namespace: "commits",
+                name: "deleteCommit",
+                sdk: "delete",
+                scopes: &[],
+                groups: &[Group::Mock],
+                labels: Labels::NONE,
+                summary: "Delete commit",
+                description: "Exercise the typed action's fallback boundary.",
+                group: "commits",
+                auth: &[],
+                params: CommitParams,
+                responses: &[(204, "none")],
+                action: delete_commit,
+            },
+        ]
+    }
+}
+
+appwrite_core::params! { CommitParams {
+    stage: param!("stage", Uid, "When to decline the request."),
+} }
+
+async fn delete_commit(context: &mut ActionContext<'_>, params: CommitParams) -> appwrite_core::Result<Response> {
+    assert!(!context.is_shadow());
+    match params.stage.as_str() {
+        "decline" => Err(context.refuse(unported::Disabled)),
+        "early" => {
+            let error = context.refuse(unported::Disabled);
+            context.commit();
+            Err(error)
+        }
+        "late" => {
+            context.commit();
+            Err(context.refuse(unported::Disabled))
+        }
+        _ => {
+            context.commit();
+            Ok(context.no_content())
+        }
+    }
+}
+
+/// `POST /v1/ported`: PHP serves it, and its Rust handler is complete.
+struct Ported;
+
+impl Module for Ported {
+    fn name(&self) -> &'static str {
+        "ported"
+    }
+
+    fn routes(&self) -> Vec<Route> {
+        vec![appwrite_core::route! {
+            utopia_http::Method::POST, "/v1/ported",
+            namespace: "ported",
+            aliases: &["/v1/ported/alias"],
+            name: "createPorted",
+            sdk: "create",
+            scopes: &[],
+            groups: &[Group::Mock],
+            labels: Labels::NONE,
+            serve: Ready(ported),
+        }]
+    }
+}
+
+async fn ported(context: &mut Context) -> appwrite_core::Result<Response> {
+    context.commit();
+    Ok(Response::with_body(utopia_http::StatusCode::ACCEPTED, "application/json", "{}"))
+}
+
+/// A route that is only ready stays with PHP, alias and all, unless a development process asks for
+/// it and does not switch it off.
+#[utopia_async::test]
+async fn php_serves_a_ready_route_outside_development() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("ready", &*telemetry).await;
+    let (php, received) = fake_php();
+    let cases = [
+        (true, false, "", 200),
+        (false, true, "", 200),
+        (true, true, "ported", 200),
+        (true, true, "POST /v1/ported/alias", 200),
+        (true, true, "", 202),
+    ];
+    for (development, ready, disabled, status) in cases {
+        let case = format!("development {development}, ready {ready}, disabled {disabled:?}");
+        let platform = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+            config.development = development;
+            config.ready_routes = ready;
+            config.routes_disabled = Vec::from_iter((!disabled.is_empty()).then(|| disabled.to_owned()));
+            config.fallback = Some(php.clone());
+        })
+        .await
+        .module(&Ported);
+        let listed = platform.paths().iter().any(|(_, path)| path.starts_with("/v1/ported"));
+        assert_eq!(listed, development && ready, "{case}");
+        for path in ["/v1/ported", "/v1/ported/alias"] {
+            assert_eq!(send(&platform, "POST", path, "{}").await, status, "{case}: {path}");
+            assert_eq!(received.try_recv().is_ok(), status == 200, "{case}: {path}");
+        }
+    }
+    remove_databases("ready");
+}
+
+static ACCEPTED: AtomicUsize = AtomicUsize::new(0);
+
+async fn commits(context: &mut Context) -> appwrite_core::Result<Response> {
+    let commit = context.request.query_value("commit").map(str::to_owned);
+    if commit.as_deref() == Some("before") {
+        context.commit();
+    }
+    if matches!(commit.as_deref(), Some("early" | "late")) {
+        if commit.as_deref() == Some("late") {
+            context.commit();
+        }
+        context.response_headers.push((unported::HEADER, "extension".into()));
+        return Err(appwrite_core::Error::with_message(appwrite_core::ErrorType::GeneralNotImplemented, "declined"));
+    }
+    if let Some(case @ ("panic" | "cancel" | "lost" | "drop")) = commit.as_deref() {
+        context.commit();
+        // An extension can signal a decline directly, even during error recovery.
+        context.response_headers.push((unported::HEADER, "extension".into()));
+        let publish = async {
+            ACCEPTED.fetch_add(1, Ordering::SeqCst);
+            match case {
+                "panic" => panic!("panic after acceptance"),
+                "cancel" | "drop" => std::future::pending().await,
+                _ => Err(appwrite_core::Error::internal("lost acknowledgement")),
+            }
+        };
+        if case == "drop" {
+            return publish.await;
+        }
+        let result = utopia_async::timeout(Duration::from_millis(10), publish).await;
+        return result.unwrap_or_else(|_| Err(appwrite_core::Error::internal("cancelled")));
+    }
+    let error = unported::refuse(context, unported::Disabled);
+    if commit.as_deref() == Some("after") {
+        context.commit();
+    }
+    Err(error)
+}
+
+/// PHP serves what a route declines, but never once the route has committed: it would run the same
+/// job again.
+#[utopia_async::test]
+async fn a_committed_request_is_never_sent_to_php() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("commits", &*telemetry).await;
+    let (php, received) = fake_php();
+    let platform =
+        platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| config.fallback = Some(php)).await;
+    let platform = platform.module(&Commits);
+    let forwarded = || telemetry.points(Kind::Counter, "fallback.requests").map_or(0, |points| points.len());
+
+    assert_eq!(send(&platform, "POST", "/v1/commits", "{}").await, 200);
+    assert_eq!(received.try_recv().unwrap().as_slice(), b"{}");
+    assert_eq!(send(&platform, "POST", "/v1/commits?commit=before", "{}").await, 500);
+    assert_ne!(send(&platform, "POST", "/v1/commits?commit=after", "{}").await, 200);
+    assert_eq!(send(&platform, "POST", "/v1/commits?commit=early", "{}").await, 200);
+    assert_eq!(received.try_recv().unwrap().as_slice(), b"{}");
+    assert_eq!(send(&platform, "POST", "/v1/commits?commit=late", "{}").await, 405);
+    for case in ["lost", "cancel", "panic"] {
+        let before = ACCEPTED.load(Ordering::SeqCst);
+        let path = format!("/v1/commits?commit={case}");
+        assert_eq!(send(&platform, "POST", &path, "{}").await, 500, "{case}");
+        assert_eq!(ACCEPTED.load(Ordering::SeqCst), before + 1, "{case}");
+    }
+    // A disconnect drops the whole service future while the publisher still awaits its reply.
+    let before = ACCEPTED.load(Ordering::SeqCst);
+    {
+        let mut call = std::pin::pin!(send(&platform, "POST", "/v1/commits?commit=drop", "{}"));
+        std::future::poll_fn(|cx| {
+            assert!(call.as_mut().poll(cx).is_pending());
+            if ACCEPTED.load(Ordering::SeqCst) == before {
+                return std::task::Poll::Pending;
+            }
+            std::task::Poll::Ready(())
+        })
+        .await;
+    }
+    assert_eq!(ACCEPTED.load(Ordering::SeqCst), before + 1);
+    assert!(received.try_recv().is_err());
+    assert_eq!(forwarded(), 2);
+
+    assert_eq!(send(&platform, "DELETE", "/v1/commits/decline", "{}").await, 200);
+    assert_eq!(received.try_recv().unwrap().as_slice(), b"{}");
+    assert_eq!(send(&platform, "DELETE", "/v1/commits/early", "{}").await, 405);
+    assert_eq!(send(&platform, "DELETE", "/v1/commits/late", "{}").await, 500);
+    assert!(received.try_recv().is_err());
+    assert_eq!(forwarded(), 3);
+
+    let mut service = platform.into_service();
+    std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+    let request = utopia_http::Request::new("DELETE", "/v1/commits/success", [("host", "localhost")], Bytes::new());
+    let response = service.call(request).await.unwrap().into_http();
+    assert_eq!(response.status(), 204);
+    assert_eq!(response.headers()["content-type"], "text/html");
+    assert!(http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes().is_empty());
+    remove_databases("commits");
+}
+
+/// `method path` with `headers` from 203.0.113.9 through the platform's service: the response.
+async fn call(platform: &Platform, method: &str, path: &str, headers: &[(&str, &str)]) -> Response {
+    let mut service = platform.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let request = utopia_http::Request::new(method, path, headers.iter().copied(), Bytes::new())
+        .with_remote("203.0.113.9", Some(40_000));
+    service.call(request).await.unwrap()
+}
+
+/// A request keeps an `X-Request-Id` of the allowed shape, gets a new UUID otherwise, and is
+/// answered with it, whatever its status.
+#[utopia_async::test]
+async fn every_answer_carries_the_request_s_id() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("request-id", &*telemetry).await;
+    let platform = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |_| {}).await;
+    let headers = |id: Option<&'static str>| {
+        let mut headers = vec![("host", "localhost"), ("x-appwrite-project", "active"), ("x-appwrite-key", KEY)];
+        headers.extend(id.map(|id| ("x-request-id", id)));
+        headers
+    };
+
+    for path in ["/v1/users", "/v1/nothing-here"] {
+        let kept = call(&platform, "GET", path, &headers(Some("edge-0123:abc_DEF.9"))).await;
+        assert_eq!(kept.header_line("x-request-id").as_deref(), Some("edge-0123:abc_DEF.9"), "{path}");
+        for sent in [None, Some("short"), Some("has spaces in it"), Some("semi;colon;value")] {
+            let answer = call(&platform, "GET", path, &headers(sent)).await;
+            let id = answer.header_line("x-request-id").unwrap();
+            assert_ne!(Some(id.as_str()), sent, "{path}");
+            assert!(appwrite_core::request_id::valid(&id), "{id}");
+            assert_eq!(id.len(), 36, "a UUID: {id}");
+            assert_eq!(id.as_bytes()[14], b'7', "version 7: {id}");
+        }
+    }
+    let first = call(&platform, "GET", "/v1/users", &headers(None)).await.header_line("x-request-id");
+    let second = call(&platform, "GET", "/v1/users", &headers(None)).await.header_line("x-request-id");
+    assert_ne!(first, second);
+
+    remove_databases("request-id");
+}
+
+/// A PHP API answering every request with a `200` that carries an ID of its own. Returns its
+/// endpoint and the header lines of each request it received.
+fn fake_php_headers() -> (String, std::sync::mpsc::Receiver<Vec<String>>) {
+    let (sent, received) = std::sync::mpsc::channel();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let (mut line, mut lines) = (String::new(), Vec::new());
+            while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                lines.push(line.trim_end().to_ascii_lowercase());
+                line.clear();
+            }
+            let _ = sent.send(lines);
+            let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-request-id: php-own-id-0001\r\n\
+                content-length: 12\r\nconnection: close\r\n\r\n{\"php\":true}";
+            let _ = stream.write_all(answer.as_bytes());
+        }
+    });
+    (endpoint, received)
+}
+
+/// PHP serves a declined request under the same ID, generated here or kept, and gets its
+/// `traceparent` as it came; the answer carries the ID this process gave it.
+#[utopia_async::test]
+async fn php_serves_a_declined_request_under_its_id() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("request-id-fallback", &*telemetry).await;
+    let (php, received) = fake_php_headers();
+    let platform = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.fallback = Some(php);
+        config.routes_disabled = vec!["users".to_owned()];
+    })
+    .await;
+    let traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    let base = [("host", "localhost"), ("x-appwrite-project", "active"), ("x-appwrite-key", KEY)];
+
+    let mut headers = base.to_vec();
+    headers.extend([("x-request-id", "edge-request-0001"), ("traceparent", traceparent)]);
+    let answer = call(&platform, "GET", "/v1/users", &headers).await;
+    assert_eq!(answer.status().as_u16(), 200);
+    assert_eq!(answer.header_line("x-request-id").as_deref(), Some("edge-request-0001"));
+    let lines = received.try_recv().unwrap();
+    assert!(lines.contains(&"x-request-id: edge-request-0001".to_owned()), "{lines:?}");
+    assert!(lines.contains(&format!("traceparent: {traceparent}")), "{lines:?}");
+
+    let mut headers = base.to_vec();
+    headers.push(("x-request-id", "bad id"));
+    let answer = call(&platform, "GET", "/v1/users", &headers).await;
+    let id = answer.header_line("x-request-id").unwrap();
+    assert!(appwrite_core::request_id::valid(&id) && id != "php-own-id-0001", "{id}");
+    let lines = received.try_recv().unwrap();
+    let sent: Vec<&String> = lines.iter().filter(|line| line.starts_with("x-request-id:")).collect();
+    assert_eq!(sent, [&format!("x-request-id: {id}")], "{lines:?}");
+    assert!(!lines.iter().any(|line| line.starts_with("traceparent:")), "none is made up: {lines:?}");
+
+    remove_databases("request-id-fallback");
+}
+
+/// With `_APP_RUST_ACCESS_LOG`, each request is logged once with its ID, client, route template
+/// and outcome, and never its query string or credentials; the lines a request logs on its way
+/// carry its ID too. One PHP answered is marked `forwarded`.
+#[utopia_async::test]
+async fn the_access_log_writes_one_line_a_request() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("access", &*telemetry).await;
+    let enabled = Some(appwrite_core::config::AccessLog { sample_2xx_get: 1.0 });
+    // Every request is slow past a nanosecond: its slow line is logged inside the request.
+    let api = platform(&pools, telemetry.clone(), Duration::from_nanos(1), |config| {
+        config.access_log = enabled;
+        config.region = "fra".to_owned();
+    })
+    .await;
+    let headers = [
+        ("host", "localhost"),
+        ("x-appwrite-project", "active"),
+        ("x-appwrite-key", KEY),
+        ("x-request-id", "access-test-0001"),
+        ("user-agent", "AppwriteTest/1.0"),
+    ];
+
+    let answer = call(&api, "GET", "/v1/users/missing-user?secret=query-secret", &headers).await;
+
+    // Whatever it answers (no `users` table here): every status is logged.
+    let status = answer.status().as_u16();
+    let lines = captured.lines();
+    let access: Vec<&String> = lines.iter().filter(|line| line.contains(" access ")).collect();
+    assert_eq!(access.len(), 1, "{lines:?}");
+    let line = access[0];
+    for field in [
+        "request.id=\"access-test-0001\"",
+        "client.ip=\"203.0.113.9\"",
+        "user_agent.original=\"AppwriteTest/1.0\"",
+        "http.host=\"localhost\"",
+        "http.request.method=\"GET\"",
+        "http.route=\"/v1/users/:userId\"",
+        &format!("http.response.status_code={status}"),
+        "project.id=\"active\"",
+        "user.id=\"\"",
+        "auth.credentials=\"key\"",
+        "request.mode=\"default\"",
+        "duration_ms=",
+        "forwarded=false",
+        "region=\"fra\"",
+        "service=\"appwrite-rust\"",
+    ] {
+        assert!(line.contains(field), "{field} is not in {line}");
+    }
+    for secret in ["query-secret", "secret=", "missing-user", KEY] {
+        assert!(lines.iter().all(|line| !line.contains(secret)), "{secret} logged: {lines:?}");
+    }
+    let slow = lines.iter().find(|line| line.contains("slow request")).unwrap();
+    assert!(slow.contains("request{request.id=access-test-0001 project.id=\"active\"}"), "{slow}");
+
+    // PHP's answer is marked, so it is told from the line PHP writes.
+    let (php, _) = fake_php();
+    let api = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.access_log = enabled;
+        config.fallback = Some(php);
+        config.routes_disabled = vec!["users".to_owned()];
+    })
+    .await;
+    let before = captured.lines().len();
+    let answer = call(&api, "GET", "/v1/users", &headers).await;
+    assert_eq!(answer.status().as_u16(), 200);
+    let lines = captured.lines().split_off(before);
+    let access: Vec<&String> = lines.iter().filter(|line| line.contains(" access ")).collect();
+    assert_eq!(access.len(), 1, "{lines:?}");
+    assert!(access[0].contains("forwarded=true") && access[0].contains("http.route=\"/v1/users\""), "{}", access[0]);
+
+    remove_databases("access");
+}
+
+/// Without `_APP_RUST_ACCESS_LOG` nothing is logged per request, and the lines that are carry no
+/// request span: the text output is as it was.
+#[utopia_async::test]
+async fn without_the_access_log_the_output_is_unchanged() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("no-access", &*telemetry).await;
+    let platform = platform(&pools, telemetry.clone(), Duration::from_nanos(1), |config| {
+        config.access_log = None;
+        config.log_format = appwrite_core::config::LogFormat::Text;
+    })
+    .await;
+
+    get(&platform, "/v1/users").await;
+
+    let lines = captured.lines();
+    assert!(lines.iter().all(|line| !line.contains(" access ")), "{lines:?}");
+    let slow = lines.iter().find(|line| line.contains("slow request")).unwrap();
+    assert!(!slow.contains("request{"), "{slow}");
+
+    remove_databases("no-access");
 }

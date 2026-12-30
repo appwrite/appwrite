@@ -1,0 +1,124 @@
+{
+  "results": [
+    {
+      "dimensions": [
+        "2024-01-30",
+        "Google"
+      ],
+      "metrics": [
+        5,
+        6,
+        12,
+        12,
+        50,
+        40
+      ]
+    },
+    {
+      "dimensions": [
+        "2024-01-30",
+        "Direct / None"
+      ],
+      "metrics": [
+        4,
+        4,
+        10,
+        11,
+        25,
+        100
+      ]
+    },
+    {
+      "dimensions": [
+        "2024-01-30",
+        "Twitter"
+      ],
+      "metrics": [
+        2,
+        2,
+        3,
+        3,
+        100,
+        0
+      ]
+    },
+    {
+      "dimensions": [
+        "2024-01-30",
+        "news.ycombinator.com"
+      ],
+      "metrics": [
+        1,
+        1,
+        4,
+        4,
+        0,
+        200
+      ]
+    },
+    {
+      "dimensions": [
+        "2024-01-30",
+        "X"
+      ],
+      "metrics": [
+        1,
+        1,
+        1,
+        1,
+        100,
+        0
+      ]
+    },
+    {
+      "dimensions": [
+        "2024-01-31",
+        "Bing"
+      ],
+      "metrics": [
+        8,
+        10,
+        20,
+        21,
+        40,
+        30
+      ]
+    }
+  ],
+  "meta": {},
+  "query": {
+    "site_id": "example.com",
+    "metrics": [
+      "visitors",
+      "visits",
+      "pageviews",
+      "events",
+      "bounce_rate",
+      "visit_duration"
+    ],
+    "date_range": [
+      "2024-01-30T00:00:00+00:00",
+      "2024-01-31T23:59:59+00:00"
+    ],
+    "dimensions": [
+      "time:day",
+      "visit:source"
+    ],
+    "filters": [],
+    "order_by": [
+      [
+        "time:day",
+        "asc"
+      ],
+      [
+        "visitors",
+        "desc"
+      ]
+    ],
+    "include": {},
+    "pagination": {
+      "limit": 10000,
+      "offset": 0
+    }
+  }
+}

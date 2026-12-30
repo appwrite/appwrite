@@ -99,7 +99,7 @@ pub async fn sub_query(database: &Database, name: &str, document: &Document) -> 
     static FILTERS: std::sync::LazyLock<Vec<(&'static str, Arc<dyn Filter>)>> =
         std::sync::LazyLock::new(|| all(FILTERS_PHP));
     match FILTERS.iter().find(|(n, _)| *n == name) {
-        Some((_, filter)) => filter.decode(Value::Null, document, database, "").await,
+        Some((_, filter)) => filter.decode(Value::Null, document, database, "", document.collection()).await,
         None => Err(utopia_database::Error::not_found(format!("Filter: {name} not found"))),
     }
 }
@@ -113,43 +113,43 @@ fn all(path: &str) -> Vec<(&'static str, Arc<dyn Filter>)> {
         (name, Arc::new(Searchable { kind, signature: signature(path, encode, decode) }))
     };
     vec![
-        ("casting", Arc::new(Casting(signature(path, 14, 17)))),
-        ("enum", Arc::new(Passthrough(signature(path, 28, 35)))),
-        ("range", Arc::new(Passthrough(signature(path, 50, 60)))),
-        sub("subQueryAttributes", SubQuery::Attributes, 77, 80),
-        sub("subQueryIndexes", SubQuery::Indexes, 115, 118),
-        sub("subQueryPlatforms", SubQuery::Platforms, 130, 133),
-        sub("subQueryKeys", SubQuery::Keys("projects"), 150, 153),
-        sub("subQueryRuleRecords", SubQuery::RuleRecords, 165, 168),
-        sub("subQueryDevKeys", SubQuery::Empty, 182, 185),
-        sub("subQueryWebhooks", SubQuery::ByProject("webhooks"), 192, 195),
-        sub("subQuerySessions", SubQuery::ByUser("sessions", false), 206, 209),
-        sub("subQueryDeviceSessions", SubQuery::ByDevice("sessions"), 219, 222),
-        sub("subQueryTokens", SubQuery::ByUser("tokens", false), 232, 235),
-        sub("subQueryChallenges", SubQuery::ByUser("challenges", false), 246, 249),
-        sub("subQueryAuthenticators", SubQuery::ByUser("authenticators", true), 260, 263),
-        sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 275, 278),
-        sub("subQueryVariables", SubQuery::Variables, 289, 292),
-        ("encrypt", Arc::new(Encrypt(signature(path, 312, 329)))),
-        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 342, 345),
-        search("userSearch", Search::User, 356, 372),
-        sub("subQueryTargets", SubQuery::ByUser("targets", false), 379, 382),
-        sub("subQueryTopicTargets", SubQuery::TopicTargets, 393, 396),
-        search("providerSearch", Search::Provider, 421, 433),
-        search("topicSearch", Search::Topic, 440, 451),
-        search("messageSearch", Search::Message, 458, 487),
-        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 495, 498),
-        sub("subQueryAccountKeys", SubQuery::Keys("users"), 510, 513),
-        sub("subQueryRenditions", SubQuery::Renditions, 525, 528),
-        sub("subQueryCaptions", SubQuery::Captions, 550, 553),
+        ("casting", Arc::new(Casting(signature(path, 19, 22)))),
+        ("enum", Arc::new(Passthrough(signature(path, 33, 40)))),
+        ("range", Arc::new(Passthrough(signature(path, 55, 65)))),
+        sub("subQueryAttributes", SubQuery::Attributes, 82, 85),
+        sub("subQueryIndexes", SubQuery::Indexes, 120, 123),
+        sub("subQueryPlatforms", SubQuery::Platforms, 135, 138),
+        sub("subQueryKeys", SubQuery::Keys("projects"), 155, 158),
+        sub("subQueryRuleRecords", SubQuery::RuleRecords, 170, 173),
+        sub("subQueryDevKeys", SubQuery::Empty, 187, 190),
+        sub("subQueryWebhooks", SubQuery::ByProject("webhooks"), 197, 200),
+        sub("subQuerySessions", SubQuery::ByUser("sessions", false), 211, 214),
+        sub("subQueryDeviceSessions", SubQuery::ByDevice("sessions"), 224, 227),
+        sub("subQueryTokens", SubQuery::ByUser("tokens", false), 237, 240),
+        sub("subQueryChallenges", SubQuery::ByUser("challenges", false), 251, 254),
+        sub("subQueryAuthenticators", SubQuery::ByUser("authenticators", true), 265, 268),
+        sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 280, 283),
+        sub("subQueryVariables", SubQuery::Variables, 294, 297),
+        ("encrypt", Arc::new(Encrypt(signature(path, 318, 355)))),
+        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 389, 392),
+        search("userSearch", Search::User, 403, 419),
+        sub("subQueryTargets", SubQuery::ByUser("targets", false), 426, 429),
+        sub("subQueryTopicTargets", SubQuery::TopicTargets, 440, 443),
+        search("providerSearch", Search::Provider, 468, 480),
+        search("topicSearch", Search::Topic, 487, 498),
+        search("messageSearch", Search::Message, 505, 534),
+        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 542, 545),
+        sub("subQueryAccountKeys", SubQuery::Keys("users"), 557, 560),
+        sub("subQueryRenditions", SubQuery::Renditions, 572, 575),
+        sub("subQueryCaptions", SubQuery::Captions, 597, 600),
         sub(
             "subQueryRenditionSegments",
             SubQuery::Segments("videosRenditionsSegments", "renditionInternalId"),
-            568,
-            571,
+            615,
+            618,
         ),
-        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 582, 585),
-        sub("subQueryReportInsights", SubQuery::ReportInsights, 596, 599),
+        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 629, 632),
+        sub("subQueryReportInsights", SubQuery::ReportInsights, 643, 646),
     ]
 }
 
@@ -158,7 +158,14 @@ struct Casting(String);
 
 #[async_trait]
 impl Filter for Casting {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let mut wrapped = Array::new();
         wrapped.set(ArrayKey::from("value"), value);
         Ok(json::encode(&Value::Array(wrapped), Flags::PRESERVE_ZERO_FRACTION, json::DEFAULT_DEPTH)
@@ -172,6 +179,7 @@ impl Filter for Casting {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
@@ -194,7 +202,14 @@ struct Passthrough(String);
 
 #[async_trait]
 impl Filter for Passthrough {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(value)
     }
 
@@ -204,6 +219,7 @@ impl Filter for Passthrough {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         Ok(value)
     }
@@ -213,31 +229,79 @@ impl Filter for Passthrough {
     }
 }
 
-/// `encrypt`: AES-128-GCM with the current `_APP_OPENSSL_KEY_V<version>`
-/// ([`crypto`]); its signature.
+/// `encrypt`: writes with the owning project's key ([`super::project_keys`]), or AES-128-GCM with
+/// the current `_APP_OPENSSL_KEY_V<version>` ([`crypto`]) in a dedicated database, and reads
+/// both; its signature.
 struct Encrypt(String);
+
+/// `Owner::isDedicated()`: a dedicated database, which keeps the server key.
+fn dedicated(database: &Database) -> bool {
+    !database.shared_tables() && database.namespace().is_empty()
+}
 
 #[async_trait]
 impl Filter for Encrypt {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
-        crypto::encrypt_env(&to_text(&value))
+    async fn encode(
+        &self,
+        value: Value,
+        document: &Document,
+        database: &Database,
+        _attribute: &str,
+        collection: &str,
+    ) -> Result<Value> {
+        let refuse = |message: String| utopia_database::Error::new(utopia_database::Kind::Runtime, message);
+        let dedicated = dedicated(database);
+        // A project's row has no key to bind to while it is created, nor at version 0, until `migrate` gives
+        // it one: its empty values are stored as they are. Any other value is encrypted, an empty one too.
+        if let Value::Str(text) = &value
+            && super::project_keys::is_empty_value(text.as_bytes())
+            && !dedicated
+            && super::is_unkeyed_project_row(collection, document)
+        {
+            return Ok(value);
+        }
+        let plain = value.to_php_string().map_err(|error| refuse(error.to_string()))?;
+        if dedicated {
+            return crypto::encrypt_env(plain.as_bytes()).map(|stored| Value::from(stored.as_str())).map_err(refuse);
+        }
+        // `(string) $value`, bytes and all, written with the owning project's key, never the server key.
+        super::project_keys::encrypt(plain.as_bytes(), database, collection, document)
+            .await
             .map(|stored| Value::from(stored.as_str()))
-            .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message))
+            .map_err(refuse)
     }
 
     async fn decode(
         &self,
         value: Value,
-        _document: &Document,
-        _database: &Database,
-        _attribute: &str,
+        document: &Document,
+        database: &Database,
+        attribute: &str,
+        collection: &str,
     ) -> Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
         }
+        let stored = to_text(&value);
+        // Only a project's row may hold an empty value as it is (see `encode`): anywhere else it is not
+        // encrypted, and does not decrypt.
+        if super::project_keys::is_empty_value(&stored)
+            && super::is_project_row(collection, document, None)
+            && !dedicated(database)
+        {
+            return Ok(Value::from(stored.as_str()));
+        }
+        let fields = crypto::fields(&stored);
+        // A value naming a project key decrypts with that key alone, or fails.
+        if let Some(fields) = fields.as_ref().filter(|fields| fields.contains_key("key")) {
+            return super::project_keys::decrypt(fields, database, collection, document, attribute)
+                .await
+                .map(|plain| Value::Str(plain.into()))
+                .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message));
+        }
         // `OpenSSL::decrypt` returns `false` when the value does not decrypt.
-        Ok(match crypto::decrypt_env(&to_text(&value)) {
-            Some(plain) => Value::from(plain.as_str()),
+        Ok(match fields.and_then(|fields| crypto::decrypt_fields(fields, crypto::env_key)) {
+            Some(plain) => Value::Str(plain.into()),
             None => Value::Bool(false),
         })
     }
@@ -366,7 +430,14 @@ fn documents(documents: Vec<Document>) -> Value {
 
 #[async_trait]
 impl Filter for Sub {
-    async fn encode(&self, _value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        _value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(Value::Null)
     }
 
@@ -378,7 +449,14 @@ impl Filter for Sub {
         !matches!(self.kind, SubQuery::Attributes | SubQuery::Indexes | SubQuery::ReportInsights)
     }
 
-    async fn decode(&self, _value: Value, document: &Document, database: &Database, _attribute: &str) -> Result<Value> {
+    async fn decode(
+        &self,
+        _value: Value,
+        document: &Document,
+        database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let found = match self.kind {
             SubQuery::Empty => return Ok(Value::Array(Array::new())),
             SubQuery::Attributes => {
@@ -618,7 +696,14 @@ fn attribute(document: &Document, key: &str) -> Value {
 
 #[async_trait]
 impl Filter for Searchable {
-    async fn encode(&self, _value: Value, document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        _value: Value,
+        document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let mut values: Vec<Value> = vec![Value::from(document.id())];
         match self.kind {
             Search::User => {
@@ -662,6 +747,7 @@ impl Filter for Searchable {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         Ok(value)
     }
@@ -742,8 +828,8 @@ pub(crate) mod tests {
     #[test]
     fn cache_keys_match_php() {
         serial(async {
-            let ce = "default-cache-:appwrite:_1::collection:users:u1:000aaf84bc062bb89c0a1953473e1042";
-            let vendor = "default-cache-:appwrite:_1::collection:users:u1:5772b2a8fac121b413fb8de841768f72";
+            let ce = "default-cache-:appwrite:_1::collection:users:u1:b4ceb0c9ed5d1654cfe37dd5745a1896";
+            let vendor = "default-cache-:appwrite:_1::collection:users:u1:673d7b76bcc04ed2b1e9c228f4d19b64";
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
             assert_eq!(cache_key(VENDOR).await, vendor);
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
@@ -760,7 +846,7 @@ pub(crate) mod tests {
         user.put("labels", list([Value::from("vip"), Value::from("x")]));
         let filter = Searchable { kind: Search::User, signature: String::new() };
         let db = test_database();
-        let value = filter.encode(Value::Null, &user, &db).await.unwrap();
+        let value = filter.encode(Value::Null, &user, &db, "search", "users").await.unwrap();
         assert_eq!(to_text(&value), "u1 a@b.c label:vip label:x");
     }
 

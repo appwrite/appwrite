@@ -75,6 +75,7 @@ const result = await tablesDB.createRows({
 ```server-python
 from appwrite.client import Client
 from appwrite.services.tables_db import TablesDB
+from appwrite.id import ID
 
 client = Client()
 client.set_endpoint('https://<REGION>.cloud.appwrite.io/v1')
@@ -88,11 +89,11 @@ result = tablesDB.create_rows(
     table_id = '<TABLE_ID>',
     rows = [
         {
-            '$id': appwrite.ID.unique(),
+            '$id': ID.unique(),
             'name': 'Row 1'
         },
         {
-            '$id': appwrite.ID.unique(),
+            '$id': ID.unique(),
             'name': 'Row 2'
         }
     ]
@@ -170,6 +171,7 @@ const result = await tablesDB.updateRows({
 ```server-python
 from appwrite.client import Client
 from appwrite.services.tables_db import TablesDB
+from appwrite.query import Query
 
 client = Client()
 client.set_endpoint('https://<REGION>.cloud.appwrite.io/v1')
@@ -275,7 +277,7 @@ result = tablesDB.upsert_rows(
     table_id = '<TABLE_ID>',
     rows = [
         {
-            '$id': appwrite.ID.unique(),
+            '$id': ID.unique(),
             'name': 'Row 1'
         },
         {
@@ -429,8 +431,8 @@ tablesDB.create_rows(
   database_id = '<DATABASE_ID>',
   table_id = '<TABLE_ID>',
   rows = [
-    { '$id': appwrite.ID.unique(), 'name': 'One' },
-    { '$id': appwrite.ID.unique(), 'name': 'Two' }
+    { '$id': ID.unique(), 'name': 'One' },
+    { '$id': ID.unique(), 'name': 'Two' }
   ],
   transaction_id = '<TRANSACTION_ID>'
 )

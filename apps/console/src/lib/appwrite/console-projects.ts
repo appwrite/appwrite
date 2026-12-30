@@ -1,8 +1,6 @@
-import { ID } from '@appwrite.io/console'
 import type { Models } from '@appwrite.io/console'
 import type { Region } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
-import { LOOPBACK_HOSTNAME } from '@/lib/utils/platform'
 
 type ListConsoleProjectsParams = {
   /** Organization / team id. Required for `/organization/projects`. */
@@ -78,38 +76,20 @@ export function listConsoleProjects(
  * Create a project via the org-scoped console Organization SDK
  * (`POST /organization/projects` with `X-Appwrite-Organization`).
  * The org header assigns the project to `teamId`; no separate team update.
- * The project starts with a web platform for LOOPBACK_HOSTNAME, so a first web
- * app connects from local development without a CORS error; every other origin
- * stays rejected until the developer adds its hostname on the apps page.
+ * The project starts with no platforms: the developer adds each app's
+ * hostname or package on the apps page.
  */
-export async function createConsoleProject(params: {
+export function createConsoleProject(params: {
   projectId: string
   name: string
   region?: Region
   teamId: string
 }): Promise<Models.Project> {
-  const project = await sdk.forConsole
-    .organization(params.teamId)
-    .createProject({
-      projectId: params.projectId,
-      name: params.name,
-      ...(params.region !== undefined ? { region: params.region } : {}),
-    })
-
-  try {
-    await sdk
-      .forProject(project.$id, project.region)
-      .project.createWebPlatform({
-        platformId: ID.unique(),
-        name: 'Local development',
-        hostname: LOOPBACK_HOSTNAME,
-      })
-  } catch (error) {
-    // The project exists either way; its apps page still offers to add one.
-    console.warn('Could not add the default web platform:', error)
-  }
-
-  return project
+  return sdk.forConsole.organization(params.teamId).createProject({
+    projectId: params.projectId,
+    name: params.name,
+    ...(params.region !== undefined ? { region: params.region } : {}),
+  })
 }
 
 export function getConsoleProject(params: {

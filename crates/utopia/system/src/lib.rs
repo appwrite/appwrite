@@ -9,7 +9,21 @@
 //! the content of Linux's `/proc` and `/sys` files, so they can be used on
 //! their own.
 //!
-//! PHP: ports `utopia-php/system`.
+//! A [`Host`] covers everything a [`System`] reads: the machine's identity,
+//! files under `/proc` and `/sys`, the output of commands such as `sysctl`,
+//! directory listings, disk space, and the wait between two samples. Results
+//! that divide are [`Number`]s: an integer or a float depending on the
+//! division, and a float where integer arithmetic overflows.
+//!
+//! Features: `async` (default) makes [`Machine`] wait between two samples on
+//! `utopia-async`'s timer. Without it the crate has no async runtime
+//! dependency and [`Machine`] blocks the thread for the wait; a [`Host`] can
+//! wait its own way, and the measurement futures complete on their first poll
+//! when its wait does.
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/system`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -24,17 +38,12 @@
 //! | `getIOUsage($duration)`, `getNetworkUsage($duration)` | [`System::io_usage`], [`System::network_usage`] |
 //! | `\Exception`, `\DivisionByZeroError` | [`Error::Exception`], [`Error::DivisionByZero`] |
 //!
-//! PHP: everything PHP reads from the machine (`php_uname`, files under
-//! `/proc` and `/sys`, `shell_exec('sysctl …')`, `scandir`, `disk_*_space`,
-//! `sleep`) goes through a [`Host`]. The parsers keep PHP's exact semantics,
-//! including integer arithmetic that overflows into floats and results that
-//! are integers or floats depending on the division ([`Number`]).
-//!
-//! Features: `async` (default) makes [`Machine`] wait between two samples on
-//! `utopia-async`'s timer. Without it the crate has no async runtime
-//! dependency and [`Machine`] blocks the thread for the wait; a [`Host`] can
-//! wait its own way (the PHP extension calls PHP's `sleep()`), and the
-//! measurement futures complete on their first poll when its wait does.
+//! Everything PHP reads from the machine (`php_uname`, files under `/proc` and
+//! `/sys`, `shell_exec('sysctl …')`, `scandir`, `disk_*_space`, `sleep`) goes
+//! through a [`Host`]. The parsers keep PHP's exact semantics, including
+//! integer arithmetic that overflows into floats and results that are integers
+//! or floats depending on the division ([`Number`]). Without the `async`
+//! feature, the PHP extension's [`Host`] waits with PHP's `sleep()`.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
@@ -462,6 +471,75 @@ pub fn meminfo(content: &[u8], field: &str) -> Option<i64> {
 
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+/// The memory a container or machine uses, against the most it may use, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryUse {
+    /// The working set: what is in use and cannot be reclaimed at once.
+    pub used: u64,
+    /// The most it may use.
+    pub limit: u64,
+}
+
+/// The part of its limit a working set may reach before work that needs more memory is held
+/// back: above it, a burst can pass the limit before the next reading.
+pub const MEMORY_FREEZE_RATIO: f64 = 0.75;
+
+/// The limit cgroup v1 gives a container without one (about 8 EiB).
+const CGROUP_UNLIMITED: u64 = 1 << 60;
+
+/// A container's working set and limit from its cgroup files: `current - inactive_file` of
+/// `max`, as Kubernetes counts `container_memory_working_set_bytes`. `None` without a limit.
+pub fn parse_cgroup_memory(current: &str, max: &str, stat: &str, inactive_key: &str) -> Option<MemoryUse> {
+    let limit: u64 = max.trim().parse().ok()?;
+    if limit == 0 || limit >= CGROUP_UNLIMITED {
+        return None;
+    }
+    let usage: u64 = current.trim().parse().ok()?;
+    let inactive = stat
+        .lines()
+        .find_map(|line| {
+            let (key, value) = line.split_once(' ')?;
+            (key == inactive_key).then(|| value.trim().parse::<u64>().ok())?
+        })
+        .unwrap_or(0);
+    Some(MemoryUse { used: usage.saturating_sub(inactive), limit })
+}
+
+/// This container's working set and limit, from cgroup v2 or else v1. `None` off Linux and in
+/// a container without a limit.
+pub fn cgroup_memory() -> Option<MemoryUse> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let read = |file: &str| std::fs::read_to_string(file);
+    if let (Ok(current), Ok(max)) = (read("/sys/fs/cgroup/memory.current"), read("/sys/fs/cgroup/memory.max")) {
+        let stat = read("/sys/fs/cgroup/memory.stat").unwrap_or_default();
+        if let Some(memory) = parse_cgroup_memory(&current, &max, &stat, "inactive_file") {
+            return Some(memory);
+        }
+    }
+    let current = read("/sys/fs/cgroup/memory/memory.usage_in_bytes").ok()?;
+    let max = read("/sys/fs/cgroup/memory/memory.limit_in_bytes").ok()?;
+    let stat = read("/sys/fs/cgroup/memory/memory.stat").unwrap_or_default();
+    parse_cgroup_memory(&current, &max, &stat, "total_inactive_file")
+}
+
+/// The memory this process shares: its container's, or the machine's (`MemTotal -
+/// MemAvailable` of `MemTotal`) without a limit or with one above the machine's memory. `None`
+/// where neither can be read.
+pub fn memory_use() -> Option<MemoryUse> {
+    let machine = std::fs::read("/proc/meminfo").ok().and_then(|content| {
+        let mib = |field: &str| meminfo(&content, field).and_then(|mib| u64::try_from(mib).ok());
+        let (total, available) = (mib("MemTotal")?, mib("MemAvailable")?);
+        (total > 0).then_some(MemoryUse { used: total.saturating_sub(available) << 20, limit: total << 20 })
+    });
+    match (cgroup_memory(), machine) {
+        (Some(container), Some(machine)) if container.limit > machine.limit => Some(machine),
+        (Some(container), _) => Some(container),
+        (None, machine) => machine,
+    }
 }
 
 /// Time spent by all CPUs in each state since boot, in clock ticks, summed
@@ -1157,6 +1235,23 @@ mod tests {
         fn sleep(&self, _: u64) -> impl Future<Output = ()> + Send {
             std::future::ready(())
         }
+    }
+
+    #[test]
+    fn parses_cgroup_v2_and_v1_working_sets() {
+        // cgroup v2: 400 MB current - 100 MB inactive_file = 300 MB working set of 500 MB.
+        let stat = "anon 280000000\nfile 120000000\ninactive_file 100000000\n";
+        let memory = parse_cgroup_memory("400000000\n", "500000000\n", stat, "inactive_file");
+        assert_eq!(memory, Some(MemoryUse { used: 300_000_000, limit: 500_000_000 }));
+
+        // No limit: "max" in cgroup v2, the sentinel in cgroup v1.
+        assert_eq!(parse_cgroup_memory("1000", "max\n", "", "inactive_file"), None);
+        assert_eq!(parse_cgroup_memory("1000", "9223372036854771712\n", "", "total_inactive_file"), None);
+
+        // An inactive_file above current is a working set of 0.
+        let memory = parse_cgroup_memory("100", "1000", "inactive_file 200\n", "inactive_file");
+        assert_eq!(memory, Some(MemoryUse { used: 0, limit: 1000 }));
+        assert_eq!(parse_cgroup_memory("bad", "1000", "", "inactive_file"), None);
     }
 
     /// The cases of `packages/system`'s `CgroupMemoryTest`, which replaced PHP's file functions and

@@ -15,6 +15,7 @@ use Utopia\CLI\Adapters\Generic;
 use Utopia\CLI\CLI;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
+use Utopia\Database\Cache\Repeater;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
@@ -27,8 +28,15 @@ use function Swoole\Coroutine\run;
 // overwriting runtimes to be architecture agnostic for CLI
 Config::setParam('runtimes', (new Runtimes('v5'))->getAll(supported: false));
 
-// require controllers after overwriting runtimes
-require_once __DIR__ . '/controllers/general.php';
+if (($_SERVER['argv'][1] ?? '') === 'specs') {
+    $exporter = '/usr/local/bin/appwrite-rust';
+    if (!is_executable($exporter)) {
+        Console::error('Run the specs task in the Appwrite container with appwrite-rust installed.');
+        Console::exit(1);
+    }
+} else {
+    require_once __DIR__ . '/controllers/general.php';
+}
 
 global $register;
 global $container;
@@ -148,6 +156,7 @@ $cli
 
         $exitCode = 1;
         Timer::clearAll();
+        Repeater::finish();
     });
 
 $cli->init()->action(function () use ($taskName) {
@@ -157,6 +166,7 @@ $cli->init()->action(function () use ($taskName) {
 $cli->shutdown()->action(function () {
     Span::current()?->finish();
     Timer::clearAll();
+    Repeater::finish();
 });
 
 Runtime::enableCoroutine(SWOOLE_HOOK_ALL);

@@ -36,6 +36,9 @@ class EmailNotDisposableTest extends TestCase
         $this->assertSame(false, $validator->isValid('user@sharklasers.com'));
         $this->assertSame(false, $validator->isValid('user@test.com'));
         $this->assertSame(false, $validator->isValid('user@cloudbytz.io'));
+        $this->assertSame(false, $validator->isValid('user@mitsibishi.com'));
+        $this->assertSame(false, $validator->isValid('user@celebgp.com'));
+        $this->assertSame(false, $validator->isValid('user@ripelane.com'));
         // company.org is not disposable
         $this->assertSame(true, $validator->isValid('user@company.org'));
         $this->assertSame(true, $validator->isValid('user@business.org'));
@@ -50,6 +53,17 @@ class EmailNotDisposableTest extends TestCase
         $this->assertSame(false, $validator->isValid('carney33155d@6s.lucktaro.com'));
         $this->assertSame(false, $validator->isValid('user@a.b.mailinator.com'));
         $this->assertSame(false, $validator->isValid('quintina354f07@4k.rushvera.com'));
+    }
+
+    public function test_mailboxes_appwrite_hands_out(): void
+    {
+        $validator = new EmailNotDisposable();
+
+        $this->assertSame(false, $validator->isValid('user@appwrite.email'));
+        $this->assertSame(false, $validator->isValid('user@label.appwrite.email'));
+        $this->assertSame(false, $validator->isValid('user@label.staging.appwrite.email'));
+        // Staff addresses are ordinary ones.
+        $this->assertSame(true, $validator->isValid('user@appwrite.io'));
     }
 
     public function test_domains_on_the_shared_disposable_mail_host(): void

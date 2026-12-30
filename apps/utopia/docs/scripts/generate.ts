@@ -5,6 +5,7 @@
  * - the crates and their dependencies: each crate's `Cargo.toml`, with the workspace's filling `.workspace = true`;
  * - each crate's API reference: the rustdoc JSON docs.rs built for its published version;
  * - guides: `guide.md` next to each crate's `Cargo.toml`;
+ * - each crate's mirror on GitHub, utopia-rs/<name>, and its stars, from the GitHub API;
  * - where each library is in the move from PHP: the utopia PHP extension (crates/extension), whose
  *   `Library` descriptors say what Rust serves (always, or `switchable: true` when switched on), and
  *   `tests/libraries.expected`, the PHP classes it registers;
@@ -70,9 +71,9 @@ const git = async (...args: string[]) => (await $`git -C ${root} ${args}`.quiet(
 
 /** `user-agent` → `User agent`, `http` → `HTTP`. */
 function title(slug: string) {
-  const named: Record<string, string> = { openapi: 'OpenAPI', psr7: 'PSR-7' }
+  const named: Record<string, string> = { clickhouse: 'ClickHouse', openapi: 'OpenAPI' }
   if (named[slug]) return named[slug]
-  if (['http', 'dns', 'dsn', 'cdn', 'cli', 'smtp', 'mqtt', 'nats', 'vcs', 'di'].includes(slug)) return slug.toUpperCase()
+  if (['http', 'dns', 'dsn', 'cdn', 'cli', 'smtp', 'mqtt', 'nats', 'vcs', 'svg', 'di'].includes(slug)) return slug.toUpperCase()
   const words = slug.split('-').join(' ')
   return words[0].toUpperCase() + words.slice(1)
 }
@@ -204,6 +205,17 @@ function blocks(doc: string): GuideBlock[] {
   return result
 }
 
+/**
+ * Crate docs split at their closing `# PHP` heading: what the crate is, and what it has to do with the PHP library
+ * it replaces (the PHP section goes to the library's vs PHP page, without its heading).
+ */
+function phpSection(doc: string): { about: string; php: string } {
+  const lines = doc.split('\n')
+  const at = lines.findIndex((l) => l.trim() === '# PHP')
+  if (at < 0) return { about: doc, php: '' }
+  return { about: lines.slice(0, at).join('\n').trim(), php: lines.slice(at + 1).join('\n').trim() }
+}
+
 /** The doc text without its examples, and the examples. */
 function split(doc: string | null): { text: string; examples: Example[] } {
   const all = blocks(doc ?? '')
@@ -241,6 +253,14 @@ async function rustdoc(name: string, version: string): Promise<Rustdoc | null> {
   return doc
 }
 
+/** The newest version of a crate on crates.io; null when it was never published. */
+async function published(name: string): Promise<string | null> {
+  const response = await fetch(`https://crates.io/api/v1/crates/${name}`, { headers: { 'User-Agent': 'utopia-docs (https://github.com/appwrite/appwrite)' } })
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error(`crates.io did not answer for ${name}: ${response.status}`)
+  return ((await response.json()) as Json).crate.max_version
+}
+
 /** The day crates.io published this version of a crate. */
 async function released(name: string, version: string): Promise<string | null> {
   // The date is optional: a crates.io outage leaves it off rather than failing the build.
@@ -248,12 +268,23 @@ async function released(name: string, version: string): Promise<string | null> {
   return response?.ok ? ((await response.json()) as Json).version.created_at.slice(0, 10) : null
 }
 
-/** The utopia-rs organization's public repositories, one per mirrored crate, for the header's link to it. Optional like the dates: a rate limit or an outage leaves the count off. */
-async function repositories(): Promise<number | null> {
+/**
+ * The utopia-rs organization's public repositories, one per mirrored crate: how many, for the header's link to it,
+ * and each one's stars by its name, for its crate. Optional like the dates: a rate limit or an outage leaves them off.
+ */
+async function organization(): Promise<{ repos: number; stars: Map<string, number> } | null> {
   const headers = { 'User-Agent': 'utopia-docs (https://github.com/appwrite/appwrite)', Accept: 'application/vnd.github+json' }
-  const response = await fetch('https://api.github.com/orgs/utopia-rs', { headers, signal: AbortSignal.timeout(5000) }).catch(() => null)
-  const count = response?.ok ? ((await response.json()) as Json).public_repos : null
-  return typeof count === 'number' ? count : null
+  const stars = new Map<string, number>()
+  for (let page = 1; ; page++) {
+    const response = await fetch(`https://api.github.com/orgs/utopia-rs/repos?type=public&per_page=100&page=${page}`, { headers, signal: AbortSignal.timeout(5000) }).catch(() => null)
+    const list = response?.ok ? ((await response.json()) as Json[]) : null
+    if (!Array.isArray(list)) return null
+    for (const r of list) {
+      if (r.archived || r.name === '.github' || r.name.includes('demo-repository')) continue
+      stars.set(r.name, r.stargazers_count)
+    }
+    if (list.length < 100) return { repos: stars.size, stars }
+  }
 }
 
 const path = (p: Json) => `${p.path.split('::').pop()}${args(p.args)}`
@@ -399,7 +430,7 @@ function reference(doc: Rustdoc, dir: string) {
     })
   }
 
-  const declare = (item: Json, module: string) => {
+  const emitItem = (item: Json, module: string) => {
     const kind = KINDS[Object.keys(item.inner)[0]]
     if (!kind || emitted.has(item.id)) return
     const { text, examples } = split(item.docs)
@@ -437,7 +468,7 @@ function reference(doc: Rustdoc, dir: string) {
     for (const child of item.inner.module.items.map((c: number) => doc.index[c]).filter(Boolean)) {
       if (child.inner.module) walk(child.id, [module, child.name].filter(Boolean).join('::'))
       else if (child.inner.use) pending.push({ use: child.inner.use, module })
-      else declare(child, module)
+      else emitItem(child, module)
     }
   }
   walk(doc.root, '')
@@ -447,7 +478,7 @@ function reference(doc: Rustdoc, dir: string) {
   const reexport = (target: Json, name: string, source: string, module: string) => {
     if (!target) return
     const known = emitted.get(target.id)
-    if (!known) declare({ ...target, name }, module)
+    if (!known) emitItem({ ...target, name }, module)
     else if (!module && known.module) known.export = name
     if (!module) reexports.push({ name, source: source.replace(/^(crate|self)::/, '') })
   }
@@ -568,7 +599,7 @@ function manifest(dir: string) {
     name: toml.package.name as string,
     version: field('version') as string,
     description: (field('description') as string | undefined) ?? null,
-    metadata: (toml.package.metadata ?? null) as { utopia?: { category?: string; listed?: boolean } } | null,
+    metadata: (toml.package.metadata ?? null) as { utopia?: { category?: string } } | null,
     features,
     dependencies: deps,
     dir,
@@ -576,23 +607,40 @@ function manifest(dir: string) {
   }
 }
 
-// Published crates only: a crate's page is its docs.rs reference, so one not yet on crates.io waits for its release.
+const taxonomy = JSON.parse(readFileSync(join(app, 'content/categories.json'), 'utf8')) as {
+  categories: Omit<Category, 'libraries'>[]
+  libraries: Record<string, string>
+  /** Libraries no crate will replace, and what Rust uses instead. */
+  unplanned: Record<string, string>
+  unlisted: string[]
+  debug: string[]
+}
+// Libraries left off the site, crate or PHP package: no page, card, map node, board entry or share of the totals.
+const unlisted = new Set(taxonomy.unlisted)
+// Libraries listed only while the site's debug menu is open (typing `pink` opens it): their pages exist, but every
+// list leaves them out otherwise, and the site-wide figures never count them.
+const debugOnly = new Set(taxonomy.debug ?? [])
+
+// Published crates only. One whose documentation docs.rs failed to build is listed without its reference.
 const docs = new Map<string, Rustdoc>()
+const versions = new Map<string, string>()
 const crates = []
 // Every crate, published or not: an unpublished one still owns its PHP namespace (the extension can serve
 // `Utopia\Geo\…` before utopia-geo is on crates.io).
 const every = []
 for (const dir of readdirSync(join(root, 'crates/utopia')).map((d) => `crates/utopia/${d}`).filter((d) => exists(`${d}/Cargo.toml`)).sort()) {
   const c = manifest(dir)
-  // `listed = false` in `[package.metadata.utopia]` keeps a crate off the site: no page, node or totals.
-  if (c.metadata?.utopia?.listed === false) continue
   every.push(c)
+  if (unlisted.has(c.slug)) continue
   const doc = await rustdoc(c.name, c.version)
-  if (!doc) {
-    console.warn(`${c.name}: not on docs.rs yet, left off the site`)
+  const version = doc?.crate_version ?? (await published(c.name))
+  if (!version) {
+    console.warn(`${c.name}: not on crates.io yet, left off the site`)
     continue
   }
-  docs.set(c.name, doc)
+  if (doc) docs.set(c.name, doc)
+  else console.warn(`${c.name}: docs.rs has no documentation for ${version}, listed without its reference`)
+  versions.set(c.name, version)
   crates.push(c)
 }
 const slugOf = new Map(crates.map((c) => [c.name, c.slug]))
@@ -605,8 +653,6 @@ for (const entry of read('Cargo.lock').split('[[package]]').slice(1)) {
   if (name && version) locked.set(name, [...(locked.get(name) ?? []), version])
 }
 
-const taxonomy = JSON.parse(readFileSync(join(app, 'content/categories.json'), 'utf8')) as { categories: Omit<Category, 'libraries'>[]; libraries: Record<string, string> }
-
 // What the extension serves: each binding module's `Library`. Stable: always; `switchable: true`: when
 // switched on, the PHP classes still exist.
 const gates = new Map<string, Status>()
@@ -618,6 +664,25 @@ for (const file of files('crates/extension/src', '.rs')) {
   }
 }
 if (!gates.size) throw new Error('crates/extension/src: no Library found')
+
+// Crates that Appwrite's Rust services and workers (`crates/appwrite/*`, `apps/*`) depend on directly.
+const appwriteRustCrates = new Set<string>()
+for (const parent of ['crates/appwrite', 'apps']) {
+  if (!exists(parent)) continue
+  for (const entry of readdirSync(join(root, parent))) {
+    const path = `${parent}/${entry}/Cargo.toml`
+    if (!exists(path)) continue
+    const toml = Bun.TOML.parse(read(path)) as Json
+    for (const table of [toml.dependencies, toml['build-dependencies']]) {
+      for (const [key, spec] of Object.entries<Json>(table ?? {})) {
+        const inherited = spec.workspace ? workspace.workspace.dependencies[key] : {}
+        const base = typeof inherited === 'string' ? { version: inherited } : inherited
+        const name: string = spec.package ?? base?.package ?? key
+        if (name.startsWith('utopia-')) appwriteRustCrates.add(name.slice('utopia-'.length))
+      }
+    }
+  }
+}
 
 // The PHP packages: this repository's, and the Utopia ones Composer installs.
 interface Composer {
@@ -643,6 +708,8 @@ for (const [slug, { composer }] of packages) for (const prefix of Object.keys(co
 // A library whose PHP package is gone keeps its namespace: `Utopia\DSN\` is `dsn`.
 for (const { slug } of every) if (!packages.has(slug)) namespaces.push([`Utopia\\${slug.split('-').join('')}\\`.toLowerCase(), slug])
 namespaces.sort((a, b) => b[0].length - a[0].length)
+// Unlisted libraries keep their namespaces, so their imports are not taken for another library's, and drop out of the rest.
+for (const slug of unlisted) packages.delete(slug)
 const libraryOf = (name: string) => namespaces.find(([prefix]) => `${name}\\`.toLowerCase().startsWith(prefix.toLowerCase()))?.[1] ?? null
 
 // The PHP classes Rust serves, by library.
@@ -657,7 +724,7 @@ for (const name of read('crates/extension/tests/libraries.expected').split('\n')
 const usage = new Map<string, number>()
 const components = new Map<string, AppwriteComponent>()
 for (const file of [...files('app', '.php'), ...files('src/Appwrite', '.php')]) {
-  const used = new Set(imports(read(file)).map(libraryOf).filter((s): s is string => !!s))
+  const used = new Set(imports(read(file)).map(libraryOf).filter((s): s is string => !!s && !unlisted.has(s)))
   const part = component(file)
   for (const slug of used) {
     usage.set(slug, (usage.get(slug) ?? 0) + 1)
@@ -717,13 +784,19 @@ for (const c of crates)
     dependents.set(target, list)
   }
 
+// The crates' mirror repositories on GitHub, for each one's stars and the header's count.
+const github = await organization()
 const summaries: LibrarySummary[] = []
 for (const c of crates) {
   const php = packages.get(c.slug)
-  const doc = docs.get(c.name)!
-  const { modules, items, reexports } = reference(doc, c.dir)
+  const doc = docs.get(c.name)
+  const version = versions.get(c.name)!
+  const { modules, items, reexports } = doc ? reference(doc, c.dir) : { modules: [], items: [], reexports: [] }
   const guide = exists(`${c.dir}/guide.md`) ? blocks(read(`${c.dir}/guide.md`)) : []
   const overview = modules.find((m) => !m.path)
+  // The crate root's page and the library's overview leave out the closing `# PHP` section.
+  const { about, php: notes } = phpSection(overview?.doc ?? '')
+  if (overview) overview.doc = about
   const remaining = php?.dir ? declared(sources(php.dir)) : []
   const dependencies = c.dependencies.map((d): RustDependency => {
     const versions = locked.get(d.name) ?? []
@@ -743,16 +816,39 @@ for (const c of crates) {
   })
   const of = (kind: RustDependency['kind']) => dependencies.filter((d) => d.kind === kind)
   const bench = benchmarks(c.slug)
+  // A crate in no category, or in one the site does not define, would drop out of every list.
+  const category = c.metadata?.utopia?.category
+  // Releasing a crate (an `rs/<name>/<version>` tag, see .github/workflows/crates.yml) pushes it to its mirror at
+  // utopia-rs/<name>, whatever its Cargo.toml's `repository` says: most inherit the monorepo's.
+  const mirror = c.name.startsWith('utopia-') ? c.name.slice('utopia-'.length) : c.slug
+  if (!category || !taxonomy.categories.some((t) => t.id === category)) throw new Error(`${c.dir}/Cargo.toml: [package.metadata.utopia] category ${category ? `"${category}" is not in` : 'is missing; pick one of'} content/categories.json`)
   const summary: LibrarySummary = {
     slug: c.slug,
     title: title(c.slug),
-    category: c.metadata?.utopia?.category ?? taxonomy.libraries[c.slug] ?? 'utilities',
+    ...(debugOnly.has(c.slug) ? { debug: true } : {}),
+    category,
     description: c.description ?? '',
-    // A crate the extension does not gate has no PHP library behind it: it is Rust and nothing else. A
-    // stable one is all Rust once no PHP class of its package is left, here or in Composer's vendor/.
-    status: gates.get(c.slug) === 'rust' && (remaining.length || (php && !php.dir)) ? 'partial' : (gates.get(c.slug) ?? 'rust'),
+    // A switchable library stays switchable; a crate with no remaining PHP classes (in `packages/` or
+    // Composer's `vendor/`) is `rust`; one with remaining PHP classes is `partial` only when Appwrite
+    // actually runs its Rust crate (via the PHP extension or a Rust service/worker), else `planned`.
+    status:
+      gates.get(c.slug) === 'switchable'
+        ? 'switchable'
+        : !(remaining.length || (php && !php.dir))
+          ? 'rust'
+          : (served.get(c.slug)?.length ?? 0) > 0 || appwriteRustCrates.has(c.slug)
+            ? 'partial'
+            : 'planned',
     php: php ? { package: php.composer.name, dir: php.dir, version: php.version } : gates.has(c.slug) ? { package: `utopia-php/${c.slug}`, dir: null, version: null } : null,
-    rust: { name: c.name, crate: c.name.split('-').join('_'), dir: c.dir, version: doc.crate_version, docs: `https://docs.rs/${c.name}/${doc.crate_version}` },
+    rust: {
+      name: c.name,
+      crate: c.name.split('-').join('_'),
+      dir: c.dir,
+      version,
+      docs: `https://docs.rs/${c.name}/${version}`,
+      repository: `https://github.com/utopia-rs/${mirror}`,
+      stars: github?.stars.get(mirror) ?? null,
+    },
     classes: { rust: served.get(c.slug)?.length ?? 0, php: php && !php.dir ? null : remaining.length },
     counts: {
       items: items.length,
@@ -763,14 +859,15 @@ for (const c of crates) {
       appwrite: usage.get(c.slug) ?? 0,
     },
     size: { rust: count(files(`${c.dir}/src`, '.rs')), php: php?.dir ? count(sources(php.dir)) : null },
-    released: await released(c.name, doc.crate_version),
+    released: await released(c.name, version),
     bench: bench ? benchSummary(bench) : null,
   }
   summaries.push(summary)
   const library: Library = {
     library: summary,
     install: { cargo: `cargo add ${c.name}` },
-    overview: overview?.doc ?? '',
+    overview: about,
+    php_notes: notes,
     guide,
     dependencies: {
       rust: of('normal'),
@@ -795,10 +892,13 @@ for (const [slug, { composer, dir, version }] of packages) {
   summaries.push({
     slug,
     title: title(slug),
-    category: taxonomy.libraries[slug] ?? 'utilities',
+    ...(debugOnly.has(slug) ? { debug: true } : {}),
+    // Shown only on the vs PHP page, which does not group by category.
+    category: taxonomy.libraries[slug] ?? '',
     // Composer descriptions are plain text, but some carry Markdown emphasis (`**easy to use**`).
     description: (composer.description ?? '').replace(/\*\*(.+?)\*\*/g, '$1'),
-    status: 'planned',
+    status: slug in taxonomy.unplanned ? 'unplanned' : 'planned',
+    ...(slug in taxonomy.unplanned ? { replacement: taxonomy.unplanned[slug] } : {}),
     php: { package: composer.name, dir, version },
     rust: null,
     classes: { rust: 0, php: dir ? declared(sources(dir)).length : null },
@@ -809,6 +909,8 @@ for (const [slug, { composer, dir, version }] of packages) {
   })
 }
 summaries.sort((a, b) => a.slug.localeCompare(b.slug))
+// What the site-wide figures count: every library but the debug-only ones.
+const counted = summaries.filter((l) => !l.debug)
 
 const index: Index = {
   categories: taxonomy.categories.map((c) => ({ ...c, libraries: summaries.filter((l) => l.category === c.id).map((l) => l.slug) })).filter((c) => c.libraries.length),
@@ -817,22 +919,22 @@ const index: Index = {
   branch: (await git('rev-parse', '--abbrev-ref', 'HEAD')) || null,
   generated_at: new Date().toISOString(),
   commit_date: (await git('log', '-1', '--format=%cI')) || null,
-  size: { rust: sum(summaries.flatMap((l) => (l.size.rust ? [l.size.rust] : []))), php: sum(summaries.flatMap((l) => (l.size.php ? [l.size.php] : []))) },
-  classes: { rust: summaries.reduce((n, l) => n + l.classes.rust, 0), php: summaries.reduce((n, l) => n + (l.classes.php ?? 0), 0) },
+  size: { rust: sum(counted.flatMap((l) => (l.size.rust ? [l.size.rust] : []))), php: sum(counted.flatMap((l) => (l.size.php ? [l.size.php] : []))) },
+  classes: { rust: counted.reduce((n, l) => n + l.classes.rust, 0), php: counted.reduce((n, l) => n + (l.classes.php ?? 0), 0) },
   bench: null,
-  repos: await repositories(),
+  repos: github?.repos ?? null,
 }
 // Every gated benchmark of the libraries with a page, pooled, so a library with many benchmarks weighs as many.
-const pooled = summaries.flatMap((l) => (l.bench ? gated(benchmarks(l.slug)!) : []))
+const pooled = counted.flatMap((l) => (l.bench ? gated(benchmarks(l.slug)!) : []))
 // Each library's own mean, slowest first, and their median: the typical crate against its PHP package, which
 // neither one outlying benchmark nor a library with many benchmarks can sway. An even count takes the geometric
 // mean of the middle two, as ratios average.
-const means = summaries.flatMap((l) => (l.bench ? [{ slug: l.slug, title: l.title, speedup: l.bench.speedup }] : [])).sort((a, b) => a.speedup - b.speedup)
+const means = counted.flatMap((l) => (l.bench ? [{ slug: l.slug, title: l.title, speedup: l.bench.speedup }] : [])).sort((a, b) => a.speedup - b.speedup)
 const middle = Math.floor(means.length / 2)
 const typical = means.length % 2 ? means[middle]?.speedup : Math.sqrt((means[middle - 1]?.speedup ?? 0) * (means[middle]?.speedup ?? 0))
 if (pooled.length)
   index.bench = {
-    libraries: summaries.filter((l) => l.bench).length,
+    libraries: counted.filter((l) => l.bench).length,
     benchmarks: pooled.length,
     faster: pooled.filter((x) => x > 1).length,
     speedup: geomean(pooled),
@@ -845,19 +947,20 @@ write('index.json', index)
 const kinds = (composer: Composer, name: string) => [...(composer.require?.[name] ? ['normal' as const] : []), ...(composer['require-dev']?.[name] ? ['dev' as const] : [])]
 const graph: Graph = {
   nodes: [
-    ...summaries.map((l) => ({ id: l.slug, kind: 'library' as const, title: l.title, category: l.category, status: l.status, description: l.description, rust: l.rust?.name ?? null, php: l.php?.package ?? null })),
+    ...summaries.map((l) => ({ id: l.slug, kind: 'library' as const, title: l.title, ...(l.debug ? { debug: true } : {}), category: l.category, status: l.status, description: l.description, rust: l.rust?.name ?? null, php: l.php?.package ?? null })),
     { id: 'appwrite', kind: 'app', title: 'Appwrite', category: null, status: null, description: 'The Appwrite server: its API modules, workers, schedulers, and realtime and MQTT servers.', rust: null, php: 'appwrite/appwrite', components: [...components.values()].sort((a, b) => a.name.localeCompare(b.name)) },
   ],
   edges: [
     ...[...dependents].flatMap(([target, users]) => users.map((u) => ({ source: u.slug, target, runtime: 'rust' as const, kinds: [...new Set(u.kinds)] }))),
     ...[...packages].flatMap(([source, { composer }]) => [...packages].filter(([target, t]) => target !== source && kinds(composer, t.composer.name).length).map(([target, t]) => ({ source, target, runtime: 'php' as const, kinds: kinds(composer, t.composer.name) }))),
     // Appwrite reaches a library through PHP either way; the edge says which runtime answers.
-    ...summaries.filter((l) => usage.get(l.slug)).map((l) => ({ source: 'appwrite', target: l.slug, runtime: l.status === 'planned' ? ('php' as const) : ('rust' as const), kinds: ['normal' as const] })),
+    ...summaries.filter((l) => usage.get(l.slug)).map((l) => ({ source: 'appwrite', target: l.slug, runtime: l.status === 'planned' || l.status === 'unplanned' ? ('php' as const) : ('rust' as const), kinds: ['normal' as const] })),
   ],
 }
 write('graph.json', graph)
 
-const on = summaries.filter((l) => l.php && l.status !== 'planned')
-console.log(`generate: ${on.length} of ${summaries.filter((l) => l.php).length} libraries on Rust, ${index.classes.rust} PHP classes served, ${summaries.reduce((n, l) => n + l.counts.items, 0)} documented items → ${relative(root, out)}`)
+const moving = summaries.filter((l) => l.php && l.status !== 'unplanned')
+const on = moving.filter((l) => l.status !== 'planned')
+console.log(`generate: ${on.length} of ${moving.length} libraries on Rust, ${index.classes.rust} PHP classes served, ${summaries.reduce((n, l) => n + l.counts.items, 0)} documented items → ${relative(root, out)}`)
 // Keep the timestamp of a failed run from hiding stale data.
 if (!statSync(join(out, 'index.json')).size) throw new Error('generate: wrote an empty index')

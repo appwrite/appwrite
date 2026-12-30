@@ -13,11 +13,24 @@ import { useT } from '@/lib/i18n/translate'
 import { toast } from 'sonner'
 import type { Models } from '@appwrite.io/console'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
+import { isSameList } from '@/lib/ai/guardrails'
+import {
+  GuardrailsPicker,
+  useGuardrailsAvailable,
+} from '../shared/GuardrailsPicker'
+
+export type ApiKeyFormData = {
+  name: string
+  scopes?: string[]
+  expire?: string
+  /** Left out when they didn't change, so the key keeps the ones it has. */
+  guardrailIds?: string[]
+}
 
 interface ApiKeyDrawerProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onSubmit: (data: { name: string; scopes?: string[]; expire?: string }) => void
+  onSubmit: (data: ApiKeyFormData) => void
   isLoading?: boolean
   apiKey?: Models.Key | null
   /** When set (e.g. after create), show the new secret with copy; drawer stays open until user dismisses */
@@ -30,6 +43,8 @@ interface ApiKeyDrawerProps {
   initialScopes?: string[]
   /** Project key scopes vs organization Console scopes */
   scopeCatalog?: 'project' | 'organization'
+  /** Project of the key, whose AI guardrails it can have. Organization keys have none. */
+  projectId?: string
 }
 
 function maskKey(key: string) {
@@ -49,11 +64,14 @@ export function ApiKeyDrawer({
   initialName,
   initialScopes,
   scopeCatalog = 'project',
+  projectId,
 }: ApiKeyDrawerProps) {
   const t = useT()
   const [name, setName] = useState('')
   const [expire, setExpire] = useState('')
   const [scopes, setScopes] = useState<string[]>([])
+  const [guardrailIds, setGuardrailIds] = useState<string[]>([])
+  const guardrailsAvailable = useGuardrailsAvailable(projectId)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [expiryOption, setExpiryOption] = useState<string>('never')
   const [keyRevealed, setKeyRevealed] = useState(false)
@@ -137,6 +155,7 @@ export function ApiKeyDrawer({
       setName('')
       setExpire('')
       setScopes([])
+      setGuardrailIds([])
       setErrors({})
       setExpiryOption('never')
       setKeyRevealed(false)
@@ -146,6 +165,7 @@ export function ApiKeyDrawer({
       const existingExpire = apiKey.expire || ''
       setExpire(existingExpire)
       setScopes(apiKey.scopes || [])
+      setGuardrailIds(apiKey.guardrailIds || [])
       setErrors({})
       setExpiryOption(getExpiryOptionFromDate(existingExpire))
     } else {
@@ -153,6 +173,7 @@ export function ApiKeyDrawer({
       setName(initialName ?? '')
       setExpire('')
       setScopes(initialScopes ?? [])
+      setGuardrailIds([])
       setErrors({})
       setExpiryOption('never')
     }
@@ -195,6 +216,9 @@ export function ApiKeyDrawer({
       name: name.trim(),
       scopes: scopes.length > 0 ? scopes : undefined,
       expire: expire.trim() || undefined,
+      ...(isSameList(guardrailIds, apiKey?.guardrailIds ?? [])
+        ? {}
+        : { guardrailIds }),
     })
   }
 
@@ -457,6 +481,23 @@ export function ApiKeyDrawer({
                       .
                     </p>
                   </div>
+
+                  {projectId && guardrailsAvailable ? (
+                    <div className="space-y-2">
+                      <Label>{t('Guardrails')}</Label>
+                      <GuardrailsPicker
+                        projectId={projectId}
+                        value={guardrailIds}
+                        onChange={setGuardrailIds}
+                        disabled={isLoading}
+                      />
+                      <p className="text-[12px] text-muted-foreground">
+                        {t(
+                          'They check the text this API key sends to an AI model and gets back.',
+                        )}
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               )}
             </div>

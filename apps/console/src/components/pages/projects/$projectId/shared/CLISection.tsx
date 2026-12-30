@@ -8,7 +8,10 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
-import { ApiKeyDrawer } from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
+import {
+  ApiKeyDrawer,
+  type ApiKeyFormData,
+} from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
 import { useCliShellOptional } from '@/components/global/cli-shell/cli-shell-context'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useUserOs } from '@/hooks/use-user-os'
@@ -25,6 +28,7 @@ import {
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { getUserOsLabel, type UserOs } from '@/lib/user-os'
+import { environmentCodeMarkers } from '@/lib/active-environment'
 import { useT } from '@/lib/i18n/translate'
 
 const CLI_CICD_API_KEY_DEFAULT_NAME = 'CI/CD'
@@ -77,6 +81,8 @@ function installCommands(os: UserOs): { id: string; label: string; code: string 
 export interface CLISectionProps {
   endpoint: string
   projectId: string
+  /** The environment the Console is in, if any; the client command selects it too. */
+  environmentId?: string | null
   onViewApiKeys: () => void
   /** Close the Connect dialog before opening the in-console terminal. */
   onClose?: () => void
@@ -85,6 +91,7 @@ export interface CLISectionProps {
 export function CLISection({
   endpoint,
   projectId,
+  environmentId,
   onViewApiKeys,
   onClose,
 }: CLISectionProps) {
@@ -126,7 +133,14 @@ export function CLISection({
   const loginCommand = isSelfHosted
     ? `appwrite login --endpoint="${endpoint}"`
     : 'appwrite login'
-  const clientCommand = `appwrite client --endpoint="${endpoint}" --project-id="${projectId}" --key="YOUR_API_KEY"`
+  // One flag per line, so a reader sees each value and an environment's line stands out
+  const clientCommand = [
+    'appwrite client',
+    `--endpoint="${endpoint}"`,
+    `--project-id="${projectId}"`,
+    ...(environmentId ? [`--environment-id="${environmentId}"`] : []),
+    '--key="YOUR_API_KEY"',
+  ].join(' \\\n  ')
 
   const handleOsChange = (os: UserOs) => {
     setCliInstallOs(os)
@@ -145,11 +159,7 @@ export function CLISection({
     setTimeout(() => setCopiedField(null), 2000)
   }
 
-  const handleCreateApiKey = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreateApiKey = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: (createdKey) => {
         toast.success(t('API key created successfully'))
@@ -310,6 +320,9 @@ export function CLISection({
               label={t('Terminal')}
               showCopy
               wrapLines
+              highlight={
+                environmentId ? environmentCodeMarkers(environmentId) : undefined
+              }
             />
             <div className="flex flex-wrap gap-2">
               <Button
@@ -390,6 +403,7 @@ export function CLISection({
       createdKeySecret={createdKeySecret}
       onCopy={handleCopyKey}
       copiedField={copiedField}
+      projectId={projectId}
       initialName={t(CLI_CICD_API_KEY_DEFAULT_NAME)}
     />
     </>

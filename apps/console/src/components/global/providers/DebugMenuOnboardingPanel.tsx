@@ -94,7 +94,6 @@ function describeAnswers(prefs: OnboardingPrefs): string | null {
       ? `source: ${prefs.source}${prefs.sourceDetail ? ' (+ text)' : ''}`
       : null,
     prefs.role ? `role: ${prefs.role}` : null,
-    prefs.building.length ? `building: ${prefs.building.join(', ')}` : null,
     prefs.projectId ? `project: ${prefs.projectId}` : null,
     prefs.path ? `path: ${prefs.path}` : null,
   ].filter(Boolean)

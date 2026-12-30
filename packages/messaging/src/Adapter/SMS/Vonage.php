@@ -61,7 +61,8 @@ class Vonage extends SMSAdapter
             ],
         );
 
-        if (($result['response']['messages'][0]['status'] ?? null) === 0) {
+        $status = $result['response']['messages'][0]['status'] ?? null;
+        if ($status === 0 || $status === '0') {
             $response->setDeliveredTo(1);
             $response->addResult($result['response']['messages'][0]['to']);
         } elseif (!\is_null($result['response']['messages'][0]['error-text'] ?? null)) {

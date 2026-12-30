@@ -4,7 +4,7 @@ plugins {
 
 android {
   namespace = "io.appwrite.connectqa"
-  // sdk-for-android 26.x publishes AAR metadata requiring compileSdk 37+.
+  // sdk-for-android 32.x publishes AAR metadata requiring compileSdk 37+.
   compileSdk = 37
 
   defaultConfig {
@@ -44,5 +44,5 @@ android {
 }
 
 dependencies {
-  implementation("io.appwrite:sdk-for-android:26.0.0")
+  implementation("io.appwrite:sdk-for-android:32.0.0")
 }

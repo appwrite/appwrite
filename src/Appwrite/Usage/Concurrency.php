@@ -237,8 +237,13 @@ class Concurrency
      */
     private function since(?\DateTime $latest, \DateTime $end): \DateTime
     {
+        // The bucket after the newest row, not the instant 300s after it: a row another writer
+        // put under this metric at an arbitrary instant would otherwise start a walk that
+        // never lands on a bucket and samples nothing from then on.
         if ($latest !== null) {
-            return (clone $latest)->add(new \DateInterval('PT' . self::INTERVAL_SECONDS . 'S'));
+            $next = (\intdiv($latest->getTimestamp(), self::INTERVAL_SECONDS) + 1) * self::INTERVAL_SECONDS;
+
+            return (new \DateTime('@' . $next))->setTimezone(new \DateTimeZone('UTC'));
         }
 
         $window = \max(

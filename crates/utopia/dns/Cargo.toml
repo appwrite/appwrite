@@ -9,7 +9,9 @@ repository = "https://github.com/utopia-rs/dns"
 publish.workspace = true
 
 [dependencies]
+aws-lc-rs.workspace = true
 bytes.workspace = true
+futures-util.workspace = true
 getrandom.workspace = true
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["server", "http1", "http2"] }
@@ -19,10 +21,13 @@ rustls.workspace = true
 serde_json.workspace = true
 utopia-async = { workspace = true, features = ["hyper"] }
 tokio-rustls.workspace = true
+utopia-client = { workspace = true, default-features = false }
 utopia-domains.workspace = true
 utopia-telemetry.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
 
+[dev-dependencies]
+rcgen.workspace = true
 
 [package.metadata.utopia]
 category = "servers"

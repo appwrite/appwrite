@@ -36,7 +36,7 @@ class Update extends Action
             ->groups(['api', 'projects'])
             ->label('scope', 'projects.write')
             ->param('projectId', '', fn (Database $dbForPlatform) => new UID($dbForPlatform->getMaxUidLength()), 'Project unique ID.', false, ['dbForPlatform'])
-            ->param('provider', '', new WhiteList(\array_keys(Config::getParam('oAuthProviders')), true), 'Provider Name')
+            ->param('provider', '', new WhiteList(\array_keys(\array_filter(Config::getParam('oAuthProviders'), fn ($node) => empty($node['console']))), true), 'Provider Name')
             ->param('appId', null, new Nullable(new Text(256)), 'Provider app ID. Max length: 256 chars.', true)
             ->param('secret', null, new Nullable(new Text(512)), 'Provider secret key. Max length: 512 chars.', true)
             ->param('enabled', null, new Nullable(new Boolean()), 'Provider status. Set to \'false\' to disable new session creation.', true)

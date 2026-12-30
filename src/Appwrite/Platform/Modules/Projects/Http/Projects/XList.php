@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Projects\Http\Projects;
 
+use Appwrite\Database\Searches;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\Utopia\Database\Validator\Queries\Projects;
@@ -46,10 +47,11 @@ class XList extends Action
             ->inject('response')
             ->inject('dbForPlatform')
             ->inject('team')
+            ->inject('searches')
             ->callback($this->action(...));
     }
 
-    public function action(array $queries, string $search, bool $includeTotal, Response $response, Database $dbForPlatform, Document $team)
+    public function action(array $queries, string $search, bool $includeTotal, Response $response, Database $dbForPlatform, Document $team, Searches $searches)
     {
         try {
             $queries = Query::parseQueries($queries);
@@ -88,8 +90,12 @@ class XList extends Action
             $selectQueries = Query::groupByType($queries)->selections;
             $filterQueries = Query::groupByType($queries)->filters;
 
-            $projects = $dbForPlatform->find('projects', $queries);
-            $total = $includeTotal ? $dbForPlatform->count('projects', $filterQueries, APP_LIMIT_COUNT) : 0;
+            [$projects, $total] = $searches->run(
+                $dbForPlatform,
+                $queries,
+                fn (): array => $dbForPlatform->find('projects', $queries),
+                $includeTotal ? fn (): int => $dbForPlatform->count('projects', $filterQueries, APP_LIMIT_COUNT) : null,
+            );
         } catch (Order $e) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$e->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
         }

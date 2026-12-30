@@ -94,6 +94,7 @@ export function HeaderAlertBar({
 }: HeaderAlertBarProps) {
   return (
     <div
+      data-header-alert
       role={role}
       aria-label={ariaLabel}
       className={cn(

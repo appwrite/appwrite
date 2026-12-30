@@ -246,6 +246,10 @@ impl Adapter for Memory {
         &self.state
     }
 
+    fn engine_name(&self) -> &'static str {
+        "memory"
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

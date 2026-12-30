@@ -136,6 +136,10 @@ impl<A: Adapter> Adapter for Sharding<A> {
         self.adapters.iter().all(|adapter| adapter.supports_versioning())
     }
 
+    fn refill_blocked(&self, key: &str) -> impl Future<Output = Result<bool>> + Send {
+        self.shard(key).refill_blocked(key)
+    }
+
     fn version(&self, key: &str) -> impl Future<Output = Result<String>> + Send {
         self.shard(key).version(key)
     }

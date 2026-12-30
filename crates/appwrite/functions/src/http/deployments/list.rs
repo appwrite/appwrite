@@ -1,57 +1,55 @@
 //! `GET /v1/functions/:functionId/deployments`: `Modules/Functions/Http/Deployments/XList.php`.
 
-use utopia_database::{PermissionType, Query};
-use utopia_http::Response;
-use utopia_validators::object::Text;
+use utopia_http::{Method, Response};
 
-use appwrite_core::Result;
-use appwrite_core::database::cursor::resolve_cursor;
-use appwrite_core::database::{LIMIT_COUNT, collections};
-use appwrite_core::platform::{Context, Route};
-
-use crate::READ;
 use appwrite_compute::model::{self, DEPLOYMENT};
+use appwrite_core::database::collections;
+use appwrite_core::platform::params::{Bool, ProjectUid, QueryList, SelectableQueries, Text};
+use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::{Result, ok, params};
 
-pub const ROUTE: Route = route!(
-    GET "/v1/functions/:functionId/deployments",
+use crate::{GROUPS, LABELS, READ};
+
+params! { Params {
+    function_id: param!("functionId", ProjectUid, "Function ID."),
+    queries: param!("queries", SelectableQueries(QueryList(&collections::DEPLOYMENTS, "Deployments"), collections::DEPLOYMENTS_SELECTABLE), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: buildSize, sourceSize, totalSize, buildDuration, status, activate, type"),
+    search: param!("search", Text(256, ""), "Search term to filter your list results. Max length: 256 chars."),
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+} }
+
+pub const ROUTE: Route = appwrite_core::route!(
+    Method::GET, "/v1/functions/:functionId/deployments",
+    namespace: "functions",
     name: "listDeployments",
     sdk: "listDeployments",
     scopes: READ,
-    usage: "function/{request.functionId}",
-    action: action
+    groups: GROUPS,
+    labels: Labels { usage_resource: "function/{request.functionId}", ..LABELS },
+    summary: "List deployments",
+    description: "Get a list of all the function's code deployments. You can use the query params to filter your results.",
+    group: "deployments",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[ok!("deploymentList")],
+    serve: Rust(action),
 );
 
-/// `GET /v1/functions/:functionId/deployments`: the function's deployments, each with the
-/// attributes a `select` names (`ListSelection`).
-pub async fn action(context: &mut Context) -> Result<Response> {
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params {
+        function_id,
+        mut queries,
+        search,
+        // Skip the count when only the page is requested.
+        total,
+    } = params;
+
     let db = context.db()?;
-    let function_id = context.required_str("functionId", &appwrite_core::validators::uid_for(&db))?;
-    let validator = collections::DEPLOYMENTS.validator_selecting(collections::DEPLOYMENTS_SELECTABLE);
-    let mut queries = context.queries_validated(&validator)?;
-    let search = context.optional_str("search", "", &Text::new(256))?.unwrap_or_default();
-    let include_total = context.optional_bool("total", true)?;
+    let function = crate::http::find_function(&db, &function_id).await?;
 
-    let function = db.get_document("functions", &function_id, Vec::new(), false).await?;
-    if function.is_empty() {
-        return Err(appwrite_core::Error::new(appwrite_core::ErrorType::FunctionNotFound));
-    }
-    if !search.is_empty() {
-        queries.push(Query::search("search", &search));
-    }
-    queries.push(appwrite_core::database::documents::resource_internal_id(&function));
-    queries.push(Query::equal("resourceType", ["functions"]));
-    resolve_cursor(&db, "deployments", &mut queries, "Deployment").await?;
-    let grouped = Query::group_by_type(&queries)?;
-    let selected = selected(&grouped.selections);
-    let deployments = db.find("deployments", queries, PermissionType::Read).await?;
-    let total = if include_total { db.count("deployments", grouped.filters, Some(LIMIT_COUNT)).await? } else { 0 };
-    model::list(context, &DEPLOYMENT, total, &deployments, &[], &selected)
-}
+    queries.search(&search);
 
-/// The attributes the `select` queries name (`ListSelection`'s `$selected`).
-fn selected(selections: &[Query]) -> Vec<String> {
-    selections
-        .iter()
-        .flat_map(|query| query.values().values().map(appwrite_core::database::documents::query_text))
-        .collect()
+    let (deployments, total, selected) =
+        appwrite_compute::deployments::list(&db, &function, "functions", queries, total).await?;
+
+    model::render_list(context.render(), &DEPLOYMENT, total, &deployments, &[], &selected)
 }

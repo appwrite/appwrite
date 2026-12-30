@@ -62,6 +62,7 @@ fn find(limit: Option<i64>, offset: Option<i64>, order: &[(&str, OrderDirection)
         order_types: order.iter().map(|(_, t)| *t).collect(),
         cursor: Array::new(),
         cursor_direction: CursorDirection::After,
+        for_update: false,
         for_permission: PermissionType::Read,
     }
 }
@@ -121,6 +122,20 @@ mod shape {
              AS `page_ids` STRAIGHT_JOIN `db`.`ns_items` AS `table_main` ON `table_main`.`_id` = `page_ids`.`page_id` \
              WHERE `table_main`._tenant IN (?) ORDER BY `_id` {order}"
         )
+    }
+
+    #[utopia_async::test]
+    async fn a_bulk_delete_rechecks_the_whole_batch_in_one_locking_statement() {
+        for engine in [Engine::MariaDb, Engine::MySql, Engine::Postgres, Engine::Sqlite] {
+            let queries = vec![Query::equal("$sequence", [1, 2]), Query::equal("$id", ["a", "b"])];
+            let mut options = find(Some(2), None, SEQUENCE_ASC);
+            options.for_permission = PermissionType::Delete;
+            let initial = statement(engine, true, queries.clone(), options.clone()).await;
+            assert!(!initial.contains("FOR UPDATE"), "{initial}");
+            options.for_update = true;
+            let locked = statement(engine, true, queries, options).await;
+            assert_eq!(locked.contains("FOR UPDATE"), engine != Engine::Sqlite, "{locked}");
+        }
     }
 
     #[utopia_async::test]

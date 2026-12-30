@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Unit\Migration\Version;
 
 use Appwrite\Alert\Escalations;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Migration\Version\V25;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\None as NoCache;
@@ -16,12 +18,28 @@ use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Index;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Migration\Resource;
 
 final class V25Test extends TestCase
 {
+    private string|false $masterKey = false;
+
+    protected function setUp(): void
+    {
+        // The console's run gives the console its key, which needs the master key
+        $this->masterKey = \getenv('_APP_OPENSSL_KEY_V3');
+        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
+    }
+
+    protected function tearDown(): void
+    {
+        \putenv($this->masterKey === false ? '_APP_OPENSSL_KEY_V3' : '_APP_OPENSSL_KEY_V3=' . $this->masterKey);
+    }
+
     public function testPreservesLegacyResourceWhenInternalIdsCannotBeResolved(): void
     {
         $migration = new class () extends V25 {
@@ -294,7 +312,7 @@ final class V25Test extends TestCase
         $database->create();
 
         // These collections did not exist on 2.5.0. Seed its schema before running the upgrade.
-        $added = ['videos', 'videosTimelines', 'videosRenditions', 'videosRenditionsSegments', 'videosProfiles', 'videosCaptions', 'videosCaptionsSegments'];
+        $added = ['videos', 'videosTimelines', 'videosRenditions', 'videosRenditionsSegments', 'videosProfiles', 'videosCaptions', 'videosCaptionsSegments', 'videosDrmProviders', 'videosDrmKeys'];
         $collections = Config::getParam('collections', [])['projects'];
         foreach ($collections as $id => $collection) {
             if (\in_array($id, $added, true) || ($collection['$collection'] ?? null) !== Database::METADATA) {
@@ -402,6 +420,157 @@ final class V25Test extends TestCase
             $database->getCollection('videosRenditionsSegments')->getAttribute('attributes', [])
         );
         $this->assertContains('size', $attributes);
+    }
+
+    public function testAddsVideoProtectionToProjectFromPreviousRelease(): void
+    {
+        $authorization = new Authorization();
+        $database = new Database(new Memory(), new Cache(new NoCache()));
+        // Empty namespace: this Memory database is dedicated, so encrypt uses the server key.
+        $database
+            ->setAuthorization($authorization)
+            ->setDatabase('migrationTests')
+            ->setNamespace('');
+        $database->create();
+
+        // A project created on 2.8.2 has videos and renditions with no protection or encryption
+        // on them, and neither DRM collection.
+        $created = ['videosDrmProviders', 'videosDrmKeys'];
+        $added = ['videos' => 'protection', 'videosRenditions' => 'encryption'];
+        $collections = Config::getParam('collections', [])['projects'];
+        foreach ($collections as $id => $collection) {
+            if (\in_array($id, $created, true) || ($collection['$collection'] ?? null) !== Database::METADATA) {
+                continue;
+            }
+            $attributes = isset($added[$id])
+                ? \array_filter($collection['attributes'], static fn (Attribute $attribute): bool => $attribute->key !== $added[$id])
+                : $collection['attributes'];
+            $database->createCollection(Collection::create(
+                id: $id,
+                attributes: \array_values($attributes),
+                indexes: \array_values($collection['indexes']),
+            ));
+        }
+        $database->createCollection(Collection::create(id: 'audit'));
+
+        $uploaded = $authorization->skip(fn () => $database->createDocument('videos', new Document([
+            '$id' => 'uploaded-before',
+            'bucketId' => 'bucket',
+            'fileId' => 'file',
+            'name' => 'Uploaded before the upgrade',
+        ])));
+        $authorization->skip(fn () => $database->createDocument('videosRenditions', new Document([
+            '$id' => 'encoded-before',
+            'videoId' => $uploaded->getId(),
+            'videoInternalId' => $uploaded->getSequence(),
+            'output' => 'cmaf',
+            'status' => 'ready',
+        ])));
+
+        $migration = new V25();
+        $migration->setProject(new Document(['$id' => 'project', '$sequence' => '1']), $database, $database, $authorization);
+        $migration->execute();
+        $migration->execute();
+
+        foreach ($created as $collection) {
+            $this->assertInstanceOf(Collection::class, $database->findCollection($collection), $collection);
+        }
+        foreach ($added as $collection => $attribute) {
+            $attributes = \array_map(
+                fn (Document $attribute) => $attribute->getId(),
+                $database->getCollection($collection)->getAttribute('attributes', [])
+            );
+            $this->assertContains($attribute, $attributes, $collection);
+        }
+
+        $keys = $database->getCollection('videosDrmKeys');
+        $keyAttributes = [];
+        foreach ($keys->getAttribute('attributes', []) as $attribute) {
+            $keyAttributes[$attribute->getId()] = $attribute;
+        }
+        foreach (['videoId', 'videoInternalId', 'scheme', 'kid', 'value', 'iv'] as $attribute) {
+            $this->assertArrayHasKey($attribute, $keyAttributes, $attribute);
+        }
+        $this->assertContains('encrypt', $keyAttributes['value']->getAttribute('filters', []));
+        $schemeIndex = null;
+        foreach ($keys->getAttribute('indexes', []) as $index) {
+            if ($index->getId() === '_key_video_scheme') {
+                $schemeIndex = $index;
+                break;
+            }
+        }
+        $this->assertNotNull($schemeIndex);
+        $this->assertSame('unique', $schemeIndex->getAttribute('type'));
+        $this->assertSame(['videoInternalId', 'scheme'], $schemeIndex->getAttribute('attributes'));
+
+        // What was there before the upgrade is kept, and reads as it is: in the clear.
+        $video = $authorization->skip(fn () => $database->getDocument('videos', 'uploaded-before'));
+        $this->assertSame('Uploaded before the upgrade', $video->getAttribute('name'));
+        $this->assertSame('none', $video->getAttribute('protection', 'none'));
+        $rendition = $authorization->skip(fn () => $database->getDocument('videosRenditions', 'encoded-before'));
+        $this->assertSame('ready', $rendition->getAttribute('status'));
+        $this->assertSame('', $rendition->getAttribute('encryption', ''));
+
+        // A protected video, an encrypted rendition, a provider and a content key can be stored from now on.
+        $protected = $authorization->skip(fn () => $database->createDocument('videos', new Document([
+            '$id' => 'uploaded-after',
+            'bucketId' => 'bucket',
+            'fileId' => 'file',
+            'name' => 'Uploaded after the upgrade',
+            'protection' => 'drm',
+        ])));
+        $this->assertSame('drm', $protected->getAttribute('protection'));
+        $encrypted = $authorization->skip(fn () => $database->createDocument('videosRenditions', new Document([
+            '$id' => 'encoded-after',
+            'videoId' => $protected->getId(),
+            'videoInternalId' => $protected->getSequence(),
+            'output' => 'cmaf',
+            'status' => 'ready',
+            'encryption' => 'cbcs',
+        ])));
+        $this->assertSame('cbcs', $encrypted->getAttribute('encryption'));
+        $provider = $authorization->skip(fn () => $database->createDocument('videosDrmProviders', new Document([
+            '$id' => 'axinom',
+            'name' => 'Axinom',
+            'provider' => 'axinom',
+            'enabled' => true,
+        ])));
+        $this->assertTrue($provider->getAttribute('enabled'));
+        $key = $authorization->skip(fn () => $database->createDocument('videosDrmKeys', new Document([
+            '$id' => 'cmaf-key',
+            'videoId' => $protected->getId(),
+            'videoInternalId' => $protected->getSequence(),
+            'scheme' => 'cbcs',
+            'kid' => '9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e',
+            'value' => '6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c',
+            'iv' => 'd58ce954203b7c9a9a9d467f59839249',
+        ])));
+        $stored = $authorization->skip(fn () => $database->getDocument('videosDrmKeys', $key->getId()));
+        $this->assertSame('cbcs', $stored->getAttribute('scheme'));
+        $this->assertSame('6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c', $stored->getAttribute('value'));
+        // Dedicated database: the column holds the server-key envelope, and a read decrypts it.
+        $database->purgeCachedDocument('videosDrmKeys', $key->getId());
+        $raw = $authorization->skip(fn () => $database->skipFilters(
+            fn () => $database->getDocument('videosDrmKeys', $key->getId()),
+            ['encrypt'],
+        ))->getAttribute('value');
+        $envelope = \json_decode(\is_string($raw) ? $raw : '', true);
+        $this->assertIsArray($envelope);
+        $this->assertSame(['data', 'method', 'iv', 'tag', 'version'], \array_keys($envelope));
+        $this->assertSame('aes-128-gcm', $envelope['method']);
+        $this->assertStringNotContainsString('6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c', (string) $raw);
+        try {
+            $authorization->skip(fn () => $database->createDocument('videosDrmKeys', new Document([
+                '$id' => 'cmaf-key-again',
+                'videoId' => $protected->getId(),
+                'videoInternalId' => $protected->getSequence(),
+                'scheme' => 'cbcs',
+                'kid' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                'value' => 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            ])));
+            $this->fail('A second cbcs key for the same video must not be stored');
+        } catch (Duplicate) {
+        }
     }
 
     public function testAddsReviewPerformanceIndexesToExistingCollections(): void
@@ -645,13 +814,18 @@ final class V25Test extends TestCase
             ],
         ));
 
+        // The console migrates last and gives the platform's projects their keys
+        $this->givePlatformKeyCollections($database);
         $migration = new class ($database) extends V25 {
             public function __construct(Database $database)
             {
                 $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
                 $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
                 $this->collections = ['console' => [
-                    'projects' => ['$collection' => Database::METADATA, '$id' => 'projects', 'attributes' => [], 'indexes' => []],
+                    'projects' => ['$collection' => Database::METADATA, '$id' => 'projects', 'attributes' => [
+                        Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
+                    ], 'indexes' => []],
                 ]];
             }
         };
@@ -663,10 +837,52 @@ final class V25Test extends TestCase
             \ob_end_clean();
         }
 
-        $this->assertSame(['name'], \array_map(
+        $this->assertSame(['name', 'encryptionKeyVersion'], \array_map(
             fn (Attribute $attribute): string => $attribute->key,
             $database->getCollection('projects')->attributes()
         ));
+    }
+
+    public function testCreatesProjectKeysForAConsoleFromPreviousRelease(): void
+    {
+        $authorization = new Authorization();
+        $authorization->disable();
+        $database = new Database(new Memory(), new Cache(new NoCache()));
+        $database
+            ->setAuthorization($authorization)
+            ->setDatabase('migrationTests')
+            ->setNamespace('v25_' . \uniqid());
+        $database->create();
+
+        // CE's own schema, not the merged Config an extending image adds to
+
+        $schema = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projectKeys'];
+        // The console migrates last and gives the platform's projects their keys
+        $this->givePlatformKeyCollections($database, keys: false);
+        $migration = new class ($database, $schema) extends V25 {
+            public function __construct(Database $database, array $schema)
+            {
+                $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
+                $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
+                $this->collections = ['console' => ['projectKeys' => $schema]];
+            }
+        };
+
+        \ob_start();
+        try {
+            $migration->execute();
+            $migration->execute();
+        } finally {
+            \ob_end_clean();
+        }
+
+        $projectKeys = $database->getCollection('projectKeys');
+        $this->assertSame(
+            \array_map(fn (Attribute $attribute): string => $attribute->key, $schema['attributes']),
+            \array_map(fn (Attribute $attribute): string => $attribute->key, $projectKeys->attributes())
+        );
+        $this->assertSame(['_key_project_version'], \array_map(fn (Index $index): string => $index->key, $projectKeys->indexes()));
     }
 
     public function testReadsTheExpiryOfCertificatesIssuedBeforeTheRelease(): void
@@ -706,10 +922,13 @@ final class V25Test extends TestCase
             $database->createDocument('certificates', new Document(['$id' => \md5($domain), 'domain' => $domain, 'attempts' => 5, 'logs' => '']));
         }
 
+        // The console migrates last and gives the platform's projects their keys
+        $this->givePlatformKeyCollections($database);
         $migration = new class ($database, $certificates) extends V25 {
             public function __construct(Database $database, array $certificates)
             {
                 $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
                 $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
                 $this->collections = ['console' => ['certificates' => $certificates]];
             }
@@ -747,7 +966,11 @@ final class V25Test extends TestCase
         foreach (['monitors', 'schedules'] as $id) {
             $database->createCollection(Collection::create(
                 id: $id,
-                attributes: \array_values($collections[$id]['attributes']),
+                // Not a schedule's encrypted data, which would need the project keys of a platform database
+                attributes: \array_values(\array_filter(
+                    $collections[$id]['attributes'],
+                    static fn (Attribute $attribute): bool => !\in_array('encrypt', $attribute->filters, true)
+                )),
                 indexes: \array_values($collections[$id]['indexes']),
             ));
         }
@@ -785,10 +1008,13 @@ final class V25Test extends TestCase
             'alertsUnsubscribed' => ['egress', 'type:usage'],
         ]));
 
+        // The console migrates last and gives the platform's projects their keys
+        $this->givePlatformKeyCollections($database);
         $migration = new class ($database) extends V25 {
             public function __construct(Database $database)
             {
                 $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
                 $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
                 $this->collections = ['console' => []];
             }
@@ -866,10 +1092,13 @@ final class V25Test extends TestCase
             'teamInternalId' => '3',
         ]));
 
+        // The console migrates last and gives the platform's projects their keys
+        $this->givePlatformKeyCollections($database);
         $migration = new class ($database) extends V25 {
             public function __construct(Database $database)
             {
                 $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
                 $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
                 $this->collections = ['console' => []];
             }
@@ -957,5 +1186,213 @@ final class V25Test extends TestCase
         );
 
         $this->assertContains('_key_expire', $indexKeys);
+    }
+
+    public function testGivesTheConsoleThenEachProjectWithoutAKeyItsFirstKey(): void
+    {
+        $this->withMasterKey(function (): void {
+            $database = $this->platformWithProjects(['old' => 0, 'new' => 1], withKeys: true);
+            $projectKeys = new Keys($database, new Env());
+            $new = $database->getDocument('projects', 'new');
+            $projectKeys->create($new, 1);
+
+            $this->migrateConsole($database);
+
+            $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+            $old = $database->getDocument('projects', 'old');
+            $this->assertSame(32, \strlen($projectKeys->get($console, 1)));
+            $this->assertSame(32, \strlen($projectKeys->get($old, 1)));
+            $this->assertSame(1, $old->getAttribute('encryptionKeyVersion'));
+            // The console's key is made before any project's
+            $this->assertLessThan(
+                (int) $database->getDocument('projectKeys', $old->getSequence() . '-1')->getSequence(),
+                (int) $database->getDocument('projectKeys', 'console-1')->getSequence(),
+            );
+            // A project that has its key keeps it, and gets no other
+            $this->assertCount(1, $database->find('projectKeys', [Query::equal('projectId', ['new'])]));
+        });
+    }
+
+    public function testARerunKeepsEveryKeyAndFinishesAnInterruptedRun(): void
+    {
+        $this->withMasterKey(function (): void {
+            // A run stopped after the project's key and before its version
+            $database = $this->platformWithProjects(['old' => 0], withKeys: true);
+            $projectKeys = new Keys($database, new Env());
+            $old = $database->getDocument('projects', 'old');
+            $projectKeys->create($old, 1);
+            $key = $projectKeys->get($old, 1);
+
+            $this->migrateConsole($database);
+            $console = $projectKeys->get(new Document(['$id' => 'console', '$sequence' => 'console']), 1);
+            $this->migrateConsole($database);
+
+            $this->assertSame($key, $projectKeys->get($old, 1));
+            $this->assertSame($console, $projectKeys->get(new Document(['$id' => 'console', '$sequence' => 'console']), 1));
+            $this->assertSame(1, $database->getDocument('projects', 'old')->getAttribute('encryptionKeyVersion'));
+            $this->assertSame(2, $database->count('projectKeys'));
+        });
+    }
+
+    public function testWithoutTheMasterKeyTheMigrationFails(): void
+    {
+        $database = $this->platformWithProjects(['old' => 0]);
+
+        $this->withMasterKey(function () use ($database): void {
+            \putenv('_APP_OPENSSL_KEY_V3');
+
+            try {
+                $this->migrateConsole($database);
+                $this->fail('A migration without _APP_OPENSSL_KEY_V3 must fail');
+            } catch (\RuntimeException $error) {
+                $this->assertStringContainsString('_APP_OPENSSL_KEY_V3', $error->getMessage());
+            }
+        });
+
+        $this->assertSame(0, $database->count('projectKeys'));
+        $this->assertSame(0, $database->getDocument('projects', 'old')->getAttribute('encryptionKeyVersion'));
+    }
+
+    public function testWithAnotherMasterKeyTheMigrationFailsAndKeepsTheKeys(): void
+    {
+        $this->withMasterKey(function (): void {
+            $database = $this->platformWithProjects(['old' => 0], withKeys: true);
+            $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+            (new Keys($database, new Env()))->create($console, 1);
+            $wrapped = $database->getDocument('projectKeys', 'console-1')->getAttribute('wrappedKey');
+            \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
+
+            try {
+                $this->migrateConsole($database);
+                $this->fail('A key that does not open must fail the migration');
+            } catch (\UnexpectedValueException $error) {
+                $this->assertSame('Key version 1 of project console exists and does not open.', $error->getMessage());
+            }
+
+            $this->assertSame($wrapped, $database->getDocument('projectKeys', 'console-1')->getAttribute('wrappedKey'));
+            $this->assertSame(1, $database->count('projectKeys'));
+            $this->assertSame(0, $database->getDocument('projects', 'old')->getAttribute('encryptionKeyVersion'));
+        });
+    }
+
+    public function testAProjectKeyAndItsVersionAreWrittenTogether(): void
+    {
+        $this->withMasterKey(function (): void {
+            // Without the attribute the version write fails, and the key must roll back with it
+            $database = $this->platformWithProjects(['old' => 0], withVersion: false);
+
+            try {
+                $this->migrateConsole($database, withVersion: false);
+                $this->fail('The version write must fail the migration');
+            } catch (\Throwable $error) {
+                $this->assertNotInstanceOf(\UnexpectedValueException::class, $error);
+            }
+
+            $this->assertTrue($database->getDocument('projectKeys', $database->getDocument('projects', 'old')->getSequence() . '-1')->isEmpty());
+        });
+    }
+
+    /**
+     * The platform collections the console's key step reads, for a test about another step: `projects` if it has none,
+     * and `projectKeys` unless the migration is to create it.
+     */
+    private function givePlatformKeyCollections(Database $database, bool $keys = true): void
+    {
+        try {
+            $database->createCollection(Collection::create(id: 'projects', attributes: [
+                Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
+            ]));
+        } catch (Duplicate) {
+        }
+
+        if ($keys) {
+            $schema = (static fn (): array => include __DIR__ . '/../../../../app/config/collections.php')()['console']['projectKeys'];
+            $database->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
+        }
+    }
+
+    /**
+     * Runs `$test` with a fresh `_APP_OPENSSL_KEY_V3`, then restores the environment.
+     */
+    private function withMasterKey(callable $test): void
+    {
+        $previous = \getenv('_APP_OPENSSL_KEY_V3');
+        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
+
+        try {
+            $test();
+        } finally {
+            \putenv($previous === false ? '_APP_OPENSSL_KEY_V3' : '_APP_OPENSSL_KEY_V3=' . $previous);
+        }
+    }
+
+    /**
+     * A platform database from the previous release: projects with their key versions, and projectKeys only with `$withKeys`.
+     *
+     * @param array<string, int> $projects
+     */
+    private function platformWithProjects(array $projects, bool $withVersion = true, bool $withKeys = false): Database
+    {
+        $authorization = new Authorization();
+        $authorization->disable();
+        $database = (new Database(new Memory(), new Cache(new NoCache())))
+            ->setAuthorization($authorization)
+            ->setDatabase('migrationTests')
+            ->setNamespace('v25_' . \uniqid());
+        $database->create();
+        $database->createCollection(Collection::create(
+            id: 'projects',
+            attributes: \array_merge(
+                [Attribute::string(key: 'name', size: 128)],
+                $withVersion ? [Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false)] : [],
+            ),
+        ));
+
+        foreach ($projects as $id => $version) {
+            $database->createDocument('projects', new Document(\array_merge(
+                ['$id' => $id, 'name' => $id],
+                $withVersion ? ['encryptionKeyVersion' => $version] : [],
+            )));
+        }
+
+        // A key made before this migration ran, which only a stack that has the collection can hold
+        if ($withKeys) {
+            $schema = (static fn (): array => include __DIR__ . '/../../../../app/config/collections.php')()['console']['projectKeys'];
+            $database->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
+        }
+
+        return $database;
+    }
+
+    /**
+     * Runs V25 for the console, which migrates last, on `$database` as its platform database.
+     */
+    private function migrateConsole(Database $database, bool $withVersion = true): void
+    {
+        // CE's own schema, not the merged Config an extending image adds to
+        $schema = (static fn (): array => include __DIR__ . '/../../../../app/config/collections.php')()['console'];
+        $collections = ['projectKeys' => $schema['projectKeys']];
+        if ($withVersion) {
+            $collections['projects'] = ['$collection' => Database::METADATA, '$id' => 'projects', 'attributes' => [
+                Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
+            ], 'indexes' => []];
+        }
+
+        $migration = new class ($database, $collections) extends V25 {
+            public function __construct(Database $database, array $collections)
+            {
+                $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
+                $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
+                $this->collections = ['console' => $collections];
+            }
+        };
+
+        \ob_start();
+        try {
+            $migration->execute();
+        } finally {
+            \ob_end_clean();
+        }
     }
 }

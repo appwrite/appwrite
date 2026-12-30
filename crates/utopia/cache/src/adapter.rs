@@ -104,6 +104,12 @@ pub trait Adapter: Send + Sync {
         false
     }
 
+    /// Whether a purge currently prevents a leased refill. A hint for
+    /// readers deciding whether to wait for another reader's fill.
+    fn refill_blocked(&self, _key: &str) -> impl Future<Output = Result<bool>> + Send {
+        std::future::ready(Ok(false))
+    }
+
     /// The key's version: an opaque identity, created when the key has none,
     /// replaced by every write and dropped by every purge. Fails with
     /// [`Error::Unavailable`](crate::Error::Unavailable) without version support.
@@ -232,6 +238,8 @@ pub trait DynAdapter: Send + Sync {
     fn dyn_save_many<'a>(&'a self, key: &'a str, data: &'a Fields, ttl: i64) -> BoxFuture<'a, Result<bool>>;
     /// Object-safe [`Adapter::supports_versioning`].
     fn dyn_supports_versioning(&self) -> bool;
+    /// Object-safe [`Adapter::refill_blocked`].
+    fn dyn_refill_blocked<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<bool>>;
     /// Object-safe [`Adapter::version`].
     fn dyn_version<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<String>>;
     /// Object-safe [`Adapter::load_versioned`].
@@ -307,6 +315,9 @@ impl<A: Adapter> DynAdapter for A {
     }
     fn dyn_supports_versioning(&self) -> bool {
         self.supports_versioning()
+    }
+    fn dyn_refill_blocked<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(self.refill_blocked(key))
     }
     fn dyn_version<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<String>> {
         Box::pin(self.version(key))
@@ -392,6 +403,9 @@ impl Adapter for dyn DynAdapter {
     fn supports_versioning(&self) -> bool {
         self.dyn_supports_versioning()
     }
+    async fn refill_blocked(&self, key: &str) -> Result<bool> {
+        self.dyn_refill_blocked(key).await
+    }
     async fn version(&self, key: &str) -> Result<String> {
         self.dyn_version(key).await
     }
@@ -465,6 +479,9 @@ macro_rules! forward {
             }
             fn supports_versioning(&self) -> bool {
                 (**self).supports_versioning()
+            }
+            fn refill_blocked(&self, key: &str) -> impl Future<Output = Result<bool>> + Send {
+                (**self).refill_blocked(key)
             }
             fn version(&self, key: &str) -> impl Future<Output = Result<String>> + Send {
                 (**self).version(key)

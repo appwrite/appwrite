@@ -160,7 +160,13 @@ function corsHeaders(route: Route): Record<string, string> {
  */
 async function mockAppwriteApi(
   page: Page,
-  options: { frameworks?: unknown[]; func?: Record<string, unknown> } = {},
+  options: {
+    frameworks?: unknown[]
+    func?: Record<string, unknown>
+    detectedFramework?: string
+    /** Holds the framework list until this resolves. */
+    frameworksReady?: Promise<void>
+  } = {},
 ) {
   const frameworks = options.frameworks ?? [EXPRESS]
   const calls = {
@@ -190,6 +196,7 @@ async function mockAppwriteApi(
 
     if (apiPath === '/functions/frameworks') {
       calls.lists.push(request)
+      await options.frameworksReady
       return json(200, { total: frameworks.length, frameworks })
     }
     if (apiPath === '/functions/runtimes')
@@ -221,6 +228,7 @@ async function mockAppwriteApi(
         runtime: 'node-22',
         entrypoint: 'index.js',
         commands: 'npm install',
+        framework: options.detectedFramework ?? '',
         variables: [],
       })
     if (apiPath === '/functions/specifications')
@@ -533,6 +541,62 @@ test.describe('function framework picker (mocked API)', () => {
 
     await expect(page.locator('#entrypoint')).toHaveValue('server.js')
     await expect(page.locator('#commands')).toHaveValue('npm install')
+  })
+
+  test('picks the framework detection found in the Git flow', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, {
+      frameworks: [EXPRESS, NESTJS],
+      detectedFramework: 'nestjs',
+    })
+    await openRepositoryCreate(page)
+
+    await expect(frameworkSelect(page)).toHaveText('NestJS', {
+      timeout: 30_000,
+    })
+    await page.getByRole('button', { name: 'Build', exact: true }).click()
+    await expect(page.locator('#entrypoint')).toHaveValue(NESTJS.entrypoint)
+    await expect(page.locator('#commands')).toHaveValue(NESTJS.installCommand)
+  })
+
+  test('picks the detected framework once the list loads after detection', async ({
+    page,
+  }) => {
+    let releaseFrameworks = () => {}
+    const frameworksReady = new Promise<void>((resolve) => {
+      releaseFrameworks = resolve
+    })
+    await mockAppwriteApi(page, {
+      frameworks: [EXPRESS, NESTJS],
+      detectedFramework: 'nestjs',
+      frameworksReady,
+    })
+    const detection = page.waitForResponse((response) =>
+      response.url().includes('/detections'),
+    )
+    await openRepositoryCreate(page)
+    await detection
+
+    releaseFrameworks()
+
+    await expect(frameworkSelect(page)).toHaveText('NestJS', {
+      timeout: 30_000,
+    })
+    await page.getByRole('button', { name: 'Build', exact: true }).click()
+    await expect(page.locator('#entrypoint')).toHaveValue(NESTJS.entrypoint)
+    await expect(page.locator('#commands')).toHaveValue(NESTJS.installCommand)
+  })
+
+  test('keeps the built-in server when detection finds no known framework', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, { detectedFramework: 'flask' })
+    await openRepositoryCreate(page)
+    await page.getByRole('button', { name: 'Build', exact: true }).click()
+    await expect(page.locator('#entrypoint')).toHaveValue('index.js')
+
+    await expect(frameworkSelect(page)).toHaveText('Built-in server')
   })
 
   test('clears the defaults when None is picked again', async ({ page }) => {

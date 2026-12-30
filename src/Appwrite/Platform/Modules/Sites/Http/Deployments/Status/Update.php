@@ -6,6 +6,7 @@ use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\GitAction;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
+use Appwrite\Locking\Locks;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
@@ -15,6 +16,7 @@ use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Transaction as TransactionException;
+use Utopia\Database\Exception\Unconfirmed as UnconfirmedException;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Lock\Exception\Contention;
@@ -78,7 +80,7 @@ class Update extends Action
         Database $dbForProject,
         Event $queueForEvents,
         Deployments $deployments,
-        callable $locks,
+        Locks $locks,
         Document $project,
         Database $dbForPlatform,
         VcsFactory $vcsFactory,
@@ -108,18 +110,15 @@ class Update extends Action
             throw new Exception(Exception::BUILD_ALREADY_COMPLETED);
         }
 
-        $startTime = new \DateTime($deployment->getAttribute('buildStartedAt', 'now'));
-        $endTime = new \DateTime('now');
-        $duration = $endTime->getTimestamp() - $startTime->getTimestamp();
-
         // Write under the Jobs worker's per-deployment lock: its handlers
         // read-modify-write buildLogs, and an unserialized cancel write here
-        // loses the closing log line to an in-flight append.
-        $cancel = function () use ($dbForProject, $deployment, $duration) {
-            try {
-                return $dbForProject->updateDocument('deployments', $deployment->getId(), new Document($this->cancel($deployment, $duration)));
-            } catch (TransactionException) {
-                $deployment = $dbForProject->getDocument('deployments', $deployment->getId());
+        // loses the closing log line to an in-flight append. Read under it too:
+        // the handler waited for may have added log lines or completed the build.
+        $cancel = function () use ($dbForProject, $deploymentId) {
+            $isRetry = false;
+
+            while (true) {
+                $deployment = $dbForProject->getDocument('deployments', $deploymentId);
 
                 if ($deployment->isEmpty()) {
                     throw new Exception(Exception::DEPLOYMENT_NOT_FOUND);
@@ -129,16 +128,25 @@ class Update extends Action
                     throw new Exception(Exception::BUILD_ALREADY_COMPLETED);
                 }
 
-                if ($deployment->getAttribute('status') !== 'canceled') {
-                    $deployment = $dbForProject->updateDocument('deployments', $deployment->getId(), new Document($this->cancel($deployment, $duration)));
+                // The write before was stored after all.
+                if ($isRetry && $deployment->getAttribute('status') === 'canceled') {
+                    return $deployment;
                 }
 
-                return $deployment;
+                try {
+                    return $dbForProject->updateDocument('deployments', $deploymentId, new Document($this->cancel($deployment)));
+                } catch (TransactionException | UnconfirmedException $error) {
+                    if ($isRetry) {
+                        throw $error;
+                    }
+
+                    $isRetry = true;
+                }
             }
         };
 
         try {
-            $deployment = $locks(Deployments::lock($project->getSequence(), $deploymentId), 30, $cancel, 10.0);
+            $deployment = $locks->withLock(Deployments::lock($project->getSequence(), $deploymentId), 30, $cancel, 10.0);
         } catch (Contention) {
             $deployment = $cancel();
         }
@@ -165,15 +173,18 @@ class Update extends Action
      *
      * @return array<string, mixed>
      */
-    private function cancel(Document $deployment, int $duration): array
+    private function cancel(Document $deployment): array
     {
+        $startTime = new \DateTime($deployment->getAttribute('buildStartedAt', 'now'));
+        $endTime = new \DateTime('now');
         $logs = $deployment->getAttribute('buildLogs', '') . "\033[90m[" . \date('H:i:s') . "] \033[90m[\033[0mappwrite\033[90m]\033[33m Build has been canceled. \033[0m\n";
 
         return [
             'buildEndedAt' => DateTime::now(),
-            'buildDuration' => $duration,
+            'buildDuration' => $endTime->getTimestamp() - $startTime->getTimestamp(),
             'status' => 'canceled',
-            'buildLogs' => \substr($logs, -APP_LOG_LENGTH_LIMIT),
+            // The byte cut can split a multibyte character, which MySQL rejects.
+            'buildLogs' => \mb_scrub(\substr($logs, -APP_LOG_LENGTH_LIMIT), 'UTF-8'),
         ];
     }
 }

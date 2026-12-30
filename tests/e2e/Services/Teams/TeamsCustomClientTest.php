@@ -13,7 +13,6 @@ use Utopia\Database\Id;
 final class TeamsCustomClientTest extends Scope
 {
     use TeamsBase;
-    use TeamsBaseClient;
     use ProjectCustom;
     use SideClient;
 

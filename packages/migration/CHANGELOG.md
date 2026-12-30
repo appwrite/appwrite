@@ -9,9 +9,12 @@
 - The Appwrite source's SDK client is `Sources\Appwrite\Client`, a subclass of the SDK client, and it never follows
   redirects: a 3xx response throws, except for `location` responses, which return the redirect target.
 - Requires `appwrite/appwrite` `^30.4.0` and no longer requires `utopia-php/dsn`, which nothing used.
+- Requires `utopia-php/database` `^10.6.3` and `utopia-php/query` `^0.8.0`.
 
 ### Added
 
+- `Sources\Appwrite::report()` takes a `timeout`. A report that runs out of time returns the counts it finished and names
+  the other requested resources under `incomplete`.
 - `NHost::getDatabaseHost()` returns the Postgres host the source connects to (Supabase returns its configured host),
   so a caller can check where it resolves before connecting.
 - `NHost::setDatabaseAddress()` connects to the database host on a given address (libpq `hostaddr`), so the
@@ -33,6 +36,9 @@
   keeps both when its plan changes, so copying it across plans hit this. Each change is recorded as a warning naming
   what was asked for. Specifications are listed once per run, and a destination that cannot list them is sent the
   specification as before.
+- The Appwrite destination skips an index whose column is not in the table and records a warning naming both, instead of
+  failing the migration. A source can keep such an index after its column is gone. A column that fails to import still
+  fails the migration with its own error.
 - The Appwrite destination creates every site with its own framework. SvelteKit and Jaspr sites were created as `other`,
   which refuses the `ssr` adapter, so server-rendered ones failed with every variable and deployment that belongs to
   them, and static SvelteKit sites changed framework. A framework the SDK does not know now fails the site instead of

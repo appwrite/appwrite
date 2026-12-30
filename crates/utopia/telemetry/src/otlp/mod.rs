@@ -176,6 +176,12 @@ impl OpenTelemetry {
             .with_resource(resource)
             .with_reader(PeriodicReader::builder(exporter).with_interval(EXPORT_INTERVAL).build())
             .build();
+        Self::from_provider(provider)
+    }
+
+    /// Shares an existing meter provider and its readers. The caller that owns
+    /// the provider remains responsible for installing it and shutting it down.
+    pub fn from_provider(provider: SdkMeterProvider) -> Self {
         let meter = provider.meter_with_scope(InstrumentationScope::builder(SCOPE).build());
         OpenTelemetry {
             inner: Arc::new(Inner {
@@ -185,6 +191,12 @@ impl OpenTelemetry {
                 instruments: Mutex::new(Vec::new()),
             }),
         }
+    }
+
+    /// Makes this the process's meter provider, so libraries that record into the global one
+    /// export here too. Instruments a library made earlier stay where they were.
+    pub fn install(&self) {
+        opentelemetry::global::set_meter_provider(self.inner.provider.clone());
     }
 
     /// Exports what is left and stops the reader. Returns whether the export succeeded.

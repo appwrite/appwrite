@@ -188,7 +188,7 @@ final class MeterTest extends TestCase
      */
     private function registry(): array
     {
-        return include __DIR__ . '/../../../app/config/alerts.php';
+        return \json_decode((string) \file_get_contents(__DIR__ . '/../../../app/config/alerts.json'), true, 512, JSON_THROW_ON_ERROR);
     }
 
     private function rule(string $metric, string $resourceType): Document

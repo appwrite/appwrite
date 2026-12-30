@@ -6,7 +6,9 @@ mod support;
 use std::sync::Arc;
 
 use serde_json::json;
-use support::{ADA, ADMIN, BOB, CY, Commands, DEVICE, fake_redis, get, platform, pools, remove_databases, seed, send};
+use support::{
+    ADA, ADMIN, BOB, CY, Commands, DEVICE, fake_redis, get, key, platform, pools, remove_databases, seed, send,
+};
 use utopia_cache::Memory;
 
 /// A platform over the databases of `test`, with project `p1`'s `auths`.
@@ -130,6 +132,12 @@ async fn a_session_reads_its_identities_memberships_passkeys_and_factors() {
     assert_eq!(passkeys.body["total"], 1);
     assert_eq!(passkeys.body["passkeys"][0]["$id"], "k1");
     assert_eq!(get(&platform, "/v1/account/passkeys/k1", &[ADA]).await.body["$id"], "k1");
+    // A project key is no user, so it owns none of either.
+    let key = key(&["account"]);
+    for route in ["identities", "passkeys"] {
+        let keyed = get(&platform, &format!("/v1/account/{route}"), &[("x-appwrite-key", &key)]).await;
+        assert_eq!((keyed.status, &keyed.body), (200, &json!({"total": 0, route: []})));
+    }
     for id in ["k2", "k3", "t1", "missing"] {
         let answer = get(&platform, &format!("/v1/account/passkeys/{id}"), &[ADA]).await;
         assert_eq!((answer.status, answer.kind()), (404, "user_passkey_not_found"), "{id}");
@@ -280,4 +288,64 @@ async fn a_route_php_keeps_is_not_served() {
         assert_eq!(answer.status, 404, "{method} {target}");
     }
     remove_databases("methods");
+}
+
+#[utopia_async::test]
+async fn a_rejected_access_update_keeps_the_stored_date_in_the_answer() {
+    use appwrite_core::database::{Project, documents::Attributes};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use utopia_database::{Database, Document, Value, database::Hook, event::Domain, hook::Lifecycle};
+
+    #[derive(Clone, Default)]
+    struct RejectUserUpdate(Arc<AtomicBool>);
+
+    #[async_trait::async_trait]
+    impl Lifecycle for RejectUserUpdate {
+        fn transactional(&self) -> bool {
+            true
+        }
+
+        async fn handle(&self, event: &Domain) -> utopia_database::Result<()> {
+            if let Domain::DocumentUpdated { collection, document } = event
+                && collection == "users"
+                && document.id() == "u1"
+            {
+                self.0.store(true, Ordering::Relaxed);
+                return Err(utopia_database::Error::database("user update rejected"));
+            }
+            Ok(())
+        }
+    }
+
+    impl appwrite_core::platform::Hooks for RejectUserUpdate {
+        fn project_handle(&self, _: &Project, db: &Database) -> appwrite_core::Result<()> {
+            db.add_hook(Hook::lifecycle(Arc::new(self.clone())))?;
+            Ok(())
+        }
+    }
+
+    let pools = pools("access-rejected").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let old = "2020-06-01T00:00:00.000+00:00";
+    let mut stamp = Document::default();
+    stamp.put("accessedAt", Value::from(old));
+    db.update_document("users", "u1", stamp).await.unwrap();
+    let reject = Arc::new(RejectUserUpdate::default());
+    let platform = support::platform_with(
+        &pools,
+        Arc::new(Memory::new()),
+        fake_redis(Commands::default()),
+        None,
+        "self-hosted",
+        reject.clone(),
+    )
+    .await
+    .module(&appwrite_account::Account);
+    let answer = get(&platform, "/v1/account", &[ADA]).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert!(reject.0.load(Ordering::Relaxed));
+    assert_eq!(answer.body["accessedAt"], old);
+    let user = db.get_document("users", "u1", Vec::new(), false).await.unwrap();
+    assert_eq!(user.datetime("accessedAt").unwrap().format_tz(), old);
+    remove_databases("access-rejected");
 }

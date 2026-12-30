@@ -1,5 +1,5 @@
-//! The mock OAuth2 provider's token and user endpoints (`Modules/Mock/Http/Mock/Tests/General/
-//! OAuth2/{Token,User}`): what the `mock` providers ([`crate::oauth2`]) talk to on
+//! The mock OAuth2 provider's token, user and JWKS endpoints (`Modules/Mock/Http/Mock/Tests/General/
+//! OAuth2/{Token,User,JWKS}`): what the `mock` providers ([`crate::oauth2`]) talk to on
 //! `http://localhost`, which in the Rust container is this process. The e2e suites sign in with
 //! them; the binary registers the module in development only.
 
@@ -7,7 +7,7 @@ use serde_json::{Value as Json, json};
 use utopia_http::{Response, StatusCode};
 use utopia_validators::object::{Text, WhiteList};
 
-use appwrite_core::platform::{Context, Group, Labels, Module, Route};
+use appwrite_core::platform::{Context, Group, Module, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::PUBLIC;
@@ -18,32 +18,37 @@ pub struct Mock;
 
 const GROUPS: &[Group] = &[Group::Mock];
 
-const fn route(path: &'static str, name: &'static str, action: appwrite_core::platform::Action) -> Route {
-    Route {
-        method: utopia_http::Method::GET,
-        path,
-        aliases: &[],
-        name,
-        namespace: "",
-        sdk_method: "",
-        scopes: PUBLIC,
-        event: None,
-        audit: None,
-        groups: GROUPS,
-        labels: Labels::NONE,
-        action,
+macro_rules! mock_route {
+    ($path:literal, $name:literal, $handler:ident) => {
+        appwrite_core::route!(
+            utopia_http::Method::GET, $path, namespace: "", name: $name, sdk: "",
+            scopes: PUBLIC, groups: GROUPS, labels: Labels::NONE, action: $handler,
+        )
+    };
+}
+
+mod http {
+    pub mod jwks {
+        pub mod get;
+    }
+    pub mod token {
+        pub mod get;
+    }
+    pub mod user {
+        pub mod get;
+    }
+    pub mod user_unverified {
+        pub mod get;
+    }
+    pub mod user_no_email {
+        pub mod get;
     }
 }
 
-pub const TOKEN: Route = route("/v1/mock/tests/general/oauth2/token", "getOAuth2Token", appwrite_core::action!(token));
-pub const USER: Route = route("/v1/mock/tests/general/oauth2/user", "getOAuth2User", appwrite_core::action!(user));
-pub const USER_UNVERIFIED: Route = route(
-    "/v1/mock/tests/general/oauth2/user-unverified",
-    "getOAuth2UserUnverified",
-    appwrite_core::action!(user_unverified),
-);
-pub const USER_NO_EMAIL: Route =
-    route("/v1/mock/tests/general/oauth2/user-no-email", "getOAuth2UserNoEmail", appwrite_core::action!(user_no_email));
+pub use http::{
+    jwks::get::ROUTE as JWKS, token::get::ROUTE as TOKEN, user::get::ROUTE as USER,
+    user_no_email::get::ROUTE as USER_NO_EMAIL, user_unverified::get::ROUTE as USER_UNVERIFIED,
+};
 
 impl Module for Mock {
     fn name(&self) -> &'static str {
@@ -51,7 +56,7 @@ impl Module for Mock {
     }
 
     fn routes(&self) -> Vec<Route> {
-        vec![TOKEN, USER, USER_UNVERIFIED, USER_NO_EMAIL]
+        vec![JWKS, TOKEN, USER, USER_UNVERIFIED, USER_NO_EMAIL]
     }
 }
 
@@ -64,6 +69,22 @@ fn mock(message: &'static str) -> Error {
 fn respond(payload: &Json) -> Response {
     let body = php_std::json::to_string(payload, php_std::json::Flags::NONE).unwrap_or_default();
     Response::json_bytes(StatusCode::OK, body.into_bytes())
+}
+
+/// The PHP mock publishes the public part of its signing key when it issues a token.
+pub async fn jwks(context: &mut Context) -> Result<Response> {
+    let key = context
+        .state
+        .cache
+        .load("oidc-mock-public-jwk", 86_400, "")
+        .await
+        .map_err(|_| mock("Mock public key unavailable"))?
+        .ok_or_else(|| mock("Mock public key unavailable"))?
+        .to_json();
+    Ok(respond(&json!({"keys": [{
+        "kty": "RSA", "use": "sig", "alg": "RS256",
+        "kid": key["kid"], "n": key["n"], "e": key["e"],
+    }]})))
 }
 
 /// `GET /v1/mock/tests/general/oauth2/token`: the tokens for code `abcdef` or refresh token

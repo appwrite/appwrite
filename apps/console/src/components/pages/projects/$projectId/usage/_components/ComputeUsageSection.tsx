@@ -19,6 +19,7 @@ import {
   COMPUTE_FUNCTION_GB_HOURS_DESCRIPTION,
   COMPUTE_FUNCTIONS_DOCS_HREF,
   COMPUTE_GB_HOURS_DESCRIPTION,
+  COMPUTE_SANDBOX_GB_HOURS_DESCRIPTION,
   COMPUTE_SITE_EXECUTIONS_DESCRIPTION,
   COMPUTE_SITE_GB_HOURS_DESCRIPTION,
   COMPUTE_SITES_DOCS_HREF,
@@ -32,12 +33,14 @@ import {
   useProjectFunctionExecutionsOverview,
   useProjectFunctionGbHoursOverview,
   useProjectGbHoursOverview,
+  useProjectSandboxGbHoursOverview,
   useProjectSiteExecutionsOverview,
   useProjectSiteGbHoursOverview,
   useProjectVideoGbHoursOverview,
   useUsageResourceBreakdownLookups,
 } from '@/lib/react-query/hooks'
 import { useRefresh } from '@/components/global/shared/RefreshContext'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { GbHoursUnitInfo } from '../../overview/GbHoursUnitInfo'
 import { ComputeMetricBentoCard } from './ComputeMetricBentoCard'
 import { getUsageChartLoadingProps } from '@/lib/usage/usage-chart-loading'
@@ -81,6 +84,9 @@ export function ComputeUsageSection({
   // Video encode compute is already inside the combined GB-hours; this card
   // shows its share.
   const showVideos = scope === 'combined'
+  // Sandbox run time is inside the combined GB-hours too, where Sandboxes are on.
+  const { features } = useConsoleProfile()
+  const showSandboxes = scope === 'combined' && !!features.sandboxes
 
   const combinedExecutionsQuery = useProjectExecutionsOverview(
     projectId,
@@ -122,6 +128,14 @@ export function ComputeUsageSection({
     projectId,
     dateRange,
     showVideos,
+    chartInterval,
+    false,
+  )
+
+  const sandboxGbHoursQuery = useProjectSandboxGbHoursOverview(
+    projectId,
+    dateRange,
+    showSandboxes,
     chartInterval,
     false,
   )
@@ -193,6 +207,14 @@ export function ComputeUsageSection({
   const videoGbHoursLoading = getUsageChartLoadingProps(
     videoGbHoursQuery,
     videoGbHoursPoints,
+  )
+
+  const sandboxGbHoursPoints = sandboxGbHoursQuery.isError
+    ? []
+    : (sandboxGbHoursQuery.data?.chartPoints ?? [])
+  const sandboxGbHoursLoading = getUsageChartLoadingProps(
+    sandboxGbHoursQuery,
+    sandboxGbHoursPoints,
   )
 
   const executionsTitle =
@@ -318,6 +340,34 @@ export function ComputeUsageSection({
           breakdownLookup={computeLookup}
           onRetry={handleRetryAll}
           docsHref={COMPUTE_VIDEOS_DOCS_HREF}
+          dateRange={dateRange}
+          chartInterval={chartInterval}
+          onDateRangeChange={onDateRangeChange}
+        />
+      )}
+
+      {showSandboxes && (
+        <ComputeMetricBentoCard
+          projectId={projectId}
+          title="Sandbox GB-hours"
+          monitorMetric="sandboxes.mbSeconds"
+          description={COMPUTE_SANDBOX_GB_HOURS_DESCRIPTION}
+          unitLabel="GBH"
+          chartGradientId="usage-compute-sandbox-gb-hours-gradient"
+          chartPoints={sandboxGbHoursPoints}
+          total={sumUsageChartPoints(sandboxGbHoursPoints)}
+          changePercent={sandboxGbHoursQuery.data?.changePercent ?? 0}
+          isLoading={sandboxGbHoursLoading.isLoading}
+          isRefreshing={sandboxGbHoursLoading.isRefreshing}
+          isError={sandboxGbHoursQuery.isError}
+          queryError={sandboxGbHoursQuery.error}
+          formatTotal={formatGbHoursTotal}
+          formatValue={formatGbHoursValue}
+          axisFormat="gbhours"
+          showBreakdown={false}
+          breakdownItems={[]}
+          breakdownLookup={computeLookup}
+          onRetry={handleRetryAll}
           dateRange={dateRange}
           chartInterval={chartInterval}
           onDateRangeChange={onDateRangeChange}

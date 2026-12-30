@@ -82,6 +82,12 @@ export const DOMAINS_DEFAULT_PAGE_SIZE = 25
 export const TEAMS_DEFAULT_PAGE_SIZE = 25
 
 /**
+ * Default page size for the AI generations list.
+ * Must match between route loader and View to prevent layout shift.
+ */
+export const AI_GENERATIONS_DEFAULT_PAGE_SIZE = 25
+
+/**
  * Default page size for smaller lists (e.g., variables, API keys)
  */
 export const SMALL_PAGE_SIZE = 10

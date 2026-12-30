@@ -3,38 +3,35 @@
 
 use utopia_http::Response;
 
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::platform::params::ProjectUid;
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::{Result, ok, params};
 
-use super::with_target;
 use crate::SUBSCRIBERS_READ;
-use crate::model::{self, SUBSCRIBER};
-use appwrite_core::database::documents::is_text;
-use appwrite_core::validators::uid_for;
+use crate::model::{Subscriber, Topic};
+
+params! { Params {
+    topic_id: param!("topicId", ProjectUid, "Topic ID. The topic ID subscribed to."),
+    subscriber_id: param!("subscriberId", ProjectUid, "Subscriber ID."),
+} }
 
 pub const ROUTE: Route = route!(
     GET "/v1/messaging/topics/:topicId/subscribers/:subscriberId",
     name: "getSubscriber",
     scopes: SUBSCRIBERS_READ,
     resource: "subscribers",
-    action: action
+    summary: "Get subscriber",
+    description: "Get a subscriber by its unique ID.\n",
+    group: "subscribers",
+    params: Params,
+    responses: &[ok!("subscriber")],
+    serve: Rust(action)
 );
 
-/// `GET /v1/messaging/topics/:topicId/subscribers/:subscriberId`: a subscriber of the topic, with
-/// its target and its user's name.
-pub async fn action(context: &mut Context) -> Result<Response> {
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let db = context.db()?;
-    let topic_id = context.required_str("topicId", &uid_for(&db))?;
-    let subscriber_id = context.required_str("subscriberId", &uid_for(&db))?;
-
-    let topic = db.authorization().skip(db.get_document("topics", &topic_id, Vec::new(), false)).await?;
-    if topic.is_empty() {
-        return Err(Error::new(ErrorType::TopicNotFound));
-    }
-    let subscriber = db.get_document("subscribers", &subscriber_id, Vec::new(), false).await?;
-    if subscriber.is_empty() || !is_text(&subscriber, "topicId", &topic_id) {
-        return Err(Error::new(ErrorType::SubscriberNotFound));
-    }
-    let subscriber = with_target(&db, subscriber).await?;
-    model::one(&SUBSCRIBER, &subscriber)
+    let topic = Topic::for_subscribers(&db, &params.topic_id).await?;
+    let subscriber = Subscriber::load(&db, &topic, &params.subscriber_id).await?;
+    let subscriber = subscriber.with_target(&db).await?;
+    Ok(context.ok(&subscriber))
 }

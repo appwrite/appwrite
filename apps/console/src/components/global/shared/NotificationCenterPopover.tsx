@@ -782,7 +782,7 @@ export function NotificationCenterPopover() {
 
   const handleMarkAllRead = async () => {
     if (unreadCount === 0 || markAllReadMutation.isPending) return
-    await markAllReadMutation.mutateAsync(notifications)
+    await markAllReadMutation.mutateAsync()
   }
 
   const unreadBadgeLabel =

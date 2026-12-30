@@ -2,6 +2,7 @@ import { Link, getRouteApi, useMatch, useRouterState } from '@tanstack/react-rou
 import { BookMarked, ChevronDown, Menu as MenuIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { DiscordMark, GitHubMark, Logo } from './Logo'
+import { useDebug } from '@/lib/prefs'
 import { item, menuCategories } from './Sidebar'
 
 const root = getRouteApi('__root__')
@@ -14,6 +15,7 @@ const pressed = 'bg-sidebar-accent/60 text-sidebar-strong'
 /** The categories, from the header: a panel of the same rows as the drawer's, opened on click. */
 function CategoriesMenu() {
   const index = root.useLoaderData()
+  const debug = useDebug()
   const path = useRouterState({ select: (s) => s.location.pathname })
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -43,7 +45,7 @@ function CategoriesMenu() {
       </button>
       {open ? (
         <nav id="categories-menu" aria-label="Categories" className="absolute top-full left-0 -mt-px grid w-[260px] gap-px border border-border bg-background p-3">
-          {menuCategories(index).map(({ category: c, count }) => (
+          {menuCategories(index, debug).map(({ category: c, count }) => (
             <Link key={c.id} to="/categories/$category" params={{ category: c.id }} className={item}>
               <span className="truncate">{c.title}</span>
               <span className="ml-auto font-mono text-[10px] text-muted-foreground tabular-nums">{count}</span>
@@ -65,8 +67,8 @@ function Menu() {
         Libraries
       </Link>
       <CategoriesMenu />
-      <Link to="/benchmarks" className={link} activeProps={{ className: active }}>
-        Benchmarks
+      <Link to="/vs-php" className={link} activeProps={{ className: active }}>
+        vs PHP
       </Link>
       <Link to="/map" className={link} activeProps={{ className: active }}>
         Map

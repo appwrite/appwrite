@@ -260,7 +260,7 @@ class Request extends UtopiaRequest
      *
      * Parse request cookies into an associative array of cookie name to value.
      *
-     * @return array<string, string>
+     * @return array<string, string|array<mixed>>
      */
     protected function generateCookies(): array
     {

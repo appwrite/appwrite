@@ -1,6 +1,6 @@
 // Dates in the generated data: ISO 8601 strings, from git or from the tools
-// that recorded a run. The server renders absolute dates (in UTC, so server
-// and browser agree); `<Time>` switches to relative ones after hydration.
+// that recorded a run. Absolute dates are in UTC, so server and browser agree;
+// `<Time>` writes relative ones, first as of when the data was generated.
 
 const valid = (date: string | null | undefined): date is string => !!date && !Number.isNaN(Date.parse(date))
 

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Stands in for Shaka Packager: keeps its arguments beside the manifest it was asked
+# for, with the flags it was handed and who may read them, then does what the file
+# `script` there says.
+previous=""
+for argument in "$@"; do
+    case "$previous" in
+        --mpd_output) dir=$(dirname "$argument") ;;
+        --flagfile) flags=$argument ;;
+    esac
+    previous=$argument
+done
+[ -n "${dir:-}" ] || exit 0
+for argument in "$@"; do printf '%s\0' "$argument"; done > "$dir/.arguments"
+cp "$flags" "$dir/.flags"
+for held in "$flags" "$(dirname "$flags")"; do ls -ld "$held" | cut -c1-10; done > "$dir/.modes"
+[ ! -f "$dir/script" ] || . "$dir/script"

@@ -14,7 +14,6 @@ import {
   LogIn,
   LogOut,
   Eye,
-  Clock,
   AlertCircle,
 } from '@/lib/icons'
 import type { Models } from '@appwrite.io/console'
@@ -35,7 +34,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { LogRetentionChip } from '@/components/global/shared/LogRetentionChip'
 import { ACTIVITY_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import {
   activityEventQueryOptions,
@@ -1287,38 +1286,11 @@ export function View({ projectId, initialData }: ViewProps) {
             </div>
           }
           beforeRefreshButtons={
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={`${t('Retention')} ${t(activityLogRetentionLabel)}`}
-                  className={cn(
-                    'inline-flex max-w-[10.5rem] shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-start sm:max-w-[13rem]',
-                    'border border-transparent text-muted-foreground',
-                    'hover:border-border hover:bg-muted/50 hover:text-foreground',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-                  )}
-                >
-                  <Clock className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
-                  <span className="min-w-0 truncate text-[11px] leading-tight">
-                    <span className="hidden text-muted-foreground @[560px]:inline">
-                      {t('Retention')}{' '}
-                    </span>
-                    <span className="font-medium text-foreground">
-                      {t(activityLogRetentionLabel)}
-                    </span>
-                  </span>
-                </button>
-              </TooltipTrigger>
-              <TooltipContent
-                side="bottom"
-                align="end"
-                className="max-w-sm text-[12px] leading-snug text-balance"
-              >
-                <p className="font-medium text-background">
-                  {t('Activity retention')}
-                </p>
-                <p className="mt-1.5 text-background/85">
+            <LogRetentionChip
+              label={activityLogRetentionLabel}
+              tooltipTitle={t('Activity retention')}
+              tooltipDescription={
+                <>
                   {t('Your plan includes')}{' '}
                   <span className="font-medium text-background">
                     {t(activityLogRetentionLabel)}
@@ -1330,9 +1302,9 @@ export function View({ projectId, initialData }: ViewProps) {
                       {t('Upgrade for longer retention.')}
                     </>
                   )}
-                </p>
-              </TooltipContent>
-            </Tooltip>
+                </>
+              }
+            />
           }
           showRefresh
           onRefresh={() => {

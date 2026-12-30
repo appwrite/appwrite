@@ -12,6 +12,7 @@ use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\Hooks\Hooks;
 use Appwrite\Platform\Action;
+use Appwrite\Platform\Modules\Account\Http\Account\LockedUser;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
@@ -32,6 +33,7 @@ use Utopia\Platform\Scope\HTTP;
 class Update extends Action
 {
     use HTTP;
+    use LockedUser;
 
     public static function getName(): string
     {
@@ -189,20 +191,16 @@ class Update extends Action
             throw new Exception(Exception::USER_EMAIL_NOT_CORPORATE);
         }
 
-        $user
-            ->setAttribute('email', $email)
-            ->setAttribute('emailVerification', false) // After this user needs to confirm mail again
-            ->setAttribute('emailCanonical', $emailMetadata['emailCanonical'])
-            ->setAttribute('emailIsCanonical', $emailMetadata['emailIsCanonical'])
-            ->setAttribute('emailIsCorporate', $emailMetadata['emailIsCorporate'])
-            ->setAttribute('emailIsDisposable', $emailMetadata['emailIsDisposable'])
-            ->setAttribute('emailIsFree', $emailMetadata['emailIsFree'])
-        ;
+        $updates = new Document([
+            'email' => $email,
+            'emailVerification' => false, // After this user needs to confirm mail again
+            ...$emailMetadata,
+        ]);
 
         if (empty($passwordUpdate)) {
             $newPassword = $proofForPassword->hash($password);
             $historyLimit = $project->getAttribute('auths', [])['passwordHistory'] ?? 0;
-            $user
+            $updates
                 ->setAttribute('password', $newPassword)
                 ->setAttribute('passwordHistory', $historyLimit > 0 ? [$newPassword] : [])
                 ->setAttribute('passwordPwned', $passwordPwned)
@@ -213,6 +211,7 @@ class Update extends Action
 
         $target = $authorization->skip(fn () => $dbForProject->findOne('targets', [
             Query::equal('identifier', [$email]),
+            Query::notEqual('userInternalId', $user->getSequence()),
         ]));
 
         if (!$target->isEmpty()) {
@@ -220,19 +219,17 @@ class Update extends Action
         }
 
         try {
-            $user = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $email, $passwordUpdate) {
-                $current = $authorization->skip(fn () => $dbForProject->getDocument('users', $user->getId(), forUpdate: true));
-                if ($current->isEmpty()) {
-                    throw new Exception(Exception::USER_NOT_FOUND);
-                }
+            $user = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $updates, $email, $password, $passwordUpdate) {
+                $current = $this->lockUser($dbForProject, $authorization, $user->getId(), $password, (string) $user->getAttribute('password', ''));
 
                 $lockedEmail = $current->getAttribute('email');
 
-                $user = $dbForProject->updateDocument('users', $user->getId(), $user);
+                $user = $dbForProject->updateDocument('users', $user->getId(), $updates);
                 $oldTarget = \array_find($user->getAttribute('targets', []), static fn (Document $target): bool => $target->getAttribute('identifier') === $lockedEmail);
 
                 if ($oldTarget instanceof Document && !$oldTarget->isEmpty()) {
-                    $authorization->skip(fn () => $dbForProject->updateDocument('targets', $oldTarget->getId(), $oldTarget->setAttribute('identifier', $email)));
+                    $authorization->skip(fn () => $dbForProject->updateDocument('targets', $oldTarget->getId(), new Document(['identifier' => $email])));
+                    $oldTarget->setAttribute('identifier', $email);
                 }
 
                 $sequence = $user->getSequence();

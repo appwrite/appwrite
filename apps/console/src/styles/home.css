@@ -1,4 +1,6 @@
-@reference "./marketing.css";
+/* Not marketing.css: it imports this file, and the cycle breaks the build. */
+@reference "tailwindcss";
+@reference "./base.css";
 
 /* Home AI feature card mock UI */
 @keyframes ai-mock-fade-in {
@@ -229,20 +231,6 @@
 
 /* Repeated home page markup: one short class keeps the prerendered HTML lean (Ora content-no-js ratio). */
 @layer components {
-  .sprite-icon {
-    width: 24px;
-    height: 24px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .product-avatar {
-    @apply flex size-9 items-center justify-center rounded-full border border-muted-foreground/6 bg-muted-foreground/[0.025] shadow-none ring-1 ring-background backdrop-blur-sm transition-[border-color,opacity,transform] duration-300 hover:z-10 hover:scale-105 hover:border-muted-foreground/10 hover:bg-muted-foreground/[0.04] sm:size-10 dark:bg-muted/10;
-  }
-
   .product-bento-spotlight {
     @apply pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(520px_circle_at_var(--spot-x,50%)_var(--spot-y,0%),rgba(133,219,216,0.14)_0%,rgba(133,219,216,0.05)_35%,transparent_65%)] opacity-0 transition-opacity duration-500 group-hover:opacity-100 dark:bg-[radial-gradient(520px_circle_at_var(--spot-x,50%)_var(--spot-y,0%),rgba(133,219,216,0.06)_0%,rgba(133,219,216,0.02)_35%,transparent_65%)];
   }

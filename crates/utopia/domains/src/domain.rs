@@ -41,8 +41,7 @@ impl PublicSuffixList {
     /// `PRIVATE`, or `-` outside both), after a `#\t<comment>` line for each
     /// comment the list gives the rule.
     ///
-    /// PHP: `data/data.php`, the same rules, sections and comments in the
-    /// same order, written by `data/import.php`.
+    /// Refreshed by `packages/domains/data/import.php`.
     pub const EMBEDDED: &'static str = include_str!("../data/public-suffix-list.txt");
 
     /// Parses a list in the format of [`Self::EMBEDDED`].

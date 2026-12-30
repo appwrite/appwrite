@@ -141,6 +141,12 @@ class Operation extends Validator
             }
         }
 
+        // `unique()` is only for creating, as on the document routes. A document may be stored under that text.
+        if (\in_array($value['action'], ['update', 'delete', 'increment', 'decrement']) && $value[$this->documentIdName] === CustomId::UNIQUE) {
+            $this->description = "Key '$this->documentIdName' must not be 'unique()' for action '{$value['action']}'";
+            return false;
+        }
+
         // Data validation - only required for certain actions
         if (isset($this->requiresData[$value['action']]) && $this->requiresData[$value['action']]) {
             // Data is required for this action

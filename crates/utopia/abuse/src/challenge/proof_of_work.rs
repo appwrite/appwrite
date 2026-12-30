@@ -1,15 +1,14 @@
 //! [`ProofOfWork`]: a leading-zero-bits puzzle.
 
 mod outcome;
-mod token;
 
 use std::future::Future;
 
 use php_std::{Array, Value};
 use sha2::{Digest, Sha256};
 
+pub use crate::ProofToken as Token;
 pub use outcome::Outcome;
-pub use token::Token;
 
 use super::issuer::key;
 use super::nonce::Store;

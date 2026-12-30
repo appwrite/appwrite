@@ -33,10 +33,14 @@ import {
   ensureApexDomainInOrganization,
   getDomainClaimReason,
   type DomainClaimReason,
+  isOrganizationDomainClaimError,
   isValidDomain,
 } from '@/lib/utils/proxy-domains'
 import { toast } from 'sonner'
-import { getErrorMessage } from '@/lib/utils/error-formatting'
+import {
+  getAppwriteErrorInfo,
+  getErrorMessage,
+} from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
 import type { Models } from '@appwrite.io/console'
 
@@ -71,6 +75,7 @@ export function AddDomainWizard({
   // Set while the create waits for the domain's ownership TXT record
   const [claimDomain, setClaimDomain] = useState<string | null>(null)
   const [claimReason, setClaimReason] = useState<DomainClaimReason>('pointed')
+  const [claimMessage, setClaimMessage] = useState('')
   const [registering, setRegistering] = useState(false)
   const [verificationError, setVerificationError] =
     useState<DomainVerificationError | null>(null)
@@ -118,6 +123,12 @@ export function AddDomainWizard({
         })
       }
     } catch (err: unknown) {
+      if (isOrganizationDomainClaimError(err)) {
+        setClaimReason('apex')
+        setClaimMessage(getAppwriteErrorInfo(err).message ?? '')
+        setClaimDomain(d)
+        return
+      }
       const e = err as { type?: string }
       if (e?.type !== 'domain_already_exists') {
         const message = getErrorMessage(err, 'Failed to register domain')
@@ -147,10 +158,26 @@ export function AddDomainWizard({
   const handleClaim = async () => {
     if (!claimDomain) return
     setVerificationError(null)
+    setRegistering(true)
     try {
+      if (claimReason === 'apex') {
+        await ensureApexDomainInOrganization(
+          project?.teamId ?? '',
+          claimDomain,
+          { region: project?.region },
+        )
+      }
       await createRule(claimDomain)
     } catch (err) {
+      const reason = getDomainClaimReason(err)
+      // The apex moved, and the rule asks for a record of its own.
+      if (claimReason === 'apex' && reason && reason !== 'apex') {
+        setClaimReason(reason)
+        return
+      }
       setVerificationError(domainVerificationError(t, err))
+    } finally {
+      setRegistering(false)
     }
   }
 
@@ -254,6 +281,8 @@ export function AddDomainWizard({
           domain={claimDomain}
           reason={claimReason}
           projectId={projectId!}
+          organizationId={project?.teamId}
+          message={claimMessage}
           verificationError={verificationError}
         />
       </WizardLayout>

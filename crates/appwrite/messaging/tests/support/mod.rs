@@ -17,10 +17,11 @@
 
 #![allow(dead_code)]
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
@@ -33,7 +34,7 @@ use tower::Service;
 use utopia_cache::{DynAdapter, Memory};
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
-use utopia_database::{Attribute, Collection, Database, Document, PermissionType, Value};
+use utopia_database::{Attribute, Collection, Database, Document, Index, PermissionType, Value};
 
 /// What signs JWTs and keys, and encrypts provider credentials (`_APP_OPENSSL_KEY_V1`), in
 /// these tests.
@@ -117,6 +118,11 @@ pub fn remove_databases(test: &str) {
 
 /// One SQLite connection per pool name, in files named after `test`.
 pub async fn pools(test: &str) -> HashMap<String, Connections> {
+    pools_of(test, 1).await
+}
+
+/// [`pools`] of up to `size` connections each.
+pub async fn pools_of(test: &str, size: usize) -> HashMap<String, Connections> {
     let mut pools = HashMap::new();
     for name in ["console", "database_db_main"] {
         let path = database_file(test, name);
@@ -125,7 +131,7 @@ pub async fn pools(test: &str) -> HashMap<String, Connections> {
         let pool = utopia_pools::Pool::new(
             utopia_pools::Channel::new(),
             name,
-            1,
+            size,
             move || {
                 let path = path.clone();
                 async move {
@@ -292,7 +298,22 @@ async fn project_collections(db: &Database) {
         ("tokens", vec![Attribute::string("userInternalId", 64)]),
         ("challenges", vec![Attribute::string("userInternalId", 64)]),
     ] {
-        db.create_collection(collection(id, attributes)).await.unwrap();
+        let mut declared = collection(id, attributes);
+        if id == "subscribers" {
+            let pair = ["targetInternalId", "topicInternalId"];
+            let unique = Index::unique("_unique_target_topic", pair, Vec::new(), Vec::new()).unwrap();
+            declared = Collection::create(
+                id,
+                id,
+                declared.attributes().unwrap().to_vec(),
+                vec![unique],
+                None,
+                true,
+                Default::default(),
+            )
+            .unwrap();
+        }
+        db.create_collection(declared).await.unwrap();
     }
 }
 
@@ -302,7 +323,7 @@ pub struct Seeded {
     pub project: Database,
 }
 
-fn sequence(document: &Document) -> String {
+pub fn sequence(document: &Document) -> String {
     document.sequence().map(utopia_database::value::to_text).unwrap_or_default()
 }
 
@@ -314,9 +335,25 @@ fn openssl_key() {
     ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", OPENSSL_KEY) });
 }
 
+/// Project keys are read from one platform database per process, the last one named.
+static PLATFORM: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    static HELD: RefCell<Option<MutexGuard<'static, ()>>> = const { RefCell::new(None) };
+}
+
+/// Lets no other test name its platform database until this test's thread ends: every one
+/// here reads encrypted provider credentials.
+fn hold_platform() {
+    HELD.with_borrow_mut(|held| {
+        held.get_or_insert_with(|| PLATFORM.lock().unwrap_or_else(|e| e.into_inner()));
+    });
+}
+
 /// Seeds the databases, outside shadow mode.
 pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     openssl_key();
+    hold_platform();
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
     let databases =
         Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), std::time::Duration::ZERO);
@@ -324,6 +361,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     platform.create(None).await.unwrap();
     let projects = vec![
         Attribute::string("name", 128),
+        Attribute::integer("encryptionKeyVersion"),
         Attribute::string("database", 256),
         Attribute::string("region", 128),
         Attribute::string("teamInternalId", 64),
@@ -332,6 +370,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         filtered("keys", &["subQueryKeys"]),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();
+    project_keys(&platform).await;
     let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
     platform.create_collection(collection("keys", keys)).await.unwrap();
     let rules = vec![
@@ -345,8 +384,11 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         ("database", Value::from("database_db_main")),
         ("region", Value::from("default")),
         ("auths", Value::from("{}")),
+        ("encryptionKeyVersion", Value::Int(1)),
     ];
     let project = platform.create_document("projects", document("p1", &readers(&["any"]), &fields)).await.unwrap();
+    // Its key, made with it.
+    appwrite_core::database::project_keys::create(&platform, &sequence(&project), "p1", 1).await.unwrap();
 
     let mut p1 = appwrite_core::database::Project::empty();
     p1.id = "p1".to_owned();
@@ -525,16 +567,27 @@ pub async fn platform_with(
     shadow: Option<Arc<Shadow>>,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
+    platform_on(pools, redis_port, shadow, hooks, Arc::new(Memory::new())).await
+}
+
+/// [`platform_with`], on `cache`.
+pub async fn platform_on(
+    pools: &HashMap<String, Connections>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    hooks: Arc<dyn Hooks>,
+    cache: Arc<dyn DynAdapter>,
+) -> Platform {
     let mut config = Config::from_env();
-    config.edition = "self-hosted".to_owned();
+    // Audits are queued by every edition but the self-hosted one.
+    config.edition = "cloud".to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
-    config.openssl_key = OPENSSL_KEY.to_owned();
-    config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
+    config.signing_key = OPENSSL_KEY.to_owned();
+    config.signing_keys = vec![OPENSSL_KEY.to_owned()];
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
-    let cache: Arc<dyn DynAdapter> = Arc::new(Memory::new());
     let backends = Backends {
         cache,
         abuse: Some(redis.clone()),
@@ -581,6 +634,17 @@ impl Answer {
 
 /// `method target` in project `p1` (another one when `headers` names it).
 pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Answer {
+    send_body(platform, method, target, headers, Bytes::new()).await
+}
+
+/// [`send`] with `body`.
+pub async fn send_body(
+    platform: &Platform,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: Bytes,
+) -> Answer {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = Vec::new();
@@ -591,7 +655,7 @@ pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&
         all.push(("x-appwrite-project", "p1"));
     }
     all.extend_from_slice(headers);
-    let request = utopia_http::Request::new(method, target, all, Bytes::new());
+    let request = utopia_http::Request::new(method, target, all, body);
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
     let mut response_headers: HashMap<String, String> = HashMap::new();
@@ -639,4 +703,34 @@ pub fn query(query: &str) -> String {
         }
     }
     encoded
+}
+
+/// What the `encrypt` filter writes with: the `projectKeys` collection, the master key its rows
+/// are wrapped with, and the platform database they are read from until the state starts and
+/// names its own.
+async fn project_keys(platform: &Database) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before anything reads the environment. 32 bytes in base64, as `Wrapper\Env` needs.
+    ONCE.call_once(|| unsafe {
+        std::env::set_var("_APP_OPENSSL_KEY_V3", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+    });
+    let mut attributes: Vec<Attribute> = [
+        "projectInternalId",
+        "projectId",
+        "wrappedKey",
+        "wrapper",
+        "wrapperVersion",
+        "algorithm",
+        "status",
+        "retiredAt",
+    ]
+    .into_iter()
+    .map(|key| Attribute::string(key, 1024))
+    .collect();
+    attributes.push(Attribute::integer("version"));
+    platform.create_collection(collection("projectKeys", attributes)).await.unwrap();
+    // The console's key, made on install.
+    appwrite_core::database::project_keys::create(platform, "console", "console", 1).await.unwrap();
+    let reader = platform.clone();
+    appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(reader.clone())));
 }

@@ -50,6 +50,7 @@ unsafe extern "C" {
     pub fn zend_argument_type_error(arg_num: u32, format: *const c_char, ...);
     pub fn zend_verify_scalar_type_hint(type_mask: u32, arg: *mut zval, strict: bool, is_internal_arg: bool) -> bool;
     pub fn zend_verify_return_error(function: *const zend_function, value: *const zval);
+    pub fn php_log_err_with_severity(log_message: *const c_char, syslog_type: c_int);
     pub fn zend_error(ty: i32, format: *const c_char, ...);
     pub fn zend_throw_exception_object(exception: *mut zval);
 

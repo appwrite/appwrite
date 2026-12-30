@@ -1,19 +1,45 @@
-//! Queue workers and publishers that share their queues with [utopia-php/queue].
+//! Queue workers and publishers on NATS JetStream and Redis.
 //!
-//! [`Worker`] consumes a queue on NATS JetStream the way `Utopia\Queue\Broker\Nats` does, or on
-//! Redis the way `Utopia\Queue\Broker\Redis` does, so a Rust worker and PHP workers can take
-//! messages from the same queue at the same time. [`Publisher`] enqueues onto those queues what
-//! the PHP brokers enqueue, so a PHP worker cannot tell a Rust producer from a PHP one.
+//! [`Worker`] takes messages from a queue and settles each one by what its handler returned:
+//! committed, rejected or dead-lettered. Several workers, on several hosts, can take messages
+//! from the same queue at the same time. [`Publisher`] enqueues messages onto a queue.
 //!
 //! On NATS JetStream:
 //!
-//! - It provisions the queue as `Broker\Nats` does on a worker's first receive: the `Q_<NAME>`
-//!   work stream, the `Q_<NAME>_DEAD` dead stream and the `worker` durable consumer, from the
-//!   same DSN query ([`Provision`]), so a Rust worker writes what a PHP worker would.
-//! - Messages are the JSON envelope `Broker\Nats` writes: `pid`, `queue`, `timestamp` and
-//!   `payload`.
+//! - [`Worker::connect`] provisions the queue before it consumes: the `Q_<NAME>` work stream,
+//!   the `Q_<NAME>_DEAD` dead stream and the `worker` durable consumer, from the DSN's query
+//!   ([`Provision`]).
+//! - Messages are a JSON envelope: `pid`, `queue`, `timestamp` and `payload`.
+//! - A message that fails on its last attempt, or fails for good, is dead-lettered to the dead
+//!   stream, where it waits to be requeued.
+//! - A message whose every delivery died unacknowledged reaches one spare delivery past its
+//!   last attempt, and [`Worker::receive`] dead-letters it on arrival.
+//!
+//! On Redis, Lua scripts on the queue's lists and keys reserve, claim, heartbeat and settle a
+//! message, so each step is atomic. Messages are the same JSON envelope. A rejected message
+//! waits on the failed list, and nothing runs it again until it is requeued from there. Once a
+//! minute, one worker on the queue recovers what crashed workers stranded.
+//!
+//! # PHP
+//!
+//! This crate replaces the NATS and Redis brokers of [utopia-php/queue].
+//!
+//! [`Worker`] consumes a queue on NATS JetStream the way `Utopia\Queue\Broker\Nats` does, or on
+//! Redis the way `Utopia\Queue\Broker\Redis` does, so a Rust worker and PHP workers can take
+//! messages from the same queue at the same time, and a queue can move to Rust one replica at a
+//! time. [`Publisher`] enqueues onto those queues what the PHP brokers enqueue, so a PHP worker
+//! cannot tell a Rust producer from a PHP one. PHP has no batch handler: a job there is one
+//! message.
+//!
+//! On NATS JetStream:
+//!
+//! - It provisions the queue as `Broker\Nats` does on a worker's first receive, from the same
+//!   DSN query, read as `Broker\Nats::fromDSN()` reads it. Given the same DSN, a Rust worker and
+//!   a PHP one write the same configuration, so a DSN change reaches the queue when either
+//!   restarts.
+//! - Messages are the JSON envelope `Broker\Nats` writes.
 //! - What `Broker\Nats` dead-letters, this dead-letters to the same subjects with the same
-//!   headers, so `retry()` in PHP requeues it.
+//!   headers, so PHP's `retry()` and failed counts see it, and `retry()` requeues it.
 //! - What stays with the PHP workers sharing the queue: the max-deliveries advisory and `reap()`.
 //!   Both only matter for a message whose every delivery died unacknowledged, which
 //!   [`Worker::receive`] dead-letters itself on its spare delivery.
@@ -21,8 +47,8 @@
 //! On Redis, it runs `Broker\Redis`'s own Lua scripts on its lists and keys, so a message is
 //! reserved, claimed, heartbeated and settled exactly as a PHP worker would. Messages are the
 //! JSON envelope `Broker\Redis` writes with its default codec. A rejected message waits on the
-//! failed list for PHP's `retry()`, as it does from a PHP worker, and once a minute one worker
-//! on the queue recovers what crashed workers stranded, as `Broker\Redis::maintain()` does.
+//! failed list for PHP's `retry()`, as it does from a PHP worker, and the once-a-minute recovery
+//! is what `Broker\Redis::maintain()` does.
 //!
 //! [utopia-php/queue]: https://github.com/utopia-php/queue
 
@@ -30,6 +56,7 @@ mod adaptive;
 mod batch;
 mod consume;
 mod id;
+pub mod json;
 mod metrics;
 mod nats;
 mod provision;
@@ -105,6 +132,9 @@ use crate::metrics::Metrics;
 pub use crate::provision::Provision;
 pub use crate::publish::{Publisher, encode};
 
+/// `ErrMaxMsgs` and `ErrMaxBytes` of nats-server's store.
+const FULL: [&str; 2] = ["maximum messages exceeded", "maximum bytes exceeded"];
+
 #[derive(Debug)]
 pub enum Error {
     Dsn(String),
@@ -125,6 +155,19 @@ impl std::fmt::Display for Error {
             Error::Payload(message) => f.write_str(message),
             Error::Lost => f.write_str("the queue delivery is no longer owned by this worker"),
         }
+    }
+}
+
+impl Error {
+    /// JetStream's words for a message its stream has no room for. The same error code carries
+    /// any other failure of its store, whose text may name a file: those are not a full stream.
+    pub fn full(&self) -> Option<&'static str> {
+        let Error::Nats(error) = self else { return None };
+        std::error::Error::source(&**error)
+            .and_then(|source| source.downcast_ref::<async_nats::jetstream::Error>())
+            .filter(|error| error.error_code() == async_nats::jetstream::ErrorCode::STREAM_STORE_FAILED)
+            .and_then(|error| serde_json::to_value(error).ok())
+            .and_then(|error| FULL.into_iter().find(|text| error["description"] == *text))
     }
 }
 
@@ -167,7 +210,7 @@ pub struct Envelope {
     pub pid: String,
     pub queue: String,
     pub timestamp: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "json::value")]
     pub payload: serde_json::Value,
 }
 

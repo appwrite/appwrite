@@ -768,6 +768,61 @@ test.describe('videos (mocked API)', () => {
     ).not.toBeChecked()
   })
 
+  // Hebrew is the right-to-left language.
+  for (const { width, language, title } of [
+    { width: 1920, language: 'en', title: 'Stream video with Appwrite' },
+    { width: 1280, language: 'en', title: 'Stream video with Appwrite' },
+    { width: 1024, language: 'en', title: 'Stream video with Appwrite' },
+    { width: 1280, language: 'he', title: 'סטרימינג של וידאו עם Appwrite' },
+  ] as const) {
+    test(`fits the empty state in a ${width}px window in ${language} without a horizontal scroll`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await page.addInitScript((language) => {
+        window.localStorage.setItem('debug:language', language)
+      }, language)
+      await selectSelfHostedProfile(page)
+      await mockAppwriteApi(page)
+      // No videos yet: the list shows the empty state.
+      await page.route(/\/v1\/videos(\?.*)?$/, (route) =>
+        route.request().method() === 'GET'
+          ? route.fulfill({
+              status: 200,
+              headers: {
+                ...corsHeaders(route),
+                'content-type': 'application/json',
+              },
+              body: JSON.stringify({ total: 0, videos: [] }),
+            })
+          : route.fallback(),
+      )
+      const heading = page.getByRole('heading', { name: title })
+      await open(page, '', () => heading)
+
+      // How far the page, or any scroll container around the empty state,
+      // scrolls sideways.
+      const overflow = await heading.evaluate((element) => {
+        let widest = 0
+        for (
+          let node = element.parentElement;
+          node;
+          node = node.parentElement
+        ) {
+          const scrolls =
+            node === document.documentElement ||
+            ['auto', 'scroll'].includes(getComputedStyle(node).overflowX)
+          if (scrolls) {
+            widest = Math.max(widest, node.scrollWidth - node.clientWidth)
+          }
+        }
+        return widest
+      })
+      expect(overflow).toBe(0)
+      await screenshot(page, `videos-empty-${width}-${language}.png`)
+    })
+  }
+
   test('locks the player until a rendition is ready', async ({ page }) => {
     await selectSelfHostedProfile(page)
     const calls = await mockAppwriteApi(page, VIDEO, [

@@ -11,6 +11,7 @@ use Utopia\Domains\Registrar;
 use Utopia\Domains\Registrar\Adapter\Mock;
 use Utopia\Domains\Registrar\Exception\DomainTakenException;
 use Utopia\Domains\Registrar\UpdateDetails;
+use Utopia\Domains\Registrar\Verification;
 
 final class MockTest extends Base
 {
@@ -24,6 +25,7 @@ final class MockTest extends Base
         $cache = new Cache($utopiaCache);
 
         $this->adapter = new Mock();
+        $this->adapter->addUnverifiedContact(new Verification('1', 'owner@example.com', ['example.com'], new \DateTime('+15 days')));
         $this->registrar = new Registrar($this->adapter);
         $this->registrarWithCache = new Registrar($this->adapter, [], $cache);
     }
@@ -108,5 +110,11 @@ final class MockTest extends Base
         $result = $this->registrar->checkTransferStatus($domain);
 
         $this->assertInstanceOf(\Utopia\Domains\Registrar\TransferStatusEnum::class, $result->status);
+    }
+
+    public function testResendVerification(): void
+    {
+        $this->assertTrue($this->registrar->resendVerification('1'));
+        $this->assertFalse($this->registrar->resendVerification('unknown'));
     }
 }

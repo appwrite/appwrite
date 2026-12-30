@@ -7,7 +7,8 @@
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::{Gauge, Histogram, Meter};
+use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter, UpDownCounter};
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 /// `Server::DURATION_BUCKETS`, in seconds.
 const DURATION_BUCKETS: [f64; 24] = [
@@ -77,6 +78,65 @@ impl Metrics {
     /// A message received at `received` was committed or rejected.
     pub(crate) fn settled(&self, received: Instant) {
         self.process.record(received.elapsed().as_secs_f64(), &self.attributes);
+    }
+}
+
+/// Messages a publisher could not enqueue, after its own retries, by queue.
+pub(crate) struct Failures(Counter<u64>);
+
+impl Failures {
+    pub(crate) fn new(meter: &Meter) -> Self {
+        Self(
+            meter
+                .u64_counter("messaging.publish.failures")
+                .with_unit("{message}")
+                .with_description("Messages the publisher failed to enqueue")
+                .build(),
+        )
+    }
+
+    /// Counts `messages` published to `queue` at once. A success adds nothing, which still exports
+    /// the queue's series, so a zero is told apart from a process that does not report.
+    pub(crate) fn published(&self, queue: &str, messages: usize, failed: bool) {
+        let failed = if failed { messages as u64 } else { 0 };
+        self.0.add(failed, &[KeyValue::new("messaging.destination.name", queue.to_owned())]);
+    }
+}
+
+/// The publishes waiting for a connection, counted and bounded.
+pub(crate) struct Waiters {
+    places: Semaphore,
+    waiting: UpDownCounter<i64>,
+}
+
+impl Waiters {
+    pub(crate) fn new(meter: &Meter, places: usize) -> Self {
+        Self {
+            places: Semaphore::new(places),
+            waiting: meter
+                .i64_up_down_counter("messaging.publish.waiting")
+                .with_unit("{publish}")
+                .with_description("Publishes waiting for a connection")
+                .build(),
+        }
+    }
+
+    /// A place to wait in until it is dropped, if one is left.
+    pub(crate) fn enter(&self) -> Option<Waiter<'_>> {
+        let place = self.places.try_acquire().ok()?;
+        self.waiting.add(1, &[]);
+        Some(Waiter { _place: place, waiting: &self.waiting })
+    }
+}
+
+pub(crate) struct Waiter<'a> {
+    _place: SemaphorePermit<'a>,
+    waiting: &'a UpDownCounter<i64>,
+}
+
+impl Drop for Waiter<'_> {
+    fn drop(&mut self) {
+        self.waiting.add(-1, &[]);
     }
 }
 

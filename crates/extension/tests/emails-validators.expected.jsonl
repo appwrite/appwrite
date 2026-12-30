@@ -215,7 +215,7 @@
 ["Email strict string",{"value":{"array":[["stdout",""],["stderr","Fatal error: Uncaught TypeError: Utopia\\Emails\\Validator\\Email::__construct(): Argument #1 ($allowEmpty) must be of type bool, string given, called"],["exit",255]]}}]
 ["Email strict null",{"value":{"array":[["stdout",""],["stderr","Fatal error: Uncaught TypeError: Utopia\\Emails\\Validator\\Email::__construct(): Argument #1 ($allowEmpty) must be of type bool, null given, called"],["exit",255]]}}]
 ["Email strict valid",{"value":{"array":[["stdout","bool(true)\nbool(false)\nbool(false)\nstring(55) \"Value must be a valid email address with a valid domain\"\n"],["stderr",""],["exit",0]]}}]
-["Email weak",{"value":{"array":[["stdout","object(Utopia\\Emails\\Validator\\Email)#2 (1) {\n  [\"allowEmpty\":protected]=>\n  bool(false)\n}\nobject(Utopia\\Emails\\Validator\\Email)#14 (1) {\n  [\"allowEmpty\":protected]=>\n  bool(true)\n}\nobject(Utopia\\Emails\\Validator\\Email)#15 (1) {\n  [\"allowEmpty\":protected]=>\n  bool(false)\n}\n"],["stderr",""],["exit",0]]}}]
+["Email weak",{"value":{"array":[["stdout","object(Utopia\\Emails\\Validator\\Email)# (1) {\n  [\"allowEmpty\":protected]=>\n  bool(false)\n}\nobject(Utopia\\Emails\\Validator\\Email)# (1) {\n  [\"allowEmpty\":protected]=>\n  bool(true)\n}\nobject(Utopia\\Emails\\Validator\\Email)# (1) {\n  [\"allowEmpty\":protected]=>\n  bool(false)\n}\n"],["stderr",""],["exit",0]]}}]
 ["Email isValid no argument",{"throws":"ArgumentCountError","message":"Too few arguments to function Utopia\\Emails\\Validator\\Email::isValid(), 0 passed in (file) on line (line) and exactly 1 expected","code":0}]
 ["Email isValid extra arguments",{"value":true}]
 ["Email isValid named",{"value":true}]

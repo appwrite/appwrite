@@ -23,6 +23,7 @@ use Utopia\Validator\WhiteList;
 class Install extends Action
 {
     private const int SSE_KEEPALIVE_DELAY_MICROSECONDS = 500000;
+    private const string NAME_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
     public static function getName(): string
     {
@@ -499,7 +500,7 @@ class Install extends Action
     {
         $parts = explode('@', $email);
         $username = $parts[0];
-        $cleaned = preg_replace('/[^a-zA-Z0-9]/', '', $username);
+        $cleaned = implode('', array_filter(str_split($username), fn (string $character) => str_contains(self::NAME_CHARACTERS, $character)));
         return ucfirst($cleaned);
     }
 }

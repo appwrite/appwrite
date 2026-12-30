@@ -6,11 +6,12 @@
 
 #![allow(dead_code)]
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
@@ -205,7 +206,7 @@ impl Adapter for CountingCache {
     }
 }
 
-fn database_file(test: &str, name: &str) -> std::path::PathBuf {
+pub fn database_file(test: &str, name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("appwrite-databases-{}-{test}-{name}.sqlite", std::process::id()))
 }
 
@@ -445,13 +446,26 @@ pub async fn platform_configured(
     hooks: Arc<dyn Hooks>,
     configure: impl FnOnce(&mut Config),
 ) -> Platform {
+    let state = state_configured(pools, cache, redis_port, shadow, edition, hooks, configure).await;
+    Platform::new(Arc::new(state))
+}
+
+pub async fn state_configured(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    edition: &str,
+    hooks: Arc<dyn Hooks>,
+    configure: impl FnOnce(&mut Config),
+) -> State {
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
-    config.openssl_key = OPENSSL_KEY.to_owned();
-    config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
+    config.signing_key = OPENSSL_KEY.to_owned();
+    config.signing_keys = vec![OPENSSL_KEY.to_owned()];
     config.usage_stats = true;
     configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
@@ -464,8 +478,8 @@ pub async fn platform_configured(
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap();
-    Platform::new(Arc::new(state))
+    let _turn = platform_turn();
+    State::with_backends(config, hooks, shadow, backends).await.unwrap()
 }
 
 /// A response: its status, JSON body and headers (a repeated one joined by `, `).
@@ -659,8 +673,19 @@ pub fn column(attribute: Attribute, kind: &'static str) -> Column {
 
 /// A two-way relationship attribute `key` to the collection `related` (a public ID).
 pub fn relationship(key: &str, related: &str, kind: &str, two_way_key: &str, side: &str) -> Column {
+    relationship_column(key, related, kind, two_way_key, side, true)
+}
+
+pub fn relationship_column(
+    key: &str,
+    related: &str,
+    kind: &str,
+    two_way_key: &str,
+    side: &str,
+    two_way: bool,
+) -> Column {
     let options = format!(
-        r#"{{"relatedCollection":"{related}","relationType":"{kind}","twoWay":true,"twoWayKey":"{two_way_key}","onDelete":"restrict","side":"{side}"}}"#
+        r#"{{"relatedCollection":"{related}","relationType":"{kind}","twoWay":{two_way},"twoWayKey":"{two_way_key}","onDelete":"restrict","side":"{side}"}}"#
     );
     let options = php_std::json::decode(options.as_bytes(), Some(true), 512, php_std::json::Flags::NONE).unwrap();
     Column {
@@ -742,6 +767,38 @@ pub async fn collection_of(
     table
 }
 
+/// `projects.php`'s `transactions` and `transactionLogs`, in the project's database.
+pub async fn transaction_collections(db: &Database) {
+    let mut data = Attribute::string("data", 5_000_000);
+    data.filters.push("json".to_owned());
+    for (id, attributes) in [
+        (
+            "transactions",
+            vec![
+                Attribute::string("status", 16),
+                Attribute::integer("operations"),
+                Attribute::datetime("expiresAt"),
+                Attribute::string("type", 32),
+            ],
+        ),
+        (
+            "transactionLogs",
+            vec![
+                Attribute::string("transactionInternalId", 255),
+                Attribute::string("databaseInternalId", 255),
+                Attribute::string("collectionInternalId", 255),
+                Attribute::string("documentId", 255),
+                Attribute::string("action", 32),
+                data,
+            ],
+        ),
+    ] {
+        db.create_collection(Collection::create(id, id, attributes, vec![], None, true, Default::default()).unwrap())
+            .await
+            .unwrap();
+    }
+}
+
 /// The databases' collections and documents every test reads.
 pub struct Seeded {
     pub platform: Database,
@@ -777,15 +834,19 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     platform.create(None).await.unwrap();
     let projects = vec![
         Attribute::string("name", 128),
+        Attribute::integer("encryptionKeyVersion"),
         Attribute::string("database", 256),
         Attribute::string("region", 128),
         Attribute::string("teamInternalId", 64),
         Attribute::datetime("accessedAt"),
         filtered("auths", "json"),
         filtered("services", "json"),
+        // The onboarding hook records the app's first request here, once.
+        filtered("onboarding", "json"),
         filtered("keys", "subQueryKeys"),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();
+    project_keys(&platform).await;
     let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
     platform.create_collection(collection("keys", keys)).await.unwrap();
     let rules = vec![
@@ -800,9 +861,12 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         ("region", Value::from("default")),
         ("auths", Value::from("{}")),
         ("services", Value::from(r#"{"tablesdb":false}"#)),
+        ("encryptionKeyVersion", Value::Int(1)),
     ];
     let project = platform.create_document("projects", document("p1", &["any"], &fields)).await.unwrap();
     let project_sequence = project.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    // Its key, made with it.
+    appwrite_core::database::project_keys::create(&platform, &project_sequence, "p1", 1).await.unwrap();
     user_collections(&platform).await;
 
     let mut p1 = appwrite_core::database::Project::empty();
@@ -972,11 +1036,23 @@ pub async fn stack_of(test: &str, size: usize) -> Stack {
     stack_over(pools_of(test, size).await, Arc::new(Memory::new())).await
 }
 
-async fn stack_over(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>) -> Stack {
+/// [`stack`] over `pools` and `cache`.
+pub async fn stack_over(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>) -> Stack {
+    stack_for_edition(pools, cache, "self-hosted").await
+}
+
+/// Single writes with edition-specific guards and receipts enabled.
+pub async fn cloud_stack(test: &str) -> Stack {
+    stack_for_edition(pools(test).await, Arc::new(Memory::new()), "cloud").await
+}
+
+async fn stack_for_edition(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>, edition: &str) -> Stack {
     let seeded = seed(&pools).await;
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
-    let platform = platform(&pools, cache, redis, None).await;
+    let platform = platform_with(&pools, cache, redis, None, edition, Arc::new(DefaultHooks))
+        .await
+        .module(&appwrite_databases::Databases);
     Stack { platform, seeded, sent }
 }
 
@@ -1159,4 +1235,106 @@ pub async fn grant(seeded: &Seeded, id: &str, permissions: &[&str]) {
         document_security: Some(security),
     };
     seeded.db.update_collection(&format!("{catalog}_collection_{sequence}"), update).await.unwrap();
+}
+
+/// Project keys are read from one platform database per process, the last one named.
+static PLATFORM: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    static HELD: RefCell<Option<MutexGuard<'static, ()>>> = const { RefCell::new(None) };
+}
+
+/// Lets no other test name its platform database until this test's thread ends: one that
+/// encrypts reads its keys throughout.
+#[allow(dead_code)]
+fn hold_platform() {
+    HELD.with_borrow_mut(|held| {
+        held.get_or_insert_with(|| PLATFORM.lock().unwrap_or_else(|e| e.into_inner()));
+    });
+}
+
+/// Waits to name a platform database, unless this test holds it.
+fn platform_turn() -> Option<MutexGuard<'static, ()>> {
+    HELD.with_borrow(Option::is_none).then(|| PLATFORM.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Sets `_APP_OPENSSL_KEY_V1`, which the `encrypt` filter encrypts and decrypts with, before
+/// anything reads it, and holds the platform database its keys are read from.
+#[allow(dead_code)]
+pub fn set_encryption_key() {
+    hold_platform();
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before this test starts anything that reads the environment.
+    ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", OPENSSL_KEY) });
+}
+
+/// A PHP API that answers every request with a `200` of its own and keeps what it was sent.
+/// Returns its endpoint.
+pub fn fake_php(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
+    let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-debug-speed: 9\r\n\
+        set-cookie: a=1\r\nset-cookie: b=2\r\ncontent-length: 12\r\nconnection: close\r\n\r\n{\"php\":true}";
+    php_endpoint(sent, answer)
+}
+
+/// Read and record the full request, then close the connection without a reply.
+pub fn silent_php(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
+    php_endpoint(sent, "")
+}
+
+fn php_endpoint(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>, answer: &'static str) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut head = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+                head.push_str(&line);
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            sent.lock().unwrap().push(format!("{head}\r\n{}", String::from_utf8_lossy(&body)));
+            let _ = (&stream).write_all(answer.as_bytes());
+        }
+    });
+    endpoint
+}
+
+/// What the `encrypt` filter writes with: the `projectKeys` collection, the master key its rows
+/// are wrapped with, and the platform database they are read from until the state starts and
+/// names its own.
+async fn project_keys(platform: &Database) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before anything reads the environment. 32 bytes in base64, as `Wrapper\Env` needs.
+    ONCE.call_once(|| unsafe {
+        std::env::set_var("_APP_OPENSSL_KEY_V3", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+    });
+    let mut attributes: Vec<Attribute> = [
+        "projectInternalId",
+        "projectId",
+        "wrappedKey",
+        "wrapper",
+        "wrapperVersion",
+        "algorithm",
+        "status",
+        "retiredAt",
+    ]
+    .into_iter()
+    .map(|key| Attribute::string(key, 1024))
+    .collect();
+    attributes.push(Attribute::integer("version"));
+    platform.create_collection(collection("projectKeys", attributes)).await.unwrap();
+    // The console's key, made on install.
+    appwrite_core::database::project_keys::create(platform, "console", "console", 1).await.unwrap();
+    let reader = platform.clone();
+    let _turn = platform_turn();
+    appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(reader.clone())));
 }

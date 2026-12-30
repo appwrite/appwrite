@@ -2,25 +2,36 @@
 
 use utopia_http::Response;
 
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::validators::uid;
+use appwrite_core::platform::params::CurrentUid;
+use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::{ok, params};
 
 use crate::ACCOUNT;
 use crate::http::account::sessions::{model, sessions};
+
+params! { Params {
+    session_id: param!("sessionId", CurrentUid, "Session ID. Use the string 'current' to get the current device session."),
+} }
 
 pub const ROUTE: Route = route!(
     GET "/v1/account/sessions/:sessionId",
     name: "getSession",
     sdk: "getSession",
     scopes: ACCOUNT,
-    action: action
+    summary: "Get session",
+    description: "/docs/references/account/get-session.md",
+    group: "sessions",
+    auth: &["Admin", "Session", "JWT"],
+    params: Params,
+    responses: &[ok!("session")],
+    serve: Rust(action)
 );
 
 /// `GET /v1/account/sessions/:sessionId`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let session_id = match context.optional_str("sessionId", "current", &uid())? {
-        Some(id) if id == "current" => context.session.as_ref().map(|current| current.id.clone()),
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let session_id = match params.session_id {
+        Some(id) if id == "current" => context.session_id().map(str::to_owned),
         id => id,
     };
     let (sessions, user_name) = sessions(context);

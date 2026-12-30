@@ -2,10 +2,13 @@
 
 pub mod cookies;
 pub mod device;
+pub mod identity;
 pub mod jwt;
 pub mod otp_token;
+pub mod passkeys;
 pub mod proofs;
 pub mod roles;
+pub mod session;
 pub mod totp;
 
 use serde_json::Value;
@@ -19,6 +22,11 @@ pub const PURPOSE_CLAIM: &str = "purpose";
 
 /// Its value (`Key::PURPOSE`).
 pub const PURPOSE: &str = "key";
+
+/// The secret of a new stored project key.
+pub fn new_project_key_secret() -> String {
+    format!("standard_{}", hex::encode(utopia_auth::random_bytes(128)))
+}
 
 /// API key types (`API_KEY_*`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +65,13 @@ pub struct ApiKey {
     pub user_id: String,
     pub team_id: String,
     pub expired: bool,
+    /// When the key stops working, `None` when it never does.
+    pub expire: Option<Timestamp>,
     pub disabled_metrics: Vec<String>,
+    /// The function or site an ephemeral key was minted for, or empty. It
+    /// tells who is calling and grants nothing.
+    pub function_id: String,
+    pub site_id: String,
     /// The matching stored project key (standard keys).
     pub stored: Option<Key>,
 }
@@ -72,6 +86,19 @@ pub struct Owners<'a> {
 }
 
 impl ApiKey {
+    /// Whether a request with this key may create a project key with these scopes and expiry, or change
+    /// one into it. A key is a fixed grant, so nothing it makes reaches further than itself. Only an
+    /// organization's key gives scopes it does not hold: provisioning project keys is its purpose.
+    pub fn may_create_project_key(&self, scopes: &[String], expire: Option<Timestamp>) -> bool {
+        if let Some(own) = self.expire
+            && expire.is_none_or(|expire| expire > own)
+        {
+            return false;
+        }
+
+        self.kind == KeyType::Organization || scopes.iter().all(|scope| self.scopes.contains(scope))
+    }
+
     /// A key a user or a team owns, as `Key::decode` builds it.
     fn owned(kind: KeyType, role: &str, stored: &Key, project_id: String, user_id: String, team_id: String) -> Self {
         Self {
@@ -83,7 +110,10 @@ impl ApiKey {
             user_id,
             team_id,
             expired: stored.expire.is_some_and(|e| e < Timestamp::now()),
+            expire: stored.expire,
             disabled_metrics: Vec::new(),
+            function_id: String::new(),
+            site_id: String::new(),
             stored: Some(stored.clone()),
         }
     }
@@ -158,12 +188,18 @@ impl ApiKey {
                     user_id: String::new(),
                     team_id: String::new(),
                     expired: false,
+                    expire: claims
+                        .get("exp")
+                        .and_then(Value::as_i64)
+                        .and_then(|at| Timestamp::parse(&format!("@{at}"))),
                     disabled_metrics,
+                    function_id: claim_str("functionId"),
+                    site_id: claim_str("siteId"),
                     stored: None,
                 })
             }
             KeyType::Standard => {
-                let stored = project.keys.iter().find(|k| k.secret == header)?;
+                let stored = project.keys.iter().find(|k| hash_equals(&k.secret, header))?;
                 let now = Timestamp::now();
                 let expired = stored.expire.map(|e| e < now).unwrap_or(false);
                 let mut scopes = stored.scopes.clone();
@@ -181,21 +217,25 @@ impl ApiKey {
                     user_id: String::new(),
                     team_id: String::new(),
                     expired,
+                    expire: stored.expire,
                     disabled_metrics: Vec::new(),
+                    function_id: String::new(),
+                    site_id: String::new(),
                     stored: Some(stored.clone()),
                 })
             }
             // An account key: role `users`, its own scopes only.
             KeyType::Account => {
-                let (user_id, stored) =
-                    owners.account.and_then(|(id, keys)| keys.iter().find(|k| k.secret == header).map(|k| (id, k)))?;
+                let (user_id, stored) = owners
+                    .account
+                    .and_then(|(id, keys)| keys.iter().find(|k| hash_equals(&k.secret, header)).map(|k| (id, k)))?;
                 Some(Self::owned(kind, roles::USERS, stored, String::new(), user_id.to_owned(), String::new()))
             }
             // An organization key: role `keys`, its own scopes only.
             KeyType::Organization => {
                 let (team_id, stored) = owners
                     .organization
-                    .and_then(|(id, keys)| keys.iter().find(|k| k.secret == header).map(|k| (id, k)))?;
+                    .and_then(|(id, keys)| keys.iter().find(|k| hash_equals(&k.secret, header)).map(|k| (id, k)))?;
                 Some(Self::owned(kind, roles::KEYS, stored, String::new(), String::new(), team_id.to_owned()))
             }
             KeyType::OAuth2 | KeyType::Unknown => None,
@@ -227,6 +267,16 @@ pub fn token_verify(secret: &str, hash: &str) -> bool {
 pub fn backup_codes() -> crate::Result<Vec<String>> {
     let token = utopia_auth::proofs::Token::new(10).map_err(|e| crate::Error::internal(e.to_string()))?;
     Ok((0..6).map(|_| token.token()).collect())
+}
+
+/// Execution creation already authenticated the caller. As in Executions/Create.php,
+/// the last session matching the stored proof supplies the JWT session ID.
+pub fn execution_session(sessions: &Sessions, secret: &str) -> Option<Session> {
+    if secret.is_empty() {
+        return None;
+    }
+    let hashed = proofs::token_hash(secret).ok()?;
+    sessions.matching(|s| s.secret().is_some_and(|stored| utopia_auth::hash_equals(stored, hashed.as_bytes()))).last()
 }
 
 /// `User::sessionVerify($secret, $proofForToken, $invalidatedAt)`:
@@ -344,6 +394,21 @@ mod tests {
         // With the project check off, it is not checked either.
         let unchecked = json!({"projectId": "p1", "teamInternalId": 4, "projectCheckDisabled": true});
         assert!(decode(&ephemeral(unchecked)).is_some());
+    }
+
+    #[test]
+    fn names_the_function_or_site_an_ephemeral_key_was_minted_for() {
+        let function = decode(&ephemeral(json!({"projectId": "p1", "functionId": "fn1"}))).expect("function key");
+        assert_eq!((function.function_id.as_str(), function.site_id.as_str()), ("fn1", ""));
+
+        let site = decode(&ephemeral(json!({"projectId": "p1", "siteId": "site1"}))).expect("site key");
+        assert_eq!((site.function_id.as_str(), site.site_id.as_str()), ("", "site1"));
+
+        // Keys minted for neither, or before the claim, name none and have the same scopes.
+        let neither = decode(&ephemeral(json!({"projectId": "p1"}))).expect("plain key");
+        assert_eq!((neither.function_id.as_str(), neither.site_id.as_str()), ("", ""));
+        assert_eq!(function.scopes, neither.scopes);
+        assert_eq!(site.scopes, neither.scopes);
     }
 
     /// A session with secret `secret`, created at `created`, expiring in 2099.

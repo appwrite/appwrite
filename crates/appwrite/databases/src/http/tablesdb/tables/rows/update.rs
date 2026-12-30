@@ -2,29 +2,75 @@
 //! `Modules/Databases/Http/TablesDB/Tables/Rows/Update.php`, the documents' `Update` under TablesDB's
 //! names.
 
-use utopia_http::Response;
+use crate::http::database_fields::{DocumentData, DocumentPermissions};
+use crate::http::databases::collections::documents::get::TransactionId;
+use crate::http::databases::collections::documents::update::{Mutation, Operation, save};
+use crate::write::{WRITE_LIMITS, WriteDatabaseId};
+use crate::{Api, GROUPS, LABELS, ROWS_WRITE};
+use appwrite_core::platform::params::ProjectUid;
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use appwrite_core::Result;
-use appwrite_core::platform::{Context, Route};
+params! { Params {
+    database_id: param!("databaseId", WriteDatabaseId, "Database ID."),
+    table_id: param!("tableId", ProjectUid, "Table ID."),
+    row_id: param!("rowId", ProjectUid, "Row ID."),
+    data: param!("data", DocumentData(r#"{"username":"walter.obrien","email":"walter.obrien@example.com","fullName":"Walter O'Brien","age":33,"isAdmin":false}"#), "Row data as JSON object. Include only columns and value pairs to be updated."),
+    permissions: param!("permissions", DocumentPermissions, "An array of permissions strings. By default, the current permissions are inherited. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
+    transaction_id: param!("transactionId", TransactionId, "Transaction ID for staging the operation."),
+} }
 
-use crate::http::databases::collections::documents::update::update;
-use crate::write::WRITE_LIMITS;
-use crate::{Api, ROWS_WRITE};
-
-pub const ROUTE: Route = route!(
-    PATCH "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
+pub const ROUTE: Route = appwrite_core::route!(
+    Method::PATCH, "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
     namespace: "tablesDB",
     name: "updateRow",
     sdk: "updateRow",
     scopes: ROWS_WRITE,
     event: Some("databases.[databaseId].tables.[tableId].rows.[rowId].update"),
-    audit: ("row.update", "database/{request.databaseId}/table/{request.tableId}/row/{response.$id}"),
-    abuse: WRITE_LIMITS,
-    usage: "database/{request.databaseId}/table/{request.tableId}/row/{response.$id}",
-    action: action
+    audit: Some(Audit { event: "row.update", resource: "database/{request.databaseId}/table/{request.tableId}/row/{response.$id}" }),
+    groups: GROUPS,
+    labels: Labels {
+        usage_resource: "database/{request.databaseId}/table/{request.tableId}/row/{response.$id}",
+        abuse: WRITE_LIMITS,
+        dry_run: true,
+        before_auth: Some(crate::write::before_auth),
+        before_abuse: Some(|context| Box::pin(crate::write::check_relationships(context, Api::Tables))),
+        ..LABELS
+    },
+    summary: "Update row",
+    description: "/docs/references/tablesdb/update-row.md",
+    group: "rows",
+    auth: &["Admin", "Session", "Key", "JWT"],
+    content_type: "application/json",
+    params: Params,
+    responses: &[(200, "row")],
+    request_examples: serde_json::json!({
+        "update": {
+            "summary": "Update row data",
+            "value": {
+                "data": {
+                    "username": "walter.obrien"
+                }
+            }
+        }
+    }),
+    serve: Rust(action),
 );
 
-/// `PATCH /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    update(context, Api::Tables).await
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params {
+        database_id,
+        table_id,
+        row_id,
+        data,
+        permissions,
+        // A staged change is visible through its transaction.
+        transaction_id,
+    } = params;
+
+    let mutation =
+        Mutation { database_id, collection_id: table_id, document_id: row_id, data, permissions, transaction_id };
+
+    save(context, Api::Tables, Operation::Update, mutation).await
 }

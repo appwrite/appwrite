@@ -1,0 +1,70 @@
+{
+    "amex": {
+        "name": "American Express",
+        "path": "avatars/credit-cards/amex.png"
+    },
+    "argencard": {
+        "name": "Argencard",
+        "path": "avatars/credit-cards/argencard.png"
+    },
+    "cabal": {
+        "name": "Cabal",
+        "path": "avatars/credit-cards/cabal.png"
+    },
+    "cencosud": {
+        "name": "Cencosud",
+        "path": "avatars/credit-cards/cencosud.png"
+    },
+    "diners": {
+        "name": "Diners Club",
+        "path": "avatars/credit-cards/diners.png"
+    },
+    "discover": {
+        "name": "Discover",
+        "path": "avatars/credit-cards/discover.png"
+    },
+    "elo": {
+        "name": "Elo",
+        "path": "avatars/credit-cards/elo.png"
+    },
+    "hipercard": {
+        "name": "Hipercard",
+        "path": "avatars/credit-cards/hipercard.png"
+    },
+    "jcb": {
+        "name": "JCB",
+        "path": "avatars/credit-cards/jcb.png"
+    },
+    "mastercard": {
+        "name": "Mastercard",
+        "path": "avatars/credit-cards/mastercard.png"
+    },
+    "naranja": {
+        "name": "Naranja",
+        "path": "avatars/credit-cards/naranja.png"
+    },
+    "targeta-shopping": {
+        "name": "Tarjeta Shopping",
+        "path": "avatars/credit-cards/tarjeta-shopping.png"
+    },
+    "unionpay": {
+        "name": "Union Pay",
+        "path": "avatars/credit-cards/unionpay.png"
+    },
+    "visa": {
+        "name": "Visa",
+        "path": "avatars/credit-cards/visa.png"
+    },
+    "mir": {
+        "name": "MIR",
+        "path": "avatars/credit-cards/mir.png"
+    },
+    "maestro": {
+        "name": "Maestro",
+        "path": "avatars/credit-cards/maestro.png"
+    },
+    "rupay": {
+        "name": "Rupay",
+        "path": "avatars/credit-cards/rupay.png"
+    }
+}

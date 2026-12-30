@@ -10,8 +10,8 @@ use bytes::Bytes;
 use http::header::RETRY_AFTER;
 use http::{Method, Request, Response, StatusCode};
 
-use crate::Error;
 use crate::adapter::{Adapter, BoxFuture, ChunkSink, ResponseHook, TransportConfig};
+use crate::{Error, SendError};
 
 /// Decides whether to retry an attempt and how long to wait before the next one.
 ///
@@ -257,6 +257,16 @@ impl Adapter for Retry {
             }
             unreachable!()
         })
+    }
+
+    // A tracked operation must expose the first attempt, even if a custom
+    // strategy would otherwise replay a non-idempotent request.
+    fn send_tracked(
+        &self,
+        request: Request<Bytes>,
+        timeout: Option<Duration>,
+    ) -> BoxFuture<'_, Result<Response<Bytes>, SendError>> {
+        self.inner.send_tracked(request, timeout)
     }
 
     fn stream<'a, 'b>(

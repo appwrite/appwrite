@@ -35,6 +35,9 @@ const CHANGE_SELECTOR = [
   '[role="checkbox"]',
 ].join(',')
 
+/** Buttons that open a menu, such as a Radix `DropdownMenuTrigger`. */
+const MENU_TRIGGER_SELECTOR = '[aria-haspopup="menu"]'
+
 const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]'
 const DIALOG_ATTR_FILTER = ['aria-hidden', 'data-state', 'inert']
 
@@ -135,7 +138,7 @@ function getLinkProps(element: HTMLAnchorElement): AnalyticsProps {
 
 function getClickProps(
   element: HTMLElement,
-  event: MouseEvent,
+  event: MouseEvent | KeyboardEvent,
 ): AnalyticsProps {
   const role = getElementRole(element)
   const props: AnalyticsProps = {
@@ -284,6 +287,32 @@ export function useGlobalAnalyticsTracker() {
       if (!(event.target instanceof Element)) return
       const element = event.target.closest(CLICK_SELECTOR)
       if (!(element instanceof HTMLElement)) return
+      // Counted when pressed instead (see handlePointerDown).
+      if (element.matches(MENU_TRIGGER_SELECTOR)) return
+      trackPress(element, event)
+    }
+
+    // A menu opens when its trigger is pressed, and the open menu stops
+    // pointer events on the rest of the page, so the click that follows
+    // lands on <html>. Its keys open it without a click at all.
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.button !== 0 || event.ctrlKey) return
+      if (!(event.target instanceof Element)) return
+      const trigger = event.target.closest(MENU_TRIGGER_SELECTOR)
+      if (trigger instanceof HTMLElement) trackPress(trigger, event)
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return
+      if (!(event.target instanceof Element)) return
+      const trigger = event.target.closest(MENU_TRIGGER_SELECTOR)
+      if (trigger instanceof HTMLElement) trackPress(trigger, event)
+    }
+
+    const trackPress = (
+      element: HTMLElement,
+      event: MouseEvent | KeyboardEvent,
+    ) => {
       if (
         element instanceof HTMLButtonElement &&
         (element.disabled || element.ariaDisabled === 'true')
@@ -332,6 +361,8 @@ export function useGlobalAnalyticsTracker() {
     // Capture: before the app's own handlers, so a control tracked by hand
     // can remember its action after this one.
     document.addEventListener('click', handleClick, true)
+    document.addEventListener('pointerdown', handlePointerDown, true)
+    document.addEventListener('keydown', handleKeyDown, true)
     document.addEventListener('change', handleChange)
     document.addEventListener('submit', handleSubmit)
 
@@ -368,6 +399,8 @@ export function useGlobalAnalyticsTracker() {
     return () => {
       observeCancelled = true
       document.removeEventListener('click', handleClick, true)
+      document.removeEventListener('pointerdown', handlePointerDown, true)
+      document.removeEventListener('keydown', handleKeyDown, true)
       document.removeEventListener('change', handleChange)
       document.removeEventListener('submit', handleSubmit)
       domObserver.disconnect()

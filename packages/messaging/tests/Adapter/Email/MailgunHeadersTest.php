@@ -10,6 +10,36 @@ use Utopia\Messaging\Messages\Email;
 
 final class MailgunHeadersTest extends TestCase
 {
+    public function testMissingReplyAndServerErrorsReportEachRecipientOnce(): void
+    {
+        $addresses = ['a@example.com', 'b@example.com'];
+        foreach ([
+            0 => 'Mailgun delivery unconfirmed',
+            429 => 'Mailgun rate limit exceeded',
+            502 => 'Mailgun delivery unconfirmed',
+            503 => 'Mailgun service unavailable',
+        ] as $code => $expectedError) {
+            $stub = new MailgunStub('key', 'example.com');
+            $stub->statusCode = $code;
+            $result = $stub->send(new Email(
+                to: $addresses,
+                subject: 'Subject',
+                content: 'Body',
+                fromName: 'Sender',
+                fromEmail: 'from@example.com',
+            ));
+
+            $this->assertSame(1, count($stub->capturedRequests));
+            $this->assertSame(0, $result['deliveredTo']);
+            $this->assertSame($addresses, array_column($result['results'], 'recipient'));
+            foreach ($result['results'] as $entry) {
+                $this->assertSame('failure', $entry['status']);
+                $this->assertSame($code, $entry['code']);
+                $this->assertSame($expectedError, $entry['error']);
+            }
+        }
+    }
+
     public function testMessageHeadersAreSentAsHeaderFields(): void
     {
         $stub = new MailgunStub('key', 'example.com');
@@ -34,6 +64,8 @@ final class MailgunHeadersTest extends TestCase
 
 class MailgunStub extends Mailgun
 {
+    public int $statusCode = 200;
+
     /**
      * @var array<array{method: string, url: string, headers: array<string>, body: mixed}>
      */
@@ -55,6 +87,6 @@ class MailgunStub extends Mailgun
     ): array {
         $this->capturedRequests[] = ['method' => $method, 'url' => $url, 'headers' => $headers, 'body' => $body];
 
-        return ['url' => $url, 'statusCode' => 200, 'response' => [], 'headers' => [], 'error' => null, 'errorCode' => 0];
+        return ['url' => $url, 'statusCode' => $this->statusCode, 'response' => ['message' => 'private-response'], 'headers' => [], 'error' => null, 'errorCode' => 0];
     }
 }

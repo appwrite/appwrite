@@ -42,6 +42,10 @@ class Origin extends Git
      */
     public const APP_JWT_EXPIRY = 60 * 5;
 
+    protected const string JWT_ALGORITHM = 'EdDSA';
+
+    protected const string WEBHOOK_SIGNATURE_PREFIX = 'v1ed,';
+
     /**
      * How Origin names the pull request lifecycle it delivers. There is no
      * separate action field, so the event type carries the action and this
@@ -177,7 +181,7 @@ class Origin extends Git
         $secretKey = $this->ed25519SecretKey($privateKey);
 
         $iat = time();
-        $header = ['alg' => 'EdDSA', 'kid' => $appId, 'typ' => 'JWT'];
+        $header = ['alg' => self::JWT_ALGORITHM, 'kid' => $appId, 'typ' => 'JWT'];
         $claims = [
             'iss' => $appId,
             'aud' => 'origin-apps',
@@ -320,7 +324,7 @@ class Origin extends Git
             throw new Exception('Installation receipt is malformed');
         }
 
-        if (($header['alg'] ?? '') !== 'EdDSA') {
+        if (($header['alg'] ?? '') !== self::JWT_ALGORITHM) {
             throw new Exception('Installation receipt has an unexpected algorithm');
         }
 
@@ -942,11 +946,11 @@ class Origin extends Git
 
         // The header may carry several space-separated signatures during key rotation
         foreach (preg_split('/\s+/', trim($signature)) ?: [] as $candidate) {
-            if (!str_starts_with($candidate, 'v1ed,')) {
+            if (!str_starts_with($candidate, self::WEBHOOK_SIGNATURE_PREFIX)) {
                 continue;
             }
 
-            $decoded = base64_decode(substr($candidate, 5), true);
+            $decoded = base64_decode(substr($candidate, \strlen(self::WEBHOOK_SIGNATURE_PREFIX)), true);
             if ($decoded === false) {
                 continue;
             }

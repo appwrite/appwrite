@@ -50,6 +50,7 @@ class V19 extends Filter
         $content['buildTime'] = $content['buildDuration'] ?? '';
         unset($content['sourceSize']);
         unset($content['buildDuration']);
+        unset($content['buildStartedAt']);
         unset($content['totalSize']);
         unset($content['screenshotLight']);
         unset($content['screenshotDark']);

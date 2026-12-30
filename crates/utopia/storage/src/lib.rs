@@ -8,7 +8,12 @@
 //! call on the worker (see its docs), [`S3`] sends signed requests over
 //! HTTP(S). Bodies are [`Body`] streams.
 //!
-//! PHP: ports `utopia-php/storage`.
+//! Features: `s3` (S3 and the providers) and `telemetry` (the [`Telemetry`]
+//! decorator), both on by default.
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/storage`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -25,14 +30,12 @@
 //! | `Device\S3\Response` | internal |
 //! | PSR-18 client, `Utopia\Client\Decorator\Retry` | [`s3::Client`], [`s3::HttpClient`], [`s3::Retry`] |
 //! | `Utopia\Storage\Device\Telemetry` | [`Telemetry`] |
+//! | `Utopia\Storage\Device\Fallback` | [`Fallback`] |
 //! | `Utopia\Storage\DeviceType`, `Acl` | [`DeviceType`], [`Acl`] |
 //! | `FileInfo`, `FileList`, `UploadInfo`, `UploadList` | [`FileInfo`], [`FileList`], [`UploadInfo`], [`UploadList`] |
 //! | `Validator\FileExt`, `FileName`, `FileSize`, `FileType`, `Upload` | [`validator::FileExt`], [`validator::FileName`], [`validator::FileSize`], [`validator::FileType`], [`validator::Upload`] |
 //! | `Exception\StorageException` and its subclasses | [`Error`] |
 //! | `mime_content_type()` | [`mime::detect`] |
-//!
-//! Features: `s3` (S3 and the providers) and `telemetry` (the [`Telemetry`]
-//! decorator), both on by default.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
@@ -41,6 +44,7 @@ mod body;
 mod cipher;
 mod device;
 mod error;
+mod fallback;
 mod local;
 pub mod mime;
 #[cfg(feature = "s3")]
@@ -56,6 +60,7 @@ pub use device::{
     absolute_path, copy, move_file, stream,
 };
 pub use error::{Error, Result};
+pub use fallback::Fallback;
 pub use local::Local;
 #[cfg(feature = "s3")]
 pub use s3::S3;

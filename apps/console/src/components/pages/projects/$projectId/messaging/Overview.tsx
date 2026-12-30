@@ -1,7 +1,5 @@
-import { useMemo, type ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Button } from '@/components/ui/button'
 import {
   messagesQueryOptions,
   providersQueryOptions,
@@ -32,6 +30,7 @@ import {
   OverviewStatTiles,
   type OverviewStatTile,
 } from '../shared/OverviewStatTiles'
+import { OverviewCard } from '../shared/OverviewCard'
 import { DualUsageCard } from '../shared/ResourceUsageCards'
 import { DeliveryBreakdown } from './_components/DeliveryBreakdown'
 import { RecentMessagesCard } from './_components/RecentMessagesCard'
@@ -53,44 +52,6 @@ const isInitial = (query: {
   data?: unknown
   isError: boolean
 }) => query.isPending && !query.data && !query.isError
-
-/** Card chrome shared with the Activity card: title row, body, link footer. */
-function OverviewCard({
-  title,
-  subtitle,
-  action,
-  children,
-}: {
-  title: string
-  subtitle: string
-  action: { to: string; params: Record<string, string>; label: string }
-  children: ReactNode
-}) {
-  return (
-    <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card/50">
-      <div className="flex h-16 items-center justify-between gap-3 px-6">
-        <div className="min-w-0">
-          <h3 className="text-[15px] font-semibold leading-5 text-foreground">
-            {title}
-          </h3>
-          <p className="h-4 truncate text-[12px] leading-4 text-muted-foreground">
-            {subtitle}
-          </p>
-        </div>
-      </div>
-      <div className="flex flex-1 flex-col border-t border-border">
-        {children}
-      </div>
-      <div className="flex h-[68px] items-center justify-end border-t border-border bg-muted/30 px-6">
-        <Button size="sm" variant="outline" className="h-9 text-[13px]" asChild>
-          <Link to={action.to} params={action.params}>
-            {action.label}
-          </Link>
-        </Button>
-      </div>
-    </div>
-  )
-}
 
 export function Overview({ projectId }: { projectId: string }) {
   const t = useT()

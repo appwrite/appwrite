@@ -88,6 +88,13 @@ async fn an_execution_is_one_of_the_function_s() {
     ] {
         assert_eq!(get(&platform, target, &headers).await.refusal(), (404, refusal), "{target}");
     }
+    // Execution validation still wins when both path IDs are invalid.
+    let bad_id = get(&platform, "/v1/functions/fn1/executions/_bad", &headers).await;
+    let both = get(&platform, "/v1/functions/_bad/executions/_bad", &headers).await;
+    assert_eq!(bad_id.status, 400);
+    assert_eq!(both.refusal(), bad_id.refusal());
+    assert_eq!(both.body["message"], bad_id.body["message"]);
+
     // A key reads a disabled function's executions; a user does not.
     assert_eq!(get(&platform, "/v1/functions/fn2/executions/e3", &headers).await.status, 200);
     assert_eq!(get(&platform, "/v1/functions/fn2/executions/e3", &[ADA]).await.refusal(), (404, "function_not_found"));
@@ -135,14 +142,19 @@ async fn executions_list_and_fail_the_timed_out() {
     let received = clickhouse.received();
     let (find, count) = (&received[0], &received[1]);
     assert!(find.sql.contains("ORDER BY sequence DESC, id DESC LIMIT 25 OFFSET 0"), "{}", find.sql);
-    assert!(count.sql.contains("least(count(), {max:UInt64})"), "{}", count.sql);
+    assert!(count.sql.starts_with("SELECT count() AS total FROM (SELECT 1 FROM "));
+    assert!(count.sql.contains(" FINAL WHERE projectId = {projectId:String} AND deleted = 0"));
+    assert!(count.sql.ends_with(" LIMIT {max:UInt64}) FORMAT JSON"));
+    assert!(count.params.values().any(|v| v == &seeded.fn1));
     assert_eq!(count.params.get("max").map(String::as_str), Some("5000"));
     assert!(find.params.values().any(|v| v == &seeded.fn1), "{:?}", find.params);
 
     // Asking for another status shows what is stored.
+    let before = clickhouse.received().len();
     let waiting = query(r#"{"method":"equal","attribute":"status","values":["waiting"]}"#);
     let answer = get(&platform, &format!("/v1/functions/fn1/executions?{waiting}&total=false"), &headers).await;
     assert_eq!(answer.body["total"], 0);
+    assert_eq!(clickhouse.received().len(), before + 1);
     assert_eq!(answer.body["executions"][1]["status"], "waiting");
 
     // Asking for `failed` also selects what timed out.
@@ -167,6 +179,10 @@ async fn executions_list_and_fail_the_timed_out() {
     let invalid = query(r#"{"method":"equal","attribute":"logs","values":["x"]}"#);
     let answer = get(&platform, &format!("/v1/functions/fn1/executions?{invalid}"), &headers).await;
     assert_eq!(answer.status, 400, "{}", answer.body);
+    // The filter error takes precedence over an invalid parent ID.
+    let both = get(&platform, &format!("/v1/functions/_bad/executions?{invalid}"), &headers).await;
+    assert_eq!(both.refusal(), answer.refusal());
+    assert_eq!(both.body["message"], answer.body["message"]);
     remove_databases("executions");
 }
 

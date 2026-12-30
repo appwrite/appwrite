@@ -16,6 +16,9 @@ class Notifications extends Base
         'parentResourceId',
         'firstSeen',
         'lastSeen',
+        'subjectType',
+        'subjectId',
+        'status',
     ];
 
     public function __construct()

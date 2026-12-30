@@ -6,6 +6,10 @@ import {
 } from '@/lib/console-impersonation'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { isScreenshotModeActive } from '@/lib/screenshot-mode'
+import {
+  pageUrlCarriesCredential,
+  pageUrlWithoutCredential,
+} from '@/lib/url-credentials'
 import { measureXAds } from '@/lib/x-ads'
 
 const OPENAI_ADS_PIXEL_ID = 'CcDzUNounP4xmh6weGk33t'
@@ -27,10 +31,20 @@ const LEAD_MIN_AREAS = 3
 /** Navigation re-checks the lead signal at most this often. */
 const LEAD_CHECK_INTERVAL_MS = 2 * 60 * 1000
 /**
- * The Console adds a web platform to every project it creates, right after the
- * project. A web platform stage the Console stamped this soon is that default.
+ * The Console used to add a web platform to every project it created, right
+ * after the project, and those projects keep the stage. A web platform stage
+ * the Console stamped this soon is that default.
  */
 const DEFAULT_PLATFORM_WINDOW_MS = 60 * 1000
+/**
+ * When the change that stopped the seeding was made, before any release could
+ * ship it. A web platform added right after a project created later is the
+ * developer's own. Projects created between this time and the release still
+ * get the default and may count it. Once every account in its first week
+ * registered after the release, the default can't reach the lead check and
+ * both constants can go.
+ */
+const DEFAULT_PLATFORM_SEEDED_UNTIL = Date.parse('2026-12-20T06:00:00.000Z')
 
 type OpenAiAdsQueue = ((...args: unknown[]) => void) & {
   q: unknown[][]
@@ -126,7 +140,11 @@ async function sha256Hex(value: string): Promise<string | undefined> {
     .join('')
 }
 
-/** OpenAI Ads pixel and conversions run on Appwrite Cloud only. */
+/**
+ * OpenAI Ads pixel and conversions run on Appwrite Cloud only. Every send also
+ * checks `pageUrlCarriesCredential()`: the pixel reports the page URL, so
+ * conversions queue while it carries a link credential.
+ */
 function canUseOpenAiAds(): boolean {
   if (typeof window === 'undefined') return false
   if (!isCloudProfile()) return false
@@ -185,7 +203,12 @@ function markRegistrationMeasured(userId: string) {
  */
 export function loadOpenAiAdsPixel() {
   if (!canUseOpenAiAds()) return
-  if (openaiAdsPixelLoaded) return
+  // The pixel sends the full page URL. Conversions queue until a later call.
+  if (pageUrlCarriesCredential()) return
+  if (openaiAdsPixelLoaded) {
+    flushPendingOpenAiAdsConversions()
+    return
+  }
 
   openaiAdsPixelLoaded = true
   installOpenAiAdsQueue()
@@ -214,6 +237,8 @@ async function initOpenAiAdsPixel() {
   if (hintedIdentity && hintedIdentity !== hintAtStart) {
     user = (await resolveOpenAiAdsUserData(hintedIdentity)) ?? user
   }
+  // The lookups are async: the Console may have opened a credential URL since.
+  await pageUrlWithoutCredential()
   window.oaiq?.('init', {
     pixelId: OPENAI_ADS_PIXEL_ID,
     debug: import.meta.env.DEV,
@@ -271,7 +296,7 @@ export function measureOpenAiAdsRegistrationCompleted(
   if (hasMeasuredRegistration(userId) || registrationInFlight.has(userId))
     return
 
-  if (!window.oaiq) {
+  if (!window.oaiq || pageUrlCarriesCredential()) {
     writeStorage(sessionStorage, PENDING_REGISTRATION_KEY, userId)
     if (identity) hintedIdentity = { externalId: userId, ...identity }
     return
@@ -287,7 +312,7 @@ async function deliverOpenAiAdsRegistration(
 ) {
   try {
     if (pixelReady) await pixelReady
-    if (!window.oaiq || !canUseOpenAiAds()) {
+    if (!window.oaiq || !canUseOpenAiAds() || pageUrlCarriesCredential()) {
       writeStorage(sessionStorage, PENDING_REGISTRATION_KEY, userId)
       return
     }
@@ -351,7 +376,7 @@ export function measureOpenAiAdsSubscriptionCreated(
     return
   }
 
-  if (!window.oaiq) {
+  if (!window.oaiq || pageUrlCarriesCredential()) {
     writeStorage(sessionStorage, PENDING_SUBSCRIPTION_KEY, organizationId)
     return
   }
@@ -366,7 +391,7 @@ async function deliverOpenAiAdsSubscription(
 ) {
   try {
     if (pixelReady) await pixelReady
-    if (!window.oaiq || !canUseOpenAiAds()) {
+    if (!window.oaiq || !canUseOpenAiAds() || pageUrlCarriesCredential()) {
       writeStorage(sessionStorage, PENDING_SUBSCRIPTION_KEY, organizationId)
       return
     }
@@ -443,7 +468,7 @@ function parseOpenAiAdsStageTime(at: string | undefined): number {
  * True when the projects completed stages in three or more product areas since
  * the account registered. Stages from before registration (a project shared
  * with an invited member), backfilled stages (`hidden` actor) and the web
- * platform the Console adds to a new project don't count.
+ * platform the Console used to add to a new project don't count.
  */
 export function isOpenAiAdsLead(
   projects: ReadonlyArray<{ $createdAt?: string; onboarding?: object }>,
@@ -467,6 +492,7 @@ export function isOpenAiAdsLead(
       if (
         stage === 'project.createWebPlatform' &&
         progress.actorType === 'admin' &&
+        created < DEFAULT_PLATFORM_SEEDED_UNTIL &&
         at - created < DEFAULT_PLATFORM_WINDOW_MS
       ) {
         continue
@@ -490,7 +516,8 @@ export function shouldCheckOpenAiAdsLead(
     | undefined,
 ): boolean {
   if (!account?.$id) return false
-  if (!canUseOpenAiAds() || !window.oaiq) return false
+  if (!canUseOpenAiAds() || !window.oaiq || pageUrlCarriesCredential())
+    return false
   if (isConsoleImpersonationActive(account)) return false
   if (
     readStorage(localStorage, COMPLETED_LEAD_PREFIX + account.$id) === '1' ||
@@ -512,7 +539,7 @@ export function shouldCheckOpenAiAdsLead(
  */
 export function measureOpenAiAdsLeadCreated(userId: string) {
   if (!userId) return
-  if (!canUseOpenAiAds() || !window.oaiq) return
+  if (!canUseOpenAiAds() || !window.oaiq || pageUrlCarriesCredential()) return
   if (
     readStorage(localStorage, COMPLETED_LEAD_PREFIX + userId) === '1' ||
     leadInFlight.has(userId)
@@ -527,7 +554,7 @@ export function measureOpenAiAdsLeadCreated(userId: string) {
 async function deliverOpenAiAdsLead(userId: string) {
   try {
     if (pixelReady) await pixelReady
-    if (!window.oaiq || !canUseOpenAiAds()) return
+    if (!window.oaiq || !canUseOpenAiAds() || pageUrlCarriesCredential()) return
     await attachOpenAiAdsUser(hintedIdentity)
     window.oaiq(
       'measure',
@@ -568,7 +595,7 @@ export function measureOpenAiAdsCheckoutStarted(
     return
   }
 
-  if (!window.oaiq) {
+  if (!window.oaiq || pageUrlCarriesCredential()) {
     writePendingCheckout(userId, plan)
     return
   }
@@ -583,7 +610,7 @@ async function deliverOpenAiAdsCheckout(
 ) {
   try {
     if (pixelReady) await pixelReady
-    if (!window.oaiq || !canUseOpenAiAds()) {
+    if (!window.oaiq || !canUseOpenAiAds() || pageUrlCarriesCredential()) {
       writePendingCheckout(userId, plan)
       return
     }
@@ -664,8 +691,11 @@ export function maybeMeasureOpenAiAdsRegistrationAfterAuth(
 }
 
 async function attachOpenAiAdsUser(hint?: OpenAiAdsIdentity) {
-  if (!window.oaiq || !canUseOpenAiAds()) return
+  if (!window.oaiq || !canUseOpenAiAds() || pageUrlCarriesCredential()) return
   const user = await resolveOpenAiAdsUserData(hint)
+  // The lookup is async: the Console may have opened a credential URL since.
+  // Callers send their conversion right after this resolves.
+  await pageUrlWithoutCredential()
   if (!user) return
   const key = JSON.stringify(user)
   if (key === attachedUserKey) return

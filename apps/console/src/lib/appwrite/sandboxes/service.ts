@@ -14,6 +14,7 @@ import type {
   SandboxFileList,
   SandboxList,
   SandboxOutput,
+  SandboxPort,
   SandboxPortList,
   SandboxProcess,
   SandboxProcessList,
@@ -106,6 +107,22 @@ export class Sandboxes {
       this.uri(`${this.sandbox(params.sandboxId)}/status`),
       this.json(),
       { status: params.status },
+    )
+  }
+
+  /**
+   * Create a new sandbox from this one's files. A running sandbox is saved
+   * first and keeps running; a stopped one is forked from what it saved. The
+   * fork gets the same size, timeouts and variables, and its own URLs.
+   */
+  createFork(params: { sandboxId: string; forkId?: string }): Promise<Sandbox> {
+    const payload: Record<string, unknown> = {}
+    if (typeof params.forkId !== 'undefined') payload['forkId'] = params.forkId
+    return this.client.call(
+      'POST',
+      this.uri(`${this.sandbox(params.sandboxId)}/forks`),
+      this.json(),
+      payload,
     )
   }
 
@@ -282,15 +299,39 @@ export class Sandboxes {
   }
 
   /**
-   * Ports processes in the sandbox listen on, each with its preview URL.
-   * Read on demand, so a server started a moment ago is listed. 409 while
-   * another command runs in the sandbox.
+   * Ports processes in the sandbox listen on, and ports exposed to the
+   * public, each with its URL once exposed. Read on demand, so a server
+   * started a moment ago is listed. 409 while another command runs in the
+   * sandbox.
    */
   listPorts(params: { sandboxId: string }): Promise<SandboxPortList> {
     return this.client.call(
       'GET',
       this.uri(`${this.sandbox(params.sandboxId)}/ports`),
       this.headers(),
+      {},
+    )
+  }
+
+  /** Make a port public: it gets its own URL, served while something listens on it. */
+  createPort(params: {
+    sandboxId: string
+    port: number
+  }): Promise<SandboxPort> {
+    return this.client.call(
+      'POST',
+      this.uri(`${this.sandbox(params.sandboxId)}/ports`),
+      this.json(),
+      { port: params.port },
+    )
+  }
+
+  /** Make a public port private again. Its URL stops working at once. */
+  deletePort(params: { sandboxId: string; port: number }): Promise<unknown> {
+    return this.client.call(
+      'DELETE',
+      this.uri(`${this.sandbox(params.sandboxId)}/ports/${params.port}`),
+      this.json(),
       {},
     )
   }

@@ -742,6 +742,14 @@ export const heFunctionsDictionary: Record<string, string> = {
     'דואר נכנס לכתובת הזו יתקבל אחרי שתפעילו את טריגר האימייל.',
   'Mail is delivered when this function has an active deployment.':
     'הדואר נמסר כאשר לפונקציה יש פריסה פעילה.',
+  'Email triggers are available on Pro and higher plans.':
+    'טריגרי אימייל זמינים בתוכנית Pro ומעלה.',
+  'to use email triggers.': 'כדי להשתמש בטריגרי אימייל.',
+  'Email triggers are not available on your plan':
+    'טריגרי אימייל אינם זמינים בתוכנית שלכם',
+  'Mail to this function is not delivered, even though its email trigger is on.':
+    'דואר שנשלח לפונקציה הזו לא נמסר, למרות שטריגר האימייל שלה מופעל.',
+  'to receive mail again.': 'כדי לקבל שוב דואר.',
   // Inbound email (SMTP) custom domains
   'Email domain verified': 'דומיין האימייל אומת',
   'Failed to add email domain': 'הוספת דומיין האימייל נכשלה',

@@ -29,7 +29,7 @@ permissions:
 
 jobs:
   split-dev:
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-split-dev/runner=standard
     steps:
       - name: Refuse main
         if: github.ref_name == 'main'

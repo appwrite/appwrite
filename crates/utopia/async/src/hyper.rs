@@ -72,12 +72,13 @@ impl hyper::rt::Sleep for Sleep {}
 /// stream over one) with hyper's I/O traits.
 pub struct Io<T> {
     inner: T,
+    metadata: fn() -> Connected,
 }
 
 impl<T> Io<T> {
     /// Wraps `inner`.
     pub fn new(inner: T) -> Io<T> {
-        Io { inner }
+        Io { inner, metadata: Connected::new }
     }
 
     /// The wrapped stream.
@@ -155,9 +156,17 @@ impl<T: AsyncWrite + Unpin> hyper::rt::Write for Io<T> {
     }
 }
 
+impl Io<TcpStream> {
+    /// Supply per-connection metadata for hyper's responses and transport errors.
+    pub fn with_metadata(mut self, metadata: fn() -> Connected) -> Self {
+        self.metadata = metadata;
+        self
+    }
+}
+
 impl Connection for Io<TcpStream> {
     fn connected(&self) -> Connected {
-        Connected::new()
+        (self.metadata)()
     }
 }
 

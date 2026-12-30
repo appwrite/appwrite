@@ -46,6 +46,8 @@ export type CodeEditorLanguage =
   | 'css'
   | 'html'
   | 'plaintext'
+  /** Registered by `registerMongoshLanguage` before the editor mounts. */
+  | 'mongosh'
 
 export interface CodeEditorRef {
   getValue: () => string

@@ -11,6 +11,7 @@ type DatabaseHome =
       to:
         | '/projects/$projectId/databases/mysql/$databaseId/sql'
         | '/projects/$projectId/databases/postgres/$databaseId/sql'
+        | '/projects/$projectId/databases/mongo/$databaseId/shell'
       params: { projectId: string; databaseId: string }
     }
 

@@ -21,6 +21,8 @@ final readonly class Header
         public int $answerCount,
         public int $authorityCount,
         public int $additionalCount,
+        /** A validating resolver found the answer's signatures correct (the AD flag, RFC 4035 section 3.2.3). */
+        public bool $authenticated = false,
     ) {
         if ($opcode < 0 || $opcode > 15) {
             throw new DecodingException('Opcode must be 0-15');
@@ -81,6 +83,7 @@ final readonly class Header
             answerCount: $ancount,
             authorityCount: $nscount,
             additionalCount: $arcount,
+            authenticated: (bool) (($flags >> 5) & 0x1),
         );
     }
 
@@ -93,6 +96,7 @@ final readonly class Header
             | ($this->truncated ? 1 : 0) << 9
             | ($this->recursionDesired ? 1 : 0) << 8
             | ($this->recursionAvailable ? 1 : 0) << 7
+            | ($this->authenticated ? 1 : 0) << 5
             | ($this->responseCode & 0xF);
 
         return pack(
