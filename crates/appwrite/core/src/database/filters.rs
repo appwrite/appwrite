@@ -22,7 +22,7 @@ use async_trait::async_trait;
 use php_std::json::{self, Flags};
 use utopia_database::database::Filter;
 use utopia_database::value::{Array, ArrayKey, KeyRef, Str, list, to_query, to_text};
-use utopia_database::{Database, Document, PermissionType, Query, Result, Value};
+use utopia_database::{Database, Document, PermissionType, Query, Result, Value, document};
 use utopia_query::Value as QValue;
 
 use crate::crypto;
@@ -394,10 +394,14 @@ fn format_options(attribute: &Document) -> Vec<(&'static str, Value)> {
     decoded
 }
 
-/// Sets on `attribute` what the `enum` and `range` decodes would ([`format_options`]).
+/// Sets on `attribute` what the `enum` and `range` decodes would ([`format_options`]). `$collection`
+/// stays after them, as PHP's `find()` leaves it: a cached list's field hashes the order of the keys.
 pub fn decode_format_options(attribute: &mut Document) {
     for (name, value) in format_options(attribute) {
         attribute.put(name, value);
+    }
+    if let Some(collection) = attribute.remove(document::COLLECTION) {
+        attribute.put(document::COLLECTION, collection);
     }
 }
 
@@ -1003,6 +1007,19 @@ pub(crate) mod tests {
                     assert!(!attribute("name").has(name), "{read}: {name}");
                 }
                 assert!(!lacks_format_options(&collection), "{read}");
+                // In PHP's order: `find()` sets `$collection` last, then the filter sets `encrypt`.
+                for (key, last) in [
+                    ("status", &["elements", "$collection", "encrypt"][..]),
+                    ("beds", &["min", "max", "$collection"]),
+                    ("name", &["$collection", "encrypt"]),
+                ] {
+                    let attribute = attribute(key);
+                    let keys: Vec<String> = attribute.keys().map(key_text).collect();
+                    assert!(
+                        keys.ends_with(&last.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>()),
+                        "{read}: {keys:?}"
+                    );
+                }
             }
 
             // A collection cached without them (as Rust did before) is told apart.
