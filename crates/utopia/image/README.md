@@ -89,4 +89,4 @@ The utopia PHP extension serves this crate as `Utopia\Image\Canvas` and `Utopia\
 
 ## License
 
-BSD-3-Clause. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

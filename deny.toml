@@ -30,6 +30,8 @@ allow = [
 ]
 exceptions = [
     { allow = ["CC-BY-4.0"], crate = "utopia-geo" },
+    { allow = ["MPL-2.0"], crate = "utopia-domains" },
+    { allow = ["PHP-3.01"], crate = "utopia-database" },
 ]
 
 [bans]

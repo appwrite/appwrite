@@ -1,12 +1,18 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { PlanEffective, Query } from '@appwrite.io/console'
+import { InvoiceStatus, PlanEffective, Query } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { sdk } from '@/lib/appwrite/sdk'
-import { isOneOf, KNOWN_PLANS, PLAN_EFFECTIVE } from '@/lib/admin/labels'
+import {
+  CANCELLABLE_INVOICE_STATUSES,
+  isCancellableInvoice,
+  isOneOf,
+  KNOWN_PLANS,
+  PLAN_EFFECTIVE,
+} from '@/lib/admin/labels'
 import type { AdminSearch } from '@/lib/admin/search'
 import {
   adminInvoiceQueryOptions,
@@ -18,6 +24,7 @@ import {
   ActionDialog,
   Field,
   OptionSelect,
+  ReasonField,
   Subject,
   toastActionError,
 } from './ActionDialog'
@@ -296,6 +303,97 @@ export function RefundAction({ search, target, onClose }: ActionProps) {
           className="text-[13px]"
         />
       </Field>
+    </ActionDialog>
+  )
+}
+
+/** Write off an unpaid invoice: `PATCH /v1/admin/invoices/:id/status`. */
+export function CancelInvoiceAction({ search, target, onClose }: ActionProps) {
+  const refresh = useAdminRefresh()
+  const organizationId = target.organizationId
+  const [invoiceId, setInvoiceId] = useState(search.invoiceId ?? '')
+  const [reason, setReason] = useState(search.reason ?? '')
+  const invoices = useQuery({
+    queryKey: ['admin', 'organization', organizationId, 'cancellable-invoices'],
+    queryFn: () =>
+      sdk.forAdmin().listInvoices({
+        queries: [
+          Query.equal('teamId', [organizationId!]),
+          Query.equal('status', [...CANCELLABLE_INVOICE_STATUSES]),
+          Query.orderDesc('$createdAt'),
+          Query.limit(25),
+        ],
+      }),
+    enabled: !!organizationId && !search.invoiceId,
+  })
+  const invoice = useQuery(adminInvoiceQueryOptions(invoiceId.trim()))
+  const refused = !!invoice.data && !isCancellableInvoice(invoice.data)
+  const invoiceOptions = (invoices.data?.invoices ?? []).map((item) => ({
+    value: item.$id,
+    label: `${new Date(item.$createdAt).toLocaleDateString()} · ${formatAmount(item.grossAmount, item.currency)} · ${item.status}`,
+  }))
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      sdk.forAdmin().updateInvoiceStatus({
+        invoiceId: invoiceId.trim(),
+        status: InvoiceStatus.Cancelled,
+        reason: reason.trim(),
+      }),
+    onSuccess: async () => {
+      toast.success('Invoice cancelled')
+      await refresh()
+      onClose()
+    },
+    onError: toastActionError,
+  })
+
+  return (
+    <ActionDialog
+      title="Cancel invoice"
+      description="Writes off an unpaid invoice, so it is never charged again. Credits it used are given back, and an organization blocked over it is unblocked unless another unpaid invoice still blocks it. This cannot be undone."
+      confirmLabel="Cancel invoice"
+      closeLabel="Keep invoice"
+      destructive
+      pending={mutation.isPending}
+      disabled={!invoiceId.trim() || !reason.trim() || refused}
+      onConfirm={() => mutation.mutate()}
+      onClose={onClose}
+      share={{ ...search, action: 'cancel', invoiceId, reason }}
+    >
+      {invoiceOptions.length > 0 ? (
+        <Field label="Unpaid invoice" htmlFor="cancel-invoice-pick">
+          <OptionSelect
+            id="cancel-invoice-pick"
+            value={isOneOf(invoiceId, invoiceOptions) ? invoiceId : ''}
+            onChange={setInvoiceId}
+            options={invoiceOptions}
+            placeholder="Select an invoice"
+          />
+        </Field>
+      ) : null}
+      <Field label="Invoice ID" htmlFor="cancel-invoice">
+        <Input
+          id="cancel-invoice"
+          value={invoiceId}
+          onChange={(e) => setInvoiceId(e.target.value)}
+          className="h-9 font-mono text-[13px]"
+        />
+      </Field>
+      {invoice.data ? (
+        <Subject label={`Invoice · ${invoice.data.status}`}>
+          {formatAmount(invoice.data.grossAmount, invoice.data.currency)} for{' '}
+          {new Date(invoice.data.from).toLocaleDateString()} to{' '}
+          {new Date(invoice.data.to).toLocaleDateString()}
+        </Subject>
+      ) : null}
+      {refused ? (
+        <p className="text-[12px] text-red-600 dark:text-red-400">
+          Only an invoice that is due, failed or waiting for authentication can
+          be cancelled. Refund a paid one; for a pending one, grant credits.
+        </p>
+      ) : null}
+      <ReasonField id="cancel-reason" value={reason} onChange={setReason} />
     </ActionDialog>
   )
 }
