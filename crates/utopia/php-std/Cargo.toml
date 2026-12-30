@@ -1,10 +1,11 @@
 [package]
 name = "utopia-php-std"
 description = "PHP engine semantics (the value model, juggling and comparison, string, number, JSON, serialize, igbinary, sorting, filter and URL functions) for crates that must behave exactly like PHP."
-version = "0.1.2"
+version = "0.1.3"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# The code of this crate is MIT; the rest are the licences of what it ports and bundles (README.md).
+license = "MIT AND PHP-3.01 AND Zend-2.0 AND BSD-3-Clause AND BSD-3-Clause WITH PCRE2-exception AND BSD-2-Clause AND Zlib AND Unicode-3.0"
 repository.workspace = true
 publish.workspace = true
 
