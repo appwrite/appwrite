@@ -1331,7 +1331,7 @@ class Deletes extends Action
             ]), $filters);
 
             foreach ($projects as $project) {
-                // Queued first: a failed publish leaves the row for the retry to find
+                // Queued first: a failed publish leaves the row for the retry to find. By sequence, as its ID may be reused by now
                 $queued = $publisherForDeletes->enqueue(new DeleteMessage(
                     project: $project,
                     type: DELETE_TYPE_DOCUMENT,
@@ -1340,7 +1340,7 @@ class Deletes extends Action
                 if ($queued === false) {
                     throw new \Exception('Failed to queue the delete of project ' . $project->getId());
                 }
-                $dbForPlatform->skipFilters(fn () => $dbForPlatform->deleteDocument('projects', $project->getId()), $filters);
+                $dbForPlatform->skipFilters(fn () => $dbForPlatform->deleteDocuments('projects', [Query::equal('$sequence', [$project->getSequence()])]), $filters);
             }
         } while ($projects !== []);
 
