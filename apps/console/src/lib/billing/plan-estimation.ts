@@ -114,7 +114,11 @@ export function getEstimationDiscountLines(
       ? estimationData.organizationCredits
       : 0
 
-  if (discountScalar > 0 && !hasLabel(/discount/i)) {
+  // Cloud also lists what `discount` totals, such as an unused plan balance.
+  const discountListed =
+    hasLabel(/discount/i) ||
+    lines.some((line) => line.amount === discountScalar)
+  if (discountScalar > 0 && !discountListed) {
     lines.push({ label: 'Discount', amount: discountScalar })
   }
   if (creditsScalar > 0 && !hasLabel(/credit/i)) {

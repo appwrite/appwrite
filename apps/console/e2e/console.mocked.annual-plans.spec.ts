@@ -92,6 +92,7 @@ function estimate(currentPlan: string, planId: string) {
     currency: 'USD',
     amount: plan.price,
     grossAmount: Math.max(plan.price - (discount?.value ?? 0), 0),
+    discount: discount?.value ?? 0,
     credits: 0,
     items: [{ label: `${plan.name} plan`, value: plan.price }],
     discounts: discount ? [discount] : [],
@@ -434,6 +435,9 @@ test.describe('annual plans', () => {
     await expect(
       page.getByText('Unused Start (annual) plan balance'),
     ).toBeVisible()
+    // Cloud sends the balance as a line and as the total: it is one discount.
+    await expect(page.getByText('-$80.00', { exact: true })).toHaveCount(1)
+    await expect(page.getByText('Discount', { exact: true })).toHaveCount(0)
     await page
       .getByRole('button', { name: 'Upgrade to Pro · Pay $160.00' })
       .click()
