@@ -655,4 +655,23 @@ export const ptBrAIDictionary: Record<string, string> = {
   Arguments: 'Argumentos',
   'Add tool call': 'Adicionar chamada de ferramenta',
   'Add message': 'Adicionar mensagem',
+
+  // AI: cost and spend
+  'By spend in the last 24 hours': 'Por gasto nas últimas 24 horas',
+  "Couldn't load models": 'Não foi possível carregar os modelos',
+  Spend: 'Gastos',
+  'Spend by model': 'Gastos por modelo',
+  'No spend yet': 'Nenhum gasto ainda',
+  "Couldn't load spend": 'Não foi possível carregar os gastos',
+  'Average per request': 'Média por requisição',
+  'Requests by status': 'Requisições por status',
+  'Requests by model': 'Requisições por modelo',
+  '{count} requests': '{count} requisições',
+  'Cost and usage': 'Custo e uso',
+  'Cost (USD)': 'Custo (USD)',
+  'Billed by your provider': 'Cobrado pelo seu provedor',
+  "What requests to Appwrite's models cost during the selected period, in US dollars. Requests through your own providers are not included: they bill you directly.":
+    'Quanto custaram as requisições aos modelos do Appwrite no período selecionado, em dólares americanos. As requisições pelos seus próprios provedores não estão incluídas: eles cobram diretamente de você.',
+  'What AI requests cost during the selected period, by model.':
+    'Quanto custaram as requisições de IA no período selecionado, por modelo.',
 }

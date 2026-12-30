@@ -1412,8 +1412,8 @@ export const ptBrProjectMiscDictionary: Record<string, string> = {
   'By status': 'Por status',
   'By model': 'Por modelo',
   "Couldn't load AI usage": 'Não foi possível carregar o uso de IA',
-  'AI requests and the tokens they used, with breakdowns by status and by model.':
-    'Requisições de IA e os tokens usados, com detalhamento por status e por modelo.',
+  'What AI requests cost and the tokens they used, with breakdowns by model and by status.':
+    'Quanto custaram as requisições de IA e os tokens usados, com detalhamento por modelo e por status.',
   'AI requests made during the selected period. Every request counts, including the ones that failed.':
     'Requisições de IA feitas no período selecionado. Todas contam, inclusive as que falharam.',
   'AI requests during the selected period, by the HTTP status they ended with.':

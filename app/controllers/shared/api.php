@@ -277,6 +277,11 @@ Http::init()
                 }
 
                 $auditContext->user = $auditUser;
+
+                // Record the key itself too: an account key's audit names its owner, who
+                // later hooks re-type as a session user, so the key would otherwise be lost.
+                $auditContext->keyId = $dbKey->getId();
+                $auditContext->keyType = $auditUser->getAttribute('type');
             }
 
             // Apply permission

@@ -22,6 +22,10 @@ import { formatPricedText, priced } from '@/lib/pricing/priced-text'
 import { createInstantCellFormatter } from '@/lib/spreadsheet-cell-formatting'
 import { getSupportHoursInLocalTime } from '@/lib/support'
 import {
+  createUsageChartAxisTickFormatter,
+  formatUsd,
+} from '@/lib/usage/format-metric'
+import {
   formatColumnNumericDisplay,
   formatColumnRangeDisplay,
 } from '@/lib/utils/database-columns'
@@ -160,6 +164,19 @@ describe('formats that follow the selected language', () => {
         }),
       ),
     ).toStartWith('€ 0,050 / ')
+    // AI costs far below a cent, and the axis they are drawn on.
+    expect(formatUsd(0.0123456)).toBe('US$ 0,0123')
+    expect(formatUsd(1234.5)).toBe('US$ 1.234,50')
+    expect(formatUsd(0.0000000001)).toBe('<US$ 0,000000001')
+    const tick = createUsageChartAxisTickFormatter('usd', 4000)
+    expect([0, 1500, 4000].map(tick)).toEqual([
+      'US$\u00a00',
+      'US$\u00a01,5K',
+      'US$\u00a04K',
+    ])
+    expect(createUsageChartAxisTickFormatter('usd', 2)(0.5)).toBe(
+      'US$\u00a00,50',
+    )
     // Input adornments have room for one character.
     expect(getCurrencySymbol('USD')).toBe('$')
   })

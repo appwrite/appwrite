@@ -17,14 +17,14 @@ import {
   useProjectAIUsageChart,
 } from '@/lib/react-query/hooks'
 import {
-  AI_CACHED_INPUT_TOKENS_EVENT_METRIC,
+  AI_COST_EVENT_METRIC,
   AI_INPUT_TOKENS_EVENT_METRIC,
   AI_OUTPUT_TOKENS_EVENT_METRIC,
   AI_REQUESTS_EVENT_METRIC,
-  formatAICachedInputShare,
   formatAICount,
-  getAICachedInputShare,
+  getAIModelSpend,
 } from '@/lib/usage/ai-usage'
+import { formatUsd } from '@/lib/usage/format-metric'
 import { getStableUsageChartDateRange } from '@/lib/usage/usage-date-range'
 import { sumUsageChartPoints } from '@/lib/usage/usage-events-common'
 import { AIPlanGate, useProjectSupportsAI } from '../../shared/AIPlanGate'
@@ -122,6 +122,12 @@ function Overview({ projectId }: { projectId: string }) {
   const dataPolicy = useAIDataPolicy(readable(canSeeDataPolicy))
 
   const dateRange = useMemo(() => getStableUsageChartDateRange(), [])
+  const costQuery = useProjectAIUsageChart(
+    projectId,
+    AI_COST_EVENT_METRIC,
+    dateRange,
+    showUsage,
+  )
   const requestsQuery = useProjectAIUsageChart(
     projectId,
     AI_REQUESTS_EVENT_METRIC,
@@ -134,15 +140,16 @@ function Overview({ projectId }: { projectId: string }) {
     dateRange,
     showUsage,
   )
-  const cachedInputTokensQuery = useProjectAIUsageChart(
-    projectId,
-    AI_CACHED_INPUT_TOKENS_EVENT_METRIC,
-    dateRange,
-    showUsage,
-  )
   const outputTokensQuery = useProjectAIUsageChart(
     projectId,
     AI_OUTPUT_TOKENS_EVENT_METRIC,
+    dateRange,
+    showUsage,
+  )
+  const costByModelQuery = useProjectAIUsageBreakdown(
+    projectId,
+    AI_COST_EVENT_METRIC,
+    'resourceId',
     dateRange,
     showUsage,
   )
@@ -157,33 +164,16 @@ function Overview({ projectId }: { projectId: string }) {
   const usageTile = (
     label: string,
     query: typeof requestsQuery,
+    format = formatAICount,
   ): OverviewStatTile => ({
     label,
     hint: t('24h'),
     value: query.isError
       ? '-'
-      : formatAICount(sumUsageChartPoints(query.data?.chartPoints ?? [])),
+      : format(sumUsageChartPoints(query.data?.chartPoints ?? [])),
     change: query.isError ? undefined : query.data?.changePercent,
     loading: isInitial(query),
   })
-
-  // Cached tokens are part of the input: the tile is the share of it, `-`
-  // when there was no input to share.
-  const cachedShare = getAICachedInputShare(
-    sumUsageChartPoints(cachedInputTokensQuery.data?.chartPoints ?? []),
-    sumUsageChartPoints(inputTokensQuery.data?.chartPoints ?? []),
-  )
-  const cachedInputTile: OverviewStatTile = {
-    label: t('Cached input'),
-    hint: t('24h'),
-    value:
-      inputTokensQuery.isError ||
-      cachedInputTokensQuery.isError ||
-      cachedShare === null
-        ? '-'
-        : formatAICachedInputShare(cachedShare),
-    loading: isInitial(inputTokensQuery) || isInitial(cachedInputTokensQuery),
-  }
 
   const enabledProviders = providers.providers.filter(
     (provider) => provider.enabled,
@@ -192,9 +182,9 @@ function Overview({ projectId }: { projectId: string }) {
   const tiles: OverviewStatTile[] = [
     ...(showUsage
       ? [
+          usageTile(t('Spend'), costQuery, formatUsd),
           usageTile(t('Requests'), requestsQuery),
           usageTile(t('Input tokens'), inputTokensQuery),
-          cachedInputTile,
           usageTile(t('Output tokens'), outputTokensQuery),
         ]
       : []),
@@ -265,12 +255,18 @@ function Overview({ projectId }: { projectId: string }) {
         {showUsage ? (
           <TopModelsCard
             projectId={projectId}
-            rows={modelsQuery.data ?? []}
+            rows={getAIModelSpend(
+              modelsQuery.data ?? [],
+              costByModelQuery.data ?? [],
+            )}
             providers={providers.providers}
             canSeeGenerations={canSeeGenerations}
-            isLoading={isInitial(modelsQuery)}
-            error={modelsQuery.error}
-            onRetry={() => void modelsQuery.refetch()}
+            isLoading={isInitial(modelsQuery) || isInitial(costByModelQuery)}
+            error={modelsQuery.error ?? costByModelQuery.error}
+            onRetry={() => {
+              void modelsQuery.refetch()
+              void costByModelQuery.refetch()
+            }}
           />
         ) : null}
         {canSeeProviders ? (

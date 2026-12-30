@@ -501,6 +501,8 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) 
         Attribute::datetime("accessedAt"),
         Attribute::integer("encryptionKeyVersion"),
         filtered("auths", "json"),
+        // The onboarding hook records the app's first request here, once.
+        filtered("onboarding", "json"),
         filtered("keys", "subQueryKeys"),
     ];
     platform.create_collection(collection("projects", projects, None, true)).await.unwrap();

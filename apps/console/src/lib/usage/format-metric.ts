@@ -1,5 +1,5 @@
 import { getIntlLocale } from '@/lib/i18n/date-format'
-import { localizeDigits } from '@/lib/i18n/currency'
+import { formatDollars, localizeDigits } from '@/lib/i18n/currency'
 
 const BYTE_BASE = 1000
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const
@@ -234,7 +234,52 @@ export function createGbHoursAxisTickFormatter(referenceGbHours: number) {
   }
 }
 
-export type UsageChartAxisFormat = 'count' | 'bytes' | 'gbhours'
+/**
+ * An amount in US dollars that can be far below a cent, as one AI request
+ * costs: two decimals from $1, and below it as many as three digits need, so a
+ * small amount never reads as nothing: `$1,234.50`, `$0.0123`, `$0.000412`.
+ */
+export function formatUsd(usd: number): string {
+  if (!Number.isFinite(usd) || usd <= 0) return formatDollars(0)
+  if (usd >= 0.995) {
+    return formatDollars(
+      usd.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+    )
+  }
+  // A billionth is the least the API counts.
+  if (usd < 1e-9) return `<${formatDollars('0.000000001')}`
+  const decimals = Math.min(9, 2 - Math.floor(Math.log10(usd)))
+  const amount = trimTrailingZeros(usd.toFixed(decimals))
+  // Cents are written whole: `$0.50`, never `$0.5`.
+  return formatDollars(/\.\d$/.test(amount) ? `${amount}0` : amount)
+}
+
+/**
+ * Y-axis ticks in dollars, with the same decimals on each. The chart breaks a
+ * label at a space, so the one in `US$ 16` does not break.
+ */
+export function createUsdAxisTickFormatter(referenceUsd: number) {
+  const dollars = (amount: number | string) =>
+    formatDollars(amount).replace(' ', '\u00a0')
+  if (referenceUsd >= 1_000) {
+    const format = createCompactCountAxisTickFormatter(referenceUsd)
+    // The count is already in the reader's digits: add only the symbol.
+    const symbol = dollars('')
+    return (usd: number): string =>
+      usd > 0 ? `${symbol}${format(usd)}` : dollars(0)
+  }
+  const decimals =
+    !(referenceUsd > 0) || referenceUsd >= 10
+      ? 0
+      : Math.min(9, Math.max(2, 1 - Math.floor(Math.log10(referenceUsd))))
+  return (usd: number): string =>
+    dollars(usd > 0 ? usd.toFixed(decimals) : 0)
+}
+
+export type UsageChartAxisFormat = 'count' | 'bytes' | 'gbhours' | 'usd'
 
 export function createUsageChartAxisTickFormatter(
   format: UsageChartAxisFormat,
@@ -245,6 +290,8 @@ export function createUsageChartAxisTickFormatter(
       return createCompactBytesAxisTickFormatter(referenceMax)
     case 'gbhours':
       return createGbHoursAxisTickFormatter(referenceMax)
+    case 'usd':
+      return createUsdAxisTickFormatter(referenceMax)
     case 'count':
     default:
       return createCompactCountAxisTickFormatter(referenceMax)

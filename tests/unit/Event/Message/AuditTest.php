@@ -311,4 +311,55 @@ final class AuditTest extends TestCase
         $this->assertTrue($message->project->isEmpty());
         $this->assertSame('', $message->resource);
     }
+
+    public function testQueuesNoKeyWithoutOne(): void
+    {
+        $data = $this->message()->toArray();
+        $this->assertArrayNotHasKey('keyId', $data['data'] ?? []);
+        $this->assertArrayNotHasKey('keyType', $data['data'] ?? []);
+    }
+
+    public function testQueuesTheKeyByIdAndTypeInTheDetails(): void
+    {
+        $context = new AuditContext(
+            project: new Document(['$id' => 'console']),
+            user: $this->storedUser('user-id', '7', 'Jane', 'jane@example.test'),
+            event: 'projects.create',
+            resource: 'project/project-id',
+            keyId: 'key-id',
+            keyType: 'keyAccount',
+        );
+        $context->setData(['method' => 'oauth2']);
+
+        $data = \json_decode(\json_encode(Audit::fromContext($context)->toArray(), JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+
+        $this->assertSame(['method' => 'oauth2', 'keyId' => 'key-id', 'keyType' => 'keyAccount'], $data['data']);
+        $this->assertArrayNotHasKey('key', $data);
+        $this->assertSame($data['data'], Audit::fromArray($data)->data);
+    }
+
+    public function testOtherEventsCarryTheRequestKey(): void
+    {
+        $context = new AuditContext(
+            project: new Document(['$id' => 'console']),
+            user: $this->storedUser('user-id', '7', 'Jane', 'jane@example.test'),
+            event: 'session.create',
+            resource: 'user/user-id',
+            keyId: 'key-id',
+            keyType: 'keyAccount',
+        );
+        $context->addEvent('identity.create', 'user/user-id', ['provider' => 'github']);
+
+        $messages = Audit::fromContextEvents($context);
+
+        $this->assertCount(1, $messages);
+        $this->assertSame(['provider' => 'github', 'keyId' => 'key-id', 'keyType' => 'keyAccount'], $messages[0]->data);
+    }
+
+    public function testAKeyTypeWithoutAnIdIsNotQueued(): void
+    {
+        $context = new AuditContext(event: 'user.update', resource: 'user/user-id', keyType: 'keyAccount');
+
+        $this->assertArrayNotHasKey('data', Audit::fromContext($context)->toArray());
+    }
 }

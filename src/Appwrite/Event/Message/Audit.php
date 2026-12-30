@@ -93,7 +93,8 @@ final class Audit extends Base
             sdk: $context->sdk,
             sdkVersion: $context->sdkVersion,
             reason: $context->reason,
-            data: $context->data,
+            // The key behind the request is the request's, so it goes with every event's details.
+            data: [...$context->data, ...$context->keyData()],
         );
     }
 
@@ -120,7 +121,7 @@ final class Audit extends Base
                 sdk: $context->sdk,
                 sdkVersion: $context->sdkVersion,
                 reason: $context->reason,
-                data: $event['data'],
+                data: [...$event['data'], ...$context->keyData()],
             );
         }
 

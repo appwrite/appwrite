@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Tasks;
 
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\CachePurge;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\OpenSSL\OpenSSL;
@@ -98,7 +99,7 @@ final class EncryptionTest extends TestCase
 
         // database_8 is a dedicated engine's, kept outside Appwrite's metadata, and database_9's collection is gone:
         // walking either throws `Collection not found` and ends the run before the project is done
-        new Encryption()->action('true', '', '', 100, 'documents', 'current-version', 0, $database, fn () => $database, $provisioner, $this->projectKeys);
+        new Encryption()->action('true', '', '', 100, 'documents', 'current-version', 0, false, '', $database, new CachePurge([], []), fn () => $database, $provisioner, $this->projectKeys);
 
         $this->assertSame(['projects', 'databases', 'database_7'], $database->cursors);
     }
@@ -175,7 +176,7 @@ final class EncryptionTest extends TestCase
             'metadata' => ['content_type' => 'image/png', 'encryption' => $envelope],
         ];
 
-        $found = new Encryption()->action('false', '', '', 100, 'files', 'current-version', 0, $this->bucket($file), fn () => $this->bucket($file), $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
+        $found = new Encryption()->action('false', '', '', 100, 'files', 'current-version', 0, false, '', $this->bucket($file), new CachePurge([], []), fn () => $this->bucket($file), $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
         $database = $this->bucket($file);
         $this->reencrypt($database);
 
@@ -287,7 +288,7 @@ final class EncryptionTest extends TestCase
             'openSSLIV' => \bin2hex($iv),
         ]);
 
-        new Encryption()->action('true', '', '', 100, 'files', 'current-version', 0, $platform, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
+        new Encryption()->action('true', '', '', 100, 'files', 'current-version', 0, false, '', $platform, new CachePurge([], []), fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
 
         $this->assertSame('pixels', $this->download($database));
         $stored = $database->stored['bucket_3']['photo'] ?? null;
@@ -337,7 +338,7 @@ final class EncryptionTest extends TestCase
             }
         };
 
-        $task->action('true', '', '', 2, 'files', 'current-version', 250, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
+        $task->action('true', '', '', 2, 'files', 'current-version', 250, false, '', $database, new CachePurge([], []), fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
 
         // Three files in batches of two: one full batch rewritten, so one wait. The console and the project
         // share this double, so its files are walked twice
@@ -363,7 +364,7 @@ final class EncryptionTest extends TestCase
     private function reencrypt(CursorRecordingDatabase $database): void
     {
         // The console and the project share this double, so the file is met twice: the second visit must change nothing
-        new Encryption()->action('true', '', '', 100, 'files', 'current-version', 0, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
+        new Encryption()->action('true', '', '', 100, 'files', 'current-version', 0, false, '', $database, new CachePurge([], []), fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
         \putenv('_APP_OPENSSL_KEY_V1');
     }
 

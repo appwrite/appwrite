@@ -42,9 +42,7 @@ import {
 import {
   getDelegationState,
   isProviderForwarding,
-  type TransferredDomain,
 } from '@/lib/domains/delegation'
-import type { DnssecDomain } from '@/lib/domains/dnssec'
 import { DelegationBanner } from './DelegationBanner'
 import { RegistrantVerificationBanner } from './RegistrantVerificationBanner'
 import { ReviewRecords } from './ReviewRecords'
@@ -125,7 +123,7 @@ import { RetryVerification } from '../RetryVerification'
 import { DnsRecordContextMenu } from '../_components/DnsRecordContextMenu'
 import { DomainProtectionCard } from '../_components/DomainProtectionCard'
 import { DomainPrivacyCard } from '../_components/DomainPrivacyCard'
-import type { Models } from '@appwrite.io/console'
+import { DomainDelegation, type Models } from '@appwrite.io/console'
 import {
   useCreateDnsRecord,
   useUpdateDnsRecord,
@@ -245,7 +243,7 @@ export function View({ initialData }: ViewProps = {}) {
 
   // Fetch domain data (use initialData on first paint so no "Domain not found" / "Loading DNS records" flash)
   const { data: domainFromHook, isLoading: domainLoading } = useDomain(domainId)
-  const domain: (TransferredDomain & DnssecDomain) | undefined =
+  const domain: Models.Domain | undefined =
     domainFromHook ?? initialData?.domain
   const delegation = domain?.delegation
 
@@ -327,7 +325,8 @@ export function View({ initialData }: ViewProps = {}) {
   // without them, once the old nameservers stopped answering.
   const { data: review } = useDomainReviewRecords(
     domainId,
-    delegation === 'review' || delegation === 'switched',
+    delegation === DomainDelegation.Review ||
+      delegation === DomainDelegation.Switched,
   )
   const reviewRecords = review?.records ?? []
   const delegationState = getDelegationState(domain, review ?? null)
@@ -1448,7 +1447,7 @@ export function View({ initialData }: ViewProps = {}) {
                                   )}
                                 </div>
                                 {delegation &&
-                                  delegation !== 'external' &&
+                                  delegation !== DomainDelegation.External &&
                                   isProviderForwarding(record) && (
                                     <p className="mt-1 max-w-[280px] text-[12px] text-amber-600 dark:text-amber-400">
                                       {t(

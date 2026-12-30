@@ -1,3 +1,4 @@
+import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -7,7 +8,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import type { ReviewedDnsRecord } from '@/lib/domains/delegation'
 import { useT } from '@/lib/i18n/translate'
 
 const HEAD =
@@ -18,8 +18,8 @@ export function ReviewRecords({
   records,
   onUpdate,
 }: {
-  records: ReviewedDnsRecord[]
-  onUpdate: (record: ReviewedDnsRecord) => void
+  records: Models.DnsRecord[]
+  onUpdate: (record: Models.DnsRecord) => void
 }) {
   const t = useT()
 

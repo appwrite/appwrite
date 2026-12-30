@@ -10,8 +10,8 @@ import { getIntlLocale } from '@/lib/i18n/date-format'
 import { getGenerationsLinkProps, modelFilter } from '@/lib/ai/generation-links'
 import { AI_REGIONS, splitModel } from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
-import { formatAICount } from '@/lib/usage/ai-usage'
-import type { UsageBreakdownItem } from '@/lib/usage/usage-events-common'
+import { formatAICount, type AIModelSpend } from '@/lib/usage/ai-usage'
+import { formatUsd } from '@/lib/usage/format-metric'
 import { parseFeatureNotificationIds } from '@/lib/user-prefs-keys'
 import { cn } from '@/lib/utils'
 import { AI_ROUTER_INTEREST_FEATURE_ID } from '../_components/ComingSoon'
@@ -353,7 +353,7 @@ export function ConnectCard({
 }
 
 /**
- * The models asked for most in the last 24 hours. A model opens its
+ * The models that cost most in the last 24 hours. A model opens its
  * generations when the member can read them.
  */
 export function TopModelsCard({
@@ -364,7 +364,7 @@ export function TopModelsCard({
   ...state
 }: {
   projectId: string
-  rows: UsageBreakdownItem[]
+  rows: AIModelSpend[]
   /** Resolves each model's provider logo. */
   providers: Models.AiProvider[]
   canSeeGenerations: boolean
@@ -378,7 +378,7 @@ export function TopModelsCard({
   return (
     <OverviewCard
       title={t('Top models')}
-      subtitle={t('Requests in the last 24 hours')}
+      subtitle={t('By spend in the last 24 hours')}
       action={{
         to: '/projects/$projectId/usage/$categoryId',
         params: { projectId, categoryId: 'ai' },
@@ -411,8 +411,16 @@ export function TopModelsCard({
                     {t('No model')}
                   </span>
                 )}
-                <span className="shrink-0 text-[13px] tabular-nums text-foreground">
-                  {formatAICount(row.count)}
+                <span className="shrink-0 text-end tabular-nums">
+                  <span className="block text-[13px] text-foreground">
+                    {row.cost === null ? '-' : formatUsd(row.cost)}
+                  </span>
+                  <span className="block text-[12px] text-muted-foreground">
+                    {t('{count} requests').replace(
+                      '{count}',
+                      formatAICount(row.requests),
+                    )}
+                  </span>
                 </span>
               </>
             )
@@ -434,7 +442,7 @@ export function TopModelsCard({
       ) : (
         <OverviewCardBody
           {...state}
-          errorTitle={t("Couldn't load requests")}
+          errorTitle={t("Couldn't load models")}
           emptyTitle={t('No requests yet')}
         />
       )}

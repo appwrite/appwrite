@@ -24,6 +24,7 @@ import {
   Logs,
   Manager,
   Messaging,
+  Mongo,
   Migrations,
   Oauth2,
   Project,
@@ -58,7 +59,6 @@ import {
 } from '@appwrite.io/console'
 import { Agent } from '@/lib/appwrite/agent'
 import { Sandboxes } from '@/lib/appwrite/sandboxes'
-import { Mongo } from '@/lib/appwrite/mongo'
 import { Zero } from '@/lib/appwrite/zero'
 import { subscribeToDebugEndpointChange } from '@/lib/debug-endpoint'
 import {

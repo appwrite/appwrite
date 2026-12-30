@@ -78,7 +78,7 @@ async function openCreateDrawer(page: Page): Promise<Locator> {
 }
 
 test.describe('ai generations', () => {
-  test('lists generations of every type with status, mode and usage', async ({
+  test('lists generations of every type with status, mode, usage and cost', async ({
     page,
   }) => {
     const state = await open(page, GENERATIONS)
@@ -90,11 +90,13 @@ test.describe('ai generations', () => {
     await expect(streamed).toContainText('Completed')
     await expect(streamed).toContainText('Streamed')
     await expect(streamed).toContainText('1.2K → 338 tokens')
+    await expect(streamed).toContainText('$0.000412')
 
     const image = row(page, 'gen-image')
     await expect(image).toContainText('Image')
     await expect(image).toContainText('Sync')
     await expect(image).toContainText('18 → 1.1K tokens')
+    await expect(image).toContainText('$0.0381')
 
     const speech = row(page, 'gen-speech')
     await expect(speech).toContainText('Speech')
@@ -171,6 +173,8 @@ test.describe('ai generations', () => {
     const drawer = detailsDrawer(page)
     await expect(drawer).toBeVisible()
     await expect(page).toHaveURL(/[?&]generationId=gen-text-async(&|$)/)
+    // Through the project's own provider, Appwrite doesn't know the cost.
+    await expect(drawer).toContainText('CostBilled by your provider')
     await expect(drawer).toContainText(
       'The customer cannot sign in after changing their email address.',
     )
@@ -329,7 +333,11 @@ test.describe('ai create generation', () => {
   })
 
   test('stops a stream before the model writes anything', async ({ page }) => {
-    const state = await open(page, GENERATIONS, createAIState({ streamEnd: 'pending' }))
+    const state = await open(
+      page,
+      GENERATIONS,
+      createAIState({ streamEnd: 'pending' }),
+    )
     const drawer = await openCreateDrawer(page)
     await expect(drawer.getByLabel('Model')).toHaveValue('appwrite/gpt-5.2')
     await drawer.getByLabel('Message', { exact: true }).fill('Say hello.')
@@ -702,11 +710,7 @@ test.describe('ai availability', () => {
     await expect(nav.getByRole('link', { name: AI_NAV_NAME })).toBeVisible()
 
     // A link to a tab they can't open lands on the overview.
-    for (const path of [
-      GENERATIONS,
-      `${AI}/guardrails`,
-      `${AI}/data-policy`,
-    ]) {
+    for (const path of [GENERATIONS, `${AI}/guardrails`, `${AI}/data-policy`]) {
       await page.goto(path, { waitUntil: 'domcontentloaded' })
       await expect(page).toHaveURL((url) => url.pathname === AI, {
         timeout: 30_000,
