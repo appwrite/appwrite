@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
+  CONSOLE_ROUTE_GROUPS,
+  CONSOLE_ROUTE_IDS,
+  SHARED_ROUTE_IDS,
+  WEBSITE_ROUTE_GROUPS,
   getHostSplitRedirectUrl,
   getRouteZone,
   isConsoleHost,
@@ -116,6 +122,43 @@ describe('getRouteZone', () => {
         '/init/t1',
       ),
     ).toBe('website')
+  })
+
+  test('Console pages outside the groups belong on the Console host', () => {
+    expect(getRouteZone(['__root__', '/transfer'], '/transfer')).toBe('console')
+    expect(
+      getRouteZone(['__root__', '/domains/continue'], '/domains/continue'),
+    ).toBe('console')
+    expect(
+      getRouteZone(
+        ['__root__', '/_protected', '/_protected/example-protected-route'],
+        '/example-protected-route',
+      ),
+    ).toBe('console')
+  })
+
+  test('every page route outside the groups is assigned a host', () => {
+    // A new page outside the route groups would otherwise stay on whichever
+    // host it was opened on. File and API routes are served on both.
+    const tree = readFileSync(
+      join(import.meta.dir, '../../src/routeTree.gen.ts'),
+      'utf8',
+    )
+    const byId = /export interface FileRoutesById \{([\s\S]*?)\n\}/.exec(tree)
+    expect(byId).not.toBeNull()
+    const ids = [...(byId?.[1] ?? '').matchAll(/^\s+'([^']+)':/gm)].map(
+      (match) => match[1],
+    )
+    expect(ids.length).toBeGreaterThan(100)
+    const groups = [...CONSOLE_ROUTE_GROUPS, ...WEBSITE_ROUTE_GROUPS, '/_api']
+    const unassigned = ids.filter(
+      (id) =>
+        !groups.some((g) => id === g || id.startsWith(`${g}/`)) &&
+        !id.split('/').pop()?.includes('.') &&
+        !CONSOLE_ROUTE_IDS.includes(id) &&
+        !SHARED_ROUTE_IDS.includes(id),
+    )
+    expect(unassigned).toEqual([])
   })
 
   test('`/`, the shared paths and routes outside the groups stay put', () => {

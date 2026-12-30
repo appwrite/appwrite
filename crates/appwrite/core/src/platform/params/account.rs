@@ -2,7 +2,7 @@
 use super::ActionContext;
 use crate::Result;
 use crate::database::documents::{Device, User};
-use crate::platform::{Mode, Store};
+use crate::platform::{Mode, ProjectNames, Store};
 use crate::template::Template;
 use serde_json::{Map, Value};
 use utopia_database::{Authorization, Document};
@@ -35,6 +35,16 @@ impl ActionContext<'_> {
 
     pub fn send(&mut self, response: Response) {
         self.0.send(response);
+    }
+
+    /// Whether an answer was sent already ([`ActionContext::send`]).
+    pub fn is_sent(&self) -> bool {
+        self.0.sent.is_some()
+    }
+
+    /// Sends `cookie` with whatever answers the request, an error included.
+    pub fn set_cookie(&mut self, cookie: utopia_http::Cookie) {
+        self.0.response_cookies.push(cookie);
     }
 
     /// Admin sessions belong to the console even when managing another project.
@@ -137,12 +147,25 @@ impl ActionContext<'_> {
         self.0.realtime_sessions_deleted(id).await;
     }
 
+    pub async fn realtime_qr_token(&self, token_id: &str, status: &str) {
+        self.0.realtime_qr_token(token_id, status).await;
+    }
+
     pub fn set_cookies(&self, response: &mut Response, key: &str, encoded: &str, expire: i64) {
         self.0.set_cookies(response, key, encoded, expire);
     }
 
     pub fn fallback_session(&self, response: &mut Response, encoded: &str) {
         self.0.fallback_session(response, encoded);
+    }
+
+    pub fn fallback_cookie(&self, response: &mut Response, key: &str, encoded: &str) {
+        self.0.fallback_cookie(response, key, encoded);
+    }
+
+    /// The names of the served project's cookies, whichever mode the request is in.
+    pub fn cookie_names(&self) -> ProjectNames {
+        self.0.state.hooks.project_names(&self.0.project)
     }
 
     pub async fn attach_device(&mut self, device: &Device, session: &Document) -> Result<Device> {

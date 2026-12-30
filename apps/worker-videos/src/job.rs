@@ -10,7 +10,7 @@ use serde_json::json;
 use utopia_database::{Database, Document, PermissionType};
 use utopia_span::{Span, Value as Attribute};
 use utopia_storage::Device;
-use utopia_video::{Access, Cause, FFmpeg, FFprobe, Failure, FpsMode, Info, Media};
+use utopia_video::{Access, Cause, FFmpeg, FFprobe, Failure, FpsMode, Info, Media, Shaka};
 
 use crate::config::Videos as Settings;
 use crate::db::{self, Project};
@@ -57,6 +57,8 @@ pub struct Service {
     pub masters: Masters,
     pub ffmpeg: FFmpeg,
     pub ffprobe: FFprobe,
+    /// Packages the renditions that are encrypted.
+    pub shaka: Shaka,
     pub telemetry: Telemetry,
     pub realtime: Arc<dyn Realtime>,
     pub usage: Arc<dyn Usage>,
@@ -189,7 +191,8 @@ impl Job<'_> {
     pub fn settle(&self, error: Error, stage: &str) -> Result<()> {
         self.set("error.stage", stage);
         if let Some(run) = error.run() {
-            self.exit(run, "ffmpeg", stage);
+            let packager = run.command.first().is_some_and(|binary| binary.ends_with("packager"));
+            self.exit(run, if packager { "packager" } else { "ffmpeg" }, stage);
         }
         let Some(kind) = error.kind() else {
             return Err(error);
@@ -239,6 +242,13 @@ impl Job<'_> {
         let threads = u32::try_from(self.service.settings.threads).unwrap_or_default();
         let timeout = Some(Duration::from_secs(timeout)).filter(|timeout| !timeout.is_zero());
         self.service.ffmpeg.clone().timeout(timeout).threads(threads)
+    }
+
+    /// The packager, given as long as an encode is: it copies what ffmpeg made, and takes a fraction
+    /// of it.
+    pub fn shaka(&self, timeout: u64) -> Shaka {
+        let timeout = Some(Duration::from_secs(timeout)).filter(|timeout| !timeout.is_zero());
+        self.service.shaka.clone().timeout(timeout)
     }
 
     /// Removes the workspace, once nothing writes to it any more.

@@ -125,6 +125,25 @@ final class LimitTest extends TestCase
         );
     }
 
+    public function testAnIpv6NetworkSharesOneKey(): void
+    {
+        $limit = Limit::attempts(['ip'], 10);
+        $key = function (string $ip) use ($limit): string {
+            $swoole = new SwooleRequest();
+            $swoole->server = ['remote_addr' => $ip, 'request_method' => 'POST'];
+
+            return $limit->key(Limit::values(new Route('POST', '/v1/account'), new Request($swoole), new Document(['$id' => 'project']), new Document(), []));
+        };
+
+        // One client holds a whole /64, so a new address from it is not a new budget; the next /64 is.
+        $this->assertSame('ip:2001:db8:1:2::/64', $key('2001:db8:1:2::1'));
+        $this->assertSame('ip:2001:db8:1:2::/64', $key('2001:DB8:1:2:ffff:ffff:ffff:ffff'));
+        $this->assertSame('ip:2001:db8:1:3::/64', $key('2001:db8:1:3::1'));
+        // IPv4 keeps the whole address, also when it arrives mapped into IPv6.
+        $this->assertSame('ip:203.0.113.10', $key('203.0.113.10'));
+        $this->assertSame('ip:203.0.113.10', $key('::ffff:203.0.113.10'));
+    }
+
     public function testDirectoryUsernameVariantsShareOneKey(): void
     {
         $route = new Route('POST', '/v1/account/sessions/ldap');

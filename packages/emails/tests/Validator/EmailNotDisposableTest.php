@@ -55,6 +55,17 @@ class EmailNotDisposableTest extends TestCase
         $this->assertSame(false, $validator->isValid('quintina354f07@4k.rushvera.com'));
     }
 
+    public function test_mailboxes_appwrite_hands_out(): void
+    {
+        $validator = new EmailNotDisposable();
+
+        $this->assertSame(false, $validator->isValid('user@appwrite.email'));
+        $this->assertSame(false, $validator->isValid('user@label.appwrite.email'));
+        $this->assertSame(false, $validator->isValid('user@label.staging.appwrite.email'));
+        // Staff addresses are ordinary ones.
+        $this->assertSame(true, $validator->isValid('user@appwrite.io'));
+    }
+
     public function test_domains_on_the_shared_disposable_mail_host(): void
     {
         $validator = new EmailNotDisposable();

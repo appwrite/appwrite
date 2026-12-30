@@ -1,5 +1,6 @@
 //! Encode jobs: one rendition of a video, transcoded and cut into HLS, DASH or CMAF segments, which
-//! are uploaded while ffmpeg writes them.
+//! are uploaded while they are written. A rendition that is encrypted is encoded by ffmpeg and cut
+//! by Shaka Packager, which encrypts it.
 
 use std::time::{Duration, Instant};
 
@@ -7,7 +8,7 @@ use opentelemetry::KeyValue;
 use utopia_database::{Document, PermissionType, datetime};
 use utopia_system::System;
 use utopia_video::{
-    Cause, Dash, Failure, Format, Hls, Interrupt, Ladder, Listener, Output, Progress, Representation, Written,
+    Cause, Dash, Failure, Format, Hls, Interrupt, Ladder, Listener, Output, Progress, Representation, Scheme, Written,
 };
 
 use crate::captions::parks;
@@ -160,6 +161,12 @@ impl Job<'_> {
         self.log(&format!("{tag} started as {name} ({}, {})", run.output, run.codec));
         self.announce(video, &run.rendition, &row.roles(PermissionType::Read)?).await;
 
+        // The row says what the rendition is encrypted as, whatever the video says now. Before the
+        // download, so a key that cannot be had costs no transfer.
+        run.stage = "protect";
+        let (encryption, scheme) = (run.rendition.text("encryption"), Scheme::of(&layout(&run.output)));
+        let protection = self.protection(&row, &encryption, &run.output, scheme).await?;
+
         let workspace = run.workspace.insert(self.workspace(video, run.rendition.id()).await?);
         let output = workspace.output();
         let prepared = self.prepare(row, workspace, &mut run.stage).await?;
@@ -203,7 +210,14 @@ impl Job<'_> {
             reported: 0,
             advanced: (started, -1.0),
         };
-        let packed = self.ffmpeg(timeout).pack(&prepared.media, &ladder, &output, &mut watch).await;
+        let ffmpeg = self.ffmpeg(timeout);
+        let packed = match &protection {
+            Some(protection) => {
+                let shaka = self.shaka(timeout);
+                shaka.pack(&ffmpeg, &prepared.media, &ladder, protection, &output, &mut watch).await
+            }
+            None => ffmpeg.pack(&prepared.media, &ladder, &output, &mut watch).await,
+        };
         // Nothing more comes, and what is queued goes on uploading.
         uploader.close();
         // How far the store was behind.
@@ -314,14 +328,9 @@ impl Job<'_> {
             // A 10-bit source would become 10-bit H.264, which browsers do not play.
             _ => params.extend(["-preset", preset, "-pix_fmt", "yuv420p"].map(str::to_owned)),
         }
-        let output: Output = match Delivery::from_name(output) {
-            Delivery::Hls => Hls::new().segment(SEGMENT).manifests(false).into(),
-            Delivery::Dash => Dash::new().segment(SEGMENT).manifests(false).into(),
-            Delivery::Cmaf => Dash::cmaf().segment(SEGMENT).manifests(false).into(),
-        };
         let format = if audio > 0 { format.audio_bitrate(audio) } else { format };
         let rung = Representation::new(width, height, video)?;
-        Ok(Ladder::new(format.keyframe(KEYFRAME).params(params), output).rung(rung))
+        Ok(Ladder::new(format.keyframe(KEYFRAME).params(params), layout(output)).rung(rung))
     }
 
     async fn rendition(&self, run: &Run) -> Result<Document> {
@@ -439,14 +448,23 @@ impl Job<'_> {
 /// Rows written at once.
 const BATCH: i64 = 1000;
 
+/// How the segments of a rendition delivered as `output` are laid out.
+fn layout(output: &str) -> Output {
+    match Delivery::from_name(output) {
+        Delivery::Hls => Hls::new().segment(SEGMENT).manifests(false).into(),
+        Delivery::Dash => Dash::new().segment(SEGMENT).manifests(false).into(),
+        Delivery::Cmaf => Dash::cmaf().segment(SEGMENT).manifests(false).into(),
+    }
+}
+
 /// The encoder preset and VP9 speed `name` stands for. A typo encodes at the default.
 fn preset(name: &str) -> (&'static str, u32) {
     let name = name.trim();
     PRESETS.into_iter().find(|(preset, _)| preset.eq_ignore_ascii_case(name)).unwrap_or(PRESET)
 }
 
-/// Follows ffmpeg: hands its segments on, writes its progress down, and stops it when it hangs or its
-/// work is no longer wanted.
+/// Follows the encode: hands its segments on, writes its progress down, and stops it when it hangs or
+/// its work is no longer wanted.
 struct Watch<'a> {
     job: &'a Job<'a>,
     video: &'a str,
@@ -456,7 +474,7 @@ struct Watch<'a> {
     last: &'a mut Option<Progress>,
     /// The progress last written down.
     reported: i64,
-    /// When the encode last got further, and how far that was.
+    /// When the encode last got further, and the time it had reached.
     advanced: (Instant, f64),
 }
 
@@ -468,7 +486,9 @@ impl Listener for Watch<'_> {
         #[expect(clippy::cast_possible_truncation, reason = "a percentage")]
         let percent = progress.percent.round() as i64;
         *self.last = Some(progress);
-        if reached > self.advanced.1 {
+        // An encrypted rendition is made in stages, and each starts its time over: any other time is
+        // further.
+        if (reached - self.advanced.1).abs() > f64::EPSILON {
             self.advanced = (Instant::now(), reached);
         } else if self.advanced.0.elapsed().as_secs() > STALL {
             self.job.set("ffmpeg.stalled", true);

@@ -27,6 +27,7 @@
 !app/config/variables.json
 !app/config/sdk-security.json
 !app/config/frameworks.json
+!app/config/templates/site.json
 !app/config/regions.json
 !app/config/protocols.json
 !app/config/oAuthProviders.json
@@ -55,3 +56,5 @@
 !apps/task-schedule-functions/src/lib.rs
 !apps/task-stats-resources/Cargo.toml
 !apps/task-stats-resources/src/lib.rs
+!apps/worker-functions/Cargo.toml
+!apps/worker-functions/src/lib.rs

@@ -241,19 +241,17 @@ class Deletes extends Action
             return [];
         }
 
-        $projects = $dbForPlatform->find('projects', [
+        $tenants = [];
+        $this->listByGroup('projects', [
             Query::equal('teamInternalId', [$document->getSequence()]),
             Query::equal('region', [System::getEnv('_APP_REGION', 'default')]),
             Query::select(['$sequence']),
-        ]);
-
-        $tenants = [];
-        foreach ($projects as $project) {
+        ], $dbForPlatform, function (Document $project) use (&$tenants): void {
             $tenant = (string) $project->getSequence();
             if ($tenant !== '') {
                 $tenants[] = $tenant;
             }
-        }
+        });
 
         return $tenants;
     }
@@ -1329,15 +1327,18 @@ class Deletes extends Action
     {
         // deleteProject() removes the project's keys, so neither its row nor a retry may decrypt the settings
         $filters = [...APP_PROJECTS_SUBQUERIES, 'encrypt'];
-        $projects = $dbForPlatform->skipFilters(fn () => $dbForPlatform->find('projects', [
-            Query::equal('teamInternalId', [$document->getSequence()]),
-            Query::equal('region', [System::getEnv('_APP_REGION', 'default')])
-        ]), $filters);
+        // Deleted rows leave the result set, so each query returns the next batch.
+        do {
+            $projects = $dbForPlatform->skipFilters(fn () => $dbForPlatform->find('projects', [
+                Query::equal('teamInternalId', [$document->getSequence()]),
+                Query::equal('region', [System::getEnv('_APP_REGION', 'default')]),
+            ]), $filters);
 
-        foreach ($projects as $project) {
-            $this->deleteProject($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $project, $bus, $executionStore, $logs);
-            $dbForPlatform->skipFilters(fn () => $dbForPlatform->deleteDocument('projects', $project->getId()), $filters);
-        }
+            foreach ($projects as $project) {
+                $this->deleteProject($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $project, $bus, $executionStore, $logs);
+                $dbForPlatform->skipFilters(fn () => $dbForPlatform->deleteDocument('projects', $project->getId()), $filters);
+            }
+        } while ($projects !== []);
 
         // The organization's escalations go with it.
         try {
@@ -2568,6 +2569,16 @@ class Deletes extends Action
     {
         $dbForProject = $getProjectDB($project);
         $videoInternalId = $document->getSequence();
+
+        // Keys first, before any file: should the rest fail part way, what is
+        // left behind is encrypted media no licence can open any more. Only a
+        // protected video has keys, which keeps a project whose migration has
+        // not added the collection yet off it.
+        if ($document->getAttribute('protection', 'none') !== 'none') {
+            VideosBase::deleteMatchingDocuments($dbForProject, 'videosDrmKeys', [
+                Query::equal('videoInternalId', [$videoInternalId]),
+            ]);
+        }
 
         VideosBase::deleteMatchingDocuments($dbForProject, 'videosTimelines', [
             Query::equal('videoInternalId', [$videoInternalId]),

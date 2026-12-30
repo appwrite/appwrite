@@ -27,6 +27,7 @@ import {
   useCreateSmtpDomainRule,
   useProjectFunction,
   useProject,
+  useOrganizationPlan,
   useVerifyDomain,
   useDeleteDomain,
 } from '@/lib/react-query/hooks'
@@ -38,6 +39,7 @@ import {
   isValidDomain,
 } from '@/lib/utils/proxy-domains'
 import {
+  isFunctionEmailAllowed,
   isFunctionEmailEnabled,
   suggestFunctionEmailLabel,
   type FunctionWithEmail,
@@ -51,7 +53,10 @@ import {
   getErrorMessage,
 } from '@/lib/utils/error-formatting'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import { isCloudProfile } from '@/lib/console-profiles'
+import {
+  getActiveProfileFeatures,
+  isCloudProfile,
+} from '@/lib/console-profiles'
 import { cn } from '@/lib/utils'
 
 type EmailDomainKind = 'appwrite' | 'custom'
@@ -73,6 +78,11 @@ export function AddSmtpDomainWizard() {
   const { data: func } = useProjectFunction(projectId, functionId)
   // Inbound email is Cloud-only.
   const { isCloud: enabled } = useConsoleProfile()
+  const { plan } = useOrganizationPlan(project?.teamId)
+  const emailAllowed = isFunctionEmailAllowed(
+    plan,
+    getActiveProfileFeatures().billing,
+  )
 
   const createMutation = useCreateSmtpDomainRule(projectId)
   const verifyMutation = useVerifyDomain(projectId, project?.region)
@@ -116,6 +126,7 @@ export function AddSmtpDomainWizard() {
   const emailEnabled = isFunctionEmailEnabled(
     func as FunctionWithEmail | undefined,
   )
+  const canAdd = emailEnabled && emailAllowed
 
   const leave = () => {
     navigate({
@@ -157,7 +168,7 @@ export function AddSmtpDomainWizard() {
     e.preventDefault()
     if (isPending) return
     if (effectiveKind === 'appwrite') {
-      if (!emailEnabled || !appwriteDomainValid) return
+      if (!canAdd || !appwriteDomainValid) return
       try {
         await createRule(appwriteDomain)
       } catch (err) {
@@ -175,7 +186,7 @@ export function AddSmtpDomainWizard() {
       setError(t('Please enter a valid domain'))
       return
     }
-    if (!emailEnabled) {
+    if (!canAdd) {
       return
     }
 
@@ -355,7 +366,7 @@ export function AddSmtpDomainWizard() {
             onClick={handleSubmit}
             disabled={
               isPending ||
-              !emailEnabled ||
+              !canAdd ||
               (effectiveKind === 'appwrite'
                 ? !appwriteDomainValid
                 : !domain.trim())
@@ -380,6 +391,9 @@ export function AddSmtpDomainWizard() {
             }
           }}
           emailEnabled={emailEnabled}
+          emailAllowed={emailAllowed}
+          emailLocked={!!plan && !emailAllowed}
+          orgId={project?.teamId}
           disabled={createMutation.isPending}
         />
         <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
@@ -431,7 +445,7 @@ export function AddSmtpDomainWizard() {
                   onValidChange={setAppwriteDomainValid}
                   baseDomain={emailDomain ?? ''}
                   placeholder="my-function"
-                  disabled={createMutation.isPending || !emailEnabled}
+                  disabled={createMutation.isPending || !canAdd}
                 />
                 <p className="text-[12px] text-muted-foreground">
                   {t(
@@ -457,7 +471,7 @@ export function AddSmtpDomainWizard() {
                     setError('')
                   }}
                   className={`font-mono mt-1.5 ${error ? 'border-destructive' : ''}`}
-                  disabled={createMutation.isPending || !emailEnabled}
+                  disabled={createMutation.isPending || !canAdd}
                 />
                 {error ? (
                   <p className="text-[11px] text-destructive mt-1">{error}</p>
