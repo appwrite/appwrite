@@ -261,7 +261,9 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'More options': 'その他のオプション',
   'My filters': '自分のフィルター',
   'Name, email, phone, or user ID…': '名前、メール、電話、またはユーザー ID…',
-  '{size} is not included in your plan.': '{size} は現在のプランに含まれていません。',
+  '{size} is not available with {cpu}.': '{size} は {cpu} では利用できません。',
+  '{size} is not included in your plan.':
+    '{size} は現在のプランに含まれていません。',
   'Need more resources?': 'リソースが足りませんか?',
   'Higher CPU and memory are available on Enterprise.':
     'Enterprise プランでは、より多くの CPU とメモリをご利用いただけます。',

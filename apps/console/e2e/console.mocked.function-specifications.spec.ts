@@ -5,9 +5,9 @@ import { expect, test } from './fixtures'
 /**
  * Functions have a build and a runtime specification. The create form shows
  * both in a collapsed row, and in tabs once opened, where CPU and memory
- * sliders edit the selected one; the
- * settings pages use the same sliders for one specification each. Sizes the
- * plan does not include are locked and snap back.
+ * sliders edit the selected one; the settings pages use the same sliders for
+ * one specification each. Sizes the plan does not include are locked and
+ * spring back.
  */
 
 const NOW = '2026-12-11T09:30:00.000+00:00'
@@ -349,6 +349,86 @@ test.describe('function specifications (mocked API)', () => {
     )
     await expect(page.getByText('Plan limit: 2 vCPU')).toBeVisible()
     await expect(page.getByText('Need more resources?')).toBeVisible()
+  })
+
+  test('the handle follows the pointer and settles on a stop', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page)
+    await openManualCreate(page)
+    await openSpecifications(page)
+    await tab(page, 'Runtime').click()
+
+    const cpu = slider(page, 'Runtime specification CPU')
+    await cpu.scrollIntoViewIfNeeded()
+    const track = await cpu
+      .locator('xpath=ancestor::*[@data-slot="slider"]')
+      .boundingBox()
+    const handle = await cpu.boundingBox()
+    if (!track || !handle) throw new Error('The slider is not visible')
+    const y = handle.y + handle.height / 2
+    const center = async () => {
+      const box = await cpu.boundingBox()
+      return box ? box.x + box.width / 2 : 0
+    }
+
+    await page.mouse.move(handle.x + handle.width / 2, y)
+    await page.mouse.down()
+    for (const part of [0.1, 0.2, 0.35]) {
+      const x = track.x + track.width * part
+      await page.mouse.move(x, y, { steps: 4 })
+      await expect
+        .poll(async () => Math.abs((await center()) - x))
+        .toBeLessThan(handle.width / 2 + 1)
+    }
+    await expect(tab(page, 'Runtime')).toContainText('1 CPU · 512 MB')
+
+    // Past the plan limit it gives a little, then springs back.
+    await page.mouse.move(track.x + track.width, y, { steps: 6 })
+    await expect(page.getByRole('status')).toHaveText(
+      '2 vCPU is not included in your plan.',
+    )
+    expect(await center()).toBeLessThan(track.x + track.width * 0.7)
+    await page.mouse.up()
+    await expect(cpu).toHaveAttribute('aria-valuenow', '1')
+    await expect
+      .poll(async () =>
+        Math.abs((await center()) - (track.x + track.width / 2)),
+      )
+      .toBeLessThan(3)
+    await expect(tab(page, 'Runtime')).toContainText('1 CPU · 512 MB')
+  })
+
+  test('keeps every memory size in place when the CPU changes', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page)
+    await openManualCreate(page)
+    await openSpecifications(page)
+    await tab(page, 'Runtime').click()
+
+    const cpu = slider(page, 'Runtime specification CPU')
+    const memory = slider(page, 'Runtime specification memory')
+    await expect(memory).toHaveAttribute('aria-valuemax', '3')
+    const panel = page.getByRole('tabpanel')
+    const height = (await panel.boundingBox())?.height
+
+    await memory.press('ArrowRight')
+    await expect(page.getByRole('status')).toHaveText(
+      '1 GB is not available with 0.5 vCPU.',
+    )
+    expect((await panel.boundingBox())?.height).toBe(height)
+
+    await cpu.press('ArrowRight')
+    await expect(memory).toHaveAttribute('aria-valuemax', '3')
+    await memory.press('ArrowRight')
+    await expect(tab(page, 'Runtime')).toContainText('1 CPU · 1 GB')
+
+    // The chosen size comes back after a CPU that does not have it.
+    await cpu.press('ArrowLeft')
+    await expect(tab(page, 'Runtime')).toContainText('0.5 CPU · 512 MB')
+    await cpu.press('ArrowRight')
+    await expect(tab(page, 'Runtime')).toContainText('1 CPU · 1 GB')
   })
 
   test('sends both specifications on create', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { Lock } from 'lucide-react'
 import { Slider } from '@/components/ui/slider'
 import { cn } from '@/lib/utils'
@@ -23,20 +23,28 @@ type SpecificationSlidersProps = {
   specifications: SliderSpecification[]
   value: string
   onChange: (slug: string) => void
+  /** Shown under the sliders while there is no message about a blocked size. */
+  hint?: ReactNode
 }
+
+const unique = (values: number[]) => [...new Set(values)].sort((a, b) => a - b)
 
 /**
  * CPU and memory sliders over a list of specifications. Each stop is a real
- * specification; stops the plan does not include are locked and snap back.
+ * specification; stops the plan does not include are locked and spring back.
+ * The memory stops are the same for every CPU, so a size never changes place.
  */
 export function SpecificationSliders({
   name,
   specifications,
   value,
   onChange,
+  hint,
 }: SpecificationSlidersProps) {
   const t = useT()
-  const [blocked, setBlocked] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  // Passing over a CPU with other memory sizes must not lose the chosen one.
+  const wantedMemory = useRef<number | null>(null)
 
   const rows: Row[] = specifications
     .filter((s) => s.slug?.trim() && s.cpus != null && s.memory != null)
@@ -50,44 +58,51 @@ export function SpecificationSliders({
     rows.find((r) => r.slug === value) ?? rows.find((r) => r.allowed)
   if (!current) return null
 
-  const cpus = [...new Set(rows.map((r) => r.cpus))].sort((a, b) => a - b)
-  const cpuAllowed = (cpu: number) =>
-    rows.some((r) => r.cpus === cpu && r.allowed)
-  const memories = rows
-    .filter((r) => r.cpus === current.cpus)
-    .sort((a, b) => a.memory - b.memory)
+  const allowed = rows.filter((r) => r.allowed)
+  const cpus = unique(rows.map((r) => r.cpus))
+  const memories = unique(rows.map((r) => r.memory))
+  const rowFor = (memory: number) =>
+    rows.find((r) => r.cpus === current.cpus && r.memory === memory)
 
   const pick = (row: Row) => {
-    setBlocked(null)
+    setMessage(null)
     if (row.slug !== value) onChange(row.slug)
   }
 
-  const chooseCpu = (index: number) => {
-    const cpu = cpus[index]
-    if (cpu === current.cpus) return
-    if (!cpuAllowed(cpu)) {
-      setBlocked(`${cpu} vCPU`)
-      return
-    }
-    const options = rows.filter((r) => r.cpus === cpu && r.allowed)
-    pick(options.find((r) => r.memory === current.memory) ?? options[0])
+  const notInPlan = (size: string) =>
+    setMessage(
+      t('{size} is not included in your plan.').replace('{size}', size),
+    )
+
+  const pickCpu = (index: number) => {
+    const wanted = wantedMemory.current ?? current.memory
+    wantedMemory.current = wanted
+    const [nearest] = allowed
+      .filter((r) => r.cpus === cpus[index])
+      .sort((a, b) => Math.abs(a.memory - wanted) - Math.abs(b.memory - wanted))
+    pick(nearest)
   }
 
-  const chooseMemory = (index: number) => {
-    const row = memories[index]
-    if (row.slug === current.slug) return
-    if (!row.allowed) {
-      setBlocked(formatSpecificationMemory(row.memory))
-      return
-    }
+  const pickMemory = (index: number) => {
+    const row = rowFor(memories[index])
+    if (!row) return
+    wantedMemory.current = row.memory
     pick(row)
   }
 
-  const allowedCpus = cpus.filter(cpuAllowed)
-  const cpuLimit = allowedCpus[allowedCpus.length - 1]
-  const allowedMemories = rows.filter((r) => r.allowed).map((r) => r.memory)
-  const memoryLimit = Math.max(...allowedMemories)
-  const anyLocked = rows.some((r) => !r.allowed)
+  const blockMemory = (index: number) => {
+    const size = formatSpecificationMemory(memories[index]) ?? ''
+    if (rowFor(memories[index])) return notInPlan(size)
+    setMessage(
+      t('{size} is not available with {cpu}.')
+        .replace('{size}', size)
+        .replace('{cpu}', `${current.cpus} vCPU`),
+    )
+  }
+
+  const anyLocked = allowed.length < rows.length
+  const cpuLimit = Math.max(...allowed.map((r) => r.cpus))
+  const memoryLimit = Math.max(...allowed.map((r) => r.memory))
 
   return (
     <div className="space-y-5">
@@ -96,12 +111,13 @@ export function SpecificationSliders({
         ariaLabel={`${name} CPU`}
         valueText={`${current.cpus} vCPU`}
         limitText={anyLocked ? `${cpuLimit} vCPU` : undefined}
-        stops={cpus.map((cpu) => ({
-          label: String(cpu),
-          locked: !cpuAllowed(cpu),
-        }))}
+        stops={cpus.map((cpu) => {
+          const selectable = allowed.some((r) => r.cpus === cpu)
+          return { label: String(cpu), selectable, locked: !selectable }
+        })}
         index={cpus.indexOf(current.cpus)}
-        onIndexChange={chooseCpu}
+        onPick={pickCpu}
+        onBlocked={(index) => notInPlan(`${cpus[index]} vCPU`)}
       />
       <StopSlider
         label={t('Memory')}
@@ -110,22 +126,32 @@ export function SpecificationSliders({
         limitText={
           anyLocked ? formatSpecificationMemory(memoryLimit) : undefined
         }
-        stops={memories.map((r) => ({
-          label: formatSpecificationMemory(r.memory),
-          locked: !r.allowed,
+        stops={memories.map((memory) => ({
+          label: formatSpecificationMemory(memory),
+          selectable: rowFor(memory)?.allowed ?? false,
+          locked: !allowed.some((r) => r.memory === memory),
         }))}
-        index={memories.findIndex((r) => r.slug === current.slug)}
-        onIndexChange={chooseMemory}
+        index={memories.indexOf(current.memory)}
+        onPick={pickMemory}
+        onBlocked={blockMemory}
       />
-      {blocked && (
-        <p role="status" className="text-[12px] text-muted-foreground">
-          {t('{size} is not included in your plan.').replace('{size}', blocked)}
-        </p>
-      )}
+      <p
+        role="status"
+        className="min-h-4 text-[12px] leading-4 text-muted-foreground"
+      >
+        {message ?? hint}
+      </p>
     </div>
   )
 }
 
+type Stop = { label: string; selectable: boolean; locked: boolean }
+
+/** How far, in stops, the handle can be pulled past the last usable stop. */
+const MAX_PULL = 0.3
+const DRAG_THRESHOLD_PX = 3
+
+/** While dragged, the handle follows the pointer; released, it glides to its stop. */
 function StopSlider({
   label,
   ariaLabel,
@@ -133,19 +159,66 @@ function StopSlider({
   limitText,
   stops,
   index,
-  onIndexChange,
+  onPick,
+  onBlocked,
 }: {
   label: string
   ariaLabel: string
   valueText: string
   limitText?: string
-  stops: { label: string; locked: boolean }[]
+  stops: Stop[]
   index: number
-  onIndexChange: (index: number) => void
+  onPick: (index: number) => void
+  onBlocked: (index: number) => void
 }) {
   const t = useT()
+  const pressedAt = useRef<number | null>(null)
+  const [position, setPosition] = useState<number | null>(null)
+  const dragging = position !== null
+
   const last = stops.length - 1
-  const firstLocked = stops.findIndex((s) => s.locked)
+  const usable = stops.flatMap((stop, i) => (stop.selectable ? [i] : []))
+  const lowest = usable[0]
+  const highest = usable[usable.length - 1]
+
+  const drag = (raw: number) => {
+    const over = raw > highest ? raw - highest : Math.min(raw - lowest, 0)
+    const pull = Math.sign(over) * MAX_PULL * (1 - Math.exp(-Math.abs(over)))
+    setPosition(over === 0 ? raw : (over > 0 ? highest : lowest) + pull)
+
+    const nearest = usable.reduce((a, b) =>
+      Math.abs(b - raw) < Math.abs(a - raw) ? b : a,
+    )
+    if (nearest !== index) onPick(nearest)
+    const under = Math.round(raw)
+    if (!stops[under].selectable) onBlocked(under)
+    else if (nearest === index) onPick(index)
+  }
+
+  const change = (next: number) => {
+    if (dragging) return drag(next)
+    if (stops[next].selectable) return onPick(next)
+    // Keys step over a size this CPU does not have; a click stays put.
+    const beyond =
+      pressedAt.current === null
+        ? next > index
+          ? usable.find((i) => i > next)
+          : usable.filter((i) => i < next).pop()
+        : undefined
+    if (beyond === undefined) onBlocked(next)
+    else onPick(beyond)
+  }
+
+  const move = (event: PointerEvent) => {
+    if (pressedAt.current === null || dragging) return
+    if (Math.abs(event.clientX - pressedAt.current) >= DRAG_THRESHOLD_PX)
+      setPosition(index)
+  }
+
+  const release = () => {
+    pressedAt.current = null
+    setPosition(null)
+  }
 
   return (
     <div className="space-y-2.5">
@@ -162,30 +235,40 @@ function StopSlider({
       {last > 0 ? (
         <>
           <div className="relative px-0.5">
-            {firstLocked > 0 && (
+            {highest < last && (
               <div
                 aria-hidden
-                className="pointer-events-none absolute top-1/2 right-0 z-10 h-1.5 -translate-y-1/2 rounded-r-full bg-[repeating-linear-gradient(135deg,var(--muted-foreground)_0_2px,transparent_2px_5px)] opacity-30"
-                style={{ left: `${((firstLocked - 0.5) / last) * 100}%` }}
+                className="pointer-events-none absolute top-1/2 right-0 z-10 h-1.5 -translate-y-1/2 rounded-r-full bg-[repeating-linear-gradient(135deg,var(--muted-foreground)_0_2px,transparent_2px_5px)] opacity-30 transition-[left] duration-200 ease-out motion-reduce:transition-none"
+                style={{ left: `${((highest + 0.5) / last) * 100}%` }}
               />
             )}
             <Slider
               min={0}
               max={last}
-              step={1}
-              value={[index]}
-              onValueChange={([next]) => onIndexChange(next)}
+              step={dragging ? 0.001 : 1}
+              value={[position ?? index]}
+              onValueChange={([next]) => change(next)}
+              onPointerDown={(event) => {
+                pressedAt.current = event.clientX
+              }}
+              onPointerMove={move}
+              onLostPointerCapture={release}
               thumbLabel={ariaLabel}
+              className={cn(
+                dragging ? 'cursor-grabbing' : 'cursor-pointer',
+                !dragging &&
+                  '[&>span]:transition-[left] [&>span]:duration-200 [&>span]:ease-out motion-reduce:[&>span]:transition-none [&_[data-slot=slider-range]]:transition-[right] [&_[data-slot=slider-range]]:duration-200 [&_[data-slot=slider-range]]:ease-out motion-reduce:[&_[data-slot=slider-range]]:transition-none',
+              )}
             />
           </div>
           <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">
             {stops.map((stop, i) => (
               <span
-                key={`${stop.label}-${i}`}
+                key={stop.label}
                 className={cn(
-                  'inline-flex items-center gap-0.5',
+                  'inline-flex items-center gap-0.5 transition-[color,opacity] duration-200',
                   i === index && 'font-medium text-foreground',
-                  stop.locked && 'opacity-60',
+                  !stop.selectable && 'opacity-50',
                 )}
               >
                 {stop.locked && <Lock aria-hidden className="h-2.5 w-2.5" />}

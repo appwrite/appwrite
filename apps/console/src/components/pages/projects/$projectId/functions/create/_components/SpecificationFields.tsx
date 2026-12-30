@@ -128,7 +128,7 @@ export function SpecificationFields({
           aria-hidden
         />
       </CollapsibleTrigger>
-      <CollapsibleContent>
+      <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down motion-reduce:animate-none">
         <div className="space-y-2 border-t border-border p-4">
           <div
             role="tablist"
@@ -171,15 +171,16 @@ export function SpecificationFields({
             role="tabpanel"
             id={`specification-panel-${active.key}`}
             aria-labelledby={`specification-tab-${active.key}`}
-            className="space-y-3 rounded-lg border border-border px-4 py-4"
+            className="rounded-lg border border-border px-4 py-4"
           >
             <SpecificationSliders
+              key={active.key}
               name={active.name}
               specifications={active.specifications}
               value={active.value}
               onChange={active.onChange}
+              hint={active.help}
             />
-            <p className="text-[11px] text-muted-foreground">{active.help}</p>
           </div>
           {(hasUnavailableSpecifications(builds) ||
             hasUnavailableSpecifications(runtimes)) && (
