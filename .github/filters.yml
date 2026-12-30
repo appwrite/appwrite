@@ -278,7 +278,7 @@ shared:
   - 'composer.lock'
   - 'app/{cli,http,init,listeners,worker}.php'
   - 'app/{assets,controllers,init}/**'
-  - 'app/config/{auth,collections,console,errors,events,frameworks,function-frameworks,platform,roles,runtimes-v2,runtimes,services,specifications,template-runtimes,variables,vcs}.php'
+  - 'app/config/{auth,collections,console,errors,events,frameworks,function-frameworks,platform,roles,runtimes-v2,runtimes,sdks,services,specifications,template-runtimes,variables,vcs}.php'
   - 'app/config/{cors,errors,events,frameworks,oAuthProviders,onboarding,protocols,regions,services,usage,variables}.json'
   - 'app/config/{avatars,collections,models,scopes,sdks,storage,templates}/**'
   - 'src/Appwrite/Platform/*.php'
