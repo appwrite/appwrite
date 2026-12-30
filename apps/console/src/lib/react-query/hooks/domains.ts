@@ -239,19 +239,25 @@ export function domainTransferPriceQueryOptions(
   })
 }
 
-export async function createDomainPurchase(params: {
-  domain: string
-  organizationId: string
+/** Who a domain is registered to. The address is one of the account's billing addresses. */
+export type DomainRegistrant = {
   firstName: string
   lastName: string
   email: string
   phone: string
   billingAddressId: string
-  paymentMethodId: string
   addressLine3?: string
   companyName?: string
-  periodYears?: number
-}) {
+}
+
+export async function createDomainPurchase(
+  params: DomainRegistrant & {
+    domain: string
+    organizationId: string
+    paymentMethodId: string
+    periodYears?: number
+  },
+) {
   return await sdk.forConsole.domains.createPurchase({
     domain: params.domain.toLowerCase(),
     organizationId: params.organizationId,
@@ -277,18 +283,27 @@ export async function finalizeDomainPurchase(params: {
   })
 }
 
-export async function createDomainTransferIn(params: {
-  domain: string
-  organizationId: string
-  authCode: string
-  paymentMethodId: string
-}) {
-  return await sdk.forConsole.domains.createTransferIn({
-    domain: params.domain.toLowerCase(),
-    organizationId: params.organizationId,
-    authCode: params.authCode,
-    paymentMethodId: params.paymentMethodId,
-  })
+/**
+ * Start a transfer in under its owner's details.
+ *
+ * The pinned SDK predates the registrant parameters; call
+ * `sdk.forConsole.domains.createTransferIn()` once it has them.
+ */
+export async function createDomainTransferIn(
+  params: DomainRegistrant & {
+    domain: string
+    organizationId: string
+    authCode: string
+    paymentMethodId: string
+  },
+): Promise<Models.DomainPurchase> {
+  const { client } = sdk.forConsole.domains
+  return await client.call(
+    'post',
+    new URL(`${client.config.endpoint}/domains/transfers/in`),
+    { 'content-type': 'application/json' },
+    { ...params, domain: params.domain.toLowerCase() },
+  )
 }
 
 export async function finalizeDomainTransferIn(params: {
