@@ -486,6 +486,38 @@ final class DeletesTest extends TestCase
         $this->assertSame(['kept'], $this->keyOwners());
     }
 
+    public function testAKeyCreatedWhileAnOrganizationIsDeletedDoesNotStay(): void
+    {
+        // Made before project keys, so a migration that runs meanwhile gives it its first key
+        $this->database->skipFilters(fn (): Document => $this->database->createDocument('projects', new Document([
+            '$id' => 'old',
+            'name' => 'old',
+            'region' => System::getEnv('_APP_REGION', 'default'),
+            'teamInternalId' => '1',
+            'database' => 'memory',
+        ])));
+
+        $jobs = [];
+        $publisher = $this->createStub(DeletePublisher::class);
+        $publisher->method('enqueue')->willReturnCallback(function (DeleteMessage $job) use (&$jobs): bool {
+            $jobs[] = $job;
+            $this->migrateKey('old');
+
+            return true;
+        });
+        // Called right after the project's keys are deleted
+        $executionStore = $this->createStub(ExecutionStore::class);
+        $executionStore->method('deleteProject')->willReturnCallback(fn () => $this->migrateKey('old'));
+
+        $this->work($this->organization(), $this->database, $this->projectDatabase('1'), $executionStore, $publisher);
+        foreach ($jobs as $job) {
+            $this->work($job, $this->database, $this->projectDatabase('1'), $executionStore);
+        }
+
+        $this->assertSame([], $this->projectIds());
+        $this->assertSame([], $this->keyOwners());
+    }
+
     public function testAnOrganizationsProjectWhoseDeleteCannotBeQueuedStays(): void
     {
         $this->addSealedProjects();
@@ -527,6 +559,17 @@ final class DeletesTest extends TestCase
     {
         foreach ($this->work($message, $this->database, $this->projectDatabase('1'), $executionStore) as $job) {
             $this->work($job, $this->database, $this->projectDatabase('1'), $executionStore);
+        }
+    }
+
+    /**
+     * What the migration to project keys does for one project: a key, if its row is still there.
+     */
+    private function migrateKey(string $projectId): void
+    {
+        $project = $this->database->skipFilters(fn (): Document => $this->database->getDocument('projects', $projectId, forUpdate: true));
+        if (!$project->isEmpty() && $this->database->getDocument('projectKeys', $project->getSequence() . '-1')->isEmpty()) {
+            $this->projectKeys->create($project, 1);
         }
     }
 
