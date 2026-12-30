@@ -68,6 +68,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     };
 
     let profile = base::user_by(context, "email", &email).await?;
+    if let Some(profile) = &profile {
+        context.attempted(&User::from(profile));
+    }
     context.log_password_kind(if profile.is_some() { "none" } else { "no_user" });
     let has_password = |p: &Document| p.string("passwordUpdate").is_some_and(|at| !at.is_empty() && at != "0");
     let Some(profile) = profile.filter(has_password) else {

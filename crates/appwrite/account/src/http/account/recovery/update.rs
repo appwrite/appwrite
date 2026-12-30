@@ -3,6 +3,7 @@
 use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
+use appwrite_core::database::documents::User;
 use appwrite_core::params;
 use appwrite_core::platform::params::{RequiredText, Uid};
 use appwrite_core::platform::{ActionContext, Labels, Limit, Part, Route};
@@ -49,6 +50,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     if profile.is_empty() {
         return Err(Error::new(ErrorType::UserInvalidToken));
     }
+    context.attempted(&User::from(&profile));
     let Some(verified) = crate::base::token_verify_of(&profile, Some(proofs::TOKEN_TYPE_RECOVERY), &secret) else {
         return Err(Error::new(ErrorType::UserInvalidToken));
     };

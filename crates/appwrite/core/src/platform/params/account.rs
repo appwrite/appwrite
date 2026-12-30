@@ -102,6 +102,17 @@ impl ActionContext<'_> {
         self.0.extensions.insert(crate::platform::lifecycle::SignInProvider(provider));
     }
 
+    /// Names the account this sign-in or recovery attempt is for, once the action has found it
+    /// and before it checks any password, secret or code, so that a failure is audited against
+    /// it ([`crate::platform::hooks::shutdown::failures`]).
+    pub fn attempted(&mut self, user: &crate::database::documents::User) {
+        self.0.extensions.insert(crate::platform::hooks::shutdown::failures::Attempted {
+            id: user.id.clone(),
+            sequence: user.sequence.clone(),
+            kind: user.kind.clone(),
+        });
+    }
+
     /// Names `kind` ([`crate::auth::proofs::hash_kind`]) in the log of this password sign-in.
     pub fn log_password_kind(&mut self, kind: &'static str) {
         self.0.extensions.insert(crate::telemetry::PasswordCheck { kind, check: None });
