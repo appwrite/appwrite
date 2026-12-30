@@ -42,7 +42,7 @@ use tower::{Service, ServiceBuilder};
 use utopia_database::{Authorization, Database};
 use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Router};
 
-pub use context::{Context, Emission, EventState, Mode, Store};
+pub use context::{AuditData, AuditEvent, Context, Emission, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
 pub const RESOURCE_TOKEN_MAX_AGE: i64 = hooks::resources::resource_token::RESOURCE_TOKEN_MAX_AGE;
 pub use params::ActionContext;
@@ -303,6 +303,9 @@ pub struct Labels {
     /// Rust only: the refusals a live process answers on the route are logged
     /// ([`crate::telemetry::log_refused`]).
     pub log_refusals: bool,
+    /// `audits.data`: the `method` every audit of the route carries, empty for none. An action
+    /// that sets one of its own wins.
+    pub audit_method: &'static str,
     /// `resourceType`: the kind of project resource the route acts on (`databases`), whose
     /// `:<kind>Id` path param names it; `None` for the project itself. An edition's resource
     /// blocks read it.
@@ -341,6 +344,7 @@ impl Labels {
         cache_negotiate: &[],
         dry_run: false,
         log_refusals: false,
+        audit_method: "",
         resource_type: None,
         services: &[],
         usage_resource: "",

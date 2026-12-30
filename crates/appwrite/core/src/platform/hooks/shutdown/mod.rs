@@ -42,7 +42,7 @@ use crate::database::Project;
 use crate::database::documents::User;
 use crate::event::{self, FunctionMessage, Text, WebhookMessage};
 use crate::geo::Geo;
-use crate::platform::context::{Context, Mode};
+use crate::platform::context::{AuditData, AuditEvent, Context, Mode};
 use crate::platform::hooks::init::usage_context::RequestInfo;
 use crate::platform::hooks::resources::database_listeners::UsageMetric;
 use crate::platform::{Emission, Finished, Group, Route, State};
@@ -74,6 +74,9 @@ pub(in crate::platform) struct Job {
     audit_user_id: String,
     /// The audit's resource the action set, `None` to render the route's.
     audit_resource: Option<String>,
+    /// The details of that audit, and the request's other audit events.
+    audit_data: AuditData,
+    audit_events: Vec<AuditEvent>,
     /// The request's hostname (`$request->getHostname()`), which the audit
     /// names; the usage context's is the origin's.
     hostname: String,
@@ -246,6 +249,8 @@ pub(in crate::platform) fn prepare(
         audit_request,
         audit_user_id,
         audit_resource: context.events.audit_resource,
+        audit_data: context.events.audit_data,
+        audit_events: context.events.audit_events,
         hostname: context.hostname.clone(),
         user_agent,
         has_user: context.user.is_some(),

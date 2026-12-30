@@ -90,9 +90,35 @@ pub struct EventState {
     /// The audit's resource as the action names it (`$auditContext->resource = ...`), for a
     /// route whose `audits.resource` label has none to render.
     pub audit_resource: Option<String>,
+    /// Details of the route's audit (`$auditContext->setData()`).
+    pub audit_data: AuditData,
+    /// Other events the request audits next to its own (`$auditContext->addEvent()`).
+    pub audit_events: Vec<AuditEvent>,
     /// The user whose session the action created, when its response has no body that names them:
     /// the project's session limit applies to them.
     pub session_user: Option<String>,
+}
+
+/// What an audit event may carry (`Appwrite\Event\Context\Audit::DATA_KEYS`): nothing else can
+/// be queued, so no token or secret of the document a value is read from goes with it.
+#[derive(Debug, Default, Clone, serde::Serialize)]
+pub struct AuditData {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub method: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub provider: String,
+    #[serde(rename = "providerEmail", skip_serializing_if = "String::is_empty")]
+    pub provider_email: String,
+    #[serde(rename = "linkedAt", skip_serializing_if = "String::is_empty")]
+    pub linked_at: String,
+}
+
+/// An audit event of the request besides the route's own, with the same actor.
+#[derive(Debug, Clone)]
+pub struct AuditEvent {
+    pub event: &'static str,
+    pub resource: String,
+    pub data: AuditData,
 }
 
 /// One event of a [`EventState::batch`]: what `setEvent()`, `setParam()`, `setPayload()` and the
