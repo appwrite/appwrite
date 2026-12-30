@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Encryption;
 
 use Appwrite\Database\Factory;
+use Appwrite\Encryption\PlaintextRows;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Project\Owner;
 use Appwrite\Encryption\Wrapper\Env;
@@ -19,6 +20,7 @@ use Utopia\Config\Config;
 use Utopia\Database\Adapter;
 use Utopia\Database\Adapter\SQLite;
 use Utopia\Database\Attribute;
+use Utopia\Database\Attribute\Update as AttributeUpdate;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
@@ -28,6 +30,7 @@ use Utopia\Database\Validator\Authorization;
 use Utopia\Pools\Adapter\Stack;
 use Utopia\Pools\Group;
 use Utopia\Pools\Pool;
+use Utopia\Query\Schema\ColumnType;
 use Utopia\Registry\Registry;
 
 /**
@@ -113,6 +116,8 @@ final class EncryptWriteTest extends TestCase
             Attribute::id(key: 'projectInternalId'),
             Attribute::string(key: 'name', size: 128),
             Attribute::text(key: 'httpPass', size: 65535, filters: ['encrypt']),
+            // As before it was encrypted
+            Attribute::string(key: 'signatureKey', size: 2048),
         ]));
 
         $this->projectKeys = new Keys($this->dbForPlatform, new Env());
@@ -547,6 +552,44 @@ final class EncryptWriteTest extends TestCase
 
         $this->assertSame($sequence . ':1', $this->stored($this->dbForPlatform, 'webhooks', 'hook', 'httpPass')['key']);
         $this->assertSame('secret', $this->read($this->dbForPlatform, 'webhooks', 'hook', 'httpPass'));
+    }
+
+    public function testSignatureKeysStoredAsTheyAreAreEncrypted(): void
+    {
+        $sequence = $this->newProject('alpha');
+        $rows = new PlaintextRows($this->dbForPlatform, batch: 2);
+        foreach (['one' => 'first', 'two' => '', 'three' => '{"a":1}', 'four' => 'fourth', 'five' => null] as $id => $key) {
+            $this->storeRaw($this->dbForPlatform, 'webhooks', ['$id' => $id, 'projectInternalId' => $sequence, 'name' => $id, 'signatureKey' => $key]);
+        }
+        $this->storeRaw($this->dbForPlatform, 'webhooks', ['$id' => 'orphan', 'projectInternalId' => '999', 'name' => 'orphan', 'signatureKey' => 'left']);
+        $updatedAt = $this->skip(fn () => $this->dbForPlatform->getDocument('webhooks', 'one'))->getUpdatedAt();
+
+        try {
+            $rows->encrypt('webhooks', ['signatureKey']);
+            $this->fail('Keys would be written as they are again.');
+        } catch (\LogicException) {
+        }
+
+        $this->dbForPlatform->updateAttribute('webhooks', 'signatureKey', new AttributeUpdate(type: ColumnType::Text, size: Database::MAX_TEXT_BYTES));
+        $this->dbForPlatform->updateAttribute('webhooks', 'signatureKey', new AttributeUpdate(filters: ['encrypt']));
+        $this->assertSame('first', $this->read($this->dbForPlatform, 'webhooks', 'one', 'signatureKey'), 'a key reads as it is until it is encrypted');
+        // Rotated before the walk reaches it
+        $this->skip(fn () => $this->dbForPlatform->updateDocument('webhooks', 'four', new Document(['signatureKey' => 'rotated'])));
+
+        $this->assertSame(['encrypted' => 4, 'skipped' => []], $rows->encrypt('webhooks', ['signatureKey'], commit: false));
+        $result = $rows->encrypt('webhooks', ['signatureKey']);
+        $this->assertSame(3, $result['encrypted']);
+        $this->assertSame(['orphan'], \array_keys($result['skipped']));
+        $this->assertStringNotContainsString('left', $result['skipped']['orphan']);
+
+        foreach (['one' => 'first', 'two' => '', 'three' => '{"a":1}', 'four' => 'rotated'] as $id => $key) {
+            $this->assertSame($sequence . ':1', $this->stored($this->dbForPlatform, 'webhooks', $id, 'signatureKey')['key']);
+            $this->assertSame($key, $this->read($this->dbForPlatform, 'webhooks', $id, 'signatureKey'));
+        }
+        $this->assertNull($this->read($this->dbForPlatform, 'webhooks', 'five', 'signatureKey'));
+        $this->assertSame('left', $this->read($this->dbForPlatform, 'webhooks', 'orphan', 'signatureKey'));
+        $this->assertSame($updatedAt, $this->skip(fn () => $this->dbForPlatform->getDocument('webhooks', 'one'))->getUpdatedAt());
+        $this->assertSame(0, $rows->encrypt('webhooks', ['signatureKey'])['encrypted']);
     }
 
     public function testConsoleValuesUseTheConsoleKey(): void

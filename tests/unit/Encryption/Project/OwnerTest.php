@@ -60,6 +60,7 @@ final class OwnerTest extends TestCase
         'keys.secret#account' => [['resourceType' => 'users', 'resourceId' => 'user5', 'resourceInternalId' => '5'], Owner::CONSOLE_PROJECT],
         'transfers.secret' => [['resourceType' => 'projects', 'resourceId' => 'project42', 'resourceInternalId' => '42', 'senderType' => 'teams', 'senderInternalId' => '3'], '42'],
         'webhooks.httpPass' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
+        'webhooks.signatureKey' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
         'installations.personalAccessToken' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
         'installations.personalRefreshToken' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
         'users.password' => [['email' => 'admin@example.com'], Owner::CONSOLE_PROJECT],
