@@ -20,7 +20,7 @@ pub const ROUTE: Route = route!(
     description: "Delete a mock phone by its unique number. This endpoint removes the mock phone and its OTP configuration from the project.",
     group: "mocks", auth: &["Admin","Key"], content_type: "",
     params: Params, responses: &[(204, "none")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
