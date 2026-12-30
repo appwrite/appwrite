@@ -520,7 +520,8 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'Data retention',
                     free: '30 days',
-                    pro: '90 days',
+                    start: '1 year',
+                    pro: '2 years',
                     enterprise: 'Custom'
                 }
             ]
