@@ -1,39 +1,51 @@
-use appwrite_compute::configuration::Field;
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+//! `POST /v1/sites`: `Modules/Sites/Http/Sites/Create.php`.
 
+use appwrite_compute::inputs::{
+    Adapter, BuildRuntime, Directory, Flag, Framework, OptionalText, Patterns, Retention, RuntimeSpecification, Scopes,
+    SiteBuildSpecification, SiteTimeout,
+};
+use appwrite_compute::model::{self, SITE};
+use appwrite_core::database::documents::strings;
+use appwrite_core::database::unique_id;
+use appwrite_core::platform::params::{ProjectCustomId, RequiredText};
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::{Error, ErrorType, Result, params, sites};
+use utopia_database::{Document, Kind};
+use utopia_http::{Method, Response, StatusCode};
+
+use super::{check_adapter, check_connection, check_owner, installation, internal_id, scope_not_held};
+use crate::unported::Unported;
 use crate::{GROUPS, LABELS};
 
-params! { spec Params {
-    param!("siteId", Field::Id, "Site ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
-    param!("name", Field::Name, "Site name. Max length: 128 chars."),
-    param!("framework", Field::Framework, "Sites framework."),
-    param!("enabled", Field::Flag(true), "Is site enabled? When set to 'disabled', users cannot access the site but Server SDKs with and API key can still access the site. No data is lost when this is toggled."),
-    param!("logging", Field::Flag(true), "When disabled, request logs will exclude logs and errors, and site responses will be slightly faster."),
-    param!("timeout", Field::SiteTimeout, "Maximum request time in seconds."),
-    param!("installCommand", Field::Text(8192), "Install Command."),
-    param!("buildCommand", Field::Text(8192), "Build Command."),
-    param!("startCommand", Field::Text(8192), "Custom start command. Leave empty to use default."),
-    param!("outputDirectory", Field::Text(8192), "Output Directory for site."),
-    param!("buildRuntime", Field::BuildRuntime, "Runtime to use during build step."),
-    param!("adapter", Field::Adapter, "Framework adapter defining rendering strategy. Allowed values are: static, ssr"),
-    param!("installationId", Field::Text(128), "Appwrite Installation ID for VCS (Version Control System) deployment."),
-    param!("fallbackFile", Field::Text(255), "Fallback file for single page application sites."),
-    param!("providerRepositoryId", Field::Text(128), "Repository ID of the repo linked to the site."),
-    param!("providerBranch", Field::Text(128), "Production branch for the repo linked to the site."),
-    param!("providerSilentMode", Field::Flag(false), "Is the VCS (Version Control System) connection in silent mode for the repo linked to the site? In silent mode, no comments or checks are posted to commits and pull requests."),
-    param!("providerRootDirectory", Field::Directory, "Path to site code in the linked repo."),
-    param!("providerBranches", Field::Patterns, "List of branch name patterns to trigger automatic deployments. Supports wildcards. Leave empty to deploy on all branches."),
-    param!("providerPaths", Field::Patterns, "List of file path patterns to trigger automatic deployments. Supports wildcards. Leave empty to deploy on all file changes."),
-    param!("buildSpecification", Field::Specification("buildSpecifications"), "Build specification for the site deployments."),
-    param!("runtimeSpecification", Field::Specification("runtimeSpecifications"), "Runtime specification for the SSR executions."),
-    param!("deploymentRetention", Field::Retention, "Days to keep non-active deployments before deletion. Value 0 keeps all deployments unless the server applies a default retention."),
-    param!("scopes", Field::Scopes, "List of scopes allowed for API key auto-generated for every site build and SSR execution. Maximum of 200 scopes are allowed."),
-    param!("description", Field::Text(1024), "Optional description for the site."),
-    param!("providerComments", Field::Flag(true), "Post a build summary on pull requests for the repo linked to the site. Commit statuses are still reported when disabled. Ignored in silent mode."),
-    param!("providerDeployments", Field::Flag(true), "Deploy every push that matches the branch and path rules for the repo linked to the site. When disabled, deploy manually."),
-    param!("providerStatuses", Field::Flag(true), "Report the build status on each commit for the repo linked to the site. Ignored in silent mode."),
+params! { Params {
+    site_id: param!("siteId", ProjectCustomId, "Site ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+    name: param!("name", RequiredText(128), "Site name. Max length: 128 chars."),
+    framework: param!("framework", Framework, "Sites framework."),
+    enabled: param!("enabled", Flag(true), "Is site enabled? When set to 'disabled', users cannot access the site but Server SDKs with and API key can still access the site. No data is lost when this is toggled."),
+    logging: param!("logging", Flag(true), "When disabled, request logs will exclude logs and errors, and site responses will be slightly faster."),
+    timeout: param!("timeout", SiteTimeout, "Maximum request time in seconds."),
+    install_command: param!("installCommand", OptionalText(8192), "Install Command."),
+    build_command: param!("buildCommand", OptionalText(8192), "Build Command."),
+    start_command: param!("startCommand", OptionalText(8192), "Custom start command. Leave empty to use default."),
+    output_directory: param!("outputDirectory", OptionalText(8192), "Output Directory for site."),
+    build_runtime: param!("buildRuntime", BuildRuntime, "Runtime to use during build step."),
+    adapter: param!("adapter", Adapter, "Framework adapter defining rendering strategy. Allowed values are: static, ssr"),
+    installation_id: param!("installationId", OptionalText(128), "Appwrite Installation ID for VCS (Version Control System) deployment."),
+    fallback_file: param!("fallbackFile", OptionalText(255), "Fallback file for single page application sites."),
+    provider_repository_id: param!("providerRepositoryId", OptionalText(128), "Repository ID of the repo linked to the site."),
+    provider_branch: param!("providerBranch", OptionalText(128), "Production branch for the repo linked to the site."),
+    provider_silent_mode: param!("providerSilentMode", Flag(false), "Is the VCS (Version Control System) connection in silent mode for the repo linked to the site? In silent mode, no comments or checks are posted to commits and pull requests."),
+    provider_root_directory: param!("providerRootDirectory", Directory, "Path to site code in the linked repo."),
+    provider_branches: param!("providerBranches", Patterns, "List of branch name patterns to trigger automatic deployments. Supports wildcards. Leave empty to deploy on all branches."),
+    provider_paths: param!("providerPaths", Patterns, "List of file path patterns to trigger automatic deployments. Supports wildcards. Leave empty to deploy on all file changes."),
+    build_specification: param!("buildSpecification", SiteBuildSpecification, "Build specification for the site deployments."),
+    runtime_specification: param!("runtimeSpecification", RuntimeSpecification, "Runtime specification for the SSR executions."),
+    deployment_retention: param!("deploymentRetention", Retention, "Days to keep non-active deployments before deletion. Value 0 keeps all deployments unless the server applies a default retention."),
+    scopes: param!("scopes", Scopes, "List of scopes allowed for API key auto-generated for every site build and SSR execution. Maximum of 200 scopes are allowed."),
+    description: param!("description", OptionalText(1024), "Optional description for the site."),
+    provider_comments: param!("providerComments", Flag(true), "Post a build summary on pull requests for the repo linked to the site. Commit statuses are still reported when disabled. Ignored in silent mode."),
+    provider_deployments: param!("providerDeployments", Flag(true), "Deploy every push that matches the branch and path rules for the repo linked to the site. When disabled, deploy manually."),
+    provider_statuses: param!("providerStatuses", Flag(true), "Report the build status on each commit for the repo linked to the site. Ignored in silent mode."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -52,5 +64,71 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[(201, "site")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    if !context.may_grant(&params.scopes) {
+        return Err(scope_not_held());
+    }
+    check_adapter(context, &params.framework, &params.adapter)?;
+    sites::check_runtime(&params.build_runtime, &context.config().sites_runtimes, context.runtime_stages())?;
+
+    let installation = installation(&context.platform_db()?, &params.installation_id).await?;
+    check_owner(context, &installation)?;
+    check_connection(&params.provider_repository_id, &params.installation_id, &params.provider_branch)?;
+    if !params.provider_repository_id.is_empty() {
+        return Err(context.refuse(Unported::RepositoryConnection));
+    }
+
+    let id = if params.site_id == "unique()" { unique_id() } else { params.site_id };
+    let search = [&id, &params.name, &params.description, &params.framework].map(String::as_str).join(" ");
+    let site = Document::from_pairs([
+        ("$id", id.as_str().into()),
+        ("enabled", params.enabled.into()),
+        ("live", true.into()),
+        ("logging", params.logging.into()),
+        ("name", params.name.as_str().into()),
+        ("description", params.description.as_str().into()),
+        ("framework", params.framework.as_str().into()),
+        ("deploymentRetention", params.deployment_retention.into()),
+        ("deploymentInternalId", "".into()),
+        ("deploymentId", "".into()),
+        ("timeout", params.timeout.into()),
+        ("installCommand", params.install_command.as_str().into()),
+        ("buildCommand", params.build_command.as_str().into()),
+        ("startCommand", params.start_command.as_str().into()),
+        ("outputDirectory", params.output_directory.as_str().into()),
+        ("search", search.as_str().into()),
+        ("fallbackFile", params.fallback_file.as_str().into()),
+        ("installationId", installation.id().into()),
+        ("installationInternalId", internal_id(&installation)),
+        ("providerRepositoryId", params.provider_repository_id.as_str().into()),
+        ("repositoryId", "".into()),
+        ("repositoryInternalId", "".into()),
+        ("providerBranch", params.provider_branch.as_str().into()),
+        ("providerRootDirectory", params.provider_root_directory.as_str().into()),
+        ("providerSilentMode", params.provider_silent_mode.into()),
+        ("providerComments", params.provider_comments.into()),
+        ("providerDeployments", params.provider_deployments.into()),
+        ("providerStatuses", params.provider_statuses.into()),
+        ("providerBranches", strings(&params.provider_branches)),
+        ("providerPaths", strings(&params.provider_paths)),
+        ("buildSpecification", params.build_specification.as_str().into()),
+        ("runtimeSpecification", params.runtime_specification.as_str().into()),
+        ("buildRuntime", params.build_runtime.as_str().into()),
+        ("adapter", params.adapter.as_str().into()),
+        ("scopes", strings(&params.scopes)),
+    ])?;
+
+    let db = context.db()?;
+    context.commit();
+    let site = db.create_document("sites", site).await.map_err(|error| {
+        if error.is_a(Kind::Duplicate) { Error::new(ErrorType::SiteAlreadyExists) } else { error.into() }
+    })?;
+    context.event_param("siteId", site.id());
+
+    let mut response = model::render_one(context.render(), &SITE, &site, context.site_attributes())?;
+    response.set_status(StatusCode::CREATED);
+    Ok(response)
+}

@@ -53,7 +53,7 @@ impl RequestInfo {
             protocol: request.protocol(),
             accept: request.header_or_empty("accept").to_owned(),
             accept_language: request.header_or_empty("accept-language").to_owned(),
-            size: request.size(),
+            size: request.incoming_size(),
         }
     }
 }

@@ -11,12 +11,13 @@ publish = false
 default = ["http"]
 # The routes. Workers take only the event model, grouping and noise rules, without the API's
 # dependencies.
-http = ["dep:appwrite-core", "dep:utopia-database", "dep:utopia-http", "dep:utopia-validators"]
+http = ["dep:appwrite-core", "dep:hmac", "dep:utopia-database", "dep:utopia-http", "dep:utopia-validators"]
 
 [dependencies]
 appwrite-core = { workspace = true, optional = true }
 getrandom.workspace = true
 hex.workspace = true
+hmac = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

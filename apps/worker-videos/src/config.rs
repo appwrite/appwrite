@@ -177,6 +177,9 @@ pub struct Videos {
     pub usage_stats: String,
     #[key(env = "_APP_SIGNING_KEY_CURRENT", path = "signing.current", default = "1")]
     pub signing_key_current: String,
+    /// The `_APP_OPENSSL_KEY_V<n>` a content key is stored under.
+    #[key(env = "_APP_OPENSSL_KEY_CURRENT", path = "openssl.current", default = "1")]
+    pub encryption_key_current: String,
 }
 
 /// One configured project SQL shard (`pool_name` e.g. `database_selfhosted_fra1_1` → `dsn`).

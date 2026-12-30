@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import {
   functionEmailAddress,
+  isFunctionEmailAllowed,
   isFunctionEmailEnabled,
+  isFunctionEmailRefused,
   suggestFunctionEmailLabel,
   type FunctionWithEmail,
 } from '@/lib/function-email'
@@ -16,6 +18,43 @@ describe('isFunctionEmailEnabled', () => {
     ).toBe(false)
     expect(isFunctionEmailEnabled({} as FunctionWithEmail)).toBe(false)
     expect(isFunctionEmailEnabled(null)).toBe(false)
+  })
+})
+
+describe('isFunctionEmailAllowed', () => {
+  test('refuses plans that turn email triggers off', () => {
+    expect(isFunctionEmailAllowed({ functionsAllowEmail: false }, true)).toBe(
+      false,
+    )
+  })
+
+  test('allows plans that turn email triggers on or predate the flag', () => {
+    expect(isFunctionEmailAllowed({ functionsAllowEmail: true }, true)).toBe(
+      true,
+    )
+    expect(isFunctionEmailAllowed({ $id: 'tier-0' }, true)).toBe(true)
+  })
+
+  test('refuses while the plan is still loading', () => {
+    expect(isFunctionEmailAllowed(undefined, true)).toBe(false)
+    expect(isFunctionEmailAllowed(null, true)).toBe(false)
+  })
+
+  test('refuses the fallback plan a failed request leaves on a billing console', () => {
+    expect(isFunctionEmailAllowed({ $id: 'self-hosted' }, true)).toBe(false)
+  })
+
+  test('allows the self-hosted plan on a self-hosted console', () => {
+    expect(isFunctionEmailAllowed({ $id: 'self-hosted' }, false)).toBe(true)
+  })
+})
+
+describe('isFunctionEmailRefused', () => {
+  test('is certain only when the plan turns email triggers off', () => {
+    expect(isFunctionEmailRefused({ functionsAllowEmail: false })).toBe(true)
+    expect(isFunctionEmailRefused({ functionsAllowEmail: true })).toBe(false)
+    expect(isFunctionEmailRefused({ $id: 'self-hosted' })).toBe(false)
+    expect(isFunctionEmailRefused(undefined)).toBe(false)
   })
 })
 
