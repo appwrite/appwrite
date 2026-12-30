@@ -6,14 +6,17 @@ const query = (entries: [CompactFilterKey, string][]) =>
   decodeURIComponent(mapToQueryParam(new Map(entries)))
 
 describe('issueListFilter', () => {
-  test('defaults to the newest-seen issues, unfiltered', () => {
-    expect(issueListFilter({})).toEqual({
-      search: undefined,
-      queries: undefined,
-      environment: undefined,
-      sort: 'lastSeen',
-      order: 'desc',
-    })
+  test('opens on the newest-seen unresolved issues', () => {
+    const filter = issueListFilter({})
+    expect(filter.sort).toBe('lastSeen')
+    expect(filter.order).toBe('desc')
+    expect(filter.queries?.map((query) => JSON.parse(query))).toEqual([
+      { method: 'equal', attribute: 'status', values: ['unresolved'] },
+    ])
+  })
+
+  test('sends no status filter once the filters are cleared', () => {
+    expect(issueListFilter({ query: '[]' }).queries).toBeUndefined()
   })
 
   test('sends the environment as its own parameter, not as a query', () => {

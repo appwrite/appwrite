@@ -170,7 +170,7 @@ export function IssueActions({
           onClick={() => apply({ status: 'unresolved' }, 'Issue reopened')}
         >
           <RotateCcw className="me-1.5 h-3.5 w-3.5" />
-          {t('Unresolve')}
+          {issue.status === 'muted' ? t('Unmute') : t('Unresolve')}
         </Button>
       )}
 

@@ -103,4 +103,7 @@ export const heErrorsDictionary: Record<string, string> = {
   'No issues match your filters': 'אין בעיות שתואמות למסננים',
   'Errors your apps report through an Appwrite SDK will appear here.':
     'שגיאות שהאפליקציות שלכם מדווחות דרך Appwrite SDK יופיעו כאן.',
+  'No unresolved issues': 'אין בעיות פתוחות',
+  'New errors your apps report through an Appwrite SDK appear here. Resolved, ignored and muted issues are under the status filter.':
+    'שגיאות חדשות שהאפליקציות שלכם מדווחות דרך Appwrite SDK יופיעו כאן. בעיות שנפתרו, שמתעלמים מהן או שהושתקו נמצאות במסנן הסטטוס.',
 }

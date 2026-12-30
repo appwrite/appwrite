@@ -104,4 +104,7 @@ export const jaErrorsDictionary: Record<string, string> = {
   'No issues match your filters': 'フィルターに一致するイシューはありません',
   'Errors your apps report through an Appwrite SDK will appear here.':
     'アプリが Appwrite SDK で報告したエラーがここに表示されます。',
+  'No unresolved issues': '未解決のイシューはありません',
+  'New errors your apps report through an Appwrite SDK appear here. Resolved, ignored and muted issues are under the status filter.':
+    'アプリが Appwrite SDK で報告した新しいエラーがここに表示されます。解決済み、無視、ミュートのイシューはステータスフィルターで表示できます。',
 }

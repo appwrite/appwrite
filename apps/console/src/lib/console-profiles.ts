@@ -124,8 +124,8 @@ export type ConsoleProfileFeatures = {
    */
   analytics: boolean
   /**
-   * Errors: issues grouped from the error events apps send, their events,
-   * tags and releases. On self-hosted; Cloud turns it on with its org flag.
+   * Internal only, switched on from the debug menu. Errors product (issues
+   * grouped from the error events apps send, their events, tags and releases).
    */
   errors: boolean
   /**
@@ -290,7 +290,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       cookieBanner: false,
       blogDrafts: false,
       analytics: false,
-      errors: true,
+      errors: false,
       zero: false,
       beep: false,
     },
