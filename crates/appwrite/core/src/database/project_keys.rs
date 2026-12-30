@@ -41,7 +41,7 @@ pub fn read_from(namespace: &str, open: OpenPlatform) {
 }
 
 /// `Project\Keys::TTL`: how long an unwrapped key is used for before its row is read again.
-const TTL: Duration = Duration::from_secs(60);
+const TTL: Duration = Duration::from_secs(300);
 
 /// An unwrapped key, and when its row is read again.
 struct Unwrapped {

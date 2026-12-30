@@ -12,7 +12,8 @@ use Utopia\Database\Query;
  * `projectKeys` row per version under the id `{projectInternalId}-{version}`.
  * Reads are a `getDocument` by that id, so the document cache holds the
  * wrapped rows. An unwrapped key is kept in memory only, with the platform
- * handle it was read on: for one request or queue message, and at most a minute.
+ * handle it was read on: for one request or queue message, and at most five
+ * minutes. Another process can use a deleted key until then.
  */
 final class Keys
 {
@@ -25,7 +26,7 @@ final class Keys
     private const int KEY_LENGTH = 32;
 
     /** Seconds an unwrapped key is used for before its row is read again */
-    private const int TTL = 60;
+    private const int TTL = 300;
 
     /** @var \WeakMap<Database, array<string, array{key: string, expires: float}>>|null */
     private static ?\WeakMap $unwrapped = null;
