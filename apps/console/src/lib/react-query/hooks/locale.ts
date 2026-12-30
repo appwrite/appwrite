@@ -63,8 +63,6 @@ async function fetchLocaleDirect(): Promise<Models.Locale> {
   const endpoint = getApiEndpoint().replace(/\/$/, '')
   const res = await fetch(`${endpoint}/locale`, {
     method: 'GET',
-    // The country can change between visits; see getLocalePrefetchScript.
-    cache: 'no-store',
     credentials: 'include',
     headers: { 'X-Appwrite-Project': 'console' },
   })
