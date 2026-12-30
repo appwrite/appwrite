@@ -473,13 +473,11 @@ pub async fn populate_catalog_page(database: &Database, collections: &mut [Docum
             if found.len() < LIMIT_SUBQUERY as usize {
                 let mut grouped: HashMap<String, Vec<Document>> = HashMap::new();
                 for mut document in found {
+                    let collection = document.get("collectionInternalId").map(to_text).unwrap_or_default();
                     if name == "attributes" {
                         prepare_catalog_attribute(&mut document);
                     }
-                    grouped
-                        .entry(document.get("collectionInternalId").map(to_text).unwrap_or_default())
-                        .or_default()
-                        .push(document);
+                    grouped.entry(collection).or_default().push(document);
                 }
                 for collection in &mut *collections {
                     let key = collection.sequence().map(to_text).unwrap_or_default();
@@ -1020,6 +1018,53 @@ pub(crate) mod tests {
                 .collect();
             stale.put("attributes", list(attributes));
             assert!(lacks_format_options(&stale));
+
+            db.create_collection(collection(
+                "indexes",
+                vec![
+                    utopia_database::Attribute::string("databaseInternalId", 255),
+                    utopia_database::Attribute::string("collectionInternalId", 255),
+                ],
+            ))
+            .await
+            .unwrap();
+            let mut rows = vec![clinics];
+            for id in ["hospitals", "empty"] {
+                let mut row = Document::default();
+                row.put("$id", Value::from(id));
+                row.put("databaseInternalId", Value::from("1"));
+                rows.push(db.create_document("database_1", row).await.unwrap());
+            }
+            let add = |name, row: &Document, key: String| {
+                let mut child = Document::default();
+                child.put("$id", Value::from(key.as_str()));
+                child.put("databaseInternalId", Value::from("1"));
+                child.put("collectionInternalId", Value::from(row.sequence().map(to_text).unwrap().as_str()));
+                if name == "attributes" {
+                    child.put("type", Value::from("string"));
+                }
+                db.create_document(name, child)
+            };
+            add("attributes", &rows[1], "first".into()).await.unwrap();
+            add("attributes", &rows[0], "interleaved".into()).await.unwrap();
+            add("indexes", &rows[1], "index_first".into()).await.unwrap();
+            add("indexes", &rows[0], "index_second".into()).await.unwrap();
+            for saturated in [false, true] {
+                if saturated {
+                    for number in 0..LIMIT_SUBQUERY - 6 {
+                        add("attributes", &rows[0], format!("extra_{number}")).await.unwrap();
+                    }
+                    add("attributes", &rows[1], "past_batch_limit".into()).await.unwrap();
+                }
+                let mut page = rows.clone();
+                populate_catalog_page(&db, &mut page).await.unwrap();
+                for (row, actual) in rows.iter().zip(page) {
+                    for (field, filter) in ["attributes", "indexes"].into_iter().zip(COLLECTION_SUBQUERIES) {
+                        let expected = sub_query(&db, filter, row).await.unwrap();
+                        assert_eq!(actual.get(field), Some(&expected), "{} {field}", row.id());
+                    }
+                }
+            }
         });
     }
 
