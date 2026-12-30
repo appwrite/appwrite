@@ -188,6 +188,7 @@ class Update extends Base
                 'passwordHistory' => $history,
                 'passwordPwned' => $passwordPwned,
                 'passwordUpdate' => DateTime::now(),
+                'reset' => false,
                 'hash' => $proofForPassword->getHash()->getName(),
                 'hashOptions' => $proofForPassword->getHash()->getOptions(),
             ];

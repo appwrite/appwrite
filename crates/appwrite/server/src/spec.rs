@@ -109,7 +109,7 @@ fn every_users_action_is_exported() {
     let exported = routes();
     let users = exported["users"].as_array().expect("Users SDK declarations");
     let handlers = appwrite_users::Users.routes();
-    assert_eq!(handlers.len(), 47);
+    assert_eq!(handlers.len(), 48);
     assert_eq!(handlers.len(), users.len());
     for (handler, spec) in handlers.iter().zip(users) {
         let metadata = handler.runtime_metadata();

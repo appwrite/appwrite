@@ -5128,6 +5128,9 @@
             "userId",
             "passkeyId"
         ],
+        "users.deletePassword": [
+            "userId"
+        ],
         "users.deleteSession": [
             "userId",
             "sessionId"
@@ -9664,6 +9667,9 @@
         "users.deletePasskey": [
             "userId",
             "passkeyId"
+        ],
+        "users.deletePassword": [
+            "userId"
         ],
         "users.deleteSession": [
             "userId",

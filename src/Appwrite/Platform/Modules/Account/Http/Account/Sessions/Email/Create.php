@@ -190,6 +190,11 @@ class Create extends Action
             throw new Exception(Exception::USER_PASSWORD_RESET_REQUIRED);
         }
 
+        // So does a reset of this user's own password, until they set a new one
+        if ($profile->getAttribute('reset')) {
+            throw new Exception(Exception::USER_PASSWORD_RESET_REQUIRED);
+        }
+
         $user->setAttributes($profile->getArrayCopy());
 
         $hooks->trigger('passwordValidator', [$dbForProject, $project, $password, &$user, false]);

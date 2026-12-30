@@ -127,6 +127,7 @@ mod tests {
             ("PATCH", "/v1/users/:userId/impersonator", "updateUserImpersonator"),
             ("PATCH", "/v1/users/:userId/name", "updateUserName"),
             ("PATCH", "/v1/users/:userId/password", "updateUserPassword"),
+            ("DELETE", "/v1/users/:userId/password", "deleteUserPassword"),
             ("PATCH", "/v1/users/:userId/email", "updateUserEmail"),
             ("PATCH", "/v1/users/:userId/phone", "updateUserPhone"),
             ("PATCH", "/v1/users/:userId/verification", "updateUserEmailVerification"),
