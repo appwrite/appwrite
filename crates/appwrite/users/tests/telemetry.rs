@@ -884,7 +884,8 @@ async fn php_serves_a_declined_request_under_its_id() {
 
 /// With `_APP_RUST_ACCESS_LOG`, each request is logged once with its ID, client, route template
 /// and outcome, and never its query string or credentials; the lines a request logs on its way
-/// carry its ID too. One PHP answered is marked `forwarded`.
+/// carry its ID too, in the request's span; the access line itself is written without it. One
+/// PHP answered is marked `forwarded`.
 #[utopia_async::test]
 async fn the_access_log_writes_one_line_a_request() {
     let captured = Captured::default();
@@ -936,11 +937,16 @@ async fn the_access_log_writes_one_line_a_request() {
         "request.mode=\"default\"",
         "duration_ms=",
         "forwarded=false",
-        "region=\"fra\"",
-        "service=\"appwrite-rust\"",
     ] {
         assert!(line.contains(field), "{field} is not in {line}");
     }
+    // The line has the request span's fields of its own; the log stream's labels name the
+    // region and service.
+    for absent in ["request{", "region=", "service="] {
+        assert!(!line.contains(absent), "{absent} is in {line}");
+    }
+    // An error answered here names its type.
+    assert_eq!(line.contains("error.type=\""), status >= 400, "{line}");
     for secret in ["query-secret", "secret=", "missing-user", KEY] {
         assert!(lines.iter().all(|line| !line.contains(secret)), "{secret} logged: {lines:?}");
     }

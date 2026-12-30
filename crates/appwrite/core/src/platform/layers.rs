@@ -605,7 +605,6 @@ where
                 answered(hooks.as_deref(), &matched.project, &pools);
             }
             if let Some((log, arrived)) = &access {
-                let config = &log.state.config;
                 let line = telemetry::Access {
                     id: &arrived.id,
                     trace_id: arrived.trace_id.as_deref(),
@@ -613,13 +612,12 @@ where
                     user_agent: &arrived.user_agent,
                     host: &arrived.host,
                     project: &matched.project,
-                    user: &matched.user.id,
                     auth: &matched.auth,
+                    resources: &matched.resources,
+                    error: response.extensions().get::<telemetry::ErrorKind>().map(|error| error.0),
                     request_body_size: arrived.body_size,
                     response_body_size: response.body_size(),
                     mode: matched.mode,
-                    region: &config.region,
-                    service: &config.telemetry_service,
                 };
                 telemetry::log_access(&served, &line, log.sample_authenticated_2xx_get);
             }
