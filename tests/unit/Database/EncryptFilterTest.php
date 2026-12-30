@@ -84,7 +84,9 @@ final class EncryptFilterTest extends TestCase
         $this->assertSame('plain text', $this->read('plain'));
         $this->assertSame('sealed text', $this->read('sealed'));
         $this->assertTrue(Plaintext::accepts('webhooks', 'signatureKey', '{"a":1}'));
-        $this->assertFalse(Plaintext::accepts('webhooks', 'signatureKey', '{"key":"7:1"}'));
+        $this->assertTrue(Plaintext::accepts('webhooks', 'signatureKey', '{"key":"7:1"}'));
+        $this->assertTrue(Plaintext::accepts('webhooks', 'signatureKey', '{"method":"call","data":"a"}'));
+        $this->assertFalse(Plaintext::accepts('webhooks', 'signatureKey', '{"data":"a","iv":"b","tag":"c","key":"7:1"}'));
         $this->assertFalse(Plaintext::accepts('webhooks', 'httpPass', 'plain text'));
     }
 

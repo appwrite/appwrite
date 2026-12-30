@@ -27,6 +27,7 @@ final class Plaintext
 
         $fields = \json_decode($value, true);
 
-        return !\is_array($fields) || (!isset($fields['key']) && !isset($fields['data'], $fields['method'], $fields['iv'], $fields['tag']));
+        // What every encrypted value has. Its `key` or `method` alone may be a field of the customer's own JSON
+        return !\is_array($fields) || !\is_string($fields['data'] ?? null) || !\is_string($fields['iv'] ?? null) || !\is_string($fields['tag'] ?? null);
     }
 }
