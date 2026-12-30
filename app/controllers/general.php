@@ -26,6 +26,7 @@ use Appwrite\Platform\Modules\Proxy\Action as ProxyAction;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Security\Metrics as SecurityMetrics;
 use Appwrite\Transformation\Adapter\Preview;
 use Appwrite\Transformation\Transformation;
 use Appwrite\Usage\Context;
@@ -82,10 +83,12 @@ use Utopia\Database\Validator\Authorization\Input;
 use Utopia\Domains\Domain;
 use Utopia\DSN\DSN;
 use Utopia\Http\Http;
+use Utopia\Http\Route;
 use Utopia\Locale\Locale;
 use Utopia\Platform\Service;
 use Utopia\Span\Span;
 use Utopia\System\System;
+use Utopia\Telemetry\Adapter as Telemetry;
 use Utopia\Validator\Text;
 use Utopia\Validator\Validator;
 
@@ -1392,6 +1395,22 @@ Http::options()
         ));
     });
 
+// Security counters for the requests answered without an error; CE's error hook counts the rest.
+Http::shutdown()
+    ->inject('route')
+    ->inject('request')
+    ->inject('response')
+    ->inject('telemetry')
+    ->action(function (?Route $route, Request $request, Response $response, Telemetry $telemetry) {
+        (new SecurityMetrics($telemetry))->answered(
+            $request->getMethod(),
+            $route?->getPath(),
+            $response->getStatusCode(),
+            SecurityMetrics::authScheme(fn (string $header): bool => $request->getHeaderLine($header, '') !== ''),
+            null,
+        );
+    });
+
 Http::error()
     ->inject('error')
     ->inject('utopia')
@@ -1401,7 +1420,8 @@ Http::error()
     ->inject('bus')
     ->inject('authorization')
     ->inject('localeCodes')
-    ->action(function (Throwable $error, Http $utopia, Request $request, Response $response, Document $project, Bus $bus, Authorization $authorization, array $localeCodes) {
+    ->inject('telemetry')
+    ->action(function (Throwable $error, Http $utopia, Request $request, Response $response, Document $project, Bus $bus, Authorization $authorization, array $localeCodes, Telemetry $telemetry) {
         $version = System::getEnv('_APP_VERSION', 'UNKNOWN');
         $route = $utopia->match($request)?->route;
         $class = \get_class($error);
@@ -1527,6 +1547,14 @@ Http::error()
         //$_SERVER = []; // Reset before reporting to error log to avoid keys being compromised
 
         $type = $error->getType();
+
+        (new SecurityMetrics($telemetry))->answered(
+            $request->getMethod(),
+            $route?->getPath(),
+            $code,
+            SecurityMetrics::authScheme(fn (string $header): bool => $request->getHeaderLine($header, '') !== ''),
+            $type,
+        );
 
         $output = Http::isDevelopment() ? [
             'message' => $message,
