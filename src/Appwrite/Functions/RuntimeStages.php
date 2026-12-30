@@ -199,6 +199,27 @@ final readonly class RuntimeStages
     }
 
     /**
+     * Whether migration moves a resource on `$from` to `$to`, through each
+     * migrated version's replacement. False when stages are only announced.
+     */
+    public function migrated(string $from, string $to, \DateTimeInterface $at): bool
+    {
+        $seen = [];
+        while ($this->enforced && !isset($seen[$from]) && $this->reached($from, self::MIGRATED, $at)) {
+            $seen[$from] = true;
+            $from = $this->replacement($from);
+            if ($from === null) {
+                return false;
+            }
+            if ($from === $to) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * The line a build on a deprecated version prints first, saying when such
      * builds stop. Null for any other stage, since a frozen version doesn't
      * build, unless stages are only announced: then a version past its freeze
