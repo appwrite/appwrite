@@ -141,4 +141,4 @@ php packages/domains/data/import.php
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+The code is MIT, see [LICENSE](LICENSE). The embedded `data/public-suffix-list.txt` is the [Public Suffix List](https://publicsuffix.org), under the [Mozilla Public License 2.0](LICENSE-MPL).

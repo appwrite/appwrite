@@ -5,9 +5,9 @@ tag: Release
 packages: abuse, async, auth, balancer, cache, cdn, circuit-breaker, clickhouse, client, compression, config, database, detector, dns, domains, dsn, emails, feed, geo, http, image, locale, lock, messaging, mongo, mqtt, pools, query, queue, schedule, smtp, span, storage, svg, system, telemetry, user-agent, validators, vcs, video
 ---
 
-From these versions on, the crates are licensed under MIT. Earlier versions stay under BSD-3-Clause. `utopia-php-std` and `utopia-geo` also carry the licences of the code and data they bundle.
+From these versions on, the crates are licensed under MIT. Earlier versions stay under BSD-3-Clause. `utopia-domains` and `utopia-geo` also carry the licences of the data they bundle. `utopia-php-std` keeps its licence for now.
 
-All 43 Utopia crates have new versions on crates.io. 13 of them have breaking changes, either in their own API or because a type they expose comes from a crate that does.
+42 Utopia crates have new versions on crates.io. 13 of them have breaking changes, either in their own API or because a type they expose comes from a crate that does.
 
 - [`utopia-database`](/database) `0.3.0` opens adapters from a DSN and reports commit outcomes. Encrypted attributes are cached as they are stored. Related documents can be nested up to 32 levels in one write.
 - [`utopia-queue`](/queue) `0.2.0` adds a Redis broker next to NATS, a publisher, and batch and concurrent consume.
