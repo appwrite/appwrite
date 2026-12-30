@@ -7,6 +7,9 @@ use Utopia\Migration\Resources\Database\Table;
 
 class IP extends Text
 {
+    /**
+     * @param array<string> $filters
+     */
     public function __construct(
         string  $key,
         Table   $table,
@@ -15,7 +18,8 @@ class IP extends Text
         bool    $array = false,
         int     $size = Column::FORMAT_SIZES[Column::TYPE_IP],
         string  $createdAt = '',
-        string  $updatedAt = ''
+        string  $updatedAt = '',
+        array   $filters = []
     ) {
         parent::__construct(
             $key,
@@ -27,6 +31,7 @@ class IP extends Text
             format: 'ip',
             createdAt: $createdAt,
             updatedAt: $updatedAt,
+            filters: $filters
         );
     }
 

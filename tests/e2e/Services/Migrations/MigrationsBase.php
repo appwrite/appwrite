@@ -1558,6 +1558,129 @@ trait MigrationsBase
         $this->assertEquals('Test Row', $response['body']['name']);
     }
 
+    public function testAppwriteMigrationEncryptedColumns(): void
+    {
+        $sourceHeaders = $this->getSourceHeaders();
+        $destinationHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getDestinationProject()['$id'],
+            'x-appwrite-key' => $this->getDestinationProject()['apiKey'],
+        ];
+        $data = $this->setupMigrationTable();
+        $tablePath = '/tablesdb/' . $data['databaseId'] . '/tables/' . $data['tableId'];
+
+        $types = ['string', 'varchar', 'text', 'mediumtext', 'longtext'];
+        $values = ['name' => 'Not encrypted'];
+        foreach ($types as $type) {
+            $column = $this->client->call(Client::METHOD_POST, $tablePath . '/columns/' . $type, $sourceHeaders, [
+                'key' => $type,
+                'required' => false,
+                'encrypt' => true,
+                ...(\in_array($type, ['string', 'varchar'], true) ? ['size' => 1024] : []),
+            ]);
+            $this->assertSame(202, $column['headers']['status-code']);
+            $values[$type] = 'Encrypted ' . $type;
+        }
+
+        $this->assertEventually(function () use ($tablePath, $sourceHeaders, $types) {
+            $columns = $this->client->call(Client::METHOD_GET, $tablePath . '/columns', $sourceHeaders);
+            $this->assertSame(200, $columns['headers']['status-code']);
+            $this->assertCount(\count($types) + 1, $columns['body']['columns']);
+            $this->assertSame(['available'], \array_values(\array_unique(\array_column($columns['body']['columns'], 'status'))));
+        }, 30_000, 500);
+
+        $row = $this->client->call(Client::METHOD_POST, $tablePath . '/rows', $sourceHeaders, [
+            'rowId' => 'encrypted',
+            'data' => $values,
+        ]);
+        $this->assertSame(201, $row['headers']['status-code']);
+
+        $this->performMigrationSync([
+            'resources' => [
+                Resource::TYPE_DATABASE,
+                Resource::TYPE_TABLE,
+                Resource::TYPE_COLUMN,
+                Resource::TYPE_ROW,
+            ],
+            'endpoint' => $this->webEndpoint,
+            'projectId' => $this->getProject()['$id'],
+            'apiKey' => $this->getProject()['apiKey'],
+        ]);
+
+        $columns = $this->client->call(Client::METHOD_GET, $tablePath . '/columns', $destinationHeaders);
+        $this->assertSame(200, $columns['headers']['status-code']);
+        $this->assertEquals(
+            ['name' => false, ...\array_fill_keys($types, true)],
+            \array_column($columns['body']['columns'], 'encrypt', 'key'),
+        );
+
+        $copy = $this->client->call(Client::METHOD_GET, $tablePath . '/rows/encrypted', $destinationHeaders);
+        $this->assertSame(200, $copy['headers']['status-code']);
+        foreach ($values as $key => $value) {
+            $this->assertSame($value, $copy['body'][$key]);
+        }
+
+        // The table itself holds the filter: an encrypted column cannot be queried.
+        foreach ($types as $type) {
+            $rows = $this->client->call(Client::METHOD_GET, $tablePath . '/rows', $destinationHeaders, [
+                'queries' => [Query::equal($type, [$values[$type]])->toString()],
+            ]);
+            $this->assertSame(400, $rows['headers']['status-code'], $type);
+        }
+
+        // An overwrite keeps the encryption of the copy, also when the source column no longer has it.
+        $deleted = $this->client->call(Client::METHOD_DELETE, $tablePath . '/columns/string', $sourceHeaders);
+        $this->assertSame(204, $deleted['headers']['status-code']);
+        $this->assertEventually(function () use ($tablePath, $sourceHeaders) {
+            $column = $this->client->call(Client::METHOD_GET, $tablePath . '/columns/string', $sourceHeaders);
+            $this->assertSame(404, $column['headers']['status-code']);
+        }, 30_000, 500);
+
+        $plain = $this->client->call(Client::METHOD_POST, $tablePath . '/columns/string', $sourceHeaders, [
+            'key' => 'string',
+            'size' => 1024,
+            'required' => false,
+        ]);
+        $this->assertSame(202, $plain['headers']['status-code']);
+        $this->assertEventually(function () use ($tablePath, $sourceHeaders) {
+            $column = $this->client->call(Client::METHOD_GET, $tablePath . '/columns/string', $sourceHeaders);
+            $this->assertSame(200, $column['headers']['status-code']);
+            $this->assertSame('available', $column['body']['status']);
+            $this->assertFalse($column['body']['encrypt']);
+        }, 30_000, 500);
+
+        $row = $this->client->call(Client::METHOD_PATCH, $tablePath . '/rows/encrypted', $sourceHeaders, [
+            'data' => ['string' => 'Overwritten'],
+        ]);
+        $this->assertSame(200, $row['headers']['status-code']);
+
+        $this->performMigrationSync([
+            'resources' => [
+                Resource::TYPE_DATABASE,
+                Resource::TYPE_TABLE,
+                Resource::TYPE_COLUMN,
+                Resource::TYPE_ROW,
+            ],
+            'endpoint' => $this->webEndpoint,
+            'projectId' => $this->getProject()['$id'],
+            'apiKey' => $this->getProject()['apiKey'],
+            'onDuplicate' => 'overwrite',
+        ]);
+
+        $column = $this->client->call(Client::METHOD_GET, $tablePath . '/columns/string', $destinationHeaders);
+        $this->assertSame(200, $column['headers']['status-code']);
+        $this->assertTrue($column['body']['encrypt']);
+
+        $copy = $this->client->call(Client::METHOD_GET, $tablePath . '/rows/encrypted', $destinationHeaders);
+        $this->assertSame(200, $copy['headers']['status-code']);
+        $this->assertSame('Overwritten', $copy['body']['string']);
+
+        $rows = $this->client->call(Client::METHOD_GET, $tablePath . '/rows', $destinationHeaders, [
+            'queries' => [Query::equal('string', ['Overwritten'])->toString()],
+        ]);
+        $this->assertSame(400, $rows['headers']['status-code']);
+    }
+
     /** Rows under all three modes; schema tolerance lets every run hit 'completed'. */
     public function testAppwriteMigrationRowsOnDuplicate(): void
     {

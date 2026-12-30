@@ -3376,6 +3376,7 @@ class Appwrite extends Source
 
     public static function getColumn(Table $table, mixed $column): Column
     {
+        $filters = $column instanceof UtopiaDocument || \is_array($column) ? Column::resolveFilters($column) : [];
         if ($column instanceof UtopiaDocument) {
             $column = $column->getArrayCopy();
         }
@@ -3396,6 +3397,7 @@ class Appwrite extends Source
                     size: $size,
                     createdAt: $column['$createdAt'] ?? '',
                     updatedAt: $column['$updatedAt'] ?? '',
+                    filters: $filters,
                 ),
                 Column::TYPE_ENUM => new Enum(
                     $column['key'],
@@ -3407,6 +3409,7 @@ class Appwrite extends Source
                     size: $size,
                     createdAt: $column['$createdAt'] ?? '',
                     updatedAt: $column['$updatedAt'] ?? '',
+                    filters: $filters,
                 ),
                 Column::TYPE_URL => new URL(
                     $column['key'],
@@ -3417,6 +3420,7 @@ class Appwrite extends Source
                     size: $size,
                     createdAt: $column['$createdAt'] ?? '',
                     updatedAt: $column['$updatedAt'] ?? '',
+                    filters: $filters,
                 ),
                 Column::TYPE_IP => new IP(
                     $column['key'],
@@ -3427,6 +3431,7 @@ class Appwrite extends Source
                     size: $size,
                     createdAt: $column['$createdAt'] ?? '',
                     updatedAt: $column['$updatedAt'] ?? '',
+                    filters: $filters,
                 ),
                 default => new Text(
                     $column['key'],
@@ -3437,6 +3442,7 @@ class Appwrite extends Source
                     size: $size,
                     createdAt: $column['$createdAt'] ?? '',
                     updatedAt: $column['$updatedAt'] ?? '',
+                    filters: $filters,
                 ),
             },
 
@@ -3448,6 +3454,7 @@ class Appwrite extends Source
                 array: $column['array'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_INTEGER => new Integer(
@@ -3460,6 +3467,7 @@ class Appwrite extends Source
                 max: $column['max'] ?? null,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_BIG_INT => new BigInt(
@@ -3473,6 +3481,7 @@ class Appwrite extends Source
                 signed: $column['signed'] ?? true,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_FLOAT => new Decimal(
@@ -3485,6 +3494,7 @@ class Appwrite extends Source
                 max: $column['max'] ?? null,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_RELATIONSHIP => new Relationship(
@@ -3508,6 +3518,7 @@ class Appwrite extends Source
                 array: $column['array'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_POINT => new Point(
@@ -3517,6 +3528,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_LINE => new Line(
@@ -3526,6 +3538,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_POLYGON => new Polygon(
@@ -3535,6 +3548,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_OBJECT => new ObjectType(
@@ -3544,6 +3558,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_VECTOR => new Vector(
@@ -3554,6 +3569,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_VARCHAR => new Varchar(
@@ -3565,6 +3581,7 @@ class Appwrite extends Source
                 size: $size ?: Column::DEFAULT_VARCHAR_SIZE,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_TEXT => new RegularText(
@@ -3576,6 +3593,7 @@ class Appwrite extends Source
                 size: $size,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_MEDIUMTEXT => new MediumText(
@@ -3587,6 +3605,7 @@ class Appwrite extends Source
                 size: $size,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_LONGTEXT => new LongText(
@@ -3598,6 +3617,7 @@ class Appwrite extends Source
                 size: $size,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
 

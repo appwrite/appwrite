@@ -7,6 +7,9 @@ use Utopia\Migration\Resources\Database\Table;
 
 class Vector extends Column
 {
+    /**
+     * @param array<string> $filters
+     */
     public function __construct(
         string $key,
         Table $table,
@@ -14,7 +17,8 @@ class Vector extends Column
         int  $size = 0,
         ?array $default = null,
         string $createdAt = '',
-        string $updatedAt = ''
+        string $updatedAt = '',
+        array $filters = []
     ) {
         parent::__construct(
             $key,
@@ -22,6 +26,7 @@ class Vector extends Column
             size: $size,
             required: $required,
             default: $default,
+            filters: $filters,
             createdAt: $createdAt,
             updatedAt: $updatedAt
         );
@@ -55,6 +60,7 @@ class Vector extends Column
      *     default: ?array<mixed>,
      *     createdAt: string,
      *     updatedAt: string,
+     *     filters?: array<string>,
      *     description?: string,
      * } $array
      * @return self
@@ -69,6 +75,7 @@ class Vector extends Column
             default: $array['default'],
             createdAt: $array['createdAt'] ?? '',
             updatedAt: $array['updatedAt'] ?? '',
+            filters: $array['filters'] ?? [],
         ))->setDescription($array['description'] ?? '');
     }
 

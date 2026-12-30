@@ -7,6 +7,9 @@ use Utopia\Migration\Resources\Database\Table;
 
 class Integer extends Column
 {
+    /**
+     * @param array<string> $filters
+     */
     public function __construct(
         string $key,
         Table $table,
@@ -17,7 +20,8 @@ class Integer extends Column
         ?int   $max = null,
         bool   $signed = true,
         string $createdAt = '',
-        string $updatedAt = ''
+        string $updatedAt = '',
+        array $filters = []
     ) {
         $min ??= PHP_INT_MIN;
         $max ??= PHP_INT_MAX;
@@ -35,6 +39,7 @@ class Integer extends Column
                 'min' => $min,
                 'max' => $max,
             ],
+            filters: $filters,
             createdAt: $createdAt,
             updatedAt: $updatedAt
         );
@@ -72,6 +77,7 @@ class Integer extends Column
      *     },
      *     createdAt: string,
      *     updatedAt: string,
+     *     filters?: array<string>,
      *     description?: string,
      * } $array
      * @return self
@@ -88,6 +94,7 @@ class Integer extends Column
             max: $array['formatOptions']['max'] ?? null,
             createdAt: $array['createdAt'] ?? '',
             updatedAt: $array['updatedAt'] ?? '',
+            filters: $array['filters'] ?? [],
         ))->setDescription($array['description'] ?? '');
     }
 

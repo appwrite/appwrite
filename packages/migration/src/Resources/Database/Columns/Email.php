@@ -7,6 +7,9 @@ use Utopia\Migration\Resources\Database\Table;
 
 class Email extends Text
 {
+    /**
+     * @param array<string> $filters
+     */
     public function __construct(
         string  $key,
         Table   $table,
@@ -15,7 +18,8 @@ class Email extends Text
         bool    $array = false,
         int     $size = Column::FORMAT_SIZES[Column::TYPE_EMAIL],
         string  $createdAt = '',
-        string  $updatedAt = ''
+        string  $updatedAt = '',
+        array   $filters = []
     ) {
         parent::__construct(
             $key,
@@ -26,7 +30,8 @@ class Email extends Text
             size: $size,
             format: 'email',
             createdAt: $createdAt,
-            updatedAt: $updatedAt
+            updatedAt: $updatedAt,
+            filters: $filters
         );
     }
 

@@ -9,6 +9,7 @@ class Enum extends Column
 {
     /**
      * @param array<string> $elements
+     * @param array<string> $filters
      */
     public function __construct(
         string  $key,
@@ -19,7 +20,8 @@ class Enum extends Column
         bool    $array = false,
         int     $size = Column::FORMAT_SIZES[Column::TYPE_ENUM],
         string  $createdAt = '',
-        string  $updatedAt = ''
+        string  $updatedAt = '',
+        array   $filters = []
     ) {
         parent::__construct(
             $key,
@@ -33,7 +35,8 @@ class Enum extends Column
                 'elements' => $elements,
             ],
             createdAt: $createdAt,
-            updatedAt: $updatedAt
+            updatedAt: $updatedAt,
+            filters: $filters
         );
     }
 
@@ -69,6 +72,7 @@ class Enum extends Column
      *     },
      *     createdAt: string,
      *     updatedAt: string,
+     *     filters?: array<string>,
      *     description?: string,
      * } $array
      * @return self
@@ -85,6 +89,7 @@ class Enum extends Column
             size: $array['size'],
             createdAt: $array['createdAt'] ?? '',
             updatedAt: $array['updatedAt'] ?? '',
+            filters: $array['filters'] ?? [],
         ))->setDescription($array['description'] ?? '');
     }
 

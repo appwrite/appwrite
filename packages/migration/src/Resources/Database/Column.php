@@ -3,6 +3,7 @@
 namespace Utopia\Migration\Resources\Database;
 
 use Utopia\Database\Database as UtopiaDatabase;
+use Utopia\Database\Document as UtopiaDocument;
 use Utopia\Migration\Resource;
 use Utopia\Migration\Transfer;
 
@@ -31,6 +32,26 @@ abstract class Column extends Resource
 
     public const TYPE_OBJECT = 'object';
     public const TYPE_VECTOR = 'vector';
+
+    /** The filter of a column whose values are stored encrypted. */
+    public const FILTER_ENCRYPT = 'encrypt';
+
+    /**
+     * The types that can hold encrypted values.
+     *
+     * @var array<string>
+     */
+    public const STRING_TYPES = [
+        self::TYPE_STRING,
+        self::TYPE_VARCHAR,
+        self::TYPE_TEXT,
+        self::TYPE_MEDIUMTEXT,
+        self::TYPE_LONGTEXT,
+        self::TYPE_EMAIL,
+        self::TYPE_URL,
+        self::TYPE_IP,
+        self::TYPE_ENUM,
+    ];
 
     /**
      * Types whose size is fixed by the type itself. Appwrite leaves the size
@@ -113,6 +134,26 @@ abstract class Column extends Resource
     }
 
     /**
+     * The filters a copy of a column has to keep: all of them when it was read from a database.
+     *
+     * An API only reports `encrypt`. Any `filters` in its response are ignored: the user chooses the
+     * server, and Appwrite's own filters can read other collections.
+     *
+     * @param UtopiaDocument|array<mixed> $column
+     * @return array<string>
+     */
+    public static function resolveFilters(UtopiaDocument|array $column): array
+    {
+        if ($column instanceof UtopiaDocument) {
+            $filters = $column->getAttribute('filters');
+
+            return \is_array($filters) ? \array_values(\array_filter($filters, \is_string(...))) : [];
+        }
+
+        return ($column['encrypt'] ?? false) === true ? [self::FILTER_ENCRYPT] : [];
+    }
+
+    /**
      * @param string $key
      * @param Table $table
      * @param int $size
@@ -137,7 +178,7 @@ abstract class Column extends Resource
         protected readonly bool   $signed = false,
         protected readonly string $format = '',
         protected readonly array  $formatOptions = [],
-        protected readonly array  $filters = [],
+        protected array           $filters = [],
         protected array           $options = [],
         protected string          $createdAt = '',
         protected string $updatedAt = '',
@@ -234,6 +275,13 @@ abstract class Column extends Resource
     public function getFilters(): array
     {
         return $this->filters;
+    }
+
+    public function addFilter(string $filter): void
+    {
+        if (!\in_array($filter, $this->filters, true)) {
+            $this->filters[] = $filter;
+        }
     }
 
     /**
