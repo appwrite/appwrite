@@ -18,6 +18,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Continents;
 use Appwrite\Utopia\Database\Validator\Queries\Countries;
 use Appwrite\Utopia\Database\Validator\Queries\Currencies;
 use Appwrite\Utopia\Database\Validator\Queries\Files;
+use Appwrite\Utopia\Database\Validator\Queries\FileTokens;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Languages;
 use Appwrite\Utopia\Database\Validator\Queries\LocaleCodes;
@@ -115,6 +116,7 @@ final class Declaration
                 : new CustomId(),
             'CompoundUID' => new CompoundUID(),
             'FCM' => new FCMValidator(),
+            'Datetime' => new DatetimeValidator(requireDateInFuture: $param['future'] ?? false),
             'FutureDatetime' => new DatetimeValidator(requireDateInFuture: true),
             'Integer' => new Integer(),
             'JSONObject' => new JSONObject(),
@@ -149,6 +151,7 @@ final class Declaration
             'LanguagesQueries' => new Languages(),
             'Buckets' => new Buckets(),
             'Files' => new Files(),
+            'FileTokens' => new FileTokens(),
             'VideosQueries' => new Videos(),
             'VideoCaptionsQueries' => new VideoCaptions(),
             'VideoCodecsQueries' => new VideoCodecs(),
