@@ -4087,6 +4087,7 @@ trait ProjectBase
 
         $this->assertSame(200, $listOffset['headers']['status-code']);
         $this->assertCount($totalAll - 1, $listOffset['body']['platforms']);
+        $this->assertSame($listAll['body']['total'], $listOffset['body']['total']);
 
         // Cleanup
         $this->deletePlatform($platform1['body']['$id']);
@@ -4132,6 +4133,7 @@ trait ProjectBase
         $this->assertSame(200, $page2['headers']['status-code']);
         $this->assertCount(1, $page2['body']['platforms']);
         $this->assertNotEquals($cursorId, $page2['body']['platforms'][0]['$id']);
+        $this->assertSame($page1['body']['total'], $page2['body']['total']);
 
         // Cleanup
         $this->deletePlatform($platform1['body']['$id']);
@@ -4204,8 +4206,9 @@ trait ProjectBase
         ], true);
 
         $this->assertSame(200, $list['headers']['status-code']);
-        $this->assertGreaterThanOrEqual(1, $list['body']['total']);
-        $this->assertSame('UniqueFilterName', $list['body']['platforms'][0]['name']);
+        $this->assertSame(1, $list['body']['total']);
+        $this->assertCount(1, $list['body']['platforms']);
+        $this->assertSame($platform['body']['$id'], $list['body']['platforms'][0]['$id']);
 
         // Cleanup
         $this->deletePlatform($platform['body']['$id']);
