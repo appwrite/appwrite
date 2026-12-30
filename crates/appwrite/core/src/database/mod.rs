@@ -749,6 +749,10 @@ fn get_platform_project(collection: &str, document: &Document) -> String {
         | "memberships" | "providers" => CONSOLE_PROJECT.to_owned(),
         // Cloud's console collections, which CE's schema does not have
         "ssoProviders" | "appKeys" | "paymentMethods" | "billingInvoices_v2" => CONSOLE_PROJECT.to_owned(),
+        // Cloud's too. An organization's monitor has no project
+        "monitors" => Some(text("projectInternalId"))
+            .filter(|project| !project.is_empty())
+            .unwrap_or_else(|| CONSOLE_PROJECT.to_owned()),
         "projects" => document.sequence().map(to_text).unwrap_or_default(),
         "schedules" => match text("resourceType").as_str() {
             "function" | "execution" | "message" => text("projectInternalId"),

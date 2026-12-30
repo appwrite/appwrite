@@ -118,6 +118,8 @@ final class Owner
             'users', 'tokens', 'authenticators', 'challenges', 'sessions', 'devices', 'identities', 'memberships', 'providers' => self::CONSOLE_PROJECT,
             // Cloud's console collections, which CE's schema does not have
             'ssoProviders', 'appKeys', 'paymentMethods', 'billingInvoices_v2' => self::CONSOLE_PROJECT,
+            // Cloud's too. An organization's monitor has no project
+            'monitors' => (string) ($document->getAttribute('projectInternalId') ?: self::CONSOLE_PROJECT),
             'projects' => $document->getSequence() ?? '',
             'webhooks', 'installations' => (string) $document->getAttribute('projectInternalId', ''),
             'schedules' => match ($document->getAttribute('resourceType')) {
