@@ -262,7 +262,7 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
     supportsCredits: false,
     supportsDedicatedDatabases: true,
     supportsAI: false,
-    functionsAllowEmail: false,
+    functionsAllowEmail: true,
     databaseComputeCredit: 0,
     supportsDisposableEmailValidation: false,
     supportsCanonicalEmailValidation: false,
