@@ -130,7 +130,7 @@ impl EncryptedRows {
             // out and move others.
             let mut keys = Vec::new();
             let mut values = Document::default();
-            for key in ["$id", "$tenant"] {
+            for key in ["$id", "$sequence", "$tenant"] {
                 if let Some(value) = row.get(key) {
                     values.put(key, value.clone());
                 }

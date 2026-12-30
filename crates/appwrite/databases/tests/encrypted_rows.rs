@@ -6,10 +6,13 @@ mod support;
 use std::sync::Arc;
 
 use appwrite_databases::encrypted_rows::EncryptedRows;
-use support::{Hashes, Stack, column, document, relationship, remove_databases, stack_with_cache, strings};
+use support::{
+    Hashes, Stack, column, document, relationship, remove_databases, set_encryption_key, stack_with_cache, strings,
+};
 use utopia_cache::Adapter;
 use utopia_database::relationship::Relationship;
-use utopia_database::{Attribute, Query, Value};
+use utopia_database::value::Array;
+use utopia_database::{Attribute, PermissionType, Query, Value};
 
 const VAULTS: &str = "/v1/databases/legacy/collections/vaults/documents";
 
@@ -97,6 +100,7 @@ async fn clear(cache: &Hashes) {
 
 #[utopia_async::test]
 async fn a_cached_list_holds_encrypted_values_as_stored() {
+    set_encryption_key();
     let cache = Arc::new(Hashes::default());
     let stack = stack_with_cache("encrypted_rows", cache.clone()).await;
     let table = vaults(&stack).await;
@@ -194,4 +198,26 @@ async fn a_cached_list_holds_encrypted_values_as_stored() {
     }
     assert!(cache.keys().iter().all(|k| !k.ends_with(":collection:vaults")));
     remove_databases("encrypted_rows");
+}
+
+#[utopia_async::test]
+async fn a_projects_own_row_is_decrypted_with_its_key() {
+    set_encryption_key();
+    let stack = stack_with_cache("encrypted_project_rows", Arc::new(Hashes::default())).await;
+    let platform = &stack.seeded.platform;
+    platform.authorization().disable();
+    platform.create_attribute("projects", encrypted(Attribute::string("secret", 1024))).await.unwrap();
+    let secret = [("secret", Value::from("project plaintext"))];
+    platform.update_document("projects", "p1", document("p1", &[], &secret)).await.unwrap();
+
+    let attribute = document("secret", &[], &[("filters", strings(&["encrypt"]))]);
+    let attributes = Value::Array(Array::from_list(vec![Value::from(attribute)]));
+    let definition = document("projects", &[], &[("attributes", attributes)]);
+    let rows = EncryptedRows::of(platform, &definition, "projects", false).await.unwrap().unwrap();
+    let stored = rows.find(platform.find("projects", Vec::new(), PermissionType::Read)).await.unwrap();
+    assert!(!format!("{stored:?}").contains("plaintext"), "{stored:?}");
+
+    let decrypted = rows.decrypt(stored).await.unwrap();
+    assert_eq!(decrypted[0].get("secret"), Some(&secret[0].1));
+    remove_databases("encrypted_project_rows");
 }

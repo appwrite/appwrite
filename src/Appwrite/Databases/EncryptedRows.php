@@ -140,7 +140,7 @@ final readonly class EncryptedRows
 
         // Only the encrypted values the row has: decode() would add the attributes a select left out and move others
         $keys = [];
-        $values = new Document(['$id' => $row->getId(), Document::TENANT => $row->getTenant()]);
+        $values = new Document(['$id' => $row->getId(), '$sequence' => $row->getSequence(), Document::TENANT => $row->getTenant()]);
         foreach (self::encrypted($collection) as $attribute) {
             $value = $row->getAttribute($attribute->key);
             if ($value !== null) {

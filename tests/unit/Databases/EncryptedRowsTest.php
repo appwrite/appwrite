@@ -44,6 +44,8 @@ final class EncryptedRowsTest extends TestCase
 
     private mixed $register = null;
 
+    private Database $dbForPlatform;
+
     private Database $database;
 
     protected function setUp(): void
@@ -65,13 +67,13 @@ final class EncryptedRowsTest extends TestCase
         $GLOBALS['register'] = $register;
 
         $factory = new Factory($pools, $cache, new Authorization());
-        $dbForPlatform = $factory->platform();
-        $dbForPlatform->create();
+        $this->dbForPlatform = $factory->platform();
+        $this->dbForPlatform->create();
         $schema = Config::getParam('collections', [])['console']['projectKeys'];
-        $dbForPlatform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
+        $this->dbForPlatform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
 
         $project = new Document(['$id' => 'vaults', '$sequence' => '7', 'database' => 'mysql://database_db_main', 'encryptionKeyVersion' => 1]);
-        new Keys($dbForPlatform, new Env())->create($project, 1);
+        new Keys($this->dbForPlatform, new Env())->create($project, 1);
 
         $this->database = $factory->tenant(new Document(['$id' => 'main', 'database' => 'mysql://database_db_main']), $project);
         $this->database->create();
@@ -167,6 +169,31 @@ final class EncryptedRowsTest extends TestCase
         $rows->decrypt($documents);
 
         $this->assertSame($expected, $this->copies($documents));
+    }
+
+    public function testAProjectsOwnRowIsDecryptedWithItsKey(): void
+    {
+        $platform = $this->dbForPlatform;
+        $platform->getAuthorization()->disable();
+        $platform->createCollection(Collection::create(id: 'projects', attributes: [
+            Attribute::integer(key: 'encryptionKeyVersion'),
+            Attribute::string(key: 'secret', size: 1024, filters: ['encrypt']),
+        ]));
+        $project = $platform->createDocument('projects', new Document(['$id' => 'alpha', 'encryptionKeyVersion' => 1]));
+        new Keys($platform, new Env())->create($project, 1);
+        $platform->updateDocument('projects', 'alpha', new Document(['secret' => 'project plaintext']));
+
+        $rows = EncryptedRows::of($platform, $platform->getCollection('projects'), 'projects', false);
+        $this->assertInstanceOf(EncryptedRows::class, $rows);
+        $documents = $rows->find(fn (): array => $platform->find('projects'));
+        $stored = $this->copies($documents);
+        $this->assertStringNotContainsString('plaintext', \json_encode($stored, JSON_THROW_ON_ERROR));
+        $cached = \array_map(static fn (array $row): Document => new Document($row), $stored);
+
+        foreach ([$documents, $cached] as $read) {
+            $rows->decrypt($read);
+            $this->assertSame('project plaintext', $read[0]->getAttribute('secret'));
+        }
     }
 
     public function testAValueThatDoesNotDecryptFails(): void
