@@ -559,10 +559,9 @@ final class EncryptWriteTest extends TestCase
         $sequence = $this->newProject('alpha');
         $rows = new PlaintextRows($this->dbForPlatform, batch: 2);
         foreach (['one' => 'first', 'two' => '', 'three' => '{"a":1}', 'four' => 'fourth', 'five' => null] as $id => $key) {
-            $this->storeRaw($this->dbForPlatform, 'webhooks', ['$id' => $id, 'projectInternalId' => $sequence, 'name' => $id, 'signatureKey' => $key]);
+            $this->storeRaw($this->dbForPlatform, 'webhooks', ['$id' => $id, 'projectInternalId' => $sequence, 'name' => $id, 'signatureKey' => $key, '$updatedAt' => '2026-01-02 03:04:05.678']);
         }
         $this->storeRaw($this->dbForPlatform, 'webhooks', ['$id' => 'orphan', 'projectInternalId' => '999', 'name' => 'orphan', 'signatureKey' => 'left']);
-        $updatedAt = $this->skip(fn () => $this->dbForPlatform->getDocument('webhooks', 'one'))->getUpdatedAt();
 
         try {
             $rows->encrypt('webhooks', ['signatureKey']);
@@ -588,7 +587,7 @@ final class EncryptWriteTest extends TestCase
         }
         $this->assertNull($this->read($this->dbForPlatform, 'webhooks', 'five', 'signatureKey'));
         $this->assertSame('left', $this->read($this->dbForPlatform, 'webhooks', 'orphan', 'signatureKey'));
-        $this->assertSame($updatedAt, $this->skip(fn () => $this->dbForPlatform->getDocument('webhooks', 'one'))->getUpdatedAt());
+        $this->assertStringStartsWith('2026-01-02T03:04:05.678', (string) $this->skip(fn () => $this->dbForPlatform->getDocument('webhooks', 'one'))->getUpdatedAt());
         $this->assertSame(0, $rows->encrypt('webhooks', ['signatureKey'])['encrypted']);
     }
 

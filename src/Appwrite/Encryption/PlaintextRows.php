@@ -83,7 +83,7 @@ final readonly class PlaintextRows
                 return false;
             }
 
-            $this->database->withPreserveDates(true, fn () => $this->database->updateDocument($collection, $id, new Document($plain)));
+            $this->database->withPreserveDates(true, fn () => $this->database->updateDocument($collection, $id, new Document([...$plain, '$updatedAt' => $raw->getUpdatedAt()])));
 
             return true;
         });
