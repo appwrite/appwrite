@@ -2,8 +2,10 @@
 
 mod support;
 
+use hmac::{Hmac, Mac};
 use serde_json::json;
-use support::{ADA, Bench, key};
+use sha2::Sha256;
+use support::{ADA, Bench, OPENSSL_KEY, key};
 
 #[utopia_async::test]
 async fn a_guest_event_is_accepted_and_queued() {
@@ -51,7 +53,9 @@ async fn the_address_is_stored_only_when_the_sdk_asks() {
 
     let queued = bench.queued();
     let hash = queued[0]["client"]["ipHash"].as_str().unwrap();
-    assert_eq!(hash.len(), 64);
+    let mut mac = Hmac::<Sha256>::new_from_slice(OPENSSL_KEY.as_bytes()).unwrap();
+    mac.update(format!("{}:203.0.113.9", queued[0]["project"]["$sequence"].as_str().unwrap()).as_bytes());
+    assert_eq!(hash, hex::encode(mac.finalize().into_bytes()));
     assert_eq!(queued[1]["client"]["ipHash"], hash);
     assert!(!queued[0].to_string().contains("203.0.113.9"));
     assert_eq!(queued[1]["event"]["user"]["ip_address"], "203.0.113.9");

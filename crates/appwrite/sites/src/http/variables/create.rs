@@ -1,18 +1,20 @@
-use appwrite_compute::variables::VariableField;
-use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+//! `POST /v1/sites/:siteId/variables`: `Modules/Sites/Http/Variables/Create.php`.
+
+use appwrite_compute::variables::{Content, Description, Key, NewVariable, Owner, Secret};
+use appwrite_core::platform::params::{ProjectCustomId, ProjectUid};
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
 use crate::{GROUPS, LABELS};
 
-params! { spec Params {
-    param!("siteId", ProjectUid, "Site unique ID."),
-    param!("variableId", VariableField::Id, "Variable ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
-    param!("key", VariableField::Key, "Variable key. Letters, digits and underscores only, must not start with a digit. Max length: 255 chars."),
-    param!("value", VariableField::Value, "Variable value. Max length: 8192 chars."),
-    param!("secret", VariableField::Secret, "Secret variables can be updated or deleted, but only sites can read them during build and runtime."),
-    param!("description", VariableField::Description, "Optional description for the variable."),
+params! { Params {
+    site_id: param!("siteId", ProjectUid, "Site unique ID."),
+    variable_id: param!("variableId", ProjectCustomId, "Variable ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+    key: param!("key", Key, "Variable key. Letters, digits and underscores only, must not start with a digit. Max length: 255 chars."),
+    value: param!("value", Content, "Variable value. Max length: 8192 chars."),
+    secret: param!("secret", Secret, "Secret variables can be updated or deleted, but only sites can read them during build and runtime."),
+    description: param!("description", Description, "Optional description for the variable."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -31,5 +33,15 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[(201, "variable")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { site_id, variable_id, key, value, secret, description } = params;
+
+    let site = crate::http::site(&context.db()?, &site_id).await?;
+    let variable = NewVariable { id: variable_id, key, value, secret, description };
+    let owner = Owner { collection: "sites", kind: "site", resource: &site };
+
+    owner.create(context, variable).await
+}

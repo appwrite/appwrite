@@ -60,11 +60,9 @@ const RETRY_DELAYS: [Duration; 4] =
     [Duration::ZERO, Duration::from_millis(250), Duration::from_secs(1), Duration::from_secs(2)];
 /// `Broker\Nats::PUBLISH_RETRY_BUDGET`: no republish starts after this.
 const RETRY_BUDGET: Duration = Duration::from_secs(10);
-/// How long [`Publisher::publish_connected`] waits for a connection. The [`RETRY_BUDGET`] starts again once
-/// there is one.
+/// How long a publish waits for a connection, measured from its first attempt across reconnects.
 const CONNECTION_BUDGET: Duration = Duration::from_secs(30);
-/// How many publishes may wait for [`CONNECTION_BUDGET`] at once. Each may keep a request open, so one more
-/// fails without the wait.
+/// Separate limits for messages the client holds and those that need a connection before sending.
 const CONNECTION_WAITERS: usize = 256;
 /// How many messages the client holds for a connection it has lost.
 const HELD_MESSAGES: usize = 8192;
@@ -121,6 +119,7 @@ struct Nats {
     owned: Mutex<HashMap<String, String>>,
     duplicates: AtomicU64,
     waiters: Waiters,
+    held_waiters: Waiters,
 }
 
 impl Publisher {
@@ -170,6 +169,7 @@ impl Publisher {
             provision,
             owned: Mutex::default(),
             duplicates: AtomicU64::new(0),
+            held_waiters: Waiters::new(&opentelemetry::global::meter("utopia-queue"), CONNECTION_WAITERS),
             waiters: Waiters::new(&opentelemetry::global::meter("utopia-queue"), CONNECTION_WAITERS),
         }))
     }
@@ -313,7 +313,7 @@ impl Nats {
             messages.into_iter().map(|(pid, data)| (pid, data.into())).collect();
         let started = Instant::now();
         let mut deadline = started + RETRY_BUDGET;
-        let connection = if hold { deadline } else { started + CONNECTION_BUDGET };
+        let connection = started + CONNECTION_BUDGET;
         let mut provisioned = false;
         let mut republishes = 0;
         let mut answers = Answers::new();
@@ -328,19 +328,22 @@ impl Nats {
                 Err(Attempt::NoResponders(error)) => (error, RETRY_DELAYS.last()),
                 Err(Attempt::Lost(error)) => (error, None),
                 Err(Attempt::Held(error, connects)) => {
-                    let _waiter = match hold {
-                        true => None,
-                        false => match self.waiters.enter() {
-                            None if self.stored(&mut answers) => return Ok(()),
-                            None => return Err(error),
-                            waiter => waiter,
-                        },
+                    let waiter = if hold { self.held_waiters.enter() } else { self.waiters.enter() };
+                    // A client holding the message gets its usual retry window even when every
+                    // longer wait is taken. Do not send another copy into a disconnected client.
+                    let until = match waiter {
+                        Some(_) => connection,
+                        None if hold => deadline.min(connection),
+                        None if self.stored(&mut answers) => return Ok(()),
+                        None => return Err(error),
                     };
-                    // Another copy would take the place of another message.
-                    while self.disconnected() == Some(connects) && Instant::now() < connection {
+                    while Instant::now() < until && self.disconnected().is_some_and(|n| hold || n == connects) {
                         tokio::time::sleep(RECONNECT_POLL).await;
                     }
-                    if !hold && self.disconnected().is_none() {
+                    if hold && (self.disconnected().is_some() || Instant::now() >= until) {
+                        return if self.stored(&mut answers) { Ok(()) } else { Err(error) };
+                    }
+                    if self.disconnected().is_none() {
                         deadline = Instant::now() + RETRY_BUDGET;
                     }
                     (error, None)

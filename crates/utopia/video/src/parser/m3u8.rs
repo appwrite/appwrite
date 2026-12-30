@@ -129,7 +129,7 @@ pub(crate) fn read(path: &Path, disk: Disk<'_>) -> Result<Read> {
         variant.segments = media.segments;
         variants.push(variant);
     }
-    Ok(Read { variants, metadata: Metadata::Hls { target, version } })
+    Ok(Read { variants, metadata: Metadata::Hls { target, version }, protection: None })
 }
 
 fn load(path: &Path) -> Result<String> {

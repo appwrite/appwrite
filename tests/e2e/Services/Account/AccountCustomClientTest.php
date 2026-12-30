@@ -10794,8 +10794,10 @@ final class AccountCustomClientTest extends Scope
         $registrant = $this->createFreshAccountWithSession();
 
         $requests = [];
+        $subjects = [];
         for ($i = 0; $i < 4; $i++) {
-            $sub = 'idtoken-registrant-' . \uniqid('', true);
+            $sub = 'idtoken-' . Id::unique();
+            $subjects[] = $sub;
             $requests[] = [Client::METHOD_POST, '/account/sessions/id-token', \array_merge($headers, [
                 'cookie' => $cookie . '=' . $registrant['session'],
             ]), [
@@ -10808,7 +10810,7 @@ final class AccountCustomClientTest extends Scope
             ]];
         }
 
-        $ownerSub = 'idtoken-owner-' . \uniqid('', true);
+        $ownerSub = 'idtoken-' . Id::unique();
         $requests[] = [Client::METHOD_POST, '/account/sessions/id-token', $headers, [
             'provider' => 'mock',
             'idToken' => $this->mintIdToken([
@@ -10823,6 +10825,7 @@ final class AccountCustomClientTest extends Scope
 
         $this->assertEquals(201, $claim['headers']['status-code']);
         $this->assertEquals($registrant['id'], $claim['body']['userId']);
+        $this->assertSame($ownerSub, $claim['body']['providerUid']);
         $owner = \array_merge($headers, ['cookie' => $cookie . '=' . $claim['cookies'][$cookie]]);
 
         // No identity the registrant linked is left on the account, only the owner's
@@ -10836,7 +10839,11 @@ final class AccountCustomClientTest extends Scope
         ]));
         $this->assertEquals(401, $account['headers']['status-code']);
 
-        foreach ($responses as $response) {
+        foreach ($responses as $index => $response) {
+            if ($response['headers']['status-code'] === 201) {
+                $this->assertSame($subjects[$index], $response['body']['providerUid']);
+            }
+
             // A request that read the account after the claim found its session revoked and signed in as a new
             // user of its own provider email, which is not the claimed account
             if ($response['headers']['status-code'] !== 201 || $response['body']['userId'] !== $registrant['id']) {
