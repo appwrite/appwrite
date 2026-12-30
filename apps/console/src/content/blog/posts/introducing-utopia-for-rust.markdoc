@@ -67,7 +67,7 @@ A few things hold for every one of them:
 
 `php-std` reproduces PHP's exact behavior for values, string and number functions, JSON, serialization and sorting. With it, a Rust crate can produce byte-for-byte the same output as the PHP library it replaces, which is what lets both runtimes share databases, caches and queues during the migration.
 
-Of the 41 crates, 38 are on [crates.io](https://crates.io/search?q=utopia) today, and the rest follow as their APIs settle. Adding one takes a line:
+All 41 crates are on [crates.io](https://crates.io/search?q=utopia) today. Adding one takes a line:
 
 ```bash
 cargo add utopia-user-agent
