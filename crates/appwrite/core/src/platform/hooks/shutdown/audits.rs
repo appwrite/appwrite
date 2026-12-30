@@ -58,8 +58,12 @@ impl Job {
             "sdkVersion": self.request.sdk_version,
             "reason": self.request.reason,
         });
-        // Most events have no details: the key is left out to keep their messages small.
-        let data = serde_json::json!(data);
+        // Most events have no details: the key is left out to keep their messages small. The
+        // stored key behind the request goes with every event's details (`keyId`, `keyType`).
+        let mut data = serde_json::json!(data);
+        if let (Some(Value::Object(key)), Value::Object(fields)) = (&self.audit_key, &mut data) {
+            fields.extend(key.clone());
+        }
         if data.as_object().is_some_and(|data| !data.is_empty()) {
             message["data"] = data;
         }
@@ -126,6 +130,22 @@ pub(super) fn actor(user: Option<&User>, key: Option<&ApiKey>, admin: bool, proj
     Value::Object(
         fields.into_iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (k.to_owned(), Value::String(v))).collect(),
     )
+}
+
+/// The stored key behind the request as audit details (PHP's
+/// `AuditContext::keyData()`): `keyId` and `keyType`, never its secret, or
+/// `None` for a request without one. An account key's audit names its
+/// owner, so the key is told apart from a session only here.
+pub(super) fn key(key: Option<&ApiKey>) -> Option<Value> {
+    let key = key?;
+    let stored = key.stored.as_ref()?;
+    let kind = match key.kind {
+        KeyType::Standard => "keyProject",
+        KeyType::Account => "keyAccount",
+        KeyType::Organization => "keyOrganization",
+        _ => return None,
+    };
+    Some(serde_json::json!({ "keyId": stored.id, "keyType": kind }))
 }
 
 /// The impersonator behind an audit's actor (PHP's `impersonatorUser`
@@ -232,6 +252,28 @@ mod tests {
                 sdks: Vec::new(),
             }),
         }
+    }
+
+    #[test]
+    fn a_stored_key_is_queued_by_id_and_type() {
+        assert_eq!(
+            super::key(Some(&key(KeyType::Account, "users", true))),
+            Some(json!({"keyId": "key1", "keyType": "keyAccount"}))
+        );
+        assert_eq!(
+            super::key(Some(&key(KeyType::Standard, roles::KEYS, true))),
+            Some(json!({"keyId": "key1", "keyType": "keyProject"}))
+        );
+        assert_eq!(
+            super::key(Some(&key(KeyType::Organization, roles::KEYS, true))),
+            Some(json!({"keyId": "key1", "keyType": "keyOrganization"}))
+        );
+    }
+
+    #[test]
+    fn no_key_is_queued_without_a_stored_one() {
+        assert_eq!(super::key(None), None);
+        assert_eq!(super::key(Some(&key(KeyType::Ephemeral, roles::KEYS, false))), None);
     }
 
     #[test]
