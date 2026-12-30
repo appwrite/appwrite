@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { useAdminSearch } from '../_components/use-admin-search'
 import { AccountAction, AccountsAction, VerificationAction } from './AccountActions'
-import { CreditAction, PlanAction, RefundAction } from './BillingActions'
+import { CancelInvoiceAction, CreditAction, PlanAction, RefundAction } from './BillingActions'
 import {
   BlockAllAction,
   idList,
@@ -78,6 +78,8 @@ export function AdminActionHost() {
         return <PlanAction {...props} />
       case 'refund':
         return <RefundAction {...props} />
+      case 'cancel':
+        return <CancelInvoiceAction {...props} />
       case 'cache':
         return <CacheAction {...props} />
       case 'aggregate':

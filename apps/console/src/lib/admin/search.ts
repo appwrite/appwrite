@@ -19,6 +19,7 @@ export const ADMIN_ACTIONS = [
   'credit',
   'plan',
   'refund',
+  'cancel',
   'cache',
   'aggregate',
   'admin',
