@@ -147,3 +147,32 @@ async fn a_wrong_token_secret_names_the_account_it_was_for() {
     assert!(!Json::Array(audits.clone()).to_string().contains("not-the-secret"));
     remove_databases("failed_token");
 }
+
+#[utopia_async::test]
+async fn a_wrong_secret_for_a_stored_token_names_its_owner() {
+    let stack = stack_counted("failed_stored_token", "{}", |config| {
+        config.openssl_key_v1 = SECRET.to_owned();
+        config.smtp_host = "maildev".to_owned();
+    })
+    .await;
+    sign_up(&stack, "neo", "neo@example.com").await;
+    let token =
+        stack.send("POST", "/v1/account/tokens/email", &[], json!({"userId": "neo", "email": "neo@example.com"})).await;
+    assert_eq!(token.status, 201, "{}", token.body);
+    let token_id = token.body["$id"].as_str().unwrap().to_owned();
+    assert_ne!(token_id, "neo");
+    stack.audit_messages().await;
+
+    let wrong = json!({"tokenId": token_id, "secret": "000000"});
+    assert_eq!(
+        refused(&stack.send("POST", "/v1/account/sessions/token", &[], wrong).await),
+        (401, "user_invalid_token")
+    );
+
+    let audits = stack.audit_messages().await;
+    let failed = failed(&audits);
+    assert_eq!(failed.len(), 1, "{audits:?}");
+    assert_eq!(failed[0]["resource"], "user/neo");
+    assert_eq!(failed[0]["user"]["$id"], "neo");
+    remove_databases("failed_stored_token");
+}

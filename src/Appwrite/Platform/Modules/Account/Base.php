@@ -152,7 +152,8 @@ abstract class Base extends Action
             }
         }
 
-        return [$account, false];
+        // Unverified: the account the stored token belongs to, else the one the ID names, so a failure is audited against it
+        return [$owner->isEmpty() ? $account : $owner, false];
     }
 
     /**

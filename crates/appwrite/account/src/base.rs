@@ -162,12 +162,14 @@ pub(crate) async fn verify_token(
     }
     let db = context.db()?;
     let account = db.authorization().skip(db.get_document("users", token_id, Vec::new(), false)).await?;
-    // The account is found before its secret is checked: a failure is audited against it.
-    if !account.is_empty() {
-        context.attempted(&User::from(&account));
-    }
     let verified = if account.is_empty() { None } else { token_verify_of(&account, kind, secret) };
-    Ok((account, verified))
+    // Unverified: the account the stored token belongs to, else the one the ID names. Either is found
+    // before its secret is checked, so a failure is audited against it.
+    let owner = if verified.is_none() && !filed.0.is_empty() { filed.0 } else { account };
+    if !owner.is_empty() {
+        context.attempted(&User::from(&owner));
+    }
+    Ok((owner, verified))
 }
 
 /// `createSession()`: the token `secret` proves, named by `token_id` (see `verify_token`),
