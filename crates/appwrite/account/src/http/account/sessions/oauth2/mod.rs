@@ -21,6 +21,7 @@ use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::inputs::RedirectUrl;
+use crate::identities::php_empty;
 use crate::oauth2::{self, config};
 use crate::unported::Unported;
 
@@ -136,6 +137,12 @@ fn setting<'a>(project: &'a Project, key: &str) -> Option<&'a Json> {
 /// `[$provider . 'Appid'] ?? ''` as the string the provider is built with.
 pub(crate) fn app_id(project: &Project, provider: &str) -> String {
     setting(project, &format!("{provider}Appid")).map(oauth2::text).unwrap_or_default()
+}
+
+/// The client IDs an ID token of `provider` may be for: its app ID and the native ones.
+pub(crate) fn audiences(project: &Project, provider: &str) -> Vec<String> {
+    let native = setting(project, &format!("{provider}ClientIds")).and_then(Json::as_array).into_iter().flatten();
+    std::iter::once(app_id(project, provider)).chain(native.map(oauth2::text)).filter(|id| !php_empty(id)).collect()
 }
 
 /// `[$provider . 'Secret'] ?? '{}'`, as stored.

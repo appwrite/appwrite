@@ -9,10 +9,13 @@ pub mod specifications;
 pub mod templates;
 pub mod variables;
 
-use utopia_database::{Database, Document};
+use utopia_database::{Database, Document, Kind};
 
-use appwrite_core::platform::Route;
+use appwrite_core::database::documents::{Attributes, is_text};
+use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::{Error, ErrorType, Result};
+
+use crate::unported::Unported;
 
 pub const ROUTES: &[Route] = &[
     // Sites
@@ -56,4 +59,43 @@ pub(crate) async fn site(db: &Database, id: &str) -> Result<Document> {
         return Err(Error::new(ErrorType::SiteNotFound));
     }
     Ok(site)
+}
+
+/// The deployment `id` of `site`, or `deployment_not_found`.
+pub(crate) async fn deployment(db: &Database, site: &Document, id: &str) -> Result<Document> {
+    let deployment = db.get_document("deployments", id, Vec::new(), false).await?;
+    if deployment.is_empty()
+        || !is_text(&deployment, "resourceId", site.id())
+        || !is_text(&deployment, "resourceType", "sites")
+    {
+        return Err(Error::new(ErrorType::DeploymentNotFound));
+    }
+    Ok(deployment)
+}
+
+/// Whether `GitAction::report()` has a provider to tell of the deployment.
+pub(crate) fn is_reported(site: &Document, deployment: &Document) -> bool {
+    !site.string_or_empty("installationId").is_empty()
+        && ["providerCommitHash", "providerCommentId"]
+            .iter()
+            .any(|attribute| !deployment.string_or_empty(attribute).is_empty())
+}
+
+/// Stopping a build calls Jobs and removes its staged source from build storage.
+pub(crate) fn check_jobs(context: &mut ActionContext<'_>) -> Result<()> {
+    let config = context.config();
+    if config.jobs_host.is_empty()
+        || config.jobs_secret.expose().is_empty()
+        || !appwrite_core::device::code_configured()
+        || context.is_shadow()
+        || appwrite_core::shadow::dry_run().is_some()
+    {
+        return Err(context.refuse(Unported::DeploymentAccess));
+    }
+    Ok(())
+}
+
+/// Whether a write may or may not have been stored, so that it has to be read again.
+pub(crate) fn is_uncertain(error: &utopia_database::Error) -> bool {
+    matches!(error.kind(), Kind::Transaction | Kind::Unconfirmed)
 }

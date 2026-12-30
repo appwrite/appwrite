@@ -11,6 +11,7 @@ mod failure;
 mod job;
 mod message;
 mod package;
+mod protection;
 mod realtime;
 mod source;
 mod storage;
@@ -33,7 +34,7 @@ use utopia_cache::telemetry::OpenTelemetry;
 use utopia_cache::{AnyCodec, Cache, Codec, Error as CacheError, None as NoCache, Redis as RedisCache};
 use utopia_queue::{self as queue, Delivery, Publisher, Worker};
 use utopia_span::{Failure as SpanFailure, Level, Span, Stdout};
-use utopia_video::{FFmpeg, FFprobe};
+use utopia_video::{FFmpeg, FFprobe, Shaka};
 
 use crate::config::{Config, SigningKeys};
 use crate::db::Databases;
@@ -277,6 +278,13 @@ async fn connect(
     if !ffmpeg.available().await || !ffprobe.available().await {
         return Err(start_err("ffmpeg and ffprobe have to be on the path".to_owned()));
     }
+    // An image without the packager still encodes everything that is not encrypted.
+    let shaka = Shaka::new();
+    if !shaka.available().await {
+        eprintln!("Videos worker: packager is not on the path, so a rendition that has to be encrypted will fail");
+    }
+    let platform = databases.platform().map_err(start_err)?;
+    protection::Encrypt::new(encryption::masters, &config.videos.encryption_key_current).platform(platform).register();
 
     let publisher = if config.videos.usage_stats == "disabled" {
         None
@@ -292,6 +300,7 @@ async fn connect(
         masters: encryption::masters,
         ffmpeg,
         ffprobe,
+        shaka,
         telemetry: Telemetry::new(&opentelemetry::global::meter("videos")),
         realtime: Arc::new(realtime),
         usage: Arc::new(usage),

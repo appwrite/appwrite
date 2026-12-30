@@ -20,6 +20,29 @@ use utopia_http::{Body, Request, ServerOptions};
 // Linked for `mi_option_set`: the binary makes it the global allocator.
 use mimalloc as _;
 
+/// `memory_get_peak_usage()`, which downloads send as `X-Peak`: here the process's peak resident
+/// memory, in bytes.
+pub fn peak() -> i64 {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: `getrusage` fills the struct it is given, which is zeroed and sized for it.
+    let usage = unsafe {
+        if libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) != 0 {
+            return 0;
+        }
+        usage.assume_init()
+    };
+    let rss = (usage.ru_maxrss as i64).max(0);
+    // macOS reports `ru_maxrss` in bytes; Linux reports KiB.
+    #[cfg(target_os = "macos")]
+    {
+        rss
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        rss.saturating_mul(1024)
+    }
+}
+
 /// mysql_async's shared packet buffers (`MYSQL_ASYNC_BUFFER_POOL_CAP` and
 /// `MYSQL_ASYNC_BUFFER_SIZE_CAP`, read once when the first connection opens):
 /// how many it keeps for reuse, and the size each is shrunk to when handed back.
@@ -88,8 +111,9 @@ fn raise_open_files() {
 }
 
 /// Sets the process up, first thing in `main`: mysql_async's buffer caps, the allocator's
-/// options (the binary's global allocator is mimalloc), logging at `_APP_RUST_LOG` (`info`),
-/// error reporting ([`crate::span::install`]) and the limit on open files.
+/// options (the binary's global allocator is mimalloc), logging at `_APP_RUST_LOG` (`info`) in
+/// the format of `_APP_RUST_LOG_FORMAT` (`text`, or `json`), error reporting
+/// ([`crate::span::install`]) and the limit on open files.
 ///
 /// # Safety
 ///
@@ -98,11 +122,23 @@ pub unsafe fn init() {
     // SAFETY: the caller's.
     unsafe { cap_mysql_buffers() };
     tune_allocator();
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("_APP_RUST_LOG").unwrap_or_else(|_| "info".into()))
-        .with_target(false)
-        .with_ansi(false)
-        .init();
+    let filter = || tracing_subscriber::EnvFilter::try_from_env("_APP_RUST_LOG").unwrap_or_else(|_| "info".into());
+    match crate::config::LogFormat::from_env() {
+        crate::config::LogFormat::Text => {
+            tracing_subscriber::fmt().with_env_filter(filter()).with_target(false).with_ansi(false).init()
+        }
+        // One object a line: the event's fields at the top level, and the request's span
+        // (`request.id`, `project.id`) under `span`.
+        crate::config::LogFormat::Json => tracing_subscriber::fmt()
+            .json()
+            .flatten_event(true)
+            .with_current_span(true)
+            .with_span_list(false)
+            .with_env_filter(filter())
+            .with_target(false)
+            .with_ansi(false)
+            .init(),
+    }
     crate::span::install();
     raise_open_files();
 }

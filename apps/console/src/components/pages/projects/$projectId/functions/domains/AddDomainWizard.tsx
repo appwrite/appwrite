@@ -24,6 +24,7 @@ import {
   useCreateFunctionDomainRule,
   useProjectFunction,
   useProject,
+  useOrganizationPlan,
   useProjectDomain,
   useVerifyDomain,
   useDeleteDomain,
@@ -48,7 +49,9 @@ import {
 import type { Models } from '@appwrite.io/console'
 import { useT } from '@/lib/i18n/translate'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import {
+  isFunctionEmailAllowed,
   isFunctionEmailEnabled,
   type FunctionWithEmail,
 } from '@/lib/function-email'
@@ -60,6 +63,11 @@ export function AddDomainWizard() {
   const { project } = useProject(projectId)
   const { data: func } = useProjectFunction(projectId, functionId)
   const { isCloud } = useConsoleProfile()
+  const { plan } = useOrganizationPlan(project?.teamId)
+  const emailAllowed = isFunctionEmailAllowed(
+    plan,
+    getActiveProfileFeatures().billing,
+  )
 
   const createMutation = useCreateFunctionDomainRule(projectId)
   const verifyMutation = useVerifyDomain(projectId, project?.region)
@@ -387,6 +395,9 @@ export function AddDomainWizard() {
             emailEnabled={isFunctionEmailEnabled(
               func as FunctionWithEmail | undefined,
             )}
+            emailAllowed={emailAllowed}
+            emailLocked={!!plan && !emailAllowed}
+            orgId={project?.teamId}
             disabled={createMutation.isPending}
           />
         ) : null}

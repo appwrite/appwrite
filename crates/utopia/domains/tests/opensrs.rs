@@ -95,7 +95,7 @@ async fn changes_need_complete_confirmation() {
     let c = Contact::default();
     for e in [
         a.purchase(d, Purchase::new(&c)).await.unwrap_err(),
-        a.transfer(d, "test", None).await.unwrap_err(),
+        a.transfer(d, "test", None, None).await.unwrap_err(),
         a.update_domain(d, UpdateDetails { auto_renew: Some(true), privacy: None }).await.unwrap_err(),
         a.update_nameservers(d, &[]).await.unwrap_err(),
         a.cancel_purchase().await.unwrap_err(),
@@ -122,11 +122,11 @@ async fn changes_need_complete_confirmation() {
     }
     let incomplete = response(485, 0, "").replace(r#"<item key="is_success">0</item>"#, "");
     s.reply(200, &incomplete);
-    assert!(matches!(a.transfer(d, "test", None).await, Err(Error::Unconfirmed { code: 485, .. })));
+    assert!(matches!(a.transfer(d, "test", None, None).await, Err(Error::Unconfirmed { code: 485, .. })));
     assert_eq!(s.take().len(), 1);
     s.reply(200, &response(485, 0, ""));
     assert!(matches!(
-        a.transfer(d, "abc<&", None).await,
+        a.transfer(d, "abc<&", None, None).await,
         Err(Error::Failed { kind: Kind::DomainTaken, code: 485, .. })
     ));
     let r = s.take();
