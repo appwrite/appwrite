@@ -7,19 +7,24 @@ use Utopia\Migration\Resources\Database\Table;
 
 class Point extends Column
 {
+    /**
+     * @param array<string> $filters
+     */
     public function __construct(
         string $key,
         Table $table,
         bool $required = false,
         ?array $default = null,
         string $createdAt = '',
-        string $updatedAt = ''
+        string $updatedAt = '',
+        array $filters = []
     ) {
         parent::__construct(
             $key,
             $table,
             required: $required,
             default: $default,
+            filters: $filters,
             createdAt: $createdAt,
             updatedAt: $updatedAt
         );
@@ -52,6 +57,7 @@ class Point extends Column
      *     default: ?array<mixed>,
      *     createdAt: string,
      *     updatedAt: string,
+     *     filters?: array<string>,
      *     description?: string,
      * } $array
      * @return self
@@ -65,6 +71,7 @@ class Point extends Column
             default: $array['default'],
             createdAt: $array['createdAt'] ?? '',
             updatedAt: $array['updatedAt'] ?? '',
+            filters: $array['filters'] ?? [],
         ))->setDescription($array['description'] ?? '');
     }
 

@@ -3376,6 +3376,7 @@ class Appwrite extends Source
 
     public static function getColumn(Table $table, mixed $column): Column
     {
+        $filters = $column instanceof UtopiaDocument || \is_array($column) ? Column::resolveFilters($column) : [];
         if ($column instanceof UtopiaDocument) {
             $column = $column->getArrayCopy();
         }
@@ -3384,7 +3385,6 @@ class Appwrite extends Source
         // an inline column definition, and reports no size for the types whose
         // size the type itself implies. Resolve both the way the server does.
         ['type' => $type, 'format' => $format, 'size' => $size] = Column::resolve($column);
-        $filters = \is_array($column) ? Column::resolveFilters($column) : [];
 
         return (match ($type) {
             Column::TYPE_STRING => match ($format) {
@@ -3454,6 +3454,7 @@ class Appwrite extends Source
                 array: $column['array'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_INTEGER => new Integer(
@@ -3466,6 +3467,7 @@ class Appwrite extends Source
                 max: $column['max'] ?? null,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_BIG_INT => new BigInt(
@@ -3479,6 +3481,7 @@ class Appwrite extends Source
                 signed: $column['signed'] ?? true,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_FLOAT => new Decimal(
@@ -3491,6 +3494,7 @@ class Appwrite extends Source
                 max: $column['max'] ?? null,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_RELATIONSHIP => new Relationship(
@@ -3514,6 +3518,7 @@ class Appwrite extends Source
                 array: $column['array'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_POINT => new Point(
@@ -3523,6 +3528,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_LINE => new Line(
@@ -3532,6 +3538,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_POLYGON => new Polygon(
@@ -3541,6 +3548,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_OBJECT => new ObjectType(
@@ -3550,6 +3558,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_VECTOR => new Vector(
@@ -3560,6 +3569,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_VARCHAR => new Varchar(

@@ -7,6 +7,9 @@ use Utopia\Migration\Resources\Database\Table;
 
 class Boolean extends Column
 {
+    /**
+     * @param array<string> $filters
+     */
     public function __construct(
         string $key,
         Table $table,
@@ -14,7 +17,8 @@ class Boolean extends Column
         ?bool  $default = null,
         bool   $array = false,
         string $createdAt = '',
-        string $updatedAt = ''
+        string $updatedAt = '',
+        array $filters = []
     ) {
         parent::__construct(
             $key,
@@ -22,6 +26,7 @@ class Boolean extends Column
             required: $required,
             default: $default,
             array: $array,
+            filters: $filters,
             createdAt: $createdAt,
             updatedAt: $updatedAt
         );
@@ -55,6 +60,7 @@ class Boolean extends Column
      *     default: ?bool,
      *     createdAt: string,
      *     updatedAt: string,
+     *     filters?: array<string>,
      *     description?: string,
      * } $array
      * @return self
@@ -69,6 +75,7 @@ class Boolean extends Column
             array: $array['array'],
             createdAt: $array['createdAt'] ?? '',
             updatedAt: $array['updatedAt'] ?? '',
+            filters: $array['filters'] ?? [],
         ))->setDescription($array['description'] ?? '');
     }
 

@@ -235,46 +235,95 @@ class AppwriteColumnTest extends TestCase
     }
 
     /**
-     * The API reports `encrypt`; a source read from its database holds the filter.
-     *
      * @return iterable<string, array{array<string, mixed>, array<string>}>
      */
-    public static function encryptionReports(): iterable
+    public static function apiReports(): iterable
     {
-        yield 'reported as encrypted' => [['encrypt' => true], ['encrypt']];
-        yield 'reported as not encrypted' => [['encrypt' => false], []];
+        yield 'encrypted' => [['encrypt' => true], ['encrypt']];
+        yield 'not encrypted' => [['encrypt' => false], []];
         yield 'not known to the server' => [['encrypt' => null], []];
         yield 'not reported' => [[], []];
-        yield 'encrypt filter' => [['filters' => ['encrypt']], ['encrypt']];
-        yield 'other filters' => [['filters' => ['json']], []];
-        yield 'no filters' => [['filters' => null], []];
+        yield 'filters no Appwrite reports' => [['filters' => ['encrypt', 'subQueryKeys']], []];
     }
 
     /**
      * @param array<string, mixed> $report
      * @param array<string> $filters
      */
-    #[DataProvider('encryptionReports')]
-    public function testEveryStringTypeKeepsItsEncryption(array $report, array $filters): void
+    #[DataProvider('apiReports')]
+    public function testAColumnReadFromTheApiOnlyKeepsItsEncryption(array $report, array $filters): void
     {
-        $types = [
-            ['type' => Column::TYPE_STRING, 'size' => 2048],
-            ['type' => Column::TYPE_VARCHAR, 'size' => 2048],
-            ['type' => Column::TYPE_TEXT],
-            ['type' => Column::TYPE_MEDIUMTEXT],
-            ['type' => Column::TYPE_LONGTEXT],
-            ['type' => Column::TYPE_EMAIL],
-            ['type' => Column::TYPE_URL],
-            ['type' => Column::TYPE_IP],
-            ['type' => Column::TYPE_ENUM, 'elements' => ['on', 'off']],
-        ];
+        foreach (self::definitions() as $type => $definition) {
+            $column = Appwrite::getColumn($this->table, $this->payload([...$definition, ...$report]));
 
-        foreach ($types as $type) {
-            $column = Appwrite::getColumn($this->table, $this->payload([...$type, ...$report]));
-
-            $this->assertSame($filters, $column->getFilters(), $type['type']);
-            $this->assertSame($filters, $column->getAttribute()->getFilters(), $type['type']);
+            $expected = $type === Column::TYPE_DATETIME ? ['datetime', ...$filters] : $filters;
+            $this->assertSame($expected, $column->getFilters(), $type);
         }
+    }
+
+    /**
+     * @return iterable<string, array{mixed, array<string>}>
+     */
+    public static function storedFilters(): iterable
+    {
+        yield 'encrypt' => [['encrypt'], ['encrypt']];
+        yield 'another filter' => [['json'], ['json']];
+        yield 'several, in their order' => [['json', 'datetime', 'encrypt'], ['json', 'datetime', 'encrypt']];
+        yield 'none' => [[], []];
+        yield 'not stored' => [null, []];
+    }
+
+    /**
+     * @param array<string> $filters
+     */
+    #[DataProvider('storedFilters')]
+    public function testAColumnReadFromADatabaseKeepsEveryFilter(mixed $stored, array $filters): void
+    {
+        foreach (self::definitions() as $type => $definition) {
+            $column = Appwrite::getColumn($this->table, new UtopiaDocument($this->payload([...$definition, 'filters' => $stored])));
+
+            $expected = $type === Column::TYPE_DATETIME && !\in_array('datetime', $filters, true) ? ['datetime', ...$filters] : $filters;
+            $this->assertSame($expected, $column->getFilters(), $type);
+            $this->assertSame($expected, $column->getAttribute()->getFilters(), $type);
+
+            // A backup archive holds the column as JSON, and a restore builds it back.
+            $archived = \json_decode(\json_encode($column, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+            $fromArray = [$column::class, 'fromArray'];
+            $this->assertIsCallable($fromArray);
+            $restored = $fromArray($archived);
+            $this->assertInstanceOf(Column::class, $restored);
+            $this->assertSame($expected, $restored->getFilters(), $type);
+        }
+    }
+
+    /**
+     * Every type but a relationship, which never has filters.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function definitions(): array
+    {
+        return [
+            Column::TYPE_STRING => ['type' => Column::TYPE_STRING, 'size' => 2048],
+            Column::TYPE_VARCHAR => ['type' => Column::TYPE_VARCHAR, 'size' => 2048],
+            Column::TYPE_TEXT => ['type' => Column::TYPE_TEXT],
+            Column::TYPE_MEDIUMTEXT => ['type' => Column::TYPE_MEDIUMTEXT],
+            Column::TYPE_LONGTEXT => ['type' => Column::TYPE_LONGTEXT],
+            Column::TYPE_EMAIL => ['type' => Column::TYPE_EMAIL],
+            Column::TYPE_URL => ['type' => Column::TYPE_URL],
+            Column::TYPE_IP => ['type' => Column::TYPE_IP],
+            Column::TYPE_ENUM => ['type' => Column::TYPE_ENUM, 'elements' => ['on', 'off']],
+            Column::TYPE_BOOLEAN => ['type' => Column::TYPE_BOOLEAN],
+            Column::TYPE_INTEGER => ['type' => Column::TYPE_INTEGER],
+            Column::TYPE_BIG_INT => ['type' => Column::TYPE_BIG_INT],
+            Column::TYPE_FLOAT => ['type' => Column::TYPE_FLOAT],
+            Column::TYPE_DATETIME => ['type' => Column::TYPE_DATETIME],
+            Column::TYPE_POINT => ['type' => Column::TYPE_POINT],
+            Column::TYPE_LINE => ['type' => Column::TYPE_LINE],
+            Column::TYPE_POLYGON => ['type' => Column::TYPE_POLYGON],
+            Column::TYPE_OBJECT => ['type' => Column::TYPE_OBJECT],
+            Column::TYPE_VECTOR => ['type' => Column::TYPE_VECTOR, 'size' => 3],
+        ];
     }
 
     public function testUnsupportedTypeThrows(): void

@@ -7,6 +7,9 @@ use Utopia\Migration\Resources\Database\Table;
 
 class DateTime extends Column
 {
+    /**
+     * @param array<string> $filters
+     */
     public function __construct(
         string  $key,
         Table   $table,
@@ -14,7 +17,8 @@ class DateTime extends Column
         ?string $default = null,
         bool    $array = false,
         string  $createdAt = '',
-        string  $updatedAt = ''
+        string  $updatedAt = '',
+        array   $filters = []
     ) {
         parent::__construct(
             $key,
@@ -22,7 +26,7 @@ class DateTime extends Column
             required: $required,
             default: $default,
             array: $array,
-            filters: ['datetime'],
+            filters: \in_array('datetime', $filters, true) ? $filters : ['datetime', ...$filters],
             createdAt: $createdAt,
             updatedAt: $updatedAt
         );
@@ -61,6 +65,7 @@ class DateTime extends Column
      *     default: ?string,
      *     createdAt: string,
      *     updatedAt: string,
+     *     filters?: array<string>,
      *     description?: string,
      * } $array
      * @return self
@@ -75,6 +80,7 @@ class DateTime extends Column
             array: $array['array'],
             createdAt: $array['createdAt'] ?? '',
             updatedAt: $array['updatedAt'] ?? '',
+            filters: $array['filters'] ?? [],
         ))->setDescription($array['description'] ?? '');
     }
 }

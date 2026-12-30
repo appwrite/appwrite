@@ -7,6 +7,9 @@ use Utopia\Migration\Resources\Database\Table;
 
 class Decimal extends Column
 {
+    /**
+     * @param array<string> $filters
+     */
     public function __construct(
         string $key,
         Table $table,
@@ -17,7 +20,8 @@ class Decimal extends Column
         ?float $max = null,
         bool   $signed = true,
         string $createdAt = '',
-        string $updatedAt = ''
+        string $updatedAt = '',
+        array $filters = []
     ) {
         $min ??= PHP_FLOAT_MIN;
         $max ??= PHP_FLOAT_MAX;
@@ -33,6 +37,7 @@ class Decimal extends Column
                 'min' => $min,
                 'max' => $max,
             ],
+            filters: $filters,
             createdAt: $createdAt,
             updatedAt: $updatedAt
         );
@@ -70,6 +75,7 @@ class Decimal extends Column
      *     },
      *     createdAt: string,
      *     updatedAt: string,
+     *     filters?: array<string>,
      *     description?: string,
      * } $array
      * @return self
@@ -86,6 +92,7 @@ class Decimal extends Column
             max: $array['formatOptions']['max'],
             createdAt: $array['createdAt'] ?? '',
             updatedAt: $array['updatedAt'] ?? '',
+            filters: $array['filters'] ?? [],
         ))->setDescription($array['description'] ?? '');
     }
 

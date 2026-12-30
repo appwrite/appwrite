@@ -1573,7 +1573,7 @@ parameters:
 			path: src/Resources/Database/Columns/BigInt.php
 
 		-
-			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, required\: bool, array\: bool, default\: bool\|null, createdAt\: string, updatedAt\: string, description\?\: string\}\.$#'
+			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, required\: bool, array\: bool, default\: bool\|null, createdAt\: string, updatedAt\: string, filters\?\: array\<string\>, \.\.\.\}\.$#'
 			identifier: offsetAccess.notFound
 			count: 1
 			path: src/Resources/Database/Columns/Boolean.php
@@ -1585,7 +1585,7 @@ parameters:
 			path: src/Resources/Database/Columns/Boolean.php
 
 		-
-			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, required\: bool, array\: bool, default\: string\|null, createdAt\: string, updatedAt\: string, description\?\: string\}\.$#'
+			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, required\: bool, array\: bool, default\: string\|null, createdAt\: string, updatedAt\: string, filters\?\: array\<string\>, \.\.\.\}\.$#'
 			identifier: offsetAccess.notFound
 			count: 1
 			path: src/Resources/Database/Columns/DateTime.php
@@ -1657,7 +1657,7 @@ parameters:
 			path: src/Resources/Database/Columns/Line.php
 
 		-
-			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, required\: bool, default\: array\<mixed\>\|null, createdAt\: string, updatedAt\: string, description\?\: string\}\.$#'
+			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, required\: bool, default\: array\<mixed\>\|null, createdAt\: string, updatedAt\: string, filters\?\: array\<string\>, description\?\: string\}\.$#'
 			identifier: offsetAccess.notFound
 			count: 1
 			path: src/Resources/Database/Columns/Line.php
@@ -1699,7 +1699,7 @@ parameters:
 			path: src/Resources/Database/Columns/ObjectType.php
 
 		-
-			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, required\: bool, default\: array\<mixed\>\|null, createdAt\: string, updatedAt\: string, description\?\: string\}\.$#'
+			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, required\: bool, default\: array\<mixed\>\|null, createdAt\: string, updatedAt\: string, filters\?\: array\<string\>, description\?\: string\}\.$#'
 			identifier: offsetAccess.notFound
 			count: 1
 			path: src/Resources/Database/Columns/ObjectType.php
@@ -1717,7 +1717,7 @@ parameters:
 			path: src/Resources/Database/Columns/Point.php
 
 		-
-			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, required\: bool, default\: array\<mixed\>\|null, createdAt\: string, updatedAt\: string, description\?\: string\}\.$#'
+			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, required\: bool, default\: array\<mixed\>\|null, createdAt\: string, updatedAt\: string, filters\?\: array\<string\>, description\?\: string\}\.$#'
 			identifier: offsetAccess.notFound
 			count: 1
 			path: src/Resources/Database/Columns/Point.php
@@ -1735,7 +1735,7 @@ parameters:
 			path: src/Resources/Database/Columns/Polygon.php
 
 		-
-			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, required\: bool, default\: array\<mixed\>\|null, createdAt\: string, updatedAt\: string, description\?\: string\}\.$#'
+			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, required\: bool, default\: array\<mixed\>\|null, createdAt\: string, updatedAt\: string, filters\?\: array\<string\>, description\?\: string\}\.$#'
 			identifier: offsetAccess.notFound
 			count: 1
 			path: src/Resources/Database/Columns/Polygon.php
@@ -1837,7 +1837,7 @@ parameters:
 			path: src/Resources/Database/Columns/Vector.php
 
 		-
-			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, size\: int, required\: bool, default\: array\<mixed\>\|null, createdAt\: string, updatedAt\: string, description\?\: string\}\.$#'
+			message: '#^Offset ''collection'' might not exist on array\{key\: string, collection\?\: array\{database\: array\{id\: string, name\: string\}, name\: string, id\: string, documentSecurity\: bool, permissions\: array\<string\>\|null\}, size\: int, required\: bool, default\: array\<mixed\>\|null, createdAt\: string, updatedAt\: string, filters\?\: array\<string\>, \.\.\.\}\.$#'
 			identifier: offsetAccess.notFound
 			count: 1
 			path: src/Resources/Database/Columns/Vector.php

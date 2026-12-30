@@ -3,6 +3,7 @@
 namespace Utopia\Migration\Resources\Database;
 
 use Utopia\Database\Database as UtopiaDatabase;
+use Utopia\Database\Document as UtopiaDocument;
 use Utopia\Migration\Resource;
 use Utopia\Migration\Transfer;
 
@@ -32,7 +33,7 @@ abstract class Column extends Resource
     public const TYPE_OBJECT = 'object';
     public const TYPE_VECTOR = 'vector';
 
-    /** Marks a column whose values are stored encrypted. */
+    /** The filter of a column whose values are stored encrypted. */
     public const FILTER_ENCRYPT = 'encrypt';
 
     /**
@@ -116,18 +117,23 @@ abstract class Column extends Resource
     }
 
     /**
-     * The filters a copy of a raw column definition has to keep. The API reports an
-     * encrypted column as `encrypt`, a database holds the filter itself.
+     * The filters a copy of a column has to keep: all of them when it was read from a database.
      *
-     * @param array<mixed> $column
+     * An API only reports `encrypt`. Any `filters` in its response are ignored: the user chooses the
+     * server, and Appwrite's own filters can read other collections.
+     *
+     * @param UtopiaDocument|array<mixed> $column
      * @return array<string>
      */
-    public static function resolveFilters(array $column): array
+    public static function resolveFilters(UtopiaDocument|array $column): array
     {
-        $filters = \is_array($column['filters'] ?? null) ? $column['filters'] : [];
-        $encrypted = ($column['encrypt'] ?? false) === true || \in_array(self::FILTER_ENCRYPT, $filters, true);
+        if ($column instanceof UtopiaDocument) {
+            $filters = $column->getAttribute('filters');
 
-        return $encrypted ? [self::FILTER_ENCRYPT] : [];
+            return \is_array($filters) ? \array_values(\array_filter($filters, \is_string(...))) : [];
+        }
+
+        return ($column['encrypt'] ?? false) === true ? [self::FILTER_ENCRYPT] : [];
     }
 
     /**

@@ -105,6 +105,21 @@ final class AppwriteEncryptedColumnTest extends TestCase
         $this->assertEncrypted($destination);
     }
 
+    public function testEveryFilterOfAStoredColumnReachesTheTable(): void
+    {
+        [$destination, $target] = $this->transferColumn(
+            static fn (Table $table): Column => AppwriteSource::getColumn(
+                $table,
+                new UtopiaDocument(self::columnPayload(Column::TYPE_STRING, 2048, ['filters' => ['json', 'encrypt']])),
+            ),
+            $this->encryptingDatabase(),
+        );
+
+        $this->assertSame([], $this->errorMessages($target));
+        $this->assertSame(['json', 'encrypt'], $this->attributeDocument($destination)->getAttribute('filters'));
+        $this->assertSame(['json', 'encrypt'], $this->physicalColumn($destination, 'secret')->filters);
+    }
+
     public function testAnArchivedColumnWithoutFiltersIsStillRestored(): void
     {
         [$destination, $target] = $this->transferColumn(
