@@ -691,6 +691,7 @@ pub async fn finish(
         return Err(Error::internal("The OAuth2 sign-in stored nothing."));
     };
 
+    identities::audit_sign_in(context, "oauth2", provider, linked.as_ref());
     if replaced.is_some() {
         db.purge_cached_document("users", &user.id).await?;
         context.mqtt_revoke(&user.id).await;

@@ -82,7 +82,7 @@ export const enCatalog = {
         copied: 'Copied!',
         twoFactorEnabled: '2FA enabled',
         twoFactorDisabled: '2FA disabled',
-        passwordBreached: 'Password breached',
+        passwordBreached: 'Change your password',
         home: 'Home',
         docs: 'Docs',
         changelog: 'Changelog',

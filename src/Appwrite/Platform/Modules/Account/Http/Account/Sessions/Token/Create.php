@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Account\Http\Account\Sessions\Token;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Auth\Attempt;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Realtime;
@@ -92,6 +93,7 @@ class Create extends Base
             ->inject('queueForRealtime')
             ->inject('authDevice')
             ->inject('publisherForDeletes')
+            ->inject('authAttempt')
             ->callback($this->action(...));
     }
 
@@ -118,7 +120,8 @@ class Create extends Base
         Realtime $queueForRealtime,
         ?Document $authDevice,
         DeletePublisher $publisherForDeletes,
+        Attempt $authAttempt,
     ): void {
-        $this->createSession($tokenId, $secret, $request, $response, $user, $dbForProject, $project, $platform, $locale, $geo, $queueForEvents, $bus, $store, $proofForToken, $proofForCode, $domainVerification, $cookieDomain, $authorization, $mqtt, $queueForRealtime, $authDevice, $publisherForDeletes);
+        $this->createSession($tokenId, $secret, $request, $response, $user, $dbForProject, $project, $platform, $locale, $geo, $queueForEvents, $bus, $store, $proofForToken, $proofForCode, $domainVerification, $cookieDomain, $authorization, $mqtt, $queueForRealtime, $authDevice, $publisherForDeletes, $authAttempt);
     }
 }

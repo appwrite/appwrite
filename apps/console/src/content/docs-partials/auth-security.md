@@ -387,6 +387,12 @@ Existing sessions stay active, so [force sign out all users](#force-sign-out-all
 
 To force a password reset, navigate to **Auth** > **Settings** > **Security actions** in the Appwrite Console, or call the Project service's `deletePasswords` endpoint with an API key granted the `users.write` scope.
 
+## Reset one user's password {% #force-password-reset-one-user %}
+
+When only one account may be compromised, open the user in **Auth** > **Users** and use **Force password reset**, or call the Users service's `deletePassword` endpoint with an API key granted the `users.write` scope. The user's password stops working in the same way, and other users are not affected.
+
+The endpoint keeps the user's sessions active, so call `deleteSessions` as well to sign them out. The Appwrite Console does this by default.
+
 # Memberships privacy {% #memberships-privacy %}
 
 In certain use cases, your app may not need to share members' personal information with others. You can safeguard privacy by marking specific membership details as private. To configure this setting, navigate to **Auth** > **Policies** > **Memberships** > **Privacy**.

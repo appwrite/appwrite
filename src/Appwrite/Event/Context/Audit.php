@@ -15,6 +15,17 @@ class Audit
         'provider',
         'providerEmail',
         'linkedAt',
+        // A failed sign-in, recovery or MFA attempt (Appwrite\Auth\Attempt): the error type and status it failed
+        // with, a keyed hash of the email, phone or user ID sent (never the value) and which of those it hashed, and,
+        // on the event that starts dropping an IP's failures, how many a window keeps.
+        'error',
+        'code',
+        'identifier',
+        'identifierType',
+        'limited',
+        'limit',
+        'window',
+        // The stored API key behind the request, by id and type (never its secret).
         'keyId',
         'keyType',
     ];

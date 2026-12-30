@@ -18,12 +18,15 @@ pub const ROUTE: Route = route!(
     description: "Get a variable by its unique ID. ",
     group: "variables", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("variable")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+    let Params { variable_id } = params;
+
     let db = ctx.db()?;
-    let variable = store::find(&db, &params.variable_id).await?;
+
+    let variable = store::find(&db, &variable_id).await?;
 
     Ok(ctx.ok(&Variable::new(&variable, ctx.render())))
 }

@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Account\Http\Account\Recovery\OTP;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Auth\Attempt;
 use Appwrite\Auth\Validator\PasswordDictionary;
 use Appwrite\Auth\Validator\PasswordHistory;
 use Appwrite\Auth\Validator\PasswordPwned;
@@ -89,6 +90,7 @@ class Update extends Base
             ->inject('mqtt')
             ->inject('queueForRealtime')
             ->inject('bus')
+            ->inject('authAttempt')
             ->callback($this->action(...));
     }
 
@@ -109,8 +111,12 @@ class Update extends Base
         Mqtt $mqtt,
         Realtime $queueForRealtime,
         Bus $bus,
+        Attempt $authAttempt,
     ): void {
         [$profile, $verifiedToken] = $this->verifyToken($tokenId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization);
+        if (!$profile->isEmpty()) {
+            $authAttempt->setUser($profile);
+        }
 
         // An unknown user answers like a wrong secret, so the route can't tell which accounts exist
         if (!$verifiedToken) {

@@ -529,10 +529,12 @@ class Base extends Action
     }
 
     /**
-     * The site's preview domain for a branch. A branch previewed before the
-     * domain hash was widened keeps the domain its rule already serves.
+     * Get the preview domain for a branch of a site.
      *
-     * @throws \InvalidArgumentException When the result is not a valid hostname
+     * If the branch already has a preview URL in an old format, keep it so links
+     * people have shared don't break. Otherwise, use the current format.
+     *
+     * @throws \InvalidArgumentException When the domain is not a valid hostname
      */
     public static function branchDomain(Document $project, Document $site, string $branch, string $sitesDomain, Database $dbForPlatform): string
     {
@@ -544,9 +546,10 @@ class Base extends Action
         ];
         $filter = new BranchDomainFilter();
 
-        $legacy = $filter->apply([...$input, 'legacy' => true]);
-        if (self::ownsBranchRule($dbForPlatform->getDocument('rules', md5($legacy)), $project, $site, $branch)) {
-            return $legacy;
+        foreach ($filter->oldDomains($input) as $domain) {
+            if (self::ownsBranchRule($dbForPlatform->getDocument('rules', md5($domain)), $project, $site, $branch)) {
+                return $domain;
+            }
         }
 
         return $filter->apply($input);

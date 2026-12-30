@@ -456,11 +456,25 @@ async fn a_site_is_updated() {
     assert!(removals().is_empty());
 
     let changes = json!({"name": "News", "framework": "astro", "logging": false, "timeout": 20});
-    let answer = stack.send("PUT", "/v1/sites/st1", changes).await;
+    let parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+    let answer = send_json(
+        &stack.platform,
+        "PUT",
+        "/v1/sites/st1",
+        &[("x-appwrite-key", &stack.key), ("x-request-id", "site-12345678"), ("traceparent", parent)],
+        &changes,
+    )
+    .await;
     assert_eq!(answer.status, 200, "{}", answer.body);
     assert_eq!((&answer.body["live"], &answer.body["timeout"]), (&false.into(), &20.into()));
     // The runtime started with logging on.
     assert_eq!(removals(), ["DELETE /v1/runtimes/p1-d1"]);
+    let delete = stack.server.received().into_iter().find(|call| call.request.starts_with("DELETE ")).unwrap();
+    assert_eq!(delete.request_ids, ["site-12345678"]);
+    assert_eq!(delete.traceparents.len(), 1);
+    let sent = &delete.traceparents[0];
+    assert_eq!(appwrite_core::request_id::trace_id(sent), Some("0af7651916cd43dd8448eb211c80319c"));
+    assert!(!sent.contains("b7ad6b7169203331"));
     assert_eq!(stack.stored("sites", "st1").await.string_or_empty("search"), "st1 News  astro");
 
     let before = stack.rows().await;
