@@ -10,7 +10,6 @@ use utopia_cache::Cache;
 use utopia_database::datetime::Timestamp;
 
 use appwrite_core::database::list_cache::md5;
-use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::identities::php_empty;
@@ -30,14 +29,15 @@ const MOCK_ISSUERS: &[&str] = &["https://localhost/v1/mock"];
 const MOCK_KEYS: &str = "http://localhost/v1/mock/tests/general/oauth2/jwks";
 
 /// A provider's `idToken` settings (`app/config/oAuthProviders.json`).
-pub(crate) struct Profile {
-    issuers: &'static [&'static str],
-    keys: &'static str,
-    nonce_required: bool,
+pub struct Profile<'a> {
+    pub issuers: &'a [&'a str],
+    /// Where the provider publishes its signing keys.
+    pub keys: &'a str,
+    pub nonce_required: bool,
 }
 
 /// The `idToken` settings of `provider`, `None` when it issues none an app may sign in with.
-pub(crate) fn profile(provider: &str) -> Option<Profile> {
+pub(crate) fn profile(provider: &str) -> Option<Profile<'static>> {
     Some(match provider {
         "apple" => Profile {
             issuers: &["https://appleid.apple.com"],
@@ -70,16 +70,14 @@ fn number(claims: &Map<String, Json>, name: &str) -> Option<f64> {
     claims.get(name).and_then(value::numeric).map(|number| number.as_f64())
 }
 
-/// `Jwks::getKey()`: the signing key `id` as PEM, from the keys both APIs share in the cache. An
-/// unknown ID fetches them again, once a minute.
-async fn key(context: &mut ActionContext<'_>, url: &'static str, id: &str) -> Result<Option<String>> {
-    let db = context.db()?;
-    let cache = db.cache();
+/// `Jwks::getKey()`: the signing key `id` of `url` as PEM, from `cache`. An unknown ID fetches the
+/// keys again, once a minute.
+async fn key(cache: &Cache, url: &str, id: &str) -> Result<Option<String>> {
     let hash = md5(url);
     let name = format!("oidc-jwks-pem:{hash}");
     let mut keys = match cache.load(&name, KEYS_TTL, "").await.map_err(uncached)? {
         Some(PhpValue::Array(keys)) => serde_json::from_value(PhpValue::Array(keys).to_json()).unwrap_or_default(),
-        _ => fetch(&cache, url, &name).await?,
+        _ => fetch(cache, url, &name).await?,
     };
     if let Some(key) = keys.remove(id) {
         return Ok(Some(key));
@@ -90,16 +88,18 @@ async fn key(context: &mut ActionContext<'_>, url: &'static str, id: &str) -> Re
     }
     let started = PhpValue::from_json(&json!([Timestamp::now().unix()]));
     cache.save(&cooldown, &started, "", 0).await.map_err(uncached)?;
-    Ok(fetch(&cache, url, &name).await?.remove(id))
+    Ok(fetch(cache, url, &name).await?.remove(id))
 }
 
 /// The provider's keys, stored in the cache as `name`.
-async fn fetch(cache: &Cache, url: &'static str, name: &str) -> Result<HashMap<String, String>> {
+async fn fetch(cache: &Cache, url: &str, name: &str) -> Result<HashMap<String, String>> {
     let keys = oidc::fetch(url).await.map_err(|failure| match failure {
         Failure::Provider(exception) => Error::with_message(ErrorType::UserOauth2ProviderError, exception.message),
         Failure::Server(error) => error,
     })?;
-    cache.save(name, &PhpValue::from_json(&json!(keys)), "", 0).await.map_err(uncached)?;
+    // No usable key is PHP's empty array, never an object, which the cache refuses.
+    let stored = if keys.is_empty() { json!([]) } else { json!(keys) };
+    cache.save(name, &PhpValue::from_json(&stored), "", 0).await.map_err(uncached)?;
     Ok(keys)
 }
 
@@ -108,10 +108,11 @@ fn uncached(error: utopia_cache::Error) -> Error {
 }
 
 /// `IdTokenVerifier::verify()`: the claims of `token`, signed by the provider for one of
-/// `audiences`. A nonce the token carries must be `nonce`, or its SHA-256.
-pub(crate) async fn verify(
-    context: &mut ActionContext<'_>,
-    profile: &Profile,
+/// `audiences`. A nonce the token carries must be `nonce`, or its SHA-256. `cache` keeps the
+/// provider's signing keys.
+pub async fn verify(
+    cache: &Cache,
+    profile: &Profile<'_>,
     token: &str,
     audiences: &[String],
     nonce: &str,
@@ -132,7 +133,7 @@ pub(crate) async fn verify(
         Some(Json::String(algorithm)) => algorithm,
         Some(_) => return Err(invalid("Malformed token")),
     };
-    let pem = key(context, profile.keys, id).await?.ok_or_else(|| invalid("Unknown signing key"))?;
+    let pem = key(cache, profile.keys, id).await?.ok_or_else(|| invalid("Unknown signing key"))?;
     let check = Rs256::new(pem.as_bytes()).map_err(|_| invalid("Invalid signing key"))?;
     check.key_id().map_err(|_| invalid("Invalid signing key"))?;
 

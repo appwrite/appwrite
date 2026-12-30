@@ -247,6 +247,8 @@ pub enum Authentication {
     EmailOtp,
     Passkey,
     Qr,
+    /// A directory of the project's, in an edition that reads one.
+    Ldap,
 }
 
 /// `impersonation`: what an impersonator may do through the route.

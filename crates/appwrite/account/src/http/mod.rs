@@ -2,7 +2,7 @@
 
 pub mod account;
 
-mod inputs;
+pub(crate) mod inputs;
 
 use appwrite_core::platform::Route;
 

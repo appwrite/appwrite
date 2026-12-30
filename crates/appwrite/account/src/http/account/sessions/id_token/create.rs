@@ -91,7 +91,8 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params) -> Result<Resp
         ));
     }
 
-    let claims = id_token::verify(context, &profile, &id_token, &audiences, &nonce).await?;
+    let cache = context.db()?.cache();
+    let claims = id_token::verify(&cache, &profile, &id_token, &audiences, &nonce).await?;
     let claim = |name: &str| claims.get(name).and_then(Json::as_str).unwrap_or_default();
     let uid = claim("sub");
     let email = claim("email");
