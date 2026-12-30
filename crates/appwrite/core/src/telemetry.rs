@@ -577,7 +577,8 @@ pub struct Accessed {
     pub mode: &'static str,
     /// PHP answered it ([`crate::fallback`]).
     pub forwarded: bool,
-    /// The error type of an error this process answered (`ErrorType::name`).
+    /// The error type of an error this process answered (`ErrorType::name`); the line leaves it
+    /// out when PHP answered.
     pub error: Option<&'static str>,
 }
 
@@ -642,7 +643,8 @@ pub fn log_access(access: &Access<'_>, sample: f64) {
         return;
     }
     let duration_ms = (access.duration.as_secs_f64() * 1_000_000.0).round() / 1_000.0;
-    let error = accessed.error.filter(|_| access.status >= 400);
+    // PHP's answer keeps the error kind of this process's refusal, not PHP's own.
+    let error = accessed.error.filter(|_| access.status >= 400 && !accessed.forwarded);
     let resources = &accessed.resources;
     tracing::info!(
         request.id = access.id,
@@ -1659,6 +1661,9 @@ mod tests {
         assert_eq!(fields["error.type"], "user_unauthorized");
         assert!(!json_line(&access(&refused)).contains_key("error.type"), "a success has none");
         assert!(!json_line(&Access { status: 500, ..access(&accessed()) }).contains_key("error.type"));
+        // PHP's error keeps the kind of the refusal it was sent on for: not PHP's own.
+        let forwarded = Accessed { error: Some("general_not_implemented"), forwarded: true, ..accessed() };
+        assert!(!json_line(&Access { status: 404, ..access(&forwarded) }).contains_key("error.type"));
     }
 
     /// The containers its path names are written, so a client's reads can be counted by
