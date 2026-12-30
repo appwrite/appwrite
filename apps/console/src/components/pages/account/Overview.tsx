@@ -51,6 +51,7 @@ import { ImageFilePicker } from '@/components/global/shared/ImageFilePicker'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
 import { bumpUserPhotoVersion } from '@/lib/user-photo'
+import { isBreachedPasswordError } from '@/lib/utils/breached-password'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { AuthenticatorType, AuthenticationFactor } from '@appwrite.io/console'
 import { Link } from '@tanstack/react-router'
@@ -483,9 +484,15 @@ export function UpdatePasswordSection() {
       toast.success(t('Password has been updated'))
     },
     onError: (error: Error) => {
+      // Shown on the new password field instead
+      if (isBreachedPasswordError(error)) return
       toast.error(error.message || t('Failed to update password'))
     },
   })
+
+  const newPasswordBreached = isBreachedPasswordError(
+    updatePasswordMutation.error,
+  )
 
   const isDisabled =
     !newPassword || !oldPassword || updatePasswordMutation.isPending
@@ -510,7 +517,7 @@ export function UpdatePasswordSection() {
           {passwordPwned === true && (
             <Badge variant="error" className="text-[10px] shrink-0 gap-1">
               <ShieldAlert className="h-3 w-3" />
-              {t('breached')}
+              {t('Change needed')}
             </Badge>
           )}
         </div>
@@ -521,13 +528,13 @@ export function UpdatePasswordSection() {
           {passwordPwned === true && (
             <p className="text-[13px] text-red-600 dark:text-red-400 mb-3">
               {t(
-                'This password was found in a known data breach. Change it as soon as possible.',
+                'Your password was found in a known data breach. Change it here and anywhere else you use it.',
               )}
             </p>
           )}
           <p className="text-[13px] text-muted-foreground mb-3">
             {t(
-              'Change your account password. Includes link to password recovery if forgotten.',
+              "Change the password you use to sign in. If you don't remember the current one, reset it by email.",
             )}
           </p>
           {typeof passwordPwned !== 'boolean' && (
@@ -537,7 +544,7 @@ export function UpdatePasswordSection() {
           )}
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="old-password">{t('Old password')}</Label>
+              <Label htmlFor="old-password">{t('Current password')}</Label>
               <Input
                 id="old-password"
                 name="current-password"
@@ -560,11 +567,29 @@ export function UpdatePasswordSection() {
                 autoComplete="new-password"
                 placeholder={t('Enter password')}
                 value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
+                onChange={(e) => {
+                  setNewPassword(e.target.value)
+                  if (newPasswordBreached) updatePasswordMutation.reset()
+                }}
+                aria-invalid={newPasswordBreached}
+                aria-describedby={
+                  newPasswordBreached ? 'new-password-error' : undefined
+                }
                 disabled={updatePasswordMutation.isPending || zeroLocked}
                 className="h-9 max-w-sm border-border bg-background text-[13px] text-foreground placeholder:text-muted-foreground focus:border-border focus:ring-0"
                 required
               />
+              {newPasswordBreached && (
+                <p
+                  id="new-password-error"
+                  role="alert"
+                  className="text-[13px] text-red-600 dark:text-red-400"
+                >
+                  {t(
+                    'This password was found in a known data breach. Choose a different one.',
+                  )}
+                </p>
+              )}
             </div>
             <div className="text-sm">
               <Link
