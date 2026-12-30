@@ -6059,13 +6059,96 @@ final class VideosCustomServerTest extends Scope
         return \str_pad(\bin2hex(\substr($box, 25, \ord($box[24]))), 32, '0');
     }
 
-    private function download(string $url): string
+    /**
+     * @param array<string, string>|null $headers Who asks. The project's key, when not said.
+     */
+    private function download(string $url, ?array $headers = null): string
     {
         $path = \str_starts_with($url, '/v1/') ? \substr($url, 3) : $url;
-        $response = $this->client->call(Client::METHOD_GET, $path, $this->headers(), decode: false);
+        $response = $this->client->call(Client::METHOD_GET, $path, $headers ?? $this->headers(), decode: false);
         $this->assertSame(200, $response['headers']['status-code'], $url);
 
         return (string) $response['body'];
+    }
+
+    /**
+     * Every track of a manifest, whole: the init segment and all the media
+     * segments of its first representation, joined as a device buffers them
+     * and fetched by whoever $headers say is asking.
+     *
+     * @param array<string, string> $headers
+     * @return array<string, string> The bytes of each track, by content type.
+     */
+    private function tracks(\DOMDocument $mpd, array $headers): array
+    {
+        $tracks = [];
+
+        foreach ($mpd->getElementsByTagName('AdaptationSet') as $set) {
+            $type = $set->getAttribute('contentType');
+
+            if ($type !== 'video' && $type !== 'audio') {
+                continue;
+            }
+
+            $representation = $set->getElementsByTagName('Representation')->item(0);
+            $this->assertInstanceOf(\DOMElement::class, $representation);
+
+            $base = \trim((string) $representation->getElementsByTagName('BaseURL')->item(0)?->textContent);
+            $track = $this->download($base . $representation->getElementsByTagName('Initialization')->item(0)?->getAttribute('sourceURL'), $headers);
+
+            foreach ($representation->getElementsByTagName('SegmentURL') as $segment) {
+                $track .= $this->download($base . $segment->getAttribute('media'), $headers);
+            }
+
+            $tracks[$type] = $track;
+        }
+
+        return $tracks;
+    }
+
+    /**
+     * Plays a track as a device does once it holds $key: every segment,
+     * decoded. `seconds` is how much of it came out, and `errors` what ffmpeg
+     * said on the way, which is nothing when the key opens the track.
+     *
+     * @return array{seconds: float, errors: string}
+     */
+    private function play(string $track, ?string $key): array
+    {
+        $command = ['docker', 'exec', '-i', 'appwrite-worker-videos', 'ffmpeg', '-v', 'error', '-nostats', '-progress', 'pipe:1'];
+
+        if ($key !== null) {
+            \array_push($command, '-decryption_key', $key);
+        }
+
+        \array_push($command, '-i', 'pipe:0', '-f', 'null', '-');
+
+        // As decode() does: the track is written whole, and nothing reads what
+        // ffmpeg says until it has ended.
+        $progress = (string) \tempnam(\sys_get_temp_dir(), 'play');
+        $errors = (string) \tempnam(\sys_get_temp_dir(), 'play');
+        $process = \proc_open($command, [0 => ['pipe', 'r'], 1 => ['file', $progress, 'w'], 2 => ['file', $errors, 'w']], $pipes);
+        $this->assertIsResource($process);
+
+        try {
+            @\fwrite($pipes[0], $track);
+            \fclose($pipes[0]);
+            \proc_close($process);
+
+            // ffmpeg reports how far it got as `out_time_us`, in microseconds.
+            $seconds = 0.0;
+
+            foreach (\explode("\n", (string) \file_get_contents($progress)) as $line) {
+                if (\str_starts_with($line, 'out_time_us=')) {
+                    $seconds = \max($seconds, (int) \substr($line, 12) / 1_000_000);
+                }
+            }
+
+            return ['seconds' => $seconds, 'errors' => (string) \file_get_contents($errors)];
+        } finally {
+            @\unlink($progress);
+            @\unlink($errors);
+        }
     }
 
     /**
@@ -6303,6 +6386,107 @@ final class VideosCustomServerTest extends Scope
         $fairplay = $this->license($videoId, 'cmaf', 'fairplay', "spc\x01request", decode: true);
         $this->assertSame(409, $fairplay['headers']['status-code']);
         $this->assertSame('video_protection_unavailable', $fairplay['body']['type']);
+    }
+
+    /**
+     * The whole way a protected video goes, each step taken by whoever takes
+     * it in production. The project's key connects Axinom and marks a video
+     * protected, the worker encrypts it, and a viewer's player is given the
+     * manifest and nothing else: it asks the licence URL the manifest names,
+     * as the manifest writes it, and plays every segment with the key the
+     * licence carries. Whoever may not read the video is shown neither, and
+     * the segments play nothing by themselves.
+     */
+    public function testAVideoMarkedProtectedPlaysForTheViewerWhoIsLicensed(): void
+    {
+        $this->clearProviders();
+        $this->connectAxinom(['widevine']);
+
+        $projectId = $this->getProject()['$id'];
+        $viewer = $this->getUser();
+
+        // The project's part: a video one user may watch, marked protected before it is encoded.
+        $video = $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+            'permissions' => [Permission::read(Role::user($viewer['$id']))],
+        ]);
+        $this->assertSame(201, $video['headers']['status-code'], \json_encode($video['body']) ?: '');
+        $this->assertSame('none', $video['body']['protection']);
+
+        $videoId = $video['body']['$id'];
+        // A video's duration is in milliseconds.
+        $duration = $this->waitForVideoProbed($videoId)['duration'] / 1000;
+        $this->assertGreaterThan(0.0, $duration);
+
+        $marked = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->headers(), ['protection' => 'drm']);
+        $this->assertSame(200, $marked['headers']['status-code'], \json_encode($marked['body']) ?: '');
+        $this->assertSame('drm', $marked['body']['protection']);
+
+        $renditionId = $this->readyRendition($videoId, 'cmaf');
+        $rendition = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/renditions/' . $renditionId, $this->headers());
+        $this->assertSame('cbcs', $rendition['body']['encryption']);
+
+        // The viewer's part. A player in a browser sends the page's origin and
+        // the session cookie; the project is named in each URL it is given.
+        $browser = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $viewer['session'],
+        ];
+        $manifest = '/videos/' . $videoId . '/outputs/cmaf/master.mpd?project=' . $projectId;
+
+        $response = $this->client->call(Client::METHOD_GET, $manifest, $browser, decode: false);
+        $this->assertSame(200, $response['headers']['status-code'], (string) $response['body']);
+
+        $mpd = new \DOMDocument();
+        $this->assertTrue($mpd->loadXML((string) $response['body']));
+
+        $widevine = $this->protection($mpd)[self::WIDEVINE] ?? null;
+        $this->assertInstanceOf(\DOMElement::class, $widevine, 'Axinom licenses Widevine, so the manifest signals it');
+        $this->assertArrayNotHasKey(self::PLAYREADY, $this->protection($mpd), 'nobody licenses PlayReady here');
+
+        // The licence URL is used as the manifest writes it, on the endpoint the viewer reached.
+        $laurl = \trim((string) $widevine->getElementsByTagNameNS('https://dashif.org/CPS', 'Laurl')->item(0)?->textContent);
+        $endpoint = $this->client->getEndpoint();
+        $this->assertStringStartsWith($endpoint . '/videos/' . $videoId . '/outputs/cmaf/licenses/widevine?', $laurl);
+        $licenses = \substr($laurl, \strlen($endpoint));
+
+        // What the device's DRM module wrote is opaque to everyone but the licence service.
+        $challenge = "\x08\x01" . \random_bytes(64);
+        $licence = $this->client->call(Client::METHOD_POST, $licenses, \array_merge($browser, ['content-type' => 'application/octet-stream']), $challenge, decode: false);
+        $this->assertSame(200, $licence['headers']['status-code'], (string) $licence['body']);
+        $this->assertSame('no-store', $licence['headers']['cache-control']);
+
+        // The mock tenant answers with what it was handed: the device's request,
+        // and the key it read from the message signed for it.
+        $answer = \explode(' ', (string) $licence['body']);
+        $this->assertCount(5, $answer, (string) $licence['body']);
+        [$system, $kid, $key, $asked, $seconds] = $answer;
+        $this->assertSame(['widevine', $this->kid($mpd), \bin2hex($challenge), '3600'], [$system, $kid, $asked, $seconds]);
+
+        // Playing it: every segment of every track, fetched as the viewer.
+        $tracks = $this->tracks($mpd, $browser);
+        $this->assertArrayHasKey('video', $tracks);
+
+        foreach ($tracks as $type => $track) {
+            $played = $this->play($track, $key);
+            $this->assertSame('', $played['errors'], 'the licensed key decodes the whole ' . $type . ' track');
+            $this->assertEqualsWithDelta($duration, $played['seconds'], 1.0, 'the ' . $type . ' track plays to its end');
+
+            $this->assertNotSame('', $this->play($track, null)['errors'], 'without the licence the ' . $type . ' track decodes to nothing');
+            $this->assertNotSame('', $this->play($track, \str_repeat('0', 32))['errors'], 'another key does not open the ' . $type . ' track');
+        }
+
+        // Anyone else on the same site: no manifest, and no licence from the URL the viewer used.
+        $guest = ['origin' => 'http://localhost'];
+
+        $hidden = $this->client->call(Client::METHOD_GET, $manifest, $guest);
+        $this->assertSame(404, $hidden['headers']['status-code']);
+
+        $refused = $this->client->call(Client::METHOD_POST, $licenses, \array_merge($guest, ['content-type' => 'application/octet-stream']), $challenge);
+        $this->assertSame(404, $refused['headers']['status-code']);
+        $this->assertSame('video_not_found', $refused['body']['type']);
     }
 
     public function testATenantThatRefusesIsAFailure(): void
