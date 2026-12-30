@@ -1,3 +1,4 @@
+import { jaErrorsDictionary } from './errors'
 import { jaDatabasesDictionary } from './databases'
 import { jaMongoDictionary } from './mongodb'
 import { jaSitesDictionary } from './sites'
@@ -48,4 +49,5 @@ export const jaDictionary: Record<string, string> = {
   ...jaOnboardingDictionary,
   ...jaSandboxesDictionary,
   ...jaAIDictionary,
+  ...jaErrorsDictionary,
 }

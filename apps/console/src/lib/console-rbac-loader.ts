@@ -21,6 +21,7 @@ import {
   canShowVideoSettings,
   canShowTopicSettingsTab,
   canWriteMonitors,
+  canWriteErrors,
   canAccessOrgSettingsOverview,
   canAccessOrgDomains,
   canShowOrgApiKeysSettings,
@@ -244,6 +245,16 @@ export async function canAccessMonitorSettings(
   const access = await getProjectAccess(queryClient, projectId)
   if (!access) return true
   return canWriteMonitors(access, getActiveProfileFeatures())
+}
+
+/** An issue's Settings, for members who can change issues. */
+export async function canAccessIssueSettings(
+  queryClient: QueryClient,
+  projectId: string,
+): Promise<boolean> {
+  const access = await getProjectAccess(queryClient, projectId)
+  if (!access) return true
+  return canWriteErrors(access, getActiveProfileFeatures())
 }
 
 /** Organization Settings overview (owner-only). */

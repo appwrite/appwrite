@@ -1817,6 +1817,14 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
+                'Errors',
+                'Show the Errors product (issues grouped from the error events apps send, their events, tags and releases) in projects.',
+                'errors',
+                profileId,
+                features.errors,
+                { category: 'Products' },
+              ),
+              createProfileFeatureFlagItem(
                 'Function frameworks',
                 'Show the framework picker (Express, NestJS, Flask, Django) when creating a function, the Framework settings card, and framework badges.',
                 'functionFrameworks',
@@ -2121,6 +2129,7 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     profileId,
     features.sandboxes,
     features.ai,
+    features.errors,
     features.functionFrameworks,
     features.uptime,
     features.nativeDbsMongo,

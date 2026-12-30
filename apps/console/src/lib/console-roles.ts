@@ -43,6 +43,8 @@ export const DEFAULT_SCOPES = [
   'reviews.write',
   'sandboxes.read',
   'sandboxes.write',
+  'errors.read',
+  'errors.write',
   'ai.generations.read',
   'ai.generations.write',
   'ai.guardrails.read',
@@ -80,6 +82,7 @@ export type ConsoleAccess = {
   canSeeVideos: boolean
   canSeeReviews: boolean
   canSeeSandboxes: boolean
+  canSeeErrors: boolean
   canSeeAIGenerations: boolean
   canSeeAIGuardrails: boolean
   canSeeAIProviders: boolean
@@ -109,6 +112,7 @@ export type ConsoleAccess = {
   canWriteVideoProfiles: boolean
   canWriteReviews: boolean
   canWriteSandboxes: boolean
+  canWriteErrors: boolean
   canWriteAIGenerations: boolean
   canWriteAIGuardrails: boolean
   canWriteAIProviders: boolean
@@ -148,6 +152,7 @@ export function deriveAccessFromRolesScopes(
     canSeeVideos: hasVideoScopes ? has('videos.read') : has('buckets.read'),
     canSeeReviews: has('reviews.read'),
     canSeeSandboxes: has('sandboxes.read'),
+    canSeeErrors: has('errors.read'),
     canSeeAIGenerations: has('ai.generations.read'),
     canSeeAIGuardrails: has('ai.guardrails.read'),
     canSeeAIProviders: has('ai.providers.read'),
@@ -182,6 +187,7 @@ export function deriveAccessFromRolesScopes(
         : has('buckets.write'),
     canWriteReviews: has('reviews.write'),
     canWriteSandboxes: has('sandboxes.write'),
+    canWriteErrors: has('errors.write'),
     canWriteAIGenerations: has('ai.generations.write'),
     canWriteAIGuardrails: has('ai.guardrails.write'),
     canWriteAIProviders: has('ai.providers.write'),

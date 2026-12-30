@@ -223,6 +223,7 @@ import { Route as PublicProjectsProjectIdApiKeysRouteImport } from './routes/_pu
 import { Route as PublicProjectsProjectIdAppsRouteImport } from './routes/_public/projects.$projectId.apps'
 import { Route as PublicProjectsProjectIdAuthRouteImport } from './routes/_public/projects.$projectId.auth'
 import { Route as PublicProjectsProjectIdDatabasesRouteImport } from './routes/_public/projects.$projectId.databases'
+import { Route as PublicProjectsProjectIdErrorsRouteImport } from './routes/_public/projects.$projectId.errors'
 import { Route as PublicProjectsProjectIdExplorerRouteImport } from './routes/_public/projects.$projectId.explorer'
 import { Route as PublicProjectsProjectIdFirewallRouteImport } from './routes/_public/projects.$projectId.firewall'
 import { Route as PublicProjectsProjectIdFunctionsRouteImport } from './routes/_public/projects.$projectId.functions'
@@ -282,6 +283,8 @@ import { Route as PublicProjectsProjectIdDatabasesIndexRouteImport } from './rou
 import { Route as PublicProjectsProjectIdDatabasesDatabaseIdRouteImport } from './routes/_public/projects.$projectId.databases.$databaseId'
 import { Route as PublicProjectsProjectIdDatabasesCreateRouteImport } from './routes/_public/projects.$projectId.databases.create'
 import { Route as PublicProjectsProjectIdEnvironmentsCreateRouteImport } from './routes/_public/projects.$projectId.environments.create'
+import { Route as PublicProjectsProjectIdErrorsIndexRouteImport } from './routes/_public/projects.$projectId.errors.index'
+import { Route as PublicProjectsProjectIdErrorsIssueIdRouteImport } from './routes/_public/projects.$projectId.errors_.$issueId'
 import { Route as PublicProjectsProjectIdFirewallIndexRouteImport } from './routes/_public/projects.$projectId.firewall.index'
 import { Route as PublicProjectsProjectIdFirewallCreateRouteImport } from './routes/_public/projects.$projectId.firewall.create'
 import { Route as PublicProjectsProjectIdFirewallFunctionsRouteImport } from './routes/_public/projects.$projectId.firewall.functions'
@@ -374,6 +377,10 @@ import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdRouteImport } 
 import { Route as PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteImport } from './routes/_public/projects.$projectId.databases.mongo.$databaseId'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId'
 import { Route as PublicProjectsProjectIdDatabasesPostgresDatabaseIdRouteImport } from './routes/_public/projects.$projectId.databases.postgres.$databaseId'
+import { Route as PublicProjectsProjectIdErrorsIssueIdIndexRouteImport } from './routes/_public/projects.$projectId.errors_.$issueId.index'
+import { Route as PublicProjectsProjectIdErrorsIssueIdEventsRouteImport } from './routes/_public/projects.$projectId.errors_.$issueId.events'
+import { Route as PublicProjectsProjectIdErrorsIssueIdSettingsRouteImport } from './routes/_public/projects.$projectId.errors_.$issueId.settings'
+import { Route as PublicProjectsProjectIdErrorsIssueIdTagsRouteImport } from './routes/_public/projects.$projectId.errors_.$issueId.tags'
 import { Route as PublicProjectsProjectIdFunctionsFunctionIdIndexRouteImport } from './routes/_public/projects.$projectId.functions.$functionId.index'
 import { Route as PublicProjectsProjectIdFunctionsFunctionIdDeploymentsRouteImport } from './routes/_public/projects.$projectId.functions.$functionId.deployments'
 import { Route as PublicProjectsProjectIdFunctionsFunctionIdDomainsRouteImport } from './routes/_public/projects.$projectId.functions.$functionId.domains'
@@ -1728,6 +1735,12 @@ const PublicProjectsProjectIdDatabasesRoute =
     path: '/databases',
     getParentRoute: () => PublicProjectsProjectIdRoute,
   } as any)
+const PublicProjectsProjectIdErrorsRoute =
+  PublicProjectsProjectIdErrorsRouteImport.update({
+    id: '/errors',
+    path: '/errors',
+    getParentRoute: () => PublicProjectsProjectIdRoute,
+  } as any)
 const PublicProjectsProjectIdExplorerRoute =
   PublicProjectsProjectIdExplorerRouteImport.update({
     id: '/explorer',
@@ -2080,6 +2093,18 @@ const PublicProjectsProjectIdEnvironmentsCreateRoute =
   PublicProjectsProjectIdEnvironmentsCreateRouteImport.update({
     id: '/environments/create',
     path: '/environments/create',
+    getParentRoute: () => PublicProjectsProjectIdRoute,
+  } as any)
+const PublicProjectsProjectIdErrorsIndexRoute =
+  PublicProjectsProjectIdErrorsIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => PublicProjectsProjectIdErrorsRoute,
+  } as any)
+const PublicProjectsProjectIdErrorsIssueIdRoute =
+  PublicProjectsProjectIdErrorsIssueIdRouteImport.update({
+    id: '/errors_/$issueId',
+    path: '/errors/$issueId',
     getParentRoute: () => PublicProjectsProjectIdRoute,
   } as any)
 const PublicProjectsProjectIdFirewallIndexRoute =
@@ -2633,6 +2658,30 @@ const PublicProjectsProjectIdDatabasesPostgresDatabaseIdRoute =
     id: '/postgres/$databaseId',
     path: '/postgres/$databaseId',
     getParentRoute: () => PublicProjectsProjectIdDatabasesRoute,
+  } as any)
+const PublicProjectsProjectIdErrorsIssueIdIndexRoute =
+  PublicProjectsProjectIdErrorsIssueIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => PublicProjectsProjectIdErrorsIssueIdRoute,
+  } as any)
+const PublicProjectsProjectIdErrorsIssueIdEventsRoute =
+  PublicProjectsProjectIdErrorsIssueIdEventsRouteImport.update({
+    id: '/events',
+    path: '/events',
+    getParentRoute: () => PublicProjectsProjectIdErrorsIssueIdRoute,
+  } as any)
+const PublicProjectsProjectIdErrorsIssueIdSettingsRoute =
+  PublicProjectsProjectIdErrorsIssueIdSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () => PublicProjectsProjectIdErrorsIssueIdRoute,
+  } as any)
+const PublicProjectsProjectIdErrorsIssueIdTagsRoute =
+  PublicProjectsProjectIdErrorsIssueIdTagsRouteImport.update({
+    id: '/tags',
+    path: '/tags',
+    getParentRoute: () => PublicProjectsProjectIdErrorsIssueIdRoute,
   } as any)
 const PublicProjectsProjectIdFunctionsFunctionIdIndexRoute =
   PublicProjectsProjectIdFunctionsFunctionIdIndexRouteImport.update({
@@ -4441,6 +4490,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/apps': typeof PublicProjectsProjectIdAppsRouteWithChildren
   '/projects/$projectId/auth': typeof PublicProjectsProjectIdAuthRouteWithChildren
   '/projects/$projectId/databases': typeof PublicProjectsProjectIdDatabasesRouteWithChildren
+  '/projects/$projectId/errors': typeof PublicProjectsProjectIdErrorsRouteWithChildren
   '/projects/$projectId/explorer': typeof PublicProjectsProjectIdExplorerRoute
   '/projects/$projectId/firewall': typeof PublicProjectsProjectIdFirewallRouteWithChildren
   '/projects/$projectId/functions': typeof PublicProjectsProjectIdFunctionsRouteWithChildren
@@ -4497,6 +4547,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/databases/$databaseId': typeof PublicProjectsProjectIdDatabasesDatabaseIdRoute
   '/projects/$projectId/databases/create': typeof PublicProjectsProjectIdDatabasesCreateRoute
   '/projects/$projectId/environments/create': typeof PublicProjectsProjectIdEnvironmentsCreateRoute
+  '/projects/$projectId/errors/$issueId': typeof PublicProjectsProjectIdErrorsIssueIdRouteWithChildren
   '/projects/$projectId/firewall/create': typeof PublicProjectsProjectIdFirewallCreateRoute
   '/projects/$projectId/firewall/functions': typeof PublicProjectsProjectIdFirewallFunctionsRoute
   '/projects/$projectId/firewall/sites': typeof PublicProjectsProjectIdFirewallSitesRoute
@@ -4541,6 +4592,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/ai/': typeof PublicProjectsProjectIdAiIndexRoute
   '/projects/$projectId/auth/': typeof PublicProjectsProjectIdAuthIndexRoute
   '/projects/$projectId/databases/': typeof PublicProjectsProjectIdDatabasesIndexRoute
+  '/projects/$projectId/errors/': typeof PublicProjectsProjectIdErrorsIndexRoute
   '/projects/$projectId/firewall/': typeof PublicProjectsProjectIdFirewallIndexRoute
   '/projects/$projectId/functions/': typeof PublicProjectsProjectIdFunctionsIndexRoute
   '/projects/$projectId/messaging/': typeof PublicProjectsProjectIdMessagingIndexRoute
@@ -4588,6 +4640,9 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/databases/mongo/$databaseId': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteWithChildren
   '/projects/$projectId/databases/mysql/$databaseId': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdRouteWithChildren
   '/projects/$projectId/databases/postgres/$databaseId': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdRouteWithChildren
+  '/projects/$projectId/errors/$issueId/events': typeof PublicProjectsProjectIdErrorsIssueIdEventsRoute
+  '/projects/$projectId/errors/$issueId/settings': typeof PublicProjectsProjectIdErrorsIssueIdSettingsRoute
+  '/projects/$projectId/errors/$issueId/tags': typeof PublicProjectsProjectIdErrorsIssueIdTagsRoute
   '/projects/$projectId/functions/$functionId/deployments': typeof PublicProjectsProjectIdFunctionsFunctionIdDeploymentsRouteWithChildren
   '/projects/$projectId/functions/$functionId/domains': typeof PublicProjectsProjectIdFunctionsFunctionIdDomainsRouteWithChildren
   '/projects/$projectId/functions/$functionId/executions': typeof PublicProjectsProjectIdFunctionsFunctionIdExecutionsRoute
@@ -4638,6 +4693,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/ai/providers/': typeof PublicProjectsProjectIdAiProvidersIndexRoute
   '/projects/$projectId/analytics/$propertyId/': typeof PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute
   '/projects/$projectId/auth/users/': typeof PublicProjectsProjectIdAuthUsersIndexRoute
+  '/projects/$projectId/errors/$issueId/': typeof PublicProjectsProjectIdErrorsIssueIdIndexRoute
   '/projects/$projectId/functions/$functionId/': typeof PublicProjectsProjectIdFunctionsFunctionIdIndexRoute
   '/projects/$projectId/functions/create/': typeof PublicProjectsProjectIdFunctionsCreateIndexRoute
   '/projects/$projectId/messaging/$messageId/': typeof PublicProjectsProjectIdMessagingMessageIdIndexRoute
@@ -5082,6 +5138,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/ai': typeof PublicProjectsProjectIdAiIndexRoute
   '/projects/$projectId/auth': typeof PublicProjectsProjectIdAuthIndexRoute
   '/projects/$projectId/databases': typeof PublicProjectsProjectIdDatabasesIndexRoute
+  '/projects/$projectId/errors': typeof PublicProjectsProjectIdErrorsIndexRoute
   '/projects/$projectId/firewall': typeof PublicProjectsProjectIdFirewallIndexRoute
   '/projects/$projectId/functions': typeof PublicProjectsProjectIdFunctionsIndexRoute
   '/projects/$projectId/messaging': typeof PublicProjectsProjectIdMessagingIndexRoute
@@ -5124,6 +5181,9 @@ export interface FileRoutesByTo {
   '/projects/$projectId/auth/policies/users': typeof PublicProjectsProjectIdAuthPoliciesUsersRoute
   '/projects/$projectId/auth/teams/$teamId': typeof PublicProjectsProjectIdAuthTeamsTeamIdRouteWithChildren
   '/projects/$projectId/auth/users/$userId': typeof PublicProjectsProjectIdAuthUsersUserIdRouteWithChildren
+  '/projects/$projectId/errors/$issueId/events': typeof PublicProjectsProjectIdErrorsIssueIdEventsRoute
+  '/projects/$projectId/errors/$issueId/settings': typeof PublicProjectsProjectIdErrorsIssueIdSettingsRoute
+  '/projects/$projectId/errors/$issueId/tags': typeof PublicProjectsProjectIdErrorsIssueIdTagsRoute
   '/projects/$projectId/functions/$functionId/executions': typeof PublicProjectsProjectIdFunctionsFunctionIdExecutionsRoute
   '/projects/$projectId/functions/$functionId/firewall': typeof PublicProjectsProjectIdFunctionsFunctionIdFirewallRoute
   '/projects/$projectId/functions/$functionId/reviews': typeof PublicProjectsProjectIdFunctionsFunctionIdReviewsRoute
@@ -5165,6 +5225,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/ai/providers': typeof PublicProjectsProjectIdAiProvidersIndexRoute
   '/projects/$projectId/analytics/$propertyId': typeof PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute
   '/projects/$projectId/auth/users': typeof PublicProjectsProjectIdAuthUsersIndexRoute
+  '/projects/$projectId/errors/$issueId': typeof PublicProjectsProjectIdErrorsIssueIdIndexRoute
   '/projects/$projectId/functions/$functionId': typeof PublicProjectsProjectIdFunctionsFunctionIdIndexRoute
   '/projects/$projectId/functions/create': typeof PublicProjectsProjectIdFunctionsCreateIndexRoute
   '/projects/$projectId/messaging/$messageId': typeof PublicProjectsProjectIdMessagingMessageIdIndexRoute
@@ -5548,6 +5609,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/apps': typeof PublicProjectsProjectIdAppsRouteWithChildren
   '/_public/projects/$projectId/auth': typeof PublicProjectsProjectIdAuthRouteWithChildren
   '/_public/projects/$projectId/databases': typeof PublicProjectsProjectIdDatabasesRouteWithChildren
+  '/_public/projects/$projectId/errors': typeof PublicProjectsProjectIdErrorsRouteWithChildren
   '/_public/projects/$projectId/explorer': typeof PublicProjectsProjectIdExplorerRoute
   '/_public/projects/$projectId/firewall': typeof PublicProjectsProjectIdFirewallRouteWithChildren
   '/_public/projects/$projectId/functions': typeof PublicProjectsProjectIdFunctionsRouteWithChildren
@@ -5604,6 +5666,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/databases/$databaseId': typeof PublicProjectsProjectIdDatabasesDatabaseIdRoute
   '/_public/projects/$projectId/databases/create': typeof PublicProjectsProjectIdDatabasesCreateRoute
   '/_public/projects/$projectId/environments/create': typeof PublicProjectsProjectIdEnvironmentsCreateRoute
+  '/_public/projects/$projectId/errors_/$issueId': typeof PublicProjectsProjectIdErrorsIssueIdRouteWithChildren
   '/_public/projects/$projectId/firewall/create': typeof PublicProjectsProjectIdFirewallCreateRoute
   '/_public/projects/$projectId/firewall/functions': typeof PublicProjectsProjectIdFirewallFunctionsRoute
   '/_public/projects/$projectId/firewall/sites': typeof PublicProjectsProjectIdFirewallSitesRoute
@@ -5648,6 +5711,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/ai/': typeof PublicProjectsProjectIdAiIndexRoute
   '/_public/projects/$projectId/auth/': typeof PublicProjectsProjectIdAuthIndexRoute
   '/_public/projects/$projectId/databases/': typeof PublicProjectsProjectIdDatabasesIndexRoute
+  '/_public/projects/$projectId/errors/': typeof PublicProjectsProjectIdErrorsIndexRoute
   '/_public/projects/$projectId/firewall/': typeof PublicProjectsProjectIdFirewallIndexRoute
   '/_public/projects/$projectId/functions/': typeof PublicProjectsProjectIdFunctionsIndexRoute
   '/_public/projects/$projectId/messaging/': typeof PublicProjectsProjectIdMessagingIndexRoute
@@ -5695,6 +5759,9 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/databases/mongo/$databaseId': typeof PublicProjectsProjectIdDatabasesMongoDatabaseIdRouteWithChildren
   '/_public/projects/$projectId/databases/mysql/$databaseId': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdRouteWithChildren
   '/_public/projects/$projectId/databases/postgres/$databaseId': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdRouteWithChildren
+  '/_public/projects/$projectId/errors_/$issueId/events': typeof PublicProjectsProjectIdErrorsIssueIdEventsRoute
+  '/_public/projects/$projectId/errors_/$issueId/settings': typeof PublicProjectsProjectIdErrorsIssueIdSettingsRoute
+  '/_public/projects/$projectId/errors_/$issueId/tags': typeof PublicProjectsProjectIdErrorsIssueIdTagsRoute
   '/_public/projects/$projectId/functions/$functionId/deployments': typeof PublicProjectsProjectIdFunctionsFunctionIdDeploymentsRouteWithChildren
   '/_public/projects/$projectId/functions/$functionId/domains': typeof PublicProjectsProjectIdFunctionsFunctionIdDomainsRouteWithChildren
   '/_public/projects/$projectId/functions/$functionId/executions': typeof PublicProjectsProjectIdFunctionsFunctionIdExecutionsRoute
@@ -5745,6 +5812,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/ai/providers/': typeof PublicProjectsProjectIdAiProvidersIndexRoute
   '/_public/projects/$projectId/analytics/$propertyId/': typeof PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute
   '/_public/projects/$projectId/auth/users/': typeof PublicProjectsProjectIdAuthUsersIndexRoute
+  '/_public/projects/$projectId/errors_/$issueId/': typeof PublicProjectsProjectIdErrorsIssueIdIndexRoute
   '/_public/projects/$projectId/functions/$functionId/': typeof PublicProjectsProjectIdFunctionsFunctionIdIndexRoute
   '/_public/projects/$projectId/functions/create/': typeof PublicProjectsProjectIdFunctionsCreateIndexRoute
   '/_public/projects/$projectId/messaging/$messageId/': typeof PublicProjectsProjectIdMessagingMessageIdIndexRoute
@@ -6133,6 +6201,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/apps'
     | '/projects/$projectId/auth'
     | '/projects/$projectId/databases'
+    | '/projects/$projectId/errors'
     | '/projects/$projectId/explorer'
     | '/projects/$projectId/firewall'
     | '/projects/$projectId/functions'
@@ -6189,6 +6258,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/$databaseId'
     | '/projects/$projectId/databases/create'
     | '/projects/$projectId/environments/create'
+    | '/projects/$projectId/errors/$issueId'
     | '/projects/$projectId/firewall/create'
     | '/projects/$projectId/firewall/functions'
     | '/projects/$projectId/firewall/sites'
@@ -6233,6 +6303,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/ai/'
     | '/projects/$projectId/auth/'
     | '/projects/$projectId/databases/'
+    | '/projects/$projectId/errors/'
     | '/projects/$projectId/firewall/'
     | '/projects/$projectId/functions/'
     | '/projects/$projectId/messaging/'
@@ -6280,6 +6351,9 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/mongo/$databaseId'
     | '/projects/$projectId/databases/mysql/$databaseId'
     | '/projects/$projectId/databases/postgres/$databaseId'
+    | '/projects/$projectId/errors/$issueId/events'
+    | '/projects/$projectId/errors/$issueId/settings'
+    | '/projects/$projectId/errors/$issueId/tags'
     | '/projects/$projectId/functions/$functionId/deployments'
     | '/projects/$projectId/functions/$functionId/domains'
     | '/projects/$projectId/functions/$functionId/executions'
@@ -6330,6 +6404,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/ai/providers/'
     | '/projects/$projectId/analytics/$propertyId/'
     | '/projects/$projectId/auth/users/'
+    | '/projects/$projectId/errors/$issueId/'
     | '/projects/$projectId/functions/$functionId/'
     | '/projects/$projectId/functions/create/'
     | '/projects/$projectId/messaging/$messageId/'
@@ -6774,6 +6849,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/ai'
     | '/projects/$projectId/auth'
     | '/projects/$projectId/databases'
+    | '/projects/$projectId/errors'
     | '/projects/$projectId/firewall'
     | '/projects/$projectId/functions'
     | '/projects/$projectId/messaging'
@@ -6816,6 +6892,9 @@ export interface FileRouteTypes {
     | '/projects/$projectId/auth/policies/users'
     | '/projects/$projectId/auth/teams/$teamId'
     | '/projects/$projectId/auth/users/$userId'
+    | '/projects/$projectId/errors/$issueId/events'
+    | '/projects/$projectId/errors/$issueId/settings'
+    | '/projects/$projectId/errors/$issueId/tags'
     | '/projects/$projectId/functions/$functionId/executions'
     | '/projects/$projectId/functions/$functionId/firewall'
     | '/projects/$projectId/functions/$functionId/reviews'
@@ -6857,6 +6936,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/ai/providers'
     | '/projects/$projectId/analytics/$propertyId'
     | '/projects/$projectId/auth/users'
+    | '/projects/$projectId/errors/$issueId'
     | '/projects/$projectId/functions/$functionId'
     | '/projects/$projectId/functions/create'
     | '/projects/$projectId/messaging/$messageId'
@@ -7239,6 +7319,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/apps'
     | '/_public/projects/$projectId/auth'
     | '/_public/projects/$projectId/databases'
+    | '/_public/projects/$projectId/errors'
     | '/_public/projects/$projectId/explorer'
     | '/_public/projects/$projectId/firewall'
     | '/_public/projects/$projectId/functions'
@@ -7295,6 +7376,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/databases/$databaseId'
     | '/_public/projects/$projectId/databases/create'
     | '/_public/projects/$projectId/environments/create'
+    | '/_public/projects/$projectId/errors_/$issueId'
     | '/_public/projects/$projectId/firewall/create'
     | '/_public/projects/$projectId/firewall/functions'
     | '/_public/projects/$projectId/firewall/sites'
@@ -7339,6 +7421,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/ai/'
     | '/_public/projects/$projectId/auth/'
     | '/_public/projects/$projectId/databases/'
+    | '/_public/projects/$projectId/errors/'
     | '/_public/projects/$projectId/firewall/'
     | '/_public/projects/$projectId/functions/'
     | '/_public/projects/$projectId/messaging/'
@@ -7386,6 +7469,9 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/databases/mongo/$databaseId'
     | '/_public/projects/$projectId/databases/mysql/$databaseId'
     | '/_public/projects/$projectId/databases/postgres/$databaseId'
+    | '/_public/projects/$projectId/errors_/$issueId/events'
+    | '/_public/projects/$projectId/errors_/$issueId/settings'
+    | '/_public/projects/$projectId/errors_/$issueId/tags'
     | '/_public/projects/$projectId/functions/$functionId/deployments'
     | '/_public/projects/$projectId/functions/$functionId/domains'
     | '/_public/projects/$projectId/functions/$functionId/executions'
@@ -7436,6 +7522,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/ai/providers/'
     | '/_public/projects/$projectId/analytics/$propertyId/'
     | '/_public/projects/$projectId/auth/users/'
+    | '/_public/projects/$projectId/errors_/$issueId/'
     | '/_public/projects/$projectId/functions/$functionId/'
     | '/_public/projects/$projectId/functions/create/'
     | '/_public/projects/$projectId/messaging/$messageId/'
@@ -9177,6 +9264,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicProjectsProjectIdDatabasesRouteImport
       parentRoute: typeof PublicProjectsProjectIdRoute
     }
+    '/_public/projects/$projectId/errors': {
+      id: '/_public/projects/$projectId/errors'
+      path: '/errors'
+      fullPath: '/projects/$projectId/errors'
+      preLoaderRoute: typeof PublicProjectsProjectIdErrorsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdRoute
+    }
     '/_public/projects/$projectId/explorer': {
       id: '/_public/projects/$projectId/explorer'
       path: '/explorer'
@@ -9588,6 +9682,20 @@ declare module '@tanstack/react-router' {
       path: '/environments/create'
       fullPath: '/projects/$projectId/environments/create'
       preLoaderRoute: typeof PublicProjectsProjectIdEnvironmentsCreateRouteImport
+      parentRoute: typeof PublicProjectsProjectIdRoute
+    }
+    '/_public/projects/$projectId/errors/': {
+      id: '/_public/projects/$projectId/errors/'
+      path: '/'
+      fullPath: '/projects/$projectId/errors/'
+      preLoaderRoute: typeof PublicProjectsProjectIdErrorsIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdErrorsRoute
+    }
+    '/_public/projects/$projectId/errors_/$issueId': {
+      id: '/_public/projects/$projectId/errors_/$issueId'
+      path: '/errors/$issueId'
+      fullPath: '/projects/$projectId/errors/$issueId'
+      preLoaderRoute: typeof PublicProjectsProjectIdErrorsIssueIdRouteImport
       parentRoute: typeof PublicProjectsProjectIdRoute
     }
     '/_public/projects/$projectId/firewall/': {
@@ -10233,6 +10341,34 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects/$projectId/databases/postgres/$databaseId'
       preLoaderRoute: typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdRouteImport
       parentRoute: typeof PublicProjectsProjectIdDatabasesRoute
+    }
+    '/_public/projects/$projectId/errors_/$issueId/': {
+      id: '/_public/projects/$projectId/errors_/$issueId/'
+      path: '/'
+      fullPath: '/projects/$projectId/errors/$issueId/'
+      preLoaderRoute: typeof PublicProjectsProjectIdErrorsIssueIdIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdErrorsIssueIdRoute
+    }
+    '/_public/projects/$projectId/errors_/$issueId/events': {
+      id: '/_public/projects/$projectId/errors_/$issueId/events'
+      path: '/events'
+      fullPath: '/projects/$projectId/errors/$issueId/events'
+      preLoaderRoute: typeof PublicProjectsProjectIdErrorsIssueIdEventsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdErrorsIssueIdRoute
+    }
+    '/_public/projects/$projectId/errors_/$issueId/settings': {
+      id: '/_public/projects/$projectId/errors_/$issueId/settings'
+      path: '/settings'
+      fullPath: '/projects/$projectId/errors/$issueId/settings'
+      preLoaderRoute: typeof PublicProjectsProjectIdErrorsIssueIdSettingsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdErrorsIssueIdRoute
+    }
+    '/_public/projects/$projectId/errors_/$issueId/tags': {
+      id: '/_public/projects/$projectId/errors_/$issueId/tags'
+      path: '/tags'
+      fullPath: '/projects/$projectId/errors/$issueId/tags'
+      preLoaderRoute: typeof PublicProjectsProjectIdErrorsIssueIdTagsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdErrorsIssueIdRoute
     }
     '/_public/projects/$projectId/functions/$functionId/': {
       id: '/_public/projects/$projectId/functions/$functionId/'
@@ -13128,6 +13264,21 @@ const PublicProjectsProjectIdDatabasesRouteWithChildren =
     PublicProjectsProjectIdDatabasesRouteChildren,
   )
 
+interface PublicProjectsProjectIdErrorsRouteChildren {
+  PublicProjectsProjectIdErrorsIndexRoute: typeof PublicProjectsProjectIdErrorsIndexRoute
+}
+
+const PublicProjectsProjectIdErrorsRouteChildren: PublicProjectsProjectIdErrorsRouteChildren =
+  {
+    PublicProjectsProjectIdErrorsIndexRoute:
+      PublicProjectsProjectIdErrorsIndexRoute,
+  }
+
+const PublicProjectsProjectIdErrorsRouteWithChildren =
+  PublicProjectsProjectIdErrorsRoute._addFileChildren(
+    PublicProjectsProjectIdErrorsRouteChildren,
+  )
+
 interface PublicProjectsProjectIdFirewallRouteChildren {
   PublicProjectsProjectIdFirewallCreateRoute: typeof PublicProjectsProjectIdFirewallCreateRoute
   PublicProjectsProjectIdFirewallFunctionsRoute: typeof PublicProjectsProjectIdFirewallFunctionsRoute
@@ -13767,6 +13918,30 @@ const PublicProjectsProjectIdVideosRouteWithChildren =
     PublicProjectsProjectIdVideosRouteChildren,
   )
 
+interface PublicProjectsProjectIdErrorsIssueIdRouteChildren {
+  PublicProjectsProjectIdErrorsIssueIdEventsRoute: typeof PublicProjectsProjectIdErrorsIssueIdEventsRoute
+  PublicProjectsProjectIdErrorsIssueIdSettingsRoute: typeof PublicProjectsProjectIdErrorsIssueIdSettingsRoute
+  PublicProjectsProjectIdErrorsIssueIdTagsRoute: typeof PublicProjectsProjectIdErrorsIssueIdTagsRoute
+  PublicProjectsProjectIdErrorsIssueIdIndexRoute: typeof PublicProjectsProjectIdErrorsIssueIdIndexRoute
+}
+
+const PublicProjectsProjectIdErrorsIssueIdRouteChildren: PublicProjectsProjectIdErrorsIssueIdRouteChildren =
+  {
+    PublicProjectsProjectIdErrorsIssueIdEventsRoute:
+      PublicProjectsProjectIdErrorsIssueIdEventsRoute,
+    PublicProjectsProjectIdErrorsIssueIdSettingsRoute:
+      PublicProjectsProjectIdErrorsIssueIdSettingsRoute,
+    PublicProjectsProjectIdErrorsIssueIdTagsRoute:
+      PublicProjectsProjectIdErrorsIssueIdTagsRoute,
+    PublicProjectsProjectIdErrorsIssueIdIndexRoute:
+      PublicProjectsProjectIdErrorsIssueIdIndexRoute,
+  }
+
+const PublicProjectsProjectIdErrorsIssueIdRouteWithChildren =
+  PublicProjectsProjectIdErrorsIssueIdRoute._addFileChildren(
+    PublicProjectsProjectIdErrorsIssueIdRouteChildren,
+  )
+
 interface PublicProjectsProjectIdMonitorsMonitorIdSettingsRouteChildren {
   PublicProjectsProjectIdMonitorsMonitorIdSettingsConditionRoute: typeof PublicProjectsProjectIdMonitorsMonitorIdSettingsConditionRoute
   PublicProjectsProjectIdMonitorsMonitorIdSettingsNotificationsRoute: typeof PublicProjectsProjectIdMonitorsMonitorIdSettingsNotificationsRoute
@@ -13984,6 +14159,7 @@ interface PublicProjectsProjectIdRouteChildren {
   PublicProjectsProjectIdAppsRoute: typeof PublicProjectsProjectIdAppsRouteWithChildren
   PublicProjectsProjectIdAuthRoute: typeof PublicProjectsProjectIdAuthRouteWithChildren
   PublicProjectsProjectIdDatabasesRoute: typeof PublicProjectsProjectIdDatabasesRouteWithChildren
+  PublicProjectsProjectIdErrorsRoute: typeof PublicProjectsProjectIdErrorsRouteWithChildren
   PublicProjectsProjectIdExplorerRoute: typeof PublicProjectsProjectIdExplorerRoute
   PublicProjectsProjectIdFirewallRoute: typeof PublicProjectsProjectIdFirewallRouteWithChildren
   PublicProjectsProjectIdFunctionsRoute: typeof PublicProjectsProjectIdFunctionsRouteWithChildren
@@ -14004,6 +14180,7 @@ interface PublicProjectsProjectIdRouteChildren {
   PublicProjectsProjectIdVideosRoute: typeof PublicProjectsProjectIdVideosRouteWithChildren
   PublicProjectsProjectIdIndexRoute: typeof PublicProjectsProjectIdIndexRoute
   PublicProjectsProjectIdEnvironmentsCreateRoute: typeof PublicProjectsProjectIdEnvironmentsCreateRoute
+  PublicProjectsProjectIdErrorsIssueIdRoute: typeof PublicProjectsProjectIdErrorsIssueIdRouteWithChildren
   PublicProjectsProjectIdMonitorsMonitorIdRoute: typeof PublicProjectsProjectIdMonitorsMonitorIdRouteWithChildren
   PublicProjectsProjectIdSitesSiteIdRoute: typeof PublicProjectsProjectIdSitesSiteIdRouteWithChildren
   PublicProjectsProjectIdSitesCreateRoute: typeof PublicProjectsProjectIdSitesCreateRouteWithChildren
@@ -14025,6 +14202,8 @@ const PublicProjectsProjectIdRouteChildren: PublicProjectsProjectIdRouteChildren
       PublicProjectsProjectIdAuthRouteWithChildren,
     PublicProjectsProjectIdDatabasesRoute:
       PublicProjectsProjectIdDatabasesRouteWithChildren,
+    PublicProjectsProjectIdErrorsRoute:
+      PublicProjectsProjectIdErrorsRouteWithChildren,
     PublicProjectsProjectIdExplorerRoute: PublicProjectsProjectIdExplorerRoute,
     PublicProjectsProjectIdFirewallRoute:
       PublicProjectsProjectIdFirewallRouteWithChildren,
@@ -14060,6 +14239,8 @@ const PublicProjectsProjectIdRouteChildren: PublicProjectsProjectIdRouteChildren
     PublicProjectsProjectIdIndexRoute: PublicProjectsProjectIdIndexRoute,
     PublicProjectsProjectIdEnvironmentsCreateRoute:
       PublicProjectsProjectIdEnvironmentsCreateRoute,
+    PublicProjectsProjectIdErrorsIssueIdRoute:
+      PublicProjectsProjectIdErrorsIssueIdRouteWithChildren,
     PublicProjectsProjectIdMonitorsMonitorIdRoute:
       PublicProjectsProjectIdMonitorsMonitorIdRouteWithChildren,
     PublicProjectsProjectIdSitesSiteIdRoute:

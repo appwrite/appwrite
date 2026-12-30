@@ -319,7 +319,6 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           label: sidebarCopy.items.errors,
           icon: AlertTriangle,
           path: `/projects/${projectId}/errors`,
-          comingSoon: true,
         },
       ],
     },
@@ -422,6 +421,10 @@ export function ConsoleSidebar({
             return (
               features.sandboxes &&
               canSeeProjectNavItem(access, features, item.id)
+            )
+          if (item.id === 'errors')
+            return (
+              features.errors && canSeeProjectNavItem(access, features, item.id)
             )
           if (item.id === 'ai')
             return (
