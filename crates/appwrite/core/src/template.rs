@@ -97,12 +97,19 @@ pub fn escape_html(value: &str) -> String {
 /// `Template::unParseURL(parse_url($url))` with `$extra` merged into its
 /// query (`Template::mergeQuery`): the link an email or SMS carries.
 pub fn with_query(url: &str, extra: &[(&str, &str)]) -> String {
-    let parsed = php_std::url::parse_url(url.as_bytes());
+    // `parse_url` refuses a deep link without a host (`myapp:///verify`), so parse it with one and drop it
+    let hostless = url
+        .split_once("://")
+        .filter(|(_, rest)| rest.is_empty() || rest.starts_with(['/', '?', '#']))
+        .map(|(scheme, rest)| format!("{scheme}://host{rest}"));
+    let refused = php_std::url::parse_url(url.as_bytes()).is_none();
+    let source = hostless.as_deref().filter(|_| refused);
+    let parsed = php_std::url::parse_url(source.unwrap_or(url).as_bytes());
     let part = |c: Option<std::borrow::Cow<'_, [u8]>>| c.map(|b| String::from_utf8_lossy(&b).into_owned());
     let (scheme, host, port, user, pass, path, query, fragment) = match &parsed {
         Some(u) => (
             part(u.scheme()),
-            part(u.host()),
+            part(u.host()).filter(|_| source.is_none()),
             u.port(),
             part(u.user()),
             part(u.pass()),
@@ -208,6 +215,14 @@ mod tests {
             "http://localhost?membershipId=m+1&teamName=A%26B"
         );
         assert_eq!(with_query("https://x.io:8080/p?a=1#f", &[("a", "2"), ("b", "3")]), "https://x.io:8080/p?a=2&b=3#f");
+    }
+
+    #[test]
+    fn merges_the_query_of_a_deep_link_without_a_host() {
+        assert_eq!(with_query("appwrite-callback-123://", &[("b", "2")]), "appwrite-callback-123://?b=2");
+        assert_eq!(with_query("myapp:///verify", &[("b", "2")]), "myapp:///verify?b=2");
+        assert_eq!(with_query("myapp:///verify?a=1#top", &[("b", "2")]), "myapp:///verify?a=1&b=2#top");
+        assert_eq!(with_query("myapp://verify", &[("b", "2")]), "myapp://verify?b=2");
     }
 
     #[test]
