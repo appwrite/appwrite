@@ -75,6 +75,7 @@ pub struct ExecutionRequest {
 #[derive(Clone)]
 pub struct ExecutionResponse {
     pub status_code: i64,
+    pub missing_status: bool,
     pub headers: Map<String, Value>,
     pub logs: String,
     pub errors: String,
@@ -154,7 +155,7 @@ impl Executor {
         multipart.set_str("runtimeEntrypoint", &req.runtime_entrypoint);
         multipart.set_bool("logging", req.logging);
         multipart.set_str("restartPolicy", "always");
-        if let Some(body) = req.body.filter(|body| !body.is_empty()) {
+        if let Some(body) = req.body.filter(|body| !body.is_empty() && body != "0") {
             multipart.parts.push(("body".to_owned(), MultipartValue::Text(body)));
         }
 
@@ -197,6 +198,10 @@ impl Executor {
                 let boundary = extract_boundary(&resp_ct).unwrap_or_default();
                 let mut parts = parse_multipart(&boundary, &resp_bytes);
                 body = parts.remove("body");
+                // Invalid UTF-8 makes PHP discard the header JSON, not repair its values.
+                if parts.get("headers").is_some_and(|raw| std::str::from_utf8(raw).is_err()) {
+                    parts.remove("headers");
+                }
                 parts.into_iter().map(|(k, v)| (k, Value::String(String::from_utf8_lossy(&v).into_owned()))).collect()
             }
             "application/json" => match serde_json::from_slice(&resp_bytes) {
@@ -228,17 +233,16 @@ impl Executor {
             Some(Value::String(raw)) => serde_json::from_str::<Map<String, Value>>(raw).unwrap_or_default(),
             _ => Map::new(),
         };
-        let status_code = parsed
-            .get("statusCode")
-            .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok())))
-            .unwrap_or(500);
+        // Executor.php applies intval after defaulting a missing or null status to 500.
+        let status = parsed.get("statusCode").filter(|value| !value.is_null());
+        let status_code = status.map_or(500, |value| php_std::format::Arg::from(value).to_int());
         let logs = parsed.get("logs").and_then(Value::as_str).unwrap_or("").to_owned();
         let errors = parsed.get("errors").and_then(Value::as_str).unwrap_or("").to_owned();
 
         let body =
             body.unwrap_or_else(|| parsed.get("body").and_then(Value::as_str).unwrap_or_default().as_bytes().to_vec());
 
-        Ok(ExecutionResponse { status_code, headers, logs, errors, body })
+        Ok(ExecutionResponse { status_code, missing_status: status.is_none(), headers, logs, errors, body })
     }
 
     /// Stops the runtime of a deployment, wherever it runs (`Executor::deleteRuntime`). One that is
