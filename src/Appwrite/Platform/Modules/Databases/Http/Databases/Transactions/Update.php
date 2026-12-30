@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Databases\Http\Databases\Transactions;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Databases\StagedData;
 use Appwrite\Databases\TransactionState;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Delete as DeleteMessage;
@@ -232,11 +233,11 @@ class Update extends Action
 
                 $dbForDatabases = $getDatabasesDB($databaseDoc);
 
-                $operations = $authorization->skip(fn () => $dbForProject->find('transactionLogs', [
+                $operations = StagedData::open($authorization->skip(fn () => $dbForProject->find('transactionLogs', [
                     Query::equal('transactionInternalId', [$transaction->getSequence()]),
                     Query::orderAsc(),
                     Query::limit(PHP_INT_MAX),
-                ]));
+                ])));
 
                 $databaseDsns = [$firstOperation['databaseInternalId'] => $databaseDsn];
                 $collections = [];

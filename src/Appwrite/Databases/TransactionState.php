@@ -891,11 +891,11 @@ class TransactionState
      */
     private function getLogs(Document $transaction): array
     {
-        return $this->logs[(string) $transaction->getSequence()] ??= $this->authorization->skip(fn (): array => $this->dbForProject->find('transactionLogs', [
+        return $this->logs[(string) $transaction->getSequence()] ??= StagedData::open($this->authorization->skip(fn (): array => $this->dbForProject->find('transactionLogs', [
             Query::equal('transactionInternalId', [$transaction->getSequence()]),
             Query::orderAsc(),
             Query::limit(PHP_INT_MAX),
-        ]));
+        ])));
     }
 
     private function dbForDatabases(Document $database): Database
