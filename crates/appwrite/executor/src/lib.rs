@@ -235,7 +235,12 @@ impl Executor {
         };
         // Executor.php applies intval after defaulting a missing or null status to 500.
         let status = parsed.get("statusCode").filter(|value| !value.is_null());
-        let status_code = status.map_or(500, |value| php_std::format::Arg::from(value).to_int());
+        let status_code = match status {
+            None => 500,
+            // Executor.php decodes objects as associative arrays, including the empty object.
+            Some(Value::Object(fields)) => i64::from(!fields.is_empty()),
+            Some(value) => php_std::format::Arg::from(value).to_int(),
+        };
         let logs = parsed.get("logs").and_then(Value::as_str).unwrap_or("").to_owned();
         let errors = parsed.get("errors").and_then(Value::as_str).unwrap_or("").to_owned();
 
