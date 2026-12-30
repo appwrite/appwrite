@@ -3,6 +3,7 @@ layout: post
 title: "How to migrate from Google Analytics 4 to Appwrite Analytics"
 description: Move from Google Analytics 4 to Appwrite Analytics, step by step. Keep your custom events and campaign links, and get cookieless tracking with bot and AI traffic labeled on one dashboard.
 date: 2026-11-30
+lastUpdated: 2026-12-28
 cover: /images/blog/migrate-from-google-analytics-to-appwrite-analytics/cover.avif
 timeToRead: 6
 author: atharva
@@ -16,7 +17,7 @@ faqs:
   - question: "Why do visitor numbers differ between GA4 and Appwrite Analytics?"
     answer: "GA4 recognizes returning visitors with a cookie that lasts across days and hides known bots. Appwrite sets no cookies, uses a visitor ID that resets daily, and labels bots instead of hiding them."
   - question: "How much does Appwrite Analytics cost?"
-    answer: "Appwrite Analytics is included in Appwrite Cloud plans, with Free covering 50K events a month per organization, 1 property per project, and 30 days of history. Start includes 50K events a month per project and Pro includes 100K events a month per project, both with unlimited properties, 90 days of history, and $3 per additional 100K events."
+    answer: "Appwrite Analytics is included in Appwrite Cloud plans, with Free covering 50K events a month per organization, 1 property per project, and 30 days of history. Start includes 50K events a month per project and Pro includes 100K events a month per project, both with unlimited properties and $3 per additional 100K events. History covers 365 days on Start and 730 days on Pro."
 ---
 
 Most sites default to Google Analytics 4 because it is free. It identifies visitors with first-party cookies lasting up to two years. In the EU and UK, that usually means a consent banner; visitors who decline disappear from reports or become modeled estimates through Google's Consent Mode. Its tag adds about 155 KB of compressed JavaScript per page, and it filters only known bots, silently and without labels, so AI crawlers and agents reading a site either vanish from reports or show up as ordinary visitors. For Appwrite apps, it is another tool separate from the users and backend it measures.
@@ -38,7 +39,7 @@ Google Analytics 4 and Appwrite Analytics answer the same traffic questions, but
 | Script size | About 155 KB compressed | About 19 KB compressed, added automatically on Appwrite Sites |
 | Where it lives | A separate Google product that links to Google Ads | The same Appwrite project as Auth, Databases, Functions, and Sites |
 | Analysis | Standard reports, Explorations, funnels, cohorts, BigQuery export | One dashboard with filters, comparisons, PDF and CSV export, and an API |
-| History | Long-term standard reports; Explorations keep 2 or 14 months | 30 days on Free, 90 on Start and Pro, up to 180 on Enterprise |
+| History | Long-term standard reports; Explorations keep 2 or 14 months | 30 days on Free, 365 on Start, 730 on Pro, custom on Enterprise |
 | Price | Free, with paid Analytics 360 | Included in Appwrite plans, with 50K events a month on Free |
 
 The tracking APIs still map one to one (a property for a data stream, `track()` for `gtag()` events, server events for Measurement Protocol, the **Identify signed-in users** setting for `user_id`, and `listMetrics` for the Data API), and the sections below cover each one.

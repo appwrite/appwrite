@@ -445,6 +445,8 @@ The response has two visit counts. `visits` counts the visits that started in th
 
 A range never starts before your plan's [data retention](/docs/products/analytics/limits#retention). The response's `startAt` and `endAt` give the range that was read, so a later `startAt` than you asked for means the range was moved up to the retention limit.
 
+Days more than 180 days ago come from daily totals, which not every request can use. In the response, `summarized` is `true` when the metrics include those days, and `summarizedExcluded` is `true` when the request left them out. See [Retention](/docs/products/analytics/limits#retention) for what daily totals don't cover.
+
 ## Filter metrics {% #filters %}
 
 Filters narrow the events every metric is calculated from. Each filter is a query on a dimension, using `equal`, `notEqual`, `contains`, `startsWith`, or `endsWith`. This example returns daily visitors who arrived from search engines over the last two weeks.
