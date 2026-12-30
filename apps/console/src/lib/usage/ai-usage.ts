@@ -11,7 +11,10 @@ import {
 } from '@/lib/usage/usage-events-common'
 import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
 import { DEFAULT_USAGE_LOG_RETENTION_HOURS } from '@/lib/usage/usage-log-retention'
-import { OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT } from '@/lib/usage/breakdown-limits'
+import {
+  OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
+  USAGE_API_MAX_LIMIT,
+} from '@/lib/usage/breakdown-limits'
 
 /**
  * The AI service records every completion it is asked for, failed ones too,
@@ -111,7 +114,7 @@ export function getAIModelSpend(
       requests: item.count,
       cost: costByModel.get(item.label) ?? null,
     })),
-    // Costly, and asked for too rarely to be among the top of the requests.
+    // Its requests are not recorded yet.
     ...costs
       .filter((item) => !models.has(item.label))
       .map((item) => ({
@@ -194,7 +197,11 @@ export async function fetchProjectAIUsageOverview(
   }
 }
 
-/** Top-N of one AI metric by HTTP status or by model. */
+/**
+ * One AI metric by model, or its top HTTP statuses. Models are not cut to the
+ * top ones: cost and requests are matched by model, and the top of one list
+ * can miss a model that is in the other.
+ */
 export async function fetchProjectAIUsageBreakdown(
   projectId: string,
   metric: AIUsageEventMetric,
@@ -208,7 +215,9 @@ export async function fetchProjectAIUsageBreakdown(
     metric,
     dateRange,
     dimension,
-    OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
+    dimension === 'resourceId'
+      ? USAGE_API_MAX_LIMIT
+      : OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
     queries,
     undefined,
     // The model is the event's resource ID, so the per-model list reads models only.

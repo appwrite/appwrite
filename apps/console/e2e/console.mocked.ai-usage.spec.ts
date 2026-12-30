@@ -105,6 +105,7 @@ type EventsRequest = {
   dimensions: string[]
   /** `attribute=value` for every `equal` query sent. */
   filters: string[]
+  limit: number
 }
 
 /** Answers listEvents: a series when an interval is asked for, groups otherwise. */
@@ -150,7 +151,12 @@ function eventsResponse(url: URL) {
   }
 
   return {
-    request: { metrics, dimensions, filters } satisfies EventsRequest,
+    request: {
+      metrics,
+      dimensions,
+      filters,
+      limit: Number(url.searchParams.get('limit')),
+    } satisfies EventsRequest,
     body: {
       interval: interval ?? '1h',
       metrics: metrics.map((metric) => ({ metric, points: points(metric) })),
@@ -362,6 +368,8 @@ test.describe('AI usage (mocked API)', () => {
     for (const request of byModel) {
       expect([['ai.requests'], ['ai.cost']]).toContainEqual(request.metrics)
       expect(request.filters).toEqual(['resourceType=aiModels'])
+      // Every model, not the top ones: the average matches cost to requests.
+      expect(request.limit).toBe(5000)
     }
 
     // A click on a model filters the page by it.

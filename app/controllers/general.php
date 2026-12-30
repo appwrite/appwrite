@@ -6,6 +6,7 @@ require_once __DIR__ . '/../init.php';
 
 use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
+use Appwrite\Auth\Attempt;
 use Appwrite\Auth\Key;
 use Appwrite\Bus\Events\ExecutionCompleted;
 use Appwrite\Bus\Events\RequestCompleted;
@@ -68,6 +69,7 @@ use Executor\Exception\Timeout as ExecutorTimeout;
 use Executor\Executor;
 use Swoole\Http\Request as SwooleRequest;
 use Swoole\Table;
+use Utopia\Abuse\Adapter\TimeLimit;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -1555,6 +1557,50 @@ Http::error()
             SecurityMetrics::authScheme(fn (string $header): bool => $request->getHeaderLine($header, '') !== ''),
             $type,
         );
+
+        // The metrics above count every attempt, without identity. A failed sign-in, recovery or MFA attempt is also
+        // audited here, capped per IP: shutdown hooks audit what succeeded and don't run for a request that threw.
+        // Audits are not published on self-hosted: skip the limiter's round trip there.
+        $failure = $route !== null ? Attempt::event($route, $code) : null;
+        if ($failure !== null && System::getEnv('_APP_EDITION', 'self-hosted') !== 'self-hosted') {
+            try {
+                $context = $utopia->context();
+                $admitted = $context->get('timelimit')(
+                    Attempt::key($project, $request->getIP()),
+                    Attempt::LIMIT + 1,
+                    Attempt::WINDOW,
+                    fn (TimeLimit $window): bool|string => Attempt::admit($window),
+                );
+                if ($admitted !== false) {
+                    // The user behind the request (a session's, for MFA): it may be what failed to resolve.
+                    try {
+                        $failedUser = $context->get('user');
+                        $mode = $context->get('mode');
+                        $impersonator = $context->get('auditContext')->impersonatorUser;
+                    } catch (Throwable) {
+                        $failedUser = null;
+                        $mode = null;
+                        $impersonator = null;
+                    }
+                    $context->get('publisherForAudits')->enqueue($context->get('authAttempt')->failure(
+                        event: $failure,
+                        route: $route,
+                        request: $request,
+                        project: $project,
+                        user: $failedUser instanceof Document ? $failedUser : new Document(),
+                        impersonator: $impersonator ?? new Document(),
+                        mode: \is_string($mode) ? $mode : APP_MODE_DEFAULT,
+                        error: $type,
+                        code: $code,
+                        secret: System::getEnv('_APP_OPENSSL_KEY_V1', ''),
+                        admitted: $admitted,
+                    ));
+                }
+            } catch (Throwable $th) {
+                // The response is already decided: auditing it must not change it. A limiter outage drops the audit.
+                Console::warning('[Audit] Failed to audit a failed attempt: ' . $th->getMessage());
+            }
+        }
 
         $output = Http::isDevelopment() ? [
             'message' => $message,

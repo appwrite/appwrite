@@ -36,7 +36,7 @@ pub const ROUTE: Route = route!(
     scopes: SESSIONS_WRITE,
     audit: audit("session.create", ""),
     groups: GROUPS_AUTH,
-    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::MagicUrl), ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::MagicUrl), audit_method: "magic-url", ..Labels::NONE },
     dry_run: true,
     summary: "Create magic URL token",
     description: "/docs/references/account/create-token-magic-url.md",

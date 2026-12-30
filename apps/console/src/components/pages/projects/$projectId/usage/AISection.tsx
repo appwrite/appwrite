@@ -24,6 +24,7 @@ import {
   getAIModelSpend,
   type AIUsageBreakdownDimension,
 } from '@/lib/usage/ai-usage'
+import { OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT } from '@/lib/usage/breakdown-limits'
 import { formatUsd, type UsageChartAxisFormat } from '@/lib/usage/format-metric'
 import { sumUsageChartPoints } from '@/lib/usage/usage-events-common'
 import { getUsageChartLoadingProps } from '@/lib/usage/usage-chart-loading'
@@ -356,7 +357,11 @@ function AIBreakdownCard({
       title={title}
       description={description}
       dimension={dimension}
-      items={query.isError ? [] : (query.data ?? [])}
+      items={
+        query.isError
+          ? []
+          : (query.data ?? []).slice(0, OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT)
+      }
       labelVariant="default"
       countryLookups={null}
       isLoading={query.isLoading}

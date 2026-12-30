@@ -67,7 +67,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[(200, "site")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
@@ -192,6 +192,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     if restart {
         let config = context.config();
         Executor::new(config.executor_host.clone(), config.executor_secret.expose().clone())
+            .for_request(context.executor_context())
             .delete_runtime(&context.project().id, &deployment)
             .await
             .map_err(|error| Error::internal(error.to_string()))?;
