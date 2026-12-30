@@ -5,7 +5,10 @@
 
 import type { Models } from '@appwrite.io/console'
 import { DatabaseType } from '@/lib/databases/database-type'
-import { formatDedicatedMonthlyPrice } from '@/lib/database-create-pricing'
+import {
+  formatDedicatedMonthlyPrice,
+  getSpecificationCurrency,
+} from '@/lib/database-create-pricing'
 import { priced, type PricedText } from '@/lib/pricing/priced-text'
 
 export type SpecOption = {
@@ -17,13 +20,17 @@ export type SpecOption = {
   /** Max direct database connections for the tier. */
   connections: string
   price: string
-  /** Monthly base tier price in USD (when available from the API). */
-  priceUsd?: number
+  /** Monthly base tier price in `currency` (when available from the API). */
+  monthlyPrice?: number
+  currency?: string
   comingSoon?: boolean
 }
 
 /** A tier at its list price, before the API's prices for an organization are known. */
-export type DatabasePricingTier = Omit<SpecOption, 'price' | 'priceUsd'> & {
+export type DatabasePricingTier = Omit<
+  SpecOption,
+  'price' | 'monthlyPrice' | 'currency'
+> & {
   price: PricedText
 }
 
@@ -497,14 +504,11 @@ export function formatDedicatedSpecStorage(storageGb: number): string {
   return `${storageGb} GB`
 }
 
-export function formatDedicatedSpecPrice(priceUsd: number): string {
-  return formatDedicatedMonthlyPrice(Math.max(0, priceUsd))
-}
-
 /** Map dedicated-database API specification to wizard table rows. */
 export function dedicatedDatabaseSpecificationToSpecOption(
   spec: Models.DedicatedDatabaseSpecification,
 ): SpecOption {
+  const currency = getSpecificationCurrency(spec)
   return {
     id: spec.slug,
     label: spec.name,
@@ -512,8 +516,9 @@ export function dedicatedDatabaseSpecificationToSpecOption(
     memory: formatDedicatedSpecMemory(spec.memory),
     storage: formatDedicatedSpecStorage(spec.includedStorage),
     connections: String(spec.maxConnections),
-    price: formatDedicatedSpecPrice(spec.price),
-    priceUsd: spec.price,
+    price: formatDedicatedMonthlyPrice(Math.max(0, spec.price), currency),
+    monthlyPrice: spec.price,
+    currency,
     comingSoon: !spec.enabled,
   }
 }

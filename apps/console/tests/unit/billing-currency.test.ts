@@ -21,8 +21,10 @@ import {
 } from '@/lib/pricing/priced-text'
 import {
   DATABASE_COMPUTE_CREDITS_NOTE,
+  formatDedicatedAddonPrice,
   formatDedicatedMonthlyPrice,
 } from '@/lib/database-create-pricing'
+import { mapDedicatedDatabaseSpecifications } from '@/lib/database-specs'
 
 describe('formatCurrency', () => {
   test('keeps USD output unchanged', () => {
@@ -194,13 +196,49 @@ describe('list prices in copy', () => {
 
 describe('formatDedicatedMonthlyPrice', () => {
   test('keeps USD output unchanged', () => {
-    expect(formatDedicatedMonthlyPrice(10)).toBe('$10/mo')
-    expect(formatDedicatedMonthlyPrice(1200.5)).toBe('$1200.50/mo')
+    expect(formatDedicatedMonthlyPrice(10, 'USD')).toBe('$10/mo')
+    expect(formatDedicatedMonthlyPrice(1200.5, 'USD')).toBe('$1200.50/mo')
+    expect(formatDedicatedAddonPrice(9.8, 'USD')).toBe('+$9.80/mo')
+    expect(formatDedicatedAddonPrice(0, 'USD')).toBe('$0/mo')
   })
 
-  test('takes the plan currency symbol', () => {
-    expect(formatDedicatedMonthlyPrice(8, getCurrencySymbol('GBP'))).toBe(
-      '£8/mo',
-    )
+  test('uses the given currency', () => {
+    expect(formatDedicatedMonthlyPrice(8, 'GBP')).toBe('£8/mo')
+    expect(formatDedicatedAddonPrice(9.2, 'EUR')).toBe('+€9.20/mo')
+    expect(formatDedicatedAddonPrice(0, 'EUR')).toBe('€0/mo')
+  })
+})
+
+describe('mapDedicatedDatabaseSpecifications', () => {
+  const specification = {
+    slug: 's-2vcpu-4gb',
+    name: 'Standard Plus',
+    price: 38,
+    storageOverageRate: 0.098,
+    bandwidthOverageRate: 0.06,
+    replicaRate: 1,
+    pitrRate: 0.2,
+    cpu: 2000,
+    memory: 4096,
+    maxConnections: 300,
+    includedStorage: 50,
+    includedBandwidth: 400,
+    enabled: true,
+  }
+
+  test('prices a specification in the currency Cloud names', () => {
+    const named = { ...specification, currency: 'GBP' }
+
+    expect(mapDedicatedDatabaseSpecifications([named])[0]).toMatchObject({
+      price: '£38/mo',
+      monthlyPrice: 38,
+      currency: 'GBP',
+    })
+  })
+
+  test('reads dollars from a server that names no currency', () => {
+    expect(
+      mapDedicatedDatabaseSpecifications([{ ...specification, price: 49 }])[0],
+    ).toMatchObject({ price: '$49/mo', monthlyPrice: 49, currency: 'USD' })
   })
 })
