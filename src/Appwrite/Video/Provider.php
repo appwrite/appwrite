@@ -38,6 +38,11 @@ class Provider
 
     public const string FAIRPLAY = 'fairplay';
 
+    /**
+     * What may sit between the characters of pasted base64.
+     */
+    private const array WHITESPACE = [' ', "\t", "\n", "\r", "\f", "\v"];
+
     public function __construct(private readonly bool $development)
     {
     }
@@ -132,7 +137,7 @@ class Provider
 
         $id = self::values($provider, 'options')['communicationKeyId'] ?? '';
 
-        if ($id !== '' && \preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $id) !== 1) {
+        if ($id !== '' && !self::guid($id)) {
             return 'Invalid `communicationKeyId` param: An Axinom communication key ID is a GUID.';
         }
 
@@ -187,6 +192,16 @@ class Provider
     }
 
     /**
+     * Whether a value is a GUID: hexadecimal digits in groups of 8, 4, 4, 4 and 12.
+     */
+    private static function guid(string $value): bool
+    {
+        $groups = \explode('-', $value);
+
+        return \array_map(\strlen(...), $groups) === [8, 4, 4, 4, 12] && \ctype_xdigit(\implode('', $groups));
+    }
+
+    /**
      * The bytes of canonical base64, or none when it is anything else.
      */
     private static function decode(string $value): string
@@ -203,7 +218,7 @@ class Provider
      */
     private static function certificate(string $value): bool
     {
-        $der = self::decode((string) \preg_replace('/\s+/', '', $value));
+        $der = self::decode(\str_replace(self::WHITESPACE, '', $value));
 
         if ($der === '') {
             return false;
@@ -216,6 +231,8 @@ class Provider
         }
 
         // What was parsed, written again, is all that was given.
-        return \base64_decode((string) \preg_replace('/-----[A-Z ]+-----|\s+/', '', $pem), true) === $der;
+        $body = \str_replace(['-----BEGIN CERTIFICATE-----', '-----END CERTIFICATE-----', ...self::WHITESPACE], '', $pem);
+
+        return \base64_decode($body, true) === $der;
     }
 }

@@ -150,6 +150,8 @@ final class ProviderTest extends TestCase
 
         yield 'a key ID that is no GUID' => [['communicationKeyId' => 'communication-key'], ['communicationKey' => self::KEY], 'communicationKeyId'];
         yield 'a key ID without its dashes' => [['communicationKeyId' => \str_replace('-', '', self::KEY_ID)], ['communicationKey' => self::KEY], 'communicationKeyId'];
+        yield 'a key ID with a digit that is not hexadecimal' => [['communicationKeyId' => 'g' . \substr(self::KEY_ID, 1)], ['communicationKey' => self::KEY], 'communicationKeyId'];
+        yield 'a key ID with a line break behind it' => [['communicationKeyId' => self::KEY_ID . "\n"], ['communicationKey' => self::KEY], 'communicationKeyId'];
         yield 'a key that is not base64' => [[], ['communicationKey' => \str_repeat('*', 44)], 'communicationKey'];
         yield 'a key of 16 bytes' => [[], ['communicationKey' => \base64_encode(\random_bytes(16))], 'communicationKey'];
         yield 'a key in hex' => [[], ['communicationKey' => \bin2hex(\random_bytes(32))], 'communicationKey'];
