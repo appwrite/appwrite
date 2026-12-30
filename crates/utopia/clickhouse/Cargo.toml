@@ -1,7 +1,7 @@
 [package]
 name = "utopia-clickhouse"
 description = "Async ClickHouse HTTP client for bulk inserts and reads, built on utopia-client, utopia-dsn, and utopia-query."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

@@ -1,7 +1,7 @@
 [package]
 name = "utopia-config-derive"
 description = "#[derive(Config)] for utopia-config, which re-exports it."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

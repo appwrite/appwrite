@@ -1,7 +1,7 @@
 [package]
 name = "utopia-detector"
 description = "Detects a project's packager, runtime, framework and rendering from its file names, languages and manifests."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

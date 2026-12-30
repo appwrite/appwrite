@@ -1,7 +1,7 @@
 [package]
 name = "utopia-balancer"
 description = "Choosing between endpoints: options with state, filters, and the First, Last, Random and RoundRobin algorithms."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
