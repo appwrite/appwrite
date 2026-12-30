@@ -85,7 +85,9 @@ pub(crate) async fn reporter(
     if id.is_empty() || !report::is_shown(deployment) {
         return Ok(Document::default());
     }
-    let installation = context.platform_db()?.get_document("installations", &id, Vec::new(), false).await?;
+    let platform = context.platform_db()?;
+    let installation =
+        platform.authorization().skip(platform.get_document("installations", &id, Vec::new(), false)).await?;
     check_credentials(context, &installation)?;
     Ok(installation)
 }

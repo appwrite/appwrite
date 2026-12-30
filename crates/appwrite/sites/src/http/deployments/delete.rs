@@ -60,7 +60,9 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
         deployments::cancel(context, &deployment_id).await;
     }
     detach(&db, &site, &deployment_id).await?;
-    report::send(context, &db, Outcome::Deleted, "sites", &site, &deployment, &installation).await;
+    db.authorization()
+        .skip(report::send(context, &db, Outcome::Deleted, "sites", &site, &deployment, &installation))
+        .await;
 
     context.event_param("siteId", site.id());
     context.event_param("deploymentId", deployment_id);

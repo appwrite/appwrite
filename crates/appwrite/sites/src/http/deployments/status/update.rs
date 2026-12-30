@@ -63,7 +63,9 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     };
     deployments::cancel(context, &deployment_id).await;
     // The provider's check would otherwise wait on a build that never finishes.
-    report::send(context, &db, Outcome::Canceled, "sites", &site, &deployment, &installation).await;
+    db.authorization()
+        .skip(report::send(context, &db, Outcome::Canceled, "sites", &site, &deployment, &installation))
+        .await;
 
     context.event_param("siteId", site.id());
     context.event_param("deploymentId", deployment.id());
