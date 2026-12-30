@@ -440,8 +440,7 @@ impl Context {
     pub fn authenticated(&self) -> crate::telemetry::Authenticated {
         use crate::telemetry::{Authenticated, UserCredential};
         let user = self.roles_user().map(|user| user.id.clone()).unwrap_or_default();
-        let impersonator =
-            self.target_user.as_ref().and(self.user.as_ref()).map(|user| user.id.clone()).filter(|id| *id != user);
+        let impersonator = self.target_user.as_ref().and(self.user.as_ref()).map(|user| user.id.clone());
         if let Some(key) = &self.key {
             return Authenticated {
                 scheme: "key",
