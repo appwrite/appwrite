@@ -9,6 +9,10 @@ namespace Utopia\Messaging\Adapter\SMS\GEOSMS;
 
 class CallingCode
 {
+    public const AFGHANISTAN = '93';
+
+    public const ALBANIA = '355';
+
     public const ALGERIA = '213';
 
     public const ANDORRA = '376';
@@ -20,6 +24,8 @@ class CallingCode
     public const ARMENIA = '374';
 
     public const ARUBA = '297';
+
+    public const ASCENSION_ISLAND = '247';
 
     public const AUSTRALIA = '61';
 
@@ -65,6 +71,8 @@ class CallingCode
 
     public const CENTRAL_AFRICAN_REPUBLIC = '236';
 
+    public const CHAD = '235';
+
     public const CHILE = '56';
 
     public const CHINA = '86';
@@ -79,15 +87,23 @@ class CallingCode
 
     public const COSTA_RICA = '506';
 
+    public const COTE_D_IVOIRE = '225';
+
     public const CROATIA = '385';
 
     public const CUBA = '53';
+
+    public const CURACAO_AND_CARIBBEAN_NETHERLANDS = '599';
 
     public const CYPRUS = '357';
 
     public const CZECH_REPUBLIC = '420';
 
+    public const DEMOCRATIC_REPUBLIC_OF_THE_CONGO = '243';
+
     public const DENMARK = '45';
+
+    public const DIEGO_GARCIA = '246';
 
     public const DJIBOUTI = '253';
 
@@ -179,6 +195,8 @@ class CallingCode
 
     public const KIRIBATI = '686';
 
+    public const KOSOVO = '383';
+
     public const NORTH_KOREA = '850';
 
     public const SOUTH_KOREA = '82';
@@ -227,6 +245,8 @@ class CallingCode
 
     public const MAURITANIA = '222';
 
+    public const MAURITIUS = '230';
+
     public const MEXICO = '52';
 
     public const MICRONESIA = '691';
@@ -236,6 +256,8 @@ class CallingCode
     public const MONACO = '377';
 
     public const MONGOLIA = '976';
+
+    public const MONTENEGRO = '382';
 
     public const MOROCCO = '212';
 
@@ -273,7 +295,11 @@ class CallingCode
 
     public const OMAN = '968';
 
+    public const PAKISTAN = '92';
+
     public const PALAU = '680';
+
+    public const PALESTINE = '970';
 
     public const PANAMA = '507';
 
@@ -298,6 +324,8 @@ class CallingCode
     public const RUSSIA_KAZAKHSTAN_UZBEKISTAN_TURKMENISTAN_AND_TAJIKSTAN = '7';
 
     public const RWANDA = '250';
+
+    public const SAMOA = '685';
 
     public const SAN_MARINO = '378';
 
@@ -325,11 +353,15 @@ class CallingCode
 
     public const SOUTH_AFRICA = '27';
 
+    public const SOUTH_SUDAN = '211';
+
     public const SPAIN = '34';
 
     public const SRI_LANKA = '94';
 
     public const ST_HELENA = '290';
+
+    public const ST_PIERRE_AND_MIQUELON = '508';
 
     public const SUDAN = '249';
 
@@ -345,15 +377,21 @@ class CallingCode
 
     public const TAIWAN = '886';
 
+    public const TAJIKISTAN = '992';
+
     public const THAILAND = '66';
 
     public const TOGO = '228';
+
+    public const TOKELAU = '690';
 
     public const TONGA = '676';
 
     public const TUNISIA = '216';
 
     public const TURKEY = '90';
+
+    public const TURKMENISTAN = '993';
 
     public const TUVALU = '688';
 
@@ -366,6 +404,8 @@ class CallingCode
     public const UNITED_KINGDOM = '44';
 
     public const URUGUAY = '598';
+
+    public const UZBEKISTAN = '998';
 
     public const VANUATU = '678';
 
@@ -384,12 +424,15 @@ class CallingCode
     public const ZIMBABWE = '263';
 
     protected const CODES = [
+        self::AFGHANISTAN => true,
+        self::ALBANIA => true,
         self::ALGERIA => true,
         self::ANDORRA => true,
         self::ANGOLA => true,
         self::ARGENTINA => true,
         self::ARMENIA => true,
         self::ARUBA => true,
+        self::ASCENSION_ISLAND => true,
         self::AUSTRALIA => true,
         self::AUSTRIA => true,
         self::AZERBAIJAN => true,
@@ -412,6 +455,7 @@ class CallingCode
         self::CAMEROON => true,
         self::CAPE_VERDE_ISLANDS => true,
         self::CENTRAL_AFRICAN_REPUBLIC => true,
+        self::CHAD => true,
         self::CHILE => true,
         self::CHINA => true,
         self::COLOMBIA => true,
@@ -419,11 +463,15 @@ class CallingCode
         self::CONGO => true,
         self::COOK_ISLANDS => true,
         self::COSTA_RICA => true,
+        self::COTE_D_IVOIRE => true,
         self::CROATIA => true,
         self::CUBA => true,
+        self::CURACAO_AND_CARIBBEAN_NETHERLANDS => true,
         self::CYPRUS => true,
         self::CZECH_REPUBLIC => true,
+        self::DEMOCRATIC_REPUBLIC_OF_THE_CONGO => true,
         self::DENMARK => true,
+        self::DIEGO_GARCIA => true,
         self::DJIBOUTI => true,
         self::ECUADOR => true,
         self::EGYPT => true,
@@ -469,6 +517,7 @@ class CallingCode
         self::JORDAN => true,
         self::KENYA => true,
         self::KIRIBATI => true,
+        self::KOSOVO => true,
         self::NORTH_KOREA => true,
         self::SOUTH_KOREA => true,
         self::KUWAIT => true,
@@ -493,11 +542,13 @@ class CallingCode
         self::MARSHALL_ISLANDS => true,
         self::MARTINIQUE => true,
         self::MAURITANIA => true,
+        self::MAURITIUS => true,
         self::MEXICO => true,
         self::MICRONESIA => true,
         self::MOLDOVA => true,
         self::MONACO => true,
         self::MONGOLIA => true,
+        self::MONTENEGRO => true,
         self::MOROCCO => true,
         self::MOZAMBIQUE => true,
         self::MYANMAR => true,
@@ -515,7 +566,9 @@ class CallingCode
         self::NORTHERN_MARIANA_ISLANDS => true,
         self::NORWAY => true,
         self::OMAN => true,
+        self::PAKISTAN => true,
         self::PALAU => true,
+        self::PALESTINE => true,
         self::PANAMA => true,
         self::PAPUA_NEW_GUINEA => true,
         self::PARAGUAY => true,
@@ -528,6 +581,7 @@ class CallingCode
         self::ROMANIA => true,
         self::RUSSIA_KAZAKHSTAN_UZBEKISTAN_TURKMENISTAN_AND_TAJIKSTAN => true,
         self::RWANDA => true,
+        self::SAMOA => true,
         self::SAN_MARINO => true,
         self::SAO_TOME_AND_PRINCIPE => true,
         self::SAUDI_ARABIA => true,
@@ -541,9 +595,11 @@ class CallingCode
         self::SOLOMON_ISLANDS => true,
         self::SOMALIA => true,
         self::SOUTH_AFRICA => true,
+        self::SOUTH_SUDAN => true,
         self::SPAIN => true,
         self::SRI_LANKA => true,
         self::ST_HELENA => true,
+        self::ST_PIERRE_AND_MIQUELON => true,
         self::SUDAN => true,
         self::SURINAME => true,
         self::SWAZILAND => true,
@@ -551,17 +607,21 @@ class CallingCode
         self::SWITZERLAND => true,
         self::SYRIA => true,
         self::TAIWAN => true,
+        self::TAJIKISTAN => true,
         self::THAILAND => true,
         self::TOGO => true,
+        self::TOKELAU => true,
         self::TONGA => true,
         self::TUNISIA => true,
         self::TURKEY => true,
+        self::TURKMENISTAN => true,
         self::TUVALU => true,
         self::UGANDA => true,
         self::UKRAINE => true,
         self::UNITED_ARAB_EMIRATES => true,
         self::UNITED_KINGDOM => true,
         self::URUGUAY => true,
+        self::UZBEKISTAN => true,
         self::NORTH_AMERICA => true,
         self::VANUATU => true,
         self::VENEZUELA => true,
