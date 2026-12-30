@@ -353,8 +353,8 @@ Database::addFilter(
         return (new Cipher($projectKeys))->encrypt((string) $value, $project, $projectKeys->current($project, $database, $collection, $document));
     },
     function (mixed $value, Document $document, Database $database, string $attribute, string $collection) {
-        if (is_null($value)) {
-            return;
+        if (is_null($value) || \Appwrite\Encryption\Plaintext::accepts($collection, $attribute, (string) $value)) {
+            return $value;
         }
 
         // Only a project's row may hold an empty value as it is (see encode): anywhere else it is not encrypted, and fails

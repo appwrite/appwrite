@@ -283,7 +283,7 @@ impl Config {
     }
 }
 
-/// Versioned `_APP_OPENSSL_KEY_V*` keyring used to decrypt `webhooks.httpPass`.
+/// Versioned `_APP_OPENSSL_KEY_V*` keyring used to decrypt `webhooks.httpPass` and `webhooks.signatureKey`.
 #[derive(Debug, Clone, Default)]
 pub struct OpenSslKeys {
     pub keys: HashMap<String, String>,

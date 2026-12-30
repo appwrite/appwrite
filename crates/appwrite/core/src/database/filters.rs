@@ -284,6 +284,9 @@ impl Filter for Encrypt {
             return Ok(Value::Null);
         }
         let stored = to_text(&value);
+        if super::plaintext::accepts(collection, attribute, &stored) {
+            return Ok(Value::from(stored.as_str()));
+        }
         // Only a project's row may hold an empty value as it is (see `encode`): anywhere else it is not
         // encrypted, and does not decrypt.
         if super::project_keys::is_empty_value(&stored)

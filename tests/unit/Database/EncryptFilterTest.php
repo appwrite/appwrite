@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Database;
 
+use Appwrite\Encryption\Plaintext;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
@@ -70,6 +71,21 @@ final class EncryptFilterTest extends TestCase
 
         $this->assertSame('plain one', $this->read('first'));
         $this->assertSame('plain two', $this->read('second'));
+    }
+
+    public function testAValueThatIsNotEncryptedReadsOnlyWhereItIsAllowed(): void
+    {
+        $this->store('plain', 'plain text');
+        $this->store('sealed', $this->legacy('first-key', '1', 'sealed text'));
+        $this->assertFalse(Plaintext::accepts('secrets', 'value', 'plain text'));
+
+        Plaintext::allow('secrets', 'value');
+
+        $this->assertSame('plain text', $this->read('plain'));
+        $this->assertSame('sealed text', $this->read('sealed'));
+        $this->assertTrue(Plaintext::accepts('webhooks', 'signatureKey', '{"a":1}'));
+        $this->assertFalse(Plaintext::accepts('webhooks', 'signatureKey', '{"key":"7:1"}'));
+        $this->assertFalse(Plaintext::accepts('webhooks', 'httpPass', 'plain text'));
     }
 
     /**
