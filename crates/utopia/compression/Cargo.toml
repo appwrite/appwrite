@@ -4,7 +4,8 @@ description = "Compression algorithms (Brotli, Deflate, GZIP, LZ4, Snappy, XZ, Z
 version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license = "MIT"
+# The code is MIT; src/snappy.rs is a port of Google's snappy.
+license = "MIT AND BSD-3-Clause"
 repository.workspace = true
 publish.workspace = true
 

@@ -101,7 +101,7 @@ cargo fmt --all --check
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+The code is MIT, see [LICENSE](LICENSE). The embedded domain lists are merged from other projects, whose notices are in [LICENSE-LISTS](LICENSE-LISTS).
 
 ### SES and Bird
 

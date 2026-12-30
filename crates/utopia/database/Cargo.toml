@@ -4,7 +4,8 @@ description = "Document database: collections, attributes, indexes, documents, q
 version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
-license = "MIT"
+# The code is MIT; the SQLSTATE descriptions in src/adapter/sql/driver/sqlstate.rs are PHP's.
+license = "MIT AND PHP-3.01"
 repository.workspace = true
 publish.workspace = true
 

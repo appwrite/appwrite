@@ -170,4 +170,4 @@ This times every benchmark on PHP and on a release build of Rust, both in contai
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+The code is MIT, see [LICENSE](LICENSE). The SQLSTATE descriptions come from PHP's `ext/pdo/pdo_sqlstate.c`, under the [PHP License 3.01](LICENSE-PHP). This product includes PHP software, freely available from <http://www.php.net/software/>.
