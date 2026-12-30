@@ -343,7 +343,7 @@ export function SignIn({
       'password',
       {
         message: t(
-          "This password was leaked from another website, so it isn't safe to use. Choose a different one.",
+          'This password was found in a known data breach. Choose a different one.',
         ),
       },
       { shouldFocus: true },

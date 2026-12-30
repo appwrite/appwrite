@@ -1350,20 +1350,20 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'אימות MFA מושבת בנתיב התצוגה המקדימה הזה.',
 
   // Console account password breach check result
-  'Not safe': 'לא בטוחה',
-  'Your current password was leaked from another website, not from Appwrite. Change it as soon as possible, here and anywhere else you use it.':
-    'הסיסמה הנוכחית שלכם דלפה מאתר אחר, לא מ-Appwrite. שנו אותה בהקדם האפשרי, כאן ובכל מקום אחר שבו אתם משתמשים בה.',
+  'Change needed': 'נדרשת החלפה',
+  'Your password was found in a known data breach. Change it here and anywhere else you use it.':
+    'הסיסמה שלכם נמצאה בדליפת מידע ידועה. שנו אותה כאן ובכל מקום אחר שבו אתם משתמשים בה.',
 
   // Breached password refused at sign-up, reset, password change, and sign-in
-  "This password was leaked from another website, so it isn't safe to use. Choose a different one.":
-    'הסיסמה הזו דלפה מאתר אחר, ולכן לא בטוח להשתמש בה. בחרו סיסמה אחרת.',
-  "Your current password was leaked from another website, not from Appwrite. To keep your account safe, we'll email you a link to set a new one.":
-    'הסיסמה הנוכחית שלכם דלפה מאתר אחר, לא מ-Appwrite. כדי לשמור על החשבון שלכם, נשלח לכם באימייל קישור להגדרת סיסמה חדשה.',
+  'This password was found in a known data breach. Choose a different one.':
+    'הסיסמה הזו נמצאה בדליפת מידע ידועה. בחרו סיסמה אחרת.',
+  "Your password was found in a known data breach. To keep your account safe, we'll email you a link to set a new one.":
+    'הסיסמה שלכם נמצאה בדליפת מידע ידועה. כדי לשמור על החשבון שלכם, נשלח לכם באימייל קישור להגדרת סיסמה חדשה.',
 
   // Full-screen curtain for console accounts with a breached password
-  'Your password is no longer safe': 'הסיסמה שלכם כבר לא בטוחה',
-  "It appears in a public list of passwords leaked from other websites. The leak didn't come from Appwrite, but anyone with that list could try to sign in as you.":
-    'היא מופיעה ברשימה ציבורית של סיסמאות שדלפו מאתרים אחרים. הדליפה לא הגיעה מ-Appwrite, אבל כל מי שמחזיק ברשימה עלול לנסות להתחבר בשמכם.',
+  'Change your password': 'החליפו את הסיסמה',
+  "Your password was found in a known data breach. This doesn't mean your Appwrite account was accessed. To keep it safe, set a new password.":
+    'הסיסמה שלכם נמצאה בדליפת מידע ידועה. אין פירוש הדבר שמישהו נכנס לחשבון ה-Appwrite שלכם. כדי לשמור עליו, הגדירו סיסמה חדשה.',
   'Set a new password': 'הגדרת סיסמה חדשה',
   "Pick a strong password you don't use anywhere else.":
     'בחרו סיסמה חזקה שאינכם משתמשים בה בשום מקום אחר.',

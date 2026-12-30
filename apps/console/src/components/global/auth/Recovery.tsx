@@ -93,13 +93,13 @@ export function Recovery({
           <div className="space-y-2">
             <AuthFlowTitle>
               {reason === 'breached'
-                ? t('Your password is no longer safe')
+                ? t('Change your password')
                 : t('Reset your password')}
             </AuthFlowTitle>
             <AuthFlowDescription>
               {reason === 'breached'
                 ? t(
-                    "Your current password was leaked from another website, not from Appwrite. To keep your account safe, we'll email you a link to set a new one.",
+                    "Your password was found in a known data breach. To keep your account safe, we'll email you a link to set a new one.",
                   )
                 : t(
                     "Enter your email address and we'll send you a link to reset your password.",
