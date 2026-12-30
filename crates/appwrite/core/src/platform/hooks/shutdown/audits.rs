@@ -40,8 +40,10 @@ impl Job {
             "sdkVersion": self.request.sdk_version,
             "reason": self.request.reason,
         });
+        // PHP's allow-listed `data` (`AuditContext::DATA_KEYS`), queued only when there are
+        // details: here, only the stored key behind the request.
         if let (Some(key), Value::Object(fields)) = (&self.audit_key, &mut message) {
-            fields.insert("key".to_owned(), key.clone());
+            fields.insert("data".to_owned(), key.clone());
         }
         self.publish(&self.state.config.queue_audits, &message).await;
     }
@@ -108,10 +110,10 @@ pub(super) fn actor(user: Option<&User>, key: Option<&ApiKey>, admin: bool, proj
     )
 }
 
-/// The stored key behind the request (PHP's `$auditContext->keyId` and
-/// `keyType`), by id and type and never its secret, or `None` for a request
-/// without one. An account key's audit names its owner, so the key is told
-/// apart from a session only here.
+/// The stored key behind the request as audit details (PHP's
+/// `AuditContext::keyData()`): `keyId` and `keyType`, never its secret, or
+/// `None` for a request without one. An account key's audit names its
+/// owner, so the key is told apart from a session only here.
 pub(super) fn key(key: Option<&ApiKey>) -> Option<Value> {
     let key = key?;
     let stored = key.stored.as_ref()?;
@@ -121,7 +123,7 @@ pub(super) fn key(key: Option<&ApiKey>) -> Option<Value> {
         KeyType::Organization => "keyOrganization",
         _ => return None,
     };
-    Some(serde_json::json!({ "$id": stored.id, "type": kind }))
+    Some(serde_json::json!({ "keyId": stored.id, "keyType": kind }))
 }
 
 /// The impersonator behind an audit's actor (PHP's `impersonatorUser`
@@ -234,15 +236,15 @@ mod tests {
     fn a_stored_key_is_queued_by_id_and_type() {
         assert_eq!(
             super::key(Some(&key(KeyType::Account, "users", true))),
-            Some(json!({"$id": "key1", "type": "keyAccount"}))
+            Some(json!({"keyId": "key1", "keyType": "keyAccount"}))
         );
         assert_eq!(
             super::key(Some(&key(KeyType::Standard, roles::KEYS, true))),
-            Some(json!({"$id": "key1", "type": "keyProject"}))
+            Some(json!({"keyId": "key1", "keyType": "keyProject"}))
         );
         assert_eq!(
             super::key(Some(&key(KeyType::Organization, roles::KEYS, true))),
-            Some(json!({"$id": "key1", "type": "keyOrganization"}))
+            Some(json!({"keyId": "key1", "keyType": "keyOrganization"}))
         );
     }
 

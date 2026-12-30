@@ -18,7 +18,7 @@ use super::{ProviderName, host_base, no_cache, redirect};
 /// `['account']`: no `api` hook runs, so no project, user or abuse check either.
 pub(crate) const GROUPS: &[Group] = &[Group::Account];
 
-pub(crate) struct CallbackText(pub usize, pub usize);
+pub struct CallbackText(pub usize, pub usize);
 
 impl Input for CallbackText {
     type Output = String;

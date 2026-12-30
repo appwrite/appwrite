@@ -85,6 +85,11 @@ impl<'a> ActionContext<'a> {
         self.0.db()
     }
 
+    /// `$cache`: the cache every process of this server shares.
+    pub fn cache(&self) -> Arc<utopia_cache::Cache> {
+        self.0.state.cache.clone()
+    }
+
     /// [`super::Hooks::user_created`]: the edition's check of a user `Users\Base::createUser` just
     /// inserted into `db`. A user it refuses is not announced.
     pub async fn user_created(&mut self, db: &Database, user: &Document) -> Result<()> {
@@ -123,6 +128,11 @@ impl<'a> ActionContext<'a> {
             Err(utopia_lock::Error::Contention(_)) => Err(crate::Error::new(crate::ErrorType::GeneralResourceLocked)),
             Err(_) => Err(crate::Error::new(crate::ErrorType::GeneralServerError)),
         }
+    }
+
+    /// The locks requests share with the PHP API and the workers.
+    pub fn locks(&self) -> &crate::locking::Locking {
+        &self.0.state.lock
     }
 
     pub async fn validate_membership_delete(&self, db: &Database, team: &Team, profile: &User) -> Result<()> {
@@ -264,6 +274,19 @@ impl<'a> ActionContext<'a> {
         total: bool,
     ) -> Result<(Vec<T>, i64)> {
         let (page, total) = self.search(db, collection, queries.into_inner(), total).await?;
+        Ok((documents::all(&page), total))
+    }
+
+    /// For plain platform lists, count only when the page cannot determine the total.
+    pub async fn search_platform_page<T: for<'d> From<&'d Document>>(
+        &self,
+        db: &Database,
+        collection: &str,
+        mut queries: Queries,
+        total: bool,
+    ) -> Result<(Vec<T>, i64)> {
+        queries.default_limit(25);
+        let (page, total) = self.0.search_with_page_total(db, collection, queries.into_inner(), total, true).await?;
         Ok((documents::all(&page), total))
     }
 
@@ -449,6 +472,13 @@ impl<'a> ActionContext<'a> {
 
     pub async fn validate_password(&self, password: &str, user: Option<&User>) -> Result<()> {
         self.0.state.hooks.password_validator(self.0, password, user).await
+    }
+
+    /// The range of a file the request asks for: `None` without a `Range` header, `Some(None)` when
+    /// it is malformed.
+    pub fn range(&self) -> Option<Option<utopia_http::Range>> {
+        let header = self.0.request.header_line("range").unwrap_or_default();
+        (!header.is_empty() && header != "0").then(|| self.0.request.range())
     }
 
     pub fn user_agent(&self, default: &str) -> String {

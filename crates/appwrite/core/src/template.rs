@@ -1,8 +1,9 @@
 //! Email and SMS templates and the links they carry
 //! (`Appwrite\Template\Template`).
 
-use php_std::encoding::{HtmlFlags, QueryEncoding};
-use serde_json::{Map, Value};
+use php_std::encoding::{HtmlFlags, urlencode};
+use php_std::types::KeyRef;
+use php_std::{Array, ArrayKey, Value};
 
 /// A template and its `{{param}}` values, in the order they were set.
 #[derive(Debug, Clone, Default)]
@@ -97,6 +98,17 @@ pub fn escape_html(value: &str) -> String {
 /// `Template::unParseURL(parse_url($url))` with `$extra` merged into its
 /// query (`Template::mergeQuery`): the link an email or SMS carries.
 pub fn with_query(url: &str, extra: &[(&str, &str)]) -> String {
+    link(url, extra, true)
+}
+
+/// `Template::unParseURL(parse_url($url))` with `$extra` merged into its query only, the fragment
+/// kept as it is. `None` where `parse_url()` fails.
+pub fn with_url_query(url: &str, extra: &[(&str, &str)]) -> Option<String> {
+    php_std::url::parse_url(url.as_bytes())?;
+    Some(link(url, extra, false))
+}
+
+fn link(url: &str, extra: &[(&str, &str)], routed: bool) -> String {
     let parsed = php_std::url::parse_url(url.as_bytes());
     let part = |c: Option<std::borrow::Cow<'_, [u8]>>| c.map(|b| String::from_utf8_lossy(&b).into_owned());
     let (scheme, host, port, user, pass, path, query, fragment) = match &parsed {
@@ -138,7 +150,7 @@ pub fn with_query(url: &str, extra: &[(&str, &str)]) -> String {
     if let Some(fragment) = fragment {
         out.push('#');
         // Hash routers (https://example.com/#/recovery) read params from the fragment's own query
-        match fragment.starts_with('/') {
+        match routed && fragment.starts_with('/') {
             true => {
                 let (route, query) = fragment.split_once('?').unwrap_or((&fragment, ""));
                 out.push_str(route);
@@ -154,22 +166,36 @@ pub fn with_query(url: &str, extra: &[(&str, &str)]) -> String {
 /// `Template::mergeQuery($query, $extra)`: `parse_str`, `array_merge`,
 /// `http_build_query`.
 fn merge_query(query: &str, extra: &[(&str, &str)]) -> String {
-    let parsed = php_std::types::Value::Array(php_std::encoding::parse_str(query.as_bytes())).to_json();
-    let mut map = match parsed {
-        Value::Object(m) => m,
-        Value::Array(items) => items.into_iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect(),
-        _ => Map::new(),
-    };
-    for (k, v) in extra {
-        map.insert((*k).to_owned(), Value::String((*v).to_owned()));
+    let mut merged = Array::new();
+    // `array_merge()` counts the number keys again and keeps the others.
+    for (key, value) in php_std::encoding::parse_str(query.as_bytes()).iter() {
+        match key {
+            KeyRef::Int(_) => drop(merged.push(value.clone())),
+            KeyRef::Str(_) => drop(merged.set(key.to_owned(), value.clone())),
+        }
     }
-    String::from_utf8_lossy(&php_std::encoding::http_build_query(
-        &Value::Object(map),
-        b"",
-        None,
-        QueryEncoding::Rfc1738,
-    ))
-    .into_owned()
+    for (key, value) in extra {
+        merged.set(ArrayKey::from(*key), Value::from(*value));
+    }
+    let mut pairs = Vec::new();
+    query_pairs(&merged, None, &mut pairs);
+    pairs.join("&")
+}
+
+/// `http_build_query()` of what `parse_str()` made: texts, and arrays of them, as the bytes sent.
+fn query_pairs(values: &Array, parent: Option<&str>, pairs: &mut Vec<String>) {
+    for (key, value) in values.iter() {
+        let key = match key {
+            KeyRef::Int(key) => key.to_string(),
+            KeyRef::Str(key) => urlencode(key),
+        };
+        let key = parent.map_or_else(|| key.clone(), |parent| format!("{parent}%5B{key}%5D"));
+        match value {
+            Value::Array(values) => query_pairs(values, Some(&key), pairs),
+            Value::Str(value) => pairs.push(format!("{key}={}", urlencode(value.as_bytes()))),
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]

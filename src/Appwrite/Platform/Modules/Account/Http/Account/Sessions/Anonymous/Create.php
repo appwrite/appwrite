@@ -53,6 +53,7 @@ class Create extends Action
             ->label('auth.type', 'anonymous')
             ->label('audits.event', 'session.create')
             ->label('audits.resource', 'user/{response.userId}')
+            ->label('audits.data', ['method' => 'anonymous'])
             ->label('audits.userId', '{response.userId}')
             ->label('sdk', new Method(
                 namespace: 'account',

@@ -5,7 +5,8 @@ use appwrite_compute::inputs::{
     SiteBuildSpecification, SiteTimeout,
 };
 use appwrite_compute::model::{self, SITE};
-use appwrite_core::database::documents::strings;
+use appwrite_compute::vcs;
+use appwrite_core::database::documents::{sequence_text, strings};
 use appwrite_core::database::unique_id;
 use appwrite_core::platform::params::{ProjectCustomId, RequiredText};
 use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
@@ -14,7 +15,6 @@ use utopia_database::{Document, Kind};
 use utopia_http::{Method, Response, StatusCode};
 
 use super::{check_adapter, check_connection, check_owner, installation, internal_id, scope_not_held};
-use crate::unported::Unported;
 use crate::{GROUPS, LABELS};
 
 params! { Params {
@@ -77,8 +77,9 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     let installation = installation(&context.platform_db()?, &params.installation_id).await?;
     check_owner(context, &installation)?;
     check_connection(&params.provider_repository_id, &params.installation_id, &params.provider_branch)?;
-    if !params.provider_repository_id.is_empty() {
-        return Err(context.refuse(Unported::RepositoryConnection));
+    let connects = !params.provider_repository_id.is_empty();
+    if connects {
+        crate::http::check_credentials(context, &installation)?;
     }
 
     let id = if params.site_id == "unique()" { unique_id() } else { params.site_id };
@@ -123,9 +124,25 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
 
     let db = context.db()?;
     context.commit();
-    let site = db.create_document("sites", site).await.map_err(|error| {
+    let provider = if connects {
+        let adapter = vcs::adapter(context, &installation).await?;
+        let repository = vcs::repository(adapter.as_ref(), &installation, &params.provider_repository_id).await?;
+        Some((adapter, repository))
+    } else {
+        None
+    };
+    let mut site = db.create_document("sites", site).await.map_err(|error| {
         if error.is_a(Kind::Duplicate) { Error::new(ErrorType::SiteAlreadyExists) } else { error.into() }
     })?;
+    if let Some((adapter, repository)) = provider {
+        let id = &params.provider_repository_id;
+        let link = vcs::link(context, adapter.as_ref(), &installation, &site, "site", id, &repository).await?;
+        let update = Document::from_pairs([
+            ("repositoryId", link.id().into()),
+            ("repositoryInternalId", sequence_text(&link).as_str().into()),
+        ])?;
+        site = db.update_document("sites", site.id(), update).await?;
+    }
     context.event_param("siteId", site.id());
 
     let mut response = model::render_one(context.render(), &SITE, &site, context.site_attributes())?;

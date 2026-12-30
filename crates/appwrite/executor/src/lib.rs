@@ -3,6 +3,8 @@
 //! Adapted from apps/worker-functions/src/executor.rs. Keep the wire format in sync
 //! until the worker adopts this crate.
 
+pub mod jobs;
+
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -73,6 +75,7 @@ pub struct ExecutionRequest {
 #[derive(Clone)]
 pub struct ExecutionResponse {
     pub status_code: i64,
+    pub missing_status: bool,
     pub headers: Map<String, Value>,
     pub logs: String,
     pub errors: String,
@@ -152,7 +155,7 @@ impl Executor {
         multipart.set_str("runtimeEntrypoint", &req.runtime_entrypoint);
         multipart.set_bool("logging", req.logging);
         multipart.set_str("restartPolicy", "always");
-        if let Some(body) = req.body.filter(|body| !body.is_empty()) {
+        if let Some(body) = req.body.filter(|body| !body.is_empty() && body != "0") {
             multipart.parts.push(("body".to_owned(), MultipartValue::Text(body)));
         }
 
@@ -195,6 +198,10 @@ impl Executor {
                 let boundary = extract_boundary(&resp_ct).unwrap_or_default();
                 let mut parts = parse_multipart(&boundary, &resp_bytes);
                 body = parts.remove("body");
+                // Invalid UTF-8 makes PHP discard the header JSON, not repair its values.
+                if parts.get("headers").is_some_and(|raw| std::str::from_utf8(raw).is_err()) {
+                    parts.remove("headers");
+                }
                 parts.into_iter().map(|(k, v)| (k, Value::String(String::from_utf8_lossy(&v).into_owned()))).collect()
             }
             "application/json" => match serde_json::from_slice(&resp_bytes) {
@@ -226,17 +233,21 @@ impl Executor {
             Some(Value::String(raw)) => serde_json::from_str::<Map<String, Value>>(raw).unwrap_or_default(),
             _ => Map::new(),
         };
-        let status_code = parsed
-            .get("statusCode")
-            .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok())))
-            .unwrap_or(500);
+        // Executor.php applies intval after defaulting a missing or null status to 500.
+        let status = parsed.get("statusCode").filter(|value| !value.is_null());
+        let status_code = match status {
+            None => 500,
+            // Executor.php decodes objects as associative arrays, including the empty object.
+            Some(Value::Object(fields)) => i64::from(!fields.is_empty()),
+            Some(value) => php_std::format::Arg::from(value).to_int(),
+        };
         let logs = parsed.get("logs").and_then(Value::as_str).unwrap_or("").to_owned();
         let errors = parsed.get("errors").and_then(Value::as_str).unwrap_or("").to_owned();
 
         let body =
             body.unwrap_or_else(|| parsed.get("body").and_then(Value::as_str).unwrap_or_default().as_bytes().to_vec());
 
-        Ok(ExecutionResponse { status_code, headers, logs, errors, body })
+        Ok(ExecutionResponse { status_code, missing_status: status.is_none(), headers, logs, errors, body })
     }
 
     /// Stops the runtime of a deployment, wherever it runs (`Executor::deleteRuntime`). One that is
@@ -528,28 +539,26 @@ mod tests {
         let mut vars = Map::new();
         vars.insert("FOO".into(), json!("bar"));
 
-        let res = executor
-            .create_execution(ExecutionRequest {
-                project_id: "proj-1".into(),
-                deployment_id: "dep1".into(),
-                body: Some(r#"{"a":1}"#.into()),
-                variables: vars,
-                timeout: 15,
-                image: "openruntimes/node:v5-22".into(),
-                source: "/builds/p1/d1.tar.gz".into(),
-                entrypoint: "src/main.js".into(),
-                version: "v4".into(),
-                path: "/run".into(),
-                method: "POST".into(),
-                headers,
-                cpus: 1.0,
-                memory: 512,
-                logging: true,
-                runtime_entrypoint: "nohup helpers/start.sh \"bash helpers/server.sh\"".into(),
-                request_timeout: None,
-            })
-            .await
-            .unwrap();
+        let mut request = ExecutionRequest {
+            project_id: "proj-1".into(),
+            deployment_id: "dep1".into(),
+            body: Some(r#"{"a":1}"#.into()),
+            variables: vars,
+            timeout: 15,
+            image: "openruntimes/node:v5-22".into(),
+            source: "/builds/p1/d1.tar.gz".into(),
+            entrypoint: "src/main.js".into(),
+            version: "v4".into(),
+            path: "/run".into(),
+            method: "POST".into(),
+            headers,
+            cpus: 1.0,
+            memory: 512,
+            logging: true,
+            runtime_entrypoint: "nohup helpers/start.sh \"bash helpers/server.sh\"".into(),
+            request_timeout: None,
+        };
+        let res = executor.create_execution(request.clone()).await.unwrap();
 
         assert_eq!(res.status_code, 201);
         assert_eq!(res.logs, "hello log");
@@ -593,6 +602,30 @@ mod tests {
         }
         expected.push_str(&format!("--{boundary}--\r\n"));
         assert!(body == expected, "multipart request differs from the worker format");
+
+        request.body = Some("0".into());
+        for (answer, code, missing) in [
+            (r#"{"statusCode":" 201 "}"#, 201, false),
+            (r#"{"statusCode":"201 Created"}"#, 201, false),
+            (r#"{"statusCode":""}"#, 0, false),
+            (r#"{"statusCode":"invalid"}"#, 0, false),
+            (r#"{"statusCode":null}"#, 500, true),
+            ("{}", 500, true),
+            (r#"{"statusCode":{}}"#, 0, false),
+            (r#"{"statusCode":{"value":201}}"#, 1, false),
+            (r#"{"statusCode":500}"#, 500, false),
+        ] {
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+            let (endpoint, captured) = mock_executor(Box::leak(response.into_boxed_str())).await;
+            let result = Executor::new(endpoint, "exec-secret").create_execution(request.clone()).await.unwrap();
+            assert_eq!((result.status_code, result.missing_status), (code, missing), "{answer}");
+            let sent = captured.lock().unwrap();
+            assert!(sent.contains("name=\"runtimeId\""));
+            assert!(!sent.contains("name=\"body\""));
+        }
     }
 
     #[tokio::test]

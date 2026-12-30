@@ -9,6 +9,7 @@ final class Audit extends Base
 {
     /**
      * @param array $payload Not queued: no audits consumer reads it. Kept so producers that still pass it keep working.
+     * @param array<string, string|int|float|bool> $data Allow-listed details of the event (see AuditContext::DATA_KEYS), queued only when there are any
      */
     public function __construct(
         public readonly string $event,
@@ -24,15 +25,14 @@ final class Audit extends Base
         public readonly string $sdk = '',
         public readonly string $sdkVersion = '',
         public readonly string $reason = '',
-        public readonly string $keyId = '',
-        public readonly string $keyType = '',
+        public readonly array $data = [],
     ) {
     }
 
     #[\Override]
     public function toArray(): array
     {
-        $data = [
+        $message = [
             'project' => ProjectContext::fromDocument($this->project)->toArray(),
             'user' => UserContext::fromDocument($this->user)->toArray(),
             'impersonatorUser' => UserContext::fromDocument($this->impersonatorUser)->toArray(),
@@ -47,16 +47,13 @@ final class Audit extends Base
             'reason' => $this->reason,
         ];
 
-        // The stored API key behind the request, by id and type, never its secret.
-        // Queued only when one was used, so messages for every other request keep their size.
-        if ($this->keyId !== '') {
-            $data['key'] = [
-                '$id' => $this->keyId,
-                'type' => $this->keyType,
-            ];
+        // Most events have no details: leave the key out to keep their messages small.
+        $data = AuditContext::filterData($this->data);
+        if ($data !== []) {
+            $message['data'] = $data;
         }
 
-        return $data;
+        return $message;
     }
 
     #[\Override]
@@ -76,8 +73,7 @@ final class Audit extends Base
             sdk: $data['sdk'] ?? '',
             sdkVersion: $data['sdkVersion'] ?? '',
             reason: $data['reason'] ?? '',
-            keyId: \is_array($data['key'] ?? null) ? (string) ($data['key']['$id'] ?? '') : '',
-            keyType: \is_array($data['key'] ?? null) ? (string) ($data['key']['type'] ?? '') : '',
+            data: AuditContext::filterData(\is_array($data['data'] ?? null) ? $data['data'] : []),
         );
     }
 
@@ -97,8 +93,38 @@ final class Audit extends Base
             sdk: $context->sdk,
             sdkVersion: $context->sdkVersion,
             reason: $context->reason,
-            keyId: $context->keyId,
-            keyType: $context->keyType,
+            // The key behind the request is the request's, so it goes with every event's details.
+            data: [...$context->data, ...$context->keyData()],
         );
+    }
+
+    /**
+     * The messages for the other events the context added with addEvent(), each with the
+     * context's actor and request.
+     *
+     * @return list<static>
+     */
+    public static function fromContextEvents(AuditContext $context): array
+    {
+        $messages = [];
+        foreach ($context->events as $event) {
+            $messages[] = new self(
+                event: $event['event'],
+                project: $context->project ?? new Document(),
+                user: $context->user ?? new Document(),
+                impersonatorUser: $context->impersonatorUser ?? new Document(),
+                resource: $event['resource'],
+                mode: $context->mode,
+                ip: $context->ip,
+                userAgent: $context->userAgent,
+                hostname: $context->hostname,
+                sdk: $context->sdk,
+                sdkVersion: $context->sdkVersion,
+                reason: $context->reason,
+                data: [...$event['data'], ...$context->keyData()],
+            );
+        }
+
+        return $messages;
     }
 }
