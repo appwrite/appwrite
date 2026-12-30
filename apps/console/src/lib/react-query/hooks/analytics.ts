@@ -773,6 +773,34 @@ export function useAnalyticsFirstEvent(
   }
 }
 
+/**
+ * When imported history starts, for "All time". Only the days before the
+ * property was created are read: live events can't be there, so it stays cheap.
+ */
+export function useAnalyticsImportedSince(
+  projectId: string | null | undefined,
+  propertyId: string | null | undefined,
+  createdAt: string | null | undefined,
+) {
+  const { data } = useQuery({
+    queryKey: ['analytics', 'imported-since', projectId, propertyId],
+    queryFn: async () => {
+      const { events } = await fetchAnalyticsEvents(projectId!, propertyId!, {
+        startAt: new Date(0).toISOString(),
+        endAt: createdAt!,
+      })
+      const dates = (events as AnalyticsSeenMetric[]).flatMap((event) =>
+        event.firstSeen ? [event.firstSeen] : [],
+      )
+      return dates.sort()[0] ?? null
+    },
+    enabled: !!projectId && !!propertyId && !!createdAt && isClientQueryEnabled,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  })
+  return data ?? undefined
+}
+
 export function useAnalyticsEvents(
   projectId: string | null | undefined,
   propertyId: string | null | undefined,
@@ -826,6 +854,7 @@ export async function fetchAnalyticsEventMetrics(
   const history = response as typeof response & {
     summarized?: boolean
     summarizedExcluded?: boolean
+    importedExcluded?: boolean
   }
 
   return {
@@ -835,6 +864,8 @@ export async function fetchAnalyticsEventMetrics(
     summarized: history.summarized === true,
     /** The read stopped at raw retention: this view needs detail daily totals lack. */
     summarizedExcluded: history.summarizedExcluded === true,
+    /** Imported days fall in the range, but this view can't read them. */
+    importedExcluded: history.importedExcluded === true,
   }
 }
 
@@ -1200,14 +1231,16 @@ export const ANALYTICS_APP_VERSION_PROP = 'appVersion'
 const ANALYTICS_RELEASES_LIMIT = 500
 
 /**
- * An `appVersion` breakdown row. `firstSeen` and `lastSeen` are in the API
- * response but not yet in the Console SDK's `AnalyticsMetric` model.
+ * A breakdown row. `firstSeen` and `lastSeen` are in the API response but not
+ * yet in the Console SDK's `AnalyticsMetric` model.
  */
-export type AnalyticsRelease = Models.AnalyticsMetric & {
-  value: string
+type AnalyticsSeenMetric = Models.AnalyticsMetric & {
   firstSeen?: string | null
   lastSeen?: string | null
 }
+
+/** An `appVersion` breakdown row. */
+export type AnalyticsRelease = AnalyticsSeenMetric & { value: string }
 
 /** App versions seen in the range, oldest first by when each was first seen. */
 export function useAnalyticsReleases(

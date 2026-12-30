@@ -607,9 +607,22 @@ export function AnalyticsOverview({
   const historySummarizedExcluded =
     seriesFromHook?.summarizedExcluded === true ||
     previousSeriesData?.summarizedExcluded === true
+  const historyImportedExcluded =
+    seriesFromHook?.importedExcluded === true ||
+    previousSeriesData?.importedExcluded === true
   const historySummarized =
     seriesFromHook?.summarized === true ||
     previousSeriesData?.summarized === true
+  // Imported days all come before live ones, so the 180-day notice covers them too.
+  const historyNotice = historySummarizedExcluded
+    ? t('This view covers the last 180 days only')
+    : historyImportedExcluded
+      ? interval === '1h'
+        ? t('Imported data is only available by day')
+        : t("Imported data isn't included with these filters")
+      : historySummarized
+        ? t('Days older than 180 days show daily totals')
+        : null
 
   // `users` counts identified traffic only, so it stays hidden on properties
   // that never record a user ID rather than showing a permanent 0.
@@ -1055,7 +1068,7 @@ export function AnalyticsOverview({
                 </span>
               </div>
             ) : null}
-            {historySummarizedExcluded || historySummarized ? (
+            {historyNotice ? (
               <div
                 className="flex items-center gap-1.5"
                 data-testid="analytics-history-notice"
@@ -1069,9 +1082,7 @@ export function AnalyticsOverview({
               >
                 <Info className="size-3.5 text-muted-foreground" aria-hidden />
                 <span className="text-[12px] text-muted-foreground">
-                  {historySummarizedExcluded
-                    ? t('This view covers the last 180 days only')
-                    : t('Days older than 180 days show daily totals')}
+                  {historyNotice}
                 </span>
               </div>
             ) : null}
