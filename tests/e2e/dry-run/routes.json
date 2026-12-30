@@ -16,6 +16,11 @@
     },
     {
         "method": "PATCH",
+        "path": "/v1/account/receipts/:type",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
         "path": "/v1/account/status",
         "aliases": []
     },
