@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Account\Http\Account\Identities;
 
+use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -53,6 +54,7 @@ class Delete extends Action
             ->inject('response')
             ->inject('dbForProject')
             ->inject('queueForEvents')
+            ->inject('auditContext')
             ->callback($this->action(...));
     }
 
@@ -61,6 +63,7 @@ class Delete extends Action
         Response $response,
         Database $dbForProject,
         Event $queueForEvents,
+        AuditContext $auditContext,
     ): void {
         $identity = $dbForProject->getDocument('identities', $identityId);
 
@@ -69,6 +72,9 @@ class Delete extends Action
         }
 
         $dbForProject->deleteDocument('identities', $identityId);
+
+        // The identity is gone once this returns: keep which provider it was, never its tokens
+        $auditContext->setData(AuditContext::identityData($identity, linkedAt: true));
 
         $queueForEvents
             ->setParam('userId', $identity->getAttribute('userId'))
