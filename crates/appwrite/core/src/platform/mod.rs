@@ -1344,6 +1344,28 @@ pub type Measure = Arc<dyn Fn(u16, std::time::Duration) + Send + Sync>;
 #[derive(Clone, Copy)]
 pub struct ExecutionStatus(pub &'static str);
 
+/// Why a synchronous execution failed, for the warning and the request counter.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ExecutionFailure {
+    Function5xx,
+    RunnerHttp,
+    Transport,
+    Parse,
+    Timeout,
+}
+
+impl ExecutionFailure {
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::Function5xx => "function_5xx",
+            Self::RunnerHttp => "runner_http",
+            Self::Transport => "transport",
+            Self::Parse => "parse",
+            Self::Timeout => "timeout",
+        }
+    }
+}
+
 /// A slow answer, as [`Hooks::slow_answer`] sees it.
 pub struct SlowAnswer {
     pub state: Arc<State>,

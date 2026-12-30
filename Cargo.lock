@@ -449,6 +449,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "utopia-client",
+ "utopia-php-std",
 ]
 
 [[package]]
