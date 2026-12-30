@@ -539,28 +539,26 @@ mod tests {
         let mut vars = Map::new();
         vars.insert("FOO".into(), json!("bar"));
 
-        let res = executor
-            .create_execution(ExecutionRequest {
-                project_id: "proj-1".into(),
-                deployment_id: "dep1".into(),
-                body: Some(r#"{"a":1}"#.into()),
-                variables: vars,
-                timeout: 15,
-                image: "openruntimes/node:v5-22".into(),
-                source: "/builds/p1/d1.tar.gz".into(),
-                entrypoint: "src/main.js".into(),
-                version: "v4".into(),
-                path: "/run".into(),
-                method: "POST".into(),
-                headers,
-                cpus: 1.0,
-                memory: 512,
-                logging: true,
-                runtime_entrypoint: "nohup helpers/start.sh \"bash helpers/server.sh\"".into(),
-                request_timeout: None,
-            })
-            .await
-            .unwrap();
+        let mut request = ExecutionRequest {
+            project_id: "proj-1".into(),
+            deployment_id: "dep1".into(),
+            body: Some(r#"{"a":1}"#.into()),
+            variables: vars,
+            timeout: 15,
+            image: "openruntimes/node:v5-22".into(),
+            source: "/builds/p1/d1.tar.gz".into(),
+            entrypoint: "src/main.js".into(),
+            version: "v4".into(),
+            path: "/run".into(),
+            method: "POST".into(),
+            headers,
+            cpus: 1.0,
+            memory: 512,
+            logging: true,
+            runtime_entrypoint: "nohup helpers/start.sh \"bash helpers/server.sh\"".into(),
+            request_timeout: None,
+        };
+        let res = executor.create_execution(request.clone()).await.unwrap();
 
         assert_eq!(res.status_code, 201);
         assert_eq!(res.logs, "hello log");
@@ -604,6 +602,30 @@ mod tests {
         }
         expected.push_str(&format!("--{boundary}--\r\n"));
         assert!(body == expected, "multipart request differs from the worker format");
+
+        request.body = Some("0".into());
+        for (answer, code, missing) in [
+            (r#"{"statusCode":" 201 "}"#, 201, false),
+            (r#"{"statusCode":"201 Created"}"#, 201, false),
+            (r#"{"statusCode":""}"#, 0, false),
+            (r#"{"statusCode":"invalid"}"#, 0, false),
+            (r#"{"statusCode":null}"#, 500, true),
+            ("{}", 500, true),
+            (r#"{"statusCode":{}}"#, 0, false),
+            (r#"{"statusCode":{"value":201}}"#, 1, false),
+            (r#"{"statusCode":500}"#, 500, false),
+        ] {
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+            let (endpoint, captured) = mock_executor(Box::leak(response.into_boxed_str())).await;
+            let result = Executor::new(endpoint, "exec-secret").create_execution(request.clone()).await.unwrap();
+            assert_eq!((result.status_code, result.missing_status), (code, missing), "{answer}");
+            let sent = captured.lock().unwrap();
+            assert!(sent.contains("name=\"runtimeId\""));
+            assert!(!sent.contains("name=\"body\""));
+        }
     }
 
     #[tokio::test]
