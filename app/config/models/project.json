@@ -4260,6 +4260,83 @@
                 }
             },
             "required": ["total", "profiles"]
+        },
+        "videoProvider": {
+            "title": "Video provider",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Video provider ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Video provider creation time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Video provider update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Video provider name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Axinom"]
+                },
+                "provider": {
+                    "description": "DRM provider type, such as `axinom`.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["axinom"]
+                },
+                "enabled": {
+                    "description": "Whether the provider licenses protected videos.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "options": {
+                    "description": "Provider settings that are safe to read back, such as the address of a licence service. Credentials are write-only and never returned.",
+                    "type": ["object", "null"],
+                    "default": {},
+                    "examples": [
+                        {
+                            "communicationKeyId": "aa0151d7-081c-4699-a049-fc584556c9d2",
+                            "widevineEndpoint": "https://tenant.drm-widevine-licensing.axprod.net/AcquireLicense"
+                        }
+                    ]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "name", "provider", "enabled"]
+        },
+        "videoProviderList": {
+            "title": "Video Providers List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of providers that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "providers": {
+                    "description": "List of providers.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/videoProvider"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "providers"]
         }
     }
 }

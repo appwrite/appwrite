@@ -283,6 +283,7 @@ fn schema(name: &str, p: &Value, catalogs: &Map<String, Value>) -> io::Result<Va
             | "VideoCaptionsQueries"
             | "VideoCodecsQueries"
             | "VideoProfiles"
+            | "VideoProviders"
             | "VideoRenditionsQueries"
             | "VideosQueries"
             | "Webhooks" => json!({"type":"array","items":{"type":"string"}}),

@@ -3970,4 +3970,57 @@ final class ProjectCustomServerTest extends Scope
         $response = $signup();
         $this->assertSame(201, $response['headers']['status-code']);
     }
+
+    /**
+     * Providers hold what licenses a project's videos, so they have scopes of
+     * their own: reading and writing videos gives neither.
+     */
+    public function testVideoProvidersKeyWithoutScopes(): void
+    {
+        $this->clearVideoProviders();
+        // getNewKey() works on the cached project, so it has to exist first.
+        $projectId = $this->getProject()['$id'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getNewKey(['videos.read', 'videos.write', 'project.videos.profiles.read', 'project.videos.profiles.write']),
+        ];
+        $clearKey = ['providerId' => 'unique()', 'name' => 'Clear Key'];
+
+        // Test for FAILURE
+
+        $list = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $headers);
+        $this->assertSame(401, $list['headers']['status-code']);
+
+        $create = $this->client->call(Client::METHOD_POST, '/project/videos/providers/clearkey', $headers, $clearKey);
+        $this->assertSame(401, $create['headers']['status-code']);
+
+        // Reading is not writing.
+        $reader = \array_merge($headers, ['x-appwrite-key' => $this->getNewKey(['project.videos.drm.providers.read'])]);
+
+        $write = $this->client->call(Client::METHOD_POST, '/project/videos/providers/clearkey', $reader, $clearKey);
+        $this->assertSame(401, $write['headers']['status-code']);
+
+        $read = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $reader);
+        $this->assertSame(200, $read['headers']['status-code']);
+        $this->assertSame(0, $read['body']['total']);
+
+        // Test for SUCCESS
+
+        $writer = \array_merge($headers, ['x-appwrite-key' => $this->getNewKey(['project.videos.drm.providers.write'])]);
+
+        $written = $this->client->call(Client::METHOD_POST, '/project/videos/providers/clearkey', $writer, $clearKey);
+        $this->assertSame(201, $written['headers']['status-code']);
+
+        // Writing is not reading either.
+        $unread = $this->client->call(Client::METHOD_GET, '/project/videos/providers/' . $written['body']['$id'], $writer);
+        $this->assertSame(401, $unread['headers']['status-code']);
+
+        $read = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $reader);
+        $this->assertSame([$written['body']['$id']], \array_column($read['body']['providers'], '$id'));
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, '/project/videos/providers/' . $written['body']['$id'], $reader);
+        $this->assertSame(401, $deleted['headers']['status-code']);
+        $this->assertSame(1, $this->countVideoProviders());
+    }
 }

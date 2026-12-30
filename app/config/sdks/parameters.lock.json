@@ -3279,6 +3279,23 @@
             "name",
             "bundleIdentifier"
         ],
+        "project.createAxinomVideoProvider": [
+            "providerId",
+            "name",
+            "communicationKeyId",
+            "communicationKey",
+            "widevineEndpoint",
+            "playreadyEndpoint",
+            "fairplayEndpoint",
+            "fairplayCertificate",
+            "duration",
+            "enabled"
+        ],
+        "project.createClearKeyVideoProvider": [
+            "providerId",
+            "name",
+            "enabled"
+        ],
         "project.createEphemeralKey": [
             "scopes",
             "duration"
@@ -3346,6 +3363,9 @@
         "project.deleteVideoProfile": [
             "profileId"
         ],
+        "project.deleteVideoProvider": [
+            "providerId"
+        ],
         "project.get": [],
         "project.getEmailTemplate": [
             "templateId",
@@ -3372,6 +3392,9 @@
         ],
         "project.getVideoProfile": [
             "profileId"
+        ],
+        "project.getVideoProvider": [
+            "providerId"
         ],
         "project.listEmailTemplates": [
             "queries",
@@ -3405,6 +3428,10 @@
             "queries",
             "total"
         ],
+        "project.listVideoProviders": [
+            "queries",
+            "total"
+        ],
         "project.updateAndroidPlatform": [
             "platformId",
             "name",
@@ -3418,6 +3445,23 @@
         ],
         "project.updateAuthMethod": [
             "methodId",
+            "enabled"
+        ],
+        "project.updateAxinomVideoProvider": [
+            "providerId",
+            "name",
+            "communicationKeyId",
+            "communicationKey",
+            "widevineEndpoint",
+            "playreadyEndpoint",
+            "fairplayEndpoint",
+            "fairplayCertificate",
+            "duration",
+            "enabled"
+        ],
+        "project.updateClearKeyVideoProvider": [
+            "providerId",
+            "name",
             "enabled"
         ],
         "project.updateDenyAliasedEmailPolicy": [
@@ -7863,6 +7907,23 @@
             "name",
             "bundleIdentifier"
         ],
+        "project.createAxinomVideoProvider": [
+            "providerId",
+            "name",
+            "communicationKeyId",
+            "communicationKey",
+            "widevineEndpoint",
+            "playreadyEndpoint",
+            "fairplayEndpoint",
+            "fairplayCertificate",
+            "duration",
+            "enabled"
+        ],
+        "project.createClearKeyVideoProvider": [
+            "providerId",
+            "name",
+            "enabled"
+        ],
         "project.createEphemeralKey": [
             "scopes",
             "duration"
@@ -7923,6 +7984,9 @@
         "project.deleteVideoProfile": [
             "profileId"
         ],
+        "project.deleteVideoProvider": [
+            "providerId"
+        ],
         "project.get": [],
         "project.getEmailTemplate": [
             "templateId",
@@ -7949,6 +8013,9 @@
         ],
         "project.getVideoProfile": [
             "profileId"
+        ],
+        "project.getVideoProvider": [
+            "providerId"
         ],
         "project.listEmailTemplates": [
             "queries",
@@ -7982,6 +8049,10 @@
             "queries",
             "total"
         ],
+        "project.listVideoProviders": [
+            "queries",
+            "total"
+        ],
         "project.updateAndroidPlatform": [
             "platformId",
             "name",
@@ -7995,6 +8066,23 @@
         ],
         "project.updateAuthMethod": [
             "methodId",
+            "enabled"
+        ],
+        "project.updateAxinomVideoProvider": [
+            "providerId",
+            "name",
+            "communicationKeyId",
+            "communicationKey",
+            "widevineEndpoint",
+            "playreadyEndpoint",
+            "fairplayEndpoint",
+            "fairplayCertificate",
+            "duration",
+            "enabled"
+        ],
+        "project.updateClearKeyVideoProvider": [
+            "providerId",
+            "name",
             "enabled"
         ],
         "project.updateDenyAliasedEmailPolicy": [

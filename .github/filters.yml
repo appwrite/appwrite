@@ -120,6 +120,7 @@ Events:
 Platform:
   - 'src/Appwrite/Usage/**'
   - 'src/Appwrite/Platform/Modules/Project/**'
+  - 'src/Appwrite/Video/**'
   - 'src/Appwrite/Platform/Workers/StatsResources.php'
   - 'src/Appwrite/Platform/Workers/StatsUsage.php'
   - 'packages/smtp/**'

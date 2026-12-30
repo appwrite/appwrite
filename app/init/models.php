@@ -43,6 +43,7 @@ use Appwrite\Utopia\Response\Model\Variable;
 use Appwrite\Utopia\Response\Model\Video;
 use Appwrite\Utopia\Response\Model\VideoCaption;
 use Appwrite\Utopia\Response\Model\VideoProfile;
+use Appwrite\Utopia\Response\Model\VideoProvider;
 use Appwrite\Utopia\Response\Model\VideoRendition;
 use Appwrite\Utopia\Response\Model\Webhook;
 
@@ -89,6 +90,7 @@ foreach ([
     new Video(),
     new VideoCaption(),
     new VideoProfile(),
+    new VideoProvider(),
     new VideoRendition(),
     new Webhook(),
 ] as $model) {
