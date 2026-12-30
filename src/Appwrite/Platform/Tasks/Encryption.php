@@ -4,11 +4,13 @@ namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\CachePurge;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Project\Owner;
 use Appwrite\Encryption\Rewriter;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Storage\Encryption as FileEncryption;
+use Utopia\Config\Config;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -38,6 +40,10 @@ use Utopia\Validator\WhiteList;
  *
  * Run it only once every server in every region reads and writes values under
  * project keys: an older one cannot open what it moves.
+ *
+ * With `--purge` it re-encrypts nothing and only deletes this region's cached copies
+ * of rows that may hold encrypted values, as older releases cached them decrypted.
+ * Run it once no server on such a release is left, and again after a rollback.
  */
 class Encryption extends Action
 {
@@ -62,10 +68,12 @@ class Encryption extends Action
             ->param('commit', false, new Boolean(true), 'Write the re-encrypted values. Without it, only count them.', true)
             ->param('after', '', new Text(36, 0), 'Resume after this project ID, the last one a previous run reported done.', true)
             ->param('projectId', '', new Text(36, 0), 'With --to=project-keys, move only this project\'s values: not the console\'s, nor any other project\'s. Not with --after.', true)
-            ->param('batch', 100, new Range(1, 1000), 'Documents read per query.', true)
+            ->param('batch', 100, new Range(1, 1000), 'Documents read per query, or with --purge cached keys asked for per scan.', true)
             ->param('only', '', new WhiteList(['', 'documents', 'files'], true), 'Re-encrypt only stored documents or only storage files.', true)
             ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for stored values that have none yet (documents only: file keys stay on the server key). Projects without a key are skipped and fail the run: run migrate first.', true)
-            ->param('pause', 100, new Range(0, 60000), 'Milliseconds to wait after each batch of documents that wrote something, and after every --batch files rewritten, so one project never floods its database or storage.', true)
+            ->param('pause', 100, new Range(0, 60000), 'Milliseconds to wait after each batch of documents that wrote something, and after every --batch files rewritten, so one project never floods its database or storage. With --purge, after each batch of cached keys that deleted something.', true)
+            ->param('purge', false, new Boolean(true), 'Only delete the cached copies of rows that may hold encrypted values, in this region; they are cached again when next read. Without --commit=true, only count them. Not with --after, --projectId, --only or --to=project-keys; --to=current-version is the default, so it is ignored.', true)
+            ->param('pattern', '', new WhiteList(['', CachePurge::DOCUMENTS, CachePurge::LISTS], true), 'With --purge, delete only cached documents or only cached lists of rows.', true)
             ->inject('dbForPlatform')
             ->inject('getProjectDB')
             ->inject('databaseFactory')
@@ -76,10 +84,24 @@ class Encryption extends Action
     /**
      * @param callable(Document): Database $getProjectDB
      * @param (callable(Document): Device)|null $getDeviceForFiles
-     * @return int How many documents, or moving onto project keys values, were found or re-encrypted
+     * @param (callable(): CachePurge)|null $getCachePurge
+     * @return int How many documents, or moving onto project keys values, or with --purge cached keys, were found or written
      */
-    public function action(bool|string $commit, string $after, string $projectId, int|string $batch, string $only, string $to, int|string $pause, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null): int
+    public function action(bool|string $commit, string $after, string $projectId, int|string $batch, string $only, string $to, int|string $pause, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null, bool|string $purge = false, string $pattern = '', ?callable $getCachePurge = null): int
     {
+        // Before anything else, as this needs no key and reads no row
+        if (\strval($purge) === 'true' || $purge === true) {
+            if ($after !== '' || $projectId !== '' || $only !== '' || $to !== self::TO_CURRENT_VERSION) {
+                throw new \RuntimeException('--purge does not re-encrypt: give it without --after, --projectId, --only and --to. Nothing was deleted.');
+            }
+            $getCachePurge ??= fn (): CachePurge => new CachePurge([$this->connect()], Config::getParam('collections', []));
+
+            return $getCachePurge()->run(\strval($commit) === 'true' || $commit === true, $pattern, (int) $batch, (int) $pause);
+        }
+        if ($pattern !== '') {
+            throw new \RuntimeException('--pattern needs --purge. Nothing was read.');
+        }
+
         $moving = $to === self::TO_PROJECT_KEYS;
         $documents = \in_array($only, ['', 'documents'], true);
         // File keys stay on the server key until every server's storage opens one under a project key
@@ -228,6 +250,24 @@ class Encryption extends Action
         Console::success(($commit ? 'Re-encrypted ' : 'Found ') . $total . ' documents with values under an older key version');
 
         return $total;
+    }
+
+    /**
+     * The server the cache is on. The cache itself cannot list its keys.
+     */
+    private function connect(): \Redis
+    {
+        $timeout = (float) System::getEnv('_APP_REDIS_TIMEOUT', 3);
+        $redis = new \Redis();
+        $redis->connect(System::getEnv('_APP_REDIS_HOST', 'redis'), (int) System::getEnv('_APP_REDIS_PORT', '6379'), $timeout);
+        $redis->setOption(\Redis::OPT_READ_TIMEOUT, $timeout);
+
+        $password = System::getEnv('_APP_REDIS_PASS', '');
+        if ($password !== '') {
+            $redis->auth(\array_values(\array_filter([System::getEnv('_APP_REDIS_USER', ''), $password])));
+        }
+
+        return $redis;
     }
 
     protected function wait(int $milliseconds): void

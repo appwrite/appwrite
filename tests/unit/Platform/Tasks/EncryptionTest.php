@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Tasks;
 
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\CachePurge;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\OpenSSL\OpenSSL;
@@ -303,6 +304,59 @@ final class EncryptionTest extends TestCase
         yield 'a project without a key is skipped' => [0, ''];
     }
 
+    /**
+     * @param array<string, string> $options
+     */
+    #[DataProvider('optionsRefusedWithPurge')]
+    public function testPurgeRefusesTheOptionsOfReEncryption(array $options): void
+    {
+        $purge = new RecordingCachePurge([], []);
+
+        try {
+            $this->purge($purge, ...$options);
+            $this->fail('--purge ran with an option it cannot follow');
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString('Nothing was deleted', $error->getMessage());
+        }
+
+        $this->assertSame([], $purge->runs);
+    }
+
+    /**
+     * @return \Iterator<string, array{array<string, string>}>
+     */
+    public static function optionsRefusedWithPurge(): \Iterator
+    {
+        yield 'after' => [['after' => 'project']];
+        yield 'projectId' => [['projectId' => 'project']];
+        yield 'only' => [['only' => 'documents']];
+        yield 'to' => [['to' => 'project-keys']];
+    }
+
+    public function testPurgeNeedsNoKeyAndReadsNoRow(): void
+    {
+        foreach (self::VARIABLES as $name) {
+            \putenv($name);
+        }
+        $purge = new RecordingCachePurge([], []);
+        $database = $this->purge($purge, pattern: 'lists');
+
+        $this->assertSame([[true, 'lists', 50, 25]], $purge->runs);
+        $this->assertSame([], $database->cursors);
+    }
+
+    public function testAPatternWithoutPurgeReEncryptsNothing(): void
+    {
+        $database = new CursorRecordingDatabase(rows: [], collections: []);
+
+        try {
+            new Encryption()->action('true', '', '', 100, '', 'current-version', 0, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, pattern: 'lists');
+            $this->fail('--pattern was taken without --purge');
+        } catch (\RuntimeException) {
+            $this->assertSame([], $database->cursors);
+        }
+    }
+
     public function testFilesPauseAfterEveryBatchRewritten(): void
     {
         $files = [];
@@ -358,6 +412,14 @@ final class EncryptionTest extends TestCase
             ],
             collections: ['projects', 'buckets', 'bucket_3'],
         );
+    }
+
+    private function purge(RecordingCachePurge $purge, string $after = '', string $projectId = '', string $only = '', string $to = 'current-version', string $pattern = ''): CursorRecordingDatabase
+    {
+        $database = new CursorRecordingDatabase(rows: [], collections: []);
+        new Encryption()->action('true', $after, $projectId, '50', $only, $to, '25', $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, purge: 'true', pattern: $pattern, getCachePurge: fn (): RecordingCachePurge => $purge);
+
+        return $database;
     }
 
     private function reencrypt(CursorRecordingDatabase $database): void
@@ -450,5 +512,19 @@ final class CursorRecordingDatabase extends Database
         $this->cursors[] = $collection;
 
         yield from $this->rows[$collection] ?? [];
+    }
+}
+
+final class RecordingCachePurge extends CachePurge
+{
+    /** @var list<array{bool, string, int, int}> */
+    public array $runs = [];
+
+    #[\Override]
+    public function run(bool $commit, string $pattern, int $batch, int $pause): int
+    {
+        $this->runs[] = [$commit, $pattern, $batch, $pause];
+
+        return 0;
     }
 }
