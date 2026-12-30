@@ -209,12 +209,15 @@ impl Publisher {
 pub struct Redis {
     connection: ConnectionManager,
     namespace: String,
+    /// The mails queue, whose jobs are encrypted ([`crate::mail::seal`]).
+    mails: String,
 }
 
 impl Redis {
     /// The queues on `connection`, in [`DEFAULT_NAMESPACE`].
     pub fn new(connection: ConnectionManager) -> Self {
-        Self { connection, namespace: DEFAULT_NAMESPACE.to_owned() }
+        let mails = utopia_system::env_or("_APP_MAILS_QUEUE_NAME", "v1-mails").into_owned();
+        Self { connection, namespace: DEFAULT_NAMESPACE.to_owned(), mails }
     }
 }
 
@@ -225,7 +228,11 @@ impl Broker for Redis {
         payload: &'a serde_json::Value,
     ) -> BoxFuture<'a, Result<(), PublishError>> {
         Box::pin(async move {
-            let bytes = encode(queue, payload, now(), &php_std::system::uniqid("", true))?;
+            let mut payload = std::borrow::Cow::Borrowed(payload);
+            if queue == self.mails {
+                crate::mail::seal(payload.to_mut())?;
+            }
+            let bytes = encode(queue, &payload, now(), &php_std::system::uniqid("", true))?;
             let mut redis = self.connection.clone();
             utopia_cache::redis::cmd("LPUSH")
                 .arg(format!("{}.queue.{queue}", self.namespace))

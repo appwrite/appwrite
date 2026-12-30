@@ -94,8 +94,19 @@ pub fn messages(arguments: &Arguments, command: &str, key: &str) -> Vec<Json> {
     let sent = arguments.lock().unwrap();
     sent.iter()
         .filter(|args| args.len() == 3 && args[0].eq_ignore_ascii_case(command) && args[1] == key)
-        .map(|args| serde_json::from_str(&args[2]).unwrap())
+        .map(|args| opened(serde_json::from_str(&args[2]).unwrap()))
         .collect()
+}
+
+/// `job` with its mail as the mails worker reads it. The queue must hold its credentials encrypted.
+fn opened(mut job: Json) -> Json {
+    if job["queue"] == "v1-mails" {
+        for field in ["smtp", "variables", "headers"] {
+            assert_eq!(job["payload"][field], serde_json::json!([]), "{field} is queued as it is");
+        }
+        job["payload"] = appwrite_core::mail::unseal(job["payload"].take()).expect("a mail the worker can open");
+    }
+    job
 }
 
 fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments, script: &[u8]) {
@@ -793,6 +804,9 @@ pub async fn platform_measured(
     metrics: Arc<MemoryTelemetry>,
     configure: impl FnOnce(&mut Config),
 ) -> Platform {
+    static KEY: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before anything reads the environment. What queued mails are encrypted with.
+    KEY.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", OPENSSL_KEY) });
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));

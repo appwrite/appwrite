@@ -6,6 +6,7 @@ namespace Tests\Unit\Bus\Listeners;
 
 use Appwrite\Bus\Events\SessionCreated;
 use Appwrite\Bus\Listeners\Mails;
+use Appwrite\Encryption\Envelope;
 use Appwrite\Event\Publisher\Mail as MailPublisher;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Event\MockPublisher;
@@ -17,6 +18,19 @@ require_once __DIR__ . '/../../../../app/init.php';
 
 final class MailsTest extends TestCase
 {
+    private string|false $key;
+
+    protected function setUp(): void
+    {
+        $this->key = \getenv('_APP_OPENSSL_KEY_V1');
+        \putenv('_APP_OPENSSL_KEY_V1=server-key');
+    }
+
+    protected function tearDown(): void
+    {
+        \putenv($this->key === false ? '_APP_OPENSSL_KEY_V1' : '_APP_OPENSSL_KEY_V1=' . $this->key);
+    }
+
     public function testEmptyCustomTemplateFieldsFallBackToProjectSmtp(): void
     {
         $publisher = new MockPublisher();
@@ -76,10 +90,11 @@ final class MailsTest extends TestCase
 
         $events = $publisher->getEvents('mails');
         $this->assertCount(1, $events);
-        $this->assertSame('auth@acme.test', $events[0]['smtp']['senderEmail']);
-        $this->assertSame('Acme Auth', $events[0]['smtp']['senderName']);
-        $this->assertSame('reply@acme.test', $events[0]['smtp']['replyToEmail']);
-        $this->assertSame('Acme Support', $events[0]['smtp']['replyToName']);
+        $smtp = \json_decode((string) Envelope::open($events[0]['sealed']), true)['smtp'];
+        $this->assertSame('auth@acme.test', $smtp['senderEmail']);
+        $this->assertSame('Acme Auth', $smtp['senderName']);
+        $this->assertSame('reply@acme.test', $smtp['replyToEmail']);
+        $this->assertSame('Acme Support', $smtp['replyToName']);
     }
 
     public function testEmptyCustomTemplateAndProjectSmtpSenderFallBackToSystemDefault(): void
@@ -134,7 +149,8 @@ final class MailsTest extends TestCase
 
         $events = $publisher->getEvents('mails');
         $this->assertCount(1, $events);
-        $this->assertNotSame('', $events[0]['smtp']['senderEmail']);
-        $this->assertNotSame('', $events[0]['smtp']['senderName']);
+        $smtp = \json_decode((string) Envelope::open($events[0]['sealed']), true)['smtp'];
+        $this->assertNotSame('', $smtp['senderEmail']);
+        $this->assertNotSame('', $smtp['senderName']);
     }
 }

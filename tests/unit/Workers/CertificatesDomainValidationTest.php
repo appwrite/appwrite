@@ -70,9 +70,11 @@ final class CertificatesDomainValidationTest extends TestCase
     {
         $this->certificatesQueue = new MockPublisher();
 
-        foreach (['_APP_DNS', '_APP_DOMAIN_TARGET_CAA', '_APP_DOMAIN_TARGET_CNAME', '_APP_DOMAIN_TARGET_A', '_APP_DOMAIN_TARGET_AAAA', '_APP_DOMAIN_SITES', '_APP_DOMAIN_FUNCTIONS', '_APP_DOMAIN_FUNCTIONS_FALLBACK', '_APP_EMAIL_CERTIFICATES'] as $key) {
+        foreach (['_APP_DNS', '_APP_DOMAIN_TARGET_CAA', '_APP_DOMAIN_TARGET_CNAME', '_APP_DOMAIN_TARGET_A', '_APP_DOMAIN_TARGET_AAAA', '_APP_DOMAIN_SITES', '_APP_DOMAIN_FUNCTIONS', '_APP_DOMAIN_FUNCTIONS_FALLBACK', '_APP_EMAIL_CERTIFICATES', '_APP_OPENSSL_KEY_V1'] as $key) {
             $this->env[$key] = \getenv($key);
         }
+        // What a queued mail is encrypted with
+        \putenv('_APP_OPENSSL_KEY_V1=certificates-test-key');
 
         ZoneValidator::$zone = [];
         ZoneValidator::$unresolvable = [];
