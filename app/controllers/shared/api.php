@@ -18,7 +18,6 @@ use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Functions\EventProcessor;
 use Appwrite\Locking\Lock;
 use Appwrite\Messaging\Adapter\Mqtt;
-use Appwrite\Platform\Modules\Videos\Base as VideosBase;
 use Appwrite\Reference\Renderer;
 use Appwrite\SDK\Method;
 use Appwrite\Usage\Context;
@@ -824,30 +823,6 @@ Http::init()
 
             if (! empty($data) && ! $cacheLog->isEmpty()) {
                 $cacheControl = \sprintf('private, max-age=%d', $timestamp);
-                $parts = explode('/', $cacheLog->getAttribute('resourceType', ''));
-                $type = $parts[0];
-
-                if ($type === 'video') {
-                    // Thumbnail previews inherit access from the video document's
-                    // `$permissions` — re-check that before serving cached bytes.
-                    $videoId = $parts[1] ?? null;
-                    $video = VideosBase::getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
-
-                    // Cached before this video existed: a deleted video with the same
-                    // ID. Its thumbnails must not be served for the new one.
-                    if ($cacheLog->getCreatedAt() < $video->getCreatedAt()) {
-                        $authorization->skip(fn () => $dbForProject->deleteDocument('cache', $cacheLog->getId()));
-                        $cache->purge($key);
-                        $fallback?->purge($key);
-                        Span::add('video.cache.superseded', true);
-                        $miss();
-
-                        return;
-                    }
-
-                    Span::add('video.id', $videoId);
-                }
-
                 $accessedAt = $cacheLog->getAttribute('accessedAt', '');
                 if (DateTime::formatTz(DateTime::addSeconds(new \DateTime(), -APP_CACHE_UPDATE)) > $accessedAt) {
                     $authorization->skip(fn () => $dbForProject->updateDocument('cache', $cacheLog->getId(), new Document([

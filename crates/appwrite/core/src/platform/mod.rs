@@ -1281,7 +1281,7 @@ pub trait Hooks: Send + Sync + 'static {
     }
 
     /// Drops the public copies of a video's segments an edition keeps at a CDN, by the
-    /// `Surrogate-Key` they are served with (`Modules/Videos/SegmentCache.php`). CE keeps none.
+    /// `Surrogate-Key` they are served with. CE keeps none.
     fn purge_video_segments<'a>(&'a self, _project_id: &'a str, _video_id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }

@@ -34,7 +34,6 @@ use Appwrite\Messaging\PushService;
 use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Network\Validator\PublicURL;
-use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\PubSub\Adapter\Pool as PubSubPool;
 use Appwrite\Storage\Uploads;
 use Appwrite\Usage\Connection as UsageConnection;
@@ -416,10 +415,6 @@ $container->set('cache', function (Registry $register, Telemetry $telemetry) {
 
     return $cache;
 }, ['register', 'telemetry']);
-
-// Cloud replaces this with a Fastly purge of the video Surrogate-Key.
-// Self-hosted has no CDN in front of playback, so the default does nothing.
-$container->set('purgeVideoSegmentCache', fn () => new SegmentCache());
 
 
 $container->set('locks', fn (Group $pools) => new Locks($pools), ['pools']);

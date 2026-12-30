@@ -830,34 +830,6 @@
         {
             "rule": "callable-injection",
             "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/Videos/Http/Videos/Captions/Create.php",
-            "line": 100,
-            "text": "$timelimit,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/Videos/Http/Videos/Captions/Update.php",
-            "line": 104,
-            "text": "$timelimit,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/Videos/Http/Videos/Create.php",
-            "line": 99,
-            "text": "$timelimit,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/Videos/Http/Videos/Renditions/Create.php",
-            "line": 88,
-            "text": "$timelimit,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/Encryption.php",
             "line": 81,
             "text": "$getDeviceForFiles = null): int"

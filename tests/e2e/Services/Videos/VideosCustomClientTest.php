@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Videos;
 
-use Appwrite\Platform\Modules\Videos\Base;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\Scope;
@@ -44,6 +43,9 @@ final class VideosCustomClientTest extends Scope
     use SideClient;
     use VideoCustom;
     use VideosPermissionsScope;
+
+    /** Videos one caller may create in an hour. */
+    private const int VIDEO_LIMIT = 10;
 
     private function websocketHeaders(): array
     {
@@ -1986,10 +1988,10 @@ final class VideosCustomClientTest extends Scope
         ]);
 
         $first = $this->sessionHeadersIn($projectId);
-        for ($i = 0; $i < Base::VIDEO_LIMIT; $i++) {
+        for ($i = 0; $i < self::VIDEO_LIMIT; $i++) {
             $response = $create($first);
             $this->assertEquals(201, $response['headers']['status-code'], 'Video create ' . ($i + 1) . ' should be accepted');
-            $this->assertSame(Base::VIDEO_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
+            $this->assertSame(self::VIDEO_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
         }
 
         $limited = $create($first);
@@ -1998,11 +2000,11 @@ final class VideosCustomClientTest extends Scope
 
         $second = $create($this->sessionHeadersIn($projectId));
         $this->assertEquals(201, $second['headers']['status-code'], 'Another user keeps their own budget');
-        $this->assertSame(Base::VIDEO_LIMIT - 1, (int) $second['headers']['x-ratelimit-remaining']);
+        $this->assertSame(self::VIDEO_LIMIT - 1, (int) $second['headers']['x-ratelimit-remaining']);
 
         $server = $create($serverHeaders);
         $this->assertEquals(201, $server['headers']['status-code'], 'The project\'s API keys keep their own budget');
-        $this->assertSame(Base::VIDEO_LIMIT - 1, (int) $server['headers']['x-ratelimit-remaining']);
+        $this->assertSame(self::VIDEO_LIMIT - 1, (int) $server['headers']['x-ratelimit-remaining']);
     }
 
     /**

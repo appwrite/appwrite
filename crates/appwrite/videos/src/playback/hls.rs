@@ -1,4 +1,4 @@
-//! The HLS playlists (`app/views/videos/hls*.phtml`), byte for byte as PHP renders them.
+//! The HLS playlists.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
