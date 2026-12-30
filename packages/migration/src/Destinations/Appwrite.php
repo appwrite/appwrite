@@ -1097,6 +1097,13 @@ class Appwrite extends Destination
         $attributeMetaId = $this->attributeIndexMetaId($database, $table, $resource->getKey());
         if ($this->onDuplicate !== OnDuplicate::Fail) {
             $existingAttr = $this->dbForProject->getDocument(self::META_ATTRIBUTES, $attributeMetaId);
+            // An encrypted column stays encrypted, whatever the source says and even when it is recreated.
+            if (
+                \in_array(Column::FILTER_ENCRYPT, (array) $existingAttr->getAttribute('filters', []), true)
+                && \in_array($resource->getType(), Column::STRING_TYPES, true)
+            ) {
+                $resource->addFilter(Column::FILTER_ENCRYPT);
+            }
             // Meta document without a schema column (run killed between the two writes): rebuild it whatever the timestamps or spec say.
             $orphaned = !$existingAttr->isEmpty() && !\in_array(
                 $resource->getKey(),

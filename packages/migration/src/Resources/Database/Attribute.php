@@ -52,7 +52,7 @@ class Attribute extends Resource
         protected readonly bool   $signed = false,
         protected readonly string $format = '',
         protected readonly array  $formatOptions = [],
-        protected readonly array  $filters = [],
+        protected array           $filters = [],
         protected array           $options = [],
         protected string          $createdAt = '',
         protected string $updatedAt = '',
@@ -178,6 +178,13 @@ class Attribute extends Resource
     public function getFilters(): array
     {
         return $this->filters;
+    }
+
+    public function addFilter(string $filter): void
+    {
+        if (!\in_array($filter, $this->filters, true)) {
+            $this->filters[] = $filter;
+        }
     }
 
     /**

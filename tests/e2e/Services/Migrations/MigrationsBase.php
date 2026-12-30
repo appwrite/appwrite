@@ -1627,6 +1627,58 @@ trait MigrationsBase
             ]);
             $this->assertSame(400, $rows['headers']['status-code'], $type);
         }
+
+        // An overwrite keeps the encryption of the copy, also when the source column no longer has it.
+        $deleted = $this->client->call(Client::METHOD_DELETE, $tablePath . '/columns/string', $sourceHeaders);
+        $this->assertSame(204, $deleted['headers']['status-code']);
+        $this->assertEventually(function () use ($tablePath, $sourceHeaders) {
+            $column = $this->client->call(Client::METHOD_GET, $tablePath . '/columns/string', $sourceHeaders);
+            $this->assertSame(404, $column['headers']['status-code']);
+        }, 30_000, 500);
+
+        $plain = $this->client->call(Client::METHOD_POST, $tablePath . '/columns/string', $sourceHeaders, [
+            'key' => 'string',
+            'size' => 1024,
+            'required' => false,
+        ]);
+        $this->assertSame(202, $plain['headers']['status-code']);
+        $this->assertEventually(function () use ($tablePath, $sourceHeaders) {
+            $column = $this->client->call(Client::METHOD_GET, $tablePath . '/columns/string', $sourceHeaders);
+            $this->assertSame(200, $column['headers']['status-code']);
+            $this->assertSame('available', $column['body']['status']);
+            $this->assertFalse($column['body']['encrypt']);
+        }, 30_000, 500);
+
+        $row = $this->client->call(Client::METHOD_PATCH, $tablePath . '/rows/encrypted', $sourceHeaders, [
+            'data' => ['string' => 'Overwritten'],
+        ]);
+        $this->assertSame(200, $row['headers']['status-code']);
+
+        $this->performMigrationSync([
+            'resources' => [
+                Resource::TYPE_DATABASE,
+                Resource::TYPE_TABLE,
+                Resource::TYPE_COLUMN,
+                Resource::TYPE_ROW,
+            ],
+            'endpoint' => $this->webEndpoint,
+            'projectId' => $this->getProject()['$id'],
+            'apiKey' => $this->getProject()['apiKey'],
+            'onDuplicate' => 'overwrite',
+        ]);
+
+        $column = $this->client->call(Client::METHOD_GET, $tablePath . '/columns/string', $destinationHeaders);
+        $this->assertSame(200, $column['headers']['status-code']);
+        $this->assertTrue($column['body']['encrypt']);
+
+        $copy = $this->client->call(Client::METHOD_GET, $tablePath . '/rows/encrypted', $destinationHeaders);
+        $this->assertSame(200, $copy['headers']['status-code']);
+        $this->assertSame('Overwritten', $copy['body']['string']);
+
+        $rows = $this->client->call(Client::METHOD_GET, $tablePath . '/rows', $destinationHeaders, [
+            'queries' => [Query::equal('string', ['Overwritten'])->toString()],
+        ]);
+        $this->assertSame(400, $rows['headers']['status-code']);
     }
 
     /** Rows under all three modes; schema tolerance lets every run hit 'completed'. */

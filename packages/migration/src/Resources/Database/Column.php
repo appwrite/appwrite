@@ -37,6 +37,23 @@ abstract class Column extends Resource
     public const FILTER_ENCRYPT = 'encrypt';
 
     /**
+     * The types that can hold encrypted values.
+     *
+     * @var array<string>
+     */
+    public const STRING_TYPES = [
+        self::TYPE_STRING,
+        self::TYPE_VARCHAR,
+        self::TYPE_TEXT,
+        self::TYPE_MEDIUMTEXT,
+        self::TYPE_LONGTEXT,
+        self::TYPE_EMAIL,
+        self::TYPE_URL,
+        self::TYPE_IP,
+        self::TYPE_ENUM,
+    ];
+
+    /**
      * Types whose size is fixed by the type itself. Appwrite leaves the size
      * off the API response for these, so it has to be derived from the type.
      *
@@ -161,7 +178,7 @@ abstract class Column extends Resource
         protected readonly bool   $signed = false,
         protected readonly string $format = '',
         protected readonly array  $formatOptions = [],
-        protected readonly array  $filters = [],
+        protected array           $filters = [],
         protected array           $options = [],
         protected string          $createdAt = '',
         protected string $updatedAt = '',
@@ -258,6 +275,13 @@ abstract class Column extends Resource
     public function getFilters(): array
     {
         return $this->filters;
+    }
+
+    public function addFilter(string $filter): void
+    {
+        if (!\in_array($filter, $this->filters, true)) {
+            $this->filters[] = $filter;
+        }
     }
 
     /**
