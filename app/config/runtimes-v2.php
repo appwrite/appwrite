@@ -5,11 +5,11 @@
  */
 
 use Appwrite\Runtimes\Runtimes;
-use Utopia\System\System;
+use Utopia\Config\Config;
 
 $runtimes = new Runtimes('v2');
 
-$allowList = empty(System::getEnv('_APP_FUNCTIONS_RUNTIMES')) ? [] : \explode(',', System::getEnv('_APP_FUNCTIONS_RUNTIMES'));
+$allowList = Config::getParam('runtimes-enabled')['functions'];
 
 $runtimes = $runtimes->getAll(true, $allowList);
 

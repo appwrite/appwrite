@@ -8,7 +8,6 @@ use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Event\Validator\FunctionEvent;
 use Appwrite\Extend\Exception;
-use Appwrite\Functions\Runtimes;
 use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Platform\Modules\Compute\Validator\Specification;
@@ -222,7 +221,7 @@ class Update extends Base
         // Clients resend the runtime on every save, so only a switch is checked:
         // a function stays editable on a runtime that is no longer enabled or is deprecated.
         if ($runtime !== $function->getAttribute('runtime')) {
-            $allowList = Runtimes::allowList(System::getEnv('_APP_FUNCTIONS_RUNTIMES', ''));
+            $allowList = Config::getParam('runtimes-enabled')['functions'];
             if (!empty($allowList) && !\in_array($runtime, $allowList, true)) {
                 throw new Exception(Exception::FUNCTION_RUNTIME_UNSUPPORTED, 'Runtime "' . $runtime . '" is not supported');
             }

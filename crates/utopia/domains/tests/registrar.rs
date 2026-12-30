@@ -43,8 +43,8 @@ async fn registration_lifecycle() {
     assert_eq!(details.privacy, Some(false));
     assert!(registrar.renew(domain, 2).await.unwrap().expires_at > details.expires_at);
     assert_eq!(registrar.check_transfer_status(domain).await.unwrap().status, Status::Completed);
-    assert!(registrar.transfer(domain, "test", None).await.is_err());
-    registrar.transfer("example.org", "test", None).await.unwrap();
+    assert!(registrar.transfer(domain, "test", None, None).await.is_err());
+    registrar.transfer("example.org", "test", None, None).await.unwrap();
     assert_eq!(registrar.check_transfer_status("example.org").await.unwrap().status, Status::PendingRegistry);
     mock.add_unverified_contact(Verification { id: "42".into(), ..Default::default() });
     assert!(registrar.resend_verification("42").await.unwrap());

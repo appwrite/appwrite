@@ -3,6 +3,8 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use crate::Signalling;
+
 /// The result of packaging, described well enough that it can be served without
 /// ever reading the manifests back.
 #[derive(Debug, Clone, PartialEq)]
@@ -15,6 +17,8 @@ pub struct Package {
     pub metadata: Metadata,
     /// Length of the source in seconds, when it could be measured.
     pub duration: Option<f64>,
+    /// How the segments are encrypted, when the manifest says they are.
+    pub protection: Option<Signalling>,
 }
 
 impl Package {
@@ -34,6 +38,14 @@ impl Package {
     /// The variant with this id.
     pub fn variant(&self, id: &str) -> Option<&Variant> {
         self.variants.iter().find(|variant| variant.id == id)
+    }
+
+    /// Whether every variant is encrypted with the key `kid` names. A package that
+    /// says nothing of encryption is not, and neither is one without variants.
+    pub fn encrypted(&self, kid: &str) -> bool {
+        self.protection.is_some()
+            && !self.variants.is_empty()
+            && self.variants.iter().all(|variant| variant.kid.as_deref().is_some_and(|id| id.eq_ignore_ascii_case(kid)))
     }
 
     /// Bytes of every segment together. Segments may be parts of one file, which
@@ -108,6 +120,9 @@ pub struct Variant {
     pub start_number: Option<u64>,
     /// Target segment length in seconds.
     pub target: Option<f64>,
+    /// ID of the key it is encrypted with, as 32 lowercase hex characters, when it
+    /// is encrypted.
+    pub kid: Option<String>,
     /// Its segments in playing order, the initialisation segment first.
     pub segments: Vec<Segment>,
 }
@@ -117,7 +132,7 @@ pub struct Variant {
 pub struct Segment {
     /// File name.
     pub file: String,
-    /// Where ffmpeg wrote it.
+    /// Where it was written.
     pub path: PathBuf,
     /// Length in seconds; 0 for an initialisation segment.
     pub duration: f64,
@@ -149,7 +164,7 @@ pub struct Manifest {
     pub entry: bool,
 }
 
-/// A segment ffmpeg has finished writing, reported while the job runs.
+/// A segment that is finished, reported while the job runs.
 ///
 /// The size is taken before it is reported, so a listener may upload the file and
 /// delete it: the package returned at the end still lists it, with this size.

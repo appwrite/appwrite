@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 use appwrite_core::bus::events::ExecutionCompleted;
-use appwrite_core::platform::ActionContext;
+use appwrite_core::platform::{ActionContext, ExecutionFailure};
 use appwrite_core::{Error, ErrorType, Result};
 use appwrite_executor::{ExecutionRequest, Executor, ExecutorError};
 use appwrite_runtimes::specification;
@@ -97,7 +97,7 @@ fn variables(
         ("APPWRITE_FUNCTION_PROJECT_ID", json!(context.project().id)),
         ("APPWRITE_FUNCTION_RUNTIME_NAME", json!(runtime.map_or("", |r| r.name))),
         ("APPWRITE_FUNCTION_RUNTIME_VERSION", json!(runtime.map_or("", |r| r.version))),
-        ("APPWRITE_FUNCTION_CPUS", json!(spec.cpus)),
+        ("APPWRITE_FUNCTION_CPUS", if spec.cpus.fract() == 0.0 { json!(spec.cpus as i64) } else { json!(spec.cpus) }),
         ("APPWRITE_FUNCTION_MEMORY", json!(spec.memory)),
         ("APPWRITE_VERSION", json!(VERSION)),
         ("APPWRITE_REGION", text(&context.project().document, "region")),
@@ -197,47 +197,54 @@ pub(super) async fn run(
     // From here the function runs: PHP must not run it again.
     context.commit();
     let start = Instant::now();
-    let result = executor(context).create_execution(request).await;
+    let result = executor(context).for_request(context.executor_context()).create_execution(request).await;
     let duration = start.elapsed().as_secs_f64();
 
     let mut execution = job["execution"].take();
     execution["duration"] = json!(duration);
     let mut reply = Map::new();
     let mut body = Vec::new();
-    let mut timeout = false;
-    match result {
+    let failure = match result {
         Ok(answer) => {
-            let status = if answer.status_code >= 500 { "failed" } else { "completed" };
-            execution["status"] = json!(status);
             execution["responseStatusCode"] = json!(answer.status_code);
             execution["responseHeaders"] = Value::Array(name_values(&answer.headers, Some(&RESPONSE_HEADERS)));
             execution["logs"] = json!(truncate("Logs", &answer.logs));
             execution["errors"] = json!(truncate("Errors", &answer.errors));
             reply = answer.headers;
             body = answer.body;
+            if answer.missing_status {
+                Some(ExecutionFailure::Parse)
+            } else {
+                (answer.status_code >= 500).then_some(ExecutionFailure::Function5xx)
+            }
         }
         Err(error) => {
-            timeout = matches!(error, ExecutorError::Timeout(_));
-            let (message, code) = if timeout {
+            let kind = match error {
+                ExecutorError::Timeout(_) => ExecutionFailure::Timeout,
+                ExecutorError::Transport(_) => ExecutionFailure::Transport,
+                ExecutorError::Http { status: 0, .. } => ExecutionFailure::Parse,
+                ExecutorError::Http { .. } => ExecutionFailure::RunnerHttp,
+            };
+            let (message, code) = if kind == ExecutionFailure::Timeout {
                 (Error::new(ErrorType::FunctionSynchronousTimeout).message.into_owned(), 408)
             } else {
                 error.execution_error()
             };
-            execution["status"] = json!("failed");
             execution["responseStatusCode"] = json!(500);
             execution["errors"] = json!(format!("{message}\nError Code: {code}"));
+            Some(kind)
         }
-    }
+    };
+    execution["status"] = json!(context.execution_ended(failure));
     // ExecutionCompleted carries the execution as it stands before the body and headers below.
     if let Some(execution) = execution.as_object_mut() {
         execution.remove("responseBody");
     }
     execution["$updatedAt"] = json!(datetime::now());
-    context.execution_ended(if execution["status"] == "completed" { "completed" } else { "failed" });
     let project = job["project"].take();
     let completed = ExecutionCompleted { project, execution, memory: spec.memory, cpus: spec.cpus };
     context.dispatch(&completed).await;
-    if timeout {
+    if failure == Some(ExecutionFailure::Timeout) {
         return Err(Error::new(ErrorType::FunctionSynchronousTimeout));
     }
 

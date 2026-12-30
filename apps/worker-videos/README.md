@@ -8,6 +8,8 @@ The `v1-videos` queue's worker in Rust: builds a video's thumbnail timeline, cut
 - **`caption`:** converts an uploaded SubRip or WebVTT file and cuts it into segments.
 - **`rendition`:** encodes one profile, uploading each segment while ffmpeg writes the next. A rendition that is aborted or deleted meanwhile stops its ffmpeg.
 
+A rendition whose row has `encryption` set (`cenc` on DASH, `cbcs` on CMAF) is encrypted for DRM: ffmpeg encodes it to a file in the workspace, and [Shaka Packager](https://github.com/shaka-project/shaka-packager) cuts and encrypts that. The key is the video's, one for each scheme, in `videosDrmKeys`; the worker makes it the first time a rendition needs it and stores it as the API's `encrypt` filter does. What a manifest has to name (the key ID and each DRM system's signalling) is written to the rendition's `metadata.protection`. The worker starts without `packager` on the path, and then only the renditions that have to be encrypted fail.
+
 ffmpeg reads the source from the uploads volume, or from object storage through a presigned URL. A file encrypted in segments is read from the API with a short-lived key, range by range; other encrypted or compressed files are decoded into the workspace first.
 
 ## Build and test
@@ -15,7 +17,7 @@ ffmpeg reads the source from the uploads volume, or from object storage through 
 ```sh
 cargo build --manifest-path apps/worker-videos/Cargo.toml
 cargo test --manifest-path apps/worker-videos/Cargo.toml
-cargo test --manifest-path apps/worker-videos/Cargo.toml -- --ignored # needs ffmpeg
+cargo test --manifest-path apps/worker-videos/Cargo.toml -- --ignored # needs ffmpeg and Shaka Packager
 ```
 
 ## Configuration
@@ -37,7 +39,7 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_MIGRATION_HOST` | `videos.api_host` | `""` | Host the API answers on from inside the network |
 | `_APP_USAGE_STATS` | `usage.stats` | `enabled` | `disabled` publishes no usage |
 | `_APP_SIGNING_KEY_V*` / `_APP_SIGNING_KEY_CURRENT` | env-only / `signing.current` | `1` | Signs the short-lived key a source is read with |
-| `_APP_OPENSSL_KEY_V*` | env-only | | Opens encrypted files |
+| `_APP_OPENSSL_KEY_V*` / `_APP_OPENSSL_KEY_CURRENT` | env-only / `openssl.current` | `1` | Opens encrypted files, and stores a video's content keys |
 | `_APP_CONNECTIONS_CACHE` / `_APP_CONNECTIONS_PUBSUB` | `cache.dsn` / `pubsub.dsn` | `_APP_REDIS_*` | Redis for the document cache and Realtime (`none://` disables) |
 | `_APP_REDIS_HOST` / `_APP_REDIS_PORT` / `_APP_REDIS_USER` / `_APP_REDIS_PASS` | `redis.*` (`_APP_REDIS_PASS` env-only) | `redis:6379` | Fallback for queue, cache and Realtime |
 | `_APP_CONNECTIONS_DB_CONSOLE` / `_APP_CONNECTIONS_DB_PROJECT` | `database.console_dsn` / `database.project_dsn` | `_APP_DB_*` | Platform database and project shards |

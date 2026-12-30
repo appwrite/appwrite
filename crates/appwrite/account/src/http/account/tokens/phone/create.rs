@@ -36,7 +36,7 @@ pub const ROUTE: Route = route!(
     scopes: SESSIONS_WRITE,
     audit: audit("session.create", ""),
     groups: GROUPS_AUTH,
-    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::Phone), ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::Phone), audit_method: "phone", ..Labels::NONE },
     dry_run: true,
     summary: "Create phone token",
     description: "/docs/references/account/create-token-phone.md",

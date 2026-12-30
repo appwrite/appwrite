@@ -441,15 +441,22 @@ Http::init()
             if (DateTime::formatTz(DateTime::addSeconds(new \DateTime(), -APP_PROJECT_ACCESS)) > $accessedAt) {
                 $lock->tryWithKey(
                     'lock:platform:projects:'.$project->getId().':accessedAt',
-                    // updateDocument never uses cache, so skip the subqueries.
-                    fn () => $authorization->skip(fn () => $dbForPlatform->skipFilters(
-                        fn () => $dbForPlatform->updateDocument(
-                            'projects',
-                            $project->getId(),
-                            new Document(['accessedAt' => DateTime::now()])
-                        ),
-                        APP_PROJECTS_SUBQUERIES
-                    )),
+                    function () use ($authorization, $dbForPlatform, $project): void {
+                        try {
+                            // updateDocument never uses cache, so skip the subqueries.
+                            $authorization->skip(fn () => $dbForPlatform->skipFilters(
+                                fn () => $dbForPlatform->updateDocument(
+                                    'projects',
+                                    $project->getId(),
+                                    new Document(['accessedAt' => DateTime::now()])
+                                ),
+                                APP_PROJECTS_SUBQUERIES
+                            ));
+                        } catch (\Throwable $error) {
+                            // A project with encrypted settings and no key yet cannot be written until `migrate` has run
+                            Console::error('Failed to update project access: ' . $error->getMessage());
+                        }
+                    },
                     target: 'projects'
                 );
             }
@@ -1140,9 +1147,19 @@ Http::shutdown()
             $auditContext->user = $user;
         }
 
+        // Details the route declares for every request, under those its action set
+        $routeData = $route->getLabel('audits.data', []);
+        $auditContext->setData(\array_merge(\is_array($routeData) ? $routeData : [], $auditContext->data));
+
         $auditUser = $auditContext->user;
         if (! empty($auditContext->resource) && ! $auditUser->isEmpty()) {
             $publisherForAudits->enqueue(AuditMessage::fromContext($auditContext));
+        }
+
+        if (! $auditUser->isEmpty()) {
+            foreach (AuditMessage::fromContextEvents($auditContext) as $message) {
+                $publisherForAudits->enqueue($message);
+            }
         }
     });
 

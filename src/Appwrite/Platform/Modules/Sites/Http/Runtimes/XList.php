@@ -53,6 +53,6 @@ class XList extends Base
 
     public function action(bool $includeTotal, array $queries, Response $response)
     {
-        $this->listRuntimes('_APP_SITES_RUNTIMES', $includeTotal, $queries, $response);
+        $this->listRuntimes('sites', $includeTotal, $queries, $response);
     }
 }

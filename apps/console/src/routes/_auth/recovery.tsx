@@ -12,6 +12,8 @@ import { pageTitle } from '@/lib/utils/page-title'
 
 const searchSchema = z.object({
   email: z.string().optional(),
+  /** Set by sign-in when it was refused because the password is breached. */
+  reason: z.enum(['breached']).optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_auth/recovery')({
@@ -63,6 +65,7 @@ function RecoveryPage() {
         isLoading={recoveryMutation.isPending}
         isSuccess={isSuccess}
         initialEmail={search.email}
+        reason={search.reason}
       />
     </AuthFlowShell>
   )

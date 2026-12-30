@@ -1,13 +1,9 @@
 //! The signed-in scanner reads the device requesting approval.
 
-use serde_json::json;
 use utopia_http::Response;
 
-use appwrite_core::database::documents::Attributes;
-use appwrite_core::detector::detect;
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Authentication, Labels, Limit, Part, Route};
-use appwrite_core::response::dt;
 use appwrite_core::{Error, ErrorType, Result, params};
 
 use crate::{ACCOUNT, GROUPS_AUTH};
@@ -35,41 +31,9 @@ pub const ROUTE: Route = route!(
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    let token = super::challenge(context, &params.token_id).await?;
+    let token = super::challenge(&context.db()?, &params.token_id, false).await?;
     if token.is_empty() {
         return Err(Error::new(ErrorType::UserInvalidToken));
     }
-
-    let qr = token.json("qr").unwrap_or_default();
-    let field = |key: &str| qr.get(key).and_then(|value| value.as_str()).unwrap_or_default();
-    let expire = token.datetime("expire");
-    let status = super::status(&qr, expire);
-    let device = detect(field("userAgent"));
-    let country = field("countryCode");
-
-    // Only the creation response carries a secret. Never serialize the challenge itself.
-    Ok(context.ok(&json!({
-        "$id": token.id(),
-        "$createdAt": dt(&token.datetime("$createdAt")),
-        "secret": "",
-        "url": field("url"),
-        "phrase": field("phrase"),
-        "status": status,
-        "expire": dt(&expire),
-        "ip": field("ip"),
-        "osCode": device.os_code,
-        "osName": device.os_name,
-        "osVersion": device.os_version,
-        "clientType": device.client_type,
-        "clientCode": device.client_code,
-        "clientName": device.client_name,
-        "clientVersion": device.client_version,
-        "clientEngine": device.client_engine,
-        "clientEngineVersion": device.client_engine_version,
-        "deviceName": device.device_name.unwrap_or_default(),
-        "deviceBrand": device.device_brand.unwrap_or_default(),
-        "deviceModel": device.device_model.unwrap_or_default(),
-        "countryCode": country,
-        "countryName": context.country_name(country),
-    })))
+    Ok(context.ok(&super::output(context, &token, "")))
 }

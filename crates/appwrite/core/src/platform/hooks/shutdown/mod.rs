@@ -24,6 +24,7 @@ mod abuse_reset;
 mod audits;
 pub(in crate::platform) mod cache_write;
 mod events;
+pub(in crate::platform) mod failures;
 mod onboarding;
 mod session_limit;
 mod usage;
@@ -42,7 +43,7 @@ use crate::database::Project;
 use crate::database::documents::User;
 use crate::event::{self, FunctionMessage, Text, WebhookMessage};
 use crate::geo::Geo;
-use crate::platform::context::{Context, Mode};
+use crate::platform::context::{AuditData, AuditEvent, Context, Mode};
 use crate::platform::hooks::init::usage_context::RequestInfo;
 use crate::platform::hooks::resources::database_listeners::UsageMetric;
 use crate::platform::{Emission, Finished, Group, Route, State};
@@ -74,6 +75,9 @@ pub(in crate::platform) struct Job {
     audit_user_id: String,
     /// The audit's resource the action set, `None` to render the route's.
     audit_resource: Option<String>,
+    /// The details of that audit, and the request's other audit events.
+    audit_data: AuditData,
+    audit_events: Vec<AuditEvent>,
     /// The request's hostname (`$request->getHostname()`), which the audit
     /// names; the usage context's is the origin's.
     hostname: String,
@@ -130,6 +134,8 @@ pub(in crate::platform) struct Job {
     /// When true, only flush side effects already committed before a partial-batch error
     /// (`deletes`, `queued`, and `batch`), skipping route-level events, audits, usage and hooks.
     committed_only: bool,
+    /// The audit of a failed sign-in, recovery or MFA attempt ([`failures`]).
+    failure: Option<failures::Failure>,
 }
 
 /// How long an answer waits for its batch to be published. The job goes on after it.
@@ -246,6 +252,8 @@ pub(in crate::platform) fn prepare(
         audit_request,
         audit_user_id,
         audit_resource: context.events.audit_resource,
+        audit_data: context.events.audit_data,
+        audit_events: context.events.audit_events,
         hostname: context.hostname.clone(),
         user_agent,
         has_user: context.user.is_some(),
@@ -276,13 +284,19 @@ pub(in crate::platform) fn prepare(
         response_size: 0,
         kept,
         committed_only: false,
+        failure: None,
     }
 }
 
 /// Shutdown work for a failed request that already stored something: flushes only the explicitly
 /// queued `deletes`, `queued` messages and `batch` emissions, and the events of the users it created.
-pub(in crate::platform) fn prepare_committed(context: Context, status: StatusCode) -> Job {
+pub(in crate::platform) fn prepare_committed(
+    context: Context,
+    status: StatusCode,
+    failure: Option<failures::Failure>,
+) -> Job {
     let mut job = prepare(context, status, String::new(), Bytes::new(), false);
+    job.failure = failure;
     job.committed_only = true;
     job.cache = None;
     job.session_user = None;
@@ -454,6 +468,7 @@ impl Job {
         let batch = std::mem::take(&mut self.batch);
         if self.committed_only {
             self.dispatch_committed(&project_payload, &trimmed, batch).await;
+            self.failure().await;
             return;
         }
 

@@ -401,6 +401,7 @@ services:
       - _APP_EXECUTOR_HOST
       - _APP_EXECUTOR_SECRET
       - _APP_FUNCTIONS_RUNTIMES
+      - _APP_SITES_TIMEOUT
       - _APP_SITES_RUNTIMES
       - _APP_COMPUTE_RUNTIME_STAGES
       - _APP_COMPUTE_RUNTIME_STAGES_OVERRIDES
@@ -535,6 +536,13 @@ services:
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_CONSOLE_ROOT_SESSION
       - _APP_RUST_LOG
+      # `text` (default) or `json` log lines; `_APP_RUST_ACCESS_LOG=enabled` writes one line per
+      # request, and `_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET` (0 to 1, default 1)
+      # samples the successful GETs a session, JWT or key authenticated; guests' requests are
+      # always logged (crates/appwrite/core/src/config.rs).
+      - _APP_RUST_LOG_FORMAT
+      - _APP_RUST_ACCESS_LOG
+      - _APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET
       - _APP_LOGGING_CONFIG
       - _APP_VERSION
       # CPU profiles to Pyroscope, off without a URL (crates/appwrite/core/src/profiling.rs).
@@ -2507,8 +2515,12 @@ services:
         hard: 262144
     healthcheck:
       test:
-        - CMD-SHELL
-        - 'clickhouse-client --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --query "SELECT 1" >/dev/null'
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1:8123/ping
       interval: 5s
       timeout: 5s
       retries: 20

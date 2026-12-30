@@ -442,6 +442,22 @@ final class DeletesTest extends TestCase
         $this->assertSame(['kept'], $this->projectIds());
     }
 
+    public function testDeletingAnOrganizationDeletesMoreThanOnePageOfProjects(): void
+    {
+        $tenants = [];
+        // More than find()'s default of 25
+        for ($i = 1; $i <= 30; $i++) {
+            $this->addSchedule("project{$i}", "function{$i}");
+            $tenants[] = $this->sequence("project{$i}");
+        }
+
+        $this->assertSame($tenants, (new TestDeletes())->tenants($this->database, $this->organization()));
+
+        $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
+
+        $this->assertSame([], $this->projectIds());
+    }
+
     private function organization(): DeleteMessage
     {
         return new DeleteMessage(type: DELETE_TYPE_TEAM_PROJECTS, document: new Document(['$id' => 'team', '$sequence' => '1']));
@@ -454,7 +470,7 @@ final class DeletesTest extends TestCase
     {
         foreach (['first' => '1', 'second' => '1', 'kept' => '2'] as $id => $team) {
             $this->addSchedule($id, $id);
-            $sealed = new Cipher($this->projectKeys)->encrypt('{"password":"secret"}', $this->sequence($id), 'projects', 'smtp', 1);
+            $sealed = new Cipher($this->projectKeys)->encrypt('{"password":"secret"}', $this->sequence($id), 1);
             $project = $this->database->skipFilters(fn (): Document => $this->database->getDocument('projects', $id));
             $this->database->getAdapter()->updateDocument($this->database->getCollection('projects'), $id, new Document([
                 ...$project->getArrayCopy(),
@@ -485,7 +501,7 @@ final class DeletesTest extends TestCase
     private function addSealedSchedule(string $projectId, string $id, array $data, array $attributes = []): void
     {
         $this->addSchedule($projectId, $id);
-        $sealed = new Cipher($this->projectKeys)->encrypt((string) \json_encode((object) $data), $this->sequence($projectId), 'schedules', 'data', 1);
+        $sealed = new Cipher($this->projectKeys)->encrypt((string) \json_encode((object) $data), $this->sequence($projectId), 1);
 
         // Past the filters, which would encrypt it again
         $schedules = $this->database->getCollection('schedules');
@@ -976,5 +992,13 @@ final class TestDeletes extends Deletes
     public function stopSchedules(Database $dbForPlatform, string $projectId): void
     {
         $this->deactivateSchedules($dbForPlatform, $projectId);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function tenants(Database $dbForPlatform, DeleteMessage $message): array
+    {
+        return $this->usageTenants($message->type, $message->document, $dbForPlatform);
     }
 }

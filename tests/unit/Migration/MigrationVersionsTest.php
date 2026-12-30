@@ -533,6 +533,8 @@ final class MigrationVersionsTest extends TestCase
             'videosProfiles',
             'videosCaptions',
             'videosCaptionsSegments',
+            'videosDrmProviders',
+            'videosDrmKeys',
         ];
 
         $migrate('tenant-a');

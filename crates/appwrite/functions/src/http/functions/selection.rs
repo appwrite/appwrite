@@ -68,8 +68,10 @@ impl Selection {
                 ));
             }
         }
-        if stored != Some(self.runtime.as_str()) && context.config().runtime_stages == "enabled" {
-            context.runtime_stages().check_function_runtime(&self.runtime, Timestamp::now())?;
+        if stored != Some(self.runtime.as_str())
+            && let Some(reason) = context.runtime_stages().deprecation(&self.runtime, Timestamp::now(), "functions")
+        {
+            return Err(Error::with_message(ErrorType::FunctionRuntimeDeprecated, reason));
         }
         if self.framework.is_empty() {
             return Ok(());

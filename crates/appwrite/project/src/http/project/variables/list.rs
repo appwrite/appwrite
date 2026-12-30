@@ -21,11 +21,15 @@ pub const ROUTE: Route = route!(
     description: "Get a list of all project environment variables.",
     group: "variables", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("variableList")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
-    let Params { mut queries, total } = params;
+    #[rustfmt::skip]
+    let Params {
+        mut queries,
+        total,
+    } = params;
 
     let db = ctx.db()?;
     queries.push(Query::equal("resourceType", ["project"]));
