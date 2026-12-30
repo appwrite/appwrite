@@ -29,9 +29,12 @@ export function isPrefetchedLocale(value: unknown): value is Models.Locale {
 /**
  * Starts locale.get() as soon as HTML parses, in parallel with the app bundle.
  * Must run after the runtime-config ScriptOnce so the endpoint is available.
+ *
+ * `no-store` because the API lets browsers keep the answer for 45 days, and a
+ * visitor who travels or turns a VPN off would see the last country's prices.
  */
 export function getLocalePrefetchScript(): string {
-  return `(function(){try{var c=window.${RUNTIME_CONFIG_WINDOW_KEY}||{};var e=String(c.appwriteEndpoint||'').replace(/\\/$/,'');if(!e)return;window.${LOCALE_PREFETCH_WINDOW_KEY}=fetch(e+'/locale',{credentials:'include',headers:{'X-Appwrite-Project':'console'}}).then(function(r){return r.ok?r.json():null}).then(function(j){window.${LOCALE_PREFETCH_RESULT_KEY}=j;return j}).catch(function(){return null});}catch(e){}})();`
+  return `(function(){try{var c=window.${RUNTIME_CONFIG_WINDOW_KEY}||{};var e=String(c.appwriteEndpoint||'').replace(/\\/$/,'');if(!e)return;window.${LOCALE_PREFETCH_WINDOW_KEY}=fetch(e+'/locale',{cache:'no-store',credentials:'include',headers:{'X-Appwrite-Project':'console'}}).then(function(r){return r.ok?r.json():null}).then(function(j){window.${LOCALE_PREFETCH_RESULT_KEY}=j;return j}).catch(function(){return null});}catch(e){}})();`
 }
 
 export function readPrefetchedLocaleSync(): Models.Locale | null {
