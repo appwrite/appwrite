@@ -15,6 +15,7 @@ use Appwrite\Models\PolicyPasskey;
 use Appwrite\Models\PolicyPasswordPwned;
 use Appwrite\Models\PolicyPasswordRotation;
 use Appwrite\Models\Site as SiteModel;
+use Appwrite\Models\Variable as VariableModel;
 use Appwrite\Query;
 use Appwrite\Services\Functions;
 use Appwrite\Services\Messaging;
@@ -1690,40 +1691,54 @@ class Appwrite extends Source
      */
     private function exportBuckets(int $batchSize): void
     {
-        $queries = [];
+        $lastBucket = null;
 
-        if ($this->rootResourceId !== '' && $this->rootResourceType === Resource::TYPE_BUCKET) {
-            $queries[] = Query::equal('$id', $this->rootResourceId);
-            $queries[] = Query::limit(1);
+        while (true) {
+            $queries = [Query::limit($batchSize)];
+
+            if ($this->rootResourceId !== '' && $this->rootResourceType === Resource::TYPE_BUCKET) {
+                $queries[] = Query::equal('$id', $this->rootResourceId);
+                $queries[] = Query::limit(1);
+            }
+
+            if ($lastBucket !== null) {
+                $queries[] = Query::cursorAfter($lastBucket);
+            }
+
+            $buckets = $this->storage->listBuckets($queries)->buckets;
+
+            if (empty($buckets)) {
+                return;
+            }
+
+            $convertedBuckets = [];
+
+            foreach ($buckets as $bucket) {
+                $convertedBuckets[] = (new Bucket(
+                    $bucket->id,
+                    $bucket->name,
+                    $bucket->permissions,
+                    $bucket->fileSecurity,
+                    $bucket->enabled,
+                    $bucket->maximumFileSize,
+                    $bucket->allowedFileExtensions,
+                    $bucket->compression,
+                    $bucket->encryption,
+                    $bucket->antivirus,
+                    false,
+                    $bucket->transformations ?? false,
+                    stripMetadata: $bucket->stripMetadata,
+                ))->setDescription($bucket->description);
+
+                $lastBucket = $bucket->id;
+            }
+
+            $this->callback($convertedBuckets);
+
+            if (\count($buckets) < $batchSize) {
+                return;
+            }
         }
-
-        $buckets = $this->storage->listBuckets($queries);
-
-        $convertedBuckets = [];
-
-        foreach ($buckets->buckets as $bucket) {
-            $convertedBuckets[] = (new Bucket(
-                $bucket->id,
-                $bucket->name,
-                $bucket->permissions,
-                $bucket->fileSecurity,
-                $bucket->enabled,
-                $bucket->maximumFileSize,
-                $bucket->allowedFileExtensions,
-                $bucket->compression,
-                $bucket->encryption,
-                $bucket->antivirus,
-                false,
-                $bucket->transformations ?? false,
-                stripMetadata: $bucket->stripMetadata,
-            ))->setDescription($bucket->description);
-        }
-
-        if (empty($convertedBuckets)) {
-            return;
-        }
-
-        $this->callback($convertedBuckets);
     }
 
     /**
@@ -2453,7 +2468,7 @@ class Appwrite extends Source
 
                 $convertedResources[] = $convertedFunc;
 
-                foreach ($this->functions->listVariables($function->id)->variables as $var) {
+                foreach ($this->listVariables($this->functions, $function->id) as $var) {
                     $convertedResources[] = (new EnvVar(
                         $var->id,
                         $convertedFunc,
@@ -2471,6 +2486,30 @@ class Appwrite extends Source
                 return;
             }
         }
+    }
+
+    /**
+     * @return array<VariableModel>
+     * @throws AppwriteException
+     */
+    private function listVariables(Functions|Sites $service, string $resourceId): array
+    {
+        $variables = [];
+
+        do {
+            $queries = [Query::limit(self::DEFAULT_PAGE_LIMIT)];
+
+            if (!empty($variables)) {
+                $queries[] = Query::cursorAfter(end($variables)->id);
+            }
+
+            $response = $service->listVariables($resourceId, $queries);
+            array_push($variables, ...$response->variables);
+
+            // Older sources ignore the queries and return every variable at once, so a full page can be the last.
+        } while (!empty($response->variables) && \count($variables) < $response->total);
+
+        return $variables;
     }
 
     /**
@@ -2984,8 +3023,7 @@ class Appwrite extends Source
                 $sites[] = $convertedSite;
                 $convertedResources[] = $convertedSite;
 
-                $variables = $this->sites->listVariables($site->id);
-                foreach ($variables->variables ?? [] as $var) {
+                foreach ($this->listVariables($this->sites, $site->id) as $var) {
                     $convertedResources[] = (new SiteEnvVar(
                         $var->id,
                         $convertedSite,

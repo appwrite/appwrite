@@ -2784,6 +2784,22 @@ trait MigrationsBase
         $this->assertNotEmpty($bucket['body']['$id']);
         $this->assertEquals('Test Bucket', $bucket['body']['name']);
 
+        // One more than a list returns by default
+        $bucketIds = [$bucket['body']['$id']];
+        for ($i = 0; $i < 25; $i++) {
+            $extra = $this->client->call(Client::METHOD_POST, '/storage/buckets', [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ], [
+                'bucketId' => Id::unique(),
+                'name' => 'Extra Bucket ' . $i,
+            ]);
+
+            $this->assertSame(201, $extra['headers']['status-code']);
+            $bucketIds[] = $extra['body']['$id'];
+        }
+
         $result = $this->performMigrationSync([
             'resources' => [
                 Resource::TYPE_BUCKET
@@ -2799,7 +2815,7 @@ trait MigrationsBase
 
         $this->assertEquals(0, $result['statusCounters'][Resource::TYPE_BUCKET]['error']);
         $this->assertEquals(0, $result['statusCounters'][Resource::TYPE_BUCKET]['pending']);
-        $this->assertEquals(1, $result['statusCounters'][Resource::TYPE_BUCKET]['success']);
+        $this->assertSame(\count($bucketIds), $result['statusCounters'][Resource::TYPE_BUCKET]['success']);
         $this->assertEquals(0, $result['statusCounters'][Resource::TYPE_BUCKET]['processing']);
         $this->assertEquals(0, $result['statusCounters'][Resource::TYPE_BUCKET]['warning']);
 
@@ -2825,17 +2841,15 @@ trait MigrationsBase
         $this->assertEquals($bucket['body']['antivirus'], $response['body']['antivirus']);
 
         // Cleanup
-        $this->client->call(Client::METHOD_DELETE, '/storage/buckets/' . $bucket['body']['$id'], [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getDestinationProject()['$id'],
-            'x-appwrite-key' => $this->getDestinationProject()['apiKey'],
-        ]);
-
-        $this->client->call(Client::METHOD_DELETE, '/storage/buckets/' . $bucket['body']['$id'], [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey'],
-        ]);
+        foreach ([$this->getDestinationProject(), $this->getProject()] as $project) {
+            foreach ($bucketIds as $bucketId) {
+                $this->client->call(Client::METHOD_DELETE, '/storage/buckets/' . $bucketId, [
+                    'content-type' => 'application/json',
+                    'x-appwrite-project' => $project['$id'],
+                    'x-appwrite-key' => $project['apiKey'],
+                ]);
+            }
+        }
     }
 
     public function testAppwriteMigrationStorageFiles(): void
