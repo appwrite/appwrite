@@ -1,12 +1,11 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { PlanEffective, Query } from '@appwrite.io/console'
+import { InvoiceStatus, PlanEffective, Query } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { sdk } from '@/lib/appwrite/sdk'
-import { adminPreview } from '@/lib/appwrite/admin-preview'
 import {
   CANCELLABLE_INVOICE_STATUSES,
   isCancellableInvoice,
@@ -336,8 +335,9 @@ export function CancelInvoiceAction({ search, target, onClose }: ActionProps) {
 
   const mutation = useMutation({
     mutationFn: () =>
-      adminPreview.cancelInvoice({
+      sdk.forAdmin().updateInvoiceStatus({
         invoiceId: invoiceId.trim(),
+        status: InvoiceStatus.Cancelled,
         reason: reason.trim(),
       }),
     onSuccess: async () => {
