@@ -1415,6 +1415,14 @@
                 "question": ""
             },
             {
+                "name": "_APP_CONNECTIONS_STORAGE_ERRORS",
+                "description": "DSN of the storage device for the source maps uploaded to Errors releases, such as s3://key:secret@host/bucket?region=us-east-1. Empty keeps them on the same device as every other file.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": ""
+            },
+            {
                 "name": "_APP_CONNECTIONS_STORAGE_CACHE",
                 "description": "DSN of the storage device for cached API responses, such as s3://key:secret@host/bucket?region=us-east-1. Empty keeps them on the local filesystem.",
                 "introduction": "2.8.0",

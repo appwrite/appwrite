@@ -9,6 +9,7 @@ use utopia_database::{Document, Value};
 
 pub const ISSUES: &str = "errorIssues";
 pub const RELEASES: &str = "errorReleases";
+pub const ARTIFACTS: &str = "errorArtifacts";
 
 fn integer(document: &Document, key: &str) -> Option<i64> {
     match document.get(key) {
@@ -135,6 +136,46 @@ impl From<&Document> for Release {
 pub struct ReleaseList {
     pub total: i64,
     pub releases: Vec<Release>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Artifact {
+    #[serde(rename = "$id")]
+    id: String,
+    #[serde(rename = "$createdAt")]
+    created_at: String,
+    #[serde(rename = "$updatedAt")]
+    updated_at: String,
+    pub release_id: String,
+    #[serde(rename = "type")]
+    kind: String,
+    name: String,
+    debug_id: String,
+    size: i64,
+    checksum: String,
+}
+
+impl From<&Document> for Artifact {
+    fn from(document: &Document) -> Self {
+        Self {
+            id: document.id().to_owned(),
+            created_at: dt(&document.datetime("$createdAt")),
+            updated_at: dt(&document.datetime("$updatedAt")),
+            release_id: document.string_or_empty("releaseId"),
+            kind: document.string_or_empty("type"),
+            name: document.string_or_empty("name"),
+            debug_id: document.string_or_empty("debugId"),
+            size: integer(document, "size").unwrap_or(0),
+            checksum: document.string_or_empty("checksum"),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct ArtifactList {
+    pub total: i64,
+    pub artifacts: Vec<Artifact>,
 }
 
 /// An event as `errors_events` keeps it.

@@ -16,9 +16,11 @@ publish = false
 [dependencies]
 appwrite-errors = { path = "../../crates/appwrite/errors", default-features = false }
 appwrite-worker = { path = "../../crates/appwrite/worker" }
+lru = { version = "0.19", default-features = false }
 php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std", default-features = false }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
+sourcemap = { version = "9", default-features = false }
 tokio = { version = "1", features = ["rt"] }
 utopia-cache = { path = "../../crates/utopia/cache" }
 utopia-clickhouse = { path = "../../crates/utopia/clickhouse" }
@@ -28,6 +30,7 @@ utopia-dsn = { path = "../../crates/utopia/dsn" }
 utopia-pools = { path = "../../crates/utopia/pools" }
 utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
 utopia-span = { path = "../../crates/utopia/span" }
+utopia-storage = { path = "../../crates/utopia/storage" }
 utopia-validators = { path = "../../crates/utopia/validators" }
 
 [dev-dependencies]

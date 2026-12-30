@@ -226,6 +226,8 @@ libz-sys = { version = "1", default-features = false, features = ["libc"] }
 libheif-rs = { version = "3", default-features = false, features = ["v1_17"] }
 # Bounded LRU cache (utopia-geo's `client`: in-process IP record cache).
 lru = { version = "0.19", default-features = false }
+# Source map decoding (appwrite-errors: symbolicating JavaScript frames); BSD-3-Clause.
+sourcemap = { version = "9", default-features = false }
 # LZ4 1.10.0, built from source and linked statically, as PHP's ext-lz4 links it.
 lz4-sys = "1.11.1"
 lzma-rust2 = { version = "0.22", default-features = false, features = ["std", "encoder", "xz"] }

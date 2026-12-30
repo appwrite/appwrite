@@ -71,7 +71,8 @@ fn in_app_frames(exception: &Exception) -> Vec<String> {
 
 fn frame_part(frame: &Frame) -> Option<String> {
     let file = if frame.filename.is_empty() { &frame.abs_path } else { &frame.filename };
-    let file = clean_filename(file);
+    // A dev server's `/src/app.js` and a source map's `src/app.js` are the same file.
+    let file = clean_filename(file).trim_start_matches('/').to_owned();
     if file.is_empty() && frame.function.is_empty() {
         return None;
     }
@@ -303,13 +304,13 @@ mod tests {
     fn deploys_do_not_split_an_issue() {
         let at = |file: &str| resolve(&event(exception("Error", "x", &[(file, "run", None)])));
 
-        assert_eq!(at("https://example.com/assets/index-BdF3kq9x.js").parts[2], "/assets/index.js:run");
+        assert_eq!(at("https://example.com/assets/index-BdF3kq9x.js").parts[2], "assets/index.js:run");
         assert_eq!(at("https://example.com/assets/index-BdF3kq9x.js").hash, at("/assets/index-C9aa01Zq.js").hash);
-        assert_eq!(at("/static/js/main.3f2a1b9c.chunk.js?v=2").parts[2], "/static/js/main.chunk.js:run");
-        assert_eq!(at("/_app/immutable/chunks/xyz-1a2b3c4d.js").parts[2], "/_app/immutable/chunks/xyz.js:run");
+        assert_eq!(at("/static/js/main.3f2a1b9c.chunk.js?v=2").parts[2], "static/js/main.chunk.js:run");
+        assert_eq!(at("/_app/immutable/chunks/xyz-1a2b3c4d.js").parts[2], "_app/immutable/chunks/xyz.js:run");
         assert_eq!(at("react-dom.production.min.js").parts[2], "react-dom.production.min.js:run");
         assert_eq!(at("app.v2.js").parts[2], "app.v2.js:run");
-        assert_eq!(at("/src/é.js").parts[2], "/src/é.js:run");
+        assert_eq!(at("/src/é.js").parts[2], "src/é.js:run");
     }
 
     #[test]

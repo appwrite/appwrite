@@ -33,6 +33,7 @@ params! { Params {
     resource_type: param!("resourceType", Text(32, ""), "Appwrite resource the error came from: `function` or `site`."),
     resource_id: param!("resourceId", Text(36, ""), "ID of the Appwrite resource the error came from."),
     execution_id: param!("executionId", Text(36, ""), "ID of the execution the error happened in."),
+    debug_meta: param!("debugMeta", Object(r#"{"images":[{"type":"sourcemap","code_file":"https://example.com/assets/index-BdF3kq9x.js","debug_id":"c941d872-b14e-4d8f-9a6a-5c3e2a1b0f00"}]}"#), "Debug IDs of the minified files in the stack trace: `{\"images\": [...]}` of objects with `type` `sourcemap`, `code_file` (the file's URL, as frames send it in `abs_path`) and `debug_id`. A frame of such a file is mapped through the source map uploaded with the same Debug ID."),
 } }
 
 pub const ROUTE: Route = route!(
@@ -147,6 +148,7 @@ fn event(params: Params, received: Timestamp) -> Result<Event> {
         resource_type: params.resource_type,
         resource_id: params.resource_id,
         execution_id: params.execution_id,
+        debug_meta: event::parse(params.debug_meta).map_err(|e| invalid(format!("Invalid `debugMeta`: {e}")))?,
     })
 }
 

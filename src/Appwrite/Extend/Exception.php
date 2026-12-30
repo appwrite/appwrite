@@ -236,6 +236,8 @@ class Exception extends \Exception
     public const string ERRORS_ISSUE_NOT_FOUND = 'errors_issue_not_found';
     public const string ERRORS_RELEASE_NOT_FOUND = 'errors_release_not_found';
     public const string ERRORS_RELEASE_ALREADY_EXISTS = 'errors_release_already_exists';
+    public const string ERRORS_ARTIFACT_NOT_FOUND = 'errors_artifact_not_found';
+    public const string ERRORS_ARTIFACT_INVALID = 'errors_artifact_invalid';
 
     /** Presence */
     public const string PRESENCE_NOT_FOUND = 'presence_not_found';

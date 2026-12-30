@@ -9,14 +9,16 @@ publish = false
 
 [features]
 default = ["http"]
-# The routes. Workers take only the event model, grouping and noise rules, and the issue workflow,
-# without the API's dependencies.
+# The routes. Workers take only the event model, grouping and noise rules, source maps and the issue
+# workflow, without the API's dependencies.
 http = [
     "dep:appwrite-core",
+    "dep:utopia-async",
     "dep:utopia-clickhouse",
     "dep:utopia-database",
     "dep:utopia-http",
     "dep:utopia-query",
+    "dep:utopia-storage",
     "dep:utopia-validators",
 ]
 
@@ -27,15 +29,19 @@ hex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+sourcemap.workspace = true
+utopia-async = { workspace = true, optional = true }
 utopia-clickhouse = { workspace = true, optional = true, default-features = false }
 utopia-database = { workspace = true, optional = true }
 utopia-http = { workspace = true, optional = true }
 utopia-query = { workspace = true, optional = true }
+utopia-storage = { workspace = true, optional = true }
 utopia-user-agent.workspace = true
 utopia-validators = { workspace = true, optional = true, features = ["object"] }
 
 [dev-dependencies]
 bytes.workspace = true
+sourcemap.workspace = true
 http-body-util.workspace = true
 tower.workspace = true
 utopia-async.workspace = true

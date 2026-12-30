@@ -265,6 +265,8 @@ error_types! {
     ErrorsIssueNotFound => ("errors_issue_not_found", 404, "Issue with the requested ID could not be found."),
     ErrorsReleaseNotFound => ("errors_release_not_found", 404, "Release with the requested ID could not be found."),
     ErrorsReleaseAlreadyExists => ("errors_release_already_exists", 409, "A release with the same ID, or the same version and environment, already exists."),
+    ErrorsArtifactNotFound => ("errors_artifact_not_found", 404, "Artifact with the requested ID could not be found."),
+    ErrorsArtifactInvalid => ("errors_artifact_invalid", 400, "The file is not a valid source map."),
     PresenceNotFound => ("presence_not_found", 404, "Presence with the requested ID could not be found."),
     PresenceAlreadyExists => ("presence_already_exists", 409, "Presence with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
     ReviewNotFound => ("review_not_found", 404, "Review with the requested ID could not be found."),

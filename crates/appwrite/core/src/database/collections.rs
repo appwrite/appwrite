@@ -145,6 +145,16 @@ pub const ERROR_RELEASES: Schema = Schema {
     ],
 };
 
+/// `Queries\ErrorArtifacts`.
+pub const ERROR_ARTIFACTS: Schema = Schema {
+    attributes: &[
+        ("type", STRING, false),
+        ("name", STRING, false),
+        ("debugId", STRING, false),
+        ("size", INTEGER, false),
+    ],
+};
+
 /// `Queries\Notifications` on the platform database.
 pub const NOTIFICATIONS: Schema = Schema {
     attributes: &[

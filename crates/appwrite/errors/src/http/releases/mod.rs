@@ -6,6 +6,7 @@ use utopia_database::{Database, Document, Kind};
 
 use crate::model::RELEASES;
 
+mod artifacts;
 mod create;
 mod delete;
 mod get;
@@ -16,7 +17,17 @@ const GROUPS: &[Group] = &[Group::Api, Group::Errors];
 
 const STATUSES: &[&str] = &["active", "archived"];
 
-pub const ROUTES: &[Route] = &[create::ROUTE, list::ROUTE, get::ROUTE, update::ROUTE, delete::ROUTE];
+pub const ROUTES: &[Route] = &[
+    create::ROUTE,
+    list::ROUTE,
+    get::ROUTE,
+    update::ROUTE,
+    delete::ROUTE,
+    artifacts::create::ROUTE,
+    artifacts::list::ROUTE,
+    artifacts::get::ROUTE,
+    artifacts::delete::ROUTE,
+];
 
 async fn find(db: &Database, id: &str) -> Result<Document> {
     let release = db.get_document(RELEASES, id, Vec::new(), false).await?;

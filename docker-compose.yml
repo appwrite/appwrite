@@ -335,6 +335,8 @@ services:
       - appwrite-uploads:/storage/uploads:rw
       # Renditions, captions and timelines, written by the videos worker.
       - appwrite-videos:/storage/videos:rw
+      # Source maps uploaded to Errors releases, read by the errors worker.
+      - appwrite-errors:/storage/errors:rw
     depends_on:
       - appwrite
       - redis
@@ -465,6 +467,7 @@ services:
       - _APP_STORAGE_WASABI_BUCKET
       - _APP_CONNECTIONS_STORAGE
       - _APP_CONNECTIONS_STORAGE_CACHE
+      - _APP_CONNECTIONS_STORAGE_ERRORS
       - _APP_STORAGE_CACHE_PERCENT
       - _APP_IMAGES_RESOURCE_LIMIT_MEMORY
       - _APP_AUTOGRAVITY_HOST
@@ -1880,6 +1883,8 @@ services:
     image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-worker-errors
     networks:
       - appwrite
+    volumes:
+      - appwrite-errors:/storage/errors:ro
     depends_on:
       - redis
       - clickhouse
@@ -1915,6 +1920,31 @@ services:
       - _APP_CONNECTIONS_DB_PROJECT
       - _APP_DATABASE_SHARED_TABLES
       - _APP_DATABASE_PLATFORM_NAMESPACE
+      - _APP_STORAGE_DEVICE
+      - _APP_CONNECTIONS_STORAGE
+      - _APP_CONNECTIONS_STORAGE_ERRORS
+      - _APP_STORAGE_S3_ACCESS_KEY
+      - _APP_STORAGE_S3_SECRET
+      - _APP_STORAGE_S3_REGION
+      - _APP_STORAGE_S3_BUCKET
+      - _APP_STORAGE_S3_ENDPOINT
+      - _APP_STORAGE_S3_PATH_STYLE
+      - _APP_STORAGE_DO_SPACES_ACCESS_KEY
+      - _APP_STORAGE_DO_SPACES_SECRET
+      - _APP_STORAGE_DO_SPACES_REGION
+      - _APP_STORAGE_DO_SPACES_BUCKET
+      - _APP_STORAGE_BACKBLAZE_ACCESS_KEY
+      - _APP_STORAGE_BACKBLAZE_SECRET
+      - _APP_STORAGE_BACKBLAZE_REGION
+      - _APP_STORAGE_BACKBLAZE_BUCKET
+      - _APP_STORAGE_LINODE_ACCESS_KEY
+      - _APP_STORAGE_LINODE_SECRET
+      - _APP_STORAGE_LINODE_REGION
+      - _APP_STORAGE_LINODE_BUCKET
+      - _APP_STORAGE_WASABI_ACCESS_KEY
+      - _APP_STORAGE_WASABI_SECRET
+      - _APP_STORAGE_WASABI_REGION
+      - _APP_STORAGE_WASABI_BUCKET
 
   appwrite-worker-functions:
     restart: unless-stopped
@@ -2839,6 +2869,7 @@ volumes:
   appwrite-config: null
   appwrite-models: null
   appwrite-videos: null
+  appwrite-errors: null
   # Scratch for source download + ffmpeg; swap this volume for block storage later.
   appwrite-videos-tmp: null
   openruntimes-node-modules-cache: null

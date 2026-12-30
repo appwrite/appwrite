@@ -18,6 +18,8 @@ use utopia_system::env;
 pub const UPLOADS: &str = "/storage/uploads";
 /// `APP_STORAGE_VIDEOS`.
 pub const VIDEOS: &str = "/storage/videos";
+/// `APP_STORAGE_ERRORS`: the source maps and other artifacts of Errors releases.
+pub const ERRORS: &str = "/storage/errors";
 
 /// The credentials of one provider (`_APP_STORAGE_<PROVIDER>_*`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -185,6 +187,20 @@ pub fn videos(project_id: &str) -> utopia_storage::Result<Arc<dyn Device>> {
     let base = env("_APP_RUST_STORAGE_VIDEOS").filter(|root| !root.is_empty());
     let base = base.as_deref().unwrap_or(VIDEOS);
     settings.device(&format!("{base}/app-{project_id}"), client.clone())
+}
+
+/// The device of project `project_id`'s Errors artifacts: `_APP_CONNECTIONS_STORAGE_ERRORS` when
+/// set, else the device every other file is on.
+pub fn errors(project_id: &str) -> utopia_storage::Result<Arc<dyn Device>> {
+    let (settings, client) = shared();
+    let base = env("_APP_RUST_STORAGE_ERRORS").filter(|root| !root.is_empty());
+    let root = format!("{}/app-{project_id}", base.as_deref().unwrap_or(ERRORS));
+    match env("_APP_CONNECTIONS_STORAGE_ERRORS").filter(|connection| !connection.is_empty()) {
+        Some(connection) => {
+            Settings { device: String::new(), connection, ..settings.clone() }.device(&root, client.clone())
+        }
+        None => settings.device(&root, client.clone()),
+    }
 }
 
 /// `APP_STORAGE_CACHE`: the response cache's root, on its device as on the filesystem.

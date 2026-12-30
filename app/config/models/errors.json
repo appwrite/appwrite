@@ -621,6 +621,79 @@
                 "notes"
             ]
         },
+        "errorArtifact": {
+            "title": "ErrorArtifact",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Artifact ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["3f2a1b9c8d7e6f5a4b3c2d1e0f9a8b7c"]
+                },
+                "$createdAt": {
+                    "description": "Artifact creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Artifact update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "releaseId": {
+                    "description": "ID of the release the artifact belongs to.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "type": {
+                    "description": "Artifact type: `sourcemap`.",
+                    "type": "string",
+                    "default": "sourcemap",
+                    "examples": ["sourcemap"]
+                },
+                "name": {
+                    "description": "Name frames are matched by: the minified file's URL, or its path after `~`, with or without `.map`.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["~/assets/index-BdF3kq9x.js.map"]
+                },
+                "debugId": {
+                    "description": "Debug ID the source map carries, empty when it has none.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["c941d872-b14e-4d8f-9a6a-5c3e2a1b0f00"]
+                },
+                "size": {
+                    "description": "File size in bytes.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [48213]
+                },
+                "checksum": {
+                    "description": "SHA-256 of the file, in hex.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "releaseId",
+                "type",
+                "name",
+                "debugId",
+                "size",
+                "checksum"
+            ]
+        },
         "errorUsage": {
             "title": "ErrorUsage",
             "type": "object",
@@ -749,6 +822,27 @@
                 }
             },
             "required": ["total", "releases"]
+        },
+        "errorArtifactList": {
+            "title": "Error Artifacts List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of artifacts that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "artifacts": {
+                    "description": "List of artifacts.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/errorArtifact"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "artifacts"]
         }
     }
 }

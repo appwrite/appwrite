@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 use std::time::Instant;
 
-use appwrite_errors::event::{Breadcrumb, Client, Event, Exception, Project};
+use appwrite_errors::event::{Breadcrumb, Client, Event, Exception, Frame, Project, Stacktrace};
 use async_nats::jetstream::{self, Context, consumer};
 use serde_json::{Value as Json, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -35,6 +35,15 @@ fn config() -> Config {
     Config::load(&[&Environment::from_iter([("_APP_CONNECTIONS_DB_USAGE", dsn)])]).unwrap()
 }
 
+/// Maps read from a folder of this process, on the local device.
+fn maps(config: &Config) -> Maps {
+    Maps::new(config.storage.clone(), &artifacts().to_string_lossy())
+}
+
+fn artifacts() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("appwrite-worker-errors-{}", std::process::id()))
+}
+
 /// A project database with the collections `projects.json` defines for Errors.
 async fn database() -> Database {
     let path = format!("{}/../../app/config/collections/projects.json", env!("CARGO_MANIFEST_DIR"));
@@ -42,7 +51,7 @@ async fn database() -> Database {
     let cache = Arc::new(Cache::from_dyn(Arc::new(MemoryCache::new())));
     let db = build_database(Arc::new(Memory::new()), cache, "appwrite", "_1", None).unwrap();
     db.create(None).await.unwrap();
-    for id in ["deployments", "errorIssues", "errorReleases"] {
+    for id in ["deployments", "errorIssues", "errorReleases", "errorArtifacts"] {
         let definition = &projects[id];
         let definition =
             json!({"$id": id, "name": id, "attributes": definition["attributes"], "indexes": definition["indexes"]});
@@ -151,6 +160,7 @@ async fn events_of_one_fingerprint_are_one_issue_written_in_one_insert() {
         store: &projects,
         issues: Issues::default(),
         releases: Releases::default(),
+        maps: maps(&config),
     };
 
     let batch = vec![held(message("1", "User 1 not found", "1.0.0")), held(message("2", "User 2 not found", "1.0.0"))];
@@ -179,6 +189,103 @@ async fn events_of_one_fingerprint_are_one_issue_written_in_one_insert() {
     assert!(requests[2].1.contains("errors_issue_hourly"), "{}", requests[2].1);
 }
 
+/// An event that threw in `frames`, each `(url, function, line, column)`.
+fn thrown(id: &str, frames: &[(&str, &str, u32, u32)]) -> Message {
+    let mut message = message(id, "Cannot read properties of undefined (reading 'toFixed')", "web@1.0.0");
+    let frames = frames.iter().map(|(url, function, line, column)| Frame {
+        abs_path: (*url).into(),
+        function: (*function).into(),
+        lineno: Some(*line),
+        colno: Some(*column),
+        ..Frame::default()
+    });
+    message.event.exception[0].stacktrace = Some(Stacktrace { frames: frames.collect() });
+    message
+}
+
+#[tokio::test]
+async fn a_minified_event_is_mapped_and_grouped_with_one_already_mapped() {
+    let config = config();
+    let db = database().await;
+    let projects = Projects(Some(db.clone()));
+    let map = include_bytes!("../../../crates/appwrite/errors/tests/fixtures/sourcemaps/vite/main-vRHGFB4m.js.map");
+    let folder = artifacts().join("app-p1/r1");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("f1"), map).unwrap();
+    let release = [("version", "web@1.0.0"), ("environment", "production"), ("status", "active"), ("search", "")];
+    let release = Document::from_pairs([("$id", "r1".into())].into_iter().chain(release.map(|(k, v)| (k, v.into()))));
+    db.create_document("errorReleases", release.unwrap()).await.unwrap();
+    let artifact = [
+        ("$id", "a1"),
+        ("releaseId", "r1"),
+        ("type", "sourcemap"),
+        ("name", "~/assets/main-vRHGFB4m.js.map"),
+        ("fileId", "f1"),
+        ("checksum", "c1"),
+    ];
+    db.create_document("errorArtifacts", Document::from_pairs(artifact.map(|(k, v)| (k, v.into()))).unwrap())
+        .await
+        .unwrap();
+    let counts = r#"{"issueId":"ID","events":"2","users":"1","lastSeen":"2026-12-29 10:00:00.000"}"#;
+    let (clickhouse, requests) = clickhouse(&[(200, ""), (200, ""), (200, counts)]).await;
+    let state = State {
+        config: &config,
+        clickhouse: &clickhouse,
+        store: &projects,
+        issues: Issues::default(),
+        releases: Releases::default(),
+        maps: maps(&config),
+    };
+    let url = "https://shop.example.com/assets/main-vRHGFB4m.js";
+    let dev = "http://localhost:5173";
+    let minified = thrown("1", &[(url, "", 2, 66), (url, "globalThis.renderCart", 1, 132), (url, "e", 1, 29)]);
+    let mapped = thrown(
+        "2",
+        &[
+            (&format!("{dev}/src/main.js"), "", 14, 19),
+            (&format!("{dev}/src/main.js"), "globalThis.renderCart", 6, 16),
+            (&format!("{dev}/src/util/format.js"), "formatPrice", 2, 29),
+        ],
+    );
+
+    assert_eq!(flush(&state, vec![held(minified), held(mapped)]).await, Ok(Vec::new()));
+
+    assert_eq!(rows(&db, "errorIssues").await.len(), 1);
+    let requests = requests.lock().unwrap().clone();
+    let row: Json = serde_json::from_str(requests[1].1.lines().next().unwrap()).unwrap();
+    let exception: Json = serde_json::from_str(row["exception"].as_str().unwrap()).unwrap();
+    let innermost = &exception[0]["stacktrace"]["frames"][2];
+    assert_eq!((&innermost["filename"], &innermost["lineno"]), (&json!("src/util/format.js"), &json!(2)));
+    assert_eq!(innermost["function"], "formatPrice");
+    assert_eq!(exception[0]["raw_stacktrace"]["frames"][2]["abs_path"], url);
+}
+
+#[tokio::test]
+async fn an_event_no_map_covers_passes_through() {
+    let config = config();
+    let db = database().await;
+    let projects = Projects(Some(db.clone()));
+    let counts = r#"{"issueId":"ID","events":"1","users":"1","lastSeen":"2026-12-29 10:00:00.000"}"#;
+    let (clickhouse, requests) = clickhouse(&[(200, ""), (200, ""), (200, counts)]).await;
+    let state = State {
+        config: &config,
+        clickhouse: &clickhouse,
+        store: &projects,
+        issues: Issues::default(),
+        releases: Releases::default(),
+        maps: maps(&config),
+    };
+    let url = "https://shop.example.com/assets/other-1a2b3c4d.js";
+
+    assert_eq!(flush(&state, vec![held(thrown("1", &[(url, "e", 1, 29)]))]).await, Ok(Vec::new()));
+
+    let requests = requests.lock().unwrap().clone();
+    let row: Json = serde_json::from_str(requests[1].1.lines().next().unwrap()).unwrap();
+    let exception: Json = serde_json::from_str(row["exception"].as_str().unwrap()).unwrap();
+    assert_eq!(exception[0]["stacktrace"]["frames"][0]["abs_path"], url);
+    assert!(exception[0].get("raw_stacktrace").is_none());
+}
+
 #[tokio::test]
 async fn the_issue_takes_its_counts_from_the_rollup_at_most_once_a_minute() {
     let config = config();
@@ -191,6 +298,7 @@ async fn the_issue_takes_its_counts_from_the_rollup_at_most_once_a_minute() {
         store: &projects,
         issues: Issues::default(),
         releases: Releases::default(),
+        maps: maps(&config),
     };
     let issue = state
         .issues
@@ -227,6 +335,7 @@ async fn a_newer_build_reopens_a_resolved_issue_and_an_older_one_does_not() {
         store: &projects,
         issues: Issues::default(),
         releases: Releases::default(),
+        maps: maps(&config),
     };
     for (version, ordinal) in [("1.0", 100_i64), ("2.0", 200), ("3.0", 300)] {
         let release = Document::from_pairs([
@@ -266,6 +375,7 @@ async fn a_refused_row_fails_only_its_message() {
         store: &projects,
         issues: Issues::default(),
         releases: Releases::default(),
+        maps: maps(&config),
     };
 
     let batch = vec![held(message("1", "one", "")), held(message("2", "two", ""))];
@@ -292,6 +402,7 @@ async fn a_failed_insert_is_retried_and_its_retry_makes_no_second_issue() {
         store: &projects,
         issues: Issues::default(),
         releases: Releases::default(),
+        maps: maps(&config),
     };
 
     let failed = flush(&state, vec![held(message("1", "boom", "1.0")), Held::Noise]).await;
@@ -318,6 +429,7 @@ async fn an_event_already_stored_or_repeated_is_written_once() {
         store: &projects,
         issues: Issues::default(),
         releases: Releases::default(),
+        maps: maps(&config),
     };
 
     let batch = vec![held(message("1", "boom", "")), held(message("2", "boom", "")), held(message("2", "boom", ""))];
@@ -339,6 +451,7 @@ async fn breadcrumb_times_are_stored_as_sent_either_iso_or_seconds() {
         store: &projects,
         issues: Issues::default(),
         releases: Releases::default(),
+        maps: maps(&config),
     };
     let mut sent = message("1", "boom", "");
     sent.event.breadcrumbs = vec![
@@ -366,6 +479,7 @@ async fn events_of_a_deleted_project_are_dropped() {
         store: &projects,
         issues: Issues::default(),
         releases: Releases::default(),
+        maps: maps(&config),
     };
 
     assert_eq!(flush(&state, vec![held(message("1", "boom", ""))]).await, Ok(Vec::new()));

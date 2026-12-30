@@ -205,11 +205,6 @@ final class ErrorsCustomServerTest extends Scope
      */
     private function issue(string $message): array
     {
-        // Remove once the errors worker lands (F2, apps/worker-errors).
-        if (!\is_dir(\dirname(__DIR__, 4) . '/apps/worker-errors')) {
-            $this->markTestSkipped('Needs the errors worker (F2) to group ingested events into issues.');
-        }
-
         $headers = $this->headers();
         $response = $this->client->call(Client::METHOD_POST, '/errors/events', $headers, [
             'message' => $message,
@@ -380,5 +375,175 @@ final class ErrorsCustomServerTest extends Scope
          */
         $response = $this->client->call(Client::METHOD_GET, '/errors/issues/' . $issue['$id'], $headers);
         $this->assertSame(404, $response['headers']['status-code']);
+    }
+
+    /**
+     * Creates a release and returns its ID.
+     */
+    private function release(string $version): string
+    {
+        $response = $this->client->call(Client::METHOD_POST, '/errors/releases', $this->headers(), [
+            'releaseId' => Id::unique(),
+            'version' => $version,
+        ]);
+        $this->assertSame(201, $response['headers']['status-code']);
+
+        return $response['body']['$id'];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function upload(string $releaseId, string $name, string $contents, array $scopes = ['errors.read', 'errors.write']): array
+    {
+        return $this->client->call(Client::METHOD_POST, '/errors/releases/' . $releaseId . '/artifacts', \array_merge($this->headers($scopes), [
+            'content-type' => 'multipart/form-data',
+        ]), [
+            'name' => $name,
+            'file' => new \CURLFile('data://application/json;base64,' . \base64_encode($contents), 'application/json', 'app.js.map'),
+        ]);
+    }
+
+    private function sourceMap(): string
+    {
+        return (string) \file_get_contents(__DIR__ . '/../../../resources/errors/main-vRHGFB4m.js.map');
+    }
+
+    public function testCreateArtifact(): void
+    {
+        $headers = $this->headers();
+        $releaseId = $this->release('web@' . \bin2hex(\random_bytes(4)));
+        $path = '/errors/releases/' . $releaseId . '/artifacts';
+        $name = '~/assets/main-vRHGFB4m.js.map';
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->upload($releaseId, $name, $this->sourceMap());
+        $this->assertSame(201, $response['headers']['status-code']);
+        $this->assertSame($releaseId, $response['body']['releaseId']);
+        $this->assertSame('sourcemap', $response['body']['type']);
+        $this->assertSame($name, $response['body']['name']);
+        $this->assertSame(\strlen($this->sourceMap()), $response['body']['size']);
+        $this->assertSame(\hash('sha256', $this->sourceMap()), $response['body']['checksum']);
+        $artifactId = $response['body']['$id'];
+
+        $response = $this->upload($releaseId, $name, $this->sourceMap());
+        $this->assertSame(201, $response['headers']['status-code']);
+        $this->assertSame($artifactId, $response['body']['$id']);
+
+        $response = $this->client->call(Client::METHOD_GET, $path, $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(1, $response['body']['total']);
+        $this->assertSame($artifactId, $response['body']['artifacts'][0]['$id']);
+
+        $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            'queries' => [Query::equal('name', [$name])->toString()],
+        ]);
+        $this->assertSame(1, $response['body']['total']);
+
+        $response = $this->client->call(Client::METHOD_GET, $path . '/' . $artifactId, $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($name, $response['body']['name']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, $path . '/' . $artifactId, $headers);
+        $this->assertSame(204, $response['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_GET, $path . '/' . $artifactId, $headers);
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame('errors_artifact_not_found', $response['body']['type']);
+
+        $response = $this->upload($releaseId, $name, 'console.log(1);');
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('errors_artifact_invalid', $response['body']['type']);
+
+        $response = $this->upload('missing', $name, $this->sourceMap());
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame('errors_release_not_found', $response['body']['type']);
+
+        $response = $this->upload($releaseId, $name, $this->sourceMap(), ['errors.read']);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, $path, $this->headers(['errors.write']));
+        $this->assertSame(401, $response['headers']['status-code']);
+    }
+
+    public function testSourceMaps(): void
+    {
+        $headers = $this->headers();
+        $version = 'web@' . \bin2hex(\random_bytes(4));
+        $releaseId = $this->release($version);
+        $response = $this->upload($releaseId, '~/assets/main-vRHGFB4m.js.map', $this->sourceMap());
+        $this->assertSame(201, $response['headers']['status-code']);
+
+        // Letters only, so grouping does not collapse it into every other run's.
+        $marker = \substr(\str_shuffle('abcdefghijklmnopqrstuvwxyz'), 0, 12);
+        $value = "Cannot read properties of undefined (reading 'toFixed') " . $marker;
+        $url = 'https://shop.example.com/assets/main-vRHGFB4m.js';
+        $dev = 'http://localhost:5173';
+        $frames = [
+            'minified' => [
+                ['abs_path' => $url, 'filename' => '/assets/main-vRHGFB4m.js', 'function' => '', 'lineno' => 2, 'colno' => 66],
+                ['abs_path' => $url, 'filename' => '/assets/main-vRHGFB4m.js', 'function' => 'globalThis.renderCart', 'lineno' => 1, 'colno' => 132],
+                ['abs_path' => $url, 'filename' => '/assets/main-vRHGFB4m.js', 'function' => 'e', 'lineno' => 1, 'colno' => 29],
+            ],
+            // What a dev server's build of the same code sends.
+            'mapped' => [
+                ['abs_path' => $dev . '/src/main.js', 'filename' => '/src/main.js', 'function' => '', 'lineno' => 14, 'colno' => 19],
+                ['abs_path' => $dev . '/src/main.js', 'filename' => '/src/main.js', 'function' => 'globalThis.renderCart', 'lineno' => 6, 'colno' => 16],
+                ['abs_path' => $dev . '/src/util/format.js', 'filename' => '/src/util/format.js', 'function' => 'formatPrice', 'lineno' => 2, 'colno' => 29],
+            ],
+        ];
+        $ids = [];
+        foreach ($frames as $kind => $stack) {
+            $response = $this->client->call(Client::METHOD_POST, '/errors/events', $headers, [
+                'release' => $version,
+                'platform' => 'javascript',
+                'exception' => ['values' => [[
+                    'type' => 'TypeError',
+                    'value' => $value,
+                    'stacktrace' => ['frames' => $stack],
+                ]]],
+            ]);
+            $this->assertSame(202, $response['headers']['status-code']);
+            $ids[$kind] = $response['body']['$id'];
+        }
+
+        /**
+         * Test for SUCCESS
+         */
+        $issue = [];
+        $this->assertEventually(function () use ($headers, $marker, &$issue) {
+            $response = $this->client->call(Client::METHOD_GET, '/errors/issues', $headers, [
+                'queries' => [Query::search('search', $marker)->toString()],
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(1, $response['body']['total']);
+            $issue = $response['body']['issues'][0];
+            // The issue's counts trail by up to a minute; its events do not.
+            $response = $this->client->call(Client::METHOD_GET, '/errors/issues/' . $issue['$id'] . '/events', $headers);
+            $this->assertSame(2, $response['body']['total']);
+        });
+
+        $response = $this->client->call(Client::METHOD_GET, '/errors/issues/' . $issue['$id'] . '/events/' . $ids['minified'], $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $exception = $response['body']['exception'][0];
+        $innermost = $exception['stacktrace']['frames'][2];
+        $this->assertSame('src/util/format.js', $innermost['filename']);
+        $this->assertSame(2, $innermost['lineno']);
+        $this->assertSame('formatPrice', $innermost['function']);
+        $this->assertSame('  const amount = item.price.toFixed(2);', $innermost['context_line']);
+        $this->assertSame('src/main.js', $exception['stacktrace']['frames'][1]['filename']);
+        $this->assertSame(6, $exception['stacktrace']['frames'][1]['lineno']);
+        $this->assertSame($url, $exception['raw_stacktrace']['frames'][2]['abs_path']);
+        $this->assertSame(29, $exception['raw_stacktrace']['frames'][2]['colno']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/errors/issues/' . $issue['$id'] . '/events/' . $ids['mapped'], $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertArrayNotHasKey('raw_stacktrace', $response['body']['exception'][0]);
     }
 }

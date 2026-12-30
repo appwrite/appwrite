@@ -30,6 +30,7 @@ const TAGS: usize = 50;
 const TAG_KEY: usize = 32;
 const TAG_VALUE: usize = 200;
 const FINGERPRINT: usize = 32;
+const IMAGES: usize = 100;
 const SECRET_HEADERS: &[&str] = &[
     "authorization",
     "cookie",
@@ -118,6 +119,9 @@ pub struct Event {
     pub resource_type: String,
     pub resource_id: String,
     pub execution_id: String,
+    /// The Debug IDs of the event's minified files, which name their source maps.
+    #[serde(skip_serializing_if = "DebugMeta::is_empty")]
+    pub debug_meta: DebugMeta,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -131,6 +135,9 @@ pub struct Exception {
     pub mechanism: Option<Mechanism>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stacktrace: Option<Stacktrace>,
+    /// The frames as the client sent them, when the worker mapped them through a source map.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw_stacktrace: Option<Stacktrace>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -171,6 +178,30 @@ pub struct Frame {
     pub pre_context: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub post_context: Vec<String>,
+}
+
+/// Sentry's `debug_meta`: the files whose maps are found by Debug ID rather than by name.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DebugMeta {
+    pub images: Vec<DebugImage>,
+}
+
+impl DebugMeta {
+    pub fn is_empty(&self) -> bool {
+        self.images.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DebugImage {
+    /// `sourcemap` for a JavaScript file.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The file's URL, as frames name it in `abs_path`.
+    pub code_file: String,
+    pub debug_id: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -248,6 +279,12 @@ impl Event {
             })
             .collect();
         self.request.headers.retain(|name, _| !SECRET_HEADERS.contains(&name.to_ascii_lowercase().as_str()));
+        self.debug_meta.images.truncate(IMAGES);
+        for image in &mut self.debug_meta.images {
+            clip(&mut image.kind, PLATFORM);
+            clip(&mut image.code_file, LINE);
+            clip(&mut image.debug_id, NAME);
+        }
     }
 }
 
@@ -260,10 +297,13 @@ impl Exception {
         clip(&mut self.kind, NAME);
         clip(&mut self.value, MESSAGE);
         clip(&mut self.module, NAME);
-        let Some(stacktrace) = &mut self.stacktrace else {
-            return;
-        };
-        let frames = &mut stacktrace.frames;
+        self.stacktrace.iter_mut().chain(&mut self.raw_stacktrace).for_each(Stacktrace::trim);
+    }
+}
+
+impl Stacktrace {
+    fn trim(&mut self) {
+        let frames = &mut self.frames;
         if frames.len() > FRAMES {
             frames.drain(FRAMES_HEAD..frames.len() - (FRAMES - FRAMES_HEAD));
         }
@@ -282,7 +322,7 @@ impl Exception {
     }
 }
 
-fn clip(text: &mut String, chars: usize) {
+pub(crate) fn clip(text: &mut String, chars: usize) {
     if let Some((at, _)) = text.char_indices().nth(chars) {
         text.truncate(at);
     }

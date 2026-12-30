@@ -16,6 +16,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Buckets;
 use Appwrite\Utopia\Database\Validator\Queries\Continents;
 use Appwrite\Utopia\Database\Validator\Queries\Countries;
 use Appwrite\Utopia\Database\Validator\Queries\Currencies;
+use Appwrite\Utopia\Database\Validator\Queries\ErrorArtifacts;
 use Appwrite\Utopia\Database\Validator\Queries\ErrorIssues;
 use Appwrite\Utopia\Database\Validator\Queries\ErrorReleases;
 use Appwrite\Utopia\Database\Validator\Queries\Files;
@@ -141,6 +142,7 @@ final class Declaration
                 : new Text($param['max'], $param['min'] ?? 1),
             'Datetime' => new DatetimeValidator(),
             'JSON' => new JSON(),
+            'ErrorArtifacts' => new ErrorArtifacts(),
             'ErrorIssues' => new ErrorIssues(),
             'ErrorReleases' => new ErrorReleases(),
             'LimitOffset' => new Queries([new Limit(), new Offset()]),

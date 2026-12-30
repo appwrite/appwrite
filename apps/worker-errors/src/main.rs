@@ -2,9 +2,10 @@
 //!
 //! It reads the queue from NATS JetStream or Redis, wherever the API publishes it. Each message is
 //! one event (`appwrite_errors::event::Message`). Noise (bots, extensions, benign browser warnings)
-//! is dropped. Every other event is fingerprinted, its issue and release found or created in the
-//! project's database, and its row written to `errors_events` in one insert per batch, at most
-//! LINGER after the batch's first message. A message is acknowledged once ClickHouse has stored
+//! is dropped. Every other event has its JavaScript frames mapped through its release's source
+//! maps, is fingerprinted, its issue and release found or created in the project's database, and
+//! its row written to `errors_events` in one insert per batch, at most LINGER after the batch's
+//! first message. A message is acknowledged once ClickHouse has stored
 //! it, so a killed worker loses nothing; the issue and release lookups are idempotent, so a retry
 //! makes no second issue.
 //!
@@ -20,6 +21,8 @@ mod db;
 mod insert;
 mod issues;
 mod releases;
+mod storage;
+mod symbolicate;
 
 use std::collections::{HashMap, HashSet};
 use std::process::ExitCode;
@@ -29,6 +32,7 @@ use std::time::Duration;
 use appwrite_errors::event::{self, Message};
 use appwrite_errors::filters;
 use appwrite_errors::fingerprint::{self, Fingerprint};
+use appwrite_errors::sourcemaps;
 use utopia_cache::{AnyCodec, Cache, Compat, None as NoCache, Redis as RedisCache};
 use utopia_clickhouse::{Client as ClickHouse, Error as ClickHouseError};
 use utopia_database::Database;
@@ -39,6 +43,7 @@ use crate::config::Config;
 use crate::db::Databases;
 use crate::issues::{Issues, Seen};
 use crate::releases::Releases;
+use crate::symbolicate::Maps;
 
 /// How long a batch waits for more messages after its first.
 const LINGER: Duration = Duration::from_millis(500);
@@ -169,11 +174,13 @@ struct State<'a, S> {
     store: &'a S,
     issues: Issues,
     releases: Releases,
+    maps: Maps,
 }
 
 /// Works the queue until `stop`.
 async fn run(config: &Config, clickhouse: &ClickHouse, store: &impl Store, worker: &Worker, stop: impl Future) {
-    let state = State { config, clickhouse, store, issues: Issues::default(), releases: Releases::default() };
+    let maps = Maps::new(config.storage.clone(), storage::ERRORS);
+    let state = State { config, clickhouse, store, issues: Issues::default(), releases: Releases::default(), maps };
     worker
         .run_batch(
             Batches { linger: LINGER, size: MOST_MESSAGES },
@@ -239,12 +246,35 @@ impl<S: Store> Batch for Events<'_, S> {
     }
 
     /// Writes every row in one insert; refused rows are retried one message each, so only the bad one fails.
-    async fn flush(self) -> Flushed {
+    async fn flush(mut self) -> Flushed {
         let state = self.state;
         let mut failed = Vec::new();
         let mut databases: HashMap<String, Option<Database>> = HashMap::new();
         let mut chunks: Vec<(usize, Vec<u8>)> = Vec::new();
         let mut seen: HashMap<usize, ((String, String), Seen)> = HashMap::new();
+        let mut retried: HashSet<usize> = HashSet::new();
+        for (index, held) in self.held.iter_mut().enumerate() {
+            let Held::Event(item) = held else { continue };
+            let (message, fingerprint) = item.as_mut();
+            if !sourcemaps::wants(&message.event) {
+                continue;
+            }
+            if !databases.contains_key(&message.project.id) {
+                // A database that cannot be reached fails the message below.
+                let Ok(database) = state.store.database(&message.project).await else { continue };
+                databases.insert(message.project.id.clone(), database);
+            }
+            let Some(Some(db)) = databases.get(&message.project.id) else { continue };
+            match state.maps.symbolicate(db, message).await {
+                Ok(true) => *fingerprint = fingerprint::resolve(&message.event),
+                Ok(false) => {}
+                // Grouped on its minified frames, the event would open an issue of its own.
+                Err(error) => {
+                    failed.push((index, refuse(state.config, message, error, utopia_queue::Failure::Retry)));
+                    retried.insert(index);
+                }
+            }
+        }
         let noise = self.held.iter().filter(|held| matches!(held, Held::Noise)).count();
         let mut ids: HashMap<&str, Vec<&str>> = HashMap::new();
         for held in &self.held {
@@ -258,6 +288,9 @@ impl<S: Store> Batch for Events<'_, S> {
 
         for (index, held) in self.held.iter().enumerate() {
             let Held::Event(item) = held else { continue };
+            if retried.contains(&index) {
+                continue;
+            }
             let (message, fingerprint) = item.as_ref();
             let project = &message.project;
             if !databases.contains_key(&project.id) {

@@ -851,6 +851,16 @@
         "description": "A release with the same ID, or the same version and environment, already exists.",
         "code": 409
     },
+    "errors_artifact_not_found": {
+        "name": "errors_artifact_not_found",
+        "description": "Artifact with the requested ID could not be found.",
+        "code": 404
+    },
+    "errors_artifact_invalid": {
+        "name": "errors_artifact_invalid",
+        "description": "The file is not a valid source map.",
+        "code": 400
+    },
     "presence_already_exists": {
         "name": "presence_already_exists",
         "description": "Presence with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",

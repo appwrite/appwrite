@@ -7,9 +7,10 @@ It reads the queue through `utopia-queue`, from NATS JetStream or Redis, whichev
 For each event it:
 
 1. drops noise: bots, errors raised in browser extensions, `Script error.` without frames, benign browser warnings, and hydration errors on pages a translator changed (`appwrite_errors::filters`);
-2. fingerprints it: the client's `fingerprint`, or the raised exception's type, its message with numbers, IDs and emails collapsed, and the three in-app frames nearest the crash (`appwrite_errors::fingerprint`, grouping version `2026-12`);
-3. finds or creates its release (`errorReleases`; a function's or a site's release is its deployment) and its issue (`errorIssues`, unique by fingerprint), in the project's database;
-4. writes its row to `errors_events`, one insert per batch, at most 500 ms after the batch's first message or at 1,000 messages or 16 MiB.
+2. maps its JavaScript frames through the source maps uploaded to its release (`errorArtifacts`), found by the Debug ID the event names for a file, else by the file's URL or `~/` path; the frames as sent stay in each exception's `raw_stacktrace`, and a frame no map covers is left as it is (`appwrite_errors::sourcemaps`). Parsed maps are kept in an LRU of 64; a release's list of maps is read again after a minute. A map that cannot be read from the device retries the message, so it is never grouped on its minified frames;
+3. fingerprints it: the client's `fingerprint`, or the raised exception's type, its message with numbers, IDs and emails collapsed, and the three in-app frames nearest the crash (`appwrite_errors::fingerprint`, grouping version `2026-12`);
+4. finds or creates its release (`errorReleases`; a function's or a site's release is its deployment) and its issue (`errorIssues`, unique by fingerprint), in the project's database;
+5. writes its row to `errors_events`, one insert per batch, at most 500 ms after the batch's first message or at 1,000 messages or 16 MiB.
 
 A message is acknowledged once ClickHouse has stored it. An insert that fails is retried on the queue's backoff; when ClickHouse refuses the rows themselves (HTTP 400), each message is written on its own, and only the one holding the bad row is dead-lettered. A message that holds no event is dead-lettered at once. Issue and release creation is idempotent, so a retry makes no second issue.
 
@@ -31,6 +32,7 @@ The worker reads the environment, as the PHP workers of an install name it. Star
 | `_APP_CONNECTIONS_CACHE`, `_APP_CACHE_NAMESPACE`, `_APP_CACHE_CODEC` | `cache.dsn`, `cache.namespace`, `cache.codec` | `_APP_REDIS_*`, none (`v2:` on Cloud), igbinary | The database cache the API shares |
 | `_APP_CONNECTIONS_DB_ERRORS`, else `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE` | `clickhouse.dsn` | required | ClickHouse DSN, `http://user:password@host:8123/database[?secure=true]` |
 | `_APP_MAINTENANCE_RETENTION_ERRORS` | `retention` | `30` | Days an event is kept, written on each row; 0 keeps it forever |
+| `_APP_CONNECTIONS_STORAGE_ERRORS`, else `_APP_STORAGE_DEVICE`, `_APP_CONNECTIONS_STORAGE` and `_APP_STORAGE_*` | `storage.errors.dsn`, `storage.device`, `storage.dsn`, `storage.*` | `local`, under `/storage/errors` | The device of the source maps uploaded to releases, as the API writes them |
 | `_APP_CONNECTIONS_DB_CONSOLE`, else `_APP_DB_*` | `database.console_dsn` | | The platform database, where projects are looked up |
 | `_APP_CONNECTIONS_DB_PROJECT` | `database.project_dsn` | `database_db_main` on `_APP_DB_*` | Project database shards, `name=dsn[,name=dsn]` |
 | `_APP_DATABASE_SHARED_TABLES`, `_APP_DATABASE_MIGRATION_MAPPING`, `_APP_DATABASE_PLATFORM_NAMESPACE` | `database.shared_tables`, `database.migration_mapping`, `database.platform_namespace` | | As the API reads them |

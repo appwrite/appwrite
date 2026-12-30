@@ -20,6 +20,9 @@ pub struct Config {
     pub clickhouse: ClickHouse,
     #[config]
     pub database: Database,
+    /// Where the source maps uploaded to releases are kept.
+    #[config]
+    pub storage: Storage,
     /// Days an event is kept; 0 keeps it forever.
     #[key(env = "_APP_MAINTENANCE_RETENTION_ERRORS", path = "retention", Range::new(0, 65535), default = 30)]
     pub retention: u64,
@@ -73,6 +76,62 @@ pub struct ClickHouse {
         path = "clickhouse.dsn"
     )]
     pub dsn: Secret<String>,
+}
+
+/// Storage backend settings mirroring `getDevice()` in `app/init/resources.php`.
+#[derive(utopia_config::Config, Debug, Clone)]
+pub struct Storage {
+    #[key(env = "_APP_STORAGE_DEVICE", path = "storage.device", default = "local")]
+    pub device: String,
+    #[key(env = "_APP_CONNECTIONS_STORAGE", path = "storage.dsn")]
+    pub connection: Option<Secret<String>>,
+    /// The device of Errors artifacts, when it is not the one every other file is on.
+    #[key(env = "_APP_CONNECTIONS_STORAGE_ERRORS", path = "storage.errors.dsn")]
+    pub errors: Option<Secret<String>>,
+    #[key(env = "_APP_STORAGE_S3_ACCESS_KEY", path = "storage.s3.access_key", default = "")]
+    pub s3_access_key: String,
+    #[key(env = "_APP_STORAGE_S3_SECRET", default = "")]
+    pub s3_secret: Secret<String>,
+    #[key(env = "_APP_STORAGE_S3_REGION", path = "storage.s3.region", default = "")]
+    pub s3_region: String,
+    #[key(env = "_APP_STORAGE_S3_BUCKET", path = "storage.s3.bucket", default = "")]
+    pub s3_bucket: String,
+    #[key(env = "_APP_STORAGE_S3_ENDPOINT", path = "storage.s3.endpoint", default = "")]
+    pub s3_endpoint: String,
+    #[key(env = "_APP_STORAGE_S3_PATH_STYLE", path = "storage.s3.path_style", default = "")]
+    pub s3_path_style: String,
+    #[key(env = "_APP_STORAGE_DO_SPACES_ACCESS_KEY", path = "storage.do_spaces.access_key", default = "")]
+    pub do_spaces_access_key: String,
+    #[key(env = "_APP_STORAGE_DO_SPACES_SECRET", default = "")]
+    pub do_spaces_secret: Secret<String>,
+    #[key(env = "_APP_STORAGE_DO_SPACES_REGION", path = "storage.do_spaces.region", default = "")]
+    pub do_spaces_region: String,
+    #[key(env = "_APP_STORAGE_DO_SPACES_BUCKET", path = "storage.do_spaces.bucket", default = "")]
+    pub do_spaces_bucket: String,
+    #[key(env = "_APP_STORAGE_BACKBLAZE_ACCESS_KEY", path = "storage.backblaze.access_key", default = "")]
+    pub backblaze_access_key: String,
+    #[key(env = "_APP_STORAGE_BACKBLAZE_SECRET", default = "")]
+    pub backblaze_secret: Secret<String>,
+    #[key(env = "_APP_STORAGE_BACKBLAZE_REGION", path = "storage.backblaze.region", default = "")]
+    pub backblaze_region: String,
+    #[key(env = "_APP_STORAGE_BACKBLAZE_BUCKET", path = "storage.backblaze.bucket", default = "")]
+    pub backblaze_bucket: String,
+    #[key(env = "_APP_STORAGE_LINODE_ACCESS_KEY", path = "storage.linode.access_key", default = "")]
+    pub linode_access_key: String,
+    #[key(env = "_APP_STORAGE_LINODE_SECRET", default = "")]
+    pub linode_secret: Secret<String>,
+    #[key(env = "_APP_STORAGE_LINODE_REGION", path = "storage.linode.region", default = "")]
+    pub linode_region: String,
+    #[key(env = "_APP_STORAGE_LINODE_BUCKET", path = "storage.linode.bucket", default = "")]
+    pub linode_bucket: String,
+    #[key(env = "_APP_STORAGE_WASABI_ACCESS_KEY", path = "storage.wasabi.access_key", default = "")]
+    pub wasabi_access_key: String,
+    #[key(env = "_APP_STORAGE_WASABI_SECRET", default = "")]
+    pub wasabi_secret: Secret<String>,
+    #[key(env = "_APP_STORAGE_WASABI_REGION", path = "storage.wasabi.region", default = "")]
+    pub wasabi_region: String,
+    #[key(env = "_APP_STORAGE_WASABI_BUCKET", path = "storage.wasabi.bucket", default = "")]
+    pub wasabi_bucket: String,
 }
 
 /// The platform (console) and project databases, where issues and releases are kept.
