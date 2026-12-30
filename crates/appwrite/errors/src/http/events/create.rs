@@ -1,9 +1,10 @@
 use appwrite_core::platform::params::{Input, Parameter, Text};
 use appwrite_core::platform::{ActionContext, Context, Group, Labels, Limit, Part, Reply, Route};
 use appwrite_core::{Error, ErrorType, Result, params, route};
+use hmac::{Hmac, Mac};
 use serde::Serialize;
 use serde_json::{Value as Json, json};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use utopia_database::datetime::Timestamp;
 use utopia_database::validator::datetime::Datetime;
 use utopia_http::{Method, StatusCode};
@@ -91,8 +92,15 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
 
     let project = ctx.project();
     let project = Project { id: project.id.clone(), sequence: project.sequence.clone() };
-    let ip_hash =
-        if ip.is_empty() { String::new() } else { hex::encode(Sha256::digest(format!("{}:{ip}", project.sequence))) };
+    // Keyed so a stored hash cannot be reversed by hashing every address.
+    let ip_hash = if ip.is_empty() {
+        String::new()
+    } else {
+        let mut mac = Hmac::<Sha256>::new_from_slice(ctx.config().openssl_key_v1.as_bytes())
+            .expect("HMAC accepts any key length");
+        mac.update(format!("{}:{ip}", project.sequence).as_bytes());
+        hex::encode(mac.finalize().into_bytes())
+    };
     let country = ctx.client_country().await.to_uppercase();
     let message = Message {
         project,
