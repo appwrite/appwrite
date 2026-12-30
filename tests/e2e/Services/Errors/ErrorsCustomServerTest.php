@@ -222,6 +222,8 @@ final class ErrorsCustomServerTest extends Scope
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertSame(1, $response['body']['total']);
+            // Counted once its event is stored, so the issue no longer changes under the caller.
+            $this->assertSame(1, $response['body']['issues'][0]['count']);
             $issue = $response['body']['issues'][0];
         });
 
@@ -290,8 +292,7 @@ final class ErrorsCustomServerTest extends Scope
             'ignoreCount' => 10,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
-        // The worker may have counted the issue's event since it was read.
-        $this->assertSame($response['body']['count'] + 10, $response['body']['ignoreCount']);
+        $this->assertSame($issue['count'] + 10, $response['body']['ignoreCount']);
         $this->assertNull($response['body']['resolvedAt']);
 
         $response = $this->client->call(Client::METHOD_PATCH, $path, $headers, [
