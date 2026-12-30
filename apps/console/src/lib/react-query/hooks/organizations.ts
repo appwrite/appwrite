@@ -262,6 +262,7 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
     supportsCredits: false,
     supportsDedicatedDatabases: true,
     supportsAI: false,
+    functionsAllowEmail: false,
     databaseComputeCredit: 0,
     supportsDisposableEmailValidation: false,
     supportsCanonicalEmailValidation: false,
@@ -271,6 +272,7 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
     usagePerProject: false,
     supportedAddons: {
       baa: false,
+      soc2: false,
       premiumGeoDB: false,
       premiumGeoDBOrg: false,
       sso: false,
