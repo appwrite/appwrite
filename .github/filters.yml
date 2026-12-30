@@ -332,6 +332,7 @@ rust:
   - 'apps/worker-*/**'
 
 extension:
+  - 'apps/worker-errors/**'
   - 'apps/worker-executions/**'
   - 'apps/worker-functions/**'
   - 'apps/worker-mails/**'
@@ -411,6 +412,13 @@ console:
   - '.github/actions/**'
   - '.github/gcrunner.yml'
   - '.github/filters.yml'
+
+worker-errors:
+  - 'Cargo.toml'
+  - 'rust-toolchain.toml'
+  - 'apps/worker-errors/**'
+  - 'crates/appwrite/{errors,logging,worker}/**'
+  - 'crates/utopia/{async,cache,circuit-breaker,clickhouse,client,config,database,dsn,mongo,php-std,pools,query,queue,span,system,telemetry,user-agent,validators}/**'
 
 worker-executions:
   - 'Cargo.toml'

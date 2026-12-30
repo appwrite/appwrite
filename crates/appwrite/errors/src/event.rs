@@ -10,9 +10,6 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 
-/// The queue the API publishes accepted events to.
-pub const QUEUE: &str = "v1-errors";
-
 /// The largest event the API publishes, encoded, after [`Event::trim`].
 pub const MAX_EVENT_BYTES: usize = 256 * 1024;
 
@@ -44,7 +41,7 @@ const SECRET_HEADERS: &[&str] = &[
     "x-fallback-cookies",
 ];
 
-/// What the API publishes to [`QUEUE`] for each accepted event.
+/// What the API publishes to `v1-errors` (`_APP_ERRORS_QUEUE_NAME`) for each accepted event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {

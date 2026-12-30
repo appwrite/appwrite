@@ -501,6 +501,7 @@ pub struct Config {
     pub queue_mails: String,
     pub queue_messaging: String,
     pub queue_notifications: String,
+    pub queue_errors: String,
     /// `_APP_NOTIFICATIONS_TRACKING_SECRET`: signs the tokens of the logo in notification emails.
     pub notifications_tracking_secret: utopia_config::Secret<String>,
     /// `_APP_SMTP_HOST`: empty when the instance sends no email.
@@ -847,6 +848,7 @@ impl Config {
             queue_mails: env_or("_APP_MAILS_QUEUE_NAME", "v1-mails").into_owned(),
             queue_messaging: env_or("_APP_MESSAGING_QUEUE_NAME", "v1-messaging").into_owned(),
             queue_notifications: env_or("_APP_NOTIFICATIONS_QUEUE_NAME", "v1-notifications").into_owned(),
+            queue_errors: env_or("_APP_ERRORS_QUEUE_NAME", "v1-errors").into_owned(),
             notifications_tracking_secret: env_or("_APP_NOTIFICATIONS_TRACKING_SECRET", "").into_owned().into(),
             smtp_host: env_or("_APP_SMTP_HOST", "").into_owned(),
             sms_provider: env_or("_APP_SMS_PROVIDER", "").into_owned(),
