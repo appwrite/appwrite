@@ -27,7 +27,7 @@ import {
   formatGenerationDuration,
   type AIGeneration,
 } from '@/lib/ai/generations'
-import { splitModel } from '@/lib/ai/providers'
+import { APPWRITE_PROVIDER_ID, splitModel } from '@/lib/ai/providers'
 import {
   useAIGeneration,
   useAIGuardrails,
@@ -40,6 +40,7 @@ import { copyResourceAsJson } from '@/lib/utils/context-menu'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { DeleteGenerationDialog } from './DeleteGenerationDialog'
 import {
+  GenerationCost,
   GenerationMode,
   GenerationStatusBadge,
   GenerationType,
@@ -579,13 +580,26 @@ export function GenerationDetailsDrawer({
                   </AccordionContent>
                 </AccordionItem>
 
-                {usageItems.length > 0 && (
+                {(usageItems.length > 0 || generation.cost != null) && (
                   <AccordionItem value="usage" className="border-none">
                     <AccordionTrigger className={SECTION_TRIGGER_CLASS}>
-                      {t('Usage')}
+                      {t('Cost and usage')}
                     </AccordionTrigger>
                     <AccordionContent className="pt-4 overflow-visible">
                       <div className={DETAILS_GRID_CLASS}>
+                        <DetailItem label={t('Cost')}>
+                          {generation.cost == null &&
+                          splitModel(generation.model).providerId !==
+                            APPWRITE_PROVIDER_ID ? (
+                            <p className="text-[14px] text-muted-foreground">
+                              {t('Billed by your provider')}
+                            </p>
+                          ) : (
+                            <p className="font-mono text-[13px] text-foreground">
+                              <GenerationCost generation={generation} />
+                            </p>
+                          )}
+                        </DetailItem>
                         {usageItems.map((item) => (
                           <DetailItem key={item.label} label={item.label}>
                             <DetailText value={item.value} mono />

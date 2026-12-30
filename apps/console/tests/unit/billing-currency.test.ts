@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import type { Models } from '@appwrite.io/console'
 import {
   formatCurrency,
   getCurrencySymbol,
@@ -238,7 +239,12 @@ describe('mapDedicatedDatabaseSpecifications', () => {
 
   test('reads dollars from a server that names no currency', () => {
     expect(
-      mapDedicatedDatabaseSpecifications([{ ...specification, price: 49 }])[0],
+      mapDedicatedDatabaseSpecifications([
+        {
+          ...specification,
+          price: 49,
+        } as Models.DedicatedDatabaseSpecification,
+      ])[0],
     ).toMatchObject({ price: '$49/mo', monthlyPrice: 49, currency: 'USD' })
   })
 })

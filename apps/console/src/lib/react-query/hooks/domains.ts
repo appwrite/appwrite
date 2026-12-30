@@ -24,7 +24,6 @@ import {
   isDelegationSettling,
   updateDomainDelegation,
   type DnsProviderChoice,
-  type ReviewedDnsRecord,
 } from '@/lib/domains/delegation'
 import { updateDomainDnssec } from '@/lib/domains/dnssec'
 import { isPendingDomainTransferStatus } from '@/lib/domains/transfer-status'
@@ -1219,7 +1218,7 @@ export function useDomainReviewRecords(
         }),
       ])
       return {
-        records: flagged.dnsRecords as ReviewedDnsRecord[],
+        records: flagged.dnsRecords,
         flagged: flagged.total,
         total: all.total,
       }
