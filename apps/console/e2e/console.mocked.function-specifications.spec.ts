@@ -4,7 +4,8 @@ import { expect, test } from './fixtures'
 
 /**
  * Functions have a build and a runtime specification. The create form shows
- * both in tabs and edits the selected one with CPU and memory sliders; the
+ * both in a collapsed row, and in tabs once opened, where CPU and memory
+ * sliders edit the selected one; the
  * settings pages use the same sliders for one specification each. Sizes the
  * plan does not include are locked and snap back.
  */
@@ -272,7 +273,16 @@ async function openManualCreate(page: Page) {
     waitUntil: 'domcontentloaded',
   })
   await expect(page.locator('#function-name')).toBeVisible({ timeout: 30_000 })
-  await expect(tab(page, 'Build')).toBeVisible({ timeout: 30_000 })
+  await expect(specifications(page)).toBeVisible({ timeout: 30_000 })
+}
+
+function specifications(page: Page) {
+  return page.getByRole('button', { name: /^Specifications/ })
+}
+
+async function openSpecifications(page: Page) {
+  await specifications(page).click()
+  await expect(tab(page, 'Build')).toBeVisible()
 }
 
 function tab(page: Page, name: 'Build' | 'Runtime') {
@@ -289,11 +299,29 @@ test.describe('function specifications (mocked API)', () => {
     await useCloudProfile(page)
   })
 
+  test('is collapsed by default and shows both choices', async ({ page }) => {
+    await mockAppwriteApi(page)
+    await openManualCreate(page)
+
+    const row = specifications(page)
+    await expect(row).toHaveAttribute('aria-expanded', 'false')
+    await expect(row).toContainText('Build: 2 CPU · 2 GB')
+    await expect(row).toContainText('Runtime: 0.5 CPU · 512 MB')
+    await expect(page.getByRole('slider')).toHaveCount(0)
+
+    await openSpecifications(page)
+    await slider(page, 'Build specification memory').press('ArrowRight')
+    await row.click()
+    await expect(page.getByRole('slider')).toHaveCount(0)
+    await expect(row).toContainText('Build: 2 CPU · 4 GB')
+  })
+
   test('shows both specifications in the tabs and edits the selected one', async ({
     page,
   }) => {
     await mockAppwriteApi(page)
     await openManualCreate(page)
+    await openSpecifications(page)
 
     await expect(tab(page, 'Build')).toContainText('2 CPU · 2 GB')
     await expect(tab(page, 'Runtime')).toContainText('0.5 CPU · 512 MB')
@@ -312,6 +340,7 @@ test.describe('function specifications (mocked API)', () => {
   test('snaps back from a size the plan does not include', async ({ page }) => {
     await mockAppwriteApi(page)
     await openManualCreate(page)
+    await openSpecifications(page)
 
     await slider(page, 'Build specification CPU').press('ArrowRight')
     await expect(tab(page, 'Build')).toContainText('2 CPU · 2 GB')
@@ -325,6 +354,7 @@ test.describe('function specifications (mocked API)', () => {
   test('sends both specifications on create', async ({ page }) => {
     const calls = await mockAppwriteApi(page)
     await openManualCreate(page)
+    await openSpecifications(page)
 
     await tab(page, 'Runtime').click()
     await slider(page, 'Runtime specification CPU').press('ArrowRight')
@@ -364,11 +394,9 @@ test.describe('function specifications (mocked API)', () => {
     const cpu = slider(page, 'Runtime specification CPU')
     await expect(cpu).toBeVisible({ timeout: 30_000 })
     await cpu.press('ArrowRight')
-    const card = page
-      .locator('div.rounded-xl')
-      .filter({
-        has: page.getByRole('heading', { name: 'Runtime specification' }),
-      })
+    const card = page.locator('div.rounded-xl').filter({
+      has: page.getByRole('heading', { name: 'Runtime specification' }),
+    })
     await card.getByRole('button', { name: 'Update' }).click()
 
     await expect.poll(() => calls.updates.length).toBe(1)
