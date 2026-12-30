@@ -199,4 +199,4 @@ cargo fmt --all --check
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+The code is MIT, see [LICENSE](LICENSE). The package also holds [PCRE2](LICENSE-PCRE2) (BSD-3-Clause with the PCRE2 exception), its JIT compiler [sljit](LICENSE-SLJIT) (BSD-2-Clause), code and tables taken from [PHP](LICENSE-PHP) (PHP License 3.01) and the timezone database of [timelib](LICENSE-TIMELIB) (MIT). This product includes PHP software, freely available from <http://www.php.net/software/>.

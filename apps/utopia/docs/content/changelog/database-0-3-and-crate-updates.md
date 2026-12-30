@@ -5,7 +5,7 @@ tag: Release
 packages: abuse, async, auth, balancer, cache, cdn, circuit-breaker, clickhouse, client, compression, config, database, detector, dns, domains, dsn, emails, feed, geo, http, image, locale, lock, messaging, mongo, mqtt, pools, query, queue, schedule, smtp, span, storage, svg, system, telemetry, user-agent, validators, vcs, video
 ---
 
-From these versions on, the crates are licensed under MIT. Earlier versions stay under BSD-3-Clause.
+From these versions on, the crates are licensed under MIT. Earlier versions stay under BSD-3-Clause. `utopia-php-std` and `utopia-geo` also carry the licences of the code and data they bundle.
 
 All 43 Utopia crates have new versions on crates.io. 13 of them have breaking changes, either in their own API or because a type they expose comes from a crate that does.
 
