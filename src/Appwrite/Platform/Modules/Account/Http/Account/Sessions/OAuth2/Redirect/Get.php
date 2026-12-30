@@ -287,7 +287,7 @@ class Get extends Base
                 $failureRedirect(Exception::USER_OAUTH2_STATE_INVALID);
             }
 
-            $user = new User();
+            $user->exchangeArray([]);
         }
 
         if (!empty($error)) {
