@@ -69,7 +69,7 @@ impl Params {
     pub(crate) async fn load_for_update(&self, context: &mut ActionContext<'_>) -> Result<(Document, Vec<String>)> {
         let db = context.db()?;
         // PHP may have just repaired an incomplete link. Decide handover on a fresh row.
-        let function = db.get_document("functions", &self.function_id, Vec::new(), true).await?;
+        let function = super::write::load_for_write(&db, &self.function_id).await?;
         if function.is_empty() {
             return Err(Error::new(ErrorType::FunctionNotFound));
         }

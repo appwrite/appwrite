@@ -11,6 +11,15 @@ use utopia_http::Response;
 use super::selection::{Selection, present};
 use super::{create, update};
 
+/// Read write prerequisites without materializing variables for the response.
+pub(super) async fn load_for_write(db: &Database, id: &str) -> utopia_database::Result<Document> {
+    db.skip_filters(
+        Some(&["subQueryVariables", "subQueryProjectVariables"]),
+        db.get_document("functions", id, Vec::new(), true),
+    )
+    .await
+}
+
 fn configuration(id: &str, name: &str, description: &str, selected: &Selection) -> Result<Document> {
     let installation = selected.installation.as_ref();
     let search = format!("{id} {name} {description} {}", selected.runtime);
@@ -106,7 +115,7 @@ impl update::Params {
     pub(crate) async fn persist(&self, db: &Database, prepared: &update::Prepared) -> Result<Document> {
         let before = &prepared.function;
         let result = Box::pin(db.with_transaction(|| async {
-            let row = db.get_document("functions", before.id(), Vec::new(), true).await?;
+            let row = load_for_write(db, before.id()).await?;
             if row.is_empty() || row.sequence() != before.sequence() {
                 return Ok(Err(ErrorType::FunctionNotFound));
             }
@@ -302,7 +311,7 @@ async fn attach(project: &Project, db: &Database, platform: &Database, function:
     ])?;
     let saved = db
         .with_transaction(|| async {
-            let current = db.get_document("functions", function.id(), Vec::new(), true).await?;
+            let current = load_for_write(db, function.id()).await?;
             if current.is_empty()
                 || current.sequence() != function.sequence()
                 || !current.string_or_empty("scheduleId").is_empty()
@@ -325,7 +334,7 @@ pub(super) async fn finish(
     linked: Document,
 ) -> Result<Document> {
     let result = Box::pin(db.with_transaction(|| async {
-        let latest = db.get_document("functions", linked.id(), Vec::new(), true).await?;
+        let latest = load_for_write(db, linked.id()).await?;
         if latest.is_empty()
             || latest.sequence() != linked.sequence()
             || latest.get("scheduleId") != linked.get("scheduleId")
