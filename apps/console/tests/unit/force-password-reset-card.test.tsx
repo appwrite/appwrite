@@ -1,8 +1,10 @@
 import { afterAll, afterEach, describe, expect, mock, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import * as actualSonner from 'sonner'
-import { createElement } from 'react'
+import { createElement, type ReactNode } from 'react'
 import { join } from 'node:path'
+import * as actualCheckbox from '../../src/components/ui/checkbox.tsx'
+import * as actualDialog from '../../src/components/ui/dialog.tsx'
 import * as actualUserHooks from '../../src/lib/react-query/hooks/users.ts'
 
 GlobalRegistrator.register()
@@ -12,6 +14,8 @@ const { cleanup, fireEvent, render, waitFor } = await import(
 
 const consoleRoot = join(import.meta.dir, '../..')
 const userHooksPath = join(consoleRoot, 'src/lib/react-query/hooks/users.ts')
+const dialogPath = join(consoleRoot, 'src/components/ui/dialog.tsx')
+const checkboxPath = join(consoleRoot, 'src/components/ui/checkbox.tsx')
 const cardPath = join(
   consoleRoot,
   'src/components/pages/projects/$projectId/auth/users/_components/ForcePasswordResetCard.tsx',
@@ -19,6 +23,8 @@ const cardPath = join(
 // Copy the real modules now: the namespace imports are live and point at the mocks once they are set.
 const realUserHooks = { ...actualUserHooks }
 const realSonner = { ...actualSonner }
+const realDialog = { ...actualDialog }
+const realCheckbox = { ...actualCheckbox }
 
 let calls: string[] = []
 let failing: string | null = null
@@ -36,6 +42,34 @@ mock.module(userHooksPath, () => ({
   useDeleteUserPassword: mutation('password'),
   useDeleteAllUserSessions: mutation('sessions'),
 }))
+// Radix renders no dialog if it first loaded without a DOM, which depends on the files run before
+// this one, so plain elements stand in for it.
+const part = ({ children }: { children?: ReactNode }) =>
+  createElement('div', null, children)
+mock.module(dialogPath, () => ({
+  ...realDialog,
+  Dialog: ({ open, children }: { open?: boolean; children?: ReactNode }) =>
+    open ? createElement('div', { role: 'dialog' }, children) : null,
+  DialogContent: part,
+  DialogHeader: part,
+  DialogTitle: part,
+  DialogDescription: part,
+}))
+mock.module(checkboxPath, () => ({
+  ...realCheckbox,
+  Checkbox: ({
+    checked,
+    onCheckedChange,
+  }: {
+    checked: boolean
+    onCheckedChange: (checked: boolean) => void
+  }) =>
+    createElement('button', {
+      role: 'checkbox',
+      'aria-checked': checked,
+      onClick: () => onCheckedChange(!checked),
+    }),
+}))
 mock.module('sonner', () => ({
   ...realSonner,
   toast: {
@@ -50,6 +84,8 @@ afterAll(async () => {
   // mock.restore leaves module mocks in place
   mock.module(userHooksPath, () => realUserHooks)
   mock.module('sonner', () => realSonner)
+  mock.module(dialogPath, () => realDialog)
+  mock.module(checkboxPath, () => realCheckbox)
   await GlobalRegistrator.unregister()
 })
 
@@ -79,6 +115,7 @@ async function openDialog() {
 describe('ForcePasswordResetCard', () => {
   test('signs the user out by default, after the password reset', async () => {
     const { view, confirm } = await openDialog()
+    expect(view.getByRole('checkbox').getAttribute('aria-checked')).toBe('true')
     expect(calls).toEqual([])
     confirm()
 
