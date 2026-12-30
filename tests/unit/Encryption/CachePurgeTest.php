@@ -24,6 +24,7 @@ final class CachePurgeTest extends TestCase
         'default-cache-db:appwrite:_1:',
         'default-cache-db:appwrite:_1:42',
         'default-cache-dedicated.example.com:default::',
+        'named-cache-dedicated.example.com:default::',
     ];
 
     private const string MARKER = 'secret-value';
@@ -43,12 +44,12 @@ final class CachePurgeTest extends TestCase
 
     public function testDeletesOnlyKeysThatMayHoldEncryptedValues(): void
     {
+        $kept = $this->seedKept();
         foreach (['', 'v2:'] as $namespace) {
             foreach ($this->purged($namespace) as $key) {
                 $this->seed($key);
             }
         }
-        $kept = $this->seedKept();
         $total = \count($this->purged('')) * 2;
 
         $this->assertSame($total, $this->purge()[0]);
@@ -74,7 +75,7 @@ final class CachePurgeTest extends TestCase
 
         $this->assertSame(\count($this->purged('v2:')), $found);
         $this->assertSame($before, $this->snapshot());
-        $this->assertStringContainsString('users: 3 keys', $output);
+        $this->assertStringContainsString('users: 4 keys', $output);
         foreach ([self::MARKER, 'some-id', '_1', '42', 'example.com'] as $private) {
             $this->assertStringNotContainsString($private, $output);
         }
@@ -153,7 +154,11 @@ final class CachePurgeTest extends TestCase
     public function testKeysBehindAnUnknownPrefixFailThePurge(): void
     {
         $known = 'default-cache-db:appwrite:_1::collection:users:some-id';
-        $unknown = ['other:' . $known, 'other:default-cache:db:_1::database:7:collection:some-id'];
+        $unknown = [];
+        foreach (['other:', 'other-cache:', 'other-cache-blue:'] as $prefix) {
+            $unknown[] = $prefix . $known;
+            $unknown[] = $prefix . 'default-cache:db:_1::database:7:collection:some-id';
+        }
         foreach ([$known, ...$unknown] as $key) {
             $this->seed($key);
         }
@@ -163,14 +168,14 @@ final class CachePurgeTest extends TestCase
                 $this->purge(commit: $commit);
                 $this->fail('A purge that left keys it could not read succeeded');
             } catch (\RuntimeException $error) {
-                $this->assertStringContainsString('2 keys look like cached rows behind a prefix that is not known', $error->getMessage());
-                $this->assertStringNotContainsString('other:', $error->getMessage());
+                $this->assertStringContainsString('6 keys look like cached rows behind a prefix that is not known', $error->getMessage());
+                $this->assertStringNotContainsString('other', $error->getMessage());
             }
         }
         $this->assertSame(0, $this->redis->exists($known));
-        $this->assertSame(2, $this->redis->exists(...$unknown));
+        $this->assertSame(6, $this->redis->exists(...$unknown));
 
-        $this->assertSame(2, $this->purge(namespaces: ['', 'other:'])[0]);
+        $this->assertSame(6, $this->purge(namespaces: ['', 'other:', 'other-cache:', 'other-cache-blue:'])[0]);
         $this->assertSame([], $this->redis->keys('*'));
     }
 

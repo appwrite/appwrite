@@ -226,7 +226,9 @@ class CachePurge
 
             [$scope, $target] = \explode(':collection:', \substr($key, \strlen($namespace)), 2) + [1 => ''];
             $scope = \explode(':', $scope);
-            if ($this->isCacheName($scope[0])) {
+            // By the number of parts, as a namespace that is not known can itself end like a cache name
+            $listed = \count($scope) === 6 && \str_ends_with($scope[0], '-cache') && $scope[4] === 'database';
+            if ($listed || (\count($scope) === 4 && \str_contains($scope[0], '-cache-'))) {
                 return [$scope, \explode(':', $target, 2)];
             }
         }
@@ -239,12 +241,10 @@ class CachePurge
      */
     private function isPrefixed(string $key): bool
     {
-        return \array_any(\explode(':', \explode(':collection:', $key, 2)[0]), $this->isCacheName(...));
-    }
-
-    private function isCacheName(string $part): bool
-    {
-        return \str_contains($part, '-cache-') || \str_ends_with($part, '-cache');
+        return \array_any(
+            \explode(':', \explode(':collection:', $key, 2)[0]),
+            fn (string $part): bool => \str_contains($part, '-cache-') || \str_ends_with($part, '-cache')
+        );
     }
 
     /**
@@ -255,16 +255,12 @@ class CachePurge
      */
     private function getName(array $scope, array $target, string $pattern): ?string
     {
-        if (\str_ends_with($scope[0], '-cache') && ($scope[\count($scope) - 2] ?? '') === 'database') {
+        if (\count($scope) === 6) {
             // With a second part it is the version of the lists, which a read filling them compares
             return \count($target) === 1 && $target[0] !== '' && $pattern !== self::DOCUMENTS ? 'row lists' : null;
         }
 
-        if (\str_contains($scope[0], '-cache-')) {
-            return ($target[1] ?? '') !== '' && $pattern !== self::LISTS ? $this->getDocumentsName($target[0]) : null;
-        }
-
-        return null;
+        return ($target[1] ?? '') !== '' && $pattern !== self::LISTS ? $this->getDocumentsName($target[0]) : null;
     }
 
     private function getDocumentsName(string $collection): ?string
