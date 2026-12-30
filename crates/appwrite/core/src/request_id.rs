@@ -4,8 +4,8 @@
 //! `:` and `-` keeps it, as the proxy in front set it; any other request gets a new UUID (v7).
 //! The ID is set on the request as it goes in ([`resolve`]), so the PHP API serving a declined
 //! request ([`crate::fallback`]) receives and logs the same one, and it is echoed on every
-//! response. A W3C `traceparent` the request carries is passed on to PHP as it came; none is
-//! generated here.
+//! response. A W3C `traceparent` the request carries is passed on to PHP as it came, and its
+//! trace ID ([`trace_id`]) written on the access line; none is generated here.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -31,6 +31,29 @@ pub fn resolve(incoming: Option<&str>) -> String {
         Some(id) if valid(id) => id.to_owned(),
         _ => generate(),
     }
+}
+
+/// The trace ID of a W3C `traceparent` (`version-traceid-parentid-flags`), when it is valid:
+/// lowercase hex of two, 32, 16 and two digits, a version other than `ff`, and IDs that are not
+/// all zeros. Version `00` has those four fields only; a later one may add more after a `-`.
+/// None is made up for a request without one.
+pub fn trace_id(traceparent: &str) -> Option<&str> {
+    let hex = |field: &str, length: usize| {
+        field.len() == length && field.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    };
+    let zeros = |field: &str| field.bytes().all(|b| b == b'0');
+    let mut fields = traceparent.trim().splitn(5, '-');
+    let (version, trace, parent, flags) = (fields.next()?, fields.next()?, fields.next()?, fields.next()?);
+    let more = fields.next().is_some();
+    let valid = hex(version, 2)
+        && version != "ff"
+        && !(version == "00" && more)
+        && hex(trace, 32)
+        && !zeros(trace)
+        && hex(parent, 16)
+        && !zeros(parent)
+        && hex(flags, 2);
+    valid.then_some(trace)
 }
 
 /// A new UUID v7 (RFC 9562): the Unix time in milliseconds, then random bits.
@@ -70,7 +93,39 @@ fn random_bytes() -> [u8; 10] {
 
 #[cfg(test)]
 mod tests {
-    use super::{generate, resolve, valid};
+    use super::{generate, resolve, trace_id, valid};
+
+    #[test]
+    fn a_valid_traceparent_gives_its_trace_id() {
+        let trace = "4bf92f3577b34da6a3ce929d0e0e4736";
+        assert_eq!(trace_id(&format!("00-{trace}-00f067aa0ba902b7-01")), Some(trace));
+        assert_eq!(trace_id(&format!(" 00-{trace}-00f067aa0ba902b7-00 ")), Some(trace));
+        // A later version may carry more fields.
+        assert_eq!(trace_id(&format!("01-{trace}-00f067aa0ba902b7-01-extra")), Some(trace));
+    }
+
+    #[test]
+    fn an_invalid_traceparent_gives_none() {
+        let trace = "4bf92f3577b34da6a3ce929d0e0e4736";
+        let parent = "00f067aa0ba902b7";
+        for value in [
+            String::new(),
+            "garbage".to_owned(),
+            format!("00-{trace}-{parent}"),
+            format!("00-{trace}-{parent}-01-extra"),
+            format!("ff-{trace}-{parent}-01"),
+            format!("0-{trace}-{parent}-01"),
+            format!("00-{}-{parent}-01", trace.to_uppercase()),
+            format!("00-{}-{parent}-01", &trace[1..]),
+            format!("00-{}-{parent}-01", "0".repeat(32)),
+            format!("00-{trace}-{}-01", "0".repeat(16)),
+            format!("00-{trace}-{parent}-1"),
+            format!("00-{trace}-{parent}-0g"),
+            format!("00-{}g-{parent}-01", &trace[1..]),
+        ] {
+            assert_eq!(trace_id(&value), None, "{value:?}");
+        }
+    }
 
     #[test]
     fn an_id_of_the_allowed_characters_and_length_is_kept() {

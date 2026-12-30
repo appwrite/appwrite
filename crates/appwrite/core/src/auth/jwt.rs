@@ -36,30 +36,16 @@ pub fn decode(key: &str, token: &str, max_age: i64) -> Result<Map<String, Value>
 /// $leeway)`): a token stays valid `leeway` seconds past its `exp`, and its
 /// `iat` expires at `iat + max_age - leeway`.
 pub fn decode_with_leeway(key: &str, token: &str, max_age: i64, leeway: i64) -> Result<Map<String, Value>, String> {
+    let header = read_header(token)?;
     let parts: Vec<&str> = token.split('.').collect();
     if parts.len() != 3 {
         return Err("Invalid token: Incomplete segments".to_owned());
     }
-    let header: Value = URL_SAFE_NO_PAD
-        .decode(parts[0])
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .ok_or_else(|| "JSON failed: Syntax error".to_owned())?;
-    // `SigningKey::decode()` refuses an `alg` or `kid` adhocore cannot use as an array key. An empty
-    // `alg` array is only missing.
-    let malformed = || "Invalid token: Malformed".to_owned();
-    match header.get("alg") {
-        Some(Value::Object(_)) => return Err(malformed()),
-        Some(Value::Array(items)) if !items.is_empty() => return Err(malformed()),
-        _ => {}
-    }
+    let header = header.ok_or_else(|| "JSON failed: Syntax error".to_owned())?;
     let alg =
         header.get("alg").and_then(Value::as_str).ok_or_else(|| "Invalid token: Missing header algo".to_owned())?;
     if !matches!(alg, "HS256" | "HS384" | "HS512" | "RS256" | "RS384" | "RS512") {
         return Err("Invalid token: Unsupported header algo".to_owned());
-    }
-    if matches!(header.get("kid"), Some(Value::Array(_) | Value::Object(_))) {
-        return Err(malformed());
     }
     let mut mac = HmacSha256::new_from_slice(key.as_bytes()).expect("HMAC accepts any key length");
     mac.update(format!("{}.{}", parts[0], parts[1]).as_bytes());
@@ -98,6 +84,9 @@ pub fn decode_with_leeway(key: &str, token: &str, max_age: i64, leeway: i64) -> 
 /// on to the next key; past the signature the key is right, so any other
 /// error is the token's.
 pub fn decode_accepted(keys: &[String], token: &str, max_age: i64, leeway: i64) -> Result<Map<String, Value>, String> {
+    if keys.is_empty() {
+        read_header(token)?;
+    }
     let mut error = "Signing key cannot be empty".to_owned();
     for key in keys {
         match decode_with_leeway(key, token, max_age, leeway) {
@@ -107,6 +96,23 @@ pub fn decode_accepted(keys: &[String], token: &str, max_age: i64, leeway: i64) 
         }
     }
     Err(error)
+}
+
+/// The token's header, when it can be read. `SigningKey::decode()` refuses an `alg` or `kid` that is
+/// an array or object before anything else.
+fn read_header(token: &str) -> Result<Option<Value>, String> {
+    let header: Option<Value> = token
+        .split('.')
+        .next()
+        .and_then(|part| URL_SAFE_NO_PAD.decode(part).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let is_malformed = header.as_ref().is_some_and(|header| {
+        ["alg", "kid"].iter().any(|name| matches!(header.get(name), Some(Value::Array(_) | Value::Object(_))))
+    });
+    if is_malformed {
+        return Err("Invalid token: Malformed header".to_owned());
+    }
+    Ok(header)
 }
 
 const SIGNATURE_FAILED: &str = "Invalid token: Signature failed";
@@ -123,6 +129,17 @@ mod tests {
         assert_eq!(decode_accepted(&keys[..1], &token, 3600, 0).unwrap_err(), "Invalid token: Signature failed");
         assert_eq!(decode_accepted(&[], &token, 3600, 0).unwrap_err(), "Signing key cannot be empty");
         assert_eq!(decode_accepted(&keys, "a.b", 3600, 0).unwrap_err(), "Invalid token: Incomplete segments");
+        for header in [
+            r#"{"alg":[]}"#,
+            r#"{"alg":["HS256"]}"#,
+            r#"{"alg":{"a":1}}"#,
+            r#"{"alg":"HS256","kid":[]}"#,
+            r#"{"alg":"HS256","kid":{"a":1}}"#,
+        ] {
+            let token = format!("{}.e30.x", URL_SAFE_NO_PAD.encode(header));
+            assert_eq!(decode_accepted(&[], &token, 3600, 0).unwrap_err(), "Invalid token: Malformed header");
+            assert_eq!(decode("secret", &token, 3600).unwrap_err(), "Invalid token: Malformed header");
+        }
     }
 
     #[test]
