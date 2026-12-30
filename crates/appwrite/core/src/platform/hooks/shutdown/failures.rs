@@ -40,6 +40,17 @@ pub(in crate::platform) const LIMIT: i64 = 10;
 /// The window's length in seconds (`Attempt::WINDOW`).
 pub(in crate::platform) const WINDOW: i64 = 60;
 
+/// The sign-in method of the routes whose PHP action declares it in its `audits.data` label or
+/// sets it with `setData()` rather than with `auth.type`, by path. Others name their `auth.type`.
+const METHODS: [(&str, &str); 6] = [
+    ("/v1/account/sessions/token", "token"),
+    ("/v1/account/sessions/magic-url", "magic-url"),
+    ("/v1/account/sessions/phone", "phone"),
+    ("/v1/account/sessions/id-token", "id-token"),
+    ("/v1/account/sessions/oauth2/:provider/redirect", "oauth2"),
+    ("/v1/account/sessions/anonymous", "anonymous"),
+];
+
 /// Request params that name the account, hashed into the `identifier` detail, in order of preference.
 const IDENTIFIERS: [&str; 3] = ["email", "phone", "userId"];
 
@@ -146,7 +157,12 @@ pub(in crate::platform) fn prepare(context: &Context, error: &str, status: u16) 
     let mut data = Map::new();
     data.insert("error".to_owned(), json!(error));
     data.insert("code".to_owned(), json!(status));
-    if let Some(method) = context.route.labels().authentication.map(method) {
+    if let Some(method) = METHODS
+        .iter()
+        .find(|(path, _)| *path == context.route.path())
+        .map(|(_, method)| *method)
+        .or_else(|| context.route.labels().authentication.map(method))
+    {
         data.insert("method".to_owned(), json!(method));
     }
     if !identifier.is_empty() {
@@ -263,6 +279,14 @@ mod tests {
         assert_eq!(event("session.create", 500), None);
         assert_eq!(event("session.create", 201), None);
         assert_eq!(event("user.update", 400), None);
+    }
+
+    #[test]
+    fn the_methods_are_php_s_audit_data() {
+        let named = |path: &str| METHODS.iter().find(|(p, _)| *p == path).map(|(_, method)| *method);
+        assert_eq!(named("/v1/account/sessions/token"), Some("token"));
+        assert_eq!(named("/v1/account/sessions/phone"), Some("phone"));
+        assert_eq!(method(crate::platform::Authentication::EmailPassword), "email-password");
     }
 
     #[test]

@@ -124,3 +124,26 @@ async fn a_wrong_recovery_secret_names_the_account_and_an_unknown_one_a_hash() {
     assert!(!queued.contains("not-the-secret") && !queued.contains("another horse battery"), "{queued}");
     remove_databases("failed_recovery");
 }
+
+#[utopia_async::test]
+async fn a_wrong_token_secret_names_the_account_it_was_for() {
+    let stack = stack_counted("failed_token", "{}", |config| config.openssl_key_v1 = SECRET.to_owned()).await;
+    sign_up(&stack, "neo", "neo@example.com").await;
+    stack.audit_messages().await;
+
+    let wrong = json!({"tokenId": "neo", "secret": "not-the-secret"});
+    assert_eq!(
+        refused(&stack.send("POST", "/v1/account/sessions/token", &[], wrong).await),
+        (401, "user_invalid_token")
+    );
+
+    let audits = stack.audit_messages().await;
+    let failed = failed(&audits);
+    assert_eq!(failed.len(), 1, "{audits:?}");
+    assert_eq!(failed[0]["event"], "session.create.failed");
+    assert_eq!(failed[0]["resource"], "user/neo");
+    assert_eq!(failed[0]["user"]["$id"], "neo");
+    assert_eq!(failed[0]["data"]["method"], "token");
+    assert!(!Json::Array(audits.clone()).to_string().contains("not-the-secret"));
+    remove_databases("failed_token");
+}

@@ -157,10 +157,15 @@ pub(crate) async fn verify_token(
 ) -> Result<(Document, Option<Document>)> {
     let filed = verify_filed_token(context, token_id, secret, kind).await?;
     if filed.1.is_some() {
+        context.attempted(&User::from(&filed.0));
         return Ok(filed);
     }
     let db = context.db()?;
     let account = db.authorization().skip(db.get_document("users", token_id, Vec::new(), false)).await?;
+    // The account is found before its secret is checked: a failure is audited against it.
+    if !account.is_empty() {
+        context.attempted(&User::from(&account));
+    }
     let verified = if account.is_empty() { None } else { token_verify_of(&account, kind, secret) };
     Ok((account, verified))
 }
