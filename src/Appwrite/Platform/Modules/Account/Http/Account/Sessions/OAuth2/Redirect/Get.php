@@ -413,7 +413,7 @@ class Get extends Base
             ]);
 
             if (!$identity->isEmpty()) {
-                $user = $dbForProject->getDocument('users', $identity->getAttribute('userId'));
+                $user->setAttributes($dbForProject->getDocument('users', $identity->getAttribute('userId'))->getArrayCopy());
                 $grounds = ['identities' => $identity->getId()];
             }
 
