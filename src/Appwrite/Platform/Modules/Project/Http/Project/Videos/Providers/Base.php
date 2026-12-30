@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers;
 
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
+use Appwrite\Locking\Locks;
 use Appwrite\Network\Validator\PublicURL;
 use Appwrite\Utopia\Response;
 use Appwrite\Video\Provider;
@@ -14,6 +15,7 @@ use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Http\Http;
+use Utopia\Lock\Exception\Contention;
 use Utopia\Platform\Action;
 
 /**
@@ -26,6 +28,16 @@ use Utopia\Platform\Action;
  */
 abstract class Base extends Action
 {
+    /**
+     * Seconds the project's providers stay locked if the request holding them dies.
+     */
+    private const int LOCK_TTL = 30;
+
+    /**
+     * Seconds a change waits for another one to finish before it gives up.
+     */
+    private const float LOCK_WAIT = 10.0;
+
     /**
      * @param array<string, string> $credentials Secrets by name. Empty ones are not stored.
      * @param array<string, mixed> $options Settings by name. Empty ones are not stored.
@@ -44,39 +56,42 @@ abstract class Base extends Action
         Event $queueForEvents,
         PublicURL $publicURL,
         Provider $videoDrmProvider,
+        Locks $locks,
     ): void {
         $this->assertAllowed($type, $videoDrmProvider);
         $this->assertEndpoints($options, $publicURL);
 
-        // One account per type. Asked before the enable rules, which would
-        // otherwise report the second account as a conflict with the first.
-        $existing = $authorization->skip(fn () => $dbForProject->findOne('videosDrmProviders', [
-            Query::equal('provider', [$type]),
-        ]));
+        $provider = $this->alone($locks, $project, function () use ($type, $providerId, $name, $enabled, $credentials, $options, $dbForProject, $authorization, $videoDrmProvider): Document {
+            // One account per type. Asked before the enable rules, which would
+            // otherwise report the second account as a conflict with the first.
+            $existing = $authorization->skip(fn () => $dbForProject->findOne('videosDrmProviders', [
+                Query::equal('provider', [$type]),
+            ]));
 
-        if (!$existing->isEmpty()) {
-            throw new Exception(Exception::VIDEO_DRM_PROVIDER_ALREADY_EXISTS);
-        }
+            if (!$existing->isEmpty()) {
+                throw new Exception(Exception::VIDEO_DRM_PROVIDER_ALREADY_EXISTS);
+            }
 
-        $providerId = $providerId === 'unique()' ? Id::unique() : $providerId;
+            $providerId = $providerId === 'unique()' ? Id::unique() : $providerId;
 
-        $document = new Document([
-            '$id' => $providerId,
-            'name' => $name,
-            'provider' => $type,
-            'enabled' => $enabled,
-            'credentials' => self::merge([], $credentials),
-            'options' => self::merge([], $options),
-            'search' => \implode(' ', [$providerId, $name, $type]),
-        ]);
+            $document = new Document([
+                '$id' => $providerId,
+                'name' => $name,
+                'provider' => $type,
+                'enabled' => $enabled,
+                'credentials' => self::merge([], $credentials),
+                'options' => self::merge([], $options),
+                'search' => \implode(' ', [$providerId, $name, $type]),
+            ]);
 
-        $this->assertSavable($document, $dbForProject, $authorization, $videoDrmProvider);
+            $this->assertSavable($document, $dbForProject, $authorization, $videoDrmProvider);
 
-        try {
-            $provider = $authorization->skip(fn () => $dbForProject->createDocument('videosDrmProviders', $document));
-        } catch (DuplicateException) {
-            throw new Exception(Exception::VIDEO_DRM_PROVIDER_ALREADY_EXISTS);
-        }
+            try {
+                return $authorization->skip(fn () => $dbForProject->createDocument('videosDrmProviders', $document));
+            } catch (DuplicateException) {
+                throw new Exception(Exception::VIDEO_DRM_PROVIDER_ALREADY_EXISTS);
+            }
+        });
 
         $queueForEvents
             ->setParam('projectId', $project->getId())
@@ -107,13 +122,14 @@ abstract class Base extends Action
         Event $queueForEvents,
         PublicURL $publicURL,
         Provider $videoDrmProvider,
+        Locks $locks,
     ): void {
         $this->assertEndpoints($options, $publicURL);
 
-        // The provider's row is the lock, held from the read to the write, so
-        // two changes to one provider never overwrite each other: each merges
-        // into what the other stored.
-        $provider = $dbForProject->withTransaction(function () use ($type, $providerId, $name, $enabled, $credentials, $options, $dbForProject, $authorization, $videoDrmProvider): Document {
+        // The provider's row is locked from the read to the write, so two
+        // changes to one provider never overwrite each other: each merges into
+        // what the other stored.
+        $provider = $this->alone($locks, $project, fn () => $dbForProject->withTransaction(function () use ($type, $providerId, $name, $enabled, $credentials, $options, $dbForProject, $authorization, $videoDrmProvider): Document {
             $provider = $authorization->skip(fn () => $dbForProject->getDocument('videosDrmProviders', $providerId, forUpdate: true));
 
             if ($provider->isEmpty()) {
@@ -163,13 +179,32 @@ abstract class Base extends Action
             $this->assertSavable(new Document(\array_merge($provider->getArrayCopy(), $updates)), $dbForProject, $authorization, $videoDrmProvider);
 
             return $authorization->skip(fn () => $dbForProject->updateDocument('videosDrmProviders', $provider->getId(), new Document($updates)));
-        });
+        }));
 
         $queueForEvents
             ->setParam('projectId', $project->getId())
             ->setParam('providerId', $provider->getId());
 
         $response->dynamic($provider, Response::MODEL_VIDEO_DRM_PROVIDER);
+    }
+
+    /**
+     * Runs a change to the project's providers while no other one runs.
+     *
+     * Whether a provider can be enabled is read off the other providers, and a
+     * row lock holds only one of them: two providers enabled at the same moment
+     * would each find the other disabled, and both would be stored licensing
+     * the same system. So one change at a time looks and stores.
+     *
+     * @param callable(): Document $change
+     */
+    private function alone(Locks $locks, Document $project, callable $change): Document
+    {
+        try {
+            return $locks->withLock('lock:project:' . $project->getSequence() . ':videosDrmProviders', self::LOCK_TTL, fn () => $change(), self::LOCK_WAIT);
+        } catch (Contention) {
+            throw new Exception(Exception::GENERAL_RESOURCE_LOCKED);
+        }
     }
 
     private function assertAllowed(string $type, Provider $videoDrmProvider): void

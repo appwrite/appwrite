@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\ClearKey;
 
 use Appwrite\Event\Event;
+use Appwrite\Locking\Locks;
 use Appwrite\Network\Validator\PublicURL;
 use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\Base;
 use Appwrite\SDK\AuthType;
@@ -68,6 +69,7 @@ class Update extends Base
             ->inject('queueForEvents')
             ->inject('publicURL')
             ->inject('videoDrmProvider')
+            ->inject('locks')
             ->callback($this->action(...));
     }
 
@@ -81,7 +83,8 @@ class Update extends Base
         Authorization $authorization,
         Event $queueForEvents,
         PublicURL $publicURL,
-        Provider $videoDrmProvider
+        Provider $videoDrmProvider,
+        Locks $locks
     ): void {
         $this->update(
             Provider::CLEARKEY,
@@ -97,6 +100,7 @@ class Update extends Base
             $queueForEvents,
             $publicURL,
             $videoDrmProvider,
+            $locks,
         );
     }
 }

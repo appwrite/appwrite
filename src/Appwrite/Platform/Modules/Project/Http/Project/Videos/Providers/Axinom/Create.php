@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\Axinom;
 
 use Appwrite\Event\Event;
+use Appwrite\Locking\Locks;
 use Appwrite\Network\Validator\PublicURL;
 use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\Base;
 use Appwrite\SDK\AuthType;
@@ -72,6 +73,7 @@ class Create extends Base
             ->inject('queueForEvents')
             ->inject('publicURL')
             ->inject('videoDrmProvider')
+            ->inject('locks')
             ->callback($this->action(...));
     }
 
@@ -92,7 +94,8 @@ class Create extends Base
         Authorization $authorization,
         Event $queueForEvents,
         PublicURL $publicURL,
-        Provider $videoDrmProvider
+        Provider $videoDrmProvider,
+        Locks $locks
     ): void {
         $this->create(
             Provider::AXINOM,
@@ -115,6 +118,7 @@ class Create extends Base
             $queueForEvents,
             $publicURL,
             $videoDrmProvider,
+            $locks,
         );
     }
 }
