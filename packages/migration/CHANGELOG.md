@@ -27,6 +27,9 @@
 - Appwrite to Appwrite migrations carry what sdk-for-php 30.4 can write: membership IDs, topic `qos` and `expiry`,
   the reply-to address of scheduled emails, the Android channel of scheduled pushes, the password-pwned,
   password-rotation and passkey policies, and project environments as the new `project-environment` resource.
+- `Destinations\Appwrite::setRuntimes()` names the runtime versions the destination no longer offers for functions and
+  for sites, each with the version to create them on instead. A function or site on one of them is created on its
+  replacement, so its deployments build there, and a warning names both versions. Unset, every version is sent as is.
 
 ### Fixed
 

@@ -279,6 +279,40 @@ final readonly class RuntimeStages
     }
 
     /**
+     * The version to create a copied function or site on instead of each one in the catalog
+     * that can't be picked (not enabled, or deprecated): its replacement, or else the newest
+     * version of the same runtime that can be. A version with neither is left out.
+     *
+     * @param array<string, array{key: string}> $catalog runtimes by version key, oldest version first
+     * @param array<string> $enabled empty enables every runtime in the catalog
+     * @return array<string, string>
+     */
+    public function replacements(array $catalog, array $enabled, \DateTimeInterface $at): array
+    {
+        $selectable = $this->selectable(empty($enabled) ? \array_keys($catalog) : $enabled, $at);
+        if ($selectable === []) {
+            return [];
+        }
+
+        $replacements = [];
+        foreach (\array_keys($catalog) as $runtime) {
+            if (\in_array($runtime, $selectable, true)) {
+                continue;
+            }
+
+            foreach ([$this->replacement($runtime), $runtime] as $candidate) {
+                $target = $candidate === null ? null : Runtimes::resolve($candidate, $catalog, $selectable);
+                if ($target !== null) {
+                    $replacements[$runtime] = $target;
+                    break;
+                }
+            }
+        }
+
+        return $replacements;
+    }
+
+    /**
      * Refuses picking a deprecated version for a new function or site, or
      * switching one to it. Refuses nothing when stages are only announced.
      *
