@@ -444,7 +444,7 @@ impl<S> Layer<S> for TelemetryLayer {
 #[derive(Clone)]
 pub(super) struct AccessLog {
     state: Arc<State>,
-    sample_2xx_get: f64,
+    sample_authenticated_2xx_get: f64,
 }
 
 impl AccessLog {
@@ -452,7 +452,7 @@ impl AccessLog {
     /// writes none: the live process already logs each request it gets a copy of.
     pub(super) fn new(state: &Arc<State>) -> Option<Self> {
         let config = state.config.access_log.filter(|_| !state.is_shadow())?;
-        Some(Self { state: state.clone(), sample_2xx_get: config.sample_2xx_get })
+        Some(Self { state: state.clone(), sample_authenticated_2xx_get: config.sample_authenticated_2xx_get })
     }
 
     /// What the line needs of `request` as it arrived.
@@ -461,6 +461,8 @@ impl AccessLog {
         let remote = request.remote_addr().unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
         Arrived {
             id: request.header(request_id::HEADER).unwrap_or_default().to_owned(),
+            trace_id: request.header(request_id::TRACEPARENT).and_then(request_id::trace_id).map(str::to_owned),
+            body_size: request.body().len(),
             ip: crate::network::client_ip(remote, request.headers(), &config.trusted_headers, &config.trusted_proxies),
             host: super::context::trusted_hostname(request, &config.trusted_proxies),
             user_agent: request.header("user-agent").unwrap_or_default().to_owned(),
@@ -471,6 +473,8 @@ impl AccessLog {
 /// What the access log writes of a request as it arrived.
 struct Arrived {
     id: String,
+    trace_id: Option<String>,
+    body_size: usize,
     ip: String,
     host: String,
     user_agent: String,
@@ -603,16 +607,20 @@ where
                 let config = &log.state.config;
                 let line = telemetry::Access {
                     id: &arrived.id,
+                    trace_id: arrived.trace_id.as_deref(),
                     ip: &arrived.ip,
                     user_agent: &arrived.user_agent,
                     host: &arrived.host,
                     project: &matched.project,
                     user: &matched.user.id,
+                    auth: &matched.auth,
+                    request_body_size: arrived.body_size,
+                    response_body_size: response.body_size(),
                     mode: matched.mode,
                     region: &config.region,
                     service: &config.telemetry_service,
                 };
-                telemetry::log_access(&served, &line, log.sample_2xx_get);
+                telemetry::log_access(&served, &line, log.sample_authenticated_2xx_get);
             }
             telemetry::log_if_slow(slow, &served, &matched.project, matched.mode, &matched.user, &pools);
             let error = response.extensions_mut().remove::<telemetry::ErrorKind>();

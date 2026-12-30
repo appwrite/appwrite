@@ -325,9 +325,10 @@ impl LogFormat {
 /// The access log's settings ([`crate::telemetry::log_access`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AccessLog {
-    /// `_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET`: the share, 0 to 1, of the successful `GET`s with no
-    /// credential that are logged. 1, the default, logs them all; every other request is logged.
-    pub sample_2xx_get: f64,
+    /// `_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET`: the share, 0 to 1, of the successful
+    /// `GET`s a credential (session, JWT, key) authenticated that are logged. 1, the default, logs
+    /// them all; every other request, a guest's included, is always logged.
+    pub sample_authenticated_2xx_get: f64,
 }
 
 impl AccessLog {
@@ -336,11 +337,11 @@ impl AccessLog {
         let enabled = raw("_APP_RUST_ACCESS_LOG")
             .is_some_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "enabled" | "true" | "1"));
         // Read raw so the literal "0" logs none of them.
-        let sample_2xx_get = raw("_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET")
+        let sample_authenticated_2xx_get = raw("_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET")
             .and_then(|value| value.trim().parse::<f64>().ok())
             .filter(|value| (0.0..=1.0).contains(value))
             .unwrap_or(1.0);
-        enabled.then_some(Self { sample_2xx_get })
+        enabled.then_some(Self { sample_authenticated_2xx_get })
     }
 }
 
@@ -441,8 +442,9 @@ pub struct Config {
     pub slow_request: Duration,
     /// `_APP_RUST_LOG_FORMAT`: how log lines are written ([`LogFormat`]).
     pub log_format: LogFormat,
-    /// `_APP_RUST_ACCESS_LOG` and `_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET`: one line for each request
-    /// answered ([`crate::telemetry::log_access`]); `None`, the default, writes none.
+    /// `_APP_RUST_ACCESS_LOG` and `_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET`: one line
+    /// for each request answered ([`crate::telemetry::log_access`]); `None`, the default, writes
+    /// none.
     pub access_log: Option<AccessLog>,
     /// Temporary Cloud create and PATCH verification fraction. Zero disables readback.
     pub create_readback_rate: f64,
@@ -1068,14 +1070,17 @@ mod tests {
         assert_eq!(from(&[]), None);
         assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", "disabled")]), None);
         assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", "0")]), None);
-        assert_eq!(from(&[("_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET", "0.5")]), None);
+        assert_eq!(from(&[("_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET", "0.5")]), None);
         for value in ["enabled", "true", "1", "Enabled"] {
-            assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", value)]), Some(AccessLog { sample_2xx_get: 1.0 }), "{value}");
+            let all = Some(AccessLog { sample_authenticated_2xx_get: 1.0 });
+            assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", value)]), all, "{value}");
         }
-        let sampled = |rate: &str| {
-            from(&[("_APP_RUST_ACCESS_LOG", "enabled"), ("_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET", rate)])
-                .map(|log| log.sample_2xx_get)
+        let sampled = |name: &str, rate: &str| {
+            from(&[("_APP_RUST_ACCESS_LOG", "enabled"), (name, rate)]).map(|log| log.sample_authenticated_2xx_get)
         };
+        // The variable before it sampled the requests without credentials: it is not read.
+        assert_eq!(sampled("_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET", "0.25"), Some(1.0));
+        let sampled = |rate: &str| sampled("_APP_RUST_ACCESS_LOG_SAMPLE_AUTHENTICATED_2XX_GET", rate);
         assert_eq!(sampled("0.25"), Some(0.25));
         assert_eq!(sampled("0"), Some(0.0));
         // Out of range or not a number: all of them.
