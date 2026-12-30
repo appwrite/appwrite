@@ -219,7 +219,6 @@ async function mockAppwriteApi(
         eu: true,
         currency: 'EUR',
       })
-    if (apiPath === '/console/plans') return json(200, { total: 0, plans: [] })
     if (apiPath === `/projects/${PROJECT_ID}/stages`)
       return json(200, { total: 0, stages: [] })
     if (apiPath === '/console/variables') return json(200, {})

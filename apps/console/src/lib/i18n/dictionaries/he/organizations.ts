@@ -228,7 +228,6 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Browse files': 'עיון בקבצים',
   Buckets: 'באקטים',
   'Budget cap': 'תקרת תקציב',
-  'Budget cap (USD)': 'תקרת תקציב (USD)',
   'Budget cap applies only to additional usage beyond your plan limits':
     'תקרת התקציב חלה רק על שימוש נוסף מעבר למגבלות התוכנית שלכם',
   'Budget cap disabled': 'תקרת התקציב הושבתה',
@@ -1081,6 +1080,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
   Remove: 'הסרה',
   'Remove billing address': 'הסרת כתובת חיוב',
   'Remove coupon': 'הסרת קופון',
+  'This code is in US dollars, so your plan is billed in US dollars.':
+    'הקוד הזה הוא בדולרים, ולכן התוכנית תחויב בדולרים.',
   'Remove from Team': 'הסרה מהארגון',
   'Remove from team': 'הסרה מהארגון',
   'Removing members that are not kept for the target plan.':
@@ -2168,4 +2169,27 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'אשרו את רשומות ה-DNS',
   'Check that your records are complete. DNS switches to Appwrite when the transfer completes, once you confirm.':
     'ודאו שכל הרשומות קיימות. אחרי שתאשרו, ה-DNS יעבור ל-Appwrite בסיום ההעברה.',
+  'Switch to annual': 'מעבר לחיוב שנתי',
+  'Switch to monthly': 'מעבר לחיוב חודשי',
+  'Switch to annual · Pay {amount}': 'מעבר לחיוב שנתי · תשלום {amount}',
+  'Switching to annual...': 'עוברים לחיוב שנתי...',
+  'Switch to monthly billing': 'מעבר לחיוב חודשי',
+  'Then {amount} / year, plus usage beyond your plan':
+    'לאחר מכן {amount} לשנה, בתוספת שימוש מעבר לתוכנית',
+  'Renews for another year on {date}. You can switch back to monthly any time.':
+    'מתחדש לשנה נוספת ב-{date}. אפשר לחזור לחיוב חודשי בכל עת.',
+  'Renews every year. You can switch back to monthly any time.':
+    'מתחדש מדי שנה. אפשר לחזור לחיוב חודשי בכל עת.',
+  'Usage beyond the included amounts and add-ons are still billed every month.':
+    'שימוש מעבר לכמויות הכלולות ותוספות עדיין מחויבים מדי חודש.',
+  'Paid for the year, until {date}.': 'שולם לשנה, עד {date}.',
+  'Paid for the year.': 'שולם לשנה.',
+  'Paid for the year, until': 'שולם לשנה, עד',
+  'Paid for the year, renews on': 'שולם לשנה, מתחדש ב-',
+  'Pay annually and save {percent}%': 'לשלם שנתי ולחסוך {percent}%',
+  'What happens to your annual payment': 'מה קורה לתשלום השנתי שלך',
+  'Monthly billing starts right away. The unused part of your annual payment becomes organization credit, which pays your next invoices and is valid for one year.':
+    'החיוב החודשי מתחיל מיד. החלק של התשלום השנתי שלא נוצל הופך לקרדיט של הארגון, שמשלם את החשבוניות הבאות ותקף לשנה.',
+  'Unused Pro plan balance': 'יתרה לא מנוצלת של תוכנית Pro',
+  'Unused Pro (annual) plan balance': 'יתרה לא מנוצלת של תוכנית Pro השנתית',
 }

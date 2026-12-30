@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import type { ComponentType, SVGProps } from 'react'
 import type { MarketingFaqItem } from '@/components/pages/marketing/MarketingFaqSection'
 import type { MarketingStatItem } from '@/components/pages/marketing/MarketingSections'
+import type { PricedText } from '@/lib/pricing/priced-text'
 
 export type ProductIcon = LucideIcon | ComponentType<SVGProps<SVGSVGElement>>
 
@@ -48,6 +49,10 @@ export type ProductRegistryItem = {
   docsPath?: string
 }
 
+export type ProductStatItem = Omit<MarketingStatItem, 'value'> & {
+  value: string | PricedText
+}
+
 export type ProductPageContent = {
   id: ProductId
   metaDescription: string
@@ -56,7 +61,7 @@ export type ProductPageContent = {
   hero: {
     title: string
     description: string
-    stats?: MarketingStatItem[]
+    stats?: ProductStatItem[]
   }
   faq: MarketingFaqItem[]
   cta: {

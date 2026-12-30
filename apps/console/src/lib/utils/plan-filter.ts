@@ -1,3 +1,4 @@
+import { isAnnualPlanId } from '@/lib/billing/annual-plans'
 import { isStartPlanRef } from '@/lib/pricing/start-plan'
 
 /** Education / sponsored tier id from billing */
@@ -43,7 +44,7 @@ export function getPlanNameFromTier(
     }
 
     const normalized = trimmed.toLowerCase()
-    if (normalized === 'tier-1-1' || normalized === 'start') return 'start'
+    if (isStartPlanRef(normalized)) return 'start'
     if (normalized === 'zero') return 'free'
     // Before the tier match, which would read official-tier-1 as Pro.
     if (normalized.startsWith('official-')) return 'core'
@@ -135,6 +136,20 @@ export function isPayingTier(tier: string | number | null | undefined): boolean 
 }
 
 /**
+ * True when an organization is scheduled to move to Free. Other scheduled
+ * changes keep it paying: an annual term that is not renewed goes to monthly.
+ */
+export function isMovingToFreePlan(org: {
+  billingPlanDowngrade?: unknown
+}): boolean {
+  return (
+    typeof org.billingPlanDowngrade === 'string' &&
+    org.billingPlanDowngrade !== '' &&
+    getPlanNameFromTier(org.billingPlanDowngrade) === 'free'
+  )
+}
+
+/**
  * True for a self-serve Pro plan. Excludes Start, Core, custom contracts, and
  * self-hosted, whose plan record has `selfService: false`.
  */
@@ -223,6 +238,10 @@ export function resolveOrganizationPlanDisplayLabel(
 
   if (isAutoEducationPlanRef(id, billing, name)) {
     return getCanonicalPlanDisplayLabel('education')
+  }
+  // "Pro (annual)" is Pro; how it is paid shows where prices do.
+  if (isAnnualPlanId(id || input.billingPlanId || billing)) {
+    return getBillingPlanDisplayLabel(id || input.billingPlanId || billing)
   }
   if (name.length > 0) {
     return input.planName as string
@@ -334,4 +353,24 @@ export function compareBillingPlanRefs(
   if (selectedRank < currentRank) return 'downgrade'
   if (selectedRank > currentRank) return 'upgrade'
   return 'unknown'
+}
+
+/**
+ * `plans` without the annual ones Cloud refuses from `currentRef`. It starts an
+ * annual term only from an equal or a lower plan: anything above moves to the
+ * monthly plan first, so it is offered just that. `catalog` holds the current
+ * plan, for its order, when `plans` does not list it.
+ */
+export function withoutRefusedAnnualPlans<T extends BillingPlanRecord>(
+  plans: Record<string, T>,
+  currentRef: string | null | undefined,
+  catalog: Record<string, BillingPlanRecord> = plans,
+): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(plans).filter(
+      ([id]) =>
+        !isAnnualPlanId(id) ||
+        compareBillingPlanRefs(currentRef, id, catalog) !== 'downgrade',
+    ),
+  )
 }

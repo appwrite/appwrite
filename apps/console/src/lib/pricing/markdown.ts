@@ -7,6 +7,13 @@ import {
 import { comparisonTables } from './comparison-data'
 import { withFlaggedComparison } from './flags'
 import {
+  getPricingAnnualSavings,
+  getPricingPlanAnnualTotal,
+  getPricingPlanPrice,
+  pricingPlans,
+} from './plans'
+import { formatPricedText, isPricedText } from './priced-text'
+import {
   getPricingPlanColumns,
   getVisiblePricingPlans,
   START_PLAN_ELIGIBLE_COUNTRIES,
@@ -17,8 +24,8 @@ import type { ComparisonCell, PricingPlan } from './types'
 function cell(value: ComparisonCell | undefined, origin: string): string {
   if (value === undefined) return '-'
   if (value === true) return 'Yes'
-  if (typeof value === 'string') {
-    return value.trim().replaceAll('|', '\\|').replaceAll('\n', ' ')
+  if (typeof value === 'string' || isPricedText(value)) {
+    return formatPricedText(value).trim().replaceAll('|', '\\|').replaceAll('\n', ' ')
   }
   const href = value.href.startsWith('/')
     ? `${origin}${value.href}`
@@ -27,15 +34,28 @@ function cell(value: ComparisonCell | undefined, origin: string): string {
 }
 
 function plan(entry: PricingPlan): string[] {
-  const price = [entry.pricePrefix, entry.price, entry.priceSuffix]
+  const price = [entry.pricePrefix, getPricingPlanPrice(entry), entry.priceSuffix]
     .filter(Boolean)
     .join(' ')
     .replace(' /', '/')
   const lines = [`### ${entry.name}: ${price}`, '', entry.description, '']
-  if (entry.callout) lines.push(entry.callout, '')
+  const annualTotal = getPricingPlanAnnualTotal(entry)
+  if (annualTotal) {
+    lines.push(
+      `Billed annually: ${annualTotal}/year, which is ${getPricingPlanPrice(entry, 'annual')}/month and saves ${getPricingAnnualSavings([entry])}%.`,
+      '',
+    )
+  }
+  if (entry.callout) lines.push(formatPricedText(entry.callout), '')
   lines.push(...entry.features.map((feature) => `- ${feature}`), '')
   if (entry.footnote) lines.push(entry.footnote, '')
   return lines
+}
+
+/** "£20/month, or £192/year billed annually". */
+function proPriceIn(currency: string): string {
+  const pro = pricingPlans.find((entry) => entry.id === 'pro')!
+  return `${getPricingPlanPrice(pro, 'monthly', currency)}/month, or ${getPricingPlanAnnualTotal(pro, currency)}/year billed annually`
 }
 
 /** Markdown twin of /pricing, built from the same data as the page. */
@@ -50,6 +70,8 @@ export function buildPricingMarkdown(
     '# Appwrite Cloud pricing',
     '',
     `> Plans and usage pricing for Appwrite Cloud. Prices are in USD. Human-readable page: ${origin}/pricing`,
+    '',
+    `Customers in the United Kingdom pay in GBP and customers in countries that use the euro pay in EUR. Pro is ${proPriceIn('GBP')}, and ${proPriceIn('EUR')}.`,
     '',
     '## Plans',
     '',
@@ -86,7 +108,7 @@ export function buildPricingMarkdown(
     '| --- | --- | --- | --- | --- | --- |',
     ...DEDICATED_DATABASE_PRICING_TIERS.map(
       (tier) =>
-        `| ${tier.label} | ${tier.cpu} | ${tier.memory} | ${tier.storage} | ${tier.connections} | ${tier.price} |`,
+        `| ${tier.label} | ${tier.cpu} | ${tier.memory} | ${tier.storage} | ${tier.connections} | ${formatPricedText(tier.price)} |`,
     ),
     '',
     '## Learn more',

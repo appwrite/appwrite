@@ -896,7 +896,10 @@ function RootDocument({ children }: { children: React.ReactNode }) {
     const pathname = state.resolvedLocation?.pathname ?? state.location.pathname
     if (isEmbedPlayerPath(pathname)) return false
     const normalized = pathname.replace(/\/+$/, '') || '/'
-    if (normalized === '/pricing') return true
+    // Pages that open on a price, which waits for the visitor's country.
+    if (normalized === '/pricing' || normalized === '/products/postgres') {
+      return true
+    }
     if (normalized === '/' || isRootHomeMatch(state.matches)) return false
     return !isMarketingPage({ pathname: normalized })
   })

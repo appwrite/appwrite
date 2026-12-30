@@ -28,6 +28,7 @@ use appwrite_core::{Error, ErrorType, Result, ok, params};
 
 use super::get::{QUERY_LENGTH, ReadQueries, TransactionId};
 use crate::api::{self, Parents};
+use crate::encrypted_rows::EncryptedRows;
 use crate::http::database_fields::Field;
 use crate::list_cache::{self, ListCache};
 use crate::metadata::{Graph, Metadata};
@@ -325,6 +326,19 @@ pub(crate) async fn list(
     let count = || databases_db.count(&parents.table, queries.clone(), Some(LIMIT_COUNT));
 
     // A list within a transaction is never cached (`XList.php`).
+    let mut cached = ttl > 0 && transaction_id.is_none();
+    let encrypted_rows = if cached {
+        let nested = selects && !parsed.is_aggregation();
+        let rows = EncryptedRows::of(&databases_db, &parents.collection, &parents.table, nested);
+        rows.await.map_err(|e| tagged(context, api, Stage::Page, fail(e)))?
+    } else {
+        None
+    };
+    if let Some(rows) = &encrypted_rows {
+        cached = rows.is_cacheable(&parsed).map_err(&fail)?;
+    }
+    // An aggregation's rows hold no encrypted value: one that groups by such an attribute is not cached.
+    let encrypted_rows = encrypted_rows.filter(|_| !parsed.is_aggregation());
     let (documents, total, reads) = if let Some(staged) = staged {
         if let Some(in_flight) = &in_flight {
             in_flight.reading();
@@ -340,10 +354,16 @@ pub(crate) async fn list(
         }
         let reads = counts(&documents).iter().sum();
         (documents, total, reads)
-    } else if ttl > 0 && transaction_id.is_none() {
+    } else if cached {
         let cache = ListCache::new(db.cache(), list_cache::key(&db, &parents.database, &collection_id).await);
         let roles = db.authorization().roles();
+        let schema = match &encrypted_rows {
+            Some(rows) => format!(":{}", rows.schema().map_err(&fail)?),
+            None => String::new(),
+        };
         let field = |kind: &str| list_cache::field(api, &parents.collection, &roles, &queries, kind);
+        let documents_field = field(&format!("{}{schema}", list_cache::DOCUMENTS));
+        let operations_field = field(&format!("{}{schema}", list_cache::OPERATIONS));
         // A shadow reads what PHP cached, and never writes to the cache PHP serves from.
         let saves = !context.is_shadow();
 
@@ -351,15 +371,21 @@ pub(crate) async fn list(
         // saved under the version it was queried at (`XList.php`).
         let version = cache.version().await;
         let version = version.as_deref();
-        let cached = cache.load(&field(list_cache::DOCUMENTS), ttl, version).await;
+        let cached = cache.load(&documents_field, ttl, version).await;
         let cached = cached.and_then(list_cache::cached_documents);
         let hit = cached.is_some();
         let (documents, reads) = match cached {
             Some(documents) => {
-                let operations = cache.load(&field(list_cache::OPERATIONS), ttl, version).await;
+                let operations = cache.load(&operations_field, ttl, version).await;
                 let reads = match list_cache::cached_operations(operations, documents.len()) {
                     Some(counts) => counts.iter().sum(),
                     None => documents.len() as i64,
+                };
+                let documents = match &encrypted_rows {
+                    Some(rows) => {
+                        rows.decrypt(documents).await.map_err(|e| tagged(context, api, Stage::Page, fail(e)))?
+                    }
+                    None => documents,
                 };
                 (documents, reads)
             }
@@ -367,13 +393,26 @@ pub(crate) async fn list(
                 if let Some(in_flight) = &in_flight {
                     in_flight.reading();
                 }
-                let documents = read().await.map_err(|e| tagged(context, api, Stage::Page, fail(e)))?;
+                let documents = match &encrypted_rows {
+                    Some(rows) => rows.find(read()).await,
+                    None => read().await,
+                };
+                let documents = documents.map_err(|e| tagged(context, api, Stage::Page, fail(e)))?;
                 let counts = counts(&documents);
-                if saves && !documents.is_empty() {
-                    let fields = vec![
-                        (field(list_cache::DOCUMENTS), list_cache::documents_value(&documents)),
-                        (field(list_cache::OPERATIONS), list_cache::operations_value(&counts)),
-                    ];
+                let fields = (saves && !documents.is_empty()).then(|| {
+                    vec![
+                        (documents_field, list_cache::documents_value(&documents)),
+                        (operations_field, list_cache::operations_value(&counts)),
+                    ]
+                });
+                // Before the save, so rows with a value that does not decrypt are not cached.
+                let documents = match &encrypted_rows {
+                    Some(rows) => {
+                        rows.decrypt(documents).await.map_err(|e| tagged(context, api, Stage::Page, fail(e)))?
+                    }
+                    None => documents,
+                };
+                if let Some(fields) = fields {
                     cache.save(fields, version).await;
                 }
                 (documents, counts.iter().sum())

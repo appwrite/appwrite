@@ -1,3 +1,4 @@
+import { START_ANNUAL_PLAN_ID } from '@/lib/billing/annual-plans'
 import { BillingPlanTier } from '@/lib/constants/billing-plan'
 import { normalizeVisitorCountryCode } from '@/lib/visitor-country-shared'
 import { PRICING_PLAN_COLUMNS } from './constants'
@@ -75,12 +76,15 @@ type PlanIdentity = {
   name?: string
 }
 
+/** Start, paid by the month or by the year. */
 export function isStartPlanRef(
   planRef: string | null | undefined,
   plan?: PlanIdentity | null,
 ): boolean {
   const id = (plan?.$id ?? planRef ?? '').trim().toLowerCase()
-  if (id === START_PLAN_ID || id === 'start') return true
+  if (id === START_PLAN_ID || id === START_ANNUAL_PLAN_ID || id === 'start') {
+    return true
+  }
   return (plan?.name ?? '').trim().toLowerCase() === 'start'
 }
 
@@ -89,7 +93,7 @@ export function isStartPlanRef(
  * better deal rather than the pick, matching the pricing page's four-plan grid.
  */
 export function getProPlanBadgeLabelForPlans(
-  plans: Iterable<[string, PlanIdentity | null | undefined]>,
+  plans: Iterable<readonly [string, PlanIdentity | null | undefined]>,
 ): 'Best value' | 'Recommended' {
   for (const [planId, plan] of plans) {
     if (isStartPlanRef(planId, plan)) return 'Best value'
@@ -155,9 +159,10 @@ export function filterBillingPlansByLocation<T extends LocationGatedPlan>(
 export const startPricingPlan: PricingPlan = {
   id: 'start',
   name: 'Start',
-  price: '$10',
+  prices: { USD: 10 },
   pricePrefix: 'From',
   priceSuffix: '/month',
+  annualPrices: { USD: 96 },
   description:
     'For developers who need production-ready included resources at an accessible price.',
   features: [

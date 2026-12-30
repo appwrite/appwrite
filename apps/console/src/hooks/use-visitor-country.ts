@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   readMockLocaleCountryOverride,
@@ -56,13 +56,18 @@ function useMockVisitorCountry(): string | null {
   return mockCountry
 }
 
-/** False on SSR and the hydrating client paint so we never mismatch the empty grid. */
-function useHasClientPainted(): boolean {
-  const [painted, setPainted] = useState(false)
-  useEffect(() => {
-    setPainted(true)
-  }, [])
-  return painted
+const subscribeNever = () => () => undefined
+
+/**
+ * False on SSR and while hydrating so we never mismatch the empty grid. A screen
+ * opened later starts true, so a country already known shows in its first paint.
+ */
+function useIsHydrated(): boolean {
+  return useSyncExternalStore(
+    subscribeNever,
+    () => true,
+    () => false,
+  )
 }
 
 type VisitorCountryQueryOptions = {
@@ -141,13 +146,13 @@ export function useVisitorCountryQueryState(
 export function useVisitorCountryResolutionComplete(
   options?: VisitorCountryQueryOptions,
 ): boolean {
-  const clientPainted = useHasClientPainted()
+  const hydrated = useIsHydrated()
   const countryCode = useVisitorCountryCode(options)
   const requestCountry = readRequestVisitorCountry()
   const queries = useVisitorCountryQueryState(options)
   const mockCountry = useMockVisitorCountry()
 
-  if (!clientPainted) return false
+  if (!hydrated) return false
 
   return isVisitorCountryResolutionComplete(countryCode, requestCountry, {
     ...queries,

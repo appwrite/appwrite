@@ -2,7 +2,6 @@ import { useEffect } from 'react'
 import {
   type AnalyticsEventName,
   type AnalyticsProps,
-  HISTORY_ACTION,
   UNTAGGED_ACTION,
   getSafeInternalPathParts,
   rememberAnalyticsAction,
@@ -221,17 +220,6 @@ function getDialogProps(element: HTMLElement): AnalyticsProps {
 
 export function useGlobalAnalyticsTracker() {
   const { track } = useAnalytics()
-
-  // Back and forward open pages without a click. The router renders the page
-  // it goes to within this same event, so this listens in the capture phase,
-  // before the router, and stays attached across route changes.
-  useEffect(() => {
-    const handlePopState = () => {
-      rememberAnalyticsAction(HISTORY_ACTION)
-    }
-    window.addEventListener('popstate', handlePopState, true)
-    return () => window.removeEventListener('popstate', handlePopState, true)
-  }, [])
 
   useEffect(() => {
     const activeDialogs = new Set<HTMLElement>()

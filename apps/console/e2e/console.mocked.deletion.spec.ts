@@ -202,9 +202,10 @@ async function mockAppwriteApi(page: Page, state: MockState) {
       return json(200, organization(state))
     }
     if (path === `/organizations/${ORG_ID}/plan`) return json(200, state.plan)
-    if (path === '/console/plans') {
-      return json(200, { total: 2, plans: [FREE_PLAN, PRO_PLAN] })
-    }
+    const offeredPlan = [FREE_PLAN, PRO_PLAN].find(
+      (item) => path === `/console/plans/${item.$id}`,
+    )
+    if (offeredPlan) return json(200, offeredPlan)
     if (path === '/projects' || path === '/organization/projects') {
       return json(200, { total: PROJECTS.length, projects: PROJECTS })
     }

@@ -11,7 +11,9 @@ use Utopia\Database\Query;
  * Each project's data keys: random, versioned, and stored only wrapped, one
  * `projectKeys` row per version under the id `{projectInternalId}-{version}`.
  * Reads are a `getDocument` by that id, so the document cache holds the
- * wrapped rows; an unwrapped key is returned to the caller and kept nowhere.
+ * wrapped rows. An unwrapped key is kept in memory only, with the platform
+ * handle it was read on: for one request or queue message, and at most five
+ * minutes. Another process can use a deleted key until then.
  */
 final class Keys
 {
@@ -23,9 +25,16 @@ final class Keys
 
     private const int KEY_LENGTH = 32;
 
+    /** Seconds an unwrapped key is used for before its row is read again */
+    private const int TTL = 300;
+
+    /** @var \WeakMap<Database, array<string, array{key: string, expires: float}>>|null */
+    private static ?\WeakMap $unwrapped = null;
+
     public function __construct(
         private readonly Database $dbForPlatform,
         private readonly Wrapper $wrapper,
+        private readonly int $ttl = self::TTL,
     ) {
     }
 
@@ -62,6 +71,25 @@ final class Keys
     }
 
     /**
+     * Delete every version of the project's key, and drop those this process has unwrapped.
+     */
+    public function delete(Document $project): void
+    {
+        $this->dbForPlatform->deleteDocuments('projectKeys', [
+            Query::equal('projectInternalId', [$project->getSequence()]),
+            Query::orderAsc(),
+        ]);
+
+        foreach (self::$unwrapped ?? [] as $database => $keys) {
+            self::$unwrapped[$database] = \array_filter(
+                $keys,
+                fn (string $id): bool => !\str_starts_with($id, $project->getSequence() . '-'),
+                ARRAY_FILTER_USE_KEY,
+            );
+        }
+    }
+
+    /**
      * The project's unwrapped key for a version. Hold it only for the current request.
      *
      * @throws \RuntimeException When the version does not exist or does not unwrap
@@ -69,13 +97,29 @@ final class Keys
     public function get(Document $project, int $version): string
     {
         $id = $this->id($project, $version);
+        self::$unwrapped ??= new \WeakMap();
+
+        $kept = self::$unwrapped[$this->dbForPlatform][$id] ?? null;
+        if ($kept !== null && $kept['expires'] > \microtime(true)) {
+            return $kept['key'];
+        }
+
         $row = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $id));
 
         if ($row->isEmpty()) {
             throw new \RuntimeException('Project key ' . $id . ' not found.');
         }
 
-        return $this->unwrap($row, $this->context((string) $project->getSequence(), $version));
+        $key = $this->unwrap($row, $this->context((string) $project->getSequence(), $version));
+
+        // A key read in a transaction may be rolled back with it
+        if (!$this->dbForPlatform->getAdapter()->inTransaction()) {
+            $keys = self::$unwrapped[$this->dbForPlatform] ?? [];
+            $keys[$id] = ['key' => $key, 'expires' => \microtime(true) + $this->ttl];
+            self::$unwrapped[$this->dbForPlatform] = $keys;
+        }
+
+        return $key;
     }
 
     private function unwrap(Document $row, string $context): string
