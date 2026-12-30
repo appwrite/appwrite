@@ -224,7 +224,7 @@ async fn save_document(
         let mut log = staging::log(&parents, &transaction, Some(&document_id), action, data.clone());
         // Marks the permissions in the data as the default ones, which are for a new document.
         log.put("$permissions", list(defaults.iter().map(|p| Value::from(p.as_str()))));
-        staging::stage(context, &db, transaction_id, vec![log], max).await?;
+        staging::stage(context, &db, transaction_id, &parents, log, max).await?;
         // A patch answers with the whole document, an upsert with what it was sent and the permissions it keeps.
         let current = match operation {
             Operation::Update => document.array_copy(),

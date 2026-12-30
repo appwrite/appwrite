@@ -365,7 +365,7 @@ class Create extends Action
                 'data' => $isBulk ? $documents : $documents[0],
             ]);
 
-            $this->stage($dbForProject, $transactionId, [$staged], $maxBatch);
+            $this->stage($dbForProject, $transactionId, [$staged], [$collection], $maxBatch);
 
             $queueForEvents->reset();
 

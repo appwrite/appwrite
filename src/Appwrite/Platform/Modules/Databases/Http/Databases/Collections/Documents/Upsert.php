@@ -266,7 +266,7 @@ class Upsert extends Action
                 '$permissions' => $defaultPermissions,
             ]);
 
-            $this->stage($dbForProject, $transactionId, [$staged], $maxBatch);
+            $this->stage($dbForProject, $transactionId, [$staged], [$collection], $maxBatch);
 
             $queueForEvents->reset();
 

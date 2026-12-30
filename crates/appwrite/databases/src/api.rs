@@ -301,6 +301,14 @@ impl Parents {
         sequence_text(&self.database)
     }
 
+    /// Whether the collection has an attribute its database encrypts.
+    pub fn has_encrypted(&self) -> bool {
+        self.collection.documents("attributes").unwrap_or_default().iter().any(|attribute| {
+            matches!(attribute.get("filters"), Some(Value::Array(filters))
+                if filters.values().any(|filter| matches!(filter, Value::Str(name) if name.as_bytes() == b"encrypt")))
+        })
+    }
+
     /// Whether the collection has a relationship attribute (`hasRelationships()`).
     pub fn has_relationships(&self) -> bool {
         self.collection.documents("attributes").unwrap_or_default().iter().any(

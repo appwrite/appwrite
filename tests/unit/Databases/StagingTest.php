@@ -67,7 +67,7 @@ final class StagingTest extends TestCase
              */
             public function add(Database $database, string $transactionId, array $logs): Document
             {
-                return $this->stage($database, $transactionId, $logs, 10);
+                return $this->stage($database, $transactionId, $logs, [], 10);
             }
         };
         $transaction = $action->add($database, 'open', [new Document(['action' => 'create'])]);

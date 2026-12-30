@@ -16,11 +16,12 @@ use appwrite_core::database::documents::sequence_text;
 use appwrite_core::{Error, ErrorType, Result};
 
 use php_std::value::Number;
-use utopia_database::value::{Array, ArrayKey, Ext, KeyRef, to_text};
+use utopia_database::value::{Array, ArrayKey, Ext, KeyRef, Str, to_text};
 use utopia_database::{Database, Document, PermissionType, Query, Value};
 use utopia_query::{Method, OrderDirection, Value as QValue};
 
 use crate::Api;
+use crate::api::Parents;
 
 pub(crate) mod model;
 
@@ -86,6 +87,42 @@ pub(crate) async fn logs(db: &Database, transaction: &Document) -> Result<Vec<Do
 
 /// `StagedData::KEY`: what sealed data is stored under, which no attribute can be named.
 const SEALED: &str = "$sealed";
+
+/// `StagedData::seal()`: `logs` with the data of those staged in a collection of `parents` that has
+/// an encrypted attribute stored sealed. One with a relationship may hold related rows that do.
+pub(crate) fn seal<'a>(
+    mut logs: Vec<Document>,
+    parents: impl IntoIterator<Item = &'a Parents>,
+) -> Result<Vec<Document>> {
+    let secret: Vec<Value> = parents
+        .into_iter()
+        .filter(|parents| parents.has_relationships() || parents.has_encrypted())
+        .map(|parents| Value::from(sequence_text(&parents.collection).as_str()))
+        .collect();
+    for log in &mut logs {
+        if !log.get("collectionInternalId").is_some_and(|collection| secret.contains(collection)) {
+            continue;
+        }
+        let Some(data @ Value::Array(fields)) = log.get("data") else { continue };
+        if fields.is_empty() {
+            continue;
+        }
+        let mut value = Array::new();
+        value.set(
+            ArrayKey::normalize(Str::from("transaction")),
+            log.get("transactionInternalId").cloned().unwrap_or(Value::Null),
+        );
+        value.set(ArrayKey::normalize(Str::from("data")), data.clone());
+        let refuse = |message: String| Error::with_message(ErrorType::GeneralUnknown, message);
+        let plain = php_std::json::encode(&Value::Array(value), Default::default(), php_std::json::DEFAULT_DEPTH)
+            .map_err(|_| refuse("Staged data cannot be encoded".to_owned()))?;
+        let mut sealed = Array::new();
+        let stored = appwrite_core::crypto::encrypt_env(plain.as_bytes()).map_err(refuse)?;
+        sealed.set(ArrayKey::normalize(Str::from(SEALED)), Value::from(stored.as_str()));
+        log.put("data", Value::Array(sealed));
+    }
+    Ok(logs)
+}
 
 /// `StagedData::open()`: the data of an operation stored sealed for its own transaction, else `None`.
 fn open(log: &Document) -> Option<Value> {

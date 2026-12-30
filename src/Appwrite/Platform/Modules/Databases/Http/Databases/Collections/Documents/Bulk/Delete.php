@@ -161,7 +161,7 @@ class Delete extends Action
                 ],
             ]);
 
-            $this->stage($dbForProject, $transactionId, [$staged], $maxBatch);
+            $this->stage($dbForProject, $transactionId, [$staged], [$collection], $maxBatch);
 
             $queueForEvents->reset();
 

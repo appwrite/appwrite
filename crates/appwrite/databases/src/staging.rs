@@ -206,20 +206,24 @@ pub(crate) async fn stage(
     context: &impl api::Caller,
     db: &Database,
     id: &str,
-    logs: Vec<Document>,
+    parents: &Parents,
+    log: Document,
     max: i64,
 ) -> Result<()> {
+    let logs = transaction::seal(vec![log], [parents])?;
     stage_inner(context, db, id, logs, max, false).await.map(|_| ())
 }
 
-/// The operations endpoint returns the transaction itself.
+/// The operations endpoint returns the transaction itself. `parents` are the collections of `logs`.
 pub(crate) async fn stage_operations(
     context: &impl api::Caller,
     db: &Database,
     id: &str,
+    parents: impl IntoIterator<Item = &Parents>,
     logs: Vec<Document>,
     max: i64,
 ) -> Result<Document> {
+    let logs = transaction::seal(logs, parents)?;
     stage_inner(context, db, id, logs, max, true).await
 }
 

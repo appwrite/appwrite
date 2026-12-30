@@ -274,8 +274,10 @@ pub(crate) async fn stage(
     }
 
     let staged = known.split_off(stored);
-    let transaction =
-        db.authorization().skip(staging::stage_operations(context, &db, &transaction_id, staged, max)).await?;
+    let transaction = db
+        .authorization()
+        .skip(staging::stage_operations(context, &db, &transaction_id, collections.values(), staged, max))
+        .await?;
     let mut response = super::render(&transaction)?;
     response.set_status(StatusCode::CREATED);
     Ok(response)

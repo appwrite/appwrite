@@ -269,7 +269,7 @@ async fn stage(
     let transaction = staging::transaction(context, db, transaction_id).await?;
     let max = staging::check_bulk(context, api, &transaction, transaction_id)?;
     let log = staging::log(parents, &transaction, None, action, data);
-    staging::stage(context, db, transaction_id, vec![log], max).await?;
+    staging::stage(context, db, transaction_id, parents, log, max).await?;
     context.events().event = Some(String::new());
     model::list(context.render(), api, total, Vec::new(), model::Kind::Document)
 }

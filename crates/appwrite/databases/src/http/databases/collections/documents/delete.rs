@@ -106,7 +106,7 @@ pub(crate) async fn delete(
         let max = staging::check(context, api, &transaction, transaction_id, 1, not_ready)?;
         // Whether the caller may delete the document is checked when the transaction commits.
         let log = staging::log(&parents, &transaction, Some(&document_id), "delete", Array::new());
-        staging::stage(context, &db, transaction_id, vec![log], max).await?;
+        staging::stage(context, &db, transaction_id, &parents, log, max).await?;
         // `$queueForEvents->reset()`.
         context.events().event = Some(String::new());
         return Ok(context.no_content());

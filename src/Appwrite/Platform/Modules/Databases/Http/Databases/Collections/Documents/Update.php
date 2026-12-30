@@ -245,7 +245,7 @@ class Update extends Action
                 'data' => $data,
             ]);
 
-            $this->stage($dbForProject, $transactionId, [$staged], $maxBatch);
+            $this->stage($dbForProject, $transactionId, [$staged], [$collection], $maxBatch);
 
             // Return successful response without actually updating document
             $groupId = $this->getGroupId();
