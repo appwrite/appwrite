@@ -3,6 +3,8 @@
 namespace Appwrite\Platform\Modules\Projects;
 
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Utopia\Audit\Adapter\Database as AdapterDatabase;
 use Utopia\Audit\Audit;
 use Utopia\Config\Config;
@@ -12,7 +14,6 @@ use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Exception\NotFound;
-use Utopia\Database\Query;
 
 /**
  * The tables of a project that does not share them with others.
@@ -90,10 +91,7 @@ trait Tables
                 return;
             }
 
-            $dbForPlatform->deleteDocuments('projectKeys', [
-                Query::equal('projectInternalId', [$project->getSequence()]),
-                Query::orderAsc(),
-            ]);
+            new Keys($dbForPlatform, new Env())->delete($project);
             $dbForPlatform->deleteDocument('projects', $project->getId());
         };
 

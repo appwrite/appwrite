@@ -12,7 +12,8 @@ use futures_util::StreamExt;
 
 use super::super::transactions::{AfterCommit, ContextState, PurgeEvent};
 use super::super::{Database, METADATA, TTL, warning};
-use super::cached::{create_document_cache_token, random_hex, text};
+use super::cached::{VERSION, create_document_cache_token, random_hex, text};
+use super::encrypted::DECRYPTED_READS;
 use super::repeats::{self, Purge};
 use crate::cache::{Mutation, Target, Tokens};
 use crate::document::Document;
@@ -503,7 +504,12 @@ impl Database {
     /// hash is `""`.
     ///
     /// Cached documents are read back as documents of their collection,
-    /// cast, checked for TTL expiry and for read permission.
+    /// cast, checked for TTL expiry and for read permission. The result is not cached
+    /// when the callback decoded values of an `encrypt` filter, nor inside a filter.
+    ///
+    /// The callback must not decode such values in a task spawned without
+    /// [`inherit`](crate::state::inherit), nor return a document read before
+    /// the call: that is not noticed, and a result holding them is cached decoded.
     ///
     /// Fails ([`crate::Kind::Authorization`]) when cached documents belong
     /// to a collection the roles cannot read.
@@ -516,7 +522,9 @@ impl Database {
             return callback().await;
         };
         let cache = self.cache();
-        if self.inner.adapter.in_transaction() || !cache.supports_versioning() {
+        // A running filter reads encrypted values as stored, and a cached result would not say which
+        // these are.
+        if Self::is_decoding() || self.inner.adapter.in_transaction() || !cache.supports_versioning() {
             return callback().await;
         }
 
@@ -541,7 +549,7 @@ impl Database {
             }
         };
 
-        let physical_key = format!("{key}#{epoch}:{hash}");
+        let physical_key = format!("{key}#{epoch}:{VERSION}:{hash}");
         let cached = match cache.load(&physical_key, TTL, "").await {
             Ok(c) => c,
             Err(e) => {
@@ -567,9 +575,11 @@ impl Database {
             }
         };
 
-        let value = callback().await?;
+        let reads = DECRYPTED_READS.get().unwrap_or_default();
+        let value = DECRYPTED_READS.with(Some(reads.clone()), Box::pin(callback())).await?;
 
         if !matches!(value, Value::Bool(false))
+            && reads.is_cacheable()
             && let Some(encoded) = encode_cache_value(&value)
             && let Err(e) = cache.save_with_lease(&physical_key, &encoded, "", version.as_str()).await
         {

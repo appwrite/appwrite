@@ -354,6 +354,14 @@ impl Leasable {
         keys.extend(state.versions.keys().map(|k| (k.clone(), ())));
         keys.into_keys().collect()
     }
+    /// The fields of a key, in order.
+    pub(crate) fn fields(&self, key: &str) -> Vec<String> {
+        let mut fields: Vec<String> =
+            self.state().fields.get(key).map(|f| f.keys().cloned().collect()).unwrap_or_default();
+        fields.sort();
+        fields
+    }
+
     /// `countValues()`: every value the cache holds, leaving out generations.
     pub(crate) fn count_values(&self) -> usize {
         self.state().fields.values().map(IndexMap::len).sum()
