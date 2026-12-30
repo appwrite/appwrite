@@ -80,6 +80,38 @@ impl Mail {
     }
 }
 
+/// The fields of a queued mail that carry credentials: the SMTP password, one-time codes and
+/// sign-in links.
+const SEALED: [&str; 3] = ["smtp", "variables", "headers"];
+
+/// `Publisher\Mail::seal()`: encrypts the fields of a queued mail that carry credentials into its
+/// `sealed`. The mails worker puts them back. A broker does this last, once nothing reads them.
+pub fn seal(message: &mut Value) -> std::result::Result<(), String> {
+    let Some(message) = message.as_object_mut() else { return Ok(()) };
+    let mut fields = Map::new();
+    for name in SEALED {
+        if let Some(field) = message.get_mut(name)
+            && !php::empty(field)
+        {
+            fields.insert(name.to_owned(), std::mem::replace(field, Value::Array(Vec::new())));
+        }
+    }
+    if !fields.is_empty() {
+        let plain = serde_json::to_vec(&fields).map_err(|error| error.to_string())?;
+        message.insert("sealed".to_owned(), crate::crypto::encrypt_env(&plain)?.into());
+    }
+    Ok(())
+}
+
+/// A mail as [`seal`] was given it, `None` when its `sealed` does not decrypt.
+pub fn unseal(mut message: Value) -> Option<Value> {
+    if let Some(sealed) = message.as_object_mut().and_then(|message| message.remove("sealed")) {
+        let fields: Map<String, Value> = serde_json::from_slice(&crate::crypto::decrypt_env(sealed.as_str()?)?).ok()?;
+        message.as_object_mut()?.extend(fields);
+    }
+    Some(message)
+}
+
 /// An SMS the messaging worker sends through the project's provider
 /// (`new Messaging(type: MESSAGE_SEND_TYPE_INTERNAL, ...)->toArray()`): `content` to
 /// `recipient`, the message document named `id`.

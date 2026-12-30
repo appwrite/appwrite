@@ -601,6 +601,9 @@ pub async fn platform_for_edition(
     hooks: Arc<dyn Hooks>,
     edition: &str,
 ) -> Platform {
+    static KEY: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before anything reads the environment. What queued mails are encrypted with.
+    KEY.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", OPENSSL_KEY) });
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
