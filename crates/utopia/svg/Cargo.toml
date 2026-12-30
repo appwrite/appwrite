@@ -1,10 +1,10 @@
 [package]
 name = "utopia-svg"
 description = "An SVG sanitizer: keeps what draws, and drops scripts, event handlers and everything that reaches outside the drawing."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT"
 repository.workspace = true
 publish.workspace = true
 exclude = ["/fuzz"]

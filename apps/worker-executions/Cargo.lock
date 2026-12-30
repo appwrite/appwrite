@@ -1858,7 +1858,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "utopia-async"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-util",
  "http",
@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-async-macros"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1883,7 +1883,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-clickhouse"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "thiserror",
@@ -1895,7 +1895,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-client"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64",
  "bytes",
@@ -1915,7 +1915,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-config"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "utopia-config-derive",
  "utopia-php-std",
@@ -1924,7 +1924,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-config-derive"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1933,7 +1933,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-database"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "foldhash",
  "getrandom 0.3.4",
@@ -1944,7 +1944,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-dsn"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "thiserror",
  "utopia-php-std",
@@ -1981,7 +1981,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-query"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "md-5",
  "thiserror",
@@ -1990,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-queue"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -2008,7 +2008,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-span"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "getrandom 0.3.4",
@@ -2024,7 +2024,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-system"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "indexmap",
  "rustix",
@@ -2035,7 +2035,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-telemetry"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-executor",
  "opentelemetry",
@@ -2048,7 +2048,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-validators"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "utopia-php-std",
 ]
