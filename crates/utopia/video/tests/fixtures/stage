@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stands in for ffmpeg as the first stage of an encrypted package: keeps its
+# arguments beside the staging directory, under the name of the file it was asked
+# for, says it got through, and writes that file.
+for last in "$@"; do :; done
+out=$(dirname "$(dirname "$last")")
+for argument in "$@"; do printf '%s\0' "$argument"; done > "$out/.encode-$(basename "$last")"
+printf 'out_time_us=1000000\nspeed=2x\nprogress=continue\nprogress=end\n'
+printf staged > "$last"

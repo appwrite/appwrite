@@ -106,7 +106,7 @@ async fn action(context: &mut Context) -> Result<Response> {
     response
         .add_header("Cache-Control", format!("private, max-age={MAX_AGE}"))
         .add_header("Vary", "Accept")
-        .add_header("X-Peak", appwrite_storage::peak().to_string());
+        .add_header("X-Peak", appwrite_core::process::peak().to_string());
     response.stage(image.clone());
 
     if !shadow {

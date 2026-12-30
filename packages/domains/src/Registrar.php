@@ -8,6 +8,7 @@ use Utopia\Domains\Registrar\Adapter as RegistrarAdapter;
 use Utopia\Domains\Registrar\Contact;
 use Utopia\Domains\Registrar\DelegationSigner;
 use Utopia\Domains\Registrar\Domain;
+use Utopia\Domains\Registrar\Exception\InvalidContactException;
 use Utopia\Domains\Registrar\Price;
 use Utopia\Domains\Registrar\Renewal;
 use Utopia\Domains\Registrar\TransferStatus;
@@ -191,14 +192,26 @@ class Registrar
     }
 
     /**
+     * Check that the registrar accepts this registrant for the domain, without calling its API
+     *
+     * @param Contact|null $registrant Null when the registrar's account defaults would apply
+     * @throws InvalidContactException
+     */
+    public function validateRegistrant(string $domain, ?Contact $registrant): void
+    {
+        $this->adapter->validateRegistrant($domain, $registrant);
+    }
+
+    /**
      * Transfer a domain
      *
      * @param float|null $purchasePrice Required if domain is premium
+     * @param array<Contact>|Contact $contacts Registrant details; the registrar's account defaults apply when empty
      * @return string Order ID
      */
-    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null): string
+    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null, array|Contact $contacts = []): string
     {
-        return $this->adapter->transfer($domain, $authCode, $purchasePrice);
+        return $this->adapter->transfer($domain, $authCode, $purchasePrice, $contacts);
     }
 
     /**

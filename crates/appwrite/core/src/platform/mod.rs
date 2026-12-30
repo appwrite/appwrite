@@ -247,6 +247,8 @@ pub enum Authentication {
     EmailOtp,
     Passkey,
     Qr,
+    /// A directory of the project's, in an edition that reads one.
+    Ldap,
 }
 
 /// `impersonation`: what an impersonator may do through the route.
@@ -983,9 +985,9 @@ pub trait Hooks: Send + Sync + 'static {
         &[]
     }
 
-    /// The permissions of a function, a site or a variable of either, for the project's `team`
-    /// (`Permission::getPermissions()`), CE's list by default. Only these ask the hook: other
-    /// resources with the same list in CE keep it in every edition.
+    /// The permissions of a function, a site, or a variable or repository link of either, for the
+    /// project's `team` (`Permission::getPermissions()`), CE's list by default. Only these ask the
+    /// hook: other resources with the same list in CE keep it in every edition.
     fn compute_permissions(&self, team: &str, project: &str) -> Vec<String> {
         crate::compute::permissions(team, project)
     }
@@ -1109,7 +1111,7 @@ pub trait Hooks: Send + Sync + 'static {
 
     /// Runs for each slow answer of this process ([`crate::telemetry::slow`]), a failed one too,
     /// before it is sent: an edition starts a task for what takes time. Not called for a request
-    /// PHP served, one without a project, or in shadow mode.
+    /// declined for PHP, one without a project, or in shadow mode.
     fn slow_answer(&self, _answer: SlowAnswer) {}
 
     /// Runs for each request of this process once it is answered, or dropped by its client before
@@ -1349,6 +1351,8 @@ pub struct SlowAnswer {
     /// The request's plan ([`Hooks::plan`]).
     pub plan: Option<Map<String, Value>>,
     pub route: &'static str,
+    /// A synchronous function execution returned a result, including failure or timeout.
+    pub waits_outside: bool,
     pub status: u16,
     /// From the request's arrival to its answer.
     pub total: std::time::Duration,
@@ -1586,7 +1590,9 @@ impl Platform {
             }
             _ => None,
         };
+        let span = state.config.log_format == crate::config::LogFormat::Json || state.config.access_log.is_some();
         ServiceBuilder::new()
+            .layer(layers::RequestIdLayer::new(span))
             .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state.clone(), self.routes.clone()))
             .layer(layers::ShutdownLayer)
@@ -1594,6 +1600,7 @@ impl Platform {
                 state.http.clone(),
                 state.config.slow_request,
                 (!state.is_shadow()).then(|| state.hooks.clone()),
+                layers::AccessLog::new(&state),
             ))
             .layer(layers::ShedLayer::new(state.is_shadow()))
             .layer(layers::FallbackLayer::new(fallback))

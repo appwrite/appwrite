@@ -49,6 +49,9 @@ class Get extends Action
 
         $key = (new SigningKey($cache, $lock))->get();
 
+        // The Rust mock serves localhost in its own container. Share only the public JWK.
+        $cache->save('oidc-mock-public-jwk', SigningKey::publicJwk($key));
+
         // Header overrides let tests mint deliberately broken tokens (unknown kid, unsupported alg, ...)
         $header = \array_merge([
             'alg' => 'RS256',
