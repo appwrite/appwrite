@@ -1,12 +1,12 @@
 //! `GET /v1/storage/buckets/:bucketId/files`:
 //! `Modules/Storage/Http/Buckets/Files/XList.php`.
 
-use utopia_database::{Kind, PermissionType, Query};
+use utopia_database::{Kind, Query};
 use utopia_http::Response;
 use utopia_validators::object::Text;
 
+use appwrite_core::database::collections;
 use appwrite_core::database::cursor::{cursor_id, set_cursor};
-use appwrite_core::database::{LIMIT_COUNT, collections};
 use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::validators::uid;
@@ -64,13 +64,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         set_cursor(&mut queries, document);
     }
 
-    let filters = Query::group_by_type(&queries)?.filters;
-    let files = bucket.read(&db, db.find(&bucket.collection, queries, PermissionType::Read)).await.map_err(failed)?;
-    let total = if include_total {
-        bucket.read(&db, db.count(&bucket.collection, filters, Some(LIMIT_COUNT))).await.map_err(failed)?
-    } else {
-        0
-    };
+    let search = context.search(&db, &bucket.collection, queries, include_total);
+    let (files, total) = bucket.read(&db, search).await.map_err(failed)?;
     let items = files.iter().map(model::file).collect();
     Ok(model::respond(model::list(total, "files", items)))
 }

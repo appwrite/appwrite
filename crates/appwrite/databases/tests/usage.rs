@@ -97,6 +97,25 @@ async fn ce_counts_the_network_against_the_project() {
     remove_databases("usage-ce");
 }
 
+/// PHP: `Usage\Context::setHostname()`, given the `Origin`, else the request's own host.
+#[utopia_async::test]
+async fn the_network_metrics_name_the_origin_s_host() {
+    let stack = stack("usage-origin", Arc::new(DefaultHooks)).await;
+    let key = key(&["documents.read"]);
+    for (origin, hostname) in [("null", "null"), ("https://Example.com:443", "example.com")] {
+        let headers = [("x-appwrite-key", key.as_str()), ("origin", origin)];
+        let answer = stack.get("/v1/databases/legacy/collections/books/documents/b1", &headers).await;
+        assert_eq!(answer.status, 200, "{origin}: {}", answer.raw);
+        let message = published(&stack.sent).await;
+        let metrics = message["payload"]["metrics"].as_array().unwrap();
+        for key in ["network.requests", "network.inbound", "network.outbound"] {
+            let metric = metrics.iter().find(|metric| metric["key"] == key).unwrap();
+            assert_eq!(metric["hostname"], hostname, "{origin}: {metric}");
+        }
+    }
+    remove_databases("usage-origin");
+}
+
 /// Each read's `usage.resource` (`Documents/Get.php:47`, `Documents/XList.php:59`,
 /// `TablesDB/Tables/Rows/Get.php:38`, `TablesDB/Tables/Rows/XList.php:40`), rendered.
 #[utopia_async::test]

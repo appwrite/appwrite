@@ -143,7 +143,7 @@ impl Method {
         }
     }
 
-    // Match Template::fromCamelCaseToDash, including acronym and number boundaries.
+    // Dash case, including acronym and number boundaries.
     fn demo(&self, namespace: &str) -> String {
         let mut result = format!("{}/", namespace.to_ascii_lowercase());
         let bytes = self.sdk.as_bytes();

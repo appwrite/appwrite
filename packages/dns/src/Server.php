@@ -4,6 +4,7 @@ namespace Utopia\DNS;
 
 use Throwable;
 use Utopia\DNS\Exception\Message\PartialDecodingException;
+use Utopia\DNS\Message\Edns;
 use Utopia\Telemetry\Adapter as Telemetry;
 use Utopia\Telemetry\Adapter\None as NoTelemetry;
 use Utopia\Telemetry\Counter;
@@ -143,6 +144,7 @@ class Server
     protected function onPacket(string $buffer, string $ip, int $port, Protocol $protocol): string
     {
         $maxResponseSize = $protocol->maxResponseSize();
+        $edns = null;
         $question = null;
         $response = null;
 
@@ -166,6 +168,20 @@ class Server
             }
             $this->duration?->record(microtime(true) - $decodeStart, ['phase' => 'decode']);
 
+            // Answer EDNS with EDNS, and send as much over UDP as both sides can take
+            $requested = Edns::fromMessage($message);
+            if ($requested instanceof Edns) {
+                $edns = new Edns(dnssec: $requested->dnssec);
+                if ($protocol === Protocol::Udp) {
+                    $maxResponseSize = max($maxResponseSize, min($requested->size, Message::MAX_EDNS_SIZE));
+                }
+
+                if ($requested->version !== Edns::VERSION) {
+                    $response = Message::response($message->header, Message::RCODE_BADVERS & 0xF);
+                    return $response->encode($maxResponseSize, new Edns(extendedResponseCode: Message::RCODE_BADVERS >> 4));
+                }
+            }
+
             // RFC 1035: Only OPCODE 0 (QUERY) is supported
             // Return NOTIMP for other opcodes (IQUERY=1 is obsolete, STATUS=2, others reserved)
             if ($message->header->opcode !== 0) {
@@ -174,7 +190,7 @@ class Server
                     Message::RCODE_NOTIMP,
                     authoritative: false,
                 );
-                return $response->encode($maxResponseSize);
+                return $response->encode($maxResponseSize, $edns);
             }
 
             $question = $message->questions[0] ?? null;
@@ -184,7 +200,7 @@ class Server
                     Message::RCODE_FORMERR,
                     authoritative: false,
                 );
-                return $response->encode($maxResponseSize);
+                return $response->encode($maxResponseSize, $edns);
             }
 
             $this->queriesTotal?->add(1, [
@@ -213,7 +229,7 @@ class Server
             // 3. Encode response
             $encodeStart = microtime(true);
             try {
-                return $response->encode($maxResponseSize);
+                return $response->encode($maxResponseSize, $edns);
             } catch (Throwable $e) {
                 $this->handleError($e);
 
@@ -223,7 +239,7 @@ class Server
                     questions: $message->questions,
                     authoritative: false,
                 );
-                return $response->encode($maxResponseSize);
+                return $response->encode($maxResponseSize, $edns);
             } finally {
                 $this->duration?->record(microtime(true) - $encodeStart, [
                     'phase' => 'encode',

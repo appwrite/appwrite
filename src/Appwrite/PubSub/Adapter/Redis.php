@@ -16,7 +16,12 @@ class Redis implements Adapter
 
     public function ping($message = null): bool
     {
-        return (bool) $this->client->ping($message);
+        if ($message !== null) {
+            return (bool) $this->client->ping($message);
+        }
+
+        // PhpRedis converts any simple status reply to true. Request an exact bulk string echo.
+        return $this->client->ping('PONG') === 'PONG';
     }
 
     public function subscribe($channels, $callback)

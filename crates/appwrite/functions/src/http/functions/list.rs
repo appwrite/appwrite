@@ -48,7 +48,10 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
 
     queries.search(&search);
 
-    let (functions, total) = appwrite_compute::listing::page(&db, "functions", "Function", queries, total).await?;
+    let list = context.observe_compute_list(&db);
+    let (functions, total) =
+        appwrite_compute::listing::page(context, &db, "functions", "Function", queries, total).await?;
 
+    drop(list);
     model::render_list(context.render(), &FUNCTION, total, &functions, context.function_attributes(), &[])
 }

@@ -102,6 +102,7 @@ pub use futures_util::future::BoxFuture;
 pub use futures_util::stream::BoxStream;
 
 pub use consts::*;
+pub(crate) use documents::{Given, Working};
 pub use filters::Filter;
 pub use hooks::Hook;
 pub use transactions::{CommitOutcome, Context};
@@ -201,6 +202,21 @@ impl WeakDatabase {
     /// The database, while any [`Database`] clone of it is still held.
     pub fn upgrade(&self) -> Option<Database> {
         self.0.upgrade().map(|inner| Database { inner })
+    }
+}
+
+/// By identity, as a PHP `WeakMap` compares its keys: the clones of one database are one key.
+impl PartialEq for WeakDatabase {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+
+impl Eq for WeakDatabase {}
+
+impl std::hash::Hash for WeakDatabase {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.as_ptr().hash(state);
     }
 }
 
@@ -482,8 +498,6 @@ impl Database {
             None => Vec::new(),
         }
     }
-
-    // ---- Adapter passthroughs ------------------------------------------
 
     /// `setDatabase()`.
     pub fn set_database(&self, name: &str) -> &Self {

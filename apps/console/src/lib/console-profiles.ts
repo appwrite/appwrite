@@ -37,6 +37,8 @@ export type ConsoleProfileFeatures = {
   accountIdentities: boolean
   /** Console sign-in and sign-up with OAuth providers (GitHub, Google, GitLab, Bitbucket). */
   accountOAuth: boolean
+  /** Internal only, switched on from the debug menu. ChatGPT button on Console sign-in and sign-up. */
+  accountChatGPT: boolean
   /** Console account passkeys (Account › Security card and the passkey sign-in button and autofill). */
   accountPasskeys: boolean
   /** Console account Applications page (OAuth2 consents granted on the account). */
@@ -121,8 +123,6 @@ export type ConsoleProfileFeatures = {
    * metrics. Generally available on Cloud; off on self-hosted.
    */
   analytics: boolean
-  /** Runtime logs: the project Logs page, the Runtime logs tabs on functions and sites, and the deployment page Build / Runtime switch. Cloud only: served by `/v1/logs`. */
-  runtimeLogs: boolean
   /**
    * Appwrite Zero marketing page (`/zero`, `/zero.md`), its Products menu and
    * footer links, and the Zero docs (`/docs/zero` and the CLI `zero` page).
@@ -154,6 +154,7 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   accountMfa: 'Account MFA',
   accountIdentities: 'Account identities',
   accountOAuth: 'Account OAuth sign-in',
+  accountChatGPT: 'ChatGPT sign-in',
   accountPasskeys: 'Account passkeys',
   accountApplications: 'Account applications',
   compliance: 'Compliance',
@@ -178,7 +179,6 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   cookieBanner: 'Cookie banner',
   blogDrafts: 'Blog drafts',
   analytics: 'Analytics',
-  runtimeLogs: 'Runtime logs',
   zero: 'Zero',
   beep: 'Beep',
 }
@@ -212,6 +212,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       accountMfa: true,
       accountIdentities: true,
       accountOAuth: true,
+      accountChatGPT: false,
       accountPasskeys: true,
       accountApplications: true,
       compliance: true,
@@ -236,8 +237,6 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       cookieBanner: true,
       blogDrafts: false,
       analytics: true,
-      // Off until launch; enable from Debug → Feature flags.
-      runtimeLogs: false,
       zero: true,
       beep: true,
     },
@@ -259,6 +258,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       accountMfa: true,
       accountIdentities: false,
       accountOAuth: false,
+      accountChatGPT: false,
       accountPasskeys: false,
       accountApplications: false,
       compliance: false,
@@ -283,7 +283,6 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       cookieBanner: false,
       blogDrafts: false,
       analytics: false,
-      runtimeLogs: false,
       zero: false,
       beep: false,
     },
@@ -401,6 +400,7 @@ const REMOVED_PROFILE_FEATURE_KEYS = [
   'appwritePush',
   'notifications',
   'alertCtas',
+  'runtimeLogs',
 ] as const
 
 function migrateStoredProfileFeatures(

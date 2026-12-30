@@ -29,8 +29,8 @@ pub enum Catalog {
 #[derive(Serialize)]
 #[serde(untagged)]
 pub enum PlaceList {
-    Continents { continents: Vec<Place>, total: i64 },
-    Countries { countries: Vec<Place>, total: i64 },
+    Continents { total: i64, continents: Vec<Place> },
+    Countries { total: i64, countries: Vec<Place> },
 }
 
 pub struct Places {
@@ -88,8 +88,8 @@ impl Places {
             queries.find_page(rows, total).await?
         };
         Ok(match self.catalog {
-            Catalog::Continents => PlaceList::Continents { continents: items, total },
-            Catalog::Countries | Catalog::EuropeanUnion => PlaceList::Countries { countries: items, total },
+            Catalog::Continents => PlaceList::Continents { total, continents: items },
+            Catalog::Countries | Catalog::EuropeanUnion => PlaceList::Countries { total, countries: items },
         })
     }
 }

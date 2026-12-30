@@ -7,7 +7,7 @@ use appwrite_core::platform::{Context, Route};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
-use crate::{BUCKETS_READ, model};
+use crate::{BUCKETS_READ, model, schema};
 
 appwrite_core::params! { spec Params {
     appwrite_core::param!("bucketId", params::Uid, "Bucket unique ID."),
@@ -34,7 +34,7 @@ pub const ROUTE: Route = route!(
 pub async fn action(context: &mut Context) -> Result<Response> {
     let bucket_id = context.required_str("bucketId", &uid())?;
     let db = context.db()?;
-    let bucket = db.get_document("buckets", &bucket_id, Vec::new(), false).await?;
+    let bucket = db.get_document(schema::BUCKETS, &bucket_id, Vec::new(), false).await?;
     if bucket.is_empty() {
         return Err(Error::new(ErrorType::StorageBucketNotFound));
     }

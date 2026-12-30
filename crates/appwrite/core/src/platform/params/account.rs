@@ -2,9 +2,8 @@
 use super::ActionContext;
 use crate::Result;
 use crate::database::documents::{Device, User};
-use crate::platform::{Mode, Store};
+use crate::platform::{Mode, ProjectNames, Store};
 use crate::template::Template;
-use serde::Serialize;
 use serde_json::{Map, Value};
 use utopia_database::{Authorization, Document};
 use utopia_http::Response;
@@ -36,6 +35,16 @@ impl ActionContext<'_> {
 
     pub fn send(&mut self, response: Response) {
         self.0.send(response);
+    }
+
+    /// Whether an answer was sent already ([`ActionContext::send`]).
+    pub fn is_sent(&self) -> bool {
+        self.0.sent.is_some()
+    }
+
+    /// Sends `cookie` with whatever answers the request, an error included.
+    pub fn set_cookie(&mut self, cookie: utopia_http::Cookie) {
+        self.0.response_cookies.push(cookie);
     }
 
     /// Admin sessions belong to the console even when managing another project.
@@ -88,8 +97,30 @@ impl ActionContext<'_> {
         self.0.geo()
     }
 
+    /// Counts the request's result under `provider`, a key of the `oAuthProviders` config.
+    pub fn count_sign_in(&mut self, provider: &'static str) {
+        self.0.extensions.insert(crate::platform::lifecycle::SignInProvider(provider));
+    }
+
+    /// Names `kind` ([`crate::auth::proofs::hash_kind`]) in the log of this password sign-in.
+    pub fn log_password_kind(&mut self, kind: &'static str) {
+        self.0.extensions.insert(crate::telemetry::PasswordCheck { kind, check: None });
+    }
+
+    /// Says in the log of this password sign-in why the stored password was not compared
+    /// ([`crate::telemetry::PasswordCheck::check`]).
+    pub fn log_password_check(&mut self, reason: &'static str) {
+        if let Some(password) = self.0.extensions.get_mut::<crate::telemetry::PasswordCheck>() {
+            password.check = Some(reason);
+        }
+    }
+
     pub fn metric(&mut self, key: &str, value: i64) {
         self.0.metric(key, value);
+    }
+
+    pub fn locale(&self) -> &str {
+        &self.0.locale
     }
 
     pub fn text(&self, key: &str, default: Option<&str>) -> String {
@@ -98,6 +129,10 @@ impl ActionContext<'_> {
 
     pub fn has_api_key(&self) -> bool {
         self.0.key.is_some()
+    }
+
+    pub fn api_key(&self) -> Option<&crate::auth::ApiKey> {
+        self.0.key.as_ref()
     }
 
     pub fn key_has_scope(&self, scope: &str) -> bool {
@@ -112,12 +147,25 @@ impl ActionContext<'_> {
         self.0.realtime_sessions_deleted(id).await;
     }
 
+    pub async fn realtime_qr_token(&self, token_id: &str, status: &str) {
+        self.0.realtime_qr_token(token_id, status).await;
+    }
+
     pub fn set_cookies(&self, response: &mut Response, key: &str, encoded: &str, expire: i64) {
         self.0.set_cookies(response, key, encoded, expire);
     }
 
     pub fn fallback_session(&self, response: &mut Response, encoded: &str) {
         self.0.fallback_session(response, encoded);
+    }
+
+    pub fn fallback_cookie(&self, response: &mut Response, key: &str, encoded: &str) {
+        self.0.fallback_cookie(response, key, encoded);
+    }
+
+    /// The names of the served project's cookies, whichever mode the request is in.
+    pub fn cookie_names(&self) -> ProjectNames {
+        self.0.state.hooks.project_names(&self.0.project)
     }
 
     pub async fn attach_device(&mut self, device: &Device, session: &Document) -> Result<Device> {
@@ -132,12 +180,12 @@ impl ActionContext<'_> {
         crate::auth::device::refresh_cookie(self.0, response, device);
     }
 
-    pub async fn enqueue<T: Serialize>(&self, queue: &str, message: &T) {
-        self.0.enqueue(queue, message).await;
-    }
-
     pub async fn enqueue_mail(&self, mail: &crate::mail::Mail) {
         mail.enqueue(self.0).await;
+    }
+
+    pub async fn enqueue_mail_required(&self, mail: &crate::mail::Mail) -> Result<()> {
+        mail.enqueue_required(self.0).await
     }
 
     pub fn template_file(&self, name: &str) -> Result<Template> {
@@ -149,15 +197,15 @@ impl ActionContext<'_> {
     }
 
     pub fn custom_template(&self, kind: &str) -> Map<String, Value> {
-        crate::mail::custom_template(self.0, kind)
+        crate::mail::custom_template(self.0, kind, &self.0.locale)
+    }
+
+    pub fn mail_platform(&self) -> std::borrow::Cow<'_, Value> {
+        crate::mail::platform(self.0)
     }
 
     pub fn project_name(&self) -> Value {
         crate::mail::project_name(self.0)
-    }
-
-    pub fn alert_smtp(&self, custom: &Map<String, Value>) -> Map<String, Value> {
-        crate::mail::alert_smtp(self.0, custom)
     }
 
     pub fn token_smtp(

@@ -70,6 +70,22 @@ async fn a_change_feed_converges_removals_only_through_a_relist_or_a_soft_delete
 }
 
 #[tokio::test]
+async fn a_change_stamped_before_the_last_sync_and_saved_after_it_is_seen() {
+    let clock = clock("2026-08-18 03:00:03");
+    let table = Table::new(vec![once("v1", "2026-08-18 03:00:20")]);
+    let mut scheduler = started(&table, &clock, Options::default()).await;
+    step(&mut scheduler).await;
+
+    // Withdrawn just before that sync read the source, and saved just after.
+    table.feed(vec![once("v2", "2026-08-18 03:00:20").active(false).active_from(at("2026-08-18 03:00:02.999"))]);
+    clock.advance(secs(3));
+    scheduler.reconcile(false).await.unwrap();
+    clock.advance(secs(20));
+
+    assert!(scheduler.tick().await.unwrap().is_empty(), "a withdrawn one-shot must not fire");
+}
+
+#[tokio::test]
 async fn a_delivered_one_shot_is_tombstoned_until_the_source_forgets_it() {
     let clock = clock("2026-08-18 03:00:00");
     let table = Table::new(vec![once("v1", "2026-08-18 03:00:30")]);

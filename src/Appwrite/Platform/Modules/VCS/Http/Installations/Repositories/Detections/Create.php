@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\VCS\Http\Installations\Repositories\Detectio
 
 use Appwrite\Deployment\Detection;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -147,13 +148,7 @@ class Create extends Action
             }
 
             if (!empty($runtime)) {
-                $runtimes = Config::getParam('runtimes');
-                $runtimeWithVersion = '';
-                foreach ($runtimes as $runtimeKey => $runtimeConfig) {
-                    if ($runtimeConfig['key'] === $runtime) {
-                        $runtimeWithVersion = $runtimeKey;
-                    }
-                }
+                $runtimeWithVersion = RuntimeStages::current()->latest($runtime, Config::getParam('runtimes'), Config::getParam('runtimes-enabled')['functions'], new \DateTimeImmutable());
 
                 if (empty($runtimeWithVersion)) {
                     throw new Exception(Exception::FUNCTION_RUNTIME_NOT_DETECTED);

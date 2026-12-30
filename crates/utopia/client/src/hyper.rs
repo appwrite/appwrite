@@ -13,7 +13,8 @@ use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use http::{Request, Response, Uri};
+use http::header::{CONTENT_LENGTH, TRANSFER_ENCODING};
+use http::{HeaderValue, Method, Request, Response, Uri};
 use http_body_util::{BodyExt, Full};
 use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::Client as LegacyClient;
@@ -28,6 +29,14 @@ use crate::{Error, SendError};
 
 type InnerClient = LegacyClient<HttpsConnector<SafeConnector>, Full<Bytes>>;
 
+#[cfg(feature = "http2")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Protocol {
+    Http1,
+    Http2,
+    Negotiated,
+}
+
 /// An async HTTP/1.1 client adapter backed by `hyper` and `utopia-async`.
 ///
 /// - Enforces [`Destinations`] on the exact [`IpAddr`] right before dialing
@@ -41,7 +50,7 @@ type InnerClient = LegacyClient<HttpsConnector<SafeConnector>, Full<Bytes>>;
 #[derive(Clone)]
 pub struct HyperAdapter {
     #[cfg(feature = "http2")]
-    http2_only: bool,
+    protocol: Protocol,
     replay: Option<fn(&Request<Bytes>) -> bool>,
     config: TransportConfig,
     /// Shared across clones that keep the same `TransportConfig` so cloned
@@ -71,23 +80,31 @@ impl HyperAdapter {
     pub fn from_config(config: TransportConfig) -> Self {
         Self {
             #[cfg(feature = "http2")]
-            http2_only: false,
+            protocol: Protocol::Http1,
             replay: None,
             config,
             inner: Arc::new(OnceLock::new()),
         }
     }
 
-    /// Retry a buffered, idempotent request once if a previously used socket
-    /// resets before response headers. Both attempts share the request deadline.
-    pub fn retry_reused_reset(idempotent: fn(&Request<Bytes>) -> bool) -> Self {
+    /// Retry a buffered, idempotent request once if a previously used socket is reset or
+    /// closed before response headers. Both attempts share the request deadline.
+    pub fn retry_reused(idempotent: fn(&Request<Bytes>) -> bool) -> Self {
         Self { replay: Some(idempotent), ..Self::new() }
     }
 
     /// Create a dedicated HTTP/2 pool for services that require it, such as APNS.
     #[cfg(feature = "http2")]
     pub fn http2() -> Self {
-        Self { http2_only: true, ..Self::new() }
+        Self { protocol: Protocol::Http2, ..Self::new() }
+    }
+
+    /// Speak HTTP/2 to the servers that offer it during the TLS handshake, and HTTP/1.1 to the
+    /// rest. Concurrent requests to an HTTP/2 server share one connection, and servers tend to
+    /// keep an idle one open for longer.
+    #[cfg(feature = "http2")]
+    pub fn negotiated() -> Self {
+        Self { protocol: Protocol::Negotiated, ..Self::new() }
     }
 
     fn client(&self) -> Result<&InnerClient, Error> {
@@ -109,10 +126,10 @@ impl HyperAdapter {
         };
         let https = hyper_rustls::HttpsConnectorBuilder::new().with_tls_config(tls_config).https_or_http();
         #[cfg(feature = "http2")]
-        let https = if self.http2_only {
-            https.enable_http2().wrap_connector(connector)
-        } else {
-            https.enable_http1().wrap_connector(connector)
+        let https = match self.protocol {
+            Protocol::Http1 => https.enable_http1().wrap_connector(connector),
+            Protocol::Http2 => https.enable_http2().wrap_connector(connector),
+            Protocol::Negotiated => https.enable_http1().enable_http2().wrap_connector(connector),
         };
         #[cfg(not(feature = "http2"))]
         let https = https.enable_http1().wrap_connector(connector);
@@ -120,7 +137,7 @@ impl HyperAdapter {
         let mut builder = LegacyClient::builder(Executor);
         builder.timer(Timer);
         #[cfg(feature = "http2")]
-        if self.http2_only {
+        if self.protocol == Protocol::Http2 {
             builder.http2_only(true);
         }
         if self.config.reuse_connections {
@@ -271,7 +288,7 @@ impl Adapter for HyperAdapter {
     fn with_config(&self, config: TransportConfig) -> Arc<dyn Adapter> {
         Arc::new(Self {
             #[cfg(feature = "http2")]
-            http2_only: self.http2_only,
+            protocol: self.protocol,
             replay: self.replay,
             config,
             inner: Arc::new(OnceLock::new()),
@@ -294,7 +311,7 @@ fn validate_uri(uri: &Uri) -> Result<(), Error> {
 #[derive(Clone, Default)]
 struct Used(Arc<AtomicBool>);
 
-fn reused_reset(error: &hyper_util::client::legacy::Error) -> bool {
+fn reused_closed(error: &hyper_util::client::legacy::Error) -> bool {
     let Some(connection) = error.connect_info() else { return false };
     let mut extras = http::Extensions::new();
     connection.get_extras(&mut extras);
@@ -305,6 +322,10 @@ fn reused_reset(error: &hyper_util::client::legacy::Error) -> bool {
     while let Some(err) = cause {
         if let Some(io) = err.downcast_ref::<io::Error>() {
             return io.kind() == io::ErrorKind::ConnectionReset;
+        }
+        // A clean close, such as a server ending an idle connection as the request arrives.
+        if err.downcast_ref::<hyper::Error>().is_some_and(hyper::Error::is_incomplete_message) {
+            return true;
         }
         cause = err.source();
     }
@@ -321,13 +342,21 @@ async fn dispatch(
         let mut builder = Request::builder().method(request.method().clone()).uri(request.uri().clone());
         if let Some(headers) = builder.headers_mut() {
             *headers = request.headers().clone();
+            // Hyper leaves the length of an empty body out, and some servers (Google's token
+            // endpoint) answer 411 without it. RFC 9110 8.6 asks for it where a body is expected.
+            if request.body().is_empty()
+                && matches!(*request.method(), Method::POST | Method::PUT | Method::PATCH)
+                && !headers.contains_key(TRANSFER_ENCODING)
+            {
+                headers.entry(CONTENT_LENGTH).or_insert(HeaderValue::from_static("0"));
+            }
         }
         builder
             .body(Full::new(request.body().clone()))
             .map_err(|e| SendError::NotSent(Error::InvalidRequest(e.to_string())))
     };
     let response = match client.request(build()?).await {
-        Err(error) if replay && reused_reset(&error) => client.request(build()?).await,
+        Err(error) if replay && reused_closed(&error) => client.request(build()?).await,
         result => result,
     };
     if let Ok(response) = &response

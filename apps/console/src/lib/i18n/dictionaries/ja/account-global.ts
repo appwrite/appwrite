@@ -290,11 +290,12 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Failed to send verification email': '確認メールの送信に失敗しました',
   'Forgot your password?': 'パスワードをお忘れですか?',
   'Go to console': 'コンソールへ',
-  'Login to your account': 'アカウントにログイン',
-  'Login with Bitbucket': 'Bitbucket でログイン',
-  'Login with GitHub': 'GitHub でログイン',
-  'Login with GitLab': 'GitLab でログイン',
-  'Sign in with Google': 'Google でログイン',
+  'Sign in to your account': 'アカウントにサインイン',
+  'Sign in with Bitbucket': 'Bitbucket でサインイン',
+  'Sign in with GitHub': 'GitHub でサインイン',
+  'Sign in with GitLab': 'GitLab でサインイン',
+  'Sign in with Google': 'Google でサインイン',
+  'Sign in with ChatGPT': 'ChatGPT でサインイン',
   'New Password': '新しいパスワード',
   'Or continue with': 'または次で続行',
   'Password is required': 'パスワードは必須です',
@@ -316,6 +317,7 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Sign in': 'サインイン',
   'Sign up': 'サインアップ',
   'Sign up with Bitbucket': 'Bitbucket でサインアップ',
+  'Sign up with ChatGPT': 'ChatGPT でサインアップ',
   'Sign up with GitHub': 'GitHub でサインアップ',
   'Sign up with GitLab': 'GitLab でサインアップ',
   'Sign up with Google': 'Google でサインアップ',
@@ -331,6 +333,12 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Enter the right address and your password. We will send a new verification link there.':
     '正しいメールアドレスとパスワードを入力してください。そのアドレスに新しい確認リンクを送信します。',
   'Wrong email?': 'メールアドレスが間違っていますか?',
+  'This account has no email address yet.':
+    'このアカウントにはメールアドレスがまだ登録されていません。',
+  'Add your email': 'メールアドレスを追加',
+  'Add email': 'メールアドレスを追加',
+  'Your account has no email address yet. Enter one and choose a password. We will send a verification link there.':
+    'アカウントにメールアドレスがまだ登録されていません。メールアドレスを入力し、パスワードを設定してください。そのアドレスに確認リンクを送信します。',
   'Verify your email': 'メールアドレスを確認',
   'Verifying your email': 'メールアドレスを確認中',
   'Welcome back': 'おかえりなさい',
@@ -750,6 +758,7 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'By continuing, you agree to our': '続行すると、次に同意したことになります',
   'Failed to initiate Bitbucket login':
     'Bitbucket ログインの開始に失敗しました',
+  'Failed to initiate ChatGPT login': 'ChatGPT ログインの開始に失敗しました',
   'Failed to initiate GitHub login': 'GitHub ログインの開始に失敗しました',
   'Failed to initiate GitLab login': 'GitLab ログインの開始に失敗しました',
   'Failed to initiate Google login': 'Google ログインの開始に失敗しました',
@@ -1386,7 +1395,6 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     'パスキーでのサインインの有効期限が切れました。もう一度お試しください。',
   'Passkey sign-in is not available right now.':
     '現在、パスキーでのサインインは利用できません。',
-  'This account has been blocked.': 'このアカウントはブロックされています。',
   'Your browser could not use a passkey. Please try again.':
     'ブラウザーでパスキーを使用できませんでした。もう一度お試しください。',
   'For your security, sign in again before changing your passkeys.':

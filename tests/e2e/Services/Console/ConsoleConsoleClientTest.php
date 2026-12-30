@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Console;
 
+use Appwrite\Extend\Exception;
 use Appwrite\Utopia\Response;
 use Appwrite\Utopia\Response\Model\ConsoleVariables;
 use Swoole\Http\Response as SwooleResponse;
@@ -382,5 +383,24 @@ final class ConsoleConsoleClientTest extends Scope
             $this->assertEquals(0, $response['body']['total'], $path);
             $this->assertNotEmpty($response['body'][$key], $path);
         }
+    }
+
+    public function testConsoleWithAdminMode(): void
+    {
+        $this->markTestSkipped();
+
+        /**
+         * Test for SUCCESS
+         */
+        /*
+         $response = $this->client->call(Client::METHOD_GET, '/account', array_merge([
+             'content-type' => 'application/json',
+             'x-appwrite-project' => $this->getProject()['$id'],
+             'x-appwrite-mode' => 'admin',
+         ], $this->getHeaders()));
+
+         $this->assertEquals(400, $response['headers']['status-code']);
+         $this->assertEquals(Exception::GENERAL_BAD_REQUEST, $response['body']['type']);
+         */
     }
 }

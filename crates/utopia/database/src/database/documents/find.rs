@@ -19,8 +19,8 @@ use utopia_query::{CursorDirection, Method, OrderDirection, Value as QValue};
 
 use super::super::{BoxFuture, BoxStream, Database, METADATA, internal_attributes, warning};
 use super::joins::{
-    Joined, assert_join_count, assert_max, batch_size, joined, joined_by_alias, outer_join_id_selections,
-    with_join_authorization,
+    Joined, assert_join_count, assert_max, assert_no_encrypted_selection, batch_size, joined, joined_by_alias,
+    outer_join_id_selections, with_join_authorization,
 };
 use crate::adapter::Find;
 use crate::aggregation::Aggregation;
@@ -106,24 +106,27 @@ impl Database {
             definition,
             queries,
             |hook, q| hook.split_find(definition, q),
-            |q| self.fetch(definition, q, for_permission, false),
+            |q| self.fetch(definition, q, for_permission, false, false),
         )
         .await
     }
 
     /// What [`Database::find`] and [`Database::aggregate`] share
     /// (`fetch()`): `aggregate` is whether the queries must aggregate
-    /// (`aggregate()`) or must not (`find()`). The bulk writes read their
-    /// pages through it under the definition they resolved.
+    /// (`aggregate()`) or must not (`find()`); `for_update` locks the rows
+    /// read until the open transaction ends, read past the query cache. The
+    /// bulk writes read their pages through it under the definition they
+    /// resolved.
     pub(crate) fn fetch<'a>(
         &'a self,
         collection: &'a Collection,
         queries: Vec<Query>,
         for_permission: PermissionType,
         aggregate: bool,
+        for_update: bool,
     ) -> BoxFuture<'a, Result<Vec<Document>>> {
         Box::pin(async move {
-            Ok(self.fetch_documents(collection, queries, for_permission, aggregate, false).await?.documents)
+            Ok(self.fetch_documents(collection, queries, for_permission, aggregate, for_update).await?.documents)
         })
     }
 
@@ -277,7 +280,7 @@ impl Database {
 
         let cursor: Array = match cursor {
             Some(c) => {
-                let c = self.encode(collection, c, true).await?;
+                let c = self.encode_cursor(collection, c, true).await?;
                 let c = self.cast_before(collection, c)?;
                 let c = self.encode_joins(&c, &joined_collections).await?;
                 c.array_copy()
@@ -541,6 +544,8 @@ impl Database {
 
     /// The queries the adapter reads for `aggregate()` and `find()`, and for
     /// `count()` and `sum()` over the same rows (`readQueries()`).
+    ///
+    /// Fails ([`crate::Kind::Query`]) when a distinct read selects an encrypted attribute.
     #[expect(
         clippy::too_many_arguments,
         reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
@@ -558,6 +563,10 @@ impl Database {
         joined_by_alias: &Joined,
         outer_join_ids: &[String],
     ) -> Result<Vec<Query>> {
+        if distinct {
+            assert_no_encrypted_selection(collection, selects, joined_by_alias)?;
+        }
+
         let mut queries: Vec<Query> = selects.to_vec();
         if !outer_join_ids.is_empty() {
             queries.push(Query::select(outer_join_ids.to_vec()));

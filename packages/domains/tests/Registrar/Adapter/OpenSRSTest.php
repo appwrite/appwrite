@@ -164,6 +164,11 @@ XML;
         $stored = $this->nodes($xml, '//item[@key="contact_set"]/dt_assoc/item[@key="owner"]/dt_assoc/item[@key="last_name"]');
         $this->assertCount(1, $stored);
         $this->assertSame($lastName, (string) $stored[0]);
+
+        $this->adapter($client)->transfer('example.net', 'auth-code', contacts: $this->contacts($lastName));
+
+        $stored = $this->nodes($this->parse((string) $client->last()->getBody()), '//item[@key="contact_set"]/dt_assoc/item/dt_assoc/item[@key="last_name"]');
+        $this->assertSame(array_fill(0, 4, $lastName), array_map(strval(...), $stored));
     }
 
     public function testUpdateNameserversEscapesMarkup(): void
@@ -173,9 +178,33 @@ XML;
 
         $this->adapter($client)->updateNameservers('example.net', ['ns1.example.com', $injected]);
 
-        $items = $this->nodes($this->parse((string) $client->last()->getBody()), '//item[@key="add_ns"]/dt_array/item');
+        $items = $this->nodes($this->parse((string) $client->last()->getBody()), '//item[@key="assign_ns"]/dt_array/item');
         $this->assertCount(2, $items);
         $this->assertSame($injected, (string) $items[1]);
+
+        $this->adapter($client)->removeDnssec('example.net');
+        $xml = $this->parse((string) $client->last()->getBody());
+        $this->assertSame('SET_DNSSEC_INFO', (string) $this->nodes($xml, '//item[@key="action"]')[0]);
+        $this->assertSame('example.net', (string) $this->nodes($xml, '//item[@key="attributes"]/dt_assoc/item[@key="domain"]')[0]);
+        $this->assertCount(1, $this->nodes($xml, '//item[@key="dnssec"]/dt_array[not(item)]'));
+
+        $refused = new Client(str_replace('<item key="is_success">1</item>', '<item key="is_success">0</item>', self::RESPONSE));
+        $this->expectException(DomainsException::class);
+        $this->expectExceptionMessage('not confirmed by OpenSRS');
+        $this->adapter($refused)->removeDnssec('example.net');
+    }
+
+    public function testUpdateNameserversReplacesTheSet(): void
+    {
+        $client = new Client(self::RESPONSE);
+
+        $this->adapter($client)->updateNameservers('example.net', ['ns1.appwrite.zone', 'ns2.appwrite.zone']);
+
+        $xml = $this->parse((string) $client->last()->getBody());
+        $this->assertSame('assign', (string) $this->nodes($xml, '//item[@key="op_type"]')[0]);
+        $this->assertCount(0, $this->nodes($xml, '//item[@key="add_ns"]'), 'Adding keeps the previous registrar\'s nameservers');
+        $items = $this->nodes($xml, '//item[@key="assign_ns"]/dt_array/item');
+        $this->assertSame(['ns1.appwrite.zone', 'ns2.appwrite.zone'], array_map(strval(...), $items));
     }
 
     public function testPurchaseRejectsUnknownContactType(): void

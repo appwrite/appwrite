@@ -2,7 +2,7 @@
 use appwrite_core::auth::proofs;
 use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter};
-use appwrite_core::validators::{CustomId, Password, PasswordDictionary, PasswordStrength, Phone, uid};
+use appwrite_core::validators::{CustomId, Password, PasswordDictionary, PasswordStrength, Phone, RoleId, uid};
 use appwrite_core::{Error, Result};
 use serde_json::{Value, json};
 use utopia_emails::EmailValidator;
@@ -28,6 +28,7 @@ macro_rules! string_input {
 }
 
 string_input!(Custom, CustomId, json!({"validator":"CustomId","default":"","injections":["dbForProject"]}));
+string_input!(NewUserId, RoleId, json!({"validator":"CustomId","default":"","injections":["dbForProject"]}));
 string_input!(PasswordInput, Password::default(), json!({"validator":"Password","default":""}));
 string_input!(PhoneInput, Phone::default(), json!({"validator":"Phone","default":""}));
 string_input!(EmailInput, EmailValidator::default(), json!({"validator":"Email","default":""}));
@@ -98,6 +99,36 @@ impl Parameter for NewPassword {
     }
 }
 
+/// An optional text whose validator accepts an empty string.
+pub(crate) struct EmptyText(pub usize);
+impl Input for EmptyText {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "", &Text::with_min(self.0, 0))?.unwrap_or_default())
+    }
+}
+
+impl Parameter for EmptyText {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Text", "max": self.0, "optional": true})
+    }
+}
+
+/// An optional switch that takes booleans only, off by default.
+pub(crate) struct Switch;
+impl Input for Switch {
+    type Output = bool;
+    fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
+        Ok(context.optional(name, json!(false), &Boolean::STRICT)?.as_bool().unwrap_or_default())
+    }
+}
+
+impl Parameter for Switch {
+    fn metadata(&self) -> Value {
+        json!({"default": false, "validator": "Boolean", "optional": true})
+    }
+}
+
 pub(crate) struct OldPassword;
 impl Input for OldPassword {
     type Output = String;
@@ -148,6 +179,13 @@ string_input!(
     json!({"validator":"WhiteList","strict":false,"values":FACTORS,"default":"","enum":{"name":"AuthenticationFactor"}})
 );
 
+const QR_DECISIONS: &[&str] = &["approved", "rejected"];
+string_input!(
+    QrTokenStatus,
+    WhiteList::strict(QR_DECISIONS),
+    json!({"validator":"WhiteList","default":"","values":QR_DECISIONS,"enum":{"name":"QRTokenStatus"}})
+);
+
 pub(crate) struct UniqueUserId;
 impl Input for UniqueUserId {
     type Output = String;
@@ -162,7 +200,7 @@ impl Parameter for UniqueUserId {
     }
 }
 
-pub(crate) struct RedirectUrl(pub bool);
+pub struct RedirectUrl(pub bool);
 impl Input for RedirectUrl {
     type Output = String;
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
@@ -211,6 +249,31 @@ impl Parameter for SessionDuration {
     }
 }
 
+string_input!(
+    IdTokenProvider,
+    WhiteList::new(&["apple", "google", "mock", "mock-unverified"]),
+    json!({
+        "validator": "WhiteList", "default": "",
+        "values": ["apple", "google", "mock", "mock-unverified"],
+        "enum": {"name": "IdTokenProvider", "exclude": ["mock", "mock-unverified"]},
+    })
+);
+
+pub(crate) struct AccessTokenExpiry;
+impl Input for AccessTokenExpiry {
+    type Output = i64;
+    fn read(&self, context: &mut Context, name: &str) -> Result<i64> {
+        let expiry = context.optional(name, json!(0), &Range::new(0, 31_536_000))?;
+        Ok(Range::value(&expiry).unwrap_or_default())
+    }
+}
+
+impl Parameter for AccessTokenExpiry {
+    fn metadata(&self) -> Value {
+        json!({"validator": "Range", "min": 0, "max": 31_536_000, "default": 0, "optional": true})
+    }
+}
+
 pub(crate) struct JwtDuration;
 impl Input for JwtDuration {
     type Output = i64;
@@ -223,5 +286,34 @@ impl Input for JwtDuration {
 impl Parameter for JwtDuration {
     fn metadata(&self) -> Value {
         json!({"validator":"Range","min":0,"max":3600,"default":900,"optional":true})
+    }
+}
+
+/// The JSON form of a credential the browser returned (`PublicKeyCredential.toJSON()`).
+pub(crate) struct Credential;
+impl Input for Credential {
+    type Output = Value;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Value> {
+        context.required(name, &Assoc::default())
+    }
+}
+
+impl Parameter for Credential {
+    fn metadata(&self) -> Value {
+        json!({"validator":"Assoc","default":[]})
+    }
+}
+
+pub(crate) struct PasskeyId;
+impl Input for PasskeyId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "unique()", &CustomId)?.unwrap_or_default())
+    }
+}
+
+impl Parameter for PasskeyId {
+    fn metadata(&self) -> Value {
+        json!({"validator":"CustomId","default":"unique()","optional":true})
     }
 }

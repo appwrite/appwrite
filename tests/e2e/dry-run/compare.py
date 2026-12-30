@@ -174,12 +174,61 @@ def differences(php, rust, prefix=''):
         yield prefix[:-1], f'write={shown(php)} dry run={shown(rust)}'
 
 
-def compared(write, dry):
+# `InvalidFormEncoding` in appwrite_core::unported.
+DECLINED_FORM = 'Form field names and text values must be valid UTF-8.'
+
+
+def error_type(answer):
+    body = answer.get('body')
+    return body.get('type') if isinstance(body, dict) else None
+
+
+def declined_form(record, route):
+    """A QR sign-in whose `url` is not UTF-8. A live Rust API hands the request to PHP; a dry run only
+    says that it would."""
+    if route != 'POST /v1/account/tokens/qr':
+        return False
+    dry = record['dryRun']
+    message = lambda answer: str((answer.get('body') or {}).get('message'))
+    return (record.get('status') == dry.get('status') == 400
+            and error_type(record) == 'general_argument_invalid' and message(record).startswith('Invalid `url` param:')
+            and error_type(dry) == 'general_bad_request' and message(dry) == DECLINED_FORM)
+
+
+def passkey_option(answer, path):
+    value = answer.get('body')
+    for key in ('publicKey', *path):
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+# The values each side draws at random: 32 bytes in base64url.
+DRAWN = {
+    'POST /v1/account/tokens/passkey': [('challenge',)],
+    # The user handle is drawn only while the user has no passkey, else both sides read the stored one.
+    'POST /v1/account/passkeys': [('challenge',), ('user', 'id')],
+}
+
+
+def compared(write, dry, route):
     """The differences between a write's answer and a dry run's, as `(field, what)`."""
     found = []
     if write.get('status') != dry.get('status'):
         found.append(('status', f"write={write.get('status')} dry run={dry.get('status')}"))
     found.extend(differences(Scrub().value(write.get('body')), Scrub().value(dry.get('body')), 'body.'))
+    if write.get('status') != 201 or dry.get('status') != 201:
+        return found
+    for path in DRAWN.get(route, []):
+        field = '.'.join(('body', 'publicKey', *path))
+        values = [passkey_option(answer, path) for answer in (write, dry)]
+        if path != ('challenge',) and values[0] == values[1]:
+            continue
+        found = [(key, what) for key, what in found if key != field]
+        if not all(isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]', value)
+                   for value in values):
+            found.append((field, 'expected 32 bytes in base64url on both sides'))
+        elif values[0] == values[1]:
+            found.append((field, 'expected independently drawn values'))
     return found
 
 
@@ -189,12 +238,18 @@ def lost_race(record, batch, route, prefix):
     won does. It lost when another write of its batch to the same route won with the very answer its
     own dry run gave (that write's dry run matching it), and it was answered otherwise."""
     dry = record['dryRun']
+    # A QR token is decided once, so of concurrent decisions all but one are refused, whoever made
+    # them and however they decided. Their answers name different deciders than the winner's.
+    if (route == 'PATCH /v1/account/tokens/qr/:tokenId/status' and record.get('status') == 401
+            and error_type(record) == 'user_invalid_token' and dry.get('status') == 200):
+        return any(other is not record and other['method'] == record['method'] and other['path'] == record['path']
+                   and other.get('status') == 200 and not compared(other, other['dryRun'], route) for other in batch)
     for other in batch:
         if other is record or other['method'] != record['method']:
             continue
         if route_of(other['method'], other['path'], prefix) != route:
             continue
-        if not compared(other, dry) and not compared(other, other['dryRun']):
+        if not compared(other, dry, route) and not compared(other, other['dryRun'], route):
             return record.get('status') != dry.get('status')
     return False
 
@@ -284,7 +339,10 @@ def pairs(arguments):
                 continue
             for kind in ('database', 'queues', 'pubsub'):
                 effects[kind] += len(dry['effects'].get(kind) or [])
-        found = compared(record, dry)
+        if declined_form(record, route):
+            row['allowed'] += 1
+            continue
+        found = compared(record, dry, matched)
         if found and lost_race(record, batches.get(record.get('batch'), []), matched, arguments.prefix):
             if allowlist.allows(route, condition='raced'):
                 row['allowed'] += 1

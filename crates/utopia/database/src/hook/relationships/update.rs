@@ -199,7 +199,9 @@ impl Relationships {
 
                 self.in_write(
                     collection.id(),
-                    self.update_value(
+                    // Boxed: inline, unoptimized builds copy it into every layer, which overflowed a worker's
+                    // stack with an update inside another transaction
+                    Box::pin(self.update_value(
                         &db,
                         collection,
                         &related_collection,
@@ -208,7 +210,7 @@ impl Relationships {
                         value,
                         old_value,
                         old_id,
-                    ),
+                    )),
                 )
                 .await?;
             }

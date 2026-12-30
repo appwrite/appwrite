@@ -15,11 +15,16 @@ use lru::LruCache;
 use php_std::json::Flags;
 use php_std::value as php;
 use serde_json::{Map, Value};
+use utopia_database::adapter::pool::Pooled;
+use utopia_database::database::METADATA;
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, PermissionType};
 
 use super::documents::{Attributes, entries, json_fields};
+use super::loads::Loads;
 use crate::Result;
+use crate::error::{ErrorType, POOL_EXHAUSTED};
+use crate::platform::DatabaseFailure;
 
 /// The onboarding stages (`app/config/onboarding.json`).
 pub const ONBOARDING: &[&str] = &[
@@ -415,9 +420,11 @@ impl Project {
     }
 
     /// The project in queue messages (PHP's `ProjectContext::toArray()`):
-    /// its main fields, the empty ones left out.
+    /// its main fields, the ones that name an environment and its readers, the empty ones left out.
     pub fn message_payload(&self) -> Value {
         let created = self.created_at.map(|d| d.format_tz()).unwrap_or_default();
+        let parent_id = self.document.string_or_empty("parentId");
+        let environment_id = self.document.string_or_empty("environmentId");
         let fields = [
             ("$id", self.id.as_str()),
             ("$sequence", self.sequence.as_str()),
@@ -426,14 +433,20 @@ impl Project {
             ("$createdAt", created.as_str()),
             ("region", self.region.as_str()),
             ("database", self.database.as_str()),
+            ("parentInternalId", self.parent_internal_id.as_deref().unwrap_or("")),
+            ("parentId", parent_id.as_str()),
+            ("environmentId", environment_id.as_str()),
         ];
-        Value::Object(
-            fields
-                .into_iter()
-                .filter(|(_, v)| !v.is_empty())
-                .map(|(k, v)| (k.to_owned(), Value::String(v.to_owned())))
-                .collect(),
-        )
+        let mut payload: Map<String, Value> = fields
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, v)| (k.to_owned(), Value::String(v.to_owned())))
+            .collect();
+        let readers = self.read_roles();
+        if !readers.is_empty() {
+            payload.insert("readPermissions".to_owned(), readers.into());
+        }
+        Value::Object(payload)
     }
 
     /// The project in usage messages.
@@ -465,7 +478,8 @@ impl From<&Document> for Project {
             apis: json_or_empty("apis"),
             auths: json_or_empty("auths"),
             onboarding: match d.get("onboarding") {
-                None => Some(Map::new()),
+                // PHP: `getAttribute('onboarding', [])`, whose default also replaces a null.
+                None | Some(utopia_database::Value::Null) => Some(Map::new()),
                 Some(_) => json_fields(d, "onboarding"),
             },
             keys: d.nested("keys").into_iter().map(Key::from).collect(),
@@ -540,6 +554,8 @@ pub fn map_platform_type(kind: &str) -> String {
 const L1_MAX_AGE: Duration = Duration::from_secs(30);
 const L1_MAX_ENTRIES: usize = 10_000;
 
+type ConnectionPool = utopia_pools::Pool<Pooled, utopia_pools::Channel<Pooled>>;
+
 /// In-process entry: generation seen, load time, project.
 type L1Entry = (String, Instant, Arc<Project>);
 
@@ -547,20 +563,52 @@ type L1Entry = (String, Instant, Arc<Project>);
 /// ordered by load time.
 pub struct ProjectStore {
     l1: Mutex<LruCache<String, L1Entry>>,
+    loads: Loads<Result<Option<Arc<Project>>>>,
+    /// The platform's connections, whose timeout bounds a request's wait.
+    pool: Option<ConnectionPool>,
     console: Arc<Project>,
 }
 
 impl ProjectStore {
     pub fn new(region: &str) -> Self {
+        Self::with_console(Project::console(region))
+    }
+
+    fn with_console(console: Project) -> Self {
+        // Check only at store startup. Unknown project requests also build a Console template.
+        if let Some(settings) = console.oauth_providers.as_object() {
+            for (name, value) in settings {
+                let Some(provider) = name.strip_suffix("Appid") else { continue };
+                let secret = settings.get(&format!("{provider}Secret")).and_then(Value::as_str);
+                if value.as_str().is_some_and(|id| !id.is_empty()) && secret.is_none_or(str::is_empty) {
+                    tracing::error!(provider, "Console OAuth2 provider has an app ID but no secret");
+                }
+            }
+        }
         let capacity = NonZeroUsize::new(L1_MAX_ENTRIES).unwrap_or(NonZeroUsize::MIN);
-        Self { l1: Mutex::new(LruCache::new(capacity)), console: Arc::new(Project::console(region)) }
+        Self {
+            l1: Mutex::new(LruCache::new(capacity)),
+            // Each request has its own time to wait for a connection, so another's end is not its own.
+            loads: Loads::new(|answer| {
+                answer.as_ref().is_err_and(|e| e.database_failure() == Some(DatabaseFailure::PoolExhausted))
+            }),
+            pool: None,
+            console: Arc::new(console),
+        }
+    }
+
+    /// The store with the platform's `pool`, without which requests share no load.
+    pub fn with_pool(mut self, pool: ConnectionPool) -> Self {
+        self.pool = Some(pool);
+        self
     }
 
     pub fn console(&self) -> Arc<Project> {
         self.console.clone()
     }
 
-    /// Fetches a project by id (`None` when it does not exist).
+    /// Fetches a project by id (`None` when it does not exist). Requests that need the same
+    /// project at once share its load, keys, platforms and webhooks included ([`Loads`]).
     pub async fn get(&self, platform: &Database, id: &str) -> Result<Option<Arc<Project>>> {
         if id.is_empty() || id == Project::CONSOLE {
             return Ok(Some(self.console.clone()));
@@ -583,14 +631,42 @@ impl ProjectStore {
         {
             return Ok(Some(hit));
         }
-        let Some(project) = load(platform, id).await? else {
-            return Ok(None);
+        let load = async {
+            let project = load(platform, id).await?.map(Arc::new);
+            if let (Some(generation), Some(project)) = (&generation, &project) {
+                self.l1_put(id, generation, project.clone());
+            }
+            Ok(project)
         };
-        let project = Arc::new(project);
-        if let Some(generation) = generation {
-            self.l1_put(id, &generation, project.clone());
-        }
-        Ok(Some(project))
+        // A dry run records what its own load does to the cache.
+        let Some(pool) = self.pool.as_ref().filter(|_| crate::shadow::dry_run().is_none()) else {
+            return load.await;
+        };
+        // The platform is read from its primary. A replica's answer must not be shared: a caller may
+        // be bound to the primary.
+        let kept = || self.l1_get(id, generation.as_deref()?).map(|project| Ok(Some(project)));
+        // Waiting for the loads of others, for their reads of the same document and for connections
+        // ends here.
+        let deadline = Instant::now() + Duration::from_secs_f64(pool.timeout().min(1e9)) * 2;
+        // A shared load cannot use a read started before the other callers arrived.
+        let load = utopia_cache::ReadAhead::scope(load);
+        utopia_pools::until(deadline, async {
+            let definition = if utopia_cache::ReadAhead::active() {
+                Some(platform.cache_base_keys(METADATA, Some("projects")).await?.1)
+            } else {
+                None
+            };
+            let answer = self.loads.share(id, deadline, kept, load).await;
+            // A fill in the shared load cannot clear an earlier miss in this caller's scope.
+            // Discard both reads even if the load failed after filling only the definition.
+            if let Some(definition) = definition {
+                let cache = platform.cache();
+                cache.forget_ahead(&definition);
+                cache.forget_ahead(&document_key);
+            }
+            answer.unwrap_or_else(|| Err(waited()))
+        })
+        .await
     }
 
     /// The copy of project `id` kept in process, whatever its generation and age: a guess at
@@ -632,6 +708,13 @@ impl ProjectStore {
     }
 }
 
+/// The error of a request that waited for the loads of others until its deadline: answered as a wait
+/// for a connection is, and logged apart from it.
+fn waited() -> crate::Error {
+    tracing::warn!("shared project load wait timed out");
+    crate::Error::with_code(ErrorType::Custom(&POOL_EXHAUSTED), "Shared project load wait timed out", 500)
+}
+
 /// Drops the entries loaded [`L1_MAX_AGE`] or longer before `now`: the oldest
 /// ones, as entries are kept in load order.
 fn expire(l1: &mut LruCache<String, L1Entry>, now: Instant) {
@@ -645,6 +728,44 @@ fn expire(l1: &mut LruCache<String, L1Entry>, now: Instant) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incomplete_console_provider_logs_once_at_store_startup_without_credentials() {
+        #[derive(Clone, Default)]
+        struct Captured(Arc<Mutex<Vec<u8>>>);
+
+        impl std::io::Write for Captured {
+            fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buffer);
+                Ok(buffer.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let output = Captured::default();
+        let writer = output.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        tracing::subscriber::with_default(subscriber, || {
+            let mut console = Project::console("default");
+            console.oauth_providers = serde_json::json!({
+                "githubAppid": "fixture-id", "githubSecret": "",
+                "googleAppid": "fixture-id", "googleSecret": "fixture-secret",
+                "gitlabAppid": "", "gitlabSecret": "",
+            });
+            let store = ProjectStore::with_console(console);
+            for _ in 0..2 {
+                let _ = store.console();
+                let _ = Project::empty();
+            }
+        });
+        let log = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(log.lines().count(), 1);
+        assert!(log.contains("ERROR") && log.contains("github"));
+        assert!(!log.contains("fixture"));
+    }
 
     #[test]
     fn the_l1_drops_entries_past_their_max_age() {

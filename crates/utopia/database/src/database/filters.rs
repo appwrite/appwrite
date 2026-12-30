@@ -33,13 +33,31 @@ const INDEPENDENT_DECODES_AT_ONCE: usize = 8;
 /// database's own filters ([`crate::filter::Codec`]) take precedence.
 #[async_trait]
 pub trait Filter: Send + Sync {
-    /// The value to store for `value` (`fn ($value, Document $document,
-    /// Database $database)`).
-    async fn encode(&self, value: Value, document: &Document, database: &Database) -> Result<Value>;
+    /// The value to store for `value` of `attribute`, in the collection with id
+    /// `collection` (`fn ($value, Document $document, Database $database,
+    /// string $attribute, string $collection)`). `document` does not always
+    /// name its collection: a bulk update's is shared by every row it matches.
+    async fn encode(
+        &self,
+        value: Value,
+        document: &Document,
+        database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value>;
 
-    /// The value to read for the stored `value` of `attribute` (`fn ($value,
-    /// Document $document, Database $database, string $attribute)`).
-    async fn decode(&self, value: Value, document: &Document, database: &Database, attribute: &str) -> Result<Value>;
+    /// The value to read for the stored `value` of `attribute`, in the
+    /// collection with id `collection` (`fn ($value, Document $document,
+    /// Database $database, string $attribute, string $collection)`), a join's
+    /// own for its values and groups.
+    async fn decode(
+        &self,
+        value: Value,
+        document: &Document,
+        database: &Database,
+        attribute: &str,
+        _collection: &str,
+    ) -> Result<Value>;
 
     /// What cache keys carry for this filter, so a changed filter misses
     /// entries written with the old one: `"<encode>:<decode>"`, each part
@@ -167,17 +185,59 @@ impl Database {
     /// Fails ([`crate::Kind::NotFound`]) for an unknown filter (`Filter:
     /// <name> not found`), and ([`crate::Kind::Database`]) with a filter's
     /// message when it fails.
-    pub async fn encode(
+    pub async fn encode(&self, collection: &Collection, document: Document, apply_defaults: bool) -> Result<Document> {
+        self.encode_inner(collection, document, apply_defaults, &[], false).await
+    }
+
+    /// [`Database::encode`], leaving attributes in `skip_encode` untouched (used by
+    /// `update_document` so unmodified attributes whose filters were skipped on read stay as
+    /// stored instead of being re-encoded or failing on unregistered filters).
+    pub(crate) async fn encode_skipping(
+        &self,
+        collection: &Collection,
+        document: Document,
+        apply_defaults: bool,
+        skip_encode: &[String],
+    ) -> Result<Document> {
+        self.encode_inner(collection, document, apply_defaults, skip_encode, false).await
+    }
+
+    /// [`Database::encode`] for a `find()` cursor document: skips filters that [`Database::decode`]
+    /// skipped under the current [`Database::is_filtering`] and [`Database::filter_exclusions`]
+    /// settings so a document returned by `find()` can be handed straight back to
+    /// `Query::cursor_after` / `Query::cursor_before` without double-encoding raw values or failing
+    /// on unregistered filters.
+    pub(crate) async fn encode_cursor(
+        &self,
+        collection: &Collection,
+        document: Document,
+        apply_defaults: bool,
+    ) -> Result<Document> {
+        self.encode_inner(collection, document, apply_defaults, &[], true).await
+    }
+
+    async fn encode_inner(
         &self,
         collection: &Collection,
         mut document: Document,
         apply_defaults: bool,
+        skip_encode: &[String],
+        respect_filter_settings: bool,
     ) -> Result<Document> {
         let attributes = collection.attributes_with(self.internal_attributes())?;
         let mut known: Vec<&str> = Vec::with_capacity(attributes.len());
+        let filtering = !respect_filter_settings || self.is_filtering();
+        let excluded: Vec<String> = if respect_filter_settings && filtering {
+            self.filter_exclusions().map(|e| e.iter().map(|(n, _)| n.clone()).collect()).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         for attribute in &attributes {
             let key = attribute.key.as_str();
             known.push(key);
+            if skip_encode.iter().any(|skipped| skipped == key) {
+                continue;
+            }
             let exists = document.has(key);
             let value = if exists { document.raw(key).cloned().unwrap_or(Value::Null) } else { Value::Null };
 
@@ -211,7 +271,8 @@ impl Database {
                 continue;
             }
             let mut value = value;
-            if !attribute.filters.is_empty()
+            if filtering
+                && !attribute.filters.is_empty()
                 && let Value::Array(nodes) = &mut value
             {
                 let keys: Vec<ArrayKey> = nodes.keys().map(|k| k.to_owned()).collect();
@@ -221,7 +282,9 @@ impl Database {
                         continue;
                     }
                     for filter in &attribute.filters {
-                        node = self.encode_attribute(filter, node, &document).await?;
+                        if !excluded.contains(filter) {
+                            node = self.encode_attribute(filter, node, &document, key, collection.id()).await?;
+                        }
                     }
                     nodes.set(k, node);
                 }
@@ -345,7 +408,7 @@ impl Database {
         let mut filtered_values: Vec<(String, Value)> = Vec::new();
         let mut decoded_ahead = match ahead {
             Some(ahead) => ahead,
-            None => self.decode_independent(&attributes, &document, selections, false).await,
+            None => self.decode_independent(collection.id(), &attributes, &document, selections, false).await,
         };
 
         for attribute in attributes {
@@ -390,7 +453,9 @@ impl Database {
                             if !off.contains(filter) {
                                 node = match decoded_ahead.iter().position(|(k, _)| k == key) {
                                     Some(at) => decoded_ahead.swap_remove(at).1?,
-                                    None => self.decode_attribute(filter, node, &document, key).await?,
+                                    None => {
+                                        self.decode_attribute(filter, node, &document, key, collection.id()).await?
+                                    }
                                 };
                             }
                         }
@@ -439,7 +504,7 @@ impl Database {
     ) -> Option<Vec<(String, Result<Value>)>> {
         let all = collection.attributes().ok()?;
         let attributes: Vec<&Attribute> = all.iter().filter(|a| a.relationship.is_none()).collect();
-        let ahead = self.decode_independent(&attributes, identity, selections, true).await;
+        let ahead = self.decode_independent(collection.id(), &attributes, identity, selections, true).await;
         (!ahead.is_empty()).then_some(ahead)
     }
 
@@ -468,6 +533,7 @@ impl Database {
     /// finds no branch free, or inside a transaction (one connection serves it).
     async fn decode_independent(
         &self,
+        collection: &str,
         attributes: &[&Attribute],
         document: &Document,
         selections: &[String],
@@ -517,7 +583,7 @@ impl Database {
         let decode = |at: usize| {
             let (key, filter) = ahead[at];
             let value = document.get(key).cloned().unwrap_or(Value::Null);
-            async move { (at, self.decode_attribute(filter, value, document, key).await) }
+            async move { (at, self.decode_attribute(filter, value, document, key, collection).await) }
         };
         // A decode starts as soon as any running one ends, not only when the first one
         // still running does: a slow sub-query holds back no other.
@@ -578,7 +644,7 @@ impl Database {
             let mut data = row;
             data.set(ArrayKey::Str(Str::from(document::COLLECTION)), Value::Str(Str::from(collection.id())));
             let joined = Document::from_row(data)?;
-            let joined = self.encode(collection, joined, false).await?;
+            let joined = self.encode_cursor(collection, joined, false).await?;
             let joined = self.cast_before(collection, joined)?;
             for key in &keys {
                 encoded.put(format!("{alias}.{key}"), joined.raw(key).cloned().unwrap_or(Value::Null));
@@ -640,7 +706,14 @@ impl Database {
     ///
     /// Fails ([`crate::Kind::NotFound`]) for an unknown filter, and
     /// ([`crate::Kind::Database`]) with a filter's message when it fails.
-    pub(crate) async fn encode_attribute(&self, name: &str, value: Value, document: &Document) -> Result<Value> {
+    pub(crate) async fn encode_attribute(
+        &self,
+        name: &str,
+        value: Value,
+        document: &Document,
+        attribute: &str,
+        collection: &str,
+    ) -> Result<Value> {
         let codec = self.settings().codecs.clone();
         if let Some(codecs) = codec {
             let codec = codecs.read().unwrap_or_else(|e| e.into_inner()).get(name).cloned();
@@ -649,7 +722,7 @@ impl Database {
             }
         }
         match Self::global_filter(name) {
-            Some(filter) => filter.encode(value, document, self).await.map_err(wrap),
+            Some(filter) => filter.encode(value, document, self, attribute, collection).await.map_err(wrap),
             None => Err(Error::not_found(format!("Filter: {name} not found"))),
         }
     }
@@ -663,6 +736,7 @@ impl Database {
         value: Value,
         document: &Document,
         attribute: &str,
+        collection: &str,
     ) -> Result<Value> {
         let codec = self.settings().codecs.clone();
         if let Some(codecs) = codec {
@@ -672,7 +746,7 @@ impl Database {
             }
         }
         match Self::global_filter(name) {
-            Some(filter) => filter.decode(value, document, self, attribute).await,
+            Some(filter) => filter.decode(value, document, self, attribute, collection).await,
             None => Err(Error::not_found(format!("Filter \"{name}\" not found for attribute \"{attribute}\""))),
         }
     }
@@ -923,7 +997,7 @@ struct JsonFilter;
 
 #[async_trait]
 impl Filter for JsonFilter {
-    async fn encode(&self, value: Value, _: &Document, _: &Database) -> Result<Value> {
+    async fn encode(&self, value: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
         let value = match value {
             Value::Ext(Ext::Document(d)) => Value::Array(d.array_copy()),
             other => other,
@@ -934,7 +1008,7 @@ impl Filter for JsonFilter {
         })
     }
 
-    async fn decode(&self, value: Value, _: &Document, _: &Database, _: &str) -> Result<Value> {
+    async fn decode(&self, value: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
         let Value::Str(s) = &value else {
             return Ok(value);
         };
@@ -970,7 +1044,7 @@ struct DatetimeFilter;
 
 #[async_trait]
 impl Filter for DatetimeFilter {
-    async fn encode(&self, value: Value, _: &Document, _: &Database) -> Result<Value> {
+    async fn encode(&self, value: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
         let Value::Str(s) = &value else {
             return Ok(value);
         };
@@ -980,7 +1054,7 @@ impl Filter for DatetimeFilter {
         })
     }
 
-    async fn decode(&self, value: Value, _: &Document, _: &Database, _: &str) -> Result<Value> {
+    async fn decode(&self, value: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
         let text = match &value {
             Value::Null => return Ok(Value::Null),
             Value::Str(s) => String::from_utf8_lossy(s.as_bytes()).into_owned(),
@@ -1003,7 +1077,14 @@ struct SpatialFilter(ColumnType, u32, u32);
 
 #[async_trait]
 impl Filter for SpatialFilter {
-    async fn encode(&self, value: Value, _: &Document, database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _: &Document,
+        database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         if !matches!(value, Value::Array(_)) {
             return Ok(value);
         }
@@ -1017,7 +1098,14 @@ impl Filter for SpatialFilter {
         }
     }
 
-    async fn decode(&self, value: Value, _: &Document, database: &Database, _: &str) -> Result<Value> {
+    async fn decode(
+        &self,
+        value: Value,
+        _: &Document,
+        database: &Database,
+        _: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let bytes = match &value {
             Value::Null => return Ok(Value::Null),
             Value::Str(s) => s.as_bytes().to_vec(),
@@ -1039,7 +1127,7 @@ struct VectorFilter;
 
 #[async_trait]
 impl Filter for VectorFilter {
-    async fn encode(&self, value: Value, _: &Document, _: &Database) -> Result<Value> {
+    async fn encode(&self, value: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
         let Value::Array(a) = &value else {
             return Ok(value);
         };
@@ -1050,7 +1138,7 @@ impl Filter for VectorFilter {
         Ok(json_encode(&Value::Array(floats)))
     }
 
-    async fn decode(&self, value: Value, _: &Document, _: &Database, _: &str) -> Result<Value> {
+    async fn decode(&self, value: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
         let text = match &value {
             Value::Null => return Ok(Value::Null),
             Value::Str(s) => s.as_bytes().to_vec(),
@@ -1076,14 +1164,14 @@ struct ObjectFilter;
 
 #[async_trait]
 impl Filter for ObjectFilter {
-    async fn encode(&self, value: Value, _: &Document, _: &Database) -> Result<Value> {
+    async fn encode(&self, value: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
         Ok(match value {
             Value::Array(_) | Value::Object(_) => json_encode(&value),
             other => other,
         })
     }
 
-    async fn decode(&self, value: Value, _: &Document, _: &Database, _: &str) -> Result<Value> {
+    async fn decode(&self, value: Value, _: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
         let Value::Str(s) = &value else {
             return Ok(value);
         };

@@ -60,6 +60,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         if existing.verified == Some(true) {
             return Err(Error::new(ErrorType::UserAuthenticatorAlreadyVerified));
         }
+        context.commit();
         db.delete_document("authenticators", &existing.id).await?;
     }
     let uri = totp::provisioning_uri(&secret, &label, &issuer)?;
@@ -72,6 +73,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     authenticator.put("verified", Value::Bool(false));
     authenticator.put("data", Value::from_json(&json!({ "secret": secret })));
     authenticator.put("$permissions", owner_permissions(&user.id));
+    context.commit();
     db.create_document("authenticators", authenticator).await?;
     db.purge_cached_document("users", &user.id).await?;
 

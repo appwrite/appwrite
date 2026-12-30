@@ -19,7 +19,7 @@ final class ExecutionReplayTest extends Scope
 
     public function testImmediateExecutionReplay(): void
     {
-        $fixture = \json_decode((string) \file_get_contents(__DIR__ . '/../Services/Functions/async-job.json'), true, flags: JSON_THROW_ON_ERROR);
+        $fixture = \json_decode((string) \file_get_contents(__DIR__ . '/../Support/Functions/async-job.json'), true, flags: JSON_THROW_ON_ERROR);
         $project = $this->getProject();
         $shadow = \curl_init('http://appwrite-rust-shadow/v1/functions/fn1/executions');
         $this->assertNotFalse($shadow);

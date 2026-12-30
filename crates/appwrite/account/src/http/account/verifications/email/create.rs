@@ -90,6 +90,6 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             heading: true,
         },
     )?;
-    context.enqueue_mail(&mail).await;
+    context.enqueue_mail_required(&mail).await?;
     Ok(respond(context, &token, Some(&secret), "", true))
 }

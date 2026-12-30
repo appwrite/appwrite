@@ -5,7 +5,7 @@ use appwrite_core::database::{
     documents::{self, Team, User},
     unique_id,
 };
-use appwrite_core::platform::params::CustomId;
+use appwrite_core::platform::params::RoleId;
 use appwrite_core::platform::{ActionContext, Audit, Route};
 use appwrite_core::response::TeamModel;
 use appwrite_core::{Error, ErrorType, Result, params};
@@ -14,7 +14,7 @@ use crate::WRITE;
 use crate::http::write::{OwnerRoles, TeamName};
 
 params! { Params {
-    team_id: param!("teamId", CustomId, "Team ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+    team_id: param!("teamId", RoleId, "Team ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
     name: param!("name", TeamName, "Team name. Max length: 128 chars."),
     roles: param!("roles", OwnerRoles, "Array of strings. Use this param to set the roles in the team for the user who created it. The default role is **owner**. A role can be any string. Learn more about [roles and permissions](https://appwrite.io/docs/permissions). Maximum of 100 roles are allowed, each 81 characters long."),
 } }

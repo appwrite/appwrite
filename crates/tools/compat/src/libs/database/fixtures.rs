@@ -41,6 +41,7 @@ const FILTERS: &[(&str, &str)] = &[
     ("operator_double_decode", "operatorDoubleDecode"),
     ("joinedSeal", "joinedSeal"),
     ("nsSliceAuthorSpy", "nsSliceAuthorSpy"),
+    ("jsonOrFalse", "jsonOrFalse"),
 ];
 
 /// The fixtures every `db.open` registers, under their own names
@@ -174,7 +175,14 @@ fn data_of(payload: &Value) -> Option<Value> {
 
 #[async_trait]
 impl Filter for FixtureFilter {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> utopia_database::Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> utopia_database::Result<Value> {
         log(json!({"filter": self.name, "call": "encode"}));
         Ok(match self.prefix {
             "encrypt" => {
@@ -204,6 +212,10 @@ impl Filter for FixtureFilter {
                 }
                 _ => value,
             },
+            "jsonOrFalse" => match &value {
+                Value::Null | Value::Str(_) => value,
+                _ => json_encode(&value),
+            },
             _ => value,
         })
     }
@@ -214,6 +226,7 @@ impl Filter for FixtureFilter {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> utopia_database::Result<Value> {
         log(json!({"filter": self.name, "call": "decode"}));
         Ok(match self.prefix {
@@ -261,6 +274,13 @@ impl Filter for FixtureFilter {
                 Some(data) => b64_decode(&data, true),
                 None => value,
             },
+            "jsonOrFalse" => match &value {
+                Value::Str(_) => match json_decode_assoc(&value) {
+                    Value::Null => Value::Bool(false),
+                    decoded => decoded,
+                },
+                _ => value,
+            },
             _ => value,
         })
     }
@@ -282,7 +302,14 @@ pub struct CallbackFilter {
 
 #[async_trait]
 impl Filter for CallbackFilter {
-    async fn encode(&self, value: Value, document: &Document, _database: &Database) -> utopia_database::Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> utopia_database::Result<Value> {
         self.encode
             .value(vec![codec::encode(&value), codec::encode_document(document), json!({"$database": true})])
             .await
@@ -294,6 +321,7 @@ impl Filter for CallbackFilter {
         document: &Document,
         _database: &Database,
         attribute: &str,
+        _collection: &str,
     ) -> utopia_database::Result<Value> {
         self.decode
             .value(vec![

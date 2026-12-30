@@ -2314,6 +2314,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Failed to disconnect installation': 'インストールの切断に失敗しました',
   'Failed to load DNS instructions. Please try again.':
     'DNS 手順の読み込みに失敗しました。再試行してください。',
+  'The resource counts could not be loaded. You can still start the migration.':
+    'リソース数を読み込めませんでした。移行はこのまま開始できます。',
   'Failed to load report': 'レポートの読み込みに失敗しました',
   'Failed to retry verification': '検証の再試行に失敗しました',
   'Failed to rotate secret': 'シークレットのローテーションに失敗しました',
@@ -4729,6 +4731,40 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Target is in a denied network': '対象が拒否されたネットワーク内にあります',
   'Timed out': 'タイムアウトしました',
   'A rule matched': 'ルールに一致しました',
+  'Returned {code}': '{code} が返されました',
+  'Returned {code}, expected {expected}':
+    '{code} が返されました (想定: {expected})',
+  'Unexpected status code, expected {expected}':
+    '想定外のステータスコード (想定: {expected})',
+  'Unexpected answer, expected {expected}': '想定外の応答 (想定: {expected})',
+  'Look for this request in your logs at the time of the check.':
+    'チェック時刻のログで、このリクエストを確認してください。',
+  'The request was refused. Check whether a firewall, rate limit or login blocks requests with the user agent Appwrite-Monitors/1.0.':
+    'リクエストが拒否されました。ファイアウォール、レート制限、ログインが、ユーザーエージェント Appwrite-Monitors/1.0 のリクエストをブロックしていないか確認してください。',
+  'The server reported an error. Look for this request in your logs at the time of the check.':
+    'サーバーがエラーを返しました。チェック時刻のログで、このリクエストを確認してください。',
+  'Check that the URL and method are still right and that the page still exists.':
+    'URL とメソッドが正しいか、ページがまだ存在するか確認してください。',
+  'If this status is fine, add it to the statuses the monitor expects.':
+    'このステータスで問題なければ、モニターが想定するステータスに追加してください。',
+  "Check that the domain's DNS record exists and its nameservers answer.":
+    'ドメインの DNS レコードが存在し、ネームサーバーが応答しているか確認してください。',
+  'Compare the DNS record with the answer the monitor expects. A recent change can take time to spread.':
+    'DNS レコードと、モニターが想定する応答を比べてください。最近の変更は反映に時間がかかることがあります。',
+  'Check that the server is running and that its firewall allows connections on this port.':
+    'サーバーが稼働しており、ファイアウォールがこのポートへの接続を許可しているか確認してください。',
+  'Check that the certificate is valid and covers this hostname.':
+    '証明書が有効で、このホスト名を対象としているか確認してください。',
+  'Renew the certificate, or check why its automatic renewal has not run.':
+    '証明書を更新するか、自動更新が実行されていない理由を確認してください。',
+  "Look for this session in the mail server's logs at the time of the check.":
+    'チェック時刻のメールサーバーのログで、このセッションを確認してください。',
+  'Monitors cannot reach private or reserved addresses. Use a public address.':
+    'モニターはプライベートアドレスや予約済みアドレスに接続できません。パブリックアドレスを使用してください。',
+  "The target did not finish answering within the monitor's timeout. Look for slow requests at the time of the check.":
+    '対象がモニターのタイムアウト内に応答を完了しませんでした。チェック時刻の遅いリクエストを確認してください。',
+  "Compare the check with the rules in the monitor's settings.":
+    'チェック結果と、モニターの設定にあるルールを比べてください。',
   '30 seconds': '30 秒',
   '1 minute': '1 分',
   '5 seconds': '5 秒',

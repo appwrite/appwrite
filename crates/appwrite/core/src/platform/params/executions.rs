@@ -1,13 +1,13 @@
-//! Request services for execution reads and creation. Preserve the distinction between an
-//! account key and a project key when selecting the user forwarded to a function.
+//! Request services for execution reads and creation.
 
 use super::ActionContext;
-use crate::auth::{KeyType, execution_session};
+use crate::auth::execution_session;
 use crate::database::documents::User;
 use serde_json::Value;
 
 impl ActionContext<'_> {
-    pub fn execution_store(&self) -> &crate::executions::Store {
+    /// The ClickHouse of the executions, or why there is none.
+    pub fn executions(&self) -> &Result<utopia_clickhouse::Client, String> {
         &self.0.state.executions
     }
 
@@ -32,8 +32,9 @@ impl ActionContext<'_> {
         }));
     }
 
+    /// The user a function runs for: the one the request signed in as, whatever key it sends too.
     pub fn execution_user(&self) -> Option<&User> {
-        self.roles_user().filter(|_| self.0.key.as_ref().is_none_or(|key| key.kind == KeyType::Account))
+        self.user()
     }
 
     pub fn execution_jwt(&self, user: &User, lifetime: i64) -> String {
@@ -59,12 +60,12 @@ impl ActionContext<'_> {
         &self.0.state.publisher
     }
 
+    /// Keeps the status a synchronous execution ended with for [`crate::platform::Hooks::measure`].
+    pub fn execution_ended(&mut self, status: &'static str) {
+        self.0.extensions.insert(crate::platform::ExecutionStatus(status));
+    }
+
     pub fn execution_publish_failed(&self, step: &'static str) {
-        tracing::error!(step, "execution publish failed");
-        self.0
-            .state
-            .telemetry
-            .counter("functions.execution.publish.failures", None, None)
-            .add(1, &[("step", utopia_telemetry::Value::from(step))]);
+        self.0.state.execution_publish_failed(step);
     }
 }

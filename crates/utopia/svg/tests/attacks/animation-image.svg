@@ -1,0 +1,2 @@
+<!-- An animation that loads an image -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><image width="9" height="9" href="data:image/png;base64,iVBORw0KGgo="><set attributeName="href" to="//evil.test/a.png"/></image></svg>

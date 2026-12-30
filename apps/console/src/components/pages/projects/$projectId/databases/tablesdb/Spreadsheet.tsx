@@ -1533,6 +1533,7 @@ function RowEditDrawer({
         .filter((key): key is string => Boolean(key && !key.startsWith('$'))),
     )
     const missingRequiredFields: string[] = []
+    const invalidNumberFields: string[] = []
 
     columns.forEach((col) => {
       const columnInfo = col as Record<string, unknown>
@@ -1547,6 +1548,15 @@ function RowEditDrawer({
 
       const fieldKey = String(colKey)
       const currentValue = payload[fieldKey]
+      // A minus with no digits yet stays in the form as text.
+      if (
+        columnInfo.type === 'bigint' &&
+        (currentValue === '-' ||
+          (Array.isArray(currentValue) && currentValue.includes('-')))
+      ) {
+        invalidNumberFields.push(fieldKey)
+        return
+      }
       const fieldType = getFieldType(
         fieldKey,
         currentValue as string | number | bigint | boolean | unknown[] | null,
@@ -1597,6 +1607,13 @@ function RowEditDrawer({
 
     if (missingRequiredFields.length > 0) {
       toast.error(`${t('Required fields')}: ${missingRequiredFields.join(', ')}`)
+      return
+    }
+
+    if (invalidNumberFields.length > 0) {
+      toast.error(
+        `${t('Enter a valid number')}: ${invalidNumberFields.join(', ')}`,
+      )
       return
     }
 
@@ -2083,6 +2100,7 @@ function RowEditDrawer({
                                         ? null
                                         : fieldType === 'bigint'
                                           ? (() => {
+                                              if (e.target.value === '-') return '-'
                                               try {
                                                 return BigInt(e.target.value)
                                               } catch {
@@ -2255,7 +2273,6 @@ function RowEditDrawer({
                                                     autoFocus={
                                                       shouldFocus && index === 0
                                                     }
-                                                    disabled={isNull}
                                                     onFocus={focusGuard}
                                                     onChange={(e) => {
                                                       const v = e.target.value
@@ -2267,6 +2284,7 @@ function RowEditDrawer({
                                                           : colType ===
                                                               'bigint'
                                                             ? (() => {
+                                                                if (v === '-') return '-'
                                                                 try {
                                                                   return BigInt(
                                                                     v,
@@ -2468,6 +2486,10 @@ function RowEditDrawer({
                             ) : fieldType === 'datetime' ? (
                               <DateTimePicker
                                 id={key}
+                                disabled={
+                                  !isCreateMode &&
+                                  (key === '$createdAt' || key === '$updatedAt')
+                                }
                                 value={(currentValue as string | null) ?? null}
                                 onChange={(val) => handleFieldChange(key, val)}
                                 triggerRef={(el) => {
@@ -4496,7 +4518,15 @@ export function RowsSpreadsheet({
         if (!Object.prototype.hasOwnProperty.call(data, key)) continue
         data[key] = toRelationshipPayloadValue(data[key], findColumnInfo(key))
       }
-      return createProjectTableRow(projectId, databaseId, DB_KIND, tableId, data)
+      return createProjectTableRow(
+        projectId,
+        databaseId,
+        DB_KIND,
+        tableId,
+        data,
+        undefined,
+        row.$permissions,
+      )
     },
     onSuccess: async () => {
       await queryClient.refetchQueries({
@@ -5597,12 +5627,14 @@ export function RowsSpreadsheet({
                       const systemKey = gridKey as SystemDateColumnKey
                       const originalValue = row[systemKey] ?? null
                       const displayValue =
-                        editSession?.getCellDisplayValue(
-                          tableId,
-                          row.$id,
-                          systemKey,
-                          originalValue,
-                        ) ?? originalValue
+                        editSession
+                          ? editSession.getCellDisplayValue(
+                            tableId,
+                            row.$id,
+                            systemKey,
+                            originalValue,
+                          )
+                          : originalValue
                       const { full, display, isNull } =
                         formatSystemDateCellDisplay(
                           displayValue as string | null,
@@ -5658,18 +5690,20 @@ export function RowsSpreadsheet({
                             | null
                             | undefined
                           const displayValue =
-                            editSession?.getCellDisplayValue(
-                              tableId,
-                              row.$id,
-                              col,
-                              (originalValue ?? null) as
-                                | string
-                                | number
-                                | bigint
-                                | boolean
-                                | unknown[]
-                                | null,
-                            ) ?? originalValue
+                            editSession
+                              ? editSession.getCellDisplayValue(
+                                tableId,
+                                row.$id,
+                                col,
+                                (originalValue ?? null) as
+                                  | string
+                                  | number
+                                  | bigint
+                                  | boolean
+                                  | unknown[]
+                                  | null,
+                              )
+                              : originalValue
                           const { full, display, isNull } = formatCellValue(
                             displayValue as
                               | string

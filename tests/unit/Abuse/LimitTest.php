@@ -125,6 +125,25 @@ final class LimitTest extends TestCase
         );
     }
 
+    public function testAnIpv6NetworkSharesOneKey(): void
+    {
+        $limit = Limit::attempts(['ip'], 10);
+        $key = function (string $ip) use ($limit): string {
+            $swoole = new SwooleRequest();
+            $swoole->server = ['remote_addr' => $ip, 'request_method' => 'POST'];
+
+            return $limit->key(Limit::values(new Route('POST', '/v1/account'), new Request($swoole), new Document(['$id' => 'project']), new Document(), []));
+        };
+
+        // One client holds a whole /64, so a new address from it is not a new budget; the next /64 is.
+        $this->assertSame('ip:2001:db8:1:2::/64', $key('2001:db8:1:2::1'));
+        $this->assertSame('ip:2001:db8:1:2::/64', $key('2001:DB8:1:2:ffff:ffff:ffff:ffff'));
+        $this->assertSame('ip:2001:db8:1:3::/64', $key('2001:db8:1:3::1'));
+        // IPv4 keeps the whole address, also when it arrives mapped into IPv6.
+        $this->assertSame('ip:203.0.113.10', $key('203.0.113.10'));
+        $this->assertSame('ip:203.0.113.10', $key('::ffff:203.0.113.10'));
+    }
+
     public function testDirectoryUsernameVariantsShareOneKey(): void
     {
         $route = new Route('POST', '/v1/account/sessions/ldap');
@@ -141,5 +160,29 @@ final class LimitTest extends TestCase
 
         // A directory finds the same entry for every spelling, so they share one failure budget.
         $this->assertSame(['projectId:project,url:/v1/account/sessions/ldap,param.username:alice'], \array_values(\array_unique($keys)));
+    }
+
+    public function testConsoleInboxAliasesShareOneKey(): void
+    {
+        $route = new Route('POST', '/v1/account/sessions/email');
+        $limit = Limit::failures(['projectId', 'url', 'param.email'], 10);
+        $key = function (string $email, string $projectId) use ($route, $limit): string {
+            $swoole = new SwooleRequest();
+            $swoole->server = ['remote_addr' => '203.0.113.10', 'request_method' => 'POST'];
+            $swoole->post = ['email' => $email];
+
+            return $limit->key(Limit::values($route, new Request($swoole), new Document(['$id' => $projectId]), new Document(['$id' => 'user']), []));
+        };
+
+        $keys = \array_map(fn (string $email): string => $key($email, 'console'), ['alexcarter@gmail.com', 'Alex.Carter@gmail.com', 'a.l.e.x.c.a.r.t.e.r+1@googlemail.com', 'jordanmiller@gmail.com']);
+
+        // Gmail delivers every alias to one inbox, so on the console they share one count, and another inbox keeps its own.
+        $this->assertSame([
+            'projectId:console,url:/v1/account/sessions/email,param.email:alexcarter@gmail.com',
+            'projectId:console,url:/v1/account/sessions/email,param.email:jordanmiller@gmail.com',
+        ], \array_values(\array_unique($keys)));
+
+        // Other projects keep the address as written, lowercased.
+        $this->assertSame('projectId:project,url:/v1/account/sessions/email,param.email:alex.carter+1@gmail.com', $key('Alex.Carter+1@gmail.com', 'project'));
     }
 }

@@ -157,4 +157,78 @@ final class StorageTest extends TestCase
             $this->assertTrue($this->refuses($device, 'outside/x'));
         });
     }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function roots(): iterable
+    {
+        yield 'functions' => ['/storage/functions/app-project', 'code'];
+        yield 'sites' => ['/storage/sites/app-project', 'code'];
+        yield 'builds' => ['/storage/builds/app-project', 'code'];
+        yield 'every build' => ['/storage/builds', 'code'];
+        yield 'uploads' => ['/storage/uploads/app-project', 'files'];
+        yield 'imports' => ['/storage/imports/app-project', 'files'];
+        yield 'videos' => ['/storage/videos/app-project', 'files'];
+        yield 'a folder that starts like builds' => ['/storage/builds-old/app-project', 'files'];
+    }
+
+    #[DataProvider('roots')]
+    public function testCodeConnectionHoldsCodeOnly(string $root, string $bucket): void
+    {
+        $environment = [
+            ...$this->environment('s3', 'http://storage.invalid', 'files'),
+            '_APP_CONNECTIONS_STORAGE_CODE' => 's3://key:secret@host/code?region=us-east-1',
+        ];
+
+        $this->withEnvironment($environment, function () use ($root, $bucket): void {
+            $this->assertSame($bucket . $root, getDevice($root)->getRoot());
+        });
+
+        // Without a connection of its own, code stays with every other file.
+        $this->withEnvironment([...$environment, '_APP_CONNECTIONS_STORAGE_CODE' => ''], function () use ($root): void {
+            $this->assertSame('files' . $root, getDevice($root)->getRoot());
+        });
+    }
+
+    public function testExplicitConnectionWinsOverTheCodeConnection(): void
+    {
+        $environment = [
+            ...$this->environment('s3', 'http://storage.invalid', 'files'),
+            '_APP_CONNECTIONS_STORAGE_CODE' => 's3://key:secret@host/code?region=us-east-1',
+        ];
+
+        $this->withEnvironment($environment, function (): void {
+            $device = getDevice('/storage/builds/app-project', 's3://key:secret@host/other?region=us-east-1');
+
+            $this->assertSame('other/storage/builds/app-project', $device->getRoot());
+        });
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, string}>
+     */
+    public static function buildOutputs(): iterable
+    {
+        $files = 'dospaces://key:secret@host/files?region=fra1';
+
+        yield 'shared connection' => [['_APP_CONNECTIONS_STORAGE' => $files, '_APP_CONNECTIONS_STORAGE_CODE' => ''], 'files'];
+        yield 'path-style shared connection' => [['_APP_STORAGE_S3_ENDPOINT' => 'http://storage.invalid', '_APP_CONNECTIONS_STORAGE' => 's3://key:secret@host/files?region=us-east-1', '_APP_CONNECTIONS_STORAGE_CODE' => ''], 'files'];
+        yield 'code connection' => [['_APP_CONNECTIONS_STORAGE' => $files, '_APP_CONNECTIONS_STORAGE_CODE' => 'dospaces://key:secret@host/code?region=fra1'], 'code'];
+        yield 'code connection beside S3 settings' => [['_APP_STORAGE_DEVICE' => 's3', '_APP_CONNECTIONS_STORAGE_CODE' => 'dospaces://key:secret@host/code?region=fra1'], 'code'];
+        yield 'path-style code connection' => [['_APP_STORAGE_DEVICE' => 's3', '_APP_STORAGE_S3_ENDPOINT' => 'http://storage.invalid', '_APP_CONNECTIONS_STORAGE_CODE' => 's3://key:secret@host/code?region=us-east-1'], 'code'];
+    }
+
+    /**
+     * The sidecar uploads a build by this URL and Appwrite reads it back through the builds device.
+     *
+     * @param  array<string, string>  $environment
+     */
+    #[DataProvider('buildOutputs')]
+    public function testBuildsUploadToTheBucketTheirDeviceReads(array $environment, string $bucket): void
+    {
+        $this->withEnvironment([...$this->environment('local', ''), ...$environment], function () use ($bucket): void {
+            $this->assertSame("s3://{$bucket}/storage/builds/app-project/deployment/code.tar.gz", Storage::output('project', 'deployment'));
+        });
+    }
 }

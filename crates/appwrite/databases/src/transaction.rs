@@ -20,7 +20,7 @@ use utopia_database::value::{Array, ArrayKey, Ext, KeyRef, to_text};
 use utopia_database::{Database, Document, PermissionType, Query, Value};
 use utopia_query::{Method, OrderDirection, Value as QValue};
 
-use crate::api::ALLOWED_TYPES;
+use crate::Api;
 
 pub(crate) mod model;
 
@@ -47,12 +47,13 @@ pub(crate) enum Staged {
 /// to the caller, so the read sees the stored document alone.
 pub(crate) async fn transaction(
     context: &impl crate::api::Caller,
+    api: Api,
     db: &Database,
     transaction_id: &str,
 ) -> Result<Option<Document>> {
     let trusted = crate::api::trusted(context);
     let transaction = crate::staging::transaction(context, db, transaction_id).await?;
-    if (trusted && transaction.is_empty()) || (!transaction.is_empty() && mismatch(&transaction)) {
+    if (trusted && transaction.is_empty()) || (!transaction.is_empty() && mismatch(api, &transaction)) {
         return Err(Error::with_params(ErrorType::TransactionNotFound, &[transaction_id]));
     }
     let pending = matches!(transaction.get("status"), Some(Value::Str(status)) if status.as_bytes() == b"pending");
@@ -60,13 +61,10 @@ pub(crate) async fn transaction(
 }
 
 /// `isTransactionTypeMismatch()`: `getAttribute('type') ?: 'legacy'` outside the allowed types.
-pub(crate) fn mismatch(transaction: &Document) -> bool {
+pub(crate) fn mismatch(api: Api, transaction: &Document) -> bool {
     match transaction.get("type") {
-        Some(kind) if kind.truthy() => match kind {
-            Value::Str(kind) => !ALLOWED_TYPES.iter().any(|t| kind.as_bytes() == t.as_bytes()),
-            _ => true,
-        },
-        _ => false,
+        Some(kind) if kind.truthy() => !api.serves(transaction),
+        _ => !api.allowed_types().contains(&"legacy"),
     }
 }
 
@@ -78,18 +76,6 @@ pub(crate) async fn logs(db: &Database, transaction: &Document) -> Result<Vec<Do
         Query::limit(i64::MAX),
     ];
     Ok(db.authorization().skip(db.find("transactionLogs", queries, PermissionType::Read)).await?)
-}
-
-/// How many operations are staged in `transaction`, counted up to `cap`
-/// (`findOne('transactionLogs', ...)` of the commit, and the logs it replays).
-pub(crate) async fn staged_count(
-    db: &Database,
-    transaction: &Document,
-    cap: i64,
-) -> std::result::Result<usize, utopia_database::Error> {
-    let queries = vec![Query::equal("transactionInternalId", [sequence_text(transaction)]), Query::limit(cap)];
-    let found = db.authorization().skip(db.find("transactionLogs", queries, PermissionType::Read)).await?;
-    Ok(found.len())
 }
 
 /// Whether `operations` stage anything in collection `table`: when none do,
@@ -309,6 +295,10 @@ fn upsert(mut state: Staged, fields: Array, document_id: &str) -> Option<Staged>
         Staged::Deleted | Staged::None => {
             let mut document = Document::from_array_unchecked(fields);
             document.put("$id", Value::from(document_id));
+            // Staged without any, a new document reads with none, as it would once stored.
+            if document.get("$permissions").is_none_or(|value| matches!(value, Value::Null)) {
+                document.put("$permissions", Value::Array(Array::new()));
+            }
             Some(if matches!(state, Staged::Deleted) {
                 Staged::Created(document)
             } else {

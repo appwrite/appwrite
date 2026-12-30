@@ -7,6 +7,7 @@ namespace Utopia\Domains\Tests\Registrar;
 use PHPUnit\Framework\TestCase;
 use Utopia\Domains\Registrar;
 use Utopia\Domains\Registrar\Contact;
+use Utopia\Domains\Registrar\DelegationSigner;
 use Utopia\Domains\Registrar\Exception\DomainNotTransferableException;
 use Utopia\Domains\Registrar\Exception\DomainTakenException;
 use Utopia\Domains\Registrar\Exception\InvalidAuthCodeException;
@@ -292,11 +293,29 @@ abstract class Base extends TestCase
         $this->assertSame($direct->price, $price->price);
     }
 
+    public function testDelegationSigners(): void
+    {
+        $testDomain = $this->getTestDomain();
+
+        // Replacing a key needs both its record and the next one at the registry, then only the next
+        $current = new DelegationSigner(keyTag: 12345, algorithm: 13, digestType: 2, digest: str_repeat('AB', 32));
+        $next = new DelegationSigner(keyTag: 54321, algorithm: 13, digestType: 2, digest: str_repeat('CD', 32));
+        $this->getRegistrar()->addDelegationSigner($testDomain, $current);
+        $this->getRegistrar()->addDelegationSigner($testDomain, $next);
+        $this->assertEqualsCanonicalizing([$current, $next], $this->getRegistrar()->getDelegationSigners($testDomain));
+        $this->getRegistrar()->removeDelegationSigner($testDomain, $current);
+        $this->assertEquals([$next], $this->getRegistrar()->getDelegationSigners($testDomain));
+
+        $this->getRegistrar()->removeDnssec($testDomain);
+        $this->assertSame([], $this->getRegistrar()->getDelegationSigners($testDomain));
+    }
+
     public function testUpdateNameservers(): void
     {
         $testDomain = $this->getTestDomain();
         $nameservers = $this->getDefaultNameservers();
 
+        $this->getRegistrar()->removeDnssec($testDomain);
         $result = $this->getRegistrar()->updateNameservers($testDomain, $nameservers);
 
         $this->assertTrue($result['successful']);

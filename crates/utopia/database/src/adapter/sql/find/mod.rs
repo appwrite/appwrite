@@ -20,6 +20,7 @@ use utopia_query::builder::AnyBuilder;
 use utopia_query::hook::{Filter as _, Hook};
 use utopia_query::{CursorDirection, Method, OrderDirection};
 
+use self::cursor::BoundedSorts;
 use super::hook::column::AllowNull;
 use super::hook::{join as join_hook, permission, tenant};
 use super::{Engine, Sql};
@@ -100,6 +101,10 @@ pub(crate) const JOIN_DOCUMENT_SECURITY: &str = "joinDocumentSecurity";
 /// Each joined collection, mapped to the attributes a join without a select
 /// returns under its alias (`Database::JOIN_ATTRIBUTES`).
 pub(crate) const JOIN_ATTRIBUTES: &str = "joinAttributes";
+
+/// Each joined collection, mapped to the definitions of its
+/// [`JOIN_ATTRIBUTES`] by key (`Database::JOIN_DEFINITIONS`).
+pub(crate) const JOIN_DEFINITIONS: &str = "joinDefinitions";
 
 /// Under shared tables, each joined collection mapped to the attributes its
 /// key or unique indexes lead with (`Database::JOIN_INDEXED`).
@@ -333,6 +338,7 @@ impl Sql {
             && order_attributes[0] == document::SEQUENCE
             && order_types.first().is_none_or(|t| *t == OrderDirection::Asc)
             && cursor_direction == CursorDirection::After
+            && !for_update
         {
             return self.find_page_fast(&name, alias, limit, offset).await;
         }
@@ -351,11 +357,21 @@ impl Sql {
         } = self.plan(collection, queries)?;
 
         if for_update && (has_joins || has_aggregation || has_distinct) {
-            return Err(Error::query("Cannot lock joined, aggregate or distinct results for update"));
+            return Err(Error::query(
+                "Cannot lock documents for update when join, aggregate or distinct queries are present",
+            ));
         }
+
         if !joins.is_empty() {
             (order_attributes, cursor) = self.qualify_joined_orders(order_attributes, cursor, collection, &joins)?;
         }
+
+        // A distinct row has no `$sequence` to settle a tie between values that share a prefix, so it sorts on whole values.
+        let bounded = if has_aggregation || has_distinct {
+            BoundedSorts::default()
+        } else {
+            self.bounded_sorts(collection, &order_attributes, &joins, alias)?
+        };
 
         let join_aliases = aliases_of(&joins);
 
@@ -403,6 +419,7 @@ impl Sql {
                     &cursor,
                     cursor_direction,
                     authorize,
+                    &bounded,
                 )
                 .await?;
             self.execute_select(&mut union, Event::DocumentFind, &name).await?
@@ -505,6 +522,7 @@ impl Sql {
                     cursor_direction,
                     &join_aliases,
                     has_joins,
+                    &bounded,
                 )?;
             }
 
@@ -549,15 +567,23 @@ impl Sql {
                 cursor_direction,
                 false,
                 &join_aliases,
+                &bounded,
             )?;
             if for_update && self.supports(Capability::UpdateLock) {
-                crate::each_builder!(&mut builder, b => { b.for_update(); });
+                crate::each_builder!(&mut builder, b => {
+                    b.for_update();
+                });
             }
             let deferred = !for_update
                 && vector_queries.is_empty()
                 && adapter_filter_queries.is_empty()
                 && self.defers_page(&queries, &order_attributes, &order_types, limit, offset);
-            if deferred {
+            let locking = if for_update { self.locking_index(&queries) } else { None };
+            if let Some(index) = locking {
+                let mut statement = builder.build().map_err(crate::query::query_error)?;
+                self.force_index(&mut statement, &name, alias, index);
+                self.run_select(&statement, Event::DocumentFind, &name).await?
+            } else if deferred {
                 self.read_deferred_page(builder, &name, alias, &order_attributes, &order_types, cursor_direction)
                     .await?
             } else if !has_joins
@@ -785,6 +811,7 @@ impl Sql {
         cursor: &Array,
         cursor_direction: CursorDirection,
         authorize: bool,
+        bounded: &BoundedSorts,
     ) -> Result<SqlBuilder> {
         let join_aliases = aliases_of(joins);
         if has_distinct {
@@ -823,6 +850,7 @@ impl Sql {
                 order_types,
                 projected,
                 joins,
+                bounded,
             )?;
             self.apply_find_cursor(
                 &mut half,
@@ -832,6 +860,7 @@ impl Sql {
                 cursor_direction,
                 &join_aliases,
                 true,
+                bounded,
             )?;
             halves.push(half);
         }
@@ -839,7 +868,17 @@ impl Sql {
         let mut right = halves.pop().expect("two halves");
         let mut left = halves.pop().expect("two halves");
         union(&mut left, &mut right, !has_distinct)?;
-        self.apply_find_page(&mut left, order_attributes, order_types, limit, offset, cursor_direction, true, &[])?;
+        self.apply_find_page(
+            &mut left,
+            order_attributes,
+            order_types,
+            limit,
+            offset,
+            cursor_direction,
+            true,
+            &[],
+            bounded,
+        )?;
         Ok(left)
     }
 
@@ -915,6 +954,7 @@ impl Sql {
                     &Array::new(),
                     CursorDirection::After,
                     authorize,
+                    &BoundedSorts::default(),
                 )
                 .await;
         }
@@ -938,7 +978,17 @@ impl Sql {
         )
         .await?;
         self.vector_distance(&mut builder, vector_queries.first_mut(), alias);
-        self.apply_find_page(&mut builder, &[], &[], max, None, CursorDirection::After, false, &join_aliases)?;
+        self.apply_find_page(
+            &mut builder,
+            &[],
+            &[],
+            max,
+            None,
+            CursorDirection::After,
+            false,
+            &join_aliases,
+            &BoundedSorts::default(),
+        )?;
         Ok(builder)
     }
 

@@ -107,6 +107,31 @@
     },
     {
         "method": "POST",
+        "path": "/v1/account/devices",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/account/devices/:deviceId/session",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/account/devices/:deviceId",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/passkeys",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/passkeys/:passkeyId/verification",
+        "aliases": []
+    },
+    {
+        "method": "POST",
         "path": "/v1/account/targets/push",
         "aliases": []
     },
@@ -143,6 +168,11 @@
         "aliases": []
     },
     {
+        "method": "POST",
+        "path": "/v1/account/sessions/id-token",
+        "aliases": []
+    },
+    {
         "method": "PUT",
         "path": "/v1/account/sessions/magic-url",
         "aliases": []
@@ -170,6 +200,26 @@
         "aliases": [
             "/v1/account/sessions/phone"
         ]
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/tokens/passkey",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/tokens/passkey",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/tokens/qr",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/account/tokens/qr/:tokenId/status",
+        "aliases": []
     },
     {
         "method": "PATCH",
@@ -350,43 +400,23 @@
         "aliases": []
     },
     {
-        "method": "POST",
-        "path": "/v1/teams",
-        "aliases": []
-    },
-    {
-        "method": "DELETE",
-        "path": "/v1/teams/:teamId",
-        "aliases": []
-    },
-    {
         "method": "PUT",
-        "path": "/v1/teams/:teamId",
-        "aliases": []
-    },
-    {
-        "method": "POST",
-        "path": "/v1/teams/:teamId/memberships",
-        "aliases": []
-    },
-    {
-        "method": "DELETE",
-        "path": "/v1/teams/:teamId/memberships/:membershipId",
+        "path": "/v1/presences/:presenceId",
         "aliases": []
     },
     {
         "method": "PATCH",
-        "path": "/v1/teams/:teamId/memberships/:membershipId",
+        "path": "/v1/presences/:presenceId",
         "aliases": []
     },
     {
-        "method": "PATCH",
-        "path": "/v1/teams/:teamId/memberships/:membershipId/status",
+        "method": "DELETE",
+        "path": "/v1/presences/:presenceId",
         "aliases": []
     },
     {
-        "method": "PUT",
-        "path": "/v1/teams/:teamId/prefs",
+        "method": "POST",
+        "path": "/v1/vcs/github/events",
         "aliases": []
     }
 ]

@@ -6,6 +6,7 @@ pub mod phone;
 use utopia_database::Document;
 use utopia_http::Response;
 
+use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::database::documents::{Attributes, Token, User};
 use appwrite_core::platform::ActionContext;
 use appwrite_core::response::TokenModel;
@@ -26,6 +27,7 @@ pub(crate) async fn issue(
     context.authorization().add_role(&user_role(&user.id));
     let db = context.db()?;
     let unchecked = db.authorization();
+    context.commit();
     let stored = unchecked
         .skip(Box::pin(db.with_transaction(|| {
             let db = db.clone();
@@ -97,27 +99,32 @@ pub(crate) async fn redeem(
     };
     context.authorization().add_role(&user_role(profile.id()));
     let token = db.get_document("tokens", verified.id(), Vec::new(), false).await?;
+    context.commit();
     let updated = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let unchecked = unchecked.clone();
         let id = profile.id().to_owned();
         let token_id = verified.id().to_owned();
         async move {
-            unchecked.skip(db.get_document("users", &id, Vec::new(), true)).await?;
+            let locked = unchecked.skip(db.get_document("users", &id, Vec::new(), true)).await?;
             if !db.delete_document("tokens", &token_id).await? {
                 return Ok(None);
             }
             let mut updates = Document::default();
             updates.put(verification, utopia_database::Value::Bool(true));
-            db.update_document("users", &id, updates).await.map(Some)
+            let updated = db.update_document("users", &id, updates).await?;
+            Ok(Some((updated, locked.boolean(verification).unwrap_or(false))))
         }
     }))
     .await?;
-    let Some(updated) = updated else {
+    let Some((updated, was_verified)) = updated else {
         return Err(Error::new(ErrorType::UserInvalidToken));
     };
     let user = User::from(&updated);
     db.purge_cached_document("users", &user.id).await?;
+    if verification == "emailVerification" && !was_verified {
+        context.dispatch(&EmailVerified { user: user.clone() }).await;
+    }
     context.events().actor = Some(user.message_payload());
     context.set_user(user);
     Ok(token)

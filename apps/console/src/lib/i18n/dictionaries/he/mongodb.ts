@@ -984,4 +984,10 @@ export const heMongoDictionary: Record<string, string> = {
     'שינוי שם דורש את הפקודה renameCollection, שהקונסולה לא יכולה להריץ במסד הנתונים הזה. התחברו עם mongosh כדי לשנות את שם האוסף.',
   'Checking needs the validate command, which the Console cannot run on this database. Connect with mongosh and run db.collection.validate().':
     'הבדיקה דורשת את הפקודה validate, שהקונסולה לא יכולה להריץ במסד הנתונים הזה. התחברו עם mongosh והריצו db.collection.validate().',
+  'Custom field': 'שדה מותאם אישית',
+  'This filter uses operators the filter list cannot show. Edit it in Advanced.':
+    'המסנן הזה משתמש באופרטורים שרשימת המסננים לא יכולה להציג. ערכו אותו במצב מתקדם.',
+  'Hide the query editor': 'הסתרת עורך השאילתה',
+  'Write the query as text, with projection, sort and other options':
+    'כתיבת השאילתה כטקסט, עם הטלה, מיון ואפשרויות נוספות',
 }

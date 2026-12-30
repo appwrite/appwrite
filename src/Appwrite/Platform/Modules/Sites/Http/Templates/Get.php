@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Sites\Http\Templates;
 
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -65,6 +66,27 @@ class Get extends Base
             throw new Exception(Exception::SITE_TEMPLATE_NOT_FOUND);
         }
 
-        $response->dynamic(new Document($template), Response::MODEL_TEMPLATE_SITE);
+        $response->dynamic(new Document($this->withSelectableRuntimes($template)), Response::MODEL_TEMPLATE_SITE);
+    }
+
+    /**
+     * Each framework's default build runtime, moved off a version that can no longer be picked.
+     *
+     * @param array<string, mixed> $template
+     * @return array<string, mixed>
+     */
+    private function withSelectableRuntimes(array $template): array
+    {
+        $stages = RuntimeStages::current();
+        $catalog = Config::getParam('runtimes', []);
+        $enabled = Config::getParam('runtimes-enabled')['sites'];
+        $now = new \DateTimeImmutable();
+
+        foreach ($template['frameworks'] as &$framework) {
+            $framework['buildRuntime'] = $stages->pick($framework['buildRuntime'], $catalog, $enabled, $now);
+        }
+        unset($framework);
+
+        return $template;
     }
 }

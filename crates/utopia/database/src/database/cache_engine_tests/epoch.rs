@@ -4,10 +4,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+use super::definition_reads;
 use crate::adapter::Adapter;
 use crate::cache::Query as QueryCache;
-use crate::cache::Unfinished;
 use crate::cache::testing::{Leasable, over};
+use crate::cache::{Mutation, Unfinished};
 use crate::database::cache_fixtures::run;
 use crate::database::cache_fixtures::{collection, doc, string, uncached_twin, unique};
 use crate::database::observed::{Observed, Op};
@@ -194,6 +195,86 @@ fn an_activation_failure_does_not_strand_other_collection_epochs() {
         adapter.reset();
         assert_eq!(name(&database, "logs", "log").await, Value::from("updated"));
         assert_eq!(document_reads(&adapter), 0, "the other collection is cached again");
+    });
+}
+
+#[test]
+fn an_unreadable_epoch_is_not_cached_as_a_block() {
+    run(|| async {
+        let cache = Leasable::new();
+        let (database, adapter) = counted(&cache).await;
+        database.purge_cached_document(METADATA, "webhooks").await.unwrap();
+        // Reading an evicted `#state` record writes a new one, so a refused swap fails the read.
+        let state = database.cache_keys("webhooks", None, &[]).await.unwrap().0 + "#state";
+        over(&cache).purge(&state, "").await.unwrap();
+        cache.on_swap(|key, _, _| {
+            key.ends_with("#state").then(|| {
+                Err(utopia_cache::Error::Unavailable {
+                    message: "Versioned cache unavailable".to_owned(),
+                    previous: None,
+                })
+            })
+        });
+        assert_eq!(name(&database, "webhooks", "hook").await, Value::from("original"));
+        cache.recover_completions();
+
+        assert_eq!(name(&database, "webhooks", "hook").await, Value::from("original"));
+        adapter.reset();
+        for _ in 0..3 {
+            assert_eq!(name(&database, "webhooks", "hook").await, Value::from("original"));
+        }
+        assert_eq!(document_reads(&adapter), 0, "one failed epoch read does not keep the collection uncached");
+        assert_eq!(definition_reads(&adapter, "webhooks"), 0);
+    });
+}
+
+#[test]
+fn a_failed_cleanup_of_a_finished_writer_is_not_cached_as_a_block() {
+    run(|| async {
+        Unfinished::reset();
+        let cache = Leasable::new();
+        let (database, adapter) = counted(&cache).await;
+        let key = database.cache_keys("webhooks", None, &[]).await.unwrap().0;
+        database.purge_cached_document(METADATA, "webhooks").await.unwrap();
+        // The record no longer holds the writer: only the reply to its release was lost.
+        Unfinished::add(&key, "lost-reply", 60);
+        let failed = Arc::new(AtomicBool::new(false));
+        let once = failed.clone();
+        cache.on_swap(move |key, _, _| {
+            (key.ends_with("#state") && !once.swap(true, Ordering::SeqCst)).then(|| {
+                Err(utopia_cache::Error::Unavailable {
+                    message: "Versioned cache unavailable".to_owned(),
+                    previous: None,
+                })
+            })
+        });
+        assert_eq!(name(&database, "webhooks", "hook").await, Value::from("original"));
+        assert!(failed.load(Ordering::SeqCst), "the cleanup failed");
+
+        assert_eq!(name(&database, "webhooks", "hook").await, Value::from("original"));
+        adapter.reset();
+        for _ in 0..3 {
+            assert_eq!(name(&database, "webhooks", "hook").await, Value::from("original"));
+        }
+        assert_eq!(document_reads(&adapter), 0, "a failed cleanup does not keep the collection uncached");
+    });
+}
+
+#[test]
+fn a_writer_s_block_is_cached_with_the_definition() {
+    run(|| async {
+        let cache = Leasable::new();
+        let (database, adapter) = counted(&cache).await;
+        let key = database.cache_keys("webhooks", None, &[]).await.unwrap().0;
+        Mutation::new(over(&cache)).begin(&key, "writer", 60).await.unwrap();
+        database.purge_cached_document(METADATA, "webhooks").await.unwrap();
+        assert_eq!(name(&database, "webhooks", "hook").await, Value::from("original"));
+        adapter.reset();
+        for _ in 0..3 {
+            assert_eq!(name(&database, "webhooks", "hook").await, Value::from("original"));
+        }
+        assert_eq!(document_reads(&adapter), 3, "the documents of a collection being written are not cached");
+        assert_eq!(definition_reads(&adapter, "webhooks"), 0, "the definition is cached with the block");
     });
 }
 

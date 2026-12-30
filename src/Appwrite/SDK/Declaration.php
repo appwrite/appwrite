@@ -7,22 +7,39 @@ use Appwrite\Auth\Validator\Hash\Bcrypt;
 use Appwrite\Auth\Validator\Hash\PHPass;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
+use Appwrite\Network\Validator\PublicURL;
+use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\Filename;
 use Appwrite\Utopia\Database\Validator\Folder;
 use Appwrite\Utopia\Database\Validator\KeywordId;
 use Appwrite\Utopia\Database\Validator\Queries\Buckets;
+use Appwrite\Utopia\Database\Validator\Queries\Continents;
+use Appwrite\Utopia\Database\Validator\Queries\Countries;
+use Appwrite\Utopia\Database\Validator\Queries\Currencies;
 use Appwrite\Utopia\Database\Validator\Queries\Files;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
+use Appwrite\Utopia\Database\Validator\Queries\Languages;
+use Appwrite\Utopia\Database\Validator\Queries\LocaleCodes;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
+use Appwrite\Utopia\Database\Validator\Queries\Messages;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
+use Appwrite\Utopia\Database\Validator\Queries\Phones;
+use Appwrite\Utopia\Database\Validator\Queries\Providers;
+use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
+use Appwrite\Utopia\Database\Validator\Queries\Teams;
+use Appwrite\Utopia\Database\Validator\Queries\Topics;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Request\Validator\File;
 use Utopia\Config\Config;
+use Utopia\Database\Database;
 use Utopia\Database\PermissionType;
+use Utopia\Database\Validator\Datetime as DatetimeValidator;
+use Utopia\Database\Validator\Key;
 use Utopia\Database\Validator\Permissions;
+use Utopia\Database\Validator\Roles;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\System\System;
@@ -30,6 +47,9 @@ use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\HexColor;
+use Utopia\Validator\Integer;
+use Utopia\Validator\JSON\FCM as FCMValidator;
+use Utopia\Validator\JSON\ObjectValidator as JSONObject;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
@@ -66,7 +86,7 @@ final class Declaration
     }
 
     /**
-     * Rebuild validators for retired Rust routes loaded by GraphQL (Users, Storage).
+     * Rebuild validators for retired Rust routes loaded by GraphQL.
      *
      * @param array<string, mixed> $param
      * @return Validator|\Closure
@@ -76,10 +96,30 @@ final class Declaration
         $validator = match ($param['validator']) {
             'Range' => new Range($param['min'], $param['max']),
             'FloatRange' => new Range($param['min'], $param['max'], Range::TYPE_FLOAT),
-            'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
+            'WhiteList' => isset($param['arrayMax'])
+                ? new ArrayList(new WhiteList($param['values'], $param['strict'] ?? true), $param['arrayMax'])
+                : new WhiteList($param['values'], $param['strict'] ?? true),
             'KeywordId' => new KeywordId($param['keyword']),
-            'UID' => new UID(),
-            'CustomId' => new CustomId(),
+            // The Rust API checks the code against the set's catalog.
+            'AvatarCode' => new Text(32),
+            'PhotoUserId' => new KeywordId('current()'),
+            'UID' => ($param['injections'] ?? []) === ['dbForProject']
+                ? static fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength())
+                : new UID(),
+            'CustomId' => ($param['injections'] ?? []) === ['dbForProject']
+                ? static fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength())
+                : new CustomId(),
+            'CompoundUID' => new CompoundUID(),
+            'FCM' => new FCMValidator(),
+            'FutureDatetime' => new DatetimeValidator(requireDateInFuture: true),
+            'Integer' => new Integer(),
+            'JSONObject' => new JSONObject(),
+            'Messages' => new Messages(),
+            'PasswordFormat' => new Text($param['max']),
+            'Providers' => new Providers(),
+            'Subscribers' => new Subscribers(),
+            'SubscriptionRoles' => new Roles($param['max']),
+            'Topics' => new Topics(),
             'Assoc' => new Assoc(),
             'Argon2' => new Argon2(),
             'Bcrypt' => new Bcrypt(),
@@ -89,11 +129,20 @@ final class Declaration
             'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false, normalize: $param['normalize'] ?? false),
             'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),
             'Boolean' => new Boolean($param['loose'] ?? true),
+            'Teams' => new Teams(),
+            'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
+            'Redirect' => static fn ($redirectValidator) => $redirectValidator,
             'Users' => new Users(),
             'Passkeys' => new Passkeys(),
             'Targets' => new Targets(),
             'Identities' => new Identities(),
             'Memberships' => new Memberships(),
+            'LocaleCodesQueries' => new LocaleCodes(),
+            'ContinentsQueries' => new Continents(),
+            'CountriesQueries' => new Countries(),
+            'PhonesQueries' => new Phones(),
+            'CurrenciesQueries' => new Currencies(),
+            'LanguagesQueries' => new Languages(),
             'Buckets' => new Buckets(),
             'Files' => new Files(),
             'Extensions' => new ArrayList(new Text(64), APP_LIMIT_ARRAY_PARAMS_SIZE),
@@ -102,11 +151,18 @@ final class Declaration
             'FileSize' => static fn (array $plan) => new Range(0, empty($plan['fileSize']) ? (int) System::getEnv('_APP_STORAGE_LIMIT', 0) : $plan['fileSize'] * 1000 * 1000),
             'File' => new File(),
             'HexColor' => new HexColor(),
+            'InjectedPublicURL' => static fn (PublicURL $publicURL) => $publicURL,
+            'Timezone' => new WhiteList(\timezone_identifiers_list()),
             'ImageFormat' => new WhiteList([...\array_keys(Config::getParam('storage-outputs')), Request::NEGOTIATE_AUTO], true),
             'Permissions' => new Permissions($param['max'], \array_map(PermissionType::from(...), $param['allowed'])),
             'Text' => new Text($param['max'], $param['min'] ?? 1),
             default => throw new \LogicException('Unknown GraphQL parameter validator: ' . (string) $param['validator']),
         };
+        if (isset($param['arrayMax']) && \in_array($param['validator'], ['UID', 'CompoundUID', 'Email'], true)) {
+            $validator = $validator instanceof \Closure
+                ? static fn (...$resources) => new ArrayList($validator(...$resources), $param['arrayMax'])
+                : new ArrayList($validator, $param['arrayMax']);
+        }
         if ($param['nullable'] ?? false) {
             return $validator instanceof \Closure
                 ? static fn (...$resources) => new Nullable($validator(...$resources))

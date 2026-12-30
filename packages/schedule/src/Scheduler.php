@@ -69,6 +69,12 @@ use Utopia\Telemetry\Histogram;
  */
 final class Scheduler
 {
+    /**
+     * Seconds an incremental sync reaches back past the previous one. A writer
+     * stamps a change before committing it, so a read between the two misses it.
+     */
+    private const int SYNC_OVERLAP = 10;
+
     /** @var array<string, Registered> */
     private array $entries = [];
 
@@ -246,7 +252,7 @@ final class Scheduler
         $syncStart = $this->clock->now();
 
         $source = $this->source;
-        $since = $this->lastSyncAt;
+        $since = $this->lastSyncAt?->modify('-' . self::SYNC_OVERLAP . ' seconds');
 
         // A change feed cannot report a hard delete, so only a full
         // snapshot converges removals; incremental syncs fill the gaps

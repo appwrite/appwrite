@@ -38,6 +38,10 @@ $cacheLog = $authorization->skip(fn () => $dbForProject->getDocument('cache', $k
 // ok: php.appwrite.skip-ungated-load
 $transfer = $authorization->skip(fn () => $dbForPlatform->getDocument('transfers', $transferId));
 
+// Wrapped project keys: read only by the key store by internal id, never by a caller's id.
+// ok: php.appwrite.skip-ungated-load
+$row = $authorization->skip(fn () => $dbForPlatform->getDocument('projectKeys', $id));
+
 // Intentional lookup / subquery collections (allowlisted).
 // ok: php.appwrite.skip-ungated-load
 $user = $authorization->skip(fn () => $dbForProject->getDocument('users', $userId));

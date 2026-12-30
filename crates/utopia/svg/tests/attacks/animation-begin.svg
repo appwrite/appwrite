@@ -1,0 +1,2 @@
+<!-- An animation of a use that brings in another file -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><use href="#x"><animate attributeName="href" values="//evil.test/a.svg#a" dur="1s" fill="freeze"/></use></svg>

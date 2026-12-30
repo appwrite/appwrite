@@ -7,6 +7,7 @@ use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents;
+use appwrite_core::database::reported;
 use appwrite_core::params;
 use appwrite_core::platform::{ActionContext, Labels, Limit, Part, Route};
 use appwrite_core::validators::personal_data_ok;
@@ -51,7 +52,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let Some(user) = context.user().cloned() else {
         return Err(Error::new(ErrorType::UserNotFound));
     };
-    check_current(&user, &old_password).await?;
+    check_current(context, &user, &old_password).await?;
 
     let new_password = proofs::hash_password(password.clone()).await?;
     let limit = context.project().auth_int("passwordHistory", 0);
@@ -59,7 +60,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         let proof = proofs::proof();
         let kind = user.hash.clone().unwrap_or_else(|| proof.name().to_owned());
         let options = user.hash_options.clone().unwrap_or_else(|| json!({}));
-        if proofs::in_history(kind, options, password.clone(), user.history_strings()).await? {
+        if proofs::in_history(proofs::user_hash(&kind, &options)?, password.clone(), user.history_strings()).await? {
             return Err(Error::new(ErrorType::UserPasswordRecentlyUsed));
         }
     }
@@ -89,35 +90,38 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     updates.put("hashOptions", proofs::hash_options(proof.as_ref()));
 
     let db = context.db()?;
-    if context.project().auth_bool("invalidateSessions", true)
-        && let Some(current) = context.session().map(|s| s.id.clone())
-    {
-        invalidate_authentication(&db, &user, Some(&current)).await?;
-    }
+    context.commit();
+    let keep = match context.project().auth_bool("invalidateSessions", true) {
+        true => context.session().map(|s| s.id.clone()),
+        false => None,
+    };
     // Under the user lock that recovery requests take, so none lands between the delete and
     // the new password.
     let unchecked = db.authorization();
-    let stored = Box::pin(db.with_transaction(|| {
+    let stored = Box::pin(reported(db.with_transaction(|| {
         let db = db.clone();
         let unchecked = unchecked.clone();
-        let id = user.id.clone();
-        let sequence = user.sequence.clone();
+        let user = user.clone();
+        let keep = keep.clone();
         let updates = updates.clone();
         let old_password = old_password.clone();
         let verified = user.password.clone().unwrap_or_default();
         Box::pin(async move {
-            if let Err(refused) = lock_user(&db, &id, &old_password, &verified).await? {
+            if let Err(refused) = lock_user(&db, &user.id, &old_password, &verified).await? {
                 return Ok(Err(refused));
             }
-            unchecked.skip(delete_recovery_tokens(&db, &sequence)).await?;
-            db.update_document("users", &id, updates).await.map(Ok)
+            unchecked.skip(delete_recovery_tokens(&db, &user.sequence)).await?;
+            if let Some(current) = &keep {
+                invalidate_authentication(&db, &user, Some(current)).await?;
+            }
+            db.update_document("users", &user.id, updates).await.map(Ok)
         })
-    }))
+    })))
     .await??;
     if stored.is_empty() {
         return Err(Error::new(ErrorType::UserNotFound));
     }
-    db.purge_cached_document("users", &user.id).await?;
+    reported(db.purge_cached_document("users", &user.id)).await?;
     context.mqtt_revoke(&user.id).await;
     let user = documents::User::from(&stored);
     updated(context, &user).await

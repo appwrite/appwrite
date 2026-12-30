@@ -13,7 +13,8 @@ use RuntimeException;
 
 final class EncryptionKeyTest extends TestCase
 {
-    private const array VARIABLES = ['_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_OLDEST'];
+    // The development .env sets V3, which wraps project keys; these cases configure their own versions
+    private const array VARIABLES = ['_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_OLDEST'];
 
     /**
      * @var array<string, string|false>
@@ -97,6 +98,22 @@ final class EncryptionKeyTest extends TestCase
         $this->expectExceptionCode(JWT::ERROR_SIGNATURE_FAILED);
 
         EncryptionKey::decode(self::token('attacker-key'));
+    }
+
+    public function testDecodeRefusesMalformedHeader(): void
+    {
+        [, $payload, $signature] = \explode('.', self::token('first-key'));
+
+        foreach ([['alg' => 'HS256', 'kid' => ['key']], ['alg' => ['HS256']]] as $header) {
+            $header = \rtrim(\strtr(\base64_encode(\json_encode($header)), '+/', '-_'), '=');
+
+            try {
+                EncryptionKey::decode("$header.$payload.$signature");
+                $this->fail('A token with a malformed header was accepted');
+            } catch (JWTException $error) {
+                $this->assertSame(JWT::ERROR_TOKEN_INVALID, $error->getCode());
+            }
+        }
     }
 
     public function testDecodeReportsExpiryOfOldKey(): void

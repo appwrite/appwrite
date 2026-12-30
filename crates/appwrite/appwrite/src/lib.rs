@@ -5,6 +5,10 @@
 
 #[cfg(feature = "account")]
 pub use appwrite_account as account;
+#[cfg(feature = "advisor")]
+pub use appwrite_advisor as advisor;
+#[cfg(feature = "alerts")]
+pub use appwrite_alerts as alerts;
 #[cfg(feature = "avatars")]
 pub use appwrite_avatars as avatars;
 #[cfg(feature = "console")]
@@ -21,26 +25,54 @@ pub use appwrite_health as health;
 pub use appwrite_locale as locale;
 #[cfg(feature = "messaging")]
 pub use appwrite_messaging as messaging;
+#[cfg(feature = "migrations")]
+pub use appwrite_migrations as migrations;
+#[cfg(feature = "notifications")]
+pub use appwrite_notifications as notifications;
+#[cfg(feature = "ping")]
+pub use appwrite_ping as ping;
+#[cfg(feature = "presences")]
+pub use appwrite_presences as presences;
+#[cfg(feature = "project")]
+pub use appwrite_project as project;
 #[cfg(feature = "projects")]
 pub use appwrite_projects as projects;
 #[cfg(feature = "proxy")]
 pub use appwrite_proxy as proxy;
 #[cfg(feature = "reviews")]
 pub use appwrite_reviews as reviews;
+#[cfg(feature = "s3")]
+pub use appwrite_s3 as s3;
 #[cfg(feature = "sites")]
 pub use appwrite_sites as sites;
 #[cfg(feature = "storage")]
 pub use appwrite_storage as storage;
 #[cfg(feature = "teams")]
 pub use appwrite_teams as teams;
+#[cfg(feature = "tokens")]
+pub use appwrite_tokens as tokens;
 #[cfg(feature = "users")]
 pub use appwrite_users as users;
+#[cfg(feature = "vcs")]
+pub use appwrite_vcs as vcs;
+#[cfg(feature = "videos")]
+pub use appwrite_videos as videos;
+#[cfg(feature = "webhooks")]
+pub use appwrite_webhooks as webhooks;
 #[cfg(feature = "worker")]
 pub use appwrite_worker as worker;
 #[cfg(feature = "php-std")]
 pub use php_std;
+#[cfg(feature = "task-schedule-alerts")]
+pub use task_schedule_alerts;
+#[cfg(feature = "task-schedule-executions")]
+pub use task_schedule_executions;
+#[cfg(feature = "task-schedule-functions")]
+pub use task_schedule_functions;
 #[cfg(feature = "task-stats-resources")]
 pub use task_stats_resources;
+#[cfg(feature = "worker-functions")]
+pub use worker_functions;
 
 /// Utopia libraries, each enabled by the corresponding `utopia-*` feature.
 pub mod utopia {

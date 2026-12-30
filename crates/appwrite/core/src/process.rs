@@ -7,14 +7,41 @@
 //! before it exits) goes between those calls.
 
 use std::convert::Infallible;
+use std::future::Future;
 use std::net::SocketAddr;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
-use crate::platform::State;
+use crate::jobs::Jobs;
+use crate::platform::{BoxFuture, State};
 use tower::Service;
 use utopia_http::{Body, Request, ServerOptions};
 
 // Linked for `mi_option_set`: the binary makes it the global allocator.
 use mimalloc as _;
+
+/// `memory_get_peak_usage()`, which downloads send as `X-Peak`: here the process's peak resident
+/// memory, in bytes.
+pub fn peak() -> i64 {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: `getrusage` fills the struct it is given, which is zeroed and sized for it.
+    let usage = unsafe {
+        if libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) != 0 {
+            return 0;
+        }
+        usage.assume_init()
+    };
+    let rss = (usage.ru_maxrss as i64).max(0);
+    // macOS reports `ru_maxrss` in bytes; Linux reports KiB.
+    #[cfg(target_os = "macos")]
+    {
+        rss
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        rss.saturating_mul(1024)
+    }
+}
 
 /// mysql_async's shared packet buffers (`MYSQL_ASYNC_BUFFER_POOL_CAP` and
 /// `MYSQL_ASYNC_BUFFER_SIZE_CAP`, read once when the first connection opens):
@@ -63,9 +90,30 @@ fn tune_allocator() {
     }
 }
 
+/// Open files the process asks for, where the host allows it.
+const OPEN_FILES: u64 = 65_536;
+
+/// Raises the soft limit on open files towards the hard one, up to [`OPEN_FILES`], and logs what
+/// is in force. A container may start with 1,024, and each request that waits for another service
+/// holds two connections. A process that may not raise it runs with the limit it has.
+fn raise_open_files() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let limit = getrlimit(Resource::Nofile);
+    // `None` is no limit.
+    let wanted = limit.maximum.map_or(OPEN_FILES, |hard| hard.min(OPEN_FILES));
+    if limit.current.is_some_and(|soft| soft < wanted)
+        && let Err(error) = setrlimit(Resource::Nofile, Rlimit { current: Some(wanted), ..limit })
+    {
+        tracing::warn!(%error, "the limit on open files could not be raised");
+    }
+    let soft = getrlimit(Resource::Nofile).current;
+    tracing::info!(before = ?limit.current, soft = ?soft, hard = ?limit.maximum, "open files");
+}
+
 /// Sets the process up, first thing in `main`: mysql_async's buffer caps, the allocator's
-/// options (the binary's global allocator is mimalloc), logging at `_APP_RUST_LOG` (`info`),
-/// and error reporting ([`crate::span::install`]).
+/// options (the binary's global allocator is mimalloc), logging at `_APP_RUST_LOG` (`info`) in
+/// the format of `_APP_RUST_LOG_FORMAT` (`text`, or `json`), error reporting
+/// ([`crate::span::install`]) and the limit on open files.
 ///
 /// # Safety
 ///
@@ -74,12 +122,25 @@ pub unsafe fn init() {
     // SAFETY: the caller's.
     unsafe { cap_mysql_buffers() };
     tune_allocator();
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("_APP_RUST_LOG").unwrap_or_else(|_| "info".into()))
-        .with_target(false)
-        .with_ansi(false)
-        .init();
+    let filter = || tracing_subscriber::EnvFilter::try_from_env("_APP_RUST_LOG").unwrap_or_else(|_| "info".into());
+    match crate::config::LogFormat::from_env() {
+        crate::config::LogFormat::Text => {
+            tracing_subscriber::fmt().with_env_filter(filter()).with_target(false).with_ansi(false).init()
+        }
+        // One object a line: the event's fields at the top level, and the request's span
+        // (`request.id`, `project.id`) under `span`.
+        crate::config::LogFormat::Json => tracing_subscriber::fmt()
+            .json()
+            .flatten_event(true)
+            .with_current_span(true)
+            .with_span_list(false)
+            .with_env_filter(filter())
+            .with_target(false)
+            .with_ansi(false)
+            .init(),
+    }
     crate::span::install();
+    raise_open_files();
 }
 
 /// The runtime the API runs on: `workers` threads, and four blocking threads for each (at
@@ -120,7 +181,7 @@ fn server_options(configured: ServerOptions, shadow: bool) -> ServerOptions {
 
 /// The options the environment configures (`_APP_RUST_MAX_CONCURRENCY`,
 /// `_APP_RUST_MAX_BODY_MEMORY`), as a shadow process or a live one runs with them.
-fn options(shadow: bool) -> ServerOptions {
+pub(crate) fn options(shadow: bool) -> ServerOptions {
     // Most requests carry no body, so the concurrency cap alone does not
     // bound memory (4,096 × 12 MiB is 48 GiB). Request bodies in memory
     // are bounded together instead: past 1 GiB, a request gets a 503.
@@ -134,22 +195,67 @@ fn options(shadow: bool) -> ServerOptions {
             // req/s, and each rejection was a 503. 4,096 still bounds a flood.
             max_concurrency: crate::config::env_int("_APP_RUST_MAX_CONCURRENCY", 4_096).max(1) as usize,
             max_body_memory: body_memory.max(MAX_BODY as i64) as usize,
+            // A request PHP is serving gets its answer: cut off here, it goes on in PHP and its
+            // client never learns the result. The pod's `terminationGracePeriodSeconds` has to
+            // hold this, its `preStop` and what the binary flushes afterwards.
+            shutdown_grace: crate::fallback::TIMEOUT + Duration::from_secs(5),
             ..ServerOptions::default()
         },
         shadow,
     )
 }
 
-/// Serves `service` on the port of `state`'s configuration until the process is told to stop
-/// (`SIGTERM` or Ctrl-C), then lets the requests in flight finish.
+/// [`serve_until`] the process is told to stop (`SIGTERM` or Ctrl-C).
 pub async fn serve<A>(state: &State, service: A) -> std::io::Result<()>
 where
     A: Service<Request, Error = Infallible> + Clone + Send + 'static,
     A::Response: Into<http::Response<Body>>,
     A::Future: Send + 'static,
 {
+    serve_until(state, service, shutdown_signal()).await
+}
+
+/// Serves `service` on the port of `state`'s configuration until `stop`, then lets the requests in
+/// flight and the work done after their answers ([`crate::jobs`]) finish.
+pub async fn serve_until<A>(
+    state: &State,
+    service: A,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()>
+where
+    A: Service<Request, Error = Infallible> + Clone + Send + 'static,
+    A::Response: Into<http::Response<Body>>,
+    A::Future: Send + 'static,
+{
     let addr = SocketAddr::from(([0, 0, 0, 0], state.config.port));
-    utopia_http::serve(addr, service, options(state.shadow.is_some()), shutdown_signal()).await
+    let options = options(state.shadow.is_some());
+    let grace = options.shutdown_grace;
+    finishing(&state.jobs, grace, stop, |stop| utopia_http::serve(addr, service, options, stop)).await
+}
+
+/// Runs the server `serve` makes until `stop`, then waits for `jobs`. The server's own wait and
+/// this one end `grace` after `stop` together.
+async fn finishing<'a, F>(
+    jobs: &Jobs,
+    grace: Duration,
+    stop: impl Future<Output = ()> + Send + 'a,
+    serve: impl FnOnce(BoxFuture<'a, ()>) -> F,
+) -> std::io::Result<()>
+where
+    F: Future<Output = std::io::Result<()>>,
+{
+    let stopped = Arc::new(OnceLock::new());
+    let at = stopped.clone();
+    let served = serve(Box::pin(async move {
+        stop.await;
+        let _ = at.set(Instant::now());
+    }))
+    .await;
+    let left = jobs.finish(*stopped.get_or_init(Instant::now) + grace).await;
+    if left > 0 {
+        tracing::warn!(left, "stopped before all work after the answers was done");
+    }
+    served
 }
 
 /// Ends a process whose server stopped with `served`: exports the metrics and sends the errors
@@ -178,12 +284,18 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
     use utopia_http::ServerOptions;
 
     use super::{
-        ALLOCATOR_OPTIONS, MI_OPTION_GENERIC_COLLECT, MI_OPTION_PURGE_DELAY, SHADOW_MAX_CONCURRENCY, max_concurrency,
-        mi_option_set, server_options, tune_allocator,
+        ALLOCATOR_OPTIONS, MI_OPTION_GENERIC_COLLECT, MI_OPTION_PURGE_DELAY, SHADOW_MAX_CONCURRENCY, finishing,
+        max_concurrency, mi_option_set, server_options, tune_allocator,
     };
+    use crate::jobs::Jobs;
+    use crate::platform::BoxFuture;
 
     unsafe extern "C" {
         fn mi_option_get(option: std::ffi::c_int) -> std::ffi::c_long;
@@ -246,5 +358,47 @@ mod tests {
         let shadow = server_options(configured, true);
         assert!(shadow.cancel_on_disconnect);
         assert_eq!(shadow.max_concurrency, SHADOW_MAX_CONCURRENCY);
+    }
+
+    /// Stops a server with no requests in flight that `jobs` belongs to; returns how long it took.
+    async fn stop(jobs: &Jobs, grace: Duration) -> Duration {
+        let started = Instant::now();
+        let serve = |stop: BoxFuture<'static, ()>| async move {
+            stop.await;
+            Ok(())
+        };
+        finishing(jobs, grace, async {}, serve).await.expect("served");
+        started.elapsed()
+    }
+
+    #[utopia_async::test]
+    async fn a_stopping_server_finishes_the_work_after_an_answer() {
+        let (jobs, done) = (Jobs::default(), Arc::new(AtomicBool::new(false)));
+        let finished = done.clone();
+        jobs.spawn(async move {
+            utopia_async::sleep(Duration::from_millis(300)).await;
+            finished.store(true, Ordering::SeqCst);
+        });
+        let took = stop(&jobs, Duration::from_secs(30)).await;
+        assert!(done.load(Ordering::SeqCst));
+        assert!(took < Duration::from_secs(10), "{took:?}");
+    }
+
+    #[utopia_async::test]
+    async fn a_stopping_server_leaves_work_that_does_not_end_at_the_deadline() {
+        let jobs = Jobs::default();
+        jobs.spawn(std::future::pending());
+        let took = stop(&jobs, Duration::from_millis(300)).await;
+        assert!(took >= Duration::from_millis(300) && took < Duration::from_secs(10), "{took:?}");
+        assert_eq!(jobs.finish(Instant::now()).await, 1);
+    }
+
+    #[utopia_async::test]
+    async fn work_that_panics_does_not_hold_a_stopping_server() {
+        let jobs = Jobs::default();
+        jobs.spawn(async { panic!("the work failed") });
+        let took = stop(&jobs, Duration::from_secs(30)).await;
+        assert!(took < Duration::from_secs(10), "{took:?}");
+        assert_eq!(jobs.finish(Instant::now()).await, 0);
     }
 }

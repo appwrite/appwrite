@@ -38,6 +38,7 @@ thiserror.workspace = true
 utopia-async.workspace = true
 tracing.workspace = true
 utopia-circuit-breaker.workspace = true
+utopia-dsn.workspace = true
 utopia-pools.workspace = true
 utopia-telemetry.workspace = true
 

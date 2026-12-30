@@ -13,6 +13,9 @@ use crate::validator::query::base::{INVALID_QUERY, MethodType, base_is_valid, qu
 use crate::validator::query::joined::attributes::{Joins, internal_columns};
 use crate::validator::query::joined::collection::Collection;
 
+/// The filter that stores a value encrypted.
+const ENCRYPT: &str = "encrypt";
+
 /// A `groupBy` of at least one attribute, each a non-empty string naming an
 /// attribute of the collection that holds a column, an internal column, or
 /// a column of a join.
@@ -34,6 +37,8 @@ use crate::validator::query::joined::collection::Collection;
 pub struct GroupBy {
     schema: HashSet<String>,
     columns: HashMap<String, bool>,
+    /// The attributes whose values are stored encrypted.
+    encrypted: HashSet<String>,
     support_for_attributes: bool,
     joins: Mutex<Joins>,
     message: Message,
@@ -54,6 +59,11 @@ impl GroupBy {
         GroupBy {
             schema,
             columns: Collection::columns(attributes),
+            encrypted: attributes
+                .iter()
+                .filter(|a| a.filters.iter().any(|f| f == ENCRYPT))
+                .map(|a| a.key.clone())
+                .collect(),
             support_for_attributes,
             joins: Mutex::new(Joins::default()),
             message: Message::new(INVALID_QUERY),
@@ -87,11 +97,25 @@ impl GroupBy {
             {
                 return self.fail(message);
             }
+            if self.is_encrypted(&joins, &column) {
+                return self.fail(format!("Cannot group by encrypted attribute: {column}"));
+            }
             if self.columns.get(column.as_ref()) == Some(&false) {
                 return self.fail(format!("Cannot group by virtual relationship attribute: {column}"));
             }
         }
         true
+    }
+
+    /// Whether the attribute, this collection's or the join's it names, is
+    /// stored encrypted: with a random IV, so equal values are stored apart
+    /// and a group of one would be a group of its document (`isEncrypted()`).
+    fn is_encrypted(&self, joins: &Joins, attribute: &str) -> bool {
+        if self.schema.contains(attribute) {
+            return self.encrypted.contains(attribute);
+        }
+        let column = attribute.split_once('.').map_or(attribute, |(_, c)| c);
+        joins.join_of(attribute).is_some_and(|join| join.encrypted.contains(column))
     }
 
     /// `allowJoins()`.

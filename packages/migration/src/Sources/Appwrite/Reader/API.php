@@ -8,6 +8,7 @@ use Appwrite\Services\TablesDB;
 use Utopia\Migration\Resource;
 use Utopia\Migration\Resources\Database\Database;
 use Utopia\Migration\Resources\Database\Table;
+use Utopia\Migration\Sources\Appwrite\Client;
 use Utopia\Migration\Sources\Appwrite\Reader;
 
 /**
@@ -21,6 +22,7 @@ class API implements Reader
 {
     public function __construct(
         private readonly TablesDB $database,
+        private readonly Client $client = new Client(),
     ) {
     }
 
@@ -39,12 +41,6 @@ class API implements Reader
 
         if (!Resource::isSupported($relevantResources, $resources)) {
             return null;
-        }
-
-        foreach ($relevantResources as $resourceType) {
-            if (Resource::isSupported($resourceType, $resources)) {
-                $report[$resourceType] = 0;
-            }
         }
 
         $databaseQueries = [];
@@ -66,60 +62,46 @@ class API implements Reader
             return null;
         }
 
-        // Process each database
+        $tables = [];
         foreach ($databases as $database) {
             $databaseId = $database['$id'];
-
-            $tables = [];
             $pageLimit = 25;
             $lastTable = null;
 
-            while (true) {
-                $tablesResponse = $this->database->listTables(
-                    $databaseId,
-                    $lastTable
-                        ? [Query::cursorAfter($lastTable)]
-                        : [Query::limit($pageLimit)]
-                );
-                $currentTables = \array_map(fn ($table) => $table->toArray(), $tablesResponse->tables);
-
-                $tables = \array_merge($tables, $currentTables);
-                $lastTable = $tables[count($tables) - 1]['$id'] ?? null;
-
-                if (\count($currentTables) < $pageLimit) {
-                    break;
+            do {
+                $queries = [Query::limit($pageLimit)];
+                if ($lastTable !== null) {
+                    $queries[] = Query::cursorAfter($lastTable);
                 }
-            }
 
-            if (Resource::isSupported(Resource::TYPE_TABLE, $resources)) {
-                $report[Resource::TYPE_TABLE] += \count($tables);
-            }
+                $page = $this->database->listTables($databaseId, $queries)->tables;
 
-            if (Resource::isSupported([Resource::TYPE_ROW, Resource::TYPE_COLUMN, Resource::TYPE_INDEX], $resources)) {
-                foreach ($tables as $table) {
-                    $tableId = $table['$id'];
-
-                    if (Resource::isSupported(Resource::TYPE_COLUMN, $resources)) {
-                        // a table already returns a list of attributes
-                        $report[Resource::TYPE_COLUMN] += count($table['columns'] ?? $table['attributes'] ?? []);
-                    }
-
-                    if (\in_array(Resource::TYPE_INDEX, $resources)) {
-                        // A table already returns a list of indexes
-                        $report[Resource::TYPE_INDEX] += \count($table['indexes'] ?? []);
-                    }
-
-                    if (Resource::isSupported(Resource::TYPE_ROW, $resources)) {
-                        $rowsResponse = $this->database->listRows(
-                            $databaseId,
-                            $tableId,
-                            [Query::limit(1)]
-                        );
-
-                        $report[Resource::TYPE_ROW] += $rowsResponse->total;
-                    }
+                foreach ($page as $table) {
+                    $table = $table->toArray();
+                    $lastTable = $table['$id'];
+                    $tables[] = [...$table, 'databaseId' => $databaseId];
                 }
+            } while (\count($page) === $pageLimit);
+        }
+
+        // A table already returns its columns and indexes
+        $counts = [
+            Resource::TYPE_TABLE => \count($tables),
+            Resource::TYPE_COLUMN => \array_sum(\array_map(fn (array $table): int => \count($table['columns'] ?? $table['attributes'] ?? []), $tables)),
+            Resource::TYPE_INDEX => \array_sum(\array_map(fn (array $table): int => \count($table['indexes'] ?? []), $tables)),
+        ];
+
+        foreach ($counts as $resourceType => $count) {
+            if (Resource::isSupported($resourceType, $resources)) {
+                $report[$resourceType] = $count;
             }
+        }
+
+        if (Resource::isSupported(Resource::TYPE_ROW, $resources)) {
+            $report[Resource::TYPE_ROW] = $this->client->sum(
+                $tables,
+                fn (Client $client, array $table): int => (new TablesDB($client))->listRows($table['databaseId'], $table['$id'], [Query::limit(1)])->total,
+            );
         }
 
         return null;

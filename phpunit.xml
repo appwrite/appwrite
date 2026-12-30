@@ -37,6 +37,8 @@
             <directory>./tests/e2e/Services/Console</directory>
             <directory>./tests/e2e/Services/Avatars</directory>
             <directory>./tests/e2e/Services/Databases</directory>
+            <directory>./tests/e2e/Services/DocumentsDB</directory>
+            <directory>./tests/e2e/Services/VectorsDB</directory>
             <directory>./tests/e2e/Services/GraphQL</directory>
             <directory>./tests/e2e/Services/Health</directory>
             <directory>./tests/e2e/Services/Locale</directory>

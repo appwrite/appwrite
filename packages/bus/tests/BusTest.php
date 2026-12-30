@@ -40,6 +40,20 @@ class BusTest extends TestCase
         $this->assertSame([['clock', Deployed::class, 'clock']], $calls);
     }
 
+    public function testDispatchContinuesPastAListenerWhoseDependencyFails(): void
+    {
+        $calls = [];
+
+        $bus = (new Bus())
+            ->setResolver(fn (string $name) => $name === 'clock' ? throw new \RuntimeException('Clock is unavailable') : $name)
+            ->subscribe(new ClockListener($calls))
+            ->subscribe(new MailerListener($calls));
+
+        $bus->dispatch(new Deployed());
+
+        $this->assertSame([['mailer', Deployed::class, 'mailer']], $calls);
+    }
+
     public function testDispatchWithoutResolverIsRefused(): void
     {
         $this->expectException(\LogicException::class);

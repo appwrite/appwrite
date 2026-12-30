@@ -7,6 +7,7 @@ struct State {
     purchased: IndexMap<String, bool>,
     transferred: Vec<String>,
     unverified: IndexMap<String, Verification>,
+    signers: IndexMap<String, Vec<DelegationSigner>>,
 }
 
 /// In-memory registrar with the PHP fixture prices, availability and transfer states.
@@ -189,6 +190,23 @@ impl Registrar for Mock {
     async fn update_nameservers(&self, _domain: &str, hosts: &[String]) -> Result<Nameservers> {
         Ok(Nameservers { successful: true, nameservers: hosts.to_vec(), ..Default::default() })
     }
+    async fn get_delegation_signers(&self, domain: &str) -> Result<Vec<DelegationSigner>> {
+        Ok(self.state().signers.get(domain).cloned().unwrap_or_default())
+    }
+    async fn add_delegation_signer(&self, domain: &str, signer: &DelegationSigner) -> Result<()> {
+        self.state().signers.entry(domain.into()).or_default().push(signer.clone());
+        Ok(())
+    }
+    async fn remove_delegation_signer(&self, domain: &str, signer: &DelegationSigner) -> Result<()> {
+        if let Some(signers) = self.state().signers.get_mut(domain) {
+            signers.retain(|existing| existing.digest != signer.digest);
+        }
+        Ok(())
+    }
+    async fn remove_dnssec(&self, domain: &str) -> Result<()> {
+        self.state().signers.shift_remove(domain);
+        Ok(())
+    }
     async fn get_unverified_contacts(&self) -> Result<Vec<Verification>> {
         Ok(self.state().unverified.values().cloned().collect())
     }
@@ -222,7 +240,13 @@ impl Registrar for Mock {
         let expiry = self.get_domain(domain).await?.expires_at;
         Ok(Renewal { order_id: Some(id("order_", domain)), expires_at: expiry.map(|t| extend(t, years)).transpose()? })
     }
-    async fn transfer(&self, domain: &str, _auth_code: &str, _price: Option<f64>) -> Result<String> {
+    async fn transfer(
+        &self,
+        domain: &str,
+        _auth_code: &str,
+        _price: Option<f64>,
+        _contact: Option<&Contact>,
+    ) -> Result<String> {
         let mut state = self.state();
         if state.purchased.contains_key(domain) {
             return Err(Kind::DomainTaken.error(485, format!("Domain {domain} is already in this account")));

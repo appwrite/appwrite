@@ -1,13 +1,10 @@
 //! Configuration for `task-schedule-executions`, read from the environment and an optional YAML
 //! file named as the first positional argument.
 
-use std::collections::HashMap;
 use std::ffi::OsString;
-use std::time::Duration;
 
 use serde_json::{Map, Value};
 use utopia_config::{Config as _, Environment, Errors, File, Secret, Yaml};
-use utopia_dsn::Dsn;
 use utopia_validators::Range;
 
 /// Default queue name (`Event::FUNCTIONS_QUEUE_NAME`).
@@ -80,6 +77,15 @@ pub struct Config {
     /// Lock Redis DSN (`_APP_CONNECTIONS_LOCKS`, e.g. `lock=redis://locks:6379?readTimeout=0.5&connectTimeout=0.5`).
     #[key(env = "_APP_CONNECTIONS_LOCKS", path = "locks.dsn")]
     pub locks: Option<Secret<String>>,
+    /// Database cache DSN (`_APP_CONNECTIONS_CACHE`, e.g. `cache=redis-multiplexing://cache:6379?readTimeout=0.1&connectTimeout=0.5`).
+    #[key(env = "_APP_CONNECTIONS_CACHE", path = "cache.dsn")]
+    pub cache: Option<Secret<String>>,
+    /// Shared cache serialization codec (`_APP_CACHE_CODEC`, default `igbinary`).
+    #[key(env = "_APP_CACHE_CODEC", path = "cache.codec", default = "")]
+    pub cache_codec: String,
+    /// Shared cache key prefix (`_APP_CACHE_NAMESPACE`, default `""`).
+    #[key(env = "_APP_CACHE_NAMESPACE", path = "cache.namespace", default = "")]
+    pub cache_namespace: String,
     /// Per-queue connection name or DSN (`_APP_CONNECTIONS_QUEUE_FUNCTIONS`).
     #[key(env = "_APP_CONNECTIONS_QUEUE_FUNCTIONS", path = "queue.dsn")]
     pub queue: Option<Secret<String>>,
@@ -99,17 +105,6 @@ pub struct Config {
     pub worker: appwrite_worker::Config,
 }
 
-/// Parsed Redis connection settings for the scheduler leadership claim store.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LockRedisConfig {
-    /// Clean `redis://` URL without PHP-specific query parameters.
-    pub url: String,
-    /// Optional TCP connect timeout parsed from `connectTimeout` (seconds).
-    pub connect_timeout: Option<Duration>,
-    /// Optional command response timeout parsed from `readTimeout` (seconds).
-    pub response_timeout: Option<Duration>,
-}
-
 impl Config {
     /// Loads configuration from an optional positional YAML file plus environment overrides.
     pub fn load_from_args(args: impl IntoIterator<Item = OsString>) -> Result<Self, String> {
@@ -123,6 +118,7 @@ impl Config {
 
         let _ = config.queue_dsn()?;
         let _ = config.lock_redis()?;
+        let _ = config.cache_codec()?;
 
         Ok(config)
     }
@@ -154,9 +150,9 @@ impl Config {
     /// Matches Appwrite's `multiple: false` pool registration: the last non-empty entry wins.
     pub fn console_db_dsn(&self) -> String {
         if let Some(raw) = self.database.console.as_ref().map(|v| v.expose().trim()).filter(|v| !v.is_empty())
-            && let Some(dsn) = extract_last_dsn(raw)
+            && let Some(dsn) = utopia_dsn::list::last(raw)
         {
-            return dsn;
+            return dsn.to_owned();
         }
         let adapter = self.database.adapter.trim();
         let auth = format_userinfo(&self.database.user, self.database.pass.expose());
@@ -166,16 +162,34 @@ impl Config {
     /// Resolves the Redis claim-store settings from `_APP_CONNECTIONS_LOCKS` (falling back to `_APP_REDIS_*`).
     ///
     /// Matches Appwrite's `multiple: false` lock pool registration: the last non-empty entry wins.
-    pub fn lock_redis(&self) -> Result<LockRedisConfig, String> {
+    pub fn lock_redis(&self) -> Result<utopia_schedule::RedisConfig, String> {
         let raw = self
             .locks
             .as_ref()
             .map(|value| value.expose().trim())
             .filter(|value| !value.is_empty())
-            .and_then(extract_last_dsn)
+            .and_then(utopia_dsn::list::last)
+            .map(str::to_owned)
             .unwrap_or_else(|| self.fallback_redis_dsn());
 
-        parse_lock_redis_dsn(&raw)
+        utopia_schedule::RedisConfig::parse(&raw).map_err(|err| err.to_string())
+    }
+
+    /// Database cache DSN from `_APP_CONNECTIONS_CACHE` (`None` when unset or empty).
+    pub fn cache_dsn(&self) -> Option<String> {
+        let raw = self.cache.as_ref().map(|value| value.expose().trim()).filter(|value| !value.is_empty())?;
+        let dsn = utopia_dsn::list::named(raw, "cache");
+        (!dsn.is_empty()).then(|| dsn.to_owned())
+    }
+
+    /// Cache writer codec from `_APP_CACHE_CODEC` (defaults to `igbinary`).
+    pub fn cache_codec(&self) -> Result<utopia_cache::AnyCodec, String> {
+        utopia_cache::AnyCodec::named(&self.cache_codec)
+    }
+
+    /// Optional cache key namespace from `_APP_CACHE_NAMESPACE`.
+    pub fn cache_namespace(&self) -> &str {
+        self.cache_namespace.trim()
     }
 
     /// Resolves the queue DSN for `v1-functions`:
@@ -186,8 +200,8 @@ impl Config {
     pub fn queue_dsn(&self) -> Result<String, String> {
         let override_raw = self.queue.as_ref().map(|value| value.expose().trim()).unwrap_or("");
         if override_raw.contains("://") {
-            return Ok(extract_named_or_first_dsn(override_raw, DEFAULT_QUEUE_CONNECTION)
-                .unwrap_or_else(|| override_raw.to_owned()));
+            let dsn = utopia_dsn::list::named(override_raw, DEFAULT_QUEUE_CONNECTION);
+            return Ok(if dsn.is_empty() { override_raw } else { dsn }.to_owned());
         }
 
         let shared_raw = self.queues.as_ref().map(|value| value.expose().trim()).unwrap_or("");
@@ -202,17 +216,17 @@ impl Config {
             ));
         }
 
-        let map = parse_named_dsns(shared_raw);
-        if let Some(dsn) = map.get(target_name) {
-            return Ok(dsn.clone());
+        if let Some(dsn) = utopia_dsn::list::find(shared_raw, target_name) {
+            return Ok(dsn.to_owned());
         }
 
-        if override_raw.is_empty()
-            && shared_raw.contains("://")
-            && split_connection_entries(shared_raw).len() == 1
-            && map.is_empty()
-        {
-            return Ok(shared_raw.to_owned());
+        if override_raw.is_empty() && shared_raw.contains("://") {
+            let mut items = utopia_dsn::list::entries(shared_raw);
+            if let (Some(single), None) = (items.next(), items.next())
+                && utopia_dsn::list::split(single).0.is_none()
+            {
+                return Ok(single.to_owned());
+            }
         }
 
         Err(format!("queue connection '{target_name}' not found in _APP_CONNECTIONS_QUEUE"))
@@ -285,47 +299,6 @@ impl Config {
     }
 }
 
-fn parse_lock_redis_dsn(raw: &str) -> Result<LockRedisConfig, String> {
-    let normalized = if let Some(rest) = raw.strip_prefix("redis-multiplexing://") {
-        format!("redis://{rest}")
-    } else {
-        raw.to_owned()
-    };
-    let parsed = Dsn::parse(&normalized).map_err(|err| format!("Invalid lock Redis DSN: {err}"))?;
-    let scheme = match parsed.scheme() {
-        "redis" => "redis",
-        other => return Err(format!("Unsupported lock Redis scheme '{other}': expected redis")),
-    };
-    let host = parsed.host();
-    if host.is_empty() {
-        return Err("Lock Redis DSN is missing a host".to_owned());
-    }
-    let port = parsed.port().unwrap_or(6379);
-    let user = parsed.user().map(|bytes| String::from_utf8_lossy(bytes).into_owned()).unwrap_or_default();
-    let pass = parsed.password().map(|bytes| String::from_utf8_lossy(bytes).into_owned()).unwrap_or_default();
-    let auth = format_userinfo(&user, &pass);
-    let path = String::from_utf8_lossy(parsed.path()).trim_matches('/').to_owned();
-    let db_suffix = if path.is_empty() { String::new() } else { format!("/{path}") };
-
-    let mut connect_timeout = None;
-    let mut response_timeout = None;
-    for pair in parsed.query().unwrap_or_default().split('&').filter(|pair| !pair.is_empty()) {
-        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        match key.trim() {
-            "connectTimeout" => connect_timeout = parse_positive_seconds(value),
-            "readTimeout" => response_timeout = parse_positive_seconds(value),
-            _ => {}
-        }
-    }
-
-    Ok(LockRedisConfig { url: format!("{scheme}://{auth}{host}:{port}{db_suffix}"), connect_timeout, response_timeout })
-}
-
-fn parse_positive_seconds(raw: &str) -> Option<Duration> {
-    let seconds: f64 = raw.trim().parse().ok()?;
-    if seconds.is_finite() && seconds > 0.0 { Duration::try_from_secs_f64(seconds).ok() } else { None }
-}
-
 fn format_userinfo(user: &str, pass: &str) -> String {
     let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
     match (user, pass) {
@@ -334,98 +307,6 @@ fn format_userinfo(user: &str, pass: &str) -> String {
         (user, "") => format!("{}@", encode(user)),
         (user, pass) => format!("{}:{}@", encode(user), encode(pass)),
     }
-}
-
-/// Splits a comma-separated Appwrite `_APP_CONNECTIONS_*` list into entries without splitting
-/// commas inside query parameters such as `backoff=30,120,600`.
-pub fn split_connection_entries(raw: &str) -> Vec<&str> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Vec::new();
-    }
-    let mut entries = Vec::new();
-    let mut start = 0usize;
-    let bytes = trimmed.as_bytes();
-    for i in 0..bytes.len() {
-        if bytes[i] == b',' {
-            let rest = trimmed[i + 1..].trim_start();
-            let starts_new = rest.find("://").is_some_and(|s| !rest[..s].contains([',', '&', '?', ' ']));
-            if starts_new {
-                let entry = trimmed[start..i].trim();
-                if !entry.is_empty() {
-                    entries.push(entry);
-                }
-                start = i + 1;
-            }
-        }
-    }
-    if start < trimmed.len() {
-        let entry = trimmed[start..].trim();
-        if !entry.is_empty() {
-            entries.push(entry);
-        }
-    }
-    entries
-}
-
-/// Parses comma-separated `name=dsn` pairs (keeping the first entry for duplicate names).
-fn parse_named_dsns(raw: &str) -> HashMap<String, String> {
-    let mut out = HashMap::new();
-    for entry in split_connection_entries(raw) {
-        if let Some((name, dsn)) = split_label(entry)
-            && !name.is_empty()
-            && !dsn.is_empty()
-        {
-            out.entry(name.to_owned()).or_insert_with(|| dsn.to_owned());
-        }
-    }
-    out
-}
-
-/// Extracts the last non-empty DSN from a comma-separated `[name=]dsn` list, matching
-/// Appwrite's `multiple: false` pool registration (`Entry::Last`).
-fn extract_last_dsn(raw: &str) -> Option<String> {
-    split_connection_entries(raw).into_iter().rev().find_map(|entry| {
-        let trimmed = entry.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
-        let dsn = match split_label(trimmed) {
-            Some((_, dsn)) => dsn,
-            None => trimmed,
-        };
-        if dsn.is_empty() { None } else { Some(dsn.to_owned()) }
-    })
-}
-
-/// Extracts `preferred_name`'s DSN from a `name=dsn[,name=dsn]` list, falling back to the first
-/// entry (with any leading `name=` label stripped).
-fn extract_named_or_first_dsn(raw: &str, preferred_name: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let named = parse_named_dsns(trimmed);
-    if let Some(dsn) = named.get(preferred_name) {
-        return Some(dsn.clone());
-    }
-    let first = split_connection_entries(trimmed).into_iter().next()?;
-    let dsn = match split_label(first) {
-        Some((_, dsn)) => dsn,
-        None => first,
-    };
-    if dsn.is_empty() { None } else { Some(dsn.to_owned()) }
-}
-
-/// Splits `name=scheme://...` only when `=` appears before `://` (query params have `=` after `://`).
-fn split_label(entry: &str) -> Option<(&str, &str)> {
-    let eq_pos = entry.find('=')?;
-    if let Some(scheme_pos) = entry.find("://")
-        && eq_pos > scheme_pos
-    {
-        return None;
-    }
-    Some((entry[..eq_pos].trim(), entry[eq_pos + 1..].trim()))
 }
 
 fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<OsString>, String> {
@@ -518,6 +399,29 @@ mod tests {
             ("_APP_CONNECTIONS_QUEUE", "nats://nats:4222"),
         ]);
         assert!(missing.queue_dsn().is_err());
+    }
+
+    #[test]
+    fn resolves_cache_dsn_codec_and_namespace() {
+        assert_eq!(from_env(&[]).cache_dsn(), None);
+        assert_eq!(from_env(&[]).cache_codec().unwrap(), utopia_cache::AnyCodec::Igbinary);
+        assert_eq!(from_env(&[]).cache_namespace(), "");
+
+        let cfg = from_env(&[
+            (
+                "_APP_CONNECTIONS_CACHE",
+                "other=redis://a:6379,cache=redis-multiplexing://cache:6379?readTimeout=0.1&connectTimeout=0.5",
+            ),
+            ("_APP_CACHE_CODEC", "msgpack"),
+            ("_APP_CACHE_NAMESPACE", " v2: "),
+        ]);
+        assert_eq!(
+            cfg.cache_dsn().as_deref(),
+            Some("redis-multiplexing://cache:6379?readTimeout=0.1&connectTimeout=0.5")
+        );
+        assert_eq!(cfg.cache_codec().unwrap(), utopia_cache::AnyCodec::MessagePack);
+        assert_eq!(cfg.cache_namespace(), "v2:");
+        assert!(from_env(&[("_APP_CACHE_CODEC", "bogus")]).cache_codec().is_err());
     }
 
     #[test]

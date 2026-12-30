@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\VCS\Http\Installations\Repositories;
 
 use Appwrite\Deployment\Detection;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -119,6 +120,7 @@ class XList extends Action
         $repos = \array_map(function ($repo) use ($installation) {
             $repo['id'] = \strval($repo['id'] ?? '');
             $repo['pushedAt'] = $repo['pushed_at'] ?? null;
+            $repo['defaultBranch'] = $repo['default_branch'] ?? $repo['defaultBranch'] ?? '';
             $repo['provider'] = $installation->getAttribute('provider', '') ?? '';
             // Entire names each repository's owner, as a mirrors project holds several GitHub owners
             $repo['organization'] = \is_string($repo['organization'] ?? null) && $repo['organization'] !== ''
@@ -157,15 +159,7 @@ class XList extends Action
                     $runtime = $detection->runtime($files, $languages, $packager)?->getName();
 
                     if (!empty($runtime)) {
-                        $runtimes = Config::getParam('runtimes');
-                        $runtimeWithVersion = '';
-                        foreach ($runtimes as $runtimeKey => $runtimeConfig) {
-                            if ($runtimeConfig['key'] === $runtime) {
-                                $runtimeWithVersion = $runtimeKey;
-                            }
-                        }
-
-                        $repo['runtime'] = $runtimeWithVersion ?? '';
+                        $repo['runtime'] = RuntimeStages::current()->latest($runtime, Config::getParam('runtimes'), Config::getParam('runtimes-enabled')['functions'], new \DateTimeImmutable()) ?? '';
                     }
                 }
 

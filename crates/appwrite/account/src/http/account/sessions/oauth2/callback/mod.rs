@@ -18,7 +18,7 @@ use super::{ProviderName, host_base, no_cache, redirect};
 /// `['account']`: no `api` hook runs, so no project, user or abuse check either.
 pub(crate) const GROUPS: &[Group] = &[Group::Account];
 
-pub(crate) struct CallbackText(pub usize, pub usize);
+pub struct CallbackText(pub usize, pub usize);
 
 impl Input for CallbackText {
     type Output = String;
@@ -35,15 +35,23 @@ impl Parameter for CallbackText {
 
 // Both callbacks validate in PHP order. Preserve the original provider fields, including
 // extensions and omitted defaults, when forwarding a form post as a GET.
-params! { Fields {
-    project_id: param!("projectId", RequiredText(1024), "Project ID."),
-    provider: param!("provider", ProviderName, "OAuth2 provider"),
-    code: param!("code", CallbackText(2048, 0), "Authorization code."),
-    state: param!("state", CallbackText(2560, 1), "Provider and application state."),
-    error: param!("error", CallbackText(2048, 0), "Provider error."),
-    description: param!("error_description", CallbackText(2048, 0), "Provider error description."),
-    device_id: param!("device_id", CallbackText(256, 0), "Device ID."),
-} }
+macro_rules! callback_fields {
+    ($name:ident $(, $field:ident, $key:literal, $description:literal)?) => {
+        params! { $name {
+            project_id: param!("projectId", RequiredText(1024), "Project ID."),
+            $( $field: param!($key, RequiredText(1024), $description), )?
+            provider: param!("provider", ProviderName, "OAuth2 provider"),
+            code: param!("code", CallbackText(2048, 0), "Authorization code."),
+            state: param!("state", CallbackText(2560, 1), "Provider and application state."),
+            error: param!("error", CallbackText(2048, 0), "Provider error."),
+            description: param!("error_description", CallbackText(2048, 0), "Provider error description."),
+            device_id: param!("device_id", CallbackText(256, 0), "Device ID."),
+        } }
+    };
+}
+
+callback_fields!(Fields);
+callback_fields!(EnvironmentFields, environment_id, "environmentId", "Environment ID.");
 
 pub struct Params {
     provider: String,
@@ -55,10 +63,21 @@ impl Params {
 
     pub fn read(context: &mut Context) -> Result<Self> {
         let Fields { project_id, provider, .. } = Fields::read(context)?;
+        Ok(Self::new(context, provider, project_id, None))
+    }
+
+    fn new(context: &Context, provider: String, project_id: String, environment: Option<String>) -> Self {
         let mut fields = context.request.params().clone();
         fields.insert("project".to_owned(), Json::String(project_id));
-        fields.remove("projectId");
-        Ok(Self { provider, query: crate::url::unparse_query(&fields) })
+        if let Some(environment) = environment {
+            fields.insert("environment".to_owned(), Json::String(environment));
+            // PHP unset preserves the order of the remaining query parameters.
+            fields.shift_remove("projectId");
+            fields.shift_remove("environmentId");
+        } else {
+            fields.remove("projectId");
+        }
+        Self { provider, query: crate::url::unparse_query(&fields) }
     }
 }
 
@@ -67,4 +86,20 @@ fn forward(context: &ActionContext<'_>, Params { provider, query }: Params) -> R
         redirect(&format!("{}/v1/account/sessions/oauth2/{provider}/redirect?{query}", host_base(context)));
     no_cache(&mut response);
     response
+}
+
+/// A provider callback whose registered path includes the project and environment IDs.
+pub struct EnvironmentCallback(Params);
+
+impl EnvironmentCallback {
+    pub const FIELDS: &'static [appwrite_core::platform::params::Field] = EnvironmentFields::FIELDS;
+
+    pub fn read(context: &mut Context) -> Result<Self> {
+        let EnvironmentFields { project_id, environment_id, provider, .. } = EnvironmentFields::read(context)?;
+        Ok(Self(Params::new(context, provider, project_id, Some(environment_id))))
+    }
+
+    pub fn redirect(self, context: &ActionContext<'_>) -> Response {
+        forward(context, self.0)
+    }
 }

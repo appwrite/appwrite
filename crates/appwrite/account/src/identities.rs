@@ -3,12 +3,20 @@
 //! the checks that the account is still the one the request read, the identity it links, and
 //! the undoing of a sign-in whose link did not hold.
 
+use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Kind, PermissionType, Query, Value};
 
+use appwrite_core::auth::proofs;
+use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::database::documents::{self, Attributes, User};
 use appwrite_core::database::users::Metadata;
 use appwrite_core::platform::ActionContext;
-use appwrite_core::{ErrorType, Result};
+use appwrite_core::{Error, ErrorType, Result};
+
+use crate::base::{new_user, store_user};
+
+/// `APP_LIMIT_USERS`.
+const LIMIT_USERS: i64 = 10_000;
 
 type DbResult<T> = utopia_database::Result<T>;
 
@@ -134,6 +142,7 @@ pub(crate) async fn claim(context: &mut ActionContext<'_>, user: &mut User) -> R
     let address = user.email.clone();
     let id = user.id.clone();
     let unchecked = db.authorization();
+    context.commit();
     let outcome = unchecked
         .skip(Box::pin(db.with_transaction(|| {
             let db = db.clone();
@@ -152,9 +161,7 @@ pub(crate) async fn claim(context: &mut ActionContext<'_>, user: &mut User) -> R
                 }
                 let mut claimed = false;
                 if held.email_verification != Some(true) {
-                    held.revoke_credentials(&db, console, "email")
-                        .await
-                        .map_err(|e| utopia_database::Error::new(Kind::Exception, e.message.into_owned()))?;
+                    held.revoke_credentials(&db, console, "email").await?;
                     let mut verified = Document::default();
                     verified.put("emailVerification", Value::Bool(true));
                     db.update_document("users", &id, verified).await?;
@@ -172,6 +179,244 @@ pub(crate) async fn claim(context: &mut ActionContext<'_>, user: &mut User) -> R
         }
         None => false,
     })
+}
+
+/// Who the provider says signs in.
+pub(crate) struct Person<'a> {
+    pub provider: &'a str,
+    /// The provider's ID of the person.
+    pub uid: &'a str,
+    pub email: &'a str,
+    /// The provider verified the address.
+    pub verified: bool,
+    pub name: &'a str,
+}
+
+/// The account a sign-in lands on.
+pub(crate) struct Resolved {
+    pub user: User,
+    /// The account's document and email target, when this sign-in created them.
+    pub document: Option<Document>,
+    pub target: Option<Document>,
+    /// The ID of the identity the account was found through.
+    pub ground: Option<String>,
+}
+
+/// The check that finds the identity, or its address, with a user other than the caller it would
+/// be linked to.
+pub(crate) async fn linked_elsewhere(
+    db: &utopia_database::Database,
+    caller: &User,
+    provider: &str,
+    uid: &str,
+    email: &str,
+) -> Result<Option<&'static str>> {
+    let sequence = caller.sequence.to_string();
+    let queries = vec![
+        Query::equal("provider", [provider]),
+        Query::equal("providerUid", [uid]),
+        Query::not_equal("userInternalId", sequence.clone()),
+    ];
+    if !db.find_one("identities", queries).await?.is_empty() {
+        return Ok(Some("caller_identity"));
+    }
+    if php_empty(email) {
+        return Ok(None);
+    }
+    let queries = vec![Query::equal("providerEmail", [email]), Query::not_equal("userInternalId", sequence)];
+    if !db.find_one("identities", queries).await?.is_empty() {
+        return Ok(Some("caller_address"));
+    }
+    let queries = vec![Query::equal("email", [email]), Query::not_equal("$id", caller.id.clone())];
+    Ok(any(db, "users", queries).await?.then_some("caller_address"))
+}
+
+/// `resolveUser()`: the account the identity belongs to, the one with the address the provider
+/// verified, the one an identity with the address belongs to, else a new one, its `search` made of
+/// its ID and address. `Err` inside is the refusal.
+pub(crate) async fn resolve(
+    context: &mut ActionContext<'_>,
+    person: &Person<'_>,
+    search: impl Fn(&str, &str) -> String + Send + Sync,
+) -> Result<std::result::Result<Resolved, ErrorType>> {
+    let found = |user: User, ground: Option<String>| Resolved { user, document: None, target: None, ground };
+    let db = context.db()?;
+    let queries = vec![Query::equal("provider", [person.provider]), Query::equal("providerUid", [person.uid])];
+    let identity = db.find_one("identities", queries).await?;
+    if !identity.is_empty() {
+        let user = db.get_document("users", &identity.string_or_empty("userId"), Vec::new(), false).await?;
+        if !user.is_empty() {
+            return Ok(Ok(found(User::from(&user), Some(identity.id().to_owned()))));
+        }
+    }
+
+    let parsed = if php_empty(person.email) {
+        ParsedEmail::unparsed(person.email)
+    } else {
+        match ParsedEmail::parse(context, person.email, person.verified) {
+            Some(parsed) => parsed,
+            None => return Ok(Err(ErrorType::GeneralInvalidEmail)),
+        }
+    };
+    let email = parsed.email.as_str();
+
+    // An account with the address.
+    if !php_empty(email) {
+        let emails = parsed.emails.iter().map(String::as_str).collect::<Vec<_>>();
+        let user = db.find_one("users", vec![Query::equal("email", emails)]).await?;
+        if !user.is_empty() {
+            if !person.verified {
+                return Ok(Err(ErrorType::GeneralBadRequest));
+            }
+            let mut adopted = User::from(&user);
+            let address = adopted.email.clone().unwrap_or_default();
+            // The provider verified this address, or its canonical form on the same domain:
+            // proving an unverified address claims the account.
+            let same = same_domain(&address, person.email)
+                .ok_or_else(|| Error::internal("The account's address is not a valid email."))?;
+            if same {
+                let claimed = claim(context, &mut adopted).await?;
+                if adopted.email.clone().unwrap_or_default() != address {
+                    return Ok(Err(ErrorType::GeneralBadRequest));
+                }
+                if claimed {
+                    db.purge_cached_document("users", &adopted.id).await?;
+                    // The claim is what verified the address.
+                    context.dispatch(&EmailVerified { user: adopted.clone() }).await;
+                    context.mqtt_revoke(&adopted.id).await;
+                    // Before the request's own event, which would reach the registrant with
+                    // the claimant's data.
+                    context.realtime_sessions_deleted(&adopted.id).await;
+                }
+            }
+            // `canAdoptByEmail()`: not an account that requires a second factor.
+            if adopted.minimum_factors() >= 2 {
+                return Ok(Err(ErrorType::UserMoreFactorsRequired));
+            }
+            return Ok(Ok(found(adopted, None)));
+        }
+    }
+
+    // An account whose identity has the address.
+    if !php_empty(person.email) {
+        let identity = db.find_one("identities", vec![Query::equal("providerEmail", [person.email])]).await?;
+        if !identity.is_empty() {
+            if !person.verified {
+                return Ok(Err(ErrorType::GeneralBadRequest));
+            }
+            let user = db.get_document("users", &identity.string_or_empty("userId"), Vec::new(), false).await?;
+            if !user.is_empty() {
+                let adopted = User::from(&user);
+                if adopted.minimum_factors() >= 2 {
+                    return Ok(Err(ErrorType::UserMoreFactorsRequired));
+                }
+                return Ok(Ok(found(adopted, Some(identity.id().to_owned()))));
+            }
+        }
+    }
+
+    let limit = context.project().auth_int("limit", 0);
+    if limit != 0 && db.count("users", Vec::new(), Some(LIMIT_USERS)).await? >= limit {
+        return Ok(Err(ErrorType::UserCountExceeded));
+    }
+    if !php_empty(email)
+        && let Some(kind) = parsed.policy(context)
+    {
+        return Ok(Err(kind));
+    }
+    let id = appwrite_core::database::unique_id();
+    let proof = proofs::proof();
+    let now = Value::from(Timestamp::now());
+    let mut document = new_user(&id);
+    document.put("email", if php_empty(email) { Value::Null } else { Value::from(email) });
+    document.put("emailVerification", Value::Bool(!php_empty(email) && person.verified));
+    document.put("status", Value::Bool(true));
+    document.put("password", Value::Null);
+    document.put("hash", Value::from(proof.name()));
+    document.put("hashOptions", proofs::hash_options(proof.as_ref()));
+    document.put("passwordUpdate", Value::Null);
+    document.put("registration", now.clone());
+    document.put("reset", Value::Bool(false));
+    document.put("name", Value::from(person.name));
+    document.put("mfa", Value::Bool(false));
+    document.put("prefs", Value::Object(Default::default()));
+    document.put("sessions", Value::Null);
+    document.put("tokens", Value::Null);
+    document.put("memberships", Value::Null);
+    document.put("authenticators", Value::Null);
+    document.put("search", Value::from(search(&id, email).as_str()));
+    document.put("accessedAt", now);
+    parsed.apply(&mut document);
+    let document = match store_user(context, document).await {
+        Ok(document) => document,
+        Err(error) if error.kind == ErrorType::UserAlreadyExists => return Ok(Err(error.kind)),
+        Err(error) => return Err(error),
+    };
+    let user = User::from(&document);
+    let mut target = None;
+    if !php_empty(email) {
+        let address = appwrite_core::database::users::new_target(&user, "email", email);
+        target = match db.create_document("targets", address).await {
+            Ok(target) => Some(target),
+            Err(error) if error.is_a(Kind::Duplicate) => return Ok(Err(ErrorType::UserAlreadyExists)),
+            Err(error) => return Err(error.into()),
+        };
+    }
+    Ok(Ok(Resolved { user, document: Some(document), target, ground: None }))
+}
+
+/// `backfillEmail()`: gives `user`, who has no address, the provider's. The address, for the
+/// caller to store and to reserve the target of; `Err` inside is the refusal.
+pub(crate) async fn backfill(
+    context: &mut ActionContext<'_>,
+    user: &mut User,
+    email: &str,
+    verified: bool,
+) -> Result<std::result::Result<String, ErrorType>> {
+    let Some(parsed) = ParsedEmail::parse(context, email, verified) else {
+        return Ok(Err(ErrorType::GeneralInvalidEmail));
+    };
+    let emails = parsed.emails.iter().map(String::as_str).collect::<Vec<_>>();
+    let queries = vec![Query::equal("email", emails), Query::not_equal("$id", user.id.clone())];
+    if any(&context.db()?, "users", queries).await? {
+        return Ok(Err(ErrorType::UserAlreadyExists));
+    }
+    if let Some(kind) = parsed.policy(context) {
+        return Ok(Err(kind));
+    }
+    user.email = Some(parsed.email.clone());
+    // Never downgraded: only ever promoted to verified.
+    user.email_verification = Some(user.email_verification == Some(true) || verified);
+    user.email_canonical = parsed.canonical;
+    user.email_is_canonical = parsed.is_canonical;
+    user.email_is_corporate = parsed.is_corporate;
+    user.email_is_disposable = parsed.is_disposable;
+    user.email_is_free = parsed.is_free;
+    Ok(Ok(parsed.email))
+}
+
+/// The address of `user` and what is recorded of it ([`ADDRESS`]).
+pub(crate) fn put_address(document: &mut Document, user: &User) {
+    let text = |value: &Option<String>| value.as_deref().map(Value::from).unwrap_or(Value::Null);
+    let flag = |value: Option<bool>| value.map(Value::Bool).unwrap_or(Value::Null);
+    document.put("email", text(&user.email));
+    document.put("emailVerification", flag(user.email_verification));
+    document.put("emailCanonical", text(&user.email_canonical));
+    document.put("emailIsCanonical", flag(user.email_is_canonical));
+    document.put("emailIsCorporate", flag(user.email_is_corporate));
+    document.put("emailIsDisposable", flag(user.email_is_disposable));
+    document.put("emailIsFree", flag(user.email_is_free));
+}
+
+/// The account attributes a sign-in may change, as they stood (the snapshot `revertSignIn()`
+/// puts back).
+pub(crate) fn snapshot_document(user: &User) -> Document {
+    let mut snapshot = Document::default();
+    snapshot.put("$id", Value::from(user.id.as_str()));
+    snapshot.put("status", user.status.map(Value::Bool).unwrap_or(Value::Null));
+    snapshot.put("name", user.name.as_deref().map(Value::from).unwrap_or(Value::Null));
+    put_address(&mut snapshot, user);
+    snapshot
 }
 
 /// `User::lockUnchanged($dbForProject, $snapshot, $grounds)`: takes the user row lock, and holds
@@ -377,6 +622,7 @@ pub(crate) async fn drop_new_user(
             Ok::<(), utopia_database::Error>(())
         })
         .await?;
+    context.forget_user(user.id());
     Ok(())
 }
 

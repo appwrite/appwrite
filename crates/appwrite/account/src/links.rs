@@ -35,6 +35,12 @@ impl Redirect {
     }
 }
 
+/// Whether `url` may be redirected to (the `redirectValidator` resource).
+pub fn allows_redirect(context: &ActionContext<'_>, url: &str) -> bool {
+    Redirect::new(context.allowed_hostnames(), context.allowed_schemes(), context.config().force_https)
+        .is_valid(&serde_json::Value::from(url))
+}
+
 impl Validator for Redirect {
     fn description(&self) -> String {
         self.error.lock().map(|e| e.clone()).unwrap_or_default()

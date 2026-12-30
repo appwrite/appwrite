@@ -6,7 +6,9 @@ namespace Utopia\Domains;
 
 use Utopia\Domains\Registrar\Adapter as RegistrarAdapter;
 use Utopia\Domains\Registrar\Contact;
+use Utopia\Domains\Registrar\DelegationSigner;
 use Utopia\Domains\Registrar\Domain;
+use Utopia\Domains\Registrar\Exception\InvalidContactException;
 use Utopia\Domains\Registrar\Price;
 use Utopia\Domains\Registrar\Renewal;
 use Utopia\Domains\Registrar\TransferStatus;
@@ -122,6 +124,40 @@ class Registrar
     }
 
     /**
+     * The DS records of a domain at the registry
+     *
+     * @return list<DelegationSigner>
+     */
+    public function getDelegationSigners(string $domain): array
+    {
+        return $this->adapter->getDelegationSigners($domain);
+    }
+
+    /**
+     * Add a DS record to a domain at the registry, next to those it has
+     */
+    public function addDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->adapter->addDelegationSigner($domain, $signer);
+    }
+
+    /**
+     * Remove one DS record of a domain from the registry
+     */
+    public function removeDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->adapter->removeDelegationSigner($domain, $signer);
+    }
+
+    /**
+     * Turn off DNSSEC by removing every DS record of a domain from the registry
+     */
+    public function removeDnssec(string $domain): void
+    {
+        $this->adapter->removeDnssec($domain);
+    }
+
+    /**
      * Contacts whose email verification is still pending
      *
      * @return list<Verification>
@@ -156,14 +192,26 @@ class Registrar
     }
 
     /**
+     * Check that the registrar accepts this registrant for the domain, without calling its API
+     *
+     * @param Contact|null $registrant Null when the registrar's account defaults would apply
+     * @throws InvalidContactException
+     */
+    public function validateRegistrant(string $domain, ?Contact $registrant): void
+    {
+        $this->adapter->validateRegistrant($domain, $registrant);
+    }
+
+    /**
      * Transfer a domain
      *
      * @param float|null $purchasePrice Required if domain is premium
+     * @param array<Contact>|Contact $contacts Registrant details; the registrar's account defaults apply when empty
      * @return string Order ID
      */
-    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null): string
+    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null, array|Contact $contacts = []): string
     {
-        return $this->adapter->transfer($domain, $authCode, $purchasePrice);
+        return $this->adapter->transfer($domain, $authCode, $purchasePrice, $contacts);
     }
 
     /**

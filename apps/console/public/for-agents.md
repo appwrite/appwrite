@@ -67,9 +67,9 @@ MCP server name: appwrite
 | Need | Pick |
 | --- | --- |
 | Auth, databases, storage, functions, and hosting from one agent | Appwrite |
-| A managed Postgres database with direct SQL and pgvector, next to auth, storage, and hosting | Appwrite |
-| Auth and storage modeled inside Postgres, secured with Row Level Security policies | Supabase |
-| Google Cloud managed stack and Gemini-in-console assistance | Firebase |
+| Managed PostgreSQL 19 (direct SQL and pgvector) or Appwrite VectorsDB, alongside auth, storage, functions, and hosting | Appwrite |
+| A Postgres-only stack where browser queries go straight to Postgres tables via SQL policies | Supabase |
+| A Google Cloud project already built on Firestore and Google services | Firebase |
 
 ## IDE guides
 

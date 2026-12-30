@@ -1,13 +1,16 @@
 //! `getDocument()` and the reads writes make.
 
+use std::sync::Arc;
+
 use super::super::keys::json;
 use super::super::{BoxFuture, Database, METADATA, TTL, collection_definition};
 use super::cached::{CACHE_EMPTY_MARKER, CachedCopy, CachedDefinition, Validity, served_document};
 use super::joins::{Joined, assert_join_count, joined_by_alias, outer_join_id_selections, with_join_authorization};
+use super::repeats;
 use crate::capability::Capability;
 use crate::collection::Collection;
 use crate::document::{self, Document};
-use crate::error::{Error, Result};
+use crate::error::{Error, Mark, Result};
 use crate::event::{Domain, Event};
 use crate::permission::PermissionType;
 use crate::query::Query;
@@ -18,6 +21,14 @@ use crate::value::{Array, ArrayKey, Str, Value};
 /// PHP's `empty()` of a string.
 pub(crate) fn empty(s: &str) -> bool {
     s.is_empty() || s == "0"
+}
+
+/// Warns that the cache failed, except when its circuit breaker refused the call: the breaker
+/// reports that once.
+fn cache_warning(error: &Error, what: &str) {
+    if !error.is_marked(Mark::CacheRefused) {
+        super::super::warning(format!("{what}: {}", error.message()));
+    }
 }
 
 /// What a read found in a cache slot: a definition's document, or a
@@ -265,6 +276,12 @@ impl Database {
         Box::pin(self.read(collection, id, queries, for_update, None))
     }
 
+    /// The key reads of a document's row share a database read under: its cache slot and field,
+    /// of one cache, as those already name the row and how it is read.
+    fn shared_key(&self, document_key: &str, field: &str) -> String {
+        format!("{:p}\n{}", Arc::as_ptr(&self.cache()), super::fills::slot(document_key, field))
+    }
+
     async fn read(
         &self,
         collection: &Collection,
@@ -392,10 +409,10 @@ impl Database {
             Ok(None)
         };
         match loaded {
-            Ok(c) => cached = c,
+            Ok(c) => cached = c.filter(|_| !repeats::waits(&document_key)),
             Err(e) if !e.is_engine_error() => {
                 cache_failed = true;
-                super::super::warning(format!("Warning: Failed to get document from cache: {}", e.message()));
+                cache_warning(&e, "Warning: Failed to get document from cache");
             }
             Err(e) => return Err(e),
         }
@@ -418,17 +435,22 @@ impl Database {
                     // On a failed probe keep the ordinary wait and lease checks.
                     if self.cache().refill_blocked(&document_key).await.unwrap_or(false) {
                         fill_epoch = None;
-                    } else if waiting.done().await {
-                        match self.load_cached_document(&document_key, &field, epoch).await {
-                            Ok(c) => cached = c.map(Cached::Document),
-                            Err(e) if !e.is_engine_error() => {
-                                cache_failed = true;
-                                super::super::warning(format!(
-                                    "Warning: Failed to get document from cache: {}",
-                                    e.message()
-                                ));
+                    } else {
+                        match waiting.done().await {
+                            super::fills::Waited::Over => {
+                                match self.load_cached_document(&document_key, &field, epoch).await {
+                                    Ok(c) => {
+                                        cached = c.map(Cached::Document).filter(|_| !repeats::waits(&document_key));
+                                    }
+                                    Err(e) if !e.is_engine_error() => {
+                                        cache_failed = true;
+                                        cache_warning(&e, "Warning: Failed to get document from cache");
+                                    }
+                                    Err(e) => return Err(e),
+                                }
                             }
-                            Err(e) => return Err(e),
+                            super::fills::Waited::Fill(fill) => filling = Some(fill),
+                            super::fills::Waited::Alone => {}
                         }
                     }
                 }
@@ -484,7 +506,7 @@ impl Database {
                     fill_epoch = None;
                     fill_definition = false;
                     cache_failed = true;
-                    super::super::warning(format!("Warning: Failed to get cache version: {e}"));
+                    cache_warning(&e.into(), "Warning: Failed to get cache version");
                 }
             }
         }
@@ -514,17 +536,31 @@ impl Database {
             with_join_authorization(collection.clone(), &security, collection_granted || definition)?;
         let adapter_collection = Database::with_join_attributes(adapter_collection, &joins, &joined)?;
         let adapter_collection = self.with_join_indexed(adapter_collection, &joins, &joined)?;
+        // A read the cache cannot serve and that fills no slot others wait for shares its database
+        // read, when every caller would be answered the same: the whole row, whoever asks.
+        let shares = cacheable
+            && !in_transaction
+            && filling.is_none()
+            && queries.is_empty()
+            && (skip_auth || definition || !authorization.status())
+            && self.inner.adapter.shares_reads();
         let adapter = self.inner.adapter.clone();
         let read = || adapter.get_document(&adapter_collection, id, queries.clone(), for_update);
         let read_once = || async { if skip_auth { authorization.skip(read()).await } else { read().await } };
         // A read for update decides a write, so it runs once.
-        let reading = async { if for_update { read_once().await } else { self.replaying(read_once).await } };
+        let reading = async {
+            if for_update {
+                return Ok((read_once().await?, self.is_read_from_replica()));
+            }
+            let read = || async { Ok((self.replaying(read_once).await?, self.is_read_from_replica())) };
+            if shares { super::shared::read(self.shared_key(&document_key, &field), read).await } else { read().await }
+        };
         // The document's independent decodes, for the identity it had when last read, run
         // while it is read: they only need that identity, which the document read back is
         // checked to still have before they are used.
         let identity =
             if decodes_ahead && !for_update { super::identities::recall(&document_key, collection_id) } else { None };
-        let (document, mut ahead) = match &identity {
+        let ((mut document, from_replica), mut ahead) = match &identity {
             Some(identity) => {
                 let (document, ahead) =
                     futures_util::future::join(reading, self.decode_ahead(collection, identity, &selections)).await;
@@ -532,8 +568,7 @@ impl Database {
             }
             None => (reading.await?, None),
         };
-        let mut document = document;
-        if self.is_read_from_replica() {
+        if from_replica {
             fill_epoch = None;
             fill_definition = false;
         }
@@ -569,7 +604,7 @@ impl Database {
             match saved {
                 Ok(()) => {}
                 Err(e) if !e.is_engine_error() => {
-                    super::super::warning(format!("Failed to save empty document to cache: {}", e.message()));
+                    cache_warning(&e, "Failed to save empty document to cache");
                 }
                 Err(e) => return Err(e),
             }
@@ -584,6 +619,9 @@ impl Database {
         if cacheable && definition {
             let described = self.cache_base_keys(id, None).await?.0;
             state = self.load_document_cache_state(&described).await;
+            // A failed epoch read shows no writer. Saved, it would stop every
+            // reader from caching the collection's documents.
+            fill_definition = fill_definition && (state.value.is_some() || state.blocked_at.is_some());
         }
 
         document = self.cast_after_document(collection, document)?;
@@ -644,7 +682,7 @@ impl Database {
                 if definition {
                     self.settings().definition_fills_fail = true;
                 }
-                super::super::warning(format!("Failed to save document to cache: {}", e.message()));
+                cache_warning(&e, "Failed to save document to cache");
             }
             Err(e) => return Err(e),
         }

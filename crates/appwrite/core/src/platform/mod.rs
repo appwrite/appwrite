@@ -18,7 +18,15 @@ mod layers;
 mod lifecycle;
 mod read_ahead;
 mod state;
+mod timelimit;
 
+/// Which origins a project accepts. The realtime server checks the origin of an opening
+/// connection with these, by the rules of a request, and has no request context to ask.
+pub mod origin {
+    pub use super::hooks::resources::hostnames::{
+        Rule, allowed_hostnames, allowed_schemes, origin_domain, rule_document, rule_for,
+    };
+}
 pub mod params;
 pub mod pwned;
 
@@ -36,15 +44,17 @@ use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Rout
 
 pub use context::{Context, Emission, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
+pub const RESOURCE_TOKEN_MAX_AGE: i64 = hooks::resources::resource_token::RESOURCE_TOKEN_MAX_AGE;
 pub use params::ActionContext;
 pub use read_ahead::remember;
 pub use state::{Backends, BootError, State};
+pub use timelimit::Timelimit;
 
 use crate::Result;
 use crate::config::Config;
 use crate::database::Project;
 use crate::database::documents::{Team, User};
-use crate::fallback::Fallback;
+use crate::fallback::{Fallback, Lost};
 use crate::queue::Broker;
 
 /// Boxed future returned by actions.
@@ -83,6 +93,22 @@ impl ReadAhead<'_> {
     }
 }
 
+/// A database failure an edition may answer with a type of its own ([`Hooks::database_failure`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatabaseFailure {
+    /// A database pool lent the request no connection in time.
+    PoolExhausted,
+    /// A commit was sent but its result could not be confirmed.
+    CommitUnconfirmed,
+    /// The connection to the database was refused or closed.
+    Unreachable,
+    /// The proxy in front of the database had no connection to it in time.
+    ConnectionTimeout,
+    /// The database gave up a write over a lock another writer held and rolled its transaction
+    /// back.
+    Contention,
+}
+
 /// Audit labels (`audits.event`, `audits.resource`).
 #[derive(Debug, Clone, Copy)]
 pub struct Audit {
@@ -90,11 +116,25 @@ pub struct Audit {
     pub resource: &'static str,
 }
 
-/// Only Rust handlers can enter the HTTP router. Both variants describe SDK operations.
+/// Only Rust handlers can enter the HTTP router. Every variant describes SDK operations.
 #[derive(Clone, Copy)]
 pub enum Serve {
     Php,
+    /// PHP serves the route, and the Rust handler is complete: only a development process with
+    /// [`crate::config::Config::ready_routes`] serves it.
+    Ready(Action),
     Rust(Action),
+}
+
+impl Serve {
+    /// The handler of [`crate::action!`] as one PHP still serves.
+    #[doc(hidden)]
+    pub const fn ready(self) -> Self {
+        match self {
+            Serve::Rust(action) => Serve::Ready(action),
+            serve => serve,
+        }
+    }
 }
 
 /// A route and its labels (`Utopia\Platform\Action`). Declare it with [`crate::route!`].
@@ -176,6 +216,8 @@ pub enum Group {
     Projects,
     Proxy,
     Reviews,
+    /// `s3`: the S3 compatibility gateway (SigV4 auth, XML errors, no `api` hooks).
+    S3,
     Storage,
     Teams,
     Token,
@@ -205,6 +247,8 @@ pub enum Authentication {
     EmailOtp,
     Passkey,
     Qr,
+    /// A directory of the project's, in an edition that reads one.
+    Ldap,
 }
 
 /// `impersonation`: what an impersonator may do through the route.
@@ -231,6 +275,9 @@ pub struct Labels {
     /// `impersonation`: `None` refuses an impersonator's account writes
     /// only.
     pub impersonation: Option<Impersonation>,
+    /// `adminMode` = `allow`: a console user in admin mode on a project may call this account
+    /// write; without it, the write is refused.
+    pub admin_mode: bool,
     /// `error`: errors render the HTML error page for non-SDK requests
     /// (`app/views/general/error.phtml`).
     pub error_page: bool,
@@ -253,10 +300,16 @@ pub struct Labels {
     /// ([`crate::shadow::DryRun`]). Every write the action and its shutdown work make must go
     /// through the request's project database, the cache or the publishers.
     pub dry_run: bool,
+    /// Rust only: the refusals a live process answers on the route are logged
+    /// ([`crate::telemetry::log_refused`]).
+    pub log_refusals: bool,
     /// `resourceType`: the kind of project resource the route acts on (`databases`), whose
     /// `:<kind>Id` path param names it; `None` for the project itself. An edition's resource
     /// blocks read it.
     pub resource_type: Option<&'static str>,
+    /// `services`: the other services whose switches the route respects besides its namespace's,
+    /// as team photos (`avatars`) do Teams'.
+    pub services: &'static [&'static str],
     /// `usage.resource`: the resource the route's usage counts against, as a path template
     /// (`bucket/{request.bucketId}/file/{request.fileId}`), empty for none. Read only when the
     /// edition's [`Hooks::usage_resource_path`] says so.
@@ -278,6 +331,7 @@ impl Labels {
         authentication: None,
         session_allow_active: false,
         impersonation: None,
+        admin_mode: false,
         error_page: false,
         any_origin: false,
         cache: false,
@@ -286,7 +340,9 @@ impl Labels {
         cache_params: None,
         cache_negotiate: &[],
         dry_run: false,
+        log_refusals: false,
         resource_type: None,
+        services: &[],
         usage_resource: "",
         read_ahead: None,
         before_auth: None,
@@ -310,17 +366,25 @@ pub struct Limit {
     pub failures: bool,
     /// Counts for trusted callers (keys, privileged users) too.
     pub everyone: bool,
+    /// Only successful requests count: the limit is read on arrival and a
+    /// request that succeeds takes its hit after the action.
+    pub successes: bool,
 }
 
 impl Limit {
     /// `Limit::attempts($by, $limit, $seconds)`: every request counts.
     pub const fn attempts(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
-        Limit { by, limit, seconds, failures: false, everyone: false }
+        Limit { by, limit, seconds, failures: false, everyone: false, successes: false }
+    }
+
+    /// `Limit::successes($by, $limit, $seconds)`: only successful requests count.
+    pub const fn successes(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
+        Limit { by, limit, seconds, failures: false, everyone: false, successes: true }
     }
 
     /// `Limit::failures($by, $limit, $seconds)`: only failed requests count.
     pub const fn failures(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
-        Limit { by, limit, seconds, failures: true, everyone: false }
+        Limit { by, limit, seconds, failures: true, everyone: false, successes: false }
     }
 
     /// `everyone: true`: the limit counts for trusted callers too.
@@ -478,6 +542,17 @@ impl Route {
         matches!(self.action, Serve::Rust(_))
     }
 
+    /// Whether the route has a Rust handler while PHP serves it ([`Serve::Ready`]).
+    pub fn is_ready(&self) -> bool {
+        matches!(self.action, Serve::Ready(_))
+    }
+
+    /// Reuse a route in an edition that still serves it through PHP outside development.
+    pub fn into_ready(mut self) -> Self {
+        self.action = self.action.ready();
+        self
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
@@ -573,8 +648,13 @@ macro_rules! route {
         )
     };
     (@handler [$params:ident] serve: Php $(,)?) => { $crate::platform::Serve::Php };
+    (@handler [$($params:ident)?] serve: Ready($action:path) $(,)?) => {
+        $crate::action!($action $(, $params)?).ready()
+    };
     (@handler [$($params:ident)?] serve: Rust($action:path) $(,)?) => { $crate::action!($action $(, $params)?) };
     (@handler [$($params:ident)?] action: $action:path $(,)?) => { $crate::action!($action $(, $params)?) };
+    // The declared params document the route; its action reads them from the raw context.
+    (@handler [$params:ident] serve: Raw($action:path) $(,)?) => { $crate::action!($action) };
     (@or [$default:expr]) => { $default };
     (@or [$default:expr] $value:expr) => { $value };
 }
@@ -642,6 +722,14 @@ impl ProjectPhase<'_> {
     }
 }
 
+/// The most subscriptions, channels and queries one Realtime connection may hold.
+#[derive(Clone, Copy)]
+pub struct RealtimeLimits {
+    pub subscriptions: usize,
+    pub channels: usize,
+    pub queries: usize,
+}
+
 /// The names a project's clients address it by (PHP: the `Project` document's `getSessionKey()`,
 /// `getDeviceKey()` and `getCallbackScheme()`), as [`Hooks::project_names`] gives them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -667,16 +755,51 @@ impl ProjectNames {
     }
 }
 
+/// Extends a rendered response using its stored row. Prepared once per request.
+pub type ModelExtension = Box<dyn Fn(&utopia_database::Document, &mut Map<String, Value>) + Send + Sync>;
+
+/// An additional project policy. The platform supplies the ID separately from its settings.
+pub struct ProjectPolicy {
+    pub id: &'static str,
+    pub settings: fn(&Project) -> Map<String, Value>,
+}
+
 /// Extension points for editions built on top of CE (e.g. Appwrite Cloud).
 ///
 /// All methods have CE defaults. Hooks are called a handful of times per
 /// request at most, so dynamic dispatch is negligible.
 pub trait Hooks: Send + Sync + 'static {
+    /// Built once for the ordinary rate limits when Redis is configured.
+    /// CE uses Redis directly.
+    fn timelimit_breaker(&self) -> Option<utopia_circuit_breaker::CircuitBreaker> {
+        None
+    }
+
     /// Plan flags for the request's project (`$plan`); `None` means no plan restrictions. A
     /// hook that resolves the plan keeps it in [`Context::extensions`] from [`Hooks::project`]:
     /// CE's own hooks read it before [`Hooks::init`] runs.
     fn plan(&self, _context: &Context) -> Option<Map<String, Value>> {
         None
+    }
+
+    /// Apply the project's plan when a WebSocket opens outside the HTTP request lifecycle.
+    fn realtime_limits<'a>(
+        &'a self,
+        _project: &'a Project,
+        defaults: RealtimeLimits,
+    ) -> BoxFuture<'a, Result<RealtimeLimits>> {
+        Box::pin(async move { Ok(defaults) })
+    }
+
+    /// Fields the edition adds to a Realtime greeting or authentication reply.
+    /// These connections have no HTTP request context.
+    fn realtime_account<'a>(
+        &'a self,
+        _state: &'a State,
+        _project: &'a Project,
+        _user: &'a User,
+    ) -> BoxFuture<'a, Result<crate::response::Extension>> {
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// `passwordValidator` hook, called before storing a plaintext password.
@@ -712,6 +835,34 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
+    /// Changes the `project` model's answer for `row` to the edition's. Cloud adds its LDAP, OAuth2 server
+    /// and billing fields, and names an environment by the project it belongs to.
+    fn project_model(&self, _context: &Context, _row: &utopia_database::Document, _answer: &mut Map<String, Value>) {}
+
+    /// Prepared for monitor list, get and usage create/update before any write. The returned
+    /// function runs after response format conversion, on answers only, not event payloads.
+    fn monitor_model(&self, _context: &Context) -> Result<Option<ModelExtension>> {
+        Ok(None)
+    }
+
+    /// Extends alert list and get answers after response format conversion.
+    fn alert_model(&self, _context: &Context) -> Result<Option<ModelExtension>> {
+        Ok(None)
+    }
+
+    /// Additional schedule resource type, backing collection and missing resource error.
+    fn schedule_resource(&self) -> Option<(&'static str, &'static str, crate::ErrorType)> {
+        None
+    }
+
+    /// Extra policies for validation, list and get. Built-in IDs take precedence.
+    fn policies(&self) -> &'static [ProjectPolicy] {
+        &[]
+    }
+
+    /// Adds what a project of the edition can switch on and off besides CE's.
+    fn switches(&self, _switches: &mut crate::switches::Switches) {}
+
     /// The attributes an edition's `account` model renders after CE's for `user`, in order.
     /// Cloud's console account (`consoleAccount`) adds the user's payment methods, which it
     /// reads. None by default.
@@ -733,6 +884,17 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Whether this route uses the platform database for its acting project.
+    /// Explicit lookups of another project's database are independent of this choice.
+    fn use_platform_database(&self, _route: &Route, _project: &Project, _region: &str) -> bool {
+        false
+    }
+
+    /// Whether to start speculative loads from the project's own database before project resolution.
+    fn project_read_ahead(&self, _project: &Project, _region: &str) -> bool {
+        true
+    }
+
     /// Starts the cache loads [`Hooks::project`] and [`Hooks::init`] will make from the platform
     /// database, with [`Database::read_ahead_document`], so that they share the round trip of the
     /// project's lookup. `project` is the copy the process kept from an earlier request, which
@@ -750,6 +912,13 @@ pub trait Hooks: Send + Sync + 'static {
     /// [`Credential::Key`] step leaves in [`Context::key`] replaces CE's.
     fn credentials<'a>(&'a self, _context: &'a mut Context, _step: Credential) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
+    }
+
+    /// The `$id` of the organization a console route acts on, when the edition names it other than
+    /// CE does (in the path, or a param of its own): its keys authenticate and its members' roles
+    /// apply. An empty ID is no organization. `None`, the default, resolves CE's.
+    fn organization(&self, _context: &Context) -> Option<String> {
+        None
     }
 
     /// The names `project`'s clients address it by: its session cookie, its device cookie and
@@ -773,10 +942,22 @@ pub trait Hooks: Send + Sync + 'static {
         false
     }
 
+    /// Whether `route` echoes any CORS origin with credentials disabled
+    /// (Cloud's `origin: '*'` override in `app/init/resources/request.php`).
+    fn permissive_origin(&self, _route: &Route) -> bool {
+        false
+    }
+
     /// The platform's own hostnames (`$platform['hostnames']`, `app/config/platform.php`), in place
     /// of CE's (`_APP_DOMAIN`, `_APP_CONSOLE_DOMAIN`, `_APP_MIGRATION_HOST`) when the edition
     /// configures its own: every project allows them as origins, and they get no certificate.
     fn platform_hostnames(&self) -> Option<Vec<String>> {
+        None
+    }
+
+    /// The platform the request's mail is sent for (`$platform`), whose name, logo and links it
+    /// carries, in place of CE's (`app/config/platform.php`).
+    fn mail_platform(&self, _context: &Context) -> Option<Value> {
         None
     }
 
@@ -804,10 +985,34 @@ pub trait Hooks: Send + Sync + 'static {
         &[]
     }
 
+    /// The permissions of a function, a site, or a variable or repository link of either, for the
+    /// project's `team` (`Permission::getPermissions()`), CE's list by default. Only these ask the
+    /// hook: other resources with the same list in CE keep it in every edition.
+    fn compute_permissions(&self, team: &str, project: &str) -> Vec<String> {
+        crate::compute::permissions(team, project)
+    }
+
+    /// The function templates an edition offers besides CE's, in the form of
+    /// `app/config/templates/function.json`. None by default.
+    fn function_templates(&self) -> Vec<crate::compute::templates::FunctionTemplate> {
+        Vec::new()
+    }
+
     /// The attributes an edition's `site` model adds after CE's, each rendered as the site
     /// document holds it or as its default. Cloud's `Site` model adds `analyticsEnabled` and
     /// `analyticsPropertyId`. None by default.
     fn site_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
+    /// The attributes an edition's `proxyRule` model adds after CE's, each rendered as the rule
+    /// document holds it or as its default. None by default.
+    fn rule_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
+    /// The attributes an edition's rule list filters and orders on besides CE's. None by default.
+    fn rule_filters(&self) -> &'static [crate::database::collections::Field] {
         &[]
     }
 
@@ -836,14 +1041,13 @@ pub trait Hooks: Send + Sync + 'static {
         Ok(())
     }
 
-    /// Runs in `Users\Base::createUser` once the user is inserted, before its targets are made, for
-    /// every route that creates a user through it: an edition that bounds the users a project holds
+    /// Runs once a user is inserted, before its targets are made, for every route that creates one,
+    /// sign-up and sign-in included: an edition that bounds the users a project holds
     /// (Cloud's environments hold 100, whatever their user-limit policy allows) counts them here
     /// and refuses. The edition removes the user it refuses: an error fails the request and leaves
     /// the document as it is. The count must be exact (read on the primary, after the insert's
     /// commit, as PHP's `Decorator` on `users` creates does), so that concurrent creations cannot
-    /// pass the bound. Not called for sign-up and the other creations that have no `createUser`.
-    /// Nothing by default.
+    /// pass the bound. Nothing by default.
     fn user_created<'a>(
         &'a self,
         _context: &'a Context,
@@ -853,10 +1057,18 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
-    /// Synchronous edition listeners for the PHP EmailVerified event. Invitation
-    /// acceptance invokes them after the transaction commits and before the response.
-    fn email_verified<'a>(&'a self, _project: &'a Project, _user: &'a User) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async { Ok(()) })
+    /// The listeners of the event bus, in the order they run, made once at boot
+    /// (`app/listeners.php`). An edition's list takes CE's from [`crate::bus::listeners`],
+    /// without the listeners it replaces, and adds its own after them.
+    fn listeners(&self) -> Vec<Box<dyn crate::bus::Listener>> {
+        crate::bus::listeners()
+    }
+
+    /// Sends a verified webhook this region has nothing to do for to the edition's other regions
+    /// (PHP: `preprocessEvent()`), without waiting for them. `false`, with nothing sent, has PHP
+    /// serve the webhook and send the copies. An edition with several regions must override this.
+    fn forward_webhook<'a>(&'a self, _context: &'a mut Context) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
     }
 
     /// Self-hosted installations allow one console organization.
@@ -874,6 +1086,22 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Runs once the action of an `api` request succeeded, before its response is sent, which it may
+    /// add headers and cookies to: `context.user` is the one the action set. The client waits for it,
+    /// so it does nothing unless the request needs it. It cannot fail the request, whose writes are
+    /// made. Not called for a failed request, a response a hook sent or in shadow mode. Nothing by
+    /// default.
+    fn responding<'a>(&'a self, _context: &'a Context, _response: &'a mut Response) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    /// What [`Hooks::shutdown`] needs of a successful `api` request beyond [`Finished`], taken while
+    /// its context exists: `context.user` is the one the action set. Keep small owned values, not
+    /// the context. Not called for a failed request or in shadow mode, which run no such hook.
+    fn finishing(&self, _context: &Context) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        None
+    }
+
     /// Runs after a successful `api` request's shutdown work, in the same background task: the
     /// `shutdown` hooks an edition registers for its groups. Never called in shadow mode, which
     /// has no shutdown work.
@@ -881,10 +1109,42 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async {})
     }
 
+    /// Runs for each slow answer of this process ([`crate::telemetry::slow`]), a failed one too,
+    /// before it is sent: an edition starts a task for what takes time. Not called for a request
+    /// declined for PHP, one without a project, or in shadow mode.
+    fn slow_answer(&self, _answer: SlowAnswer) {}
+
+    /// Runs for each request of this process once it is answered, or dropped by its client before
+    /// that, with the time its database connections were held. It runs before the answer is sent,
+    /// so it only takes note, and what tasks of the request do later is not in it. Not called for a
+    /// request PHP served or in shadow mode, but for one dropped while PHP still had it.
+    fn answered(&self, _answered: &Answered<'_>) {}
+
+    /// What to record of an `api` request once its answer is known, a failed one too, taken while
+    /// its context exists: keep small owned values, not the context. Called on every request, so it
+    /// does nothing for a route the edition does not measure. Not called for a declined request, which
+    /// PHP serves and measures, or in shadow mode. Nothing by default.
+    fn measure(&self, _context: &Context) -> Option<Measure> {
+        None
+    }
+
     /// Edits a request's usage message before it is published: `message` is
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
     fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
+
+    /// Edits the usage message of an execution that ran within the request `context` serves,
+    /// before it is published: `{project, metrics, reduce}` as CE builds it for `event`. Cloud
+    /// adds what its `Usage` listener and `Event\Message\Usage` add: the run's request, the client,
+    /// the region, the team and the time.
+    fn execution_usage<'a>(
+        &'a self,
+        _context: &'a Context,
+        _event: &'a crate::bus::events::ExecutionCompleted,
+        _message: &'a mut Value,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 
     /// Whether a route's `usage.resource` label names the resource of its usage metrics, as
     /// Cloud's usage hook makes it (`app/controllers/general.php`): the label, rendered over
@@ -905,6 +1165,28 @@ pub trait Hooks: Send + Sync + 'static {
         _context: &'a mut Context,
         _database: &'a utopia_database::Document,
     ) -> BoxFuture<'a, Result<Option<Database>>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Runs before an action writes to the database of a project the request names itself
+    /// ([`Context::project_db`]), which no step of the request's own project covers: Cloud leaves
+    /// the write to PHP while that project moves databases. Nothing by default.
+    fn project_write<'a>(&'a self, _context: &'a mut Context, _project: &'a Project) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// The databases of `product` (a database's `type`) as an edition's `database` model renders
+    /// them, one for each of `documents` in their order, for the routes that read databases. `db`
+    /// is the handle that read them. `None`, the default, renders CE's model, which an edition with
+    /// a model of its own never answers with: the route then stays with PHP. An edition that cannot
+    /// read what its model needs fails the request.
+    fn database_models<'a>(
+        &'a self,
+        _context: &'a Context,
+        _db: &'a Database,
+        _product: &'a str,
+        _documents: &'a [utopia_database::Document],
+    ) -> BoxFuture<'a, Result<Option<Vec<crate::response::rules::Content>>>> {
         Box::pin(async { Ok(None) })
     }
 
@@ -945,14 +1227,29 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
-    /// The type a request is answered with when a database pool lent it no connection in time
-    /// ([`crate::Error::is_pool_exhausted`]): an edition that answers it as a refusal (Cloud's
-    /// `Pool::borrowAndInvoke()` throws `database_unavailable`, 503, for
-    /// `Failure::isPoolExhaustion()`, and `database_outcome_unknown` once the request applied a
-    /// write). `may_have_applied` is whether a write or transaction of the request got a
-    /// connection before ([`utopia_database::adapter::pool::may_have_applied`]).
-    /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the pool's `\Exception`.
-    fn pool_exhausted(&self, _may_have_applied: bool) -> Option<crate::ErrorType> {
+    /// The type a request that ended in `failure` ([`crate::Error::database_failure`]) is
+    /// answered with, for an edition with types of its own (Cloud's `Pool` throws
+    /// `database_unavailable`, 503, for `Failure::isPoolExhaustion()`, and
+    /// `database_outcome_unknown` once the request applied a write). `may_have_applied` is
+    /// whether an earlier write or transaction of the request may be stored
+    /// ([`utopia_database::adapter::pool::may_have_applied`]), and `pool` the name of the
+    /// connection pool the failure came from, where it is known.
+    /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the library's exception.
+    fn database_failure(
+        &self,
+        _failure: DatabaseFailure,
+        _pool: Option<&str>,
+        _may_have_applied: bool,
+    ) -> Option<crate::ErrorType> {
+        None
+    }
+
+    /// The type a request of `method` and `route` is answered with when it was handed to PHP
+    /// ([`crate::fallback`]) and may have been served, but no answer came back: the connection
+    /// broke or timed out. Its description is sent whatever its code is. For a route whose
+    /// request must not be repeated blindly. With `None`, the default, a read is answered as
+    /// unavailable, as a request that was never sent is, and a write with the refusal.
+    fn handover_unconfirmed(&self, _method: &str, _route: &str) -> Option<crate::ErrorType> {
         None
     }
 
@@ -971,6 +1268,12 @@ pub trait Hooks: Send + Sync + 'static {
     /// databases alone, so every other project's reads run no hook for it.
     fn tenant_hooks(&self, _config: &Config) -> HashMap<i64, Vec<utopia_database::database::Hook>> {
         HashMap::new()
+    }
+
+    /// Drops the public copies of a video's segments an edition keeps at a CDN, by the
+    /// `Surrogate-Key` they are served with (`Modules/Videos/SegmentCache.php`). CE keeps none.
+    fn purge_video_segments<'a>(&'a self, _project_id: &'a str, _video_id: &'a str) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
     }
 
     /// The `Cache-Control` header for a Storage preview (`cacheControlForStorage`).
@@ -1014,6 +1317,8 @@ pub struct Finished {
     pub params: Vec<(String, String)>,
     /// The request's authorization, shared by its databases.
     pub authorization: Arc<Authorization>,
+    /// What [`Hooks::finishing`] kept of the request.
+    pub kept: Option<Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 impl Finished {
@@ -1021,6 +1326,40 @@ impl Finished {
     pub fn param(&self, name: &str) -> Option<&str> {
         self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
+}
+
+/// A request that ended, as [`Hooks::answered`] sees it.
+pub struct Answered<'a> {
+    /// The project's id: the one the request names, when it was dropped. Empty without a project.
+    pub project: &'a str,
+    pub pools: &'a utopia_pools::Timings,
+}
+
+/// Records a request with its answer's status and the time from its arrival to the answer
+/// ([`Hooks::measure`]).
+pub type Measure = Arc<dyn Fn(u16, std::time::Duration) + Send + Sync>;
+
+/// The status a synchronous execution ended with, `completed` or `failed`, in
+/// [`Context::extensions`] for [`Hooks::measure`].
+#[derive(Clone, Copy)]
+pub struct ExecutionStatus(pub &'static str);
+
+/// A slow answer, as [`Hooks::slow_answer`] sees it.
+pub struct SlowAnswer {
+    pub state: Arc<State>,
+    pub project: Arc<Project>,
+    /// The request's plan ([`Hooks::plan`]).
+    pub plan: Option<Map<String, Value>>,
+    pub route: &'static str,
+    /// A synchronous function execution returned a result, including failure or timeout.
+    pub waits_outside: bool,
+    pub status: u16,
+    /// From the request's arrival to its answer.
+    pub total: std::time::Duration,
+    /// How long it held database connections, added up over those held at once.
+    pub connected: std::time::Duration,
+    /// How long it waited for them.
+    pub wait: std::time::Duration,
 }
 
 /// Where [`Hooks::credentials`] runs, in PHP's order.
@@ -1056,10 +1395,12 @@ pub struct Platform {
 }
 
 /// The routing table, shared by the platform's clones (one per request).
-struct Routes {
-    router: Router<Arc<Route>>,
+pub(in crate::platform) struct Routes {
+    pub(in crate::platform) router: Router<Arc<Route>>,
     wildcard: Arc<Route>,
     paths: Vec<(Method, &'static str)>,
+    /// The `GET` routes that only read ([`only_reads`]), by path.
+    reads: HashSet<&'static str>,
     /// The routes `_APP_RUST_ROUTES_DISABLED` switches off, by method and path.
     disabled: HashSet<(Method, &'static str)>,
     /// The `_APP_RUST_ROUTES_DISABLED` entries no module or route registered so far matches.
@@ -1075,6 +1416,53 @@ impl Routes {
     fn disabled(&self, route: &Route) -> bool {
         self.disabled.contains(&(route.method().clone(), route.path()))
     }
+
+    /// Whether a registered `path` is one PHP serves ([`Routes::leave_to_php`]), if it is registered.
+    fn php_serves(&self, method: &Method, path: &str) -> Option<bool> {
+        let id = *self.router.routes(method.as_str())?.get(path.trim_start_matches('/'))?;
+        self.router.get(id).map(|route| Arc::ptr_eq(route, &self.wildcard))
+    }
+
+    /// The type a request handed to PHP ([`crate::fallback`]) is answered with when no answer came
+    /// back: that it was not applied and may be repeated, unless PHP may have received it and it
+    /// does more than read.
+    fn unanswered(&self, hooks: &dyn Hooks, lost: Lost, method: &str, route: &str) -> Option<crate::ErrorType> {
+        if lost == Lost::Unconfirmed {
+            if let Some(kind) = hooks.handover_unconfirmed(method, route) {
+                return Some(kind);
+            }
+            let read = match method {
+                "GET" | "HEAD" => self.reads.contains(route),
+                // A query too long for a URL.
+                "POST" => route.ends_with("/documents/query") || route.ends_with("/rows/query"),
+                _ => false,
+            };
+            if !read {
+                return None;
+            }
+        }
+        let api = route.trim_start_matches("/v1/").split('/').next();
+        let database = matches!(api, Some("databases" | "tablesdb" | "documentsdb" | "vectorsdb"));
+        // The type an edition has for a database that could not take the request.
+        let kind = if database { hooks.database_failure(DatabaseFailure::PoolExhausted, None, false) } else { None };
+        Some(kind.unwrap_or(crate::ErrorType::GeneralServiceUnavailable))
+    }
+
+    /// Has the wildcard answer `path`, so that no Rust route takes it for one of its params:
+    /// `/v1/sites/frameworks` is not the site `frameworks`.
+    fn leave_to_php(&mut self, method: &Method, path: &str) {
+        if !path.contains(':') && self.php_serves(method, path).is_none() {
+            self.router.add(method.clone(), path, self.wildcard.clone());
+        }
+    }
+}
+
+/// Whether a repeated request of `route` does nothing the first did not: a `GET` of read scopes
+/// only. A sign-in callback is a `GET` too, but its code works once; it and its like are open to
+/// everyone or ask for a write scope.
+fn only_reads(route: &Route) -> bool {
+    let read = |scope: &&str| scope.ends_with(".read") || *scope == "account";
+    *route.method() == Method::GET && !route.scopes().is_empty() && route.scopes().iter().all(read)
 }
 
 /// Whether `entry` (of `_APP_RUST_ROUTES_DISABLED` or `_APP_RUST_FALLBACK_RETIRED`) names
@@ -1095,6 +1483,7 @@ impl Platform {
             router: Router::new(),
             wildcard: Arc::new(hooks::wildcard::wildcard_route()),
             paths: Vec::new(),
+            reads: HashSet::new(),
             disabled: HashSet::new(),
             unmatched: state.config.routes_disabled.clone(),
             retired: HashSet::new(),
@@ -1103,14 +1492,19 @@ impl Platform {
         Self { state, routes: Arc::new(routes) }
     }
 
-    /// Registers only the Rust handlers of a module.
+    /// Registers the Rust handlers of a module and leaves the paths it declares for PHP to the
+    /// wildcard.
     ///
     /// # Panics
     ///
     /// When the platform was cloned: modules are registered before it serves.
     pub fn module(mut self, module: &dyn Module) -> Self {
         let routes = Arc::get_mut(&mut self.routes).expect("modules are registered before the platform is cloned");
-        for route in module.rust_routes() {
+        let config = &self.state.config;
+        let ready = config.development && config.ready_routes;
+        let (served, php): (Vec<_>, Vec<_>) =
+            module.routes().into_iter().partition(|route| route.is_rust() || (ready && route.is_ready()));
+        for route in served {
             let entries = &self.state.config.routes_disabled;
             if entries.iter().any(|entry| switches_off(entry, module.name(), &route)) {
                 tracing::info!(method = %route.method(), path = route.path(), "route switched off");
@@ -1123,10 +1517,22 @@ impl Platform {
                 routes.retired.insert((route.method().clone(), route.path()));
                 routes.retired_unmatched.retain(|entry| !switches_off(entry, module.name(), &route));
             }
+            if only_reads(&route) {
+                routes.reads.insert(route.path());
+            }
             let route = Arc::new(route);
             for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
                 routes.paths.push((route.method().clone(), path));
+                // An edition may serve what CE leaves to PHP.
+                let php = routes.php_serves(route.method(), path) == Some(true);
+                routes.router.set_allow_override(php);
                 routes.router.add(route.method().clone(), path, route.clone());
+                routes.router.set_allow_override(false);
+            }
+        }
+        for route in php {
+            for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
+                routes.leave_to_php(route.method(), path);
             }
         }
         tracing::info!(module = module.name(), "module registered");
@@ -1172,15 +1578,30 @@ impl Platform {
                     gauge.record(self.routes.retired_unmatched.len(), &[("status", "unknown".into())]);
                 }
                 let retired = self.routes.retired.iter().map(|(method, path)| (method.as_str().to_owned(), *path));
-                Some(Arc::new(Fallback::new(endpoint, state.fallback.clone()).retiring(retired)))
+                let answering = state.clone();
+                let routes = self.routes.clone();
+                let fallback = Fallback::new(endpoint, state.fallback.clone()).retiring(retired).answering(
+                    move |lost, method, route| {
+                        let kind = routes.unanswered(&*answering.hooks, lost, method, route)?;
+                        Some(hooks::error::described(&answering, kind))
+                    },
+                );
+                Some(Arc::new(fallback))
             }
             _ => None,
         };
+        let span = state.config.log_format == crate::config::LogFormat::Json || state.config.access_log.is_some();
         ServiceBuilder::new()
+            .layer(layers::RequestIdLayer::new(span))
             .layer(layers::ShadowLayer::new(state.clone()))
-            .layer(layers::PreflightLayer::new(state.clone()))
+            .layer(layers::PreflightLayer::new(state.clone(), self.routes.clone()))
             .layer(layers::ShutdownLayer)
-            .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
+            .layer(layers::TelemetryLayer::new(
+                state.http.clone(),
+                state.config.slow_request,
+                (!state.is_shadow()).then(|| state.hooks.clone()),
+                layers::AccessLog::new(&state),
+            ))
             .layer(layers::ShedLayer::new(state.is_shadow()))
             .layer(layers::FallbackLayer::new(fallback))
             .layer(CompressionLayer::new(compression))

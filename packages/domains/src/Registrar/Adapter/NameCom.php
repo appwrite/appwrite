@@ -10,6 +10,7 @@ use Utopia\Domains\Exception as DomainsException;
 use Utopia\Domains\Registrar;
 use Utopia\Domains\Registrar\Adapter;
 use Utopia\Domains\Registrar\Contact;
+use Utopia\Domains\Registrar\DelegationSigner;
 use Utopia\Domains\Registrar\Domain;
 use Utopia\Domains\Registrar\Exception\AuthException;
 use Utopia\Domains\Registrar\Exception\DomainNotFoundException;
@@ -43,6 +44,19 @@ class NameCom extends Adapter
      * TLDs with a minimum term above one year; availability quotes them at that term.
      */
     private const array MINIMUM_TERM_YEARS = ['ai' => 2];
+
+    /**
+     * Countries a registrant may be in, for TLDs that restrict them. Name.com takes an order for
+     * any other registrant, then never submits the transfer to the registry.
+     *
+     * @see https://docs.name.com/api/v1/reference/domain-info/get-specific-tld-requirements
+     */
+    private const array REGISTRANT_COUNTRIES = [
+        'eu' => [
+            'AT', 'AX', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GF', 'GP', 'GR', 'HR', 'HU',
+            'IE', 'IT', 'LT', 'LU', 'LV', 'MQ', 'MT', 'NL', 'NO', 'PL', 'PT', 'RE', 'RO', 'SE', 'SI', 'SK',
+        ],
+    ];
 
     /**
      * Name.com API Error Keys
@@ -229,6 +243,76 @@ class NameCom extends Adapter
     }
 
     /**
+     * The DS records of a domain at the registry
+     *
+     * @see https://docs.name.com/api/v1/reference/dnssecs/list-dnssecs
+     *
+     * @return list<DelegationSigner>
+     */
+    public function getDelegationSigners(string $domain): array
+    {
+        /** @var array{dnssec?: list<array{keyTag: int, algorithm: int, digestType: int, digest: string}>} $response */
+        $response = $this->sendDnssec('list', 'GET', $domain);
+
+        return array_map(fn (array $record): DelegationSigner => new DelegationSigner(
+            keyTag: $record['keyTag'],
+            algorithm: $record['algorithm'],
+            digestType: $record['digestType'],
+            digest: $record['digest'],
+        ), $response['dnssec'] ?? []);
+    }
+
+    /**
+     * Add a DS record to a domain at the registry, next to those it has
+     *
+     * @see https://docs.name.com/api/v1/reference/dnssecs/create-dnssec
+     */
+    public function addDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->sendDnssec('add', 'POST', $domain, data: [
+            'keyTag' => $signer->keyTag,
+            'algorithm' => $signer->algorithm,
+            'digestType' => $signer->digestType,
+            'digest' => $signer->digest,
+        ]);
+    }
+
+    /**
+     * Remove one DS record of a domain from the registry
+     *
+     * @see https://docs.name.com/api/v1/reference/dnssecs/delete-dnssec
+     */
+    public function removeDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->sendDnssec('remove', 'DELETE', $domain, '/' . rawurlencode($signer->digest));
+    }
+
+    /**
+     * Turn off DNSSEC by removing every DS record of a domain from the registry
+     */
+    public function removeDnssec(string $domain): void
+    {
+        foreach ($this->getDelegationSigners($domain) as $signer) {
+            $this->removeDelegationSigner($domain, $signer);
+        }
+    }
+
+    /**
+     * @param array<string, int|string>|null $data
+     * @return array<mixed>
+     */
+    private function sendDnssec(string $action, string $method, string $domain, string $path = '', ?array $data = null): array
+    {
+        try {
+            return $this->send($method, "/core/v1/domains/{$domain}/dnssec{$path}", $data);
+        } catch (RateLimitException $e) {
+            throw $e;
+        } catch (Exception $e) {
+            throw new DomainsException("Failed to {$action} DNSSEC: " . $e->getMessage(), $e->getCode(), $e);
+        }
+    }
+
+    /**
      * Contacts whose email verification is still pending, across the account
      *
      * Name.com adds a record about every 10 minutes after a registration or a
@@ -371,16 +455,35 @@ class NameCom extends Adapter
         }
     }
 
+    #[\Override]
+    public function validateRegistrant(string $domain, ?Contact $registrant): void
+    {
+        $tld = \strtolower(\substr((string) \strrchr($domain, '.'), 1));
+        $countries = self::REGISTRANT_COUNTRIES[$tld] ?? null;
+
+        if ($countries !== null && !\in_array(\strtoupper($registrant->country ?? ''), $countries, true)) {
+            throw new InvalidContactException("A .{$tld} domain needs a registrant in an eligible country", 400);
+        }
+    }
+
     /**
      * Transfer a domain to this registrar
      *
      * @param string $domain The domain name to transfer
      * @param string $authCode Authorization code for the transfer
      * @param float|null $purchasePrice Required if domain is premium
+     * @param array<Contact>|Contact $contacts Registrant details; the registrar's account defaults apply when empty
      * @return string Order ID
      */
-    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null): string
+    public function transfer(string $domain, string $authCode, ?float $purchasePrice = null, array|Contact $contacts = []): string
     {
+        $contacts = \is_array($contacts) ? $contacts : [$contacts];
+        $sanitized = $contacts === [] ? [] : $this->sanitizeContacts($contacts);
+        $this->validateRegistrant($domain, $contacts[self::CONTACT_TYPE_REGISTRANT]
+            ?? $contacts[self::CONTACT_TYPE_OWNER]
+            ?? $contacts[0]
+            ?? \array_first($contacts));
+
         try {
             $data = [
                 'domainName' => $domain,
@@ -390,6 +493,10 @@ class NameCom extends Adapter
 
             if ($purchasePrice !== null) {
                 $data['purchasePrice'] = $purchasePrice;
+            }
+
+            if ($sanitized !== []) {
+                $data['contacts'] = $sanitized;
             }
 
             $result = $this->send('POST', '/core/v1/transfers', $data);
@@ -411,6 +518,9 @@ class NameCom extends Adapter
 
                 case self::ERROR_INVALID_AUTH_CODE:
                     throw new InvalidAuthCodeException($message, $code, $e);
+
+                case self::ERROR_INVALID_CONTACT:
+                    throw new InvalidContactException($message, $code, $e);
 
                 case self::ERROR_DOMAIN_DOES_NOT_EXIST:
                     throw new DomainNotTransferableException($message, $code, $e);
@@ -602,7 +712,7 @@ class NameCom extends Adapter
                 throw new PriceNotFoundException("Price not found for domain: {$domain}", 400);
             }
 
-            if ($this->cache && !$availabilityFailed) {
+            if ($this->cache instanceof \Utopia\Domains\Cache && !$availabilityFailed) {
                 $cacheData = array_map(
                     fn ($price): array => ['price' => $price !== null ? (float) $price : null, 'premium' => $isPremium],
                     $priceMap,
