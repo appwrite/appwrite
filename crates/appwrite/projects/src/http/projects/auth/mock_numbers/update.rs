@@ -18,7 +18,7 @@ pub const ROUTE: Route = route!(
     Method::PATCH, "/v1/projects/:projectId/auth/mock-numbers",
     namespace: "", name: "updateProjectMockNumbers", sdk: "",
     scopes: &["projects.write"], groups: GROUPS, labels: Labels::NONE,
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 /// `Appwrite\Auth\Validator\MockNumber`: a phone number and its one-time password.
