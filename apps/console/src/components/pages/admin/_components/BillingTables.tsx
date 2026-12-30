@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { CreditStatus, type Models } from '@appwrite.io/console'
 import { useNavigate } from '@tanstack/react-router'
 import {
+  Ban,
   Building2,
   CircleAlert,
   CircleCheck,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { adminEntityPath } from '@/lib/admin/entities'
+import { isCancellableInvoice } from '@/lib/admin/labels'
 import { sdk } from '@/lib/appwrite/sdk'
 import { toResourceUrl } from '@/lib/appwrite/admin-resource-url'
 import {
@@ -207,7 +209,7 @@ async function openInvoicePdf(invoiceId: string) {
   }
 }
 
-/** Invoices with download and refund. */
+/** Invoices with download, cancel and refund. */
 export function InvoicesTable({
   filters,
   hideOrganization,
@@ -264,7 +266,12 @@ export function InvoicesTable({
           values: [{ label: 'organization ID', value: i.teamId }],
           json: () => i,
         },
-        last: [{ label: 'Refund', icon: Undo2, onSelect: () => openAction('refund', { invoiceId: i.$id }) }],
+        last: [
+          ...(isCancellableInvoice(i)
+            ? [{ label: 'Cancel invoice', icon: Ban, onSelect: () => openAction('cancel', { invoiceId: i.$id }) }]
+            : []),
+          { label: 'Refund', icon: Undo2, onSelect: () => openAction('refund', { invoiceId: i.$id }) },
+        ],
       })}
     />
   )

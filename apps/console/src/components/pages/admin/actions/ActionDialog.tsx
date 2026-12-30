@@ -32,6 +32,7 @@ export function ActionDialog({
   description,
   children,
   confirmLabel,
+  closeLabel = 'Cancel',
   destructive,
   pending,
   disabled,
@@ -43,6 +44,8 @@ export function ActionDialog({
   description: ReactNode
   children?: ReactNode
   confirmLabel: string
+  /** Label of the button that closes the dialog, when "Cancel" could mean the action itself. */
+  closeLabel?: string
   destructive?: boolean
   pending?: boolean
   disabled?: boolean
@@ -95,7 +98,7 @@ export function ActionDialog({
             disabled={pending}
             onClick={onClose}
           >
-            Cancel
+            {closeLabel}
           </Button>
           <Button
             type="button"

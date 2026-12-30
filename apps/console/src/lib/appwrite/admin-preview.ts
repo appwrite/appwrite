@@ -110,6 +110,22 @@ export const adminPreview = {
   },
 
   /**
+   * `PATCH /v1/admin/invoices/:invoiceId/status`: an unpaid subscription
+   * invoice is written off and its credits given back. The organization is
+   * unblocked unless another unpaid invoice still blocks it.
+   */
+  cancelInvoice(params: {
+    invoiceId: string
+    reason: string
+  }): Promise<Models.Invoice> {
+    return call(
+      'patch',
+      `/admin/invoices/${encodeURIComponent(params.invoiceId)}/status`,
+      { status: 'cancelled', reason: params.reason },
+    )
+  },
+
+  /**
    * `DELETE /v1/admin/users/:userId/password`: the password stops working,
    * pending password recoveries are cancelled and every session ends. The
    * user sets a new password through password recovery. No email is sent.
