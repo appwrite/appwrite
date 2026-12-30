@@ -14,8 +14,10 @@ publish = false
 [workspace]
 
 [dependencies]
+aes-gcm = "0.10"
 appwrite-worker = { path = "../../crates/appwrite/worker" }
 base64 = "0.22"
+hex = "0.4"
 md-5 = "0.10"
 php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std" }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
