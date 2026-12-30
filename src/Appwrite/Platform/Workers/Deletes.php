@@ -9,7 +9,9 @@ use Appwrite\Deletes\Targets;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Retention;
 use Appwrite\Deployment\Retention\Reason;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Sealed;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Message\Usage;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
@@ -1615,10 +1617,7 @@ class Deletes extends Action
 
         // Delete the project's data keys, every version, after the data: if the cleanup above throws, the keys stay with the data.
         // A failed delete fails the job, so its retry removes the keys.
-        $dbForPlatform->deleteDocuments('projectKeys', [
-            Query::equal('projectInternalId', [$projectInternalId]),
-            Query::orderAsc(),
-        ]);
+        new Keys($dbForPlatform, new Env())->delete($document);
 
         // Last, so an unreachable execution store fails the job without leaving the
         // project's rules, keys and databases behind; a retry deletes the rows.

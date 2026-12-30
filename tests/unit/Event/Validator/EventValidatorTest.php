@@ -34,6 +34,7 @@ final class EventValidatorTest extends TestCase
         $this->assertTrue($this->object->isValid('users.*.update.labels'));
         $this->assertTrue($this->object->isValid('users.*.update.verification'));
         $this->assertTrue($this->object->isValid('users.*.update.impersonator'));
+        $this->assertTrue($this->object->isValid('users.*.password.delete'));
         $this->assertTrue($this->object->isValid('users.*.update'));
         $this->assertTrue($this->object->isValid('users.*'));
         $this->assertTrue($this->object->isValid('databases.books.tables.chapters.rows.prolog.create'));

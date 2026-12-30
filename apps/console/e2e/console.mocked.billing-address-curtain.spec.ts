@@ -187,9 +187,10 @@ async function mockApis(page: Page, state: MockState) {
       })
     }
     if (path === `/organizations/${ORG_ID}/plan`) return json(200, PRO_PLAN)
-    if (path === '/console/plans') {
-      return json(200, { total: 1, plans: [PRO_PLAN] })
-    }
+    const offeredPlan = [PRO_PLAN].find(
+      (item) => path === `/console/plans/${item.$id}`,
+    )
+    if (offeredPlan) return json(200, offeredPlan)
     return json(404, NOT_FOUND)
   })
 }

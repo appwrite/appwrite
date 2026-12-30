@@ -176,6 +176,7 @@ pub(crate) async fn first_password(
     updates.put("hash", Value::from(proof.name()));
     updates.put("hashOptions", proofs::hash_options(proof.as_ref()));
     updates.put("passwordUpdate", Timestamp::now().into());
+    updates.put("reset", Value::Bool(false));
     Ok(())
 }
 

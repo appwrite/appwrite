@@ -24,6 +24,7 @@ import {
 import {
   calculateDedicatedDatabaseMonthlyCost,
   getDedicatedDatabaseCreatePricing,
+  getSpecificationCurrency,
   MAX_DEDICATED_DB_HA_REPLICA_COUNT,
 } from '@/lib/database-create-pricing'
 import {
@@ -809,14 +810,14 @@ export function MongoDatabasePitrCard({
     organizationPlan,
     specification,
   )
-  const basePriceUsd = specification?.price ?? 0
+  const basePrice = specification?.price ?? 0
 
   const pitrCost = calculateDedicatedDatabaseMonthlyCost({
-    basePriceUsd,
+    basePrice,
     replicaCount: 0,
     pitrEnabled: true,
     pricing,
-  }).pitrUsd
+  }).pitr
   const pitrRatePercent = Math.round(pricing.pitrRate * 100)
 
   const showPitrChargeAlert =
@@ -935,7 +936,10 @@ export function MongoDatabasePitrCard({
               <p>
                 {pitrChargeBefore}
                 <span className="font-medium text-foreground">
-                  {formatCurrency(pitrCost, 'USD')}
+                  {formatCurrency(
+                    pitrCost,
+                    getSpecificationCurrency(specification),
+                  )}
                 </span>
                 {pitrChargeAfter}
               </p>

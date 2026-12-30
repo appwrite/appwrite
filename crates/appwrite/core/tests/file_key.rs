@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use appwrite_core::database::project_keys;
+use appwrite_core::database::{Project, project_keys};
 use serde_json::Value as Json;
 use utopia_cache::{Cache, Memory};
 use utopia_database::adapter::Adapter;
@@ -104,6 +104,17 @@ async fn file_keys_open_in_their_project() {
     }
 }
 
+/// Project 1 as a request read it, at key version `version`; without the attribute when `None`.
+fn read(version: Option<i64>) -> Project {
+    let mut project = Project::empty();
+    project.id = "project1".to_owned();
+    project.sequence = "1".to_owned();
+    if let Some(version) = version {
+        project.document.put("encryptionKeyVersion", Value::Int(version));
+    }
+    project
+}
+
 #[utopia_async::test]
 async fn a_new_file_key_is_wrapped_by_the_projects_current_key() {
     let fixture: Json = serde_json::from_str(FIXTURE).unwrap();
@@ -113,25 +124,34 @@ async fn a_new_file_key_is_wrapped_by_the_projects_current_key() {
     platform.create_collection(projects.unwrap()).await.unwrap();
 
     let refused = |why: &str| Err(format!("Unable to load the project key: {why}"));
-    let missing = project_keys::new_file_key(&platform, "1").await;
+    let missing = project_keys::new_file_key(&platform, &read(None)).await;
     assert_eq!(missing, refused("Project 1 not found, refusing to encrypt."));
 
     let mut project = Document::default();
     project.put("$id", Value::from("project1"));
     project.put("encryptionKeyVersion", Value::Int(0));
     platform.authorization().skip(platform.create_document("projects", project)).await.unwrap();
-    let unkeyed = project_keys::new_file_key(&platform, "1").await;
+    let unkeyed = project_keys::new_file_key(&platform, &read(Some(0))).await;
     assert_eq!(unkeyed, refused("Project 1 has no encryption key version, refusing to encrypt."));
 
     let at = async |version: i64| {
         let mut patch = Document::default();
         patch.put("encryptionKeyVersion", Value::Int(version));
         platform.authorization().skip(platform.update_document("projects", "project1", patch)).await.unwrap();
-        project_keys::new_file_key(&platform, "1").await
     };
-    assert_eq!(at(2).await, refused("Project key 1-2 not found."));
+    at(2).await;
+    // A project read without a version, or before it had a key, takes its row's.
+    for project in [read(None), read(Some(0))] {
+        let envelope = project_keys::new_file_key(&platform, &project).await;
+        assert_eq!(envelope, refused("Project key 1-2 not found."));
+    }
+    // One read with a version keeps it, whatever its row says since.
+    let kept = project_keys::new_file_key(&platform, &read(Some(1))).await.unwrap();
+    assert_eq!(kept["projectKey"], "1:1");
 
-    let (first, second) = (at(1).await.unwrap(), at(1).await.unwrap());
+    at(1).await;
+    let first = project_keys::new_file_key(&platform, &read(None)).await.unwrap();
+    let second = project_keys::new_file_key(&platform, &read(Some(1))).await.unwrap();
     let mut keys = Vec::new();
     for envelope in [&first, &second] {
         let envelope = envelope.as_object().unwrap();

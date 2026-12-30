@@ -1,3 +1,4 @@
+import { isAnnualPlanId } from '@/lib/billing/annual-plans'
 import { PROJECT_ID_MAX_LENGTH } from '@/lib/project-id'
 
 /**
@@ -129,6 +130,7 @@ export function projectEnvironmentsAllowance(
  */
 export function projectEnvironmentsUpgradePlan<
   T extends {
+    $id?: string
     order: number
     environments?: number | null
     selfService?: boolean
@@ -141,6 +143,8 @@ export function projectEnvironmentsUpgradePlan<
   if (!currentPlan) return null
   let upgrade: T | null = null
   for (const plan of Object.values(plans)) {
+    // Annual Pro is Pro: the upgrade page offers both prices.
+    if (isAnnualPlanId(plan.$id)) continue
     if (plan.order <= currentPlan.order) continue
     if (Number(plan.environments ?? 0) <= 0) continue
     if (plan.selfService === false || plan.isAvailable === false) continue

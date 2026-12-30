@@ -1,8 +1,14 @@
 import type { ComponentType, ReactNode } from 'react'
-import type { MarketingStatItem } from '@/components/pages/marketing/MarketingSections'
 import { ProductToneBackdrop } from '@/components/pages/products/_components/ProductTone'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import { useT } from '@/lib/i18n/translate'
+import {
+  formatPricedText,
+  getPriceFadeClassName,
+  isPricedText,
+} from '@/lib/pricing/priced-text'
 import type { ProductHeroLayout } from '@/lib/products/theme'
+import type { ProductStatItem } from '@/lib/products/types'
 import { cn } from '@/lib/utils'
 
 type ProductHeroProps = {
@@ -13,7 +19,7 @@ type ProductHeroProps = {
   art?: ComponentType
   /** Decorative layer around the copy and art (centered layout only). */
   scatter?: ComponentType
-  stats?: MarketingStatItem[]
+  stats?: ProductStatItem[]
   footer?: ReactNode
   children: ReactNode
 }
@@ -105,8 +111,11 @@ export function ProductHero({
   )
 }
 
-function ProductHeroStats({ items }: { items: MarketingStatItem[] }) {
+function ProductHeroStats({ items }: { items: ProductStatItem[] }) {
   const t = useT()
+  const { ready, currency } = useVisitorPricing({
+    enabled: items.some((item) => isPricedText(item.value)),
+  })
   const odd = items.length % 2 === 1
 
   return (
@@ -134,7 +143,15 @@ function ProductHeroStats({ items }: { items: MarketingStatItem[] }) {
             {t(item.label)}
           </dt>
           <dd className="font-aeonik-pro text-[22px] font-normal tracking-tight text-foreground tabular-nums sm:text-[26px]">
-            <bdi>{t(item.value)}</bdi>
+            <bdi
+              className={
+                isPricedText(item.value)
+                  ? getPriceFadeClassName(ready)
+                  : undefined
+              }
+            >
+              {formatPricedText(item.value, currency, t)}
+            </bdi>
           </dd>
         </div>
       ))}
