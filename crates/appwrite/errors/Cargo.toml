@@ -13,6 +13,7 @@ default = ["http"]
 # workflow, without the API's dependencies.
 http = [
     "dep:appwrite-core",
+    "dep:hmac",
     "dep:utopia-async",
     "dep:utopia-clickhouse",
     "dep:utopia-database",
@@ -26,6 +27,7 @@ http = [
 appwrite-core = { workspace = true, optional = true }
 getrandom.workspace = true
 hex.workspace = true
+hmac = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

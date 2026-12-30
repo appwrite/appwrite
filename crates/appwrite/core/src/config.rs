@@ -298,6 +298,52 @@ impl AvatarLimits {
     }
 }
 
+/// How log lines are written: `_APP_RUST_LOG_FORMAT`, `text` (the default) or `json` (one object
+/// a line, with the request's span fields).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LogFormat {
+    #[default]
+    Text,
+    Json,
+}
+
+impl LogFormat {
+    /// The format `value` names: `json` (any case), or `text` for anything else.
+    pub fn parse(value: Option<&str>) -> Self {
+        match value.map(str::trim) {
+            Some(value) if value.eq_ignore_ascii_case("json") => LogFormat::Json,
+            _ => LogFormat::Text,
+        }
+    }
+
+    /// `_APP_RUST_LOG_FORMAT`.
+    pub fn from_env() -> Self {
+        Self::parse(env("_APP_RUST_LOG_FORMAT").as_deref())
+    }
+}
+
+/// The access log's settings ([`crate::telemetry::log_access`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AccessLog {
+    /// `_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET`: the share, 0 to 1, of the successful `GET`s with no
+    /// credential that are logged. 1, the default, logs them all; every other request is logged.
+    pub sample_2xx_get: f64,
+}
+
+impl AccessLog {
+    /// `Some` when `_APP_RUST_ACCESS_LOG` is `enabled` (or `true`, `1`); `raw` reads a variable.
+    pub fn from_env(raw: &dyn Fn(&str) -> Option<String>) -> Option<Self> {
+        let enabled = raw("_APP_RUST_ACCESS_LOG")
+            .is_some_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "enabled" | "true" | "1"));
+        // Read raw so the literal "0" logs none of them.
+        let sample_2xx_get = raw("_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET")
+            .and_then(|value| value.trim().parse::<f64>().ok())
+            .filter(|value| (0.0..=1.0).contains(value))
+            .unwrap_or(1.0);
+        enabled.then_some(Self { sample_2xx_get })
+    }
+}
+
 /// All configuration used by the Rust API.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -393,6 +439,11 @@ pub struct Config {
     pub database_batch: i64,
     /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
     pub slow_request: Duration,
+    /// `_APP_RUST_LOG_FORMAT`: how log lines are written ([`LogFormat`]).
+    pub log_format: LogFormat,
+    /// `_APP_RUST_ACCESS_LOG` and `_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET`: one line for each request
+    /// answered ([`crate::telemetry::log_access`]); `None`, the default, writes none.
+    pub access_log: Option<AccessLog>,
     /// Temporary Cloud create and PATCH verification fraction. Zero disables readback.
     pub create_readback_rate: f64,
     /// `_APP_RUST_FALLBACK_ENDPOINT`: the PHP API that serves what this process declines
@@ -421,6 +472,9 @@ pub struct Config {
     /// executions run on.
     pub executor_host: String,
     pub executor_secret: utopia_config::Secret<String>,
+    /// `_APP_JOBS_HOST` and `_APP_JOBS_SECRET`: the OpenRuntimes jobs service builds run on.
+    pub jobs_host: String,
+    pub jobs_secret: utopia_config::Secret<String>,
     /// `_APP_VCS_GITHUB_WEBHOOK_SECRET`: what GitHub signs its webhooks with; empty when unset.
     pub github_webhook_secret: utopia_config::Secret<String>,
     /// `_APP_REVIEWS_SECRET`: what the review service proves itself with; empty when unset.
@@ -428,6 +482,11 @@ pub struct Config {
     pub functions_runtimes: Vec<String>,
     /// `_APP_SITES_RUNTIMES`, read like `functions_runtimes`.
     pub sites_runtimes: Vec<String>,
+    /// `_APP_SITES_TIMEOUT`: the longest request timeout a site may have, in seconds.
+    pub sites_timeout: i64,
+    /// `_APP_COMPUTE_RUNTIMES_FILE`: the JSON the empty one of `functions_runtimes` and
+    /// `sites_runtimes` is read from at boot ([`crate::runtimes::fill_enabled`]); empty when unset.
+    pub runtimes_file: String,
     /// `_APP_COMPUTE_RUNTIME_STAGES` and `_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES` ([`crate::runtimes::Stages`]).
     pub runtime_stages: String,
     pub runtime_stages_overrides: String,
@@ -752,6 +811,8 @@ impl Config {
             telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
             database_batch: env_int("_APP_LIMIT_DATABASE_BATCH", 100).max(1),
             slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
+            log_format: LogFormat::from_env(),
+            access_log: AccessLog::from_env(&env_raw),
             // Read raw so the literal "0" disables sampling.
             create_readback_rate: env_raw("_APP_RUST_CREATE_READBACK_RATE")
                 .and_then(|v| v.trim().parse().ok())
@@ -767,6 +828,8 @@ impl Config {
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             executor_host: env_or("_APP_EXECUTOR_HOST", "").into_owned(),
             executor_secret: env_or("_APP_EXECUTOR_SECRET", "").into_owned().into(),
+            jobs_host: env_or("_APP_JOBS_HOST", "").into_owned(),
+            jobs_secret: env_or("_APP_JOBS_SECRET", "").into_owned().into(),
             github_webhook_secret: env_or("_APP_VCS_GITHUB_WEBHOOK_SECRET", "").into_owned().into(),
             reviews_secret: env_or("_APP_REVIEWS_SECRET", "").into_owned().into(),
             // Only an unset, empty or "0" setting means unrestricted. Preserve empty
@@ -774,9 +837,11 @@ impl Config {
             functions_runtimes: env("_APP_FUNCTIONS_RUNTIMES")
                 .map(|raw| raw.split(',').map(str::to_owned).collect())
                 .unwrap_or_default(),
+            sites_timeout: env_int("_APP_SITES_TIMEOUT", 30),
             sites_runtimes: env("_APP_SITES_RUNTIMES")
                 .map(|raw| raw.split(',').map(str::to_owned).collect())
                 .unwrap_or_default(),
+            runtimes_file: env_or("_APP_COMPUTE_RUNTIMES_FILE", "").into_owned(),
             runtime_stages: env_or("_APP_COMPUTE_RUNTIME_STAGES", "disabled").into_owned(),
             runtime_stages_overrides: env_or("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", "").into_owned(),
             compute_cpus: env("_APP_COMPUTE_CPUS").and_then(|cpus| cpus.trim().parse().ok()).unwrap_or_default(),
@@ -935,6 +1000,45 @@ fn platform() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use crate::auth::jwt;
+
+    use super::{AccessLog, LogFormat};
+
+    #[test]
+    fn logs_are_text_unless_json_is_asked_for() {
+        assert_eq!(LogFormat::parse(None), LogFormat::Text);
+        assert_eq!(LogFormat::default(), LogFormat::Text);
+        for value in ["text", "", "logfmt", "jsonl"] {
+            assert_eq!(LogFormat::parse(Some(value)), LogFormat::Text, "{value}");
+        }
+        for value in ["json", "JSON", " json "] {
+            assert_eq!(LogFormat::parse(Some(value)), LogFormat::Json, "{value}");
+        }
+    }
+
+    #[test]
+    fn the_access_log_is_off_unless_enabled() {
+        let from = |vars: &[(&str, &str)]| {
+            let vars: Vec<(String, String)> = vars.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+            AccessLog::from_env(&move |name| vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()))
+        };
+        assert_eq!(from(&[]), None);
+        assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", "disabled")]), None);
+        assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", "0")]), None);
+        assert_eq!(from(&[("_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET", "0.5")]), None);
+        for value in ["enabled", "true", "1", "Enabled"] {
+            assert_eq!(from(&[("_APP_RUST_ACCESS_LOG", value)]), Some(AccessLog { sample_2xx_get: 1.0 }), "{value}");
+        }
+        let sampled = |rate: &str| {
+            from(&[("_APP_RUST_ACCESS_LOG", "enabled"), ("_APP_RUST_ACCESS_LOG_SAMPLE_2XX_GET", rate)])
+                .map(|log| log.sample_2xx_get)
+        };
+        assert_eq!(sampled("0.25"), Some(0.25));
+        assert_eq!(sampled("0"), Some(0.0));
+        // Out of range or not a number: all of them.
+        for rate in ["1.5", "-0.1", "half", "NaN"] {
+            assert_eq!(sampled(rate), Some(1.0), "{rate}");
+        }
+    }
 
     /// Mails, function jobs and the notifications' jobs carry the platform to PHP's workers.
     #[test]

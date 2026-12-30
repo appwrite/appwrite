@@ -318,7 +318,7 @@ pprof = { version = "0.15", default-features = false }
 # Resolves the addresses of pprof's frames (its own unwinder crate) one at a time.
 backtrace = "0.3"
 # Logging for the appwrite-rust server.
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi", "json"] }
 
 # HMAC for utopia-auth's JWTs and utopia-abuse's keys.
 hmac = "0.12"

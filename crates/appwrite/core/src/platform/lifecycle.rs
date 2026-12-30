@@ -380,7 +380,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     };
     let provider = context.extensions.remove::<SignInProvider>();
     let result = responding(&context, result).await;
-    let slow = MaybeSlow::of(&context, &result, started);
+    let slow = if declined { None } else { MaybeSlow::of(&context, &result, started) };
     let measured = context.route.has_group(Group::Api) && !declined && !state.is_shadow();
     let measure = measured.then(|| state.hooks.measure(&context)).flatten();
     let mut response = finalize(context, result);
@@ -422,6 +422,7 @@ pub(super) struct MaybeSlow {
     pub state: Arc<super::State>,
     pub project: Arc<crate::database::Project>,
     pub plan: Option<serde_json::Map<String, serde_json::Value>>,
+    pub waits_outside: bool,
 }
 
 impl MaybeSlow {
@@ -433,7 +434,8 @@ impl MaybeSlow {
         }
         let state = context.state.clone();
         let plan = state.hooks.plan(context);
-        Some(Self { state, project: context.project.clone(), plan })
+        let waits_outside = context.extensions.get::<super::ExecutionStatus>().is_some();
+        Some(Self { state, project: context.project.clone(), plan, waits_outside })
     }
 }
 
