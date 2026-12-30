@@ -404,6 +404,7 @@ final class GitHubTest extends Base
         $keyPair = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
         $this->assertNotFalse($keyPair);
         openssl_pkey_export($keyPair, $pem);
+        $this->assertIsString($pem);
 
         $cache = new Cache(new Memory());
         $adapter = new class ($cache) extends GitHub {
