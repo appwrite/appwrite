@@ -670,7 +670,10 @@ return function (Container $context): void {
             return $console;
         }
 
-        return $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $projectId));
+        $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $projectId));
+        Keys::record($dbForPlatform, $project);
+
+        return $project;
     }, ['projectId', 'dbForPlatform', 'console', 'authorization']);
 
     $context->set('session', function (User $user, Store $store, Token $proofForToken, Request $request, Document $project, Document $console, string $mode) {

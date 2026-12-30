@@ -85,6 +85,8 @@ return function (Container $container): void {
             return new Document();
         }
 
+        Keys::record($dbForPlatform, $project);
+
         return $project;
     }, ['message', 'projectContext', 'console', 'dbForPlatform']);
 

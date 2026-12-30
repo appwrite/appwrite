@@ -141,13 +141,24 @@ final class Keys
     }
 
     /**
+     * Record on a database handle the key version its project was read with, so that current() needs no lookup
+     * for the project's values. A handle belongs to one request or job, and records one project.
+     */
+    public static function record(Database $database, Document $project): void
+    {
+        $database
+            ->setMetadata('projectSequence', (string) $project->getSequence())
+            ->setMetadata('encryptionKeyVersion', (int) $project->getAttribute('encryptionKeyVersion', 0));
+    }
+
+    /**
      * The key version a value written for a project encrypts with: the owning
      * project's `encryptionKeyVersion`, or 1 for the console, which has no
      * projects row. Only reads: a project gets its key when it is created, or
      * from `migrate` if it was made before project keys.
      *
      * @param string $project the internal id of the project that owns the row, from Owner::getProject()
-     * @param Database|null $database the handle the row is written through; a project's carries its version
+     * @param Database|null $database the handle the row is written through, with the version it recorded
      * @param string $collection the collection the row is stored in
      * @param Document|null $document the row that is written: the project's own carries the version it is stored
      *                                with, which is how a project made before project keys records its first
@@ -165,7 +176,7 @@ final class Keys
             return 1;
         }
 
-        // A project's database carries the version its project had when the request read it, so its values need no lookup
+        // The version the project had when the request or job read it, recorded for that project only
         $metadata = $database?->getMetadata() ?? [];
         if (($metadata['projectSequence'] ?? null) === $project && ($metadata['encryptionKeyVersion'] ?? 0) > 0) {
             return (int) $metadata['encryptionKeyVersion'];

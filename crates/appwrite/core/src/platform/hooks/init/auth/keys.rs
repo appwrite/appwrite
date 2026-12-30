@@ -5,7 +5,6 @@
 use utopia_database::Document;
 use utopia_database::datetime::Timestamp;
 
-use crate::database::Databases;
 use crate::platform::context::Context;
 
 /// Who owns a key: the project (standard keys), a console user (account
@@ -49,8 +48,7 @@ pub(super) async fn track_key_usage(context: &Context, owner: KeyOwner, key: &cr
     }
     let state = context.state.clone();
     let project = context.project.clone();
-    let Ok(db) = state.databases.platform(Databases::unchecked()) else { return };
-    Databases::scope(&db, &context.scope());
+    let Ok(db) = context.platform_db() else { return };
     let owner_sequence = match &owner {
         KeyOwner::Project => project.sequence.clone(),
         KeyOwner::User { sequence, .. } | KeyOwner::Team { sequence, .. } => sequence.clone(),
@@ -65,7 +63,7 @@ pub(super) async fn track_key_usage(context: &Context, owner: KeyOwner, key: &cr
             if let Some(sdks) = sdks {
                 updates.put("sdks", sdks);
             }
-            match db.update_document("keys", &key.id, updates).await {
+            match db.authorization().skip(db.update_document("keys", &key.id, updates)).await {
                 Ok(_) => {
                     // The document whose `keys` sub-query holds the key.
                     let (collection, id) = match &owner {

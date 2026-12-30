@@ -19,7 +19,7 @@ use crate::auth::{ApiKey, roles};
 use crate::database::collections::Schema;
 use crate::database::documents::{Device, Session, User};
 use crate::database::list_cache::ListCache;
-use crate::database::{Databases, Project};
+use crate::database::{Databases, Project, record_key_version};
 use crate::geo::Geo;
 use crate::response::{Render, Version};
 use crate::{Error, Result};
@@ -384,14 +384,18 @@ impl Context {
         self.geo.as_deref().unwrap_or(&self.state.geo)
     }
 
-    /// `dbForPlatform`.
+    /// `dbForPlatform`, with the key version of the project the request acts in by now.
     pub fn platform_db(&self) -> Result<Database> {
-        if let Some(db) = self.platform_db.get() {
-            return Ok(db.clone());
-        }
-        let db = self.state.databases.platform(self.authorization.clone())?;
-        Databases::scope(&db, &self.scope());
-        Ok(self.platform_db.get_or_init(|| db).clone())
+        let db = match self.platform_db.get() {
+            Some(db) => db.clone(),
+            None => {
+                let db = self.state.databases.platform(self.authorization.clone())?;
+                Databases::scope(&db, &self.scope());
+                self.platform_db.get_or_init(|| db).clone()
+            }
+        };
+        record_key_version(&self.project, &db);
+        Ok(db)
     }
 
     /// `getProjectDB($project)`: the database of a project the request names itself, rather than

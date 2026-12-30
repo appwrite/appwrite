@@ -107,15 +107,16 @@ fn platform() -> Result<Arc<Platform>, String> {
         .ok_or_else(|| "Project keys are not readable: no platform database.".to_owned())
 }
 
-/// The metadata naming the project a project database is for, by `$sequence`.
+/// The metadata naming the project a database is opened for, by `$sequence`: a project database's own,
+/// or the one the request of a platform database acts in.
 pub const SEQUENCE: &str = "projectSequence";
 /// The metadata holding that project's `encryptionKeyVersion`, as the request read it.
 pub const VERSION: &str = "encryptionKeyVersion";
 
-/// The key version `database` records for `project`, when it is that project's database and the
+/// The key version `database` records for `project`, when it was opened for that project and the
 /// project has a key: `Keys::current()`'s answer, without reading the `projects` row again. A
 /// version 0 is not used: the project may have been given its key since, so `current` reads the row.
-fn recorded(database: &Database, project: &str) -> Option<u64> {
+pub(super) fn recorded(database: &Database, project: &str) -> Option<u64> {
     let metadata = database.metadata();
     let get = |key: &str| metadata.iter().find(|(k, _)| k == key).map(|(_, v)| v);
     if get(SEQUENCE).map(to_text).as_deref() != Some(project) {
