@@ -469,5 +469,13 @@
     "videos.write": {
         "description": "Access to create, update, and delete your project's video content",
         "category": "Videos"
+    },
+    "errors.read": {
+        "description": "Access to read your project's error issues, events and releases",
+        "category": "Errors"
+    },
+    "errors.write": {
+        "description": "Access to send error events, and to manage your project's error issues and releases",
+        "category": "Errors"
     }
 }

@@ -230,6 +230,9 @@ class Exception extends \Exception
     /** Log */
     public const string LOG_NOT_FOUND = 'log_not_found';
 
+    /** Errors */
+    public const string ERRORS_EVENT_TOO_LARGE = 'errors_event_too_large';
+
     /** Presence */
     public const string PRESENCE_NOT_FOUND = 'presence_not_found';
     public const string PRESENCE_ALREADY_EXISTS = 'presence_already_exists';

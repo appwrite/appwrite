@@ -1,0 +1,310 @@
+//! A platform serving the Errors module over SQLite files: the platform database (`console`)
+//! with project `p1`, whose services are `services`, and the project's database
+//! (`database_db_main`) with user `u1` and session `s1`. A fake Redis keeps the abuse counts and
+//! records what is published to the queues.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+
+use appwrite_core::config::Config;
+use appwrite_core::database::{Connections, Databases, filters};
+use appwrite_core::platform::{Backends, DefaultHooks, Platform, State};
+use bytes::Bytes;
+use http_body_util::BodyExt;
+use serde_json::Value as Json;
+use tower::Service;
+use utopia_cache::Memory;
+use utopia_database::adapter::pool::{Pool, Pooled};
+use utopia_database::adapter::sql::{Engine, Sql};
+use utopia_database::{Attribute, Collection, Database, Document, Value};
+
+/// What signs JWTs and keys in these tests.
+pub const OPENSSL_KEY: &str = "errors-test-openssl-key";
+
+/// `sha256("secret")`: the stored hash of the session secret.
+const SECRET_HASH: &str = "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b";
+
+/// The session cookie of `u1`: `base64({"id": "u1", "secret": "secret"})`.
+pub const ADA: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUxIiwic2VjcmV0Ijoic2VjcmV0In0=");
+
+type Arguments = Arc<Mutex<Vec<Vec<String>>>>;
+
+/// A Redis that counts time limits, answers every other command and records each. Returns its port.
+fn redis(sent: Arguments) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let counts: Arc<Mutex<HashMap<String, i64>>> = Arc::default();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let (sent, counts) = (sent.clone(), counts.clone());
+            std::thread::spawn(move || redis_session(stream, sent, counts));
+        }
+    });
+    port
+}
+
+fn redis_session(stream: TcpStream, sent: Arguments, counts: Arc<Mutex<HashMap<String, i64>>>) {
+    let mut writer = stream.try_clone().unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            return;
+        }
+        let Some(Ok(count)) = line.trim_end().strip_prefix('*').map(str::parse::<usize>) else { return };
+        let mut args = Vec::with_capacity(count);
+        for _ in 0..count {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            let length: usize = line.trim_end().trim_start_matches('$').parse().unwrap();
+            let mut arg = vec![0; length + 2];
+            reader.read_exact(&mut arg).unwrap();
+            arg.truncate(length);
+            args.push(String::from_utf8_lossy(&arg).into_owned());
+        }
+        let reply: Vec<u8> = match args.first().map(|a| a.to_uppercase()).unwrap_or_default().as_str() {
+            // The hits of a time limit: the count before this one.
+            "EVALSHA" => {
+                // Counted across windows (`abuse__<key>__<window start>`), so a slow run that crosses
+                // a minute boundary does not start over.
+                let key = args[3].rsplit_once("__").map_or(args[3].as_str(), |(key, _)| key).to_owned();
+                let limit = args[4].parse::<i64>().unwrap();
+                let mut counts = counts.lock().unwrap();
+                let count = counts.get(&key).copied().unwrap_or(0);
+                if count < limit {
+                    counts.insert(key, count + 1);
+                }
+                format!(":{count}\r\n").into_bytes()
+            }
+            "GET" => b"$-1\r\n".to_vec(),
+            "LPUSH" | "SADD" | "EXPIRE" | "PUBLISH" => b":1\r\n".to_vec(),
+            _ => b"+OK\r\n".to_vec(),
+        };
+        sent.lock().unwrap().push(args);
+        if writer.write_all(&reply).is_err() {
+            return;
+        }
+    }
+}
+
+fn database_file(test: &str, name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("appwrite-errors-{}-{test}-{name}.sqlite", std::process::id()))
+}
+
+async fn pools(test: &str) -> HashMap<String, Connections> {
+    let mut pools = HashMap::new();
+    for name in ["console", "database_db_main"] {
+        let path = database_file(test, name);
+        let _ = std::fs::remove_file(&path);
+        let path = path.to_string_lossy().into_owned();
+        let pool = utopia_pools::Pool::new(
+            utopia_pools::Channel::new(),
+            name,
+            1,
+            move || {
+                let path = path.clone();
+                async move {
+                    let config = utopia_database::adapter::sql::driver::Config::sqlite(&path);
+                    Ok::<_, utopia_database::Error>(Pooled::new(Sql::connect(Engine::Sqlite, config).await?))
+                }
+            },
+            1.0,
+        )
+        .unwrap();
+        Pool::new(pool.clone()).warm().await.unwrap();
+        pools.insert(name.to_owned(), Connections { pool });
+    }
+    pools
+}
+
+fn collection(id: &str, attributes: Vec<Attribute>) -> Collection {
+    Collection::create(id, id, attributes, vec![], None, true, Default::default()).unwrap()
+}
+
+fn filtered(key: &str, filter: &str) -> Attribute {
+    let mut attribute = Attribute::string(key, 16384);
+    attribute.filters.push(filter.to_owned());
+    attribute
+}
+
+fn document(id: &str, permissions: &[&str], fields: &[(&str, Value)]) -> Document {
+    let mut document = Document::default();
+    document.put("$id", Value::from(id));
+    document.put("$permissions", utopia_database::value::list(permissions.iter().map(|p| Value::from(*p))));
+    for (key, value) in fields {
+        document.put(*key, value.clone());
+    }
+    document
+}
+
+async fn seed(pools: &HashMap<String, Connections>, services: &str) -> Database {
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
+    let databases =
+        Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), std::time::Duration::ZERO);
+    let platform = databases.platform(Databases::unchecked()).unwrap();
+    platform.create(None).await.unwrap();
+    let projects = vec![
+        Attribute::string("name", 128),
+        Attribute::string("database", 256),
+        Attribute::string("region", 128),
+        Attribute::string("teamInternalId", 64),
+        Attribute::datetime("accessedAt"),
+        filtered("auths", "json"),
+        filtered("services", "json"),
+        filtered("keys", "subQueryKeys"),
+    ];
+    platform.create_collection(collection("projects", projects)).await.unwrap();
+    let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
+    platform.create_collection(collection("keys", keys)).await.unwrap();
+    let fields = [
+        ("name", Value::from("Errors")),
+        ("database", Value::from("database_db_main")),
+        ("region", Value::from("default")),
+        ("auths", Value::from("{}")),
+        ("services", Value::from(services)),
+    ];
+    let project = platform.create_document("projects", document("p1", &["read(\"any\")"], &fields)).await.unwrap();
+
+    let mut p1 = appwrite_core::database::Project::empty();
+    p1.id = "p1".to_owned();
+    p1.sequence = project.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    p1.database = "database_db_main".to_owned();
+    let db = databases.project(&p1, Databases::unchecked()).unwrap();
+    db.create(None).await.unwrap();
+    let users = vec![
+        Attribute::string("name", 128),
+        Attribute::string("email", 320),
+        Attribute::boolean("status"),
+        Attribute::boolean("mfa"),
+        Attribute::datetime("accessedAt"),
+        filtered("prefs", "json"),
+        filtered("sessions", "subQuerySessions"),
+        filtered("authenticators", "subQueryAuthenticators"),
+        filtered("memberships", "subQueryMemberships"),
+        filtered("targets", "subQueryTargets"),
+    ];
+    let sessions = vec![
+        Attribute::string("userId", 64),
+        Attribute::string("userInternalId", 64),
+        Attribute::string("provider", 64),
+        Attribute::string("secret", 512),
+        Attribute::string("factors", 64).array(true),
+        Attribute::datetime("expire"),
+    ];
+    for (id, attributes) in [
+        ("users", users),
+        ("sessions", sessions),
+        ("authenticators", vec![Attribute::string("userInternalId", 64)]),
+        ("memberships", vec![Attribute::string("userInternalId", 64)]),
+        ("targets", vec![Attribute::string("userInternalId", 64)]),
+    ] {
+        db.create_collection(collection(id, attributes)).await.unwrap();
+    }
+    let user =
+        db.create_document("users", document("u1", &["read(\"any\")"], &[("name", Value::from("Ada"))])).await.unwrap();
+    let sequence = user.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let session = [
+        ("userId", Value::from("u1")),
+        ("userInternalId", Value::from(sequence.as_str())),
+        ("provider", Value::from("email")),
+        ("secret", Value::from(SECRET_HASH)),
+        ("factors", utopia_database::value::list([Value::from("password")])),
+        ("expire", Value::from("2099-01-01T00:00:00.000+00:00")),
+    ];
+    db.create_document("sessions", document("s1", &["read(\"user:u1\")"], &session)).await.unwrap();
+    db
+}
+
+/// What a test serves: the platform and every command its Redis got.
+pub struct Bench {
+    pub platform: Platform,
+    sent: Arguments,
+}
+
+impl Bench {
+    pub async fn new(test: &str) -> Self {
+        Self::with(test, "{}", |_| {}).await
+    }
+
+    /// A bench whose project has `services` and whose configuration `configure` changes.
+    pub async fn with(test: &str, services: &str, configure: impl FnOnce(&mut Config)) -> Self {
+        let pools = pools(test).await;
+        seed(&pools, services).await;
+        let sent = Arguments::default();
+        let port = redis(sent.clone());
+        let mut config = Config::from_env();
+        config.edition = "self-hosted".to_owned();
+        config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+        // SQLite has no statement timeouts.
+        config.statement_timeout = std::time::Duration::ZERO;
+        config.signing_key = OPENSSL_KEY.to_owned();
+        config.openssl_key_v1 = OPENSSL_KEY.to_owned();
+        config.signing_keys = vec![OPENSSL_KEY.to_owned()];
+        config.abuse = true;
+        configure(&mut config);
+        let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{port}/")).unwrap();
+        let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
+        let backends = Backends {
+            cache: Arc::new(Memory::new()),
+            abuse: Some(redis.clone()),
+            locks: redis.clone(),
+            pubsub: Some(redis.clone()),
+            queue: Some(redis),
+            pools,
+        };
+        let state = State::with_backends(config, Arc::new(DefaultHooks), None, backends).await.unwrap();
+        let platform = Platform::new(Arc::new(state)).module(&appwrite_errors::Errors);
+        Self { platform, sent }
+    }
+
+    /// The payloads published to `v1-errors`, oldest first.
+    pub fn queued(&self) -> Vec<Json> {
+        let key = format!("utopia-queue.queue.{}", appwrite_errors::event::QUEUE);
+        let sent = self.sent.lock().unwrap();
+        sent.iter()
+            .filter(|args| args.len() == 3 && args[0].eq_ignore_ascii_case("LPUSH") && args[1] == key)
+            .map(|args| serde_json::from_str::<Json>(&args[2]).unwrap()["payload"].take())
+            .collect()
+    }
+
+    /// `POST /v1/errors/events` in project `p1` with a JSON body.
+    pub async fn send(&self, headers: &[(&str, &str)], payload: &Json) -> Answer {
+        let mut service = self.platform.clone().into_service();
+        std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+        let mut all = vec![("host", "localhost"), ("content-type", "application/json")];
+        if !headers.iter().any(|(name, _)| *name == "x-appwrite-project") {
+            all.push(("x-appwrite-project", "p1"));
+        }
+        all.extend_from_slice(headers);
+        let body = Bytes::from(serde_json::to_vec(payload).unwrap());
+        let request = utopia_http::Request::new("POST", "/v1/errors/events", all, body);
+        let response = service.call(request).await.unwrap().into_http();
+        let status = response.status().as_u16();
+        let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+        Answer { status, body: serde_json::from_slice(&body).unwrap_or_default() }
+    }
+}
+
+pub struct Answer {
+    pub status: u16,
+    pub body: Json,
+}
+
+impl Answer {
+    /// `(status, type)` of an error.
+    pub fn refusal(&self) -> (u16, &str) {
+        (self.status, self.body["type"].as_str().unwrap_or_default())
+    }
+}
+
+/// An ephemeral API key of project `p1` with `scopes`.
+pub fn key(scopes: &[&str]) -> String {
+    let mut claims = serde_json::Map::new();
+    claims.insert("projectId".to_owned(), "p1".into());
+    claims.insert("scopes".to_owned(), Json::Array(scopes.iter().map(|scope| (*scope).into()).collect()));
+    claims.insert(appwrite_core::auth::PURPOSE_CLAIM.to_owned(), appwrite_core::auth::PURPOSE.into());
+    format!("ephemeral_{}", appwrite_core::auth::jwt::encode(OPENSSL_KEY, claims, 900))
+}

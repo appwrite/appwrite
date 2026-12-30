@@ -258,6 +258,12 @@ Videos:
   - 'tests/e2e/Services/Videos/**'
   - 'tests/e2e/Support/Videos/**'
 
+Errors:
+  - 'crates/appwrite/errors/**'
+  - 'apps/worker-errors/**'
+  - 'src/Appwrite/Errors/**'
+  - 'tests/e2e/Services/Errors/**'
+
 VCSGitea:
   - 'src/Appwrite/Platform/Modules/VCS/**'
   - 'src/Appwrite/Platform/Modules/Functions/Workers/Builds.php'

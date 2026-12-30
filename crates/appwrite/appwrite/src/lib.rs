@@ -17,6 +17,8 @@ pub use appwrite_console as console;
 pub use appwrite_core as core;
 #[cfg(feature = "databases")]
 pub use appwrite_databases as databases;
+#[cfg(feature = "errors")]
+pub use appwrite_errors as errors;
 #[cfg(feature = "functions")]
 pub use appwrite_functions as functions;
 #[cfg(feature = "health")]

@@ -48,6 +48,7 @@ use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\HexColor;
 use Utopia\Validator\Integer;
+use Utopia\Validator\JSON;
 use Utopia\Validator\JSON\FCM as FCMValidator;
 use Utopia\Validator\JSON\ObjectValidator as JSONObject;
 use Utopia\Validator\Nullable;
@@ -155,7 +156,11 @@ final class Declaration
             'Timezone' => new WhiteList(\timezone_identifiers_list()),
             'ImageFormat' => new WhiteList([...\array_keys(Config::getParam('storage-outputs')), Request::NEGOTIATE_AUTO], true),
             'Permissions' => new Permissions($param['max'], \array_map(PermissionType::from(...), $param['allowed'])),
-            'Text' => new Text($param['max'], $param['min'] ?? 1),
+            'Text' => isset($param['arrayMax'])
+                ? new ArrayList(new Text($param['max'], $param['min'] ?? 1), $param['arrayMax'])
+                : new Text($param['max'], $param['min'] ?? 1),
+            'Datetime' => new DatetimeValidator(),
+            'JSON' => new JSON(),
             default => throw new \LogicException('Unknown GraphQL parameter validator: ' . (string) $param['validator']),
         };
         if (isset($param['arrayMax']) && \in_array($param['validator'], ['UID', 'CompoundUID', 'Email'], true)) {

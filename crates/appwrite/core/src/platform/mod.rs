@@ -202,6 +202,8 @@ pub enum Group {
     Advisor,
     Alerts,
     Avatars,
+    /// `errors`, a project service the console has none of.
+    Errors,
     Escalations,
     GraphQL,
     Health,

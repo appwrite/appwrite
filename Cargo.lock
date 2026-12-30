@@ -152,6 +152,7 @@ dependencies = [
  "appwrite-console",
  "appwrite-core",
  "appwrite-databases",
+ "appwrite-errors",
  "appwrite-functions",
  "appwrite-health",
  "appwrite-locale",
@@ -433,6 +434,28 @@ dependencies = [
  "utopia-pools",
  "utopia-query",
  "utopia-telemetry",
+ "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-errors"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "bytes",
+ "getrandom 0.3.4",
+ "hex",
+ "hmac 0.12.1",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tower",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-pools",
  "utopia-validators",
 ]
 
@@ -730,6 +753,7 @@ dependencies = [
  "appwrite-console",
  "appwrite-core",
  "appwrite-databases",
+ "appwrite-errors",
  "appwrite-functions",
  "appwrite-health",
  "appwrite-locale",

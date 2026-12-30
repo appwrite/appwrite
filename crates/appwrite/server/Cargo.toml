@@ -20,6 +20,7 @@ appwrite-avatars.workspace = true
 appwrite-console.workspace = true
 appwrite-core.workspace = true
 appwrite-databases.workspace = true
+appwrite-errors.workspace = true
 appwrite-functions.workspace = true
 appwrite-sites.workspace = true
 appwrite-health.workspace = true

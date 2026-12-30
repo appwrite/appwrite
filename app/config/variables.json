@@ -926,6 +926,15 @@
                 "required": false,
                 "question": "",
                 "filter": ""
+            },
+            {
+                "name": "_APP_ERRORS",
+                "description": "Enables the Errors API, which takes error and crash events from Appwrite SDKs and stores them in ClickHouse. Set this to \"disabled\" to have the /v1/errors routes return a service disabled error. Default value is: enabled.",
+                "introduction": "2.0.0",
+                "default": "enabled",
+                "required": false,
+                "question": "",
+                "filter": ""
             }
         ]
     },

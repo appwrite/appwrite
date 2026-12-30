@@ -1,0 +1,37 @@
+[package]
+name = "appwrite-errors"
+description = "Appwrite Errors: the event model, the v1-errors message, and the /v1/errors routes for the Rust API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = ["http"]
+# The routes. Workers take only the event model, without the API's dependencies.
+http = ["dep:appwrite-core", "dep:hex", "dep:hmac", "dep:sha2", "dep:utopia-database", "dep:utopia-http", "dep:utopia-validators"]
+
+[dependencies]
+appwrite-core = { workspace = true, optional = true }
+getrandom.workspace = true
+hex = { workspace = true, optional = true }
+hmac = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
+utopia-database = { workspace = true, optional = true }
+utopia-http = { workspace = true, optional = true }
+utopia-validators = { workspace = true, optional = true, features = ["object"] }
+
+[dev-dependencies]
+bytes.workspace = true
+http-body-util.workspace = true
+tower.workspace = true
+utopia-async.workspace = true
+utopia-cache.workspace = true
+utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
+utopia-pools.workspace = true
+
+[lints]
+workspace = true

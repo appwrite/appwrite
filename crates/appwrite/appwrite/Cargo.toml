@@ -16,6 +16,7 @@ avatars = ["dep:appwrite-avatars"]
 console = ["dep:appwrite-console"]
 core = ["dep:appwrite-core"]
 databases = ["dep:appwrite-databases"]
+errors = ["dep:appwrite-errors"]
 functions = ["dep:appwrite-functions"]
 health = ["dep:appwrite-health"]
 locale = ["dep:appwrite-locale"]
@@ -111,6 +112,7 @@ appwrite-avatars = { workspace = true, optional = true }
 appwrite-console = { workspace = true, optional = true }
 appwrite-core = { workspace = true, optional = true }
 appwrite-databases = { workspace = true, optional = true }
+appwrite-errors = { workspace = true, optional = true }
 appwrite-functions = { workspace = true, optional = true }
 appwrite-health = { workspace = true, optional = true }
 appwrite-locale = { workspace = true, optional = true }

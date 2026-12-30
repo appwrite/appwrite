@@ -87,6 +87,7 @@ appwrite-avatars = { path = "crates/appwrite/avatars" }
 appwrite-console = { path = "crates/appwrite/console" }
 appwrite-core = { path = "crates/appwrite/core" }
 appwrite-databases = { path = "crates/appwrite/databases" }
+appwrite-errors = { path = "crates/appwrite/errors" }
 appwrite-executor = { path = "crates/appwrite/executor" }
 appwrite-functions = { path = "crates/appwrite/functions" }
 appwrite-sites = { path = "crates/appwrite/sites" }
