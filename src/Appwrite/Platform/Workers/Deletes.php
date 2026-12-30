@@ -1314,7 +1314,7 @@ class Deletes extends Action
     }
 
     /**
-     * Each project is deleted by a job of its own, which removes its keys last. Its row goes as soon as that job is queued:
+     * Each project is deleted by a job of its own, which removes its keys last. Its row goes when that job is queued:
      * a row that outlives its keys fails every read. A retry works from the job's message, not from the row.
      *
      * @throws Exception
@@ -1331,16 +1331,20 @@ class Deletes extends Action
             ]), $filters);
 
             foreach ($projects as $project) {
-                // Queued first: a failed publish leaves the row for the retry to find
-                $queued = $publisherForDeletes->enqueue(new DeleteMessage(
-                    project: $project,
-                    type: DELETE_TYPE_DOCUMENT,
-                    document: $project,
-                ));
-                if ($queued === false) {
-                    throw new \Exception('Failed to queue the delete of project ' . $project->getId());
-                }
-                $dbForPlatform->skipFilters(fn () => $dbForPlatform->deleteDocument('projects', $project->getId()), $filters);
+                // The row stays locked until its job is queued, so the key migration cannot make it a new key meanwhile.
+                // A failed publish brings the row back, for the retry to find.
+                $dbForPlatform->withTransaction(function () use ($dbForPlatform, $publisherForDeletes, $project, $filters): void {
+                    $dbForPlatform->skipFilters(fn () => $dbForPlatform->deleteDocument('projects', $project->getId()), $filters);
+
+                    $queued = $publisherForDeletes->enqueue(new DeleteMessage(
+                        project: $project,
+                        type: DELETE_TYPE_DOCUMENT,
+                        document: $project,
+                    ));
+                    if ($queued === false) {
+                        throw new \Exception('Failed to queue the delete of project ' . $project->getId());
+                    }
+                });
             }
         } while ($projects !== []);
 
