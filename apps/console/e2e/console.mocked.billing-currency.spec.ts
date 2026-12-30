@@ -4,9 +4,10 @@ import { env } from './config/env'
 import { appwriteApiPath } from './helpers/appwrite-url'
 
 /**
- * Prices by country (mocked API): pounds in the UK, euros where the euro is
- * the currency, dollars elsewhere. Cloud decides whether an organization may
- * change currency, so these follow the currency each request asks for.
+ * Prices by country (mocked API): pounds in the UK, euros in the EU and where
+ * the euro is the currency, dollars elsewhere. Cloud decides whether an
+ * organization may change currency, so these follow the currency each request
+ * asks for.
  */
 
 const ORG_ID = 'org-currency'
@@ -296,8 +297,20 @@ const VISITORS = [
     others: ['$', '£'],
   },
   {
-    // In the EU, with a currency of its own.
+    // In the EU, with a currency Cloud has no prices in.
     countryCode: 'SE',
+    currency: 'EUR',
+    annual: '€19',
+    monthly: '€23',
+    total: '€228',
+    savings: 'Save 17%',
+    tier: '€9/mo',
+    bandwidth: '€14 per 100GB / month',
+    others: ['$', '£'],
+  },
+  {
+    // In Europe, outside the EU.
+    countryCode: 'CH',
     currency: 'USD',
     annual: '$20',
     monthly: '$25',
