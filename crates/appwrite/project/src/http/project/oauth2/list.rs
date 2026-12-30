@@ -42,10 +42,11 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
 
     let catalog = catalog().ok_or_else(|| ctx.refuse(MissingCatalog))?;
 
+    let render = ctx.render();
     let providers = catalog
         .iter()
         .filter(|(id, config)| available(id, config))
-        .map(|(id, _)| Provider::new(id, &ctx.project().oauth_providers))
+        .map(|(id, _)| Provider::new(id, &ctx.project().oauth_providers, render))
         .collect();
 
     let (providers, total) = queries.page(providers, total, Provider::projection).await?;

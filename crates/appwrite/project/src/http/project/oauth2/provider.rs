@@ -1,3 +1,4 @@
+use appwrite_core::response::Render;
 use appwrite_core::unported::Reason;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -47,7 +48,7 @@ impl<'a> Provider<'a> {
         Document::from_pairs([("$id", self.id.into()), ("enabled", self.enabled.into())])
     }
 
-    pub fn new(id: &'a str, stored: &Value) -> Self {
+    pub fn new(id: &'a str, stored: &Value, render: Render) -> Self {
         let (client, secret) = match id {
             "apple" => ("serviceId", "p8File"),
             "bitbucket" => ("key", "secret"),
@@ -121,6 +122,13 @@ impl<'a> Provider<'a> {
                 "nativeClientIds".into(),
                 Value::Array(stored[format!("{id}ClientIds")].as_array().cloned().unwrap_or_default()),
             );
+        }
+        if id == "oidc" && render.before(1, 9, 4) {
+            for (name, older) in [("tokenURL", "tokenUrl"), ("userInfoURL", "userInfoUrl")] {
+                if let Some(value) = fields.shift_remove(name) {
+                    fields.insert(older.into(), value);
+                }
+            }
         }
         Self { id, enabled, fields }
     }
