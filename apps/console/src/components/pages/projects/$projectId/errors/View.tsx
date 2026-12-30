@@ -5,6 +5,8 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { AlertTriangle } from 'lucide-react'
 import {
+  ISSUES_DEFAULT_QUERY,
+  ISSUES_NO_FILTERS_QUERY,
   issueListFilter,
   issuesInfiniteQueryOptions,
   useDeleteIssue,
@@ -63,7 +65,7 @@ export function View() {
   const navigate = routeApi.useNavigate()
   const filter = useMemo(() => issueListFilter(search), [search])
   const filterMap = useMemo(
-    () => queryParamToMap(search.query ?? null),
+    () => queryParamToMap(search.query ?? ISSUES_DEFAULT_QUERY),
     [search.query],
   )
   const [searchInput, setSearchInput] = useState(search.search ?? '')
@@ -109,7 +111,10 @@ export function View() {
 
   const setQuery = (map: Map<CompactFilterKey, string>) =>
     void navigate({
-      search: (prev) => ({ ...prev, query: mapToQueryParam(map) || undefined }),
+      search: (prev) => ({
+        ...prev,
+        query: mapToQueryParam(map) || ISSUES_NO_FILTERS_QUERY,
+      }),
       replace: true,
     })
 
@@ -131,6 +136,8 @@ export function View() {
   }
 
   const filtered = !!filter.search || filterMap.size > 0
+  // Untouched, the list holds only unresolved issues; an empty one does not mean none exist.
+  const onDefault = !filter.search && search.query === undefined
 
   return (
     <div className="flex flex-col">
@@ -311,14 +318,22 @@ export function View() {
           <EmptyState
             icon={AlertTriangle}
             title={
-              filtered ? t('No issues match your filters') : t('No issues yet')
+              onDefault
+                ? t('No unresolved issues')
+                : filtered
+                  ? t('No issues match your filters')
+                  : t('No issues yet')
             }
             description={
-              filtered
-                ? t('Try adjusting or clearing filters.')
-                : t(
-                    'Errors your apps report through an Appwrite SDK will appear here.',
+              onDefault
+                ? t(
+                    'New errors your apps report through an Appwrite SDK appear here. Resolved, ignored and muted issues are under the status filter.',
                   )
+                : filtered
+                  ? t('Try adjusting or clearing filters.')
+                  : t(
+                      'Errors your apps report through an Appwrite SDK will appear here.',
+                    )
             }
             isEmpty={!filtered}
             hasFilters={filtered}

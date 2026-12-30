@@ -20,6 +20,8 @@ import {
 } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
+  buildFilterQueryString,
+  mapToQueryParam,
   parseSort,
   queryParamToMap,
   type ListSearch,
@@ -47,11 +49,25 @@ export type IssueListFilter = {
   order: 'asc' | 'desc'
 }
 
+/** The list opens on unresolved issues; ignored and muted ones are a status filter away. */
+export const ISSUES_DEFAULT_QUERY = mapToQueryParam(
+  new Map([
+    [
+      { c: 'status', o: 'equal', v: 'unresolved' },
+      buildFilterQueryString('equal', 'status', 'unresolved'),
+    ],
+  ]),
+)
+/** An explicit empty list in the link, so clearing the filters does not bring the default back. */
+export const ISSUES_NO_FILTERS_QUERY = encodeURIComponent('[]')
+
 /** The list's filter from its link, so the loader and the page read the same query. */
 export function issueListFilter(search: ListSearch): IssueListFilter {
   let environment: string | undefined
   const queries: string[] = []
-  for (const [key, query] of queryParamToMap(search.query)) {
+  for (const [key, query] of queryParamToMap(
+    search.query ?? ISSUES_DEFAULT_QUERY,
+  )) {
     if (key.c === 'environment') environment = String(key.v ?? '')
     else queries.push(query)
   }

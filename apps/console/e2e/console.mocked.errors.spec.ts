@@ -355,16 +355,17 @@ async function setup(
     scopes?: Models.Roles['scopes']
     issues?: unknown[]
     releases?: Record<string, unknown>[]
+    errors?: boolean
   } = {},
 ) {
-  // Cloud keeps the section off for now; the tests turn it on.
-  await page.addInitScript(() => {
+  // The section is behind the debug menu's `errors` flag; tests switch it on unless told not to.
+  await page.addInitScript((errors) => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({ id: 'cloud', features: { errors: true } }),
+      JSON.stringify({ id: 'cloud', features: { errors } }),
     )
     window.localStorage.setItem('debug:showConstruction', 'false')
-  })
+  }, options.errors ?? true)
   return await mockAppwriteApi(page, {
     scopes: options.scopes ?? OWNER_SCOPES,
     issues: options.issues ?? ISSUES,
@@ -382,6 +383,21 @@ async function attachScreenshot(page: Page, name: string) {
 test.describe('errors (mocked API)', () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1100 })
+  })
+
+  test('stays hidden while its flag is off', async ({ page }) => {
+    await setup(page, { errors: false })
+    await page.goto(`/projects/${PROJECT_ID}/errors`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    // A direct link lands on the project, whose sidebar has no Errors item.
+    await expect(page).toHaveURL(
+      new RegExp(`/projects/${PROJECT_ID}/(overview)?(\\?.*)?$`),
+      { timeout: 30_000 },
+    )
+    await expect(page.getByRole('link', { name: 'Monitors' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Errors' })).toHaveCount(0)
   })
 
   test('lists the issues and sends the environment on its own', async ({
@@ -412,12 +428,12 @@ test.describe('errors (mocked API)', () => {
     await attachScreenshot(page, 'issues')
   })
 
-  test('says when there are no issues yet', async ({ page }) => {
+  test('says when there are no unresolved issues', async ({ page }) => {
     await setup(page, { issues: [] })
     await page.goto(`/projects/${PROJECT_ID}/errors`, {
       waitUntil: 'domcontentloaded',
     })
-    await expect(page.getByText('No issues yet')).toBeVisible({
+    await expect(page.getByText('No unresolved issues')).toBeVisible({
       timeout: 30_000,
     })
   })
@@ -458,6 +474,31 @@ test.describe('errors (mocked API)', () => {
         resolvedInRelease: '1.5.0',
       })
     await expect(page.getByRole('button', { name: 'Unresolve' })).toBeVisible()
+  })
+
+  test('mutes an issue forever and unmutes it', async ({ page }) => {
+    const calls = await setup(page)
+    await page.goto(`/projects/${PROJECT_ID}/errors/${ISSUES[0].$id}`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await page.getByRole('button', { name: 'Ignore', exact: true }).click({
+      timeout: 30_000,
+    })
+    await page.getByRole('menuitem', { name: 'Forever' }).click()
+    await expect
+      .poll(() => calls.updates.at(-1))
+      .toMatchObject({
+        status: 'muted',
+      })
+    await expect(page.getByText('Muted', { exact: true }).first()).toBeVisible()
+
+    await page.getByRole('button', { name: 'Unmute' }).click()
+    await expect
+      .poll(() => calls.updates.at(-1))
+      .toMatchObject({
+        status: 'unresolved',
+      })
   })
 
   test('spreads a tag over its values', async ({ page }) => {

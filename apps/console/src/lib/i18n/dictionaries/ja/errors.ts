@@ -126,4 +126,7 @@ export const jaErrorsDictionary: Record<string, string> = {
   'Delete release': 'リリースを削除',
   'Error events that name this release keep it. This action cannot be undone.':
     'このリリースを指定しているエラーイベントはそのまま残ります。この操作は元に戻せません。',
+  'No unresolved issues': '未解決のイシューはありません',
+  'New errors your apps report through an Appwrite SDK appear here. Resolved, ignored and muted issues are under the status filter.':
+    'アプリが Appwrite SDK で報告した新しいエラーがここに表示されます。解決済み、無視、ミュートのイシューはステータスフィルターで表示できます。',
 }
