@@ -15,6 +15,7 @@
 //! what their decodes would have ([`decode_format_options`]), so a
 //! collection Rust caches is the one PHP would.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -411,6 +412,92 @@ pub fn lacks_format_options(collection: &Document) -> bool {
         .any(|attribute| format_options(attribute).iter().any(|(name, _)| !attribute.has(name)))
 }
 
+fn prepare_catalog_attribute(attribute: &mut Document) {
+    decode_format_options(attribute);
+    let kind = attribute.get("type").map(to_text).unwrap_or_default();
+    match kind.as_str() {
+        "relationship" => {
+            if let Some(Value::Array(options)) = attribute.get("options").cloned() {
+                for (key, value) in options.iter() {
+                    attribute.put(Str::from(key_text(key)), value.clone());
+                }
+            }
+        }
+        "string" | "varchar" | "text" | "mediumtext" | "longtext" => {
+            let encrypted = match attribute.get("filters") {
+                Some(Value::Array(filters)) => filters.values().any(|f| f.loose_eq(&Value::from("encrypt"))),
+                _ => false,
+            };
+            attribute.put("encrypt", Value::Bool(encrypted));
+        }
+        _ => {}
+    }
+}
+
+pub const COLLECTION_SUBQUERIES: &[&str] = &["subQueryAttributes", "subQueryIndexes"];
+
+/// Load both schema projections for a visible catalog page in two reads where they fit.
+pub async fn populate_catalog_page(database: &Database, collections: &mut [Document]) -> Result<()> {
+    let Some(first) = collections.first() else {
+        return Ok(());
+    };
+    let parent = field(first, "databaseInternalId");
+    let sequences: Vec<QValue> = collections.iter().map(sequence).collect();
+    let can_batch = !matches!(parent, QValue::Null)
+        && sequences.len() <= database.max_query_values() as usize
+        && sequences.iter().all(|sequence| !matches!(sequence, QValue::Null))
+        && collections.iter().all(|collection| field(collection, "databaseInternalId") == parent);
+    for (name, filter, limit) in [
+        (
+            "attributes",
+            COLLECTION_SUBQUERIES[0],
+            match database.limit_for_attributes() {
+                0 => LIMIT_SUBQUERY,
+                limit => limit,
+            },
+        ),
+        ("indexes", COLLECTION_SUBQUERIES[1], database.limit_for_indexes()),
+    ] {
+        if can_batch && limit > 0 {
+            let found = find_skipping(
+                database,
+                name,
+                vec![
+                    Query::equal("databaseInternalId", [parent.clone()]),
+                    Query::equal("collectionInternalId", sequences.clone()),
+                    Query::limit(LIMIT_SUBQUERY),
+                ],
+            )
+            .await?;
+            // A full result can miss a later collection. Keep the existing per-collection limits.
+            if found.len() < LIMIT_SUBQUERY as usize {
+                let mut grouped: HashMap<String, Vec<Document>> = HashMap::new();
+                for mut document in found {
+                    if name == "attributes" {
+                        prepare_catalog_attribute(&mut document);
+                    }
+                    grouped
+                        .entry(document.get("collectionInternalId").map(to_text).unwrap_or_default())
+                        .or_default()
+                        .push(document);
+                }
+                for collection in &mut *collections {
+                    let key = collection.sequence().map(to_text).unwrap_or_default();
+                    let group = grouped.remove(&key).unwrap_or_default();
+                    let group = group.into_iter().take(limit as usize);
+                    collection.put(name, list(group.map(Value::from)));
+                }
+                continue;
+            }
+        }
+        for collection in &mut *collections {
+            let group = sub_query(database, filter, collection).await?;
+            collection.put(name, group);
+        }
+    }
+    Ok(())
+}
+
 /// `$database->getAuthorization()->skip(fn () => $database->find(...))`.
 async fn find_skipping(database: &Database, collection: &str, queries: Vec<Query>) -> Result<Vec<Document>> {
     let authorization = database.authorization();
@@ -474,29 +561,7 @@ impl Filter for Sub {
                     ],
                 )
                 .await?;
-                for attribute in &mut attributes {
-                    decode_format_options(attribute);
-                    let kind = attribute.get("type").map(to_text).unwrap_or_default();
-                    match kind.as_str() {
-                        "relationship" => {
-                            if let Some(Value::Array(options)) = attribute.get("options").cloned() {
-                                for (key, value) in options.iter() {
-                                    attribute.put(Str::from(key_text(key)), value.clone());
-                                }
-                            }
-                        }
-                        "string" | "varchar" | "text" | "mediumtext" | "longtext" => {
-                            let encrypted = match attribute.get("filters") {
-                                Some(Value::Array(filters)) => {
-                                    filters.values().any(|f| f.loose_eq(&Value::from("encrypt")))
-                                }
-                                _ => false,
-                            };
-                            attribute.put("encrypt", Value::Bool(encrypted));
-                        }
-                        _ => {}
-                    }
-                }
+                attributes.iter_mut().for_each(prepare_catalog_attribute);
                 attributes
             }
             SubQuery::Indexes => {
