@@ -5,7 +5,11 @@
 
 import type { Models } from '@appwrite.io/console'
 import { DatabaseType } from '@/lib/databases/database-type'
-import { formatDedicatedMonthlyPrice } from '@/lib/database-create-pricing'
+import {
+  formatDedicatedMonthlyPrice,
+  getSpecificationCurrency,
+} from '@/lib/database-create-pricing'
+import { priced, type PricedText } from '@/lib/pricing/priced-text'
 
 export type SpecOption = {
   id: string
@@ -16,9 +20,18 @@ export type SpecOption = {
   /** Max direct database connections for the tier. */
   connections: string
   price: string
-  /** Monthly base tier price in USD (when available from the API). */
-  priceUsd?: number
+  /** Monthly base tier price in `currency` (when available from the API). */
+  monthlyPrice?: number
+  currency?: string
   comingSoon?: boolean
+}
+
+/** A tier at its list price, before the API's prices for an organization are known. */
+export type DatabasePricingTier = Omit<
+  SpecOption,
+  'price' | 'monthlyPrice' | 'currency'
+> & {
+  price: PricedText
 }
 
 export const SERVERLESS_DATABASE_SPEC_ID = 'shared' as const
@@ -27,7 +40,7 @@ export const SERVERLESS_DATABASE_SPEC_ID = 'shared' as const
 export const STANDARD_PLUS_SPEC_ID = 's-2vcpu-4gb'
 
 /** Compute tiers for native databases (PostgreSQL, MySQL) and marketing pricing tables. */
-export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
+export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: DatabasePricingTier[] = [
   {
     id: 's-1vcpu-1gb',
     label: 'Starter',
@@ -35,7 +48,7 @@ export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
     memory: '1 GB',
     storage: '10 GB',
     connections: '100',
-    price: '$10/mo',
+    price: priced('{price}/mo', { USD: 10, GBP: 8, EUR: 9 }),
   },
   {
     id: 's-2vcpu-2gb',
@@ -44,7 +57,7 @@ export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
     memory: '2 GB',
     storage: '25 GB',
     connections: '200',
-    price: '$20/mo',
+    price: priced('{price}/mo', { USD: 20, GBP: 16, EUR: 19 }),
   },
   {
     id: 's-2vcpu-4gb',
@@ -53,7 +66,7 @@ export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
     memory: '4 GB',
     storage: '50 GB',
     connections: '500',
-    price: '$49/mo',
+    price: priced('{price}/mo', { USD: 49, GBP: 38, EUR: 46 }),
   },
   {
     id: 's-4vcpu-8gb',
@@ -62,7 +75,7 @@ export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
     memory: '8 GB',
     storage: '200 GB',
     connections: '1,000',
-    price: '$85/mo',
+    price: priced('{price}/mo', { USD: 85, GBP: 67, EUR: 80 }),
   },
   {
     id: 's-4vcpu-16gb',
@@ -71,7 +84,7 @@ export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
     memory: '16 GB',
     storage: '500 GB',
     connections: '2,000',
-    price: '$160/mo',
+    price: priced('{price}/mo', { USD: 160, GBP: 125, EUR: 150 }),
   },
   {
     id: 's-4vcpu-32gb',
@@ -80,7 +93,7 @@ export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
     memory: '32 GB',
     storage: '1 TB',
     connections: '4,000',
-    price: '$299/mo',
+    price: priced('{price}/mo', { USD: 299, GBP: 234, EUR: 280 }),
   },
   {
     id: 's-8vcpu-32gb',
@@ -89,7 +102,7 @@ export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
     memory: '32 GB',
     storage: '2 TB',
     connections: '5,000',
-    price: '$425/mo',
+    price: priced('{price}/mo', { USD: 425, GBP: 333, EUR: 398 }),
   },
   {
     id: 's-8vcpu-64gb',
@@ -98,7 +111,7 @@ export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
     memory: '64 GB',
     storage: '3 TB',
     connections: '10,000',
-    price: '$699/mo',
+    price: priced('{price}/mo', { USD: 699, GBP: 548, EUR: 655 }),
   },
   {
     id: 's-16vcpu-64gb',
@@ -107,7 +120,7 @@ export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
     memory: '64 GB',
     storage: '4 TB',
     connections: '10,000',
-    price: '$999/mo',
+    price: priced('{price}/mo', { USD: 999, GBP: 783, EUR: 936 }),
   },
   {
     id: 's-16vcpu-128gb',
@@ -116,7 +129,7 @@ export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
     memory: '128 GB',
     storage: '5 TB',
     connections: '10,000',
-    price: '$1,699/mo',
+    price: priced('{price}/mo', { USD: 1699, GBP: 1331, EUR: 1591 }),
   },
   {
     id: 's-32vcpu-128gb',
@@ -125,7 +138,7 @@ export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
     memory: '128 GB',
     storage: '6 TB',
     connections: '10,000',
-    price: '$2,399/mo',
+    price: priced('{price}/mo', { USD: 2399, GBP: 1880, EUR: 2247 }),
   },
   {
     id: 's-32vcpu-256gb',
@@ -134,7 +147,7 @@ export const NATIVE_DATABASE_COMPUTE_SPEC_OPTIONS: SpecOption[] = [
     memory: '256 GB',
     storage: '8 TB',
     connections: '10,000',
-    price: '$4,099/mo',
+    price: priced('{price}/mo', { USD: 4099, GBP: 3212, EUR: 3839 }),
   },
 ]
 
@@ -491,14 +504,11 @@ export function formatDedicatedSpecStorage(storageGb: number): string {
   return `${storageGb} GB`
 }
 
-export function formatDedicatedSpecPrice(priceUsd: number): string {
-  return formatDedicatedMonthlyPrice(Math.max(0, priceUsd))
-}
-
 /** Map dedicated-database API specification to wizard table rows. */
 export function dedicatedDatabaseSpecificationToSpecOption(
   spec: Models.DedicatedDatabaseSpecification,
 ): SpecOption {
+  const currency = getSpecificationCurrency(spec)
   return {
     id: spec.slug,
     label: spec.name,
@@ -506,8 +516,9 @@ export function dedicatedDatabaseSpecificationToSpecOption(
     memory: formatDedicatedSpecMemory(spec.memory),
     storage: formatDedicatedSpecStorage(spec.includedStorage),
     connections: String(spec.maxConnections),
-    price: formatDedicatedSpecPrice(spec.price),
-    priceUsd: spec.price,
+    price: formatDedicatedMonthlyPrice(Math.max(0, spec.price), currency),
+    monthlyPrice: spec.price,
+    currency,
     comingSoon: !spec.enabled,
   }
 }

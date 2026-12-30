@@ -7,7 +7,6 @@ use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
-use Appwrite\Functions\Runtimes;
 use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Platform\Modules\Compute\Validator\Specification;
@@ -224,7 +223,7 @@ class Update extends Base
         // Clients resend the build runtime on every save, so only a switch is checked:
         // a site stays editable on a runtime that is no longer enabled or is deprecated.
         if ($buildRuntime !== $site->getAttribute('buildRuntime')) {
-            $allowList = Runtimes::allowList(System::getEnv('_APP_SITES_RUNTIMES', ''));
+            $allowList = Config::getParam('runtimes-enabled')['sites'];
             if (!empty($allowList) && !\in_array($buildRuntime, $allowList, true)) {
                 throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Runtime "' . $buildRuntime . '" is not supported');
             }

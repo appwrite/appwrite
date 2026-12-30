@@ -1,3 +1,4 @@
+use appwrite_compute::executions::store::Store;
 use appwrite_compute::model::{self, EXECUTION};
 use appwrite_core::bus::events::ExecutionCancelled;
 use appwrite_core::database::documents::{Attributes, is_text};
@@ -47,7 +48,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
     let unrestricted = context.is_key() || context.is_privileged();
     let roles = (!unrestricted).then(|| context.authorization().role_names());
     let project = context.project().id.clone();
-    let execution = context.execution_store().get(&project, &execution_id, roles.as_deref()).await?;
+    let execution = Store::new(context).get(&project, &execution_id, roles.as_deref()).await?;
 
     let (execution, sensitive): (_, &[&'static str]) = if execution.is_empty() {
         // Its schedule exists before the worker has stored the execution.
@@ -89,7 +90,7 @@ async fn delete_stored(context: &mut ActionContext<'_>, function: &Document, exe
     }
 
     context.commit();
-    context.execution_store().delete(&context.project().id, execution).await
+    Store::new(context).delete(&context.project().id, execution).await
 }
 
 /// Deletes the schedule of an execution that isn't stored yet, and returns the execution it would

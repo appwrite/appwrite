@@ -33,6 +33,10 @@ final class CallingCodeTest extends Base
         yield 'Morocco' => ['+212612345678', '212'];
         yield 'South Africa' => ['+27821234567', '27'];
         yield 'Kazakhstan' => ['+77011234567', '7'];
+        yield 'Côte d\'Ivoire' => ['+2250701234567', '225'];
+        yield 'DR Congo' => ['+243812345678', '243'];
+        yield 'Pakistan' => ['+923001234567', '92'];
+        yield 'Uzbekistan' => ['+998901234567', '998'];
     }
 
     #[DataProvider('neighbouringPrefixes')]

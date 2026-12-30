@@ -134,6 +134,7 @@ const ANALYTICS = 'analytics000000000000001'
 const LEGACY = 'legacyshop0000000000001'
 
 type MockState = {
+  specification: typeof SPECIFICATION & { currency?: string }
   postgres: MockDatabase[]
   mysql: MockDatabase[]
   policies: Record<string, unknown[]>
@@ -146,6 +147,7 @@ type MockState = {
 function createState(plan = PLAN): MockState & { plan: typeof PLAN } {
   return {
     plan,
+    specification: SPECIFICATION,
     postgres: [
       // No replicas, no PITR, no backup policy.
       dedicatedDatabase(ORDERS, 'orders-prod', 'postgresql', 0, false),
@@ -236,8 +238,10 @@ async function mockAppwriteApi(
       return json(200, ORGANIZATION)
     if (apiPath === `/organizations/${ORGANIZATION.$id}/plan`)
       return json(200, state.plan)
-    if (apiPath === '/console/plans')
-      return json(200, { total: 1, plans: { [state.plan.$id]: state.plan } })
+    const offeredPlan = [state.plan].find(
+      (item) => apiPath === `/console/plans/${item.$id}`,
+    )
+    if (offeredPlan) return json(200, offeredPlan)
     if (apiPath.endsWith('/memberships'))
       return json(200, { total: 0, memberships: [] })
     if (apiPath === '/projects' || apiPath === '/organization/projects')
@@ -277,13 +281,13 @@ async function mockAppwriteApi(
       apiPath === '/databases'
     )
       return json(200, { total: 0, databases: [] })
+    if (apiPath.endsWith('/specifications'))
+      return json(200, { total: 1, specifications: [state.specification] })
 
     for (const engine of ['postgresql', 'mysql'] as const) {
       const list = engine === 'postgresql' ? state.postgres : state.mysql
       if (apiPath === `/${engine}`)
         return json(200, { total: list.length, databases: list })
-      if (apiPath === `/${engine}/specifications`)
-        return json(200, { total: 1, specifications: [SPECIFICATION] })
       const prefix = `/${engine}/`
       if (!apiPath.startsWith(prefix)) continue
       const [databaseId, ...rest] = apiPath.slice(prefix.length).split('/')
@@ -420,6 +424,51 @@ test.describe('dedicated database safeguards (mocked API)', () => {
     })
     await expect(dialog).toBeHidden()
     await expect(safeguardsBanner(page)).not.toContainText('No read replicas')
+  })
+
+  test('quotes a database in the currency Cloud prices it in', async ({
+    page,
+  }) => {
+    const state = createState({
+      ...PLAN,
+      price: 20,
+      currency: 'GBP',
+      databaseComputeCredit: 8,
+    } as typeof PLAN)
+    state.specification = { ...SPECIFICATION, price: 38, currency: 'GBP' }
+    await mockAppwriteApi(page, state)
+
+    await page.goto(`/projects/${PROJECT.$id}/databases/create`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await page
+      .getByText('PostgreSQL', { exact: true })
+      .click({ timeout: 30_000 })
+    await expect(page.getByText('£8/mo included').first()).toBeVisible()
+    await expect(page.getByText('£38/mo', { exact: true }).first()).toBeVisible()
+    // Two replicas at the full price, and PITR at a fifth of it.
+    await expect(page.getByText('+£76/mo', { exact: true })).toBeVisible()
+    await expect(page.getByText('+£7.60/mo', { exact: true })).toBeVisible()
+    await expect(page.getByText('£121.60/mo', { exact: true })).toBeVisible()
+    await expect(page.getByText('$')).toHaveCount(0)
+
+    await page.goto(databasePath('postgres', ORDERS), {
+      waitUntil: 'domcontentloaded',
+    })
+    await safeguardsBanner(page)
+      .getByRole('button', { name: 'Add replicas' })
+      .click({ timeout: 30_000 })
+    const dialog = page.getByRole('dialog', { name: 'Add read replicas' })
+    await expect(dialog.getByText('£38/mo', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('+£38/mo')).toBeVisible()
+
+    await page.goto(
+      `/projects/${PROJECT.$id}/databases/postgres/${ORDERS}/settings/pitr`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    await expect(page.getByText('£7.60 per month')).toBeVisible({
+      timeout: 30_000,
+    })
   })
 
   test('turns on PITR with the chosen retention', async ({ page }) => {

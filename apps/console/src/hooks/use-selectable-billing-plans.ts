@@ -1,8 +1,5 @@
 import { useMemo } from 'react'
-import {
-  useVisitorCountryCode,
-  useVisitorCountryResolutionComplete,
-} from '@/hooks/use-visitor-country'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import { filterBillingPlansByLocation } from '@/lib/pricing/start-plan'
 import { useBillingPlans } from '@/lib/react-query/hooks'
 
@@ -14,8 +11,8 @@ import { useBillingPlans } from '@/lib/react-query/hooks'
 export function useSelectableBillingPlans(currentPlanRef?: string | null) {
   const { plans: billingPlans, isLoading: billingPlansLoading } =
     useBillingPlans()
-  const visitorCountryCode = useVisitorCountryCode()
-  const visitorCountryReady = useVisitorCountryResolutionComplete()
+  const { ready: visitorCountryReady, countryCode: visitorCountryCode } =
+    useVisitorPricing()
 
   const selectablePlans = useMemo(
     () =>

@@ -31,6 +31,7 @@ const PRODUCT_LABELS: Labels = Labels { read_ahead: Some(read_ahead::product), .
 
 mod api;
 mod commit;
+pub mod encrypted_rows;
 mod http;
 pub mod list_cache;
 mod metadata;

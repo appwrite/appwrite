@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::super::keys::json;
 use super::super::{BoxFuture, Database, METADATA, TTL, collection_definition};
-use super::cached::{CACHE_EMPTY_MARKER, CachedCopy, CachedDefinition, Validity, served_document};
+use super::cached::{CACHE_EMPTY_MARKER, CachedCopy, CachedDefinition, VERSION, Validity, served_document};
 use super::joins::{Joined, assert_join_count, joined_by_alias, outer_join_id_selections, with_join_authorization};
 use super::repeats;
 use crate::capability::Capability;
@@ -379,6 +379,7 @@ impl Database {
         // identity, so its next read from the database can start them early.
         let decodes_ahead = !definition && joins.is_empty() && self.decodes_ahead(collection, &selections);
 
+        let encrypted_attributes = self.encrypted_attributes(collection)?;
         let mut cached: Option<Cached> = None;
         let mut collection_epoch: Option<String> = None;
         let mut cache_failed = false;
@@ -400,11 +401,11 @@ impl Database {
             match prefetched {
                 Some(Prefetched { entry: Entry::Document(entry), at, .. }) => {
                     loaded_at = at;
-                    entry.map(|entry| served_document(entry, &field, epoch))
+                    entry.map(|entry| served_document(entry, &field, epoch, &encrypted_attributes))
                 }
-                _ => self.load_cached_document(&document_key, &field, epoch).await,
+                _ => self.load_cached_document(&document_key, &field, epoch, &encrypted_attributes).await,
             }
-            .map(|copy| copy.map(Cached::Document))
+            .map(|copy| copy.filter(|copy| self.has_filters_of(&copy.encrypted)).map(Cached::Document))
         } else {
             Ok(None)
         };
@@ -438,9 +439,15 @@ impl Database {
                     } else {
                         match waiting.done().await {
                             super::fills::Waited::Over => {
-                                match self.load_cached_document(&document_key, &field, epoch).await {
+                                match self
+                                    .load_cached_document(&document_key, &field, epoch, &encrypted_attributes)
+                                    .await
+                                {
                                     Ok(c) => {
-                                        cached = c.map(Cached::Document).filter(|_| !repeats::waits(&document_key));
+                                        cached = c
+                                            .filter(|copy| self.has_filters_of(&copy.encrypted))
+                                            .map(Cached::Document)
+                                            .filter(|_| !repeats::waits(&document_key));
                                     }
                                     Err(e) if !e.is_engine_error() => {
                                         cache_failed = true;
@@ -474,9 +481,11 @@ impl Database {
                 return none();
             }
             if !cached.is_empty() {
-                let document = match cached {
-                    Cached::Definition(d) => self.create_definition_instance(&document_key, d)?,
-                    Cached::Document(copy) => self.cached_document(&document_key, collection_id, &copy)?,
+                let (document, places) = match cached {
+                    Cached::Definition(d) => (self.create_definition_instance(&document_key, d)?, Vec::new()),
+                    Cached::Document(copy) => {
+                        (self.cached_document(&document_key, collection_id, &copy)?, copy.encrypted)
+                    }
                 };
                 let document = self.casting(collection, document)?;
                 if !definition && !authorization.is_valid(&read_permissions(Some(&document))?) {
@@ -485,6 +494,13 @@ impl Database {
                 if decodes_ahead {
                     super::identities::remember(&document_key, &document);
                 }
+                let document = match self.deferred_to() {
+                    Some(outer) => {
+                        outer.keep_at(&document, &places);
+                        document
+                    }
+                    None => Box::pin(self.decrypt(collection_id, document, &places)).await?,
+                };
                 let document = self.decorate_document(Event::DocumentRead, collection, document).await?;
                 self.trigger(Event::DocumentRead, || Domain::DocumentRead {
                     collection: collection_id.to_owned(),
@@ -560,10 +576,15 @@ impl Database {
         // checked to still have before they are used.
         let identity =
             if decodes_ahead && !for_update { super::identities::recall(&document_key, collection_id) } else { None };
+        let outer = self.deferred_to();
+        let encrypted = outer.clone().unwrap_or_default();
         let ((mut document, from_replica), mut ahead) = match &identity {
             Some(identity) => {
-                let (document, ahead) =
-                    futures_util::future::join(reading, self.decode_ahead(collection, identity, &selections)).await;
+                let (document, ahead) = futures_util::future::join(
+                    reading,
+                    Box::pin(self.decode_ahead(collection, identity, &selections, &encrypted)),
+                )
+                .await;
                 (document?, ahead)
             }
             None => (reading.await?, None),
@@ -592,6 +613,7 @@ impl Database {
                         &field,
                         epoch,
                         crate::value::to_plain_array(&marker),
+                        &[],
                         &version,
                     )
                     .await
@@ -642,7 +664,15 @@ impl Database {
             }
             super::identities::remember(&document_key, &document);
         }
-        document = self.decode_with(collection, document, &selections, ahead).await?;
+        let deferred;
+        (document, deferred) =
+            Box::pin(self.decode_deferred(collection, document, &selections, ahead, &encrypted)).await?;
+        let places = encrypted.find(&document, deferred);
+        let copy = (fill_epoch.is_some() && relationships.is_empty() && decodes_fully && encrypted.is_cacheable())
+            .then(|| document.plain_copy());
+        if outer.is_none() {
+            document = Box::pin(self.decrypt(collection_id, document, &places)).await?;
+        }
         if !joins.is_empty() {
             document = self.decode_joins(document, &by_alias).await?;
             for id in &outer_ids {
@@ -661,9 +691,9 @@ impl Database {
             document = populated.into_iter().next().unwrap_or_default();
         }
 
-        let saved = match &fill_epoch {
-            Some(epoch) if relationships.is_empty() && decodes_fully => {
-                self.save_cached_document(&document_key, &field, epoch, document.plain_copy(), &version).await
+        let saved = match (&fill_epoch, copy) {
+            (Some(epoch), Some(copy)) => {
+                self.save_cached_document(&document_key, &field, epoch, copy, &places, &version).await
             }
             _ if fill_definition && decodes_fully => {
                 let validity = Validity {
@@ -785,13 +815,13 @@ impl Database {
     }
 }
 
-/// A document cache hash field, as PHP's `md5()` spells it.
+/// A document cache hash field, as PHP's `md5()` spells it, of [`VERSION`] and the hash key.
 #[derive(PartialEq, Eq)]
 struct CacheField([u8; 32]);
 
 impl CacheField {
     fn new(text: String) -> Self {
-        Self(php_std::string::md5_hex(text.as_bytes()))
+        Self(php_std::string::md5_hex(format!("{VERSION}:{text}").as_bytes()))
     }
 }
 
@@ -917,18 +947,18 @@ mod tests {
                 .collect()
         };
         let key = "test-kept-copy:movies:alien";
-        let kept = CachedCopy { document: plain("Alien"), kept: true };
+        let kept = CachedCopy { document: plain("Alien"), encrypted: Vec::new(), kept: true };
         let first = db.cached_document(key, "movies", &kept).unwrap();
         let again = db.cached_document(key, "movies", &kept.clone()).unwrap();
         assert!(again.as_array().shares(first.as_array()));
         assert_eq!(again.get("name"), Some(&string("Alien")));
 
-        let other = CachedCopy { document: plain("Aliens"), kept: true };
+        let other = CachedCopy { document: plain("Aliens"), encrypted: Vec::new(), kept: true };
         let rebuilt = db.cached_document(key, "movies", &other).unwrap();
         assert!(!rebuilt.as_array().shares(first.as_array()));
         assert_eq!(rebuilt.get("name"), Some(&string("Aliens")));
 
-        let unkept = CachedCopy { document: plain("Alien"), kept: false };
+        let unkept = CachedCopy { document: plain("Alien"), encrypted: Vec::new(), kept: false };
         let once = db.cached_document("test-unkept-copy:movies:alien", "movies", &unkept).unwrap();
         let twice = db.cached_document("test-unkept-copy:movies:alien", "movies", &unkept).unwrap();
         assert!(!twice.as_array().shares(once.as_array()));
@@ -947,19 +977,31 @@ mod tests {
         };
         let source = plain("Alien");
         let built = db
-            .cached_document("test-let-go:movies:alien", "movies", &CachedCopy { document: source.clone(), kept: true })
+            .cached_document(
+                "test-let-go:movies:alien",
+                "movies",
+                &CachedCopy { document: source.clone(), encrypted: Vec::new(), kept: true },
+            )
             .unwrap();
         let held = built.as_array().downgrade();
         drop(built);
         let other = plain("Aliens");
-        db.cached_document("test-let-go:movies:aliens", "movies", &CachedCopy { document: other.clone(), kept: true })
-            .unwrap();
+        db.cached_document(
+            "test-let-go:movies:aliens",
+            "movies",
+            &CachedCopy { document: other.clone(), encrypted: Vec::new(), kept: true },
+        )
+        .unwrap();
         assert!(held.is_alive(), "kept while the cache keeps its copy");
 
         drop(source);
         let third = plain("Alien 3");
-        db.cached_document("test-let-go:movies:alien3", "movies", &CachedCopy { document: third.clone(), kept: true })
-            .unwrap();
+        db.cached_document(
+            "test-let-go:movies:alien3",
+            "movies",
+            &CachedCopy { document: third.clone(), encrypted: Vec::new(), kept: true },
+        )
+        .unwrap();
         assert!(!held.is_alive(), "let go once the cache no longer keeps its copy");
     }
 }

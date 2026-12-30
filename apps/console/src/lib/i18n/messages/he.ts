@@ -89,7 +89,7 @@ export const heCatalog: EnCatalog = {
         copied: 'הועתק',
         twoFactorEnabled: 'אימות דו-שלבי מופעל',
         twoFactorDisabled: 'אימות דו-שלבי כבוי',
-        passwordBreached: 'הסיסמה דלפה',
+        passwordBreached: 'החליפו את הסיסמה',
         home: 'בית',
         docs: 'דוקומנטציה',
         changelog: 'יומן שינויים',

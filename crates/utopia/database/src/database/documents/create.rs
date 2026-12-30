@@ -39,6 +39,7 @@ impl Database {
             self.assert_create_tenancy(collection)?;
 
             let collection = self.silent(self.get_collection(collection)).await?;
+            self.assert_writable(&collection)?;
 
             self.check_nesting(&collection, &document).await?;
             let document = self.prepare_document(&collection, document).await?;
@@ -159,6 +160,7 @@ impl Database {
         }
 
         let collection = self.silent(self.get_collection(collection)).await?;
+        self.assert_writable(&collection)?;
         if collection.id() != METADATA {
             self.authorize_permissions(
                 PermissionType::Create,
@@ -351,6 +353,7 @@ impl Database {
     /// validation.
     pub async fn prepare_create(&self, collection: &Collection, document: Document) -> Result<Document> {
         self.assert_create_tenancy(collection.id())?;
+        self.assert_writable(collection)?;
 
         self.prepare_document(collection, document).await
     }
@@ -361,6 +364,10 @@ impl Database {
     /// write's transaction is handed each, in a transaction, as PHP's Cloud database captures
     /// them here.
     pub async fn create_prepared(&self, documents: Vec<(Collection, Document)>) -> Result<()> {
+        for (collection, _) in &documents {
+            self.assert_writable(collection)?;
+        }
+
         self.with_invalidation_scope(async {
             let mut collections: Vec<(String, Vec<Target>)> = Vec::new();
             for (collection, document) in &documents {

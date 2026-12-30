@@ -71,14 +71,14 @@ final class ReviewsConsoleClientTest extends Scope
     {
         if (empty($this->giteaRepository)) {
             $repository = $this->giteaApiHelper(Client::METHOD_POST, '/api/v1/user/repos', [
-                'name' => 'reviews-' . \uniqid(),
+                'name' => 'reviews-' . \bin2hex(\random_bytes(8)),
                 'auto_init' => true,
             ]);
             $this->assertSame(201, $repository['headers']['status-code'], \json_encode($repository['body']));
             $this->giteaRepository = $repository['body'];
 
             // The account that connected the installation is the reviewer, so another one comments
-            $commenter = 'reviews-' . \uniqid();
+            $commenter = 'reviews-' . \bin2hex(\random_bytes(8));
             $this->createGiteaUserHelper($commenter, self::GITEA_PASSWORD);
             $collaborator = $this->giteaApiHelper(Client::METHOD_PUT, '/api/v1/repos/' . $repository['body']['full_name'] . '/collaborators/' . $commenter, ['permission' => 'write']);
             $this->assertSame(204, $collaborator['headers']['status-code'], \json_encode($collaborator['body']));

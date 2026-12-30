@@ -378,6 +378,7 @@ impl Database {
         }
 
         let collection = self.silent(self.get_collection(collection)).await?;
+        self.assert_writable(&collection)?;
         let time = crate::datetime::now();
         let mut created = 0;
         let mut updated = 0;

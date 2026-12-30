@@ -21,20 +21,19 @@
 //! when it failed, is not `info`, or was a retry.
 
 mod config;
-mod snapshot;
 
 use std::cell::RefCell;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use appwrite_compute::executions::{self as snapshot, Versions};
 use utopia_clickhouse::{Client as ClickHouse, Error as ClickHouseError};
 use utopia_query::builder::Format;
 use utopia_queue::{Batch, Batches, Delivery, Flushed, Worker};
 use utopia_span::{Failure, Span, Stdout};
 
 use crate::config::Config;
-use crate::snapshot::Versions;
 
 /// `Store::TABLE`.
 const TABLE: &str = "executions";

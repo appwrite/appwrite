@@ -68,3 +68,5 @@ pub mod yahoo;
 pub mod yandex;
 pub mod zoho;
 pub mod zoom;
+
+mod provider;

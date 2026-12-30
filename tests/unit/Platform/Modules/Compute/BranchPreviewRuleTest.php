@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Modules\Compute;
 
 use Appwrite\Bus\Events\RuleUpdated;
-use Appwrite\Filter\BranchDomain as BranchDomainFilter;
 use Appwrite\Platform\Modules\Compute\Base;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -107,45 +106,34 @@ final class BranchPreviewRuleTest extends TestCase
         $this->activate($dbForPlatform, 'appwrite.network');
     }
 
-    public function testBranchPreviewedBeforeTheWiderHashKeepsItsDomain(): void
+    /**
+     * @return \Iterator<string, array{string, string, string}>
+     */
+    public static function branchDomains(): \Iterator
     {
-        $legacy = (new BranchDomainFilter())->apply([
-            'branch' => 'feature/login',
-            'resourceId' => 'site123',
-            'projectId' => 'proj456',
-            'sitesDomain' => 'appwrite.network',
-            'legacy' => true,
-        ]);
+        $first = 'branch-feature-login-4b08480.appwrite.network';
+        $second = 'branch-feature-login-9cff6d18ba9545bf.appwrite.network';
+        $current = 'branch-feature-login-86215ea1a2d82810.appwrite.network';
 
-        $dbForPlatform = $this->createMock(Database::class);
-        $dbForPlatform->method('getDocument')->willReturnCallback(fn (string $collection, string $id) => $id === md5($legacy)
-            ? new Document(['$id' => $id, 'projectInternalId' => '1', 'deploymentResourceType' => 'site', 'deploymentResourceInternalId' => '2', 'deploymentVcsProviderBranch' => 'feature/login'])
-            : new Document());
-        $dbForPlatform->expects($this->once())
-            ->method('createDocument')
-            ->with('rules', $this->callback(function (Document $rule) use ($legacy): bool {
-                $this->assertSame($legacy, $rule->getAttribute('domain'));
-                return true;
-            }))
-            ->willThrowException(new Duplicate());
-        $dbForPlatform->expects($this->once())
-            ->method('updateDocument')
-            ->with('rules', md5($legacy))
-            ->willReturnCallback(fn (string $collection, string $id, Document $update) => new Document(['$id' => $id, ...$update->getArrayCopy()]));
-
-        $this->activate($dbForPlatform, 'appwrite.network');
+        yield 'keeps its URL in the first format' => [$first, 'feature/login', $first];
+        yield 'keeps its URL in the second format' => [$second, 'feature/login', $second];
+        yield 'gets the current format when another branch has the old URL' => [$second, 'feature-login', $current];
+        yield 'keeps its URL in the current format' => [$current, 'feature/login', $current];
+        yield 'gets the current format when it has no URL yet' => ['', '', $current];
     }
 
-    public function testNewBranchGetsTheWiderHash(): void
+    #[DataProvider('branchDomains')]
+    public function testBranchDomain(string $existing, string $owner, string $expected): void
     {
-        $dbForPlatform = $this->createMock(Database::class);
-        $dbForPlatform->method('getDocument')->willReturn(new Document());
-        $dbForPlatform->expects($this->once())
-            ->method('createDocument')
-            ->with('rules', $this->callback(fn (Document $rule) => \str_ends_with($rule->getAttribute('domain'), '-9cff6d18ba9545bf.appwrite.network')))
-            ->willReturnArgument(1);
+        $dbForPlatform = $this->createStub(Database::class);
+        $dbForPlatform->method('getDocument')->willReturnCallback(fn (string $collection, string $id) => $id === md5($existing)
+            ? new Document(['$id' => $id, 'projectInternalId' => '1', 'deploymentResourceType' => 'site', 'deploymentResourceInternalId' => '2', 'deploymentVcsProviderBranch' => $owner])
+            : new Document());
 
-        $this->activate($dbForPlatform, 'appwrite.network');
+        $project = new Document(['$id' => 'proj456', '$sequence' => '1']);
+        $site = new Document(['$id' => 'site123', '$sequence' => '2']);
+
+        $this->assertSame($expected, Base::branchDomain($project, $site, 'feature/login', 'appwrite.network', $dbForPlatform));
     }
 
     public function testCommitDomainIsUniquePerProjectAndResource(): void

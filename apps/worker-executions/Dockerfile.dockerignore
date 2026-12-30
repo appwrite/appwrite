@@ -1,6 +1,7 @@
 *
 !Cargo.toml
 !rust-toolchain.toml
+!crates/appwrite/compute
 !crates/appwrite/logging
 !crates/appwrite/worker
 !crates/utopia/async

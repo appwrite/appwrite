@@ -16,6 +16,7 @@ import {
   ZERO_DOCS_PATH,
   ZERO_PATH,
 } from '@/lib/seo/llms'
+import { priced, type PricedText } from '@/lib/pricing/priced-text'
 import {
   ZERO_AGENT_CAUTIONS,
   ZERO_AGENT_HOW,
@@ -25,7 +26,7 @@ import {
 
 export type ForAgentsFaqItem = {
   question: string
-  answer: string
+  answer: string | PricedText
   links?: Array<{ label: string; href: string }>
 }
 
@@ -177,7 +178,10 @@ export const forAgentsFaqItems: ForAgentsFaqItem[] = [
   {
     question: 'Can the agent use a dedicated PostgreSQL or MySQL database?',
     answer:
-      'Yes, on Pro and other paid plans, from $10 per month per database. Managed PostgreSQL and MySQL give the agent the engine itself: direct connections, SQL, its own ORM, and migrations. TablesDB, DocumentsDB, and VectorsDB can also run on compute reserved for the project.',
+      priced(
+          'Yes, on Pro and other paid plans, from {price} per month per database. Managed PostgreSQL and MySQL give the agent the engine itself: direct connections, SQL, its own ORM, and migrations. TablesDB, DocumentsDB, and VectorsDB can also run on compute reserved for the project.',
+          { USD: 10, GBP: 8, EUR: 9 },
+        ),
     links: [
       { label: 'Managed PostgreSQL', href: '/docs/products/databases/postgresql' },
       { label: 'MySQL', href: '/docs/products/databases/mysql' },

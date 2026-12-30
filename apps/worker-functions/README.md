@@ -9,6 +9,10 @@ cargo build --manifest-path apps/worker-functions/Cargo.toml
 cargo test --manifest-path apps/worker-functions/Cargo.toml
 ```
 
+## Extending
+
+Downstream editions call `worker_functions::run_with` with a `RunPolicy`. It is asked before each event and scheduled run, and either allows the run or names the reason to skip it. `run` allows every run.
+
 ## Configuration
 
 Reads environment variables (over an optional YAML config file passed as the first argument):

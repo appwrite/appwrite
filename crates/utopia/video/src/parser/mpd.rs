@@ -1,7 +1,7 @@
 //! Reads DASH manifests.
 //!
-//! ffmpeg wrote the manifest, but from a source anyone may have made, so nothing in it
-//! is let decide how much memory reading it takes.
+//! A packager wrote the manifest, but from a source anyone may have made, so nothing
+//! in it is let decide how much memory reading it takes.
 //!
 //! A manifest can address its segments by listing them or by a formula that
 //! generates their names. Formulas are expanded here, so both come back alike.
@@ -14,17 +14,22 @@ use quick_xml::events::{BytesStart, Event};
 use super::{Disk, Read};
 use crate::name::padding;
 use crate::number::{count, float};
-use crate::{Error, Medium, Metadata, Result, Segment, Variant};
+use crate::{Error, Medium, Metadata, Pssh, Result, Scheme, Segment, Signalling, System, Variant};
 
 /// Elements inside one another to follow. A manifest has fewer than ten.
 const DEPTH: usize = 32;
 
-/// An element and what is inside it. Text is left out: a manifest keeps what
-/// matters here in attributes.
+/// The descriptor that says a track is encrypted at all: its value is the scheme,
+/// and it names the key.
+const ENCRYPTED: &str = "urn:mpeg:dash:mp4protection:2011";
+
+/// An element and what is inside it. A manifest keeps nearly all that matters here
+/// in attributes; the text is what a DRM system is told.
 #[derive(Debug, Default)]
 struct Element {
     name: String,
     attributes: Vec<(String, String)>,
+    text: String,
     children: Vec<Element>,
 }
 
@@ -43,6 +48,10 @@ impl Element {
                 Event::End(_) => {
                     let closed = open.pop().ok_or("unbalanced")?;
                     open.last_mut().ok_or("unbalanced")?.children.push(closed);
+                }
+                Event::Text(text) => {
+                    let text = String::from_utf8_lossy(&text);
+                    open.last_mut().ok_or("unbalanced")?.text.push_str(text.trim());
                 }
                 Event::Eof => break,
                 _ => {}
@@ -65,7 +74,7 @@ impl Element {
             let value = quick_xml::escape::unescape(&value).map_err(|error| error.to_string())?.into_owned();
             attributes.push((text(attribute.key.as_ref()), value));
         }
-        Ok(Self { name: text(tag.name().as_ref()), attributes, children: Vec::new() })
+        Ok(Self { name: text(tag.name().as_ref()), attributes, text: String::new(), children: Vec::new() })
     }
 
     /// An attribute that is there and not empty.
@@ -103,6 +112,51 @@ impl Element {
         self.all(name, &mut found);
         found
     }
+
+    /// The direct children with this name, whatever namespace prefix they carry.
+    fn prefixed<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Self> {
+        self.children.iter().filter(move |child| local(&child.name) == name)
+    }
+}
+
+/// A name without its namespace prefix. Encryption is described in other namespaces
+/// than the manifest's own, under prefixes the packager chose.
+fn local(name: &str) -> &str {
+    name.rsplit_once(':').map_or(name, |(_, local)| local)
+}
+
+/// What an adaptation set or a representation says of its own encryption.
+struct Protected {
+    scheme: Option<Scheme>,
+    kid: Option<String>,
+    systems: Vec<Pssh>,
+}
+
+/// Reads the `ContentProtection` descriptors `element` carries itself; `None` when it
+/// has none. One names the scheme and the key, and each DRM system has one more, with
+/// what it is told as text.
+fn protection(element: &Element) -> Option<Protected> {
+    let mut descriptors = element.prefixed("ContentProtection").peekable();
+    descriptors.peek()?;
+    let mut protected = Protected { scheme: None, kid: None, systems: Vec::new() };
+    for descriptor in descriptors {
+        let uri = descriptor.get("schemeIdUri").unwrap_or_default().to_ascii_lowercase();
+        if uri == ENCRYPTED {
+            protected.scheme = descriptor.get("value").and_then(Scheme::named).or(protected.scheme);
+            let named = descriptor.attributes.iter().find(|(name, _)| local(name) == "default_KID");
+            protected.kid = named.and_then(|(_, uuid)| kid(uuid)).or(protected.kid);
+        } else if let Some(system) = uri.strip_prefix("urn:uuid:").and_then(System::identified) {
+            let told = |name| descriptor.prefixed(name).map(|child| child.text.clone()).find(|text| !text.is_empty());
+            protected.systems.push(Pssh { system, data: told("pssh").unwrap_or_default(), header: told("pro") });
+        }
+    }
+    Some(protected)
+}
+
+/// A key ID as 32 lowercase hex characters, from the UUID a manifest writes.
+fn kid(uuid: &str) -> Option<String> {
+    let id: String = uuid.chars().filter(|&character| character != '-').collect();
+    (id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit())).then(|| id.to_ascii_lowercase())
 }
 
 /// Reads a manifest and the segments it names.
@@ -117,7 +171,9 @@ pub(crate) fn read(path: &Path, disk: Disk<'_>) -> Result<Read> {
     let target = root.get("maxSegmentDuration").map(seconds).filter(|&target| target > 0.0);
 
     let mut variants = Vec::new();
+    let mut signalling: Option<Signalling> = None;
     for (index, set) in root.descendants("AdaptationSet").into_iter().enumerate() {
+        let shared = protection(set);
         for representation in set.descendants("Representation") {
             let rung = Rung {
                 set,
@@ -127,11 +183,27 @@ pub(crate) fn read(path: &Path, disk: Disk<'_>) -> Result<Read> {
                 duration,
                 disk,
             };
-            variants.push(rung.variant(target)?);
+            let mut variant = rung.variant(target)?;
+            // A representation that says how it is encrypted speaks for itself, and
+            // one that does not is covered by its adaptation set.
+            let own = protection(representation);
+            if let Some(protected) = own.as_ref().or(shared.as_ref()) {
+                variant.kid.clone_from(&protected.kid);
+                // Every track repeats the same systems, so the first to name any
+                // speaks for the package.
+                if let Some(scheme) = protected.scheme {
+                    let signalling = signalling.get_or_insert(Signalling { scheme, systems: Vec::new() });
+                    if signalling.systems.is_empty() {
+                        signalling.systems.clone_from(&protected.systems);
+                    }
+                }
+            }
+            variants.push(variant);
         }
     }
 
     Ok(Read {
+        protection: signalling,
         variants,
         metadata: Metadata::Dash {
             profiles: root.text("profiles"),
@@ -196,6 +268,7 @@ impl Rung<'_> {
             timescale,
             start_number: start,
             target,
+            kid: None,
             segments,
         })
     }
@@ -435,6 +508,62 @@ mod tests {
         assert_eq!((variant.sar.as_deref(), variant.codecs.as_deref()), (Some("1:1"), Some("avc1.64001f")));
         let Metadata::Dash { kind, duration, .. } = read.metadata else { panic!("dash") };
         assert_eq!((kind.as_deref(), duration.as_deref()), (Some("static"), Some("PT10.0S")));
+    }
+
+    #[test]
+    fn encryption_is_read_back_from_the_set_or_the_representation() {
+        let template = r#"<SegmentTemplate duration="4" media="$RepresentationID$_$Number$.m4s"/>"#;
+        // As Shaka Packager writes it: on the adaptation set, the systems after the scheme.
+        let shared = format!(
+            r#"<AdaptationSet contentType="video">
+                <ContentProtection value="cbcs" schemeIdUri="urn:mpeg:dash:mp4protection:2011" cenc:default_KID="01234567-89AB-cdef-0123-456789abcdef"/>
+                <ContentProtection schemeIdUri="urn:uuid:1077efec-c0b2-4d02-ace3-3c1e52e2fb4b">
+                  <cenc:pssh>Q0xFQVI=</cenc:pssh>
+                </ContentProtection>
+                <ContentProtection value="MSPR 2.0" schemeIdUri="urn:uuid:9A04F079-9840-4286-AB92-E65BE0885F95">
+                  <cenc:pssh>
+                    UExBWQ==
+                  </cenc:pssh>
+                  <mspr:pro>SEVBREVS</mspr:pro>
+                </ContentProtection>
+                <ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"><cenc:pssh>V0lERQ==</cenc:pssh></ContentProtection>
+                <ContentProtection schemeIdUri="urn:uuid:00000000-0000-0000-0000-000000000000"><cenc:pssh>T1RIRVI=</cenc:pssh></ContentProtection>
+                <Representation id="v">{template}</Representation></AdaptationSet>
+            <AdaptationSet contentType="audio">
+                <ContentProtection value="cbcs" schemeIdUri="urn:mpeg:dash:mp4protection:2011" cenc:default_KID="ffffffff-89ab-cdef-0123-456789abcdef"/>
+                <Representation id="a">{template}</Representation>
+                <Representation id="b">
+                  <ContentProtection value="cbcs" schemeIdUri="urn:mpeg:dash:mp4protection:2011" cenc:default_KID="01234567-89ab-cdef-0123-456789abcdef"/>
+                  {template}</Representation></AdaptationSet>
+            <AdaptationSet contentType="audio"><Representation id="c">{template}</Representation></AdaptationSet>"#
+        );
+        let read = parse(&shared, &["v_1.m4s", "a_1.m4s", "b_1.m4s", "c_1.m4s"]).unwrap();
+        let kids: Vec<Option<&str>> = read.variants.iter().map(|variant| variant.kid.as_deref()).collect();
+        let key = "0123456789abcdef0123456789abcdef";
+        assert_eq!(kids, [Some(key), Some("ffffffff89abcdef0123456789abcdef"), Some(key), None]);
+
+        let protection = read.protection.unwrap();
+        assert_eq!(protection.scheme, Scheme::Cbcs);
+        let told = |pssh: &Pssh| (pssh.system, pssh.data.clone(), pssh.header.clone());
+        assert_eq!(
+            protection.systems.iter().map(told).collect::<Vec<_>>(),
+            [
+                (System::ClearKey, "Q0xFQVI=".to_owned(), None),
+                (System::PlayReady, "UExBWQ==".to_owned(), Some("SEVBREVS".to_owned())),
+                (System::Widevine, "V0lERQ==".to_owned(), None),
+            ]
+        );
+
+        // What ffmpeg writes says nothing of encryption.
+        let clear = format!(r#"<AdaptationSet><Representation id="v">{template}</Representation></AdaptationSet>"#);
+        let read = parse(&clear, &["v_1.m4s"]).unwrap();
+        assert_eq!((read.protection, read.variants[0].kid.clone()), (None, None));
+        // A scheme this crate does not know is not taken for encryption it can vouch for.
+        let unknown = clear.replace(
+            "<Representation",
+            r#"<ContentProtection value="cbc1" schemeIdUri="urn:mpeg:dash:mp4protection:2011"/><Representation"#,
+        );
+        assert_eq!(parse(&unknown, &["v_1.m4s"]).unwrap().protection, None);
     }
 
     #[test]
