@@ -365,7 +365,7 @@ class Deletes extends Action
                 $deviceForFiles->delete($resource);
                 break;
             case DELETE_TYPE_TEAM_PROJECTS:
-                $this->deleteProjectsByTeam($dbForPlatform, $publisherForDeletes, $document);
+                $this->deleteProjectsByTeam($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $document, $bus, $executionStore, $logs);
                 break;
             case DELETE_TYPE_EXECUTIONS:
                 $this->deleteExecutionLogs($project, $getProjectDB, $executionRetention, executionStore: $executionStore);
@@ -1314,14 +1314,18 @@ class Deletes extends Action
     }
 
     /**
-     * Each project is deleted by a job of its own, which removes its keys last. Its row goes as soon as that job is queued:
-     * a row that outlives its keys fails every read. A retry works from the job's message, not from the row.
-     *
+     * @param Database $dbForPlatform
+     * @param Document $document
+     * @return void
+     * @throws DatabaseException
+     * @throws Conflict
+     * @throws Restricted
+     * @throws Structure
      * @throws Exception
      */
-    private function deleteProjectsByTeam(Database $dbForPlatform, DeletePublisher $publisherForDeletes, Document $document): void
+    protected function deleteProjectsByTeam(Database $dbForPlatform, callable $getProjectDB, callable $getDatabasesDB, Telemetry $telemetry, Provider $certificates, Document $document, Bus $bus, ?Store $executionStore = null, ?Logs $logs = null): void
     {
-        // The job may already have removed the project's keys, so its row goes unopened
+        // deleteProject() removes the project's keys, so neither its row nor a retry may decrypt the settings
         $filters = [...APP_PROJECTS_SUBQUERIES, 'encrypt'];
         // Deleted rows leave the result set, so each query returns the next batch.
         do {
@@ -1331,16 +1335,8 @@ class Deletes extends Action
             ]), $filters);
 
             foreach ($projects as $project) {
-                // Queued first: a failed publish leaves the row for the retry to find. By sequence, as its ID may be reused by now
-                $queued = $publisherForDeletes->enqueue(new DeleteMessage(
-                    project: $project,
-                    type: DELETE_TYPE_DOCUMENT,
-                    document: $project,
-                ));
-                if ($queued === false) {
-                    throw new \Exception('Failed to queue the delete of project ' . $project->getId());
-                }
-                $dbForPlatform->skipFilters(fn () => $dbForPlatform->deleteDocuments('projects', [Query::equal('$sequence', [$project->getSequence()])]), $filters);
+                $this->deleteProject($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $project, $bus, $executionStore, $logs);
+                $dbForPlatform->skipFilters(fn () => $dbForPlatform->deleteDocument('projects', $project->getId()), $filters);
             }
         } while ($projects !== []);
 
@@ -1614,13 +1610,6 @@ class Deletes extends Action
         } finally {
             $dbForProject->setValidation(true);
         }
-
-        // The row goes before the keys that open it, or a job that loads the project in between fails. The route or job that
-        // queued this one removes it too, but can be slower. By sequence: its ID may belong to a new project by now.
-        $dbForPlatform->skipFilters(
-            fn () => $dbForPlatform->deleteDocuments('projects', [Query::equal('$sequence', [$projectInternalId])]),
-            [...APP_PROJECTS_SUBQUERIES, 'encrypt']
-        );
 
         // Delete the project's data keys, every version, after the data: if the cleanup above throws, the keys stay with the data.
         // A failed delete fails the job, so its retry removes the keys.
