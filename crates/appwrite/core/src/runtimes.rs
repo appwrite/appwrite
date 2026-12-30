@@ -15,6 +15,56 @@ use crate::platform::BootError;
 use crate::platform::params::StaticList;
 use crate::{Error, ErrorType, Result};
 
+/// Replaces `functions_runtimes` and `sites_runtimes` with the lists in `_APP_COMPUTE_RUNTIMES_FILE` when it is set,
+/// as PHP's `Runtimes::enabled()` does. An empty list enables every runtime, so a file that can't be read or lists
+/// nothing for one stops the server from starting.
+pub async fn fill_enabled(config: &mut crate::config::Config) -> std::result::Result<(), BootError> {
+    if config.runtimes_file.is_empty() {
+        return Ok(());
+    }
+    let file = Path::new(&config.runtimes_file);
+    let set = |ids: &[String]| ids.iter().any(|id| !matches!(id.trim(), "" | "0"));
+    if set(&config.functions_runtimes) || set(&config.sites_runtimes) {
+        tracing::warn!(
+            file = %file.display(),
+            "_APP_COMPUTE_RUNTIMES_FILE is set, so _APP_FUNCTIONS_RUNTIMES and _APP_SITES_RUNTIMES are ignored"
+        );
+    }
+    let contents = utopia_async::fs::read_to_string(file)
+        .await
+        .map_err(|_| format!("The enabled runtimes file {} can't be read.", file.display()))?;
+    let lists: Value =
+        serde_json::from_str(&contents).map_err(|error| format!("{} is not valid JSON: {error}", file.display()))?;
+    for (kind, ids) in [("functions", &mut config.functions_runtimes), ("sites", &mut config.sites_runtimes)] {
+        *ids = enabled_in(&lists, kind).map_err(|reason| format!("{} {reason}", file.display()))?;
+    }
+    Ok(())
+}
+
+/// The ids `{"<kind>": {"node": ["22", "24"]}}` lists for `kind`: `node-22`, `node-24`.
+fn enabled_in(lists: &Value, kind: &str) -> std::result::Result<Vec<String>, String> {
+    let runtimes = lists
+        .get(kind)
+        .and_then(Value::as_object)
+        .filter(|runtimes| !runtimes.is_empty())
+        .ok_or_else(|| format!(r#"must map "{kind}" to each runtime's enabled versions."#))?;
+    let mut ids = Vec::new();
+    for (runtime, versions) in runtimes {
+        let versions = versions
+            .as_array()
+            .filter(|versions| !versions.is_empty())
+            .ok_or_else(|| format!(r#"lists no versions for {kind} runtime "{runtime}"."#))?;
+        for version in versions {
+            let version = version
+                .as_str()
+                .filter(|version| !version.is_empty())
+                .ok_or_else(|| format!(r#"lists an invalid version for {kind} runtime "{runtime}"."#))?;
+            ids.push(format!("{runtime}-{version}"));
+        }
+    }
+    Ok(ids)
+}
+
 /// Each stage after `supported`, in order, with the schedule field that starts it.
 const STAGES: [(&str, &str); 4] =
     [("deprecated", "deprecatedAt"), ("frozen", "frozenAt"), ("migrated", "migratedAt"), ("removed", "removedAt")];
@@ -80,41 +130,29 @@ impl Lifecycle {
             .find(|(_, date)| date.is_some_and(|date| date <= at))
             .map_or("supported", |((stage, _), _)| stage)
     }
+
+    /// The day a stage starts, such as `February 1, 2027`.
+    fn day(&self, stage: &str) -> Option<String> {
+        let date = STAGES.iter().zip(&self.dates).find(|((name, _), _)| *name == stage)?.1.as_ref()?;
+        String::from_utf8(php_std::datetime::gmdate(b"F j, Y", date.unix())).ok()
+    }
+
+    fn suggestion(&self) -> String {
+        self.replacement.as_ref().map(|name| format!(", such as \"{name}\"")).unwrap_or_default()
+    }
 }
 
 /// The schedule `_APP_COMPUTE_RUNTIME_STAGES` selects: none when `disabled`, otherwise
 /// `app/config/runtime-stages.json` with the versions of `_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES`
 /// in place of the file's. `announce` and `enabled` list the same stages; only `enabled` refuses
-/// anything, which PHP does.
+/// anything.
 #[derive(Debug, Default)]
-pub struct Stages(HashMap<String, Lifecycle>);
+pub struct Stages {
+    schedule: HashMap<String, Lifecycle>,
+    enforced: bool,
+}
 
 impl Stages {
-    /// Called only in enabled mode, for new functions and changes of runtime.
-    pub fn check_function_runtime(&self, runtime: &str, at: Timestamp) -> Result<()> {
-        let Some(lifecycle) = self.0.get(runtime) else {
-            return Ok(());
-        };
-        let stage = lifecycle.stage(at);
-        if stage == "supported" {
-            return Ok(());
-        }
-        let since = STAGES
-            .iter()
-            .position(|(name, _)| *name == stage)
-            .and_then(|i| lifecycle.dates[i])
-            .and_then(|date| time::OffsetDateTime::from_unix_timestamp(date.unix()).ok())
-            .map(|date| format!(" since {} {}, {}", date.month(), date.day(), date.year()))
-            .unwrap_or_default();
-        let example = lifecycle.replacement.as_ref().map(|name| format!(r#", such as "{name}""#)).unwrap_or_default();
-        Err(Error::with_message(
-            ErrorType::FunctionRuntimeDeprecated,
-            format!(
-                r#"Runtime "{runtime}" is {stage}{since} because it has reached its end of life. Pick a supported version instead{example}. See https://appwrite.io/docs/products/functions/runtimes/lifecycle"#
-            ),
-        ))
-    }
-
     /// Fails on an unknown mode, a missing file or an invalid schedule, so that a bad configuration
     /// stops the server from starting, as it stops PHP.
     pub async fn load(mode: &str, file: &Path, overrides: &str) -> std::result::Result<Self, BootError> {
@@ -134,13 +172,48 @@ impl Stages {
         })?;
 
         let mut schedule = Self::parse("runtime-stages.json", &contents)?;
-        schedule.0.extend(Self::parse("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", overrides)?.0);
-        Ok(schedule)
+        schedule.extend(Self::parse("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", overrides)?);
+        Ok(Self { schedule, enforced: mode == "enabled" })
     }
 
-    fn parse(source: &str, json: &str) -> std::result::Result<Self, BootError> {
+    /// Whether a new function or site may use a version at `at` (`RuntimeStages::selectable()`).
+    pub fn selectable(&self, runtime: &str, at: Timestamp) -> bool {
+        !self.enforced || self.schedule.get(runtime).is_none_or(|lifecycle| lifecycle.stage(at) == "supported")
+    }
+
+    /// Why a version may not be picked at `at`: it is past its end of life, and stages are enforced
+    /// (`RuntimeStages::assertSelectable()`). `resource` is `functions` or `sites`.
+    pub fn deprecation(&self, runtime: &str, at: Timestamp, resource: &str) -> Option<String> {
+        if self.selectable(runtime, at) {
+            return None;
+        }
+        let lifecycle = self.schedule.get(runtime)?;
+        let stage = lifecycle.stage(at);
+        let since = lifecycle.day(stage).map(|day| format!(" since {day}")).unwrap_or_default();
+        Some(format!(
+            "Runtime \"{runtime}\" is {stage}{since} because it has reached its end of life. \
+             Pick a supported version instead{}. {}",
+            lifecycle.suggestion(),
+            docs(resource),
+        ))
+    }
+
+    /// `default` when a new function or site may use it, otherwise the newest version of the same
+    /// runtime that it may, among those `enabled` names (`RuntimeStages::pick()`).
+    pub fn pick(&self, default: &str, enabled: &[String], at: Timestamp) -> String {
+        let selectable: Vec<String> = catalog()
+            .map(|runtime| runtime.id())
+            .filter(|id| (enabled.is_empty() || enabled.contains(id)) && self.selectable(id, at))
+            .collect();
+        if selectable.is_empty() {
+            return default.to_owned();
+        }
+        resolve(default, &selectable).unwrap_or_else(|| default.to_owned())
+    }
+
+    fn parse(source: &str, json: &str) -> std::result::Result<HashMap<String, Lifecycle>, BootError> {
         if json.trim().is_empty() {
-            return Ok(Self::default());
+            return Ok(HashMap::new());
         }
 
         let entries =
@@ -153,9 +226,39 @@ impl Stages {
         entries
             .iter()
             .map(|(runtime, entry)| Ok((runtime.clone(), Lifecycle::parse(source, runtime, entry)?)))
-            .collect::<std::result::Result<_, _>>()
-            .map(Self)
+            .collect()
     }
+}
+
+/// The page that explains the stages.
+fn docs(resource: &str) -> String {
+    let page = if resource == "sites" { "sites/runtime-lifecycle" } else { "functions/runtimes/lifecycle" };
+    format!("See https://appwrite.io/docs/products/{page}")
+}
+
+/// The versions this machine runs, each runtime's oldest first (`app/config/runtimes.php`).
+pub fn catalog() -> impl Iterator<Item = Runtime> {
+    Runtime::all(System::new().arch_enum().ok())
+}
+
+/// The newest version of a runtime among `enabled`; an empty list enables every version
+/// (`Runtimes::latest()`).
+pub fn latest(key: &str, enabled: &[String]) -> Option<String> {
+    catalog()
+        .filter(|runtime| runtime.key == key)
+        .map(|runtime| runtime.id())
+        .filter(|id| enabled.is_empty() || enabled.contains(id))
+        .last()
+}
+
+/// `version` when it is enabled, otherwise the newest enabled version of the same runtime
+/// (`Runtimes::resolve()`).
+pub fn resolve(version: &str, enabled: &[String]) -> Option<String> {
+    if enabled.is_empty() || enabled.iter().any(|id| id == version) {
+        return Some(version.to_owned());
+    }
+    let runtime = catalog().find(|runtime| runtime.id() == version)?;
+    latest(runtime.key, enabled)
 }
 
 /// A runtime version, as `Response\Model\Runtime` shows it.
@@ -182,7 +285,7 @@ struct Item {
 impl Item {
     fn new(runtime: Runtime, stages: &Stages, at: Timestamp) -> Self {
         let id = runtime.id();
-        let lifecycle = stages.0.get(&id).cloned().unwrap_or_default();
+        let lifecycle = stages.schedule.get(&id).cloned().unwrap_or_default();
         let stage = lifecycle.stage(at);
         let Lifecycle { dates, replacement } = lifecycle;
         let [deprecated_at, frozen_at, migrated_at, removed_at] = dates.map(|date| date.map(|date| date.format_tz()));
@@ -247,7 +350,7 @@ impl From<&Document> for Id {
 pub async fn list(enabled: &[String], stages: &Stages, queries: StaticList, total: bool) -> Result<RuntimeList> {
     let at = Timestamp::now();
     let enabled: Vec<&str> = enabled.iter().map(|id| id.trim()).filter(|id| !id.is_empty()).collect();
-    let items: Vec<Item> = Runtime::all(System::new().arch_enum().ok())
+    let items: Vec<Item> = catalog()
         .map(|runtime| Item::new(runtime, stages, at))
         .filter(|item| enabled.is_empty() || enabled.contains(&item.id.as_str()))
         .collect();
@@ -271,10 +374,24 @@ pub async fn list(enabled: &[String], stages: &Stages, queries: StaticList, tota
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_runtimes_file_lists_each_version_of_a_kind() {
+        let lists: Value =
+            serde_json::from_str(r#"{"functions": {"node": ["22", "24"], "bun": ["1.3"]}, "sites": {}}"#).unwrap();
+        assert_eq!(enabled_in(&lists, "functions").unwrap(), ["node-22", "node-24", "bun-1.3"]);
+        assert!(enabled_in(&lists, "sites").is_err());
+        assert!(enabled_in(&serde_json::json!({"functions": {"node": []}}), "functions").is_err());
+        assert!(enabled_in(&serde_json::json!({"functions": {"node": [22]}}), "functions").is_err());
+    }
+
     const SCHEDULE: &str = r#"{
         "node-16.0": {"deprecatedAt": "2026-12-22", "frozenAt": "2027-02-01", "migratedAt": "2027-04-01", "replacement": "node-26"},
         "python-3.9": {"deprecatedAt": "2026-12-22"}
     }"#;
+
+    fn schedule(enforced: bool) -> Stages {
+        Stages { schedule: Stages::parse("test", SCHEDULE).unwrap(), enforced }
+    }
 
     fn item(stages: &Stages, id: &str, at: &str) -> Value {
         let runtime = Runtime::all(None).find(|runtime| runtime.id() == id).unwrap();
@@ -284,7 +401,7 @@ mod tests {
     /// `RuntimeStagesTest::stages()`.
     #[test]
     fn a_stage_starts_on_its_date() {
-        let stages = Stages::parse("test", SCHEDULE).unwrap();
+        let stages = schedule(true);
         for (runtime, at, stage) in [
             ("node-16.0", "2026-12-21T23:59:59", "supported"),
             ("node-16.0", "2026-12-22T00:00:00", "deprecated"),
@@ -300,7 +417,7 @@ mod tests {
 
     #[test]
     fn an_item_has_every_field_php_shows() {
-        let stages = Stages::parse("test", SCHEDULE).unwrap();
+        let stages = schedule(true);
         assert_eq!(
             item(&stages, "node-16.0", "2027-01-01"),
             serde_json::json!({
@@ -320,6 +437,35 @@ mod tests {
                 "replacement": "node-26",
             })
         );
+    }
+
+    /// `RuntimeStagesTest::testDeprecatedVersionIsNotSelectable()`.
+    #[test]
+    fn a_deprecated_version_is_refused_only_when_stages_are_enforced() {
+        let at = |date| Timestamp::parse(date).unwrap();
+        assert_eq!(
+            schedule(true).deprecation("node-16.0", at("2027-02-01"), "sites").unwrap(),
+            "Runtime \"node-16.0\" is frozen since February 1, 2027 because it has reached its end of life. Pick a supported version instead, such as \"node-26\". See https://appwrite.io/docs/products/sites/runtime-lifecycle"
+        );
+        assert_eq!(schedule(true).deprecation("node-16.0", at("2026-12-21"), "sites"), None);
+        assert_eq!(schedule(true).deprecation("node-26", at("2030-01-01"), "sites"), None);
+        assert_eq!(schedule(false).deprecation("node-16.0", at("2027-02-01"), "sites"), None);
+    }
+
+    #[test]
+    fn a_default_falls_back_to_the_newest_version_that_may_be_picked() {
+        let at = |date| Timestamp::parse(date).unwrap();
+        let newest = latest("node", &[]).unwrap();
+        let only = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+
+        assert_eq!(schedule(true).pick("node-16.0", &[], at("2026-12-21")), "node-16.0");
+        assert_eq!(schedule(true).pick("node-16.0", &[], at("2027-02-01")), newest);
+        assert_eq!(schedule(false).pick("node-16.0", &[], at("2027-02-01")), "node-16.0");
+        assert_eq!(schedule(true).pick(&newest, &only(&["node-20.0", "node-22"]), at("2027-02-01")), "node-22");
+        // No version of the runtime may be picked, so the default stays.
+        assert_eq!(schedule(true).pick(&newest, &only(&["node-16.0"]), at("2027-02-01")), newest);
+        assert_eq!(schedule(true).pick(&newest, &only(&["bun-1.1"]), at("2027-02-01")), newest);
+        assert_eq!(resolve("unknown-1", &only(&["node-22"])), None);
     }
 
     #[utopia_async::test]

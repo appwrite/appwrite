@@ -57,6 +57,7 @@ class Create extends Action
             ->label('scope', 'sessions.write')
             ->label('auth.type', 'phone')
             ->label('audits.event', 'session.create')
+            ->label('audits.data', ['method' => 'phone'])
             ->label('sdk', new Method(
                 namespace: 'account',
                 group: 'tokens',

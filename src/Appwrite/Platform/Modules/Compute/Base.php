@@ -9,7 +9,6 @@ use Appwrite\Event\Message\Build as BuildMessage;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Filter\BranchDomain as BranchDomainFilter;
-use Appwrite\Functions\Runtimes;
 use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Modules\Compute\Validator\Specification as SpecificationValidator;
@@ -530,10 +529,12 @@ class Base extends Action
     }
 
     /**
-     * The site's preview domain for a branch. A branch previewed before the
-     * domain hash was widened keeps the domain its rule already serves.
+     * Get the preview domain for a branch of a site.
      *
-     * @throws \InvalidArgumentException When the result is not a valid hostname
+     * If the branch already has a preview URL in an old format, keep it so links
+     * people have shared don't break. Otherwise, use the current format.
+     *
+     * @throws \InvalidArgumentException When the domain is not a valid hostname
      */
     public static function branchDomain(Document $project, Document $site, string $branch, string $sitesDomain, Database $dbForPlatform): string
     {
@@ -545,9 +546,10 @@ class Base extends Action
         ];
         $filter = new BranchDomainFilter();
 
-        $legacy = $filter->apply([...$input, 'legacy' => true]);
-        if (self::ownsBranchRule($dbForPlatform->getDocument('rules', md5($legacy)), $project, $site, $branch)) {
-            return $legacy;
+        foreach ($filter->oldDomains($input) as $domain) {
+            if (self::ownsBranchRule($dbForPlatform->getDocument('rules', md5($domain)), $project, $site, $branch)) {
+                return $domain;
+            }
         }
 
         return $filter->apply($input);
@@ -688,15 +690,15 @@ class Base extends Action
     }
 
     /**
-     * Responds with the runtime versions a `_APP_*_RUNTIMES` allowlist enables,
+     * Responds with the runtime versions `$kind` (functions or sites) enables,
      * with each one's lifecycle stage and dates. Functions and Sites list the
-     * same catalog; only the allowlist differs.
+     * same catalog; only the enabled versions differ.
      *
      * @param array<mixed> $queries
      */
-    protected function listRuntimes(string $variable, bool $includeTotal, array $queries, Response $response): void
+    protected function listRuntimes(string $kind, bool $includeTotal, array $queries, Response $response): void
     {
-        $allowList = Runtimes::allowList(System::getEnv($variable, ''));
+        $allowList = Config::getParam('runtimes-enabled')[$kind];
 
         $stages = RuntimeStages::current();
         $now = new \DateTimeImmutable();

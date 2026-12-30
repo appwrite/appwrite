@@ -1880,4 +1880,20 @@ export const heAuthStorageDictionary: Record<string, string> = {
     'מדיניות: {name}',
   'Subject ID':
     'מזהה הנושא (sub)',
+
+  // Force one user to reset their password
+  'Require this user to set a new password before they can sign in with email and password again. Users without a password are not affected.':
+    'דרשו מהמשתמש להגדיר סיסמה חדשה לפני שיוכל להתחבר שוב עם אימייל וסיסמה. משתמשים ללא סיסמה אינם מושפעים.',
+  'The current password will stop working for sign-in until the user sets a new one through password recovery. No email is sent. This action cannot be undone.':
+    'הסיסמה הנוכחית תפסיק לעבוד להתחברות עד שהמשתמש יגדיר סיסמה חדשה דרך שחזור סיסמה. לא נשלח אימייל. פעולה זו אינה ניתנת לביטול.',
+  'Sign out of all sessions': 'ניתוק מכל הסשנים',
+  'Recommended if the account may be compromised. Otherwise, existing sessions stay active.':
+    'מומלץ אם ייתכן שהחשבון נפרץ. אחרת, סשנים קיימים נשארים פעילים.',
+  'The user was signed out and must now reset their password.':
+    'המשתמש נותק ונדרש כעת לאפס את הסיסמה שלו.',
+  'The user must now reset their password.':
+    'המשתמש נדרש כעת לאפס את הסיסמה שלו.',
+  'The user must now reset their password, but could not be signed out. Try again.':
+    'המשתמש נדרש כעת לאפס את הסיסמה שלו, אך לא ניתן היה לנתק אותו. נסו שוב.',
+  'Failed to force a password reset': 'אילוץ איפוס הסיסמה נכשל',
 }

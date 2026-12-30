@@ -197,7 +197,7 @@ export const ptBrAccountGlobalDictionary: Record<string, string> = {
     'Nenhuma identidade disponível no momento.',
   'No payment methods': 'Nenhuma forma de pagamento',
   'Not linked': 'Não vinculado',
-  'Old password': 'Senha atual',
+  'Current password': 'Senha atual',
   'One-time codes will be sent to:':
     'Os códigos de uso único serão enviados para:',
   'Payment method deleted': 'Forma de pagamento excluída',
@@ -727,8 +727,8 @@ export const ptBrAccountGlobalDictionary: Record<string, string> = {
     'Tem certeza de que deseja gerar novos códigos de recuperação? Todos os códigos gerados antes deixarão de ser válidos.',
   'Billing address has been added to your organization':
     'Endereço de cobrança adicionado à sua organização',
-  'Change your account password. Includes link to password recovery if forgotten.':
-    'Altere a senha da sua conta. Se você a esqueceu, use o link de recuperação de senha.',
+  "Change the password you use to sign in. If you don't remember the current one, reset it by email.":
+    'Altere a senha que você usa para entrar. Se não lembrar a atual, redefina-a por e-mail.',
   'Deleting it will remove it from those organizations.':
     'A exclusão também remove o vínculo com essas organizações.',
   "Enhance your account's security by requiring a second sign-in method":
@@ -1130,13 +1130,16 @@ export const ptBrAccountGlobalDictionary: Record<string, string> = {
     'Não foi possível criar o usuário de demonstração',
   'MFA verification is disabled on this preview route.':
     'A verificação de MFA está desativada nesta rota de prévia.',
-  breached: 'vazada',
-  'This password was found in a known data breach. Change it as soon as possible.':
-    'Esta senha foi encontrada em um vazamento de dados conhecido. Altere-a o quanto antes.',
-  'Your password was found in a data breach':
-    'Sua senha foi encontrada em um vazamento de dados',
-  'Your security is important to us. We continuously check console passwords against known data breaches, and yours was found in one, which means others may be able to sign in as you.':
-    'Sua segurança é importante para nós. Comparamos continuamente as senhas do Console com vazamentos de dados conhecidos, e a sua foi encontrada em um deles. Isso significa que outras pessoas podem conseguir entrar na sua conta.',
+  'Change needed': 'Alteração necessária',
+  'Your password was found in a known data breach. Change it here and anywhere else you use it.':
+    'Sua senha foi encontrada em um vazamento de dados conhecido. Altere-a aqui e em qualquer outro lugar em que você a use.',
+  'This password was found in a known data breach. Choose a different one.':
+    'Esta senha foi encontrada em um vazamento de dados conhecido. Escolha outra.',
+  "Your password was found in a known data breach. To keep your account safe, we'll email you a link to set a new one.":
+    'Sua senha foi encontrada em um vazamento de dados conhecido. Para proteger sua conta, vamos enviar por e-mail um link para você definir uma nova.',
+  'Change your password': 'Altere sua senha',
+  "Your password was found in a known data breach. This doesn't mean your Appwrite account was accessed. To keep it safe, set a new password.":
+    'Sua senha foi encontrada em um vazamento de dados conhecido. Isso não significa que alguém acessou sua conta do Appwrite. Para protegê-la, defina uma nova senha.',
   'Set a new password': 'Defina uma nova senha',
   "Pick a strong password you don't use anywhere else.":
     'Escolha uma senha forte que você não use em nenhum outro lugar.',

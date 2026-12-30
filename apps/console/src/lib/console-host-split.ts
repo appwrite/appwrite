@@ -29,10 +29,31 @@ export type HostZone = 'console' | 'website'
 export const HOST_SPLIT_REDIRECT_STATUS = 302
 
 /** Route groups whose pages belong to the Console host. */
-const CONSOLE_ROUTE_GROUPS = ['/_auth', '/_public']
+export const CONSOLE_ROUTE_GROUPS = ['/_auth', '/_protected', '/_public']
 
 /** Route groups whose pages belong to the website host. */
-const WEBSITE_ROUTE_GROUPS = ['/_marketing', '/docs']
+export const WEBSITE_ROUTE_GROUPS = ['/_marketing', '/docs']
+
+/**
+ * Console pages outside the route groups: the project transfer page (linked
+ * from transfer emails) and the domain checkout's return page.
+ */
+export const CONSOLE_ROUTE_IDS = ['/transfer', '/domains/continue']
+
+/**
+ * Pages outside the route groups that are served on both hosts: they only
+ * redirect (Beep installs, the Discord invite, affiliate links, `llms` text
+ * aliases) or embed (the player). A page route outside the groups must be in
+ * this list or {@link CONSOLE_ROUTE_IDS}; the unit test reads the route tree.
+ */
+export const SHARED_ROUTE_IDS = [
+  '/beep',
+  '/discord',
+  '/i/$linkId',
+  '/llms-full/txt',
+  '/llms/txt',
+  '/player/$videoId',
+]
 
 /**
  * Served on both hosts: `/` (the website's homepage, or the Console's sign-in
@@ -101,7 +122,13 @@ export function getRouteZone(
   if (path === '/') return null
   if (hasPathPrefix(path, SHARED_PATH_PREFIXES)) return null
   if (hasPathPrefix(path, WEBSITE_PATH_PREFIXES)) return 'website'
-  if (routeIds.some((id) => CONSOLE_ROUTE_GROUPS.some((g) => inGroup(id, g)))) {
+  if (
+    routeIds.some(
+      (id) =>
+        CONSOLE_ROUTE_IDS.includes(id) ||
+        CONSOLE_ROUTE_GROUPS.some((g) => inGroup(id, g)),
+    )
+  ) {
     return 'console'
   }
   if (routeIds.some((id) => WEBSITE_ROUTE_GROUPS.some((g) => inGroup(id, g)))) {

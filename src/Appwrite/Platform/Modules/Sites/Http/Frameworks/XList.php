@@ -15,7 +15,6 @@ use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
-use Utopia\System\System;
 use Utopia\Validator\Boolean;
 
 class XList extends Base
@@ -96,7 +95,7 @@ class XList extends Base
     private function frameworks(): array
     {
         $frameworks = [];
-        $allowList = Runtimes::allowList(System::getEnv('_APP_SITES_RUNTIMES', ''));
+        $allowList = Config::getParam('runtimes-enabled')['sites'];
         $catalog = Config::getParam('runtimes', []);
         $stages = RuntimeStages::current();
         $now = new \DateTimeImmutable();

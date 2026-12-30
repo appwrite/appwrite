@@ -519,6 +519,14 @@ export const ptBrFunctionsDictionary: Record<string, string> = {
   'Email domains need the email trigger.':
     'Domínios de e-mail precisam do trigger de e-mail.',
   'Enable it in settings': 'Ative-o nas configurações',
+  'Email triggers are available on Pro and higher plans.':
+    'Os triggers de e-mail estão disponíveis a partir do plano Pro.',
+  'to use email triggers.': 'para usar triggers de e-mail.',
+  'Email triggers are not available on your plan':
+    'Os triggers de e-mail não estão disponíveis no seu plano',
+  'Mail to this function is not delivered, even though its email trigger is on.':
+    'Os e-mails para esta função não são entregues, mesmo com o trigger de e-mail ativado.',
+  'to receive mail again.': 'para voltar a receber e-mails.',
   'Use a domain or subdomain that receives no other mail, since its MX record will point to Appwrite.':
     'Use um domínio ou subdomínio que não receba outros e-mails, porque o registro MX dele vai apontar para o Appwrite.',
   'Mail is delivered to Appwrite on port 25, so the MX record must point straight at the value above, not at a proxied hostname.':

@@ -224,6 +224,9 @@ mod tests {
         assert_eq!(class("a@gmail.com"), (true, false, false));
         assert_eq!(class("a@10minutemail.com"), (false, true, false));
         assert_eq!(class("a@x.mailinator.com"), (false, true, false));
+        assert_eq!(class("a@appwrite.email"), (false, true, false));
+        assert_eq!(class("a@label.staging.appwrite.email"), (false, true, false));
+        assert_eq!(class("a@appwrite.io"), (false, false, true));
         assert_eq!(class("a@company.org"), (false, false, true));
     }
 }

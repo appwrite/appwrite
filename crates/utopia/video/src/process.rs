@@ -23,7 +23,8 @@ const GRACE: Duration = Duration::from_secs(2);
 /// The flag whose value is request headers, which may carry a credential. A
 /// failure reports the command that failed, so that value is left out of it.
 pub(crate) const HEADERS: &str = "-headers";
-const MASK: &str = "***";
+/// What stands where a credential was.
+pub(crate) const MASK: &str = "***";
 
 /// Receives what a command writes. An error stops the command.
 pub(crate) trait Lines: Send {
@@ -40,6 +41,16 @@ pub(crate) trait Lines: Send {
 
     fn stderr(&mut self, line: &str) -> impl Future<Output = Result<()>> + Send {
         let _ = line;
+        ready(Ok(()))
+    }
+
+    /// How often [`tick`](Self::tick) is called while the command runs; never, unless
+    /// this says so. For a command that does not report how far it is.
+    fn every(&self) -> Option<Duration> {
+        None
+    }
+
+    fn tick(&mut self) -> impl Future<Output = Result<()>> + Send {
         ready(Ok(()))
     }
 }
@@ -91,6 +102,8 @@ pub(crate) async fn run(command: &[String], lines: &mut impl Lines, limit: Optio
     let mut out = Pipe::new(child.stdout.take());
     let mut err = Pipe::new(child.stderr.take());
     let mut tail = Tail::default();
+    let every = lines.every();
+    let mut due = every.and_then(|every| Instant::now().checked_add(every));
 
     let reason = loop {
         // Checked before the wait too, so a command that never goes quiet is
@@ -105,6 +118,10 @@ pub(crate) async fn run(command: &[String], lines: &mut impl Lines, limit: Optio
         // Once both pipes are closed there is only the exit left to wait for.
         let heard = select! {
             () = until(deadline.map(|(at, _)| at)) => continue,
+            () = until(due), if due.is_some() => {
+                due = every.and_then(|every| Instant::now().checked_add(every));
+                lines.tick().await
+            }
             read = out.fill(), if out.open() => match read {
                 Ok(()) => match lines.bytes(out.fresh()) {
                     Ok(()) => each_stdout(lines, &out.lines()).await,

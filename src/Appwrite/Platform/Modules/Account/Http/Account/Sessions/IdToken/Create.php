@@ -10,6 +10,7 @@ use Appwrite\Auth\OIDC\Jwks;
 use Appwrite\Bus\Events\EmailVerified;
 use Appwrite\Bus\Events\SessionCreated;
 use Appwrite\Detector\Detector;
+use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Realtime;
@@ -119,6 +120,7 @@ class Create extends Base
             ->inject('queueForRealtime')
             ->inject('authDevice')
             ->inject('publisherForDeletes')
+            ->inject('auditContext')
             ->callback($this->action(...));
     }
 
@@ -151,6 +153,7 @@ class Create extends Base
         Realtime $queueForRealtime,
         ?Document $authDevice,
         DeletePublisher $publisherForDeletes,
+        AuditContext $auditContext,
     ): void {
         $profile = new Document(Config::getParam('oAuthProviders', [])[$provider]['idToken'] ?? []);
         if ($profile->isEmpty()) {
@@ -406,6 +409,11 @@ class Create extends Base
         if ($conflict !== null) {
             $this->dropNewUser($dbForProject, $authorization, $newUser, $newTarget);
             throw new Exception($conflict);
+        }
+
+        $auditContext->setData(['method' => 'id-token', 'provider' => $provider]);
+        if ($linked !== null) {
+            $auditContext->addEvent('identity.create', 'identity/' . $linked->getId(), AuditContext::identityData($linked));
         }
 
         if (!$wasVerified && $user->getAttribute('emailVerification', false)) {

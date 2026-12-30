@@ -11,14 +11,20 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use appwrite_core::config::Config;
+use appwrite_core::database::list_cache::md5;
 use appwrite_core::platform::{DefaultHooks, Module, Platform};
 use appwrite_core::shadow::Shadow;
+use p256::ecdsa::signature::Signer as _;
+use p256::ecdsa::{Signature, SigningKey};
+use php_std::Value as CacheValue;
 use serde_json::{Value as Json, json};
+use sha2::{Digest, Sha256};
 use support::{
     ADA, Answer, Arguments, CY, Commands, CountingCache, EVE, effects, messages, platform_configured, pools,
     recording_redis, remove_databases, rows, seed, send_json, settle,
 };
-use utopia_database::Database;
+use utopia_auth::passkeys::{Ceremony, RelyingParty};
+use utopia_database::{Database, Document, Value};
 
 /// The shadow process's key ([`appwrite_core::shadow::key`] of the signing key).
 const SHADOW_KEY: &str = "shadow-key";
@@ -28,7 +34,10 @@ const DRY_RUN: [(&str, &str); 3] =
     [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-key", SHADOW_KEY), ("x-appwrite-shadow-effects", "1")];
 
 /// The times a run takes as now, and what each run generates for itself, at any depth of an answer.
-const GENERATED: [&str; 12] = [
+const GENERATED: [&str; 14] = [
+    "challenge",
+    // The handle a person has in their passkeys.
+    "id",
     "$createdAt",
     "$updatedAt",
     "accessedAt",
@@ -42,6 +51,31 @@ const GENERATED: [&str; 12] = [
     "phrase",
     "uri",
 ];
+
+/// `value` in base64url without padding.
+fn base64url(value: &[u8]) -> String {
+    php_std::encoding::base64_encode(value).replace('+', "-").replace('/', "_").replace('=', "")
+}
+
+/// A passkey's answer to the ceremony `options`, with the client data of `kind` and what `response`
+/// makes of its SHA-256.
+fn passkey(kind: &str, options: &Json, response: impl Fn(&[u8]) -> Vec<(&'static str, String)>) -> Json {
+    let client = json!({"type": kind, "challenge": options["challenge"], "origin": "http://localhost"}).to_string();
+    let mut fields = serde_json::Map::new();
+    fields.insert("clientDataJSON".to_owned(), Json::String(base64url(client.as_bytes())));
+    for (name, value) in response(&Sha256::digest(client.as_bytes())) {
+        fields.insert(name.to_owned(), Json::String(value));
+    }
+    let id = base64url(&[7; 16]);
+    json!({"id": id, "rawId": id, "type": "public-key", "response": fields})
+}
+
+/// The data an authenticator signs for `localhost`: the person was verified, `flags` say the rest.
+fn authenticator_data(flags: u8, counter: u8) -> Vec<u8> {
+    let mut data = Sha256::digest(b"localhost").to_vec();
+    data.extend([5 | flags, 0, 0, 0, counter]);
+    data
+}
 
 /// SMTP and an SMS provider, so the token routes send.
 fn senders(config: &mut Config) {
@@ -106,8 +140,13 @@ fn without_generated_ids(text: &str) -> String {
 
 /// The `name=value` of the session cookie `answer` set, for a `Cookie` header.
 fn session_cookie(answer: &Answer) -> String {
+    cookie(answer, "a_session_p1=")
+}
+
+/// The `name=value` of the cookie `answer` set that starts with `name`.
+fn cookie(answer: &Answer, name: &str) -> String {
     let cookies = answer.headers.get("set-cookie").map(String::as_str).unwrap_or_default();
-    let start = cookies.find("a_session_p1=").unwrap_or_else(|| panic!("no session cookie in {cookies}"));
+    let start = cookies.find(name).unwrap_or_else(|| panic!("no {name} cookie in {cookies}"));
     cookies[start..].split(';').next().unwrap_or_default().to_owned()
 }
 
@@ -213,8 +252,8 @@ async fn every_account_write_dry_runs_as_the_write_it_precedes() {
 }
 
 async fn account_writes_story() {
-    let auths =
-        r#"{"mockNumbers": [{"phone": "+15550001111", "otp": "123456"}, {"phone": "+15550002222", "otp": "654321"}]}"#;
+    let auths = r#"{"passkey": true, "passkeyRpId": "localhost", "passkeyOrigins": ["http://localhost"],
+        "mockNumbers": [{"phone": "+15550001111", "otp": "123456"}, {"phone": "+15550002222", "otp": "654321"}]}"#;
     let mut rig = Rig::new("shadow_writes", auths).await;
 
     // A guest signs up and in, by every method.
@@ -235,7 +274,7 @@ async fn account_writes_story() {
     let code = rig.queued("v1-mails")["variables"]["otp"].as_str().unwrap().to_owned();
     let redeem = json!({"tokenId": token.body["$id"], "secret": code});
     let route = "/v1/account/sessions/token";
-    rig.write("POST", route, route, &[], Some(redeem), 201).await;
+    let browser = rig.write("POST", route, route, &[], Some(redeem), 201).await;
 
     let route = "/v1/account/tokens/magic-url";
     rig.write("POST", route, route, &[], Some(json!({"userId": "mu", "email": "mu@example.com"})), 201).await;
@@ -313,6 +352,97 @@ async fn account_writes_story() {
     rig.write("PATCH", route, "/v1/account/passkeys/k1", &[ADA], Some(json!({"name": "Laptop"})), 200).await;
     rig.write("DELETE", route, "/v1/account/passkeys/k2", &[ADA], None, 204).await;
 
+    // Give the existing test authenticator a verified record for localhost.
+    let key = SigningKey::from_slice(&[7; 32]).unwrap();
+    let ceremony = Ceremony::new(RelyingParty::new("localhost", "Example", vec!["http://localhost".into()]));
+    let registration = ceremony.register(b"Ada", b"Ada", &[]).unwrap();
+    let options = CacheValue::<php_std::Never>::Array(registration.options).to_json();
+    let credential = passkey("webauthn.create", &options, |_| {
+        let point = key.verifying_key().to_sec1_point(false);
+        let mut data = authenticator_data(0x40, 0);
+        data.extend([0; 16]);
+        data.extend([0, 16]);
+        data.extend([7; 16]);
+        // The COSE key of an ES256 passkey.
+        data.extend([0xa5, 1, 2, 3, 0x26, 0x20, 1, 0x21, 0x58, 32]);
+        data.extend(point.x().unwrap());
+        data.extend([0x22, 0x58, 32]);
+        data.extend(point.y().unwrap());
+        let mut attestation = b"\xa3\x63fmt\x64none\x67attStmt\xa0\x68authData\x58".to_vec();
+        attestation.push(data.len() as u8);
+        attestation.extend(data);
+        vec![("attestationObject", base64url(&attestation))]
+    });
+    let CacheValue::Array(credential) = CacheValue::from_json(&credential) else { unreachable!() };
+    let registered = ceremony.verify_registration(registration.state.as_bytes(), &credential).unwrap();
+    let mut fields = Document::default();
+    fields.put("userId", Value::from("u1"));
+    fields.put("identifier", Value::from(registered.identifier.as_str()));
+    fields.put(
+        "data",
+        Value::from_json(&json!({"record": CacheValue::<php_std::Never>::Array(registered.record).to_json()})),
+    );
+    rig.project_db.update_document("authenticators", "k1", fields).await.unwrap();
+
+    let route = "/v1/account/tokens/passkey";
+    let started = rig.write("POST", route, route, &[], None, 201).await;
+    let credential = passkey("webauthn.get", &started.body["publicKey"], |client| {
+        let data = authenticator_data(0, 1);
+        let signature: Signature = key.sign(&[data.as_slice(), client].concat());
+        vec![
+            ("authenticatorData", base64url(&data)),
+            ("signature", base64url(signature.to_der().as_bytes())),
+            ("userHandle", String::new()),
+        ]
+    });
+    let completed = json!({"challengeId": started.body["$id"], "credential": credential});
+    let signed_in = rig.write("PUT", route, route, &[], Some(completed), 201).await;
+    assert_eq!(signed_in.body["userId"], "u1");
+    assert!(signed_in.body["secret"].as_str().is_some_and(|secret| !secret.is_empty()));
+
+    // Ada registers another passkey, and approves a sign-in on another device.
+    let route = "/v1/account/passkeys";
+    let started = rig.write("POST", route, route, &[ADA], Some(json!({"passkeyId": "k5"})), 201).await;
+    let mut credential = passkey("webauthn.create", &started.body["publicKey"], |_| {
+        let point = key.verifying_key().to_sec1_point(false);
+        let mut data = authenticator_data(0x40, 0);
+        data.extend([0; 16]);
+        data.extend([0, 16]);
+        data.extend([8; 16]);
+        // The COSE key of an ES256 passkey.
+        data.extend([0xa5, 1, 2, 3, 0x26, 0x20, 1, 0x21, 0x58, 32]);
+        data.extend(point.x().unwrap());
+        data.extend([0x22, 0x58, 32]);
+        data.extend(point.y().unwrap());
+        let mut attestation = b"\xa3\x63fmt\x64none\x67attStmt\xa0\x68authData\x58".to_vec();
+        attestation.push(data.len() as u8);
+        attestation.extend(data);
+        vec![("attestationObject", base64url(&attestation))]
+    });
+    credential["id"] = json!(base64url(&[8; 16]));
+    credential["rawId"] = credential["id"].clone();
+    let route = "/v1/account/passkeys/:passkeyId/verification";
+    let target = "/v1/account/passkeys/k5/verification";
+    rig.write("PUT", route, target, &[ADA], Some(json!({"credential": credential})), 200).await;
+    let route = "/v1/account/tokens/qr";
+    let token = rig.write("POST", route, route, &[], Some(json!({"url": "http://localhost/qr"})), 201).await;
+    let target = format!("/v1/account/tokens/qr/{}/status", token.body["$id"].as_str().unwrap());
+    let route = "/v1/account/tokens/qr/:tokenId/status";
+    rig.write("PATCH", route, &target, &[ADA], Some(json!({"status": "approved"})), 200).await;
+
+    // A browser gets a device, which takes its session in, switches to that session and signs out.
+    let signed_in = session_cookie(&browser);
+    let route = "/v1/account/devices";
+    let device = rig.write("POST", route, route, &[("cookie", &signed_in)], Some(json!({})), 201).await;
+    assert_eq!(device.body["activeSessionId"], browser.body["$id"]);
+    let held = cookie(&device, "a_device_p1=");
+    let route = "/v1/account/devices/:deviceId/session";
+    let switch = json!({"sessionId": browser.body["$id"]});
+    let target = "/v1/account/devices/current/session";
+    rig.write("PATCH", route, target, &[("cookie", &held)], Some(switch), 200).await;
+    let route = "/v1/account/devices/:deviceId";
+    rig.write("DELETE", route, "/v1/account/devices/current", &[("cookie", &held)], None, 204).await;
+
     let route = "/v1/account/targets/push";
     rig.write("POST", route, route, &[ADA], Some(json!({"targetId": "push1", "identifier": "token-1"})), 201).await;
     let (route, target) = ("/v1/account/targets/:targetId/push", "/v1/account/targets/push1/push");
@@ -323,6 +453,38 @@ async fn account_writes_story() {
     let route = "/v1/account/sessions/oauth2/callback/:provider/:projectId";
     let body = json!({"code": "abcdef", "state": "s"});
     rig.write("POST", route, "/v1/account/sessions/oauth2/callback/mock/p1", &[], Some(body), 301).await;
+
+    // An app sends the ID token a provider gave it.
+    let keys = utopia_auth::jwt::generate_key_pair(2048).unwrap();
+    let cached = CacheValue::from_json(&json!({"key-1": keys.public_key}));
+    let issuer = "https://accounts.google.com";
+    let name = format!("oidc-jwks-pem:{}", md5("https://www.googleapis.com/oauth2/v3/certs"));
+    assert!(utopia_cache::Cache::from_arc(rig.cache.clone()).save(&name, &cached, "", 0).await.unwrap());
+    let part = |json: Json| {
+        let encoded = php_std::encoding::base64_encode(json.to_string().as_bytes());
+        encoded.replace('+', "-").replace('/', "_").replace('=', "")
+    };
+    let expiry = utopia_database::datetime::Timestamp::now().unix() + 3600;
+    let claims = json!({"iss": issuer, "aud": "app-1", "exp": expiry, "sub": "google-1", "email": "native@example.com",
+        "email_verified": true, "name": "Native"});
+    let input = format!("{}.{}", part(json!({"alg": "RS256", "kid": "key-1"})), part(claims));
+    let signature = utopia_auth::jwt::rs256(keys.private_key.as_bytes(), input.as_bytes()).unwrap();
+    let signature = php_std::encoding::base64_encode(&signature).replace('+', "-").replace('/', "_").replace('=', "");
+    let route = "/v1/account/sessions/id-token";
+    let body = json!({"provider": "google", "idToken": format!("{input}.{signature}")});
+    let first = rig.write("POST", route, route, &[], Some(body.clone()), 201).await;
+    let cookie = session_cookie(&first);
+    let headers = [("cookie", cookie.as_str())];
+    let second = rig.write("POST", route, route, &headers, Some(body.clone()), 201).await;
+    assert_eq!(first.body["userId"], second.body["userId"]);
+    assert_ne!(first.body["$id"], second.body["$id"]);
+    let session = |answer: &Answer| answer.body["$id"].as_str().unwrap().to_owned();
+    assert!(rig.project_db.get_document("sessions", &session(&first), Vec::new(), false).await.unwrap().is_empty());
+
+    // A different account cannot link this identity. The owner's new session survives.
+    let conflict = send_json(&rig.live, "POST", route, &[ADA], Some(&body)).await;
+    assert_eq!(conflict.status, 409);
+    assert!(!rig.project_db.get_document("sessions", &session(&second), Vec::new(), false).await.unwrap().is_empty());
 
     // Sessions are extended and end, an account is blocked and another deleted.
     let route = "/v1/account/sessions/:sessionId";

@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     description: "Update maximum duration how long sessions created within a project should stay active for.",
     group: "policies", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("project")],
-    serve: Ready(action),
+    serve: Rust(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

@@ -1,5 +1,5 @@
-//! The mock OAuth2 provider's token and user endpoints (`Modules/Mock/Http/Mock/Tests/General/
-//! OAuth2/{Token,User}`): what the `mock` providers ([`crate::oauth2`]) talk to on
+//! The mock OAuth2 provider's token, user and JWKS endpoints (`Modules/Mock/Http/Mock/Tests/General/
+//! OAuth2/{Token,User,JWKS}`): what the `mock` providers ([`crate::oauth2`]) talk to on
 //! `http://localhost`, which in the Rust container is this process. The e2e suites sign in with
 //! them; the binary registers the module in development only.
 
@@ -28,6 +28,9 @@ macro_rules! mock_route {
 }
 
 mod http {
+    pub mod jwks {
+        pub mod get;
+    }
     pub mod token {
         pub mod get;
     }
@@ -43,8 +46,8 @@ mod http {
 }
 
 pub use http::{
-    token::get::ROUTE as TOKEN, user::get::ROUTE as USER, user_no_email::get::ROUTE as USER_NO_EMAIL,
-    user_unverified::get::ROUTE as USER_UNVERIFIED,
+    jwks::get::ROUTE as JWKS, token::get::ROUTE as TOKEN, user::get::ROUTE as USER,
+    user_no_email::get::ROUTE as USER_NO_EMAIL, user_unverified::get::ROUTE as USER_UNVERIFIED,
 };
 
 impl Module for Mock {
@@ -53,7 +56,7 @@ impl Module for Mock {
     }
 
     fn routes(&self) -> Vec<Route> {
-        vec![TOKEN, USER, USER_UNVERIFIED, USER_NO_EMAIL]
+        vec![JWKS, TOKEN, USER, USER_UNVERIFIED, USER_NO_EMAIL]
     }
 }
 
@@ -66,6 +69,22 @@ fn mock(message: &'static str) -> Error {
 fn respond(payload: &Json) -> Response {
     let body = php_std::json::to_string(payload, php_std::json::Flags::NONE).unwrap_or_default();
     Response::json_bytes(StatusCode::OK, body.into_bytes())
+}
+
+/// The PHP mock publishes the public part of its signing key when it issues a token.
+pub async fn jwks(context: &mut Context) -> Result<Response> {
+    let key = context
+        .state
+        .cache
+        .load("oidc-mock-public-jwk", 86_400, "")
+        .await
+        .map_err(|_| mock("Mock public key unavailable"))?
+        .ok_or_else(|| mock("Mock public key unavailable"))?
+        .to_json();
+    Ok(respond(&json!({"keys": [{
+        "kty": "RSA", "use": "sig", "alg": "RS256",
+        "kid": key["kid"], "n": key["n"], "e": key["e"],
+    }]})))
 }
 
 /// `GET /v1/mock/tests/general/oauth2/token`: the tokens for code `abcdef` or refresh token

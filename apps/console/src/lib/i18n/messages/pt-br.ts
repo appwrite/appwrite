@@ -94,7 +94,7 @@ export const ptBrCatalog: EnCatalog = {
         copied: 'Copiado!',
         twoFactorEnabled: '2FA ativado',
         twoFactorDisabled: '2FA desativado',
-        passwordBreached: 'Senha vazada',
+        passwordBreached: 'Altere sua senha',
         home: 'Início',
         docs: 'Docs',
         changelog: 'Changelog',

@@ -49,6 +49,7 @@ import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { decodeIdTokenClaims } from '@/lib/oauth2/id-token'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
 import { PhotoAvatar, TeamAvatar } from '@/components/global/shared/Avatar'
+import { ForcePasswordResetCard } from './_components/ForcePasswordResetCard'
 import { UserPhoto } from './_components/UserPhoto'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { SearchableSelect } from '@/components/global/shared/SearchableSelect'
@@ -633,6 +634,7 @@ function OverviewTab({
         projectId={projectId}
         userId={userId}
       />
+      <ForcePasswordResetCard projectId={projectId} userId={userId} />
       <UpdateLabelsSection user={user} projectId={projectId} userId={userId} />
       <div id="user-preferences">
         <UpdatePreferencesSection

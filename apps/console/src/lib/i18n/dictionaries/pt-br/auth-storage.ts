@@ -1652,6 +1652,21 @@ export const ptBrAuthStorageDictionary: Record<string, string> = {
   'All users must now reset their password.':
     'Agora todos os usuários precisam redefinir a senha.',
   'Failed to reset passwords': 'Não foi possível redefinir as senhas',
+  'Require this user to set a new password before they can sign in with email and password again. Users without a password are not affected.':
+    'Exija que este usuário defina uma nova senha antes de voltar a entrar com e-mail e senha. Usuários sem senha não são afetados.',
+  'The current password will stop working for sign-in until the user sets a new one through password recovery. No email is sent. This action cannot be undone.':
+    'A senha atual deixará de funcionar no login até o usuário definir uma nova pela recuperação de senha. Nenhum e-mail é enviado. Esta ação não pode ser desfeita.',
+  'Sign out of all sessions': 'Desconectar de todas as sessões',
+  'Recommended if the account may be compromised. Otherwise, existing sessions stay active.':
+    'Recomendado se a conta puder estar comprometida. Caso contrário, as sessões existentes continuam ativas.',
+  'The user was signed out and must now reset their password.':
+    'O usuário foi desconectado e agora precisa redefinir a senha.',
+  'The user must now reset their password.':
+    'Agora o usuário precisa redefinir a senha.',
+  'The user must now reset their password, but could not be signed out. Try again.':
+    'Agora o usuário precisa redefinir a senha, mas não foi possível desconectá-lo. Tente novamente.',
+  'Failed to force a password reset':
+    'Não foi possível forçar a redefinição de senha',
   'The Free plan includes {count} monthly active users.':
     'O plano Free inclui {count} usuários ativos mensais.',
   'Upgrade for more': 'Faça upgrade para ter mais',
