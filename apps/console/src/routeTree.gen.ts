@@ -284,6 +284,7 @@ import { Route as PublicProjectsProjectIdDatabasesDatabaseIdRouteImport } from '
 import { Route as PublicProjectsProjectIdDatabasesCreateRouteImport } from './routes/_public/projects.$projectId.databases.create'
 import { Route as PublicProjectsProjectIdEnvironmentsCreateRouteImport } from './routes/_public/projects.$projectId.environments.create'
 import { Route as PublicProjectsProjectIdErrorsIndexRouteImport } from './routes/_public/projects.$projectId.errors.index'
+import { Route as PublicProjectsProjectIdErrorsReleasesRouteImport } from './routes/_public/projects.$projectId.errors.releases'
 import { Route as PublicProjectsProjectIdErrorsIssueIdRouteImport } from './routes/_public/projects.$projectId.errors_.$issueId'
 import { Route as PublicProjectsProjectIdFirewallIndexRouteImport } from './routes/_public/projects.$projectId.firewall.index'
 import { Route as PublicProjectsProjectIdFirewallCreateRouteImport } from './routes/_public/projects.$projectId.firewall.create'
@@ -2099,6 +2100,12 @@ const PublicProjectsProjectIdErrorsIndexRoute =
   PublicProjectsProjectIdErrorsIndexRouteImport.update({
     id: '/',
     path: '/',
+    getParentRoute: () => PublicProjectsProjectIdErrorsRoute,
+  } as any)
+const PublicProjectsProjectIdErrorsReleasesRoute =
+  PublicProjectsProjectIdErrorsReleasesRouteImport.update({
+    id: '/releases',
+    path: '/releases',
     getParentRoute: () => PublicProjectsProjectIdErrorsRoute,
   } as any)
 const PublicProjectsProjectIdErrorsIssueIdRoute =
@@ -4547,6 +4554,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/databases/$databaseId': typeof PublicProjectsProjectIdDatabasesDatabaseIdRoute
   '/projects/$projectId/databases/create': typeof PublicProjectsProjectIdDatabasesCreateRoute
   '/projects/$projectId/environments/create': typeof PublicProjectsProjectIdEnvironmentsCreateRoute
+  '/projects/$projectId/errors/releases': typeof PublicProjectsProjectIdErrorsReleasesRoute
   '/projects/$projectId/errors/$issueId': typeof PublicProjectsProjectIdErrorsIssueIdRouteWithChildren
   '/projects/$projectId/firewall/create': typeof PublicProjectsProjectIdFirewallCreateRoute
   '/projects/$projectId/firewall/functions': typeof PublicProjectsProjectIdFirewallFunctionsRoute
@@ -5104,6 +5112,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/databases/$databaseId': typeof PublicProjectsProjectIdDatabasesDatabaseIdRoute
   '/projects/$projectId/databases/create': typeof PublicProjectsProjectIdDatabasesCreateRoute
   '/projects/$projectId/environments/create': typeof PublicProjectsProjectIdEnvironmentsCreateRoute
+  '/projects/$projectId/errors/releases': typeof PublicProjectsProjectIdErrorsReleasesRoute
   '/projects/$projectId/firewall/create': typeof PublicProjectsProjectIdFirewallCreateRoute
   '/projects/$projectId/firewall/functions': typeof PublicProjectsProjectIdFirewallFunctionsRoute
   '/projects/$projectId/firewall/sites': typeof PublicProjectsProjectIdFirewallSitesRoute
@@ -5666,6 +5675,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/databases/$databaseId': typeof PublicProjectsProjectIdDatabasesDatabaseIdRoute
   '/_public/projects/$projectId/databases/create': typeof PublicProjectsProjectIdDatabasesCreateRoute
   '/_public/projects/$projectId/environments/create': typeof PublicProjectsProjectIdEnvironmentsCreateRoute
+  '/_public/projects/$projectId/errors/releases': typeof PublicProjectsProjectIdErrorsReleasesRoute
   '/_public/projects/$projectId/errors_/$issueId': typeof PublicProjectsProjectIdErrorsIssueIdRouteWithChildren
   '/_public/projects/$projectId/firewall/create': typeof PublicProjectsProjectIdFirewallCreateRoute
   '/_public/projects/$projectId/firewall/functions': typeof PublicProjectsProjectIdFirewallFunctionsRoute
@@ -6258,6 +6268,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/$databaseId'
     | '/projects/$projectId/databases/create'
     | '/projects/$projectId/environments/create'
+    | '/projects/$projectId/errors/releases'
     | '/projects/$projectId/errors/$issueId'
     | '/projects/$projectId/firewall/create'
     | '/projects/$projectId/firewall/functions'
@@ -6815,6 +6826,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/$databaseId'
     | '/projects/$projectId/databases/create'
     | '/projects/$projectId/environments/create'
+    | '/projects/$projectId/errors/releases'
     | '/projects/$projectId/firewall/create'
     | '/projects/$projectId/firewall/functions'
     | '/projects/$projectId/firewall/sites'
@@ -7376,6 +7388,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/databases/$databaseId'
     | '/_public/projects/$projectId/databases/create'
     | '/_public/projects/$projectId/environments/create'
+    | '/_public/projects/$projectId/errors/releases'
     | '/_public/projects/$projectId/errors_/$issueId'
     | '/_public/projects/$projectId/firewall/create'
     | '/_public/projects/$projectId/firewall/functions'
@@ -9689,6 +9702,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/projects/$projectId/errors/'
       preLoaderRoute: typeof PublicProjectsProjectIdErrorsIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdErrorsRoute
+    }
+    '/_public/projects/$projectId/errors/releases': {
+      id: '/_public/projects/$projectId/errors/releases'
+      path: '/releases'
+      fullPath: '/projects/$projectId/errors/releases'
+      preLoaderRoute: typeof PublicProjectsProjectIdErrorsReleasesRouteImport
       parentRoute: typeof PublicProjectsProjectIdErrorsRoute
     }
     '/_public/projects/$projectId/errors_/$issueId': {
@@ -13265,11 +13285,14 @@ const PublicProjectsProjectIdDatabasesRouteWithChildren =
   )
 
 interface PublicProjectsProjectIdErrorsRouteChildren {
+  PublicProjectsProjectIdErrorsReleasesRoute: typeof PublicProjectsProjectIdErrorsReleasesRoute
   PublicProjectsProjectIdErrorsIndexRoute: typeof PublicProjectsProjectIdErrorsIndexRoute
 }
 
 const PublicProjectsProjectIdErrorsRouteChildren: PublicProjectsProjectIdErrorsRouteChildren =
   {
+    PublicProjectsProjectIdErrorsReleasesRoute:
+      PublicProjectsProjectIdErrorsReleasesRoute,
     PublicProjectsProjectIdErrorsIndexRoute:
       PublicProjectsProjectIdErrorsIndexRoute,
   }

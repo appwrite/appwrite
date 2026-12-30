@@ -104,6 +104,28 @@ export const jaErrorsDictionary: Record<string, string> = {
   'No issues match your filters': 'フィルターに一致するイシューはありません',
   'Errors your apps report through an Appwrite SDK will appear here.':
     'アプリが Appwrite SDK で報告したエラーがここに表示されます。',
+  // Releases
+  'Release updated': 'リリースを更新しました',
+  'Release created': 'リリースを作成しました',
+  'Update release': 'リリースを更新',
+  'Create release': 'リリースを作成',
+  'The release value your apps send with their events. It cannot change once created.':
+    'アプリがイベントと一緒に送信する release の値です。作成後は変更できません。',
+  Released: 'リリース日',
+  'Releases are ordered by this date.': 'リリースはこの日付順に並びます。',
+  'Releases are ordered by this date. Leave it empty to use now.':
+    'リリースはこの日付順に並びます。空欄の場合は現在時刻が使われます。',
+  'Release deleted': 'リリースを削除しました',
+  "You don't have permission to manage releases.":
+    'リリースを管理する権限がありません。',
+  'Open release link': 'リリースのリンクを開く',
+  releases: '件のリリース',
+  'No releases yet': 'リリースはまだありません',
+  'Create a release for each version you ship, so issues can be resolved in it.':
+    '出荷するバージョンごとにリリースを作成すると、そのリリースでイシューを解決済みにできます。',
+  'Delete release': 'リリースを削除',
+  'Error events that name this release keep it. This action cannot be undone.':
+    'このリリースを指定しているエラーイベントはそのまま残ります。この操作は元に戻せません。',
   'No unresolved issues': '未解決のイシューはありません',
   'New errors your apps report through an Appwrite SDK appear here. Resolved, ignored and muted issues are under the status filter.':
     'アプリが Appwrite SDK で報告した新しいエラーがここに表示されます。解決済み、無視、ミュートのイシューはステータスフィルターで表示できます。',

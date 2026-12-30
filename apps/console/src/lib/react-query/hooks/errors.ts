@@ -10,8 +10,10 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import {
+  ID,
   Query,
   type ErrorIssueStatus,
+  type ErrorReleaseStatus,
   type ErrorUsageInterval,
   type ErrorUsagePeriod,
   type Models,
@@ -279,5 +281,86 @@ export function useDeleteIssue(projectId: string) {
         queryKey: issueQueryOptions(projectId, issueId).queryKey,
       })
     },
+  })
+}
+
+/** Newest release first, the API's default order. */
+export function releasesQueryOptions(
+  projectId: string | null | undefined,
+  page: number = 0,
+  limit: number = ERRORS_DEFAULT_PAGE_SIZE,
+) {
+  return queryOptions({
+    queryKey: ['errors', 'releases', projectId, page, limit],
+    queryFn: () =>
+      sdk.forProject(projectId!).errors.listReleases({
+        queries: [Query.limit(limit), Query.offset(page * limit)],
+      }),
+    enabled: !!projectId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    placeholderData: keepPreviousData,
+  })
+}
+
+export type ReleaseInput = {
+  environment?: string
+  deploymentId?: string
+  commit?: string
+  url?: string
+  dateReleased?: string
+  status?: Models.ErrorRelease['status']
+  notes?: string
+}
+
+export function useCreateRelease(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ version, ...input }: ReleaseInput & { version: string }) =>
+      sdk.forProject(projectId).errors.createRelease({
+        releaseId: ID.unique(),
+        version,
+        ...input,
+        status: input.status as ErrorReleaseStatus | undefined,
+      }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ['errors', 'releases', projectId],
+      }),
+  })
+}
+
+/** The version cannot change; every other field is sent as the form holds it. */
+export function useUpdateRelease(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      releaseId,
+      input,
+    }: {
+      releaseId: string
+      input: ReleaseInput
+    }) =>
+      sdk.forProject(projectId).errors.updateRelease({
+        releaseId,
+        ...input,
+        status: input.status as ErrorReleaseStatus | undefined,
+      }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ['errors', 'releases', projectId],
+      }),
+  })
+}
+
+export function useDeleteRelease(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (releaseId: string) =>
+      sdk.forProject(projectId).errors.deleteRelease({ releaseId }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ['errors', 'releases', projectId],
+      }),
   })
 }
