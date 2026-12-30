@@ -15,7 +15,13 @@ import {
   PRICING_DATABASE_ANCHOR_ID,
 } from '@/lib/pricing/dedicated-databases'
 import { DATABASE_COMPUTE_CREDITS_NOTE } from '@/lib/database-create-pricing'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
 import { useT } from '@/lib/i18n/translate'
+import {
+  formatPricedText,
+  getPriceFadeClassName,
+  isPricedText,
+} from '@/lib/pricing/priced-text'
 import { scrollToComparisonSection } from '@/lib/pricing/comparison-scroll'
 import { getComparisonTableAnchorId } from '@/lib/pricing/comparison-sections'
 import { PricingSectionHeading } from './_components/PricingSectionHeading'
@@ -51,6 +57,8 @@ function CompareLink({
 
 export function DatabasePricingSection() {
   const t = useT()
+  const { ready, currency } = useVisitorPricing()
+  const priceClassName = getPriceFadeClassName(ready)
   return (
     <section
       id={PRICING_DATABASE_ANCHOR_ID}
@@ -94,10 +102,24 @@ export function DatabasePricingSection() {
                     {t(row.label)}
                   </TableCell>
                   <TableCell className={compareValueCellClassName}>
-                    {t(row.serverless)}
+                    <span
+                      className={
+                        isPricedText(row.serverless)
+                          ? priceClassName
+                          : undefined
+                      }
+                    >
+                      {formatPricedText(row.serverless, currency, t)}
+                    </span>
                   </TableCell>
                   <TableCell className={compareValueCellClassName}>
-                    {t(row.dedicated)}
+                    <span
+                      className={
+                        isPricedText(row.dedicated) ? priceClassName : undefined
+                      }
+                    >
+                      {formatPricedText(row.dedicated, currency, t)}
+                    </span>
                   </TableCell>
                 </TableRow>
               ))}
@@ -105,7 +127,9 @@ export function DatabasePricingSection() {
           </Table>
           <div className="border-t border-border px-4 py-3 sm:px-6">
             <p className="text-[13px] leading-5 text-muted-foreground">
-              {t(DATABASE_COMPUTE_CREDITS_NOTE)}{' '}
+              <span className={priceClassName}>
+                {formatPricedText(DATABASE_COMPUTE_CREDITS_NOTE, currency, t)}
+              </span>{' '}
               {t('Serverless read/write quotas and overage rates are in')}{' '}
               <CompareLink href={`#${databasesCompareAnchorId}`}>
                 {t('Compare plans')}
@@ -151,7 +175,9 @@ export function DatabasePricingSection() {
                       {t(tier.memory)}
                     </TableCell>
                     <TableCell className="px-4 py-3 text-end text-[13px] font-medium text-foreground sm:px-6">
-                      {t(tier.price)}
+                      <span className={priceClassName}>
+                        {formatPricedText(tier.price, currency, t)}
+                      </span>
                     </TableCell>
                   </TableRow>
                 ))}

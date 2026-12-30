@@ -170,6 +170,18 @@ export function rememberAnalyticsAction(action: string, at = Date.now()) {
   }
 }
 
+const rememberHistoryStep = () => rememberAnalyticsAction(HISTORY_ACTION)
+
+/**
+ * Back and forward open pages without a click. The router can render the page
+ * it goes to within the same event, and listeners on `window` run in the order
+ * they were added, so call this before the router is created.
+ */
+export function rememberHistorySteps() {
+  if (typeof window === 'undefined') return
+  window.addEventListener('popstate', rememberHistoryStep)
+}
+
 export function getRecentAnalyticsAction(): RecentAnalyticsAction | null {
   if (typeof window === 'undefined') return null
   try {

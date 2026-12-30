@@ -206,6 +206,8 @@ export function localeQueryOptions() {
     staleTime: LONG_STALE_TIME,
     gcTime: LONG_STALE_TIME,
     retry: false,
+    // One failed lookup is the answer for every screen; route loaders ask again.
+    retryOnMount: false,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -230,6 +232,7 @@ export function visitorCountryQueryOptions() {
     staleTime: LONG_STALE_TIME,
     gcTime: LONG_STALE_TIME,
     retry: false,
+    retryOnMount: false,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

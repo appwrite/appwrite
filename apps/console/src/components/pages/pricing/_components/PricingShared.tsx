@@ -7,9 +7,16 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { BillingNote } from '@/components/global/shared/BillingIntervalToggle'
 import { useT } from '@/lib/i18n/translate'
 import { SALES_FORM_ROUTE } from '@/lib/sales/contact-sales'
-import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
+import { useVisitorPricing } from '@/hooks/use-visitor-pricing'
+import type { BillingInterval } from '@/lib/billing/annual-plans'
+import {
+  getPricingPlanAnnualTotal,
+  getPricingPlanPrice,
+} from '@/lib/pricing/plans'
+import { formatPricedText, type PricedText } from '@/lib/pricing/priced-text'
 import { getVisiblePricingPlans } from '@/lib/pricing/start-plan'
 import type { ComparisonCell, ComparisonLinkCell, PlanId, PricingPlan } from '@/lib/pricing/types'
 import { cn } from '@/lib/utils'
@@ -36,15 +43,14 @@ export const pricingHeroThreePlansContainerClassName =
   'mx-auto w-full max-w-7xl px-6 sm:px-10 lg:px-14'
 
 /**
- * Keep the cards row on the wider gutter until country is known so 4-plan
- * never expands the container after first paint.
+ * Goes on the cards themselves, which mount once the country is known: on
+ * anything around them it would change width while the page is being read.
  */
 export function getPricingPlanCardsContainerClassName(
-  ready: boolean,
   showStartPlan: boolean,
   threePlanClassName: string = pricingThreePlansContainerClassName,
 ) {
-  return !ready || showStartPlan
+  return showStartPlan
     ? pricingStartPlansContainerClassName
     : threePlanClassName
 }
@@ -80,15 +86,19 @@ export function PricingPlanCardWrapper({
 
 /**
  * Floor for the featured pricing cards row (not stacked mobile height).
- * Covers the taller of 3-col and 4-col at lg: stretched card ~52.7rem and
- * lg:py-6 on the grid (~3rem).
+ * The row is ~69.8rem at 1440px, with the billing line under the price.
  */
 export const pricingHeroCardsReserveClassName =
-  'min-h-[42rem] sm:min-h-[54rem] lg:min-h-[68rem]'
+  'min-h-[42rem] sm:min-h-[54rem] lg:min-h-[70rem]'
 
-/** Home / promo compact plan cards (one row, no feature lists). */
-export const pricingCompactCardsReserveClassName =
-  'min-h-[17.5rem] sm:min-h-[18.75rem]'
+/**
+ * The height of three compact plan cards (no feature lists) at each width, so
+ * nothing below them moves when they show: stacked, then in rows.
+ */
+export const pricingHomeCardsReserveClassName =
+  'min-h-[52.5rem] sm:min-h-[20.75rem] lg:min-h-[18.75rem]'
+export const pricingPromoCardsReserveClassName =
+  'min-h-[51rem] sm:min-h-[38.25rem] lg:min-h-[22.25rem]'
 
 export const pricingPlanCardsFadeClassName =
   'animate-gpu-fade-in-up motion-reduce:animate-none'
@@ -97,17 +107,21 @@ export function PricingPlanCardsShell({
   ready,
   reserveClassName,
   className,
+  cardsClassName,
   children,
 }: {
   ready: boolean
   reserveClassName: string
   className?: string
+  cardsClassName?: string
   children: ReactNode
 }) {
   return (
     <div className={cn(reserveClassName, className)} aria-busy={!ready || undefined}>
       {ready ? (
-        <div className={pricingPlanCardsFadeClassName}>{children}</div>
+        <div className={cn(pricingPlanCardsFadeClassName, cardsClassName)}>
+          {children}
+        </div>
       ) : null}
     </div>
   )
@@ -121,6 +135,31 @@ function isProPlan(plan: PricingPlan) {
 
 export function getProPlanBadgeLabel(fourPlanGrid: boolean) {
   return fourPlanGrid ? 'Best value' : 'Popular'
+}
+
+/** The billing line under a pricing card's price. */
+export function PricingPlanBillingNote({
+  plan,
+  interval,
+  currency,
+  className,
+}: {
+  plan: Pick<PricingPlan, 'priceSuffix' | 'annualPrices'>
+  interval: BillingInterval
+  currency: string
+  className?: string
+}) {
+  return (
+    <BillingNote
+      annualTotal={
+        interval === 'annual'
+          ? getPricingPlanAnnualTotal(plan, currency)
+          : undefined
+      }
+      paid={!!plan.priceSuffix}
+      className={className}
+    />
+  )
 }
 
 export function PricingPlanCta({
@@ -167,10 +206,14 @@ export function PricingPlanCta({
 
 export function PricingPlanCard({
   plan,
+  interval,
+  currency,
   featured = false,
   badgeLabel,
 }: {
   plan: PricingPlan
+  interval: BillingInterval
+  currency: string
   featured?: boolean
   badgeLabel?: string
 }) {
@@ -212,13 +255,13 @@ export function PricingPlanCard({
           <p className="flex flex-wrap items-baseline gap-x-1.5">
             <span
               className={cn(
-                'font-aeonik-pro font-normal leading-none tracking-tight text-foreground',
+                'font-aeonik-pro font-normal leading-none tabular-nums tracking-tight text-foreground',
                 isFeatured
                   ? 'text-[48px] sm:text-[52px] lg:text-[56px]'
                   : 'text-[36px] sm:text-[40px]',
               )}
             >
-              {t(plan.price)}
+              {t(getPricingPlanPrice(plan, interval, currency))}
             </span>
             {plan.priceSuffix ? (
               <span
@@ -231,6 +274,12 @@ export function PricingPlanCard({
               </span>
             ) : null}
           </p>
+          <PricingPlanBillingNote
+            plan={plan}
+            interval={interval}
+            currency={currency}
+            className="mt-1"
+          />
         </div>
 
         <p
@@ -247,7 +296,7 @@ export function PricingPlanCard({
 
         {plan.callout ? (
           <p className="rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-[13px] leading-5 text-foreground">
-            {t(plan.callout)}
+            {formatPricedText(plan.callout, currency, t)}
           </p>
         ) : null}
       </header>
@@ -277,8 +326,8 @@ export function PricingPlanCard({
   )
 }
 
-export function PricingCardsGrid() {
-  const { ready, showStartPlan } = useStartPlanVisibility()
+export function PricingCardsGrid({ interval }: { interval: BillingInterval }) {
+  const { ready, showStartPlan, currency } = useVisitorPricing()
   const plans = getVisiblePricingPlans(showStartPlan)
   const proBadgeLabel = getProPlanBadgeLabel(showStartPlan)
 
@@ -286,6 +335,10 @@ export function PricingCardsGrid() {
     <PricingPlanCardsShell
       ready={ready}
       reserveClassName={pricingHeroCardsReserveClassName}
+      cardsClassName={getPricingPlanCardsContainerClassName(
+        showStartPlan,
+        pricingHeroThreePlansContainerClassName,
+      )}
     >
       <div
         className={cn(
@@ -299,6 +352,8 @@ export function PricingCardsGrid() {
             <PricingPlanCardWrapper key={plan.id} featured={featured}>
               <PricingPlanCard
                 plan={plan}
+                interval={interval}
+                currency={currency}
                 featured={featured}
                 badgeLabel={featured ? proBadgeLabel : undefined}
               />
@@ -314,7 +369,13 @@ function isLinkCell(value: ComparisonCell): value is ComparisonLinkCell {
   return typeof value === 'object' && value !== null && 'href' in value
 }
 
-export function ComparisonCellValue({ value }: { value: ComparisonCell }) {
+export function ComparisonCellValue({
+  value,
+  currency,
+}: {
+  value: ComparisonCell
+  currency: string
+}) {
   const t = useT()
   if (value === true) {
     return (
@@ -340,7 +401,7 @@ export function ComparisonCellValue({ value }: { value: ComparisonCell }) {
 
   return (
     <span className="inline-block max-w-full whitespace-normal break-words text-[13px] leading-5 text-muted-foreground">
-      {t(value)}
+      {formatPricedText(value, currency, t)}
     </span>
   )
 }
@@ -348,9 +409,11 @@ export function ComparisonCellValue({ value }: { value: ComparisonCell }) {
 export function ComparisonRowLabel({
   title,
   info,
+  currency,
 }: {
   title: string
-  info?: string
+  info?: string | PricedText
+  currency: string
 }) {
   const t = useT()
   return (
@@ -368,7 +431,7 @@ export function ComparisonRowLabel({
             </button>
           </TooltipTrigger>
           <TooltipContent side="top" className="max-w-xs text-[12px] leading-5">
-            {t(info)}
+            {formatPricedText(info, currency, t)}
           </TooltipContent>
         </Tooltip>
       ) : null}
