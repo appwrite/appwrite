@@ -2,6 +2,7 @@
 
 namespace Utopia\Migration\Tests\Sources;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Database as UtopiaDatabase;
 use Utopia\Database\Document as UtopiaDocument;
@@ -231,6 +232,49 @@ class AppwriteColumnTest extends TestCase
 
         $this->assertSame(Column::TYPE_TEXT, $attribute->getType());
         $this->assertSame(65535, $attribute->getSize());
+    }
+
+    /**
+     * The API reports `encrypt`; a source read from its database holds the filter.
+     *
+     * @return iterable<string, array{array<string, mixed>, array<string>}>
+     */
+    public static function encryptionReports(): iterable
+    {
+        yield 'reported as encrypted' => [['encrypt' => true], ['encrypt']];
+        yield 'reported as not encrypted' => [['encrypt' => false], []];
+        yield 'not known to the server' => [['encrypt' => null], []];
+        yield 'not reported' => [[], []];
+        yield 'encrypt filter' => [['filters' => ['encrypt']], ['encrypt']];
+        yield 'other filters' => [['filters' => ['json']], []];
+        yield 'no filters' => [['filters' => null], []];
+    }
+
+    /**
+     * @param array<string, mixed> $report
+     * @param array<string> $filters
+     */
+    #[DataProvider('encryptionReports')]
+    public function testEveryStringTypeKeepsItsEncryption(array $report, array $filters): void
+    {
+        $types = [
+            ['type' => Column::TYPE_STRING, 'size' => 2048],
+            ['type' => Column::TYPE_VARCHAR, 'size' => 2048],
+            ['type' => Column::TYPE_TEXT],
+            ['type' => Column::TYPE_MEDIUMTEXT],
+            ['type' => Column::TYPE_LONGTEXT],
+            ['type' => Column::TYPE_EMAIL],
+            ['type' => Column::TYPE_URL],
+            ['type' => Column::TYPE_IP],
+            ['type' => Column::TYPE_ENUM, 'elements' => ['on', 'off']],
+        ];
+
+        foreach ($types as $type) {
+            $column = Appwrite::getColumn($this->table, $this->payload([...$type, ...$report]));
+
+            $this->assertSame($filters, $column->getFilters(), $type['type']);
+            $this->assertSame($filters, $column->getAttribute()->getFilters(), $type['type']);
+        }
     }
 
     public function testUnsupportedTypeThrows(): void

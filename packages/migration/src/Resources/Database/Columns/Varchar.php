@@ -8,6 +8,9 @@ use Utopia\Migration\Resources\Database\Table;
 
 class Varchar extends Column
 {
+    /**
+     * @param array<string> $filters
+     */
     public function __construct(
         string  $key,
         Table   $table,
@@ -17,7 +20,8 @@ class Varchar extends Column
         int     $size = Column::DEFAULT_VARCHAR_SIZE,
         string  $format = '',
         string  $createdAt = '',
-        string  $updatedAt = ''
+        string  $updatedAt = '',
+        array   $filters = []
     ) {
         parent::__construct(
             $key,
@@ -28,7 +32,8 @@ class Varchar extends Column
             array: $array,
             format: $format,
             createdAt: $createdAt,
-            updatedAt: $updatedAt
+            updatedAt: $updatedAt,
+            filters: $filters
         );
     }
 
@@ -62,6 +67,7 @@ class Varchar extends Column
      *     format: string,
      *     createdAt: string,
      *     updatedAt: string,
+     *     filters?: array<string>,
      *     description?: string,
      * } $array
      * @return self
@@ -78,6 +84,7 @@ class Varchar extends Column
             format: $array['format'],
             createdAt: $array['createdAt'] ?? '',
             updatedAt: $array['updatedAt'] ?? '',
+            filters: $array['filters'] ?? [],
         ))->setDescription($array['description'] ?? '');
     }
 

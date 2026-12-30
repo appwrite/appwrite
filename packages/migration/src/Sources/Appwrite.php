@@ -3384,6 +3384,7 @@ class Appwrite extends Source
         // an inline column definition, and reports no size for the types whose
         // size the type itself implies. Resolve both the way the server does.
         ['type' => $type, 'format' => $format, 'size' => $size] = Column::resolve($column);
+        $filters = \is_array($column) ? Column::resolveFilters($column) : [];
 
         return (match ($type) {
             Column::TYPE_STRING => match ($format) {
@@ -3396,6 +3397,7 @@ class Appwrite extends Source
                     size: $size,
                     createdAt: $column['$createdAt'] ?? '',
                     updatedAt: $column['$updatedAt'] ?? '',
+                    filters: $filters,
                 ),
                 Column::TYPE_ENUM => new Enum(
                     $column['key'],
@@ -3407,6 +3409,7 @@ class Appwrite extends Source
                     size: $size,
                     createdAt: $column['$createdAt'] ?? '',
                     updatedAt: $column['$updatedAt'] ?? '',
+                    filters: $filters,
                 ),
                 Column::TYPE_URL => new URL(
                     $column['key'],
@@ -3417,6 +3420,7 @@ class Appwrite extends Source
                     size: $size,
                     createdAt: $column['$createdAt'] ?? '',
                     updatedAt: $column['$updatedAt'] ?? '',
+                    filters: $filters,
                 ),
                 Column::TYPE_IP => new IP(
                     $column['key'],
@@ -3427,6 +3431,7 @@ class Appwrite extends Source
                     size: $size,
                     createdAt: $column['$createdAt'] ?? '',
                     updatedAt: $column['$updatedAt'] ?? '',
+                    filters: $filters,
                 ),
                 default => new Text(
                     $column['key'],
@@ -3437,6 +3442,7 @@ class Appwrite extends Source
                     size: $size,
                     createdAt: $column['$createdAt'] ?? '',
                     updatedAt: $column['$updatedAt'] ?? '',
+                    filters: $filters,
                 ),
             },
 
@@ -3565,6 +3571,7 @@ class Appwrite extends Source
                 size: $size ?: Column::DEFAULT_VARCHAR_SIZE,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_TEXT => new RegularText(
@@ -3576,6 +3583,7 @@ class Appwrite extends Source
                 size: $size,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_MEDIUMTEXT => new MediumText(
@@ -3587,6 +3595,7 @@ class Appwrite extends Source
                 size: $size,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
             Column::TYPE_LONGTEXT => new LongText(
@@ -3598,6 +3607,7 @@ class Appwrite extends Source
                 size: $size,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
+                filters: $filters,
             ),
 
 

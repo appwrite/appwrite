@@ -30,6 +30,9 @@
 
 ### Fixed
 
+- The Appwrite source and the string columns' `fromArray()` keep a column's `encrypt` filter, so a copied column is
+  created with the encryption of its source. Appwrite reports it from 1.7.4; a column of an older server is copied
+  without it.
 - The Appwrite destination imports a bucket whose maximum file size its destination refuses with the destination's
   limit, and a function or site whose build or runtime specification its destination does not offer with the
   destination's default, instead of failing it and every file, variable and deployment that belongs to it. A project

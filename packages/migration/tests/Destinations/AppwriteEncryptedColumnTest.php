@@ -95,7 +95,7 @@ final class AppwriteEncryptedColumnTest extends TestCase
             static function (Table $table) use ($class, $type, $size): Column {
                 $column = AppwriteSource::getColumn($table, self::columnPayload($type, $size, ['encrypt' => true]));
 
-                return $class::fromArray(\json_decode(\json_encode($column, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR));
+                return self::restore($class, $column);
             },
             $this->encryptingDatabase(),
         );
@@ -107,12 +107,9 @@ final class AppwriteEncryptedColumnTest extends TestCase
 
     public function testAnArchivedColumnWithoutFiltersIsStillRestored(): void
     {
-        [$destination, $target] = $this->transferColumn(static function (Table $table): Column {
-            $archived = \json_decode(\json_encode(new Text('secret', $table, size: 2048), JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
-            unset($archived['filters']);
-
-            return Text::fromArray($archived);
-        });
+        [$destination, $target] = $this->transferColumn(
+            static fn (Table $table): Column => self::restore(Text::class, new Text('secret', $table, size: 2048), hasFilters: false),
+        );
 
         $this->assertSame([], $this->errorMessages($target));
         $this->assertSame([], $this->physicalColumn($destination, 'secret')->filters);
@@ -158,6 +155,21 @@ final class AppwriteEncryptedColumnTest extends TestCase
         $this->assertEncrypted($database);
     }
 
+    /**
+     * @param class-string<Text|Varchar|RegularText|MediumText|LongText> $class
+     * @param bool $hasFilters whether the archive holds the field at all
+     */
+    private static function restore(string $class, Column $column, bool $hasFilters = true): Column
+    {
+        /** @var array{key: string, required: bool, default: ?string, array: bool, size: int, format: string, createdAt: string, updatedAt: string, filters?: array<string>} $archived */
+        $archived = \json_decode(\json_encode($column, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+        if (!$hasFilters) {
+            unset($archived['filters']);
+        }
+
+        return $class::fromArray($archived);
+    }
+
     private function assertEncrypted(UtopiaDatabase $database): void
     {
         $this->assertSame(['encrypt'], $this->attributeDocument($database)->getAttribute('filters'), 'The column must be listed as encrypted.');
@@ -165,7 +177,7 @@ final class AppwriteEncryptedColumnTest extends TestCase
 
         $rows = $this->rowsCollection($database);
         $raw = $database->skipFilters(fn (): UtopiaDocument => $this->document($database, $rows, 'row'), ['encrypt'])->getAttribute('secret');
-        $this->assertSame(['data' => \base64_encode(self::VALUE)], \json_decode((string) $raw, true), 'The stored value must be an envelope.');
+        $this->assertSame(EnvelopeCodec::PREFIX . \base64_encode(self::VALUE), $raw, 'The stored value must be an envelope.');
         $this->assertSame(self::VALUE, $this->document($database, $rows, 'row')->getAttribute('secret'));
     }
 

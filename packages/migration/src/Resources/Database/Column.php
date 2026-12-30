@@ -32,6 +32,9 @@ abstract class Column extends Resource
     public const TYPE_OBJECT = 'object';
     public const TYPE_VECTOR = 'vector';
 
+    /** Marks a column whose values are stored encrypted. */
+    public const FILTER_ENCRYPT = 'encrypt';
+
     /**
      * Types whose size is fixed by the type itself. Appwrite leaves the size
      * off the API response for these, so it has to be derived from the type.
@@ -110,6 +113,21 @@ abstract class Column extends Resource
             'format' => $format,
             'size' => $size,
         ];
+    }
+
+    /**
+     * The filters a copy of a raw column definition has to keep. The API reports an
+     * encrypted column as `encrypt`, a database holds the filter itself.
+     *
+     * @param array<mixed> $column
+     * @return array<string>
+     */
+    public static function resolveFilters(array $column): array
+    {
+        $filters = \is_array($column['filters'] ?? null) ? $column['filters'] : [];
+        $encrypted = ($column['encrypt'] ?? false) === true || \in_array(self::FILTER_ENCRYPT, $filters, true);
+
+        return $encrypted ? [self::FILTER_ENCRYPT] : [];
     }
 
     /**
