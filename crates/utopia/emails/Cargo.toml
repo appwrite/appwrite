@@ -4,7 +4,8 @@ description = "Email addresses parsed, validated and canonicalized, optional fre
 version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
-license = "MIT"
+# The code is MIT; the domain lists in data/ are merged from the projects named in LICENSE-LISTS.
+license = "MIT AND BSD-3-Clause AND CC0-1.0"
 repository.workspace = true
 publish.workspace = true
 
