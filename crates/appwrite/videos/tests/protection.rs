@@ -39,6 +39,34 @@ const SOAP_ACTION: &str = "\"http://schemas.microsoft.com/DRM/2007/03/protocols/
 /// What a licence service that refuses says, which names the tenant.
 const REASON: &str = "Tenant 4242 has no entitlement";
 
+/// What the API logs while the guard lives.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Log {
+    fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
+        let log = Self::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        (log, tracing::subscriber::set_default(subscriber))
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+impl std::io::Write for Log {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn server() -> String {
     key(&["videos.read", "videos.write", "files.read"])
 }
@@ -666,13 +694,19 @@ async fn a_provider_that_refuses_is_a_dependency_that_failed() {
     keys(&bench, &locked).await;
 
     let target = "/v1/videos/locked/outputs/dash/licenses/widevine";
+    let (log, guard) = Log::capture();
     let refused = ask(&bench, target, &[("content-type", "application/octet-stream")], b"request").await;
+    drop(guard);
 
     assert_eq!((refused.status, refused.kind().as_str()), (424, "video_license_failed"));
     assert_eq!(services.sent(endpoint).len(), 1);
-    // What the service said is for whoever runs the tenant, and names it.
+    // What the service said is for whoever runs the tenant, and names it: the device is told
+    // none of it, and the instance's log has all of it.
     let body = String::from_utf8_lossy(&refused.body);
     assert!(!body.contains(REASON) && !body.contains("4242") && !body.contains("axinom"), "{body}");
+    let logged = log.text();
+    let line = logged.lines().find(|line| line.contains("Licence not issued")).unwrap_or_default();
+    assert!(line.contains(REASON) && line.contains("status 403") && line.contains("video=\"locked\""), "{logged}");
     support::remove_databases("failed");
 }
 

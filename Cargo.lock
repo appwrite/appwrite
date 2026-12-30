@@ -924,6 +924,7 @@ dependencies = [
  "sha1 0.10.7",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "utopia-async",
  "utopia-cache",
  "utopia-client",

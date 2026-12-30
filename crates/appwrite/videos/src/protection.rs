@@ -337,9 +337,14 @@ pub(crate) async fn license(
         }
         Err(utopia_video::Error::Input(message)) => Err(Error::with_message(ErrorType::VideoLicenseNotValid, message)),
         Err(error) => {
-            // The provider's own words stay in the log: they can name the account.
-            let (project, provider) = (context.project.id.as_str(), provider.name());
-            tracing::warn!(%error, project, video = video_id, provider, system = system.name(), "Licence not issued");
+            // The provider's own words stay in the log: they can name the account. A service's
+            // reason for refusing is carried beside the failure's message, not in it.
+            let reason = match &error {
+                utopia_video::Error::Runtime(failure) => failure.output.as_str(),
+                _ => "",
+            };
+            let (project, provider, system) = (context.project.id.as_str(), provider.name(), system.name());
+            tracing::warn!(%error, reason, project, video = video_id, provider, system, "Licence not issued");
             Err(Error::new(ErrorType::VideoLicenseFailed))
         }
     }
