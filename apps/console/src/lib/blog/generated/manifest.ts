@@ -44,7 +44,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "category": "comparisons",
     "featured": false,
     "unlisted": false,
-    "metaTitle": "Best Hasura alternative: Appwrite vs Hasura compared",
+    "metaTitle": "Why Appwrite is the best Hasura alternative",
     "cover": "/images/blog/appwrite-vs-hasura/cover.avif",
     "hasCover": true
   },
