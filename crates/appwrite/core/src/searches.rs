@@ -36,6 +36,18 @@ impl Context {
         queries: Vec<Query>,
         total: bool,
     ) -> BoxFuture<'static, utopia_database::Result<(Vec<Document>, i64)>> {
+        self.search_with_page_total(db, collection, queries, total, false)
+    }
+
+    /// The two plain platform lists can use the size of an incomplete first page as their total.
+    pub(crate) fn search_with_page_total(
+        &self,
+        db: &Database,
+        collection: &str,
+        queries: Vec<Query>,
+        total: bool,
+        use_page_total: bool,
+    ) -> BoxFuture<'static, utopia_database::Result<(Vec<Document>, i64)>> {
         let (db, collection) = (db.clone(), collection.to_owned());
         let mut search = searches(&queries).then(|| Search {
             db: db.clone(),
@@ -47,7 +59,7 @@ impl Context {
             total_ms: None,
         });
         Box::pin(async move {
-            let filters = Query::group_by_type(&queries)?.filters;
+            let parsed = Query::group_by_type(&queries)?;
             if search.is_some() {
                 db.add_hook(Hook::transform(Arc::new(StatementLimit::of(&db))))?;
             }
@@ -60,8 +72,16 @@ impl Context {
             if !total {
                 return Ok((page, 0));
             }
+            let size = page.len() as i64;
+            if use_page_total
+                && parsed.cursor.is_none()
+                && parsed.offset.unwrap_or_default() == 0
+                && parsed.limit.is_some_and(|limit| size < limit)
+            {
+                return Ok((page, size.min(LIMIT_COUNT)));
+            }
             let started = Instant::now();
-            let count = db.count(&collection, filters, Some(LIMIT_COUNT)).await;
+            let count = db.count(&collection, parsed.filters, Some(LIMIT_COUNT)).await;
             if let Some(search) = &mut search {
                 search.total_ms = Some(started.elapsed().as_millis() as u64);
             }

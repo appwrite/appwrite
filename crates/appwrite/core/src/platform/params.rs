@@ -277,6 +277,19 @@ impl<'a> ActionContext<'a> {
         Ok((documents::all(&page), total))
     }
 
+    /// For plain platform lists, count only when the page cannot determine the total.
+    pub async fn search_platform_page<T: for<'d> From<&'d Document>>(
+        &self,
+        db: &Database,
+        collection: &str,
+        mut queries: Queries,
+        total: bool,
+    ) -> Result<(Vec<T>, i64)> {
+        queries.default_limit(25);
+        let (page, total) = self.0.search_with_page_total(db, collection, queries.into_inner(), total, true).await?;
+        Ok((documents::all(&page), total))
+    }
+
     /// Observe other compute lists already using this project's read pool, without reserving a connection.
     pub fn observe_compute_list(&self, db: &Database) -> Option<crate::share::ComputeList> {
         self.0.state.compute_lists.as_ref()?.observe(db, &self.0.project.id, self.0.route.path())
