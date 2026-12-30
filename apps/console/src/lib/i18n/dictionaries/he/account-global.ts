@@ -184,8 +184,8 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   Cancel: 'ביטול',
   Card: 'כרטיס',
   Cardholder: 'בעל הכרטיס',
-  'Change your account password. Includes link to password recovery if forgotten.':
-    'שינוי סיסמת החשבון. כולל קישור לשחזור סיסמה במקרה ששכחתם אותה.',
+  "Change the password you use to sign in. If you don't remember the current one, reset it by email.":
+    'שינוי הסיסמה שבה אתם מתחברים. אם אינכם זוכרים את הסיסמה הנוכחית, אפשר לאפס אותה באימייל.',
   City: 'עיר',
   Country: 'מדינה',
   Created: 'נוצר',
@@ -282,7 +282,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'No identities are currently available.': 'אין זהויות זמינות כרגע.',
   'No payment methods': 'אין אמצעי תשלום',
   'Not linked': 'לא מקושר',
-  'Old password': 'סיסמה נוכחית',
+  'Current password': 'סיסמה נוכחית',
   "Once you sign in via GitHub, you'll see it here.":
     'לאחר שתתחברו דרך GitHub, תראו זאת כאן.',
   'One-time codes will be sent to:': 'קודים חד-פעמיים יישלחו אל:',
@@ -1350,14 +1350,20 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'אימות MFA מושבת בנתיב התצוגה המקדימה הזה.',
 
   // Console account password breach check result
-  breached: 'דלפה',
-  'This password was found in a known data breach. Change it as soon as possible.':
-    'הסיסמה הזו נמצאה בדליפת מידע ידועה. שנו אותה בהקדם האפשרי.',
+  'Change needed': 'נדרשת החלפה',
+  'Your password was found in a known data breach. Change it here and anywhere else you use it.':
+    'הסיסמה שלכם נמצאה בדליפת מידע ידועה. שנו אותה כאן ובכל מקום אחר שבו אתם משתמשים בה.',
+
+  // Breached password refused at sign-up, reset, password change, and sign-in
+  'This password was found in a known data breach. Choose a different one.':
+    'הסיסמה הזו נמצאה בדליפת מידע ידועה. בחרו סיסמה אחרת.',
+  "Your password was found in a known data breach. To keep your account safe, we'll email you a link to set a new one.":
+    'הסיסמה שלכם נמצאה בדליפת מידע ידועה. כדי לשמור על החשבון שלכם, נשלח לכם באימייל קישור להגדרת סיסמה חדשה.',
 
   // Full-screen curtain for console accounts with a breached password
-  'Your password was found in a data breach': 'הסיסמה שלכם נמצאה בדליפת מידע',
-  'Your security is important to us. We continuously check console passwords against known data breaches, and yours was found in one, which means others may be able to sign in as you.':
-    'האבטחה שלכם חשובה לנו. אנחנו בודקים באופן שוטף את סיסמאות הקונסול מול דליפות מידע ידועות, והסיסמה שלכם נמצאה באחת מהן. המשמעות היא שאחרים עלולים להתחבר בשמכם.',
+  'Change your password': 'החליפו את הסיסמה',
+  "Your password was found in a known data breach. This doesn't mean your Appwrite account was accessed. To keep it safe, set a new password.":
+    'הסיסמה שלכם נמצאה בדליפת מידע ידועה. אין פירוש הדבר שמישהו נכנס לחשבון ה-Appwrite שלכם. כדי לשמור עליו, הגדירו סיסמה חדשה.',
   'Set a new password': 'הגדרת סיסמה חדשה',
   "Pick a strong password you don't use anywhere else.":
     'בחרו סיסמה חזקה שאינכם משתמשים בה בשום מקום אחר.',
