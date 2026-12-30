@@ -24,7 +24,7 @@ pub async fn point_rules(
     }
 
     let db = context.platform_db()?;
-    let queries = vec![
+    let mut queries = vec![
         Query::equal("trigger", ["manual"]),
         Query::equal("type", ["deployment"]),
         Query::equal("deploymentResourceType", [kind]),
@@ -32,6 +32,9 @@ pub async fn point_rules(
         Query::equal("deploymentVcsProviderBranch", branches),
         Query::equal("projectInternalId", [context.project().sequence.as_str()]),
     ];
+    if kind == "function" {
+        queries.push(Query::select(["$id", "$sequence"]));
+    }
     let update = async {
         let mut updated = Vec::new();
         let mut rules = db.cursor("rules", queries, 25, PermissionType::Read).await?;
