@@ -142,13 +142,14 @@ class Appwrite extends Destination
     /**
      * Attribute fields the SDK can't update in place (no per-type updateX endpoint exposes them); a change here
      * forces drop+recreate. The type is immutable too, but is compared through {@see self::typeMatches()}.
+     * Of the filters only `encrypt` counts: an API source cannot report the others, so the column keeps its own.
      */
     private const ATTRIBUTE_IMMUTABLE_FIELDS = [
         'array',
         'signed',
         'format',
         'formatOptions',
-        'filters',
+        'encrypt',
     ];
 
     /** Relationship options fields the SDK can't update in place (only onDelete/newKey are SDK-reachable); a change here forces drop+recreate. */
@@ -2019,7 +2020,6 @@ class Appwrite extends Destination
             'array' => $resource->isArray(),
             'format' => $resource->getFormat(),
             'formatOptions' => $resource->getFormatOptions(),
-            'filters' => $resource->getFilters(),
             '$updatedAt' => $updatedAt,
         ]));
 
@@ -2198,7 +2198,7 @@ class Appwrite extends Destination
             'signed' => $attribute->signed,
             'format' => $attribute->format?->name,
             'formatOptions' => $formatOptions,
-            'filters' => $attribute->filters,
+            'encrypt' => \in_array(Column::FILTER_ENCRYPT, $attribute->filters, true),
         ];
     }
 

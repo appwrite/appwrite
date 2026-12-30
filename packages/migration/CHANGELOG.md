@@ -33,6 +33,8 @@
 - A copied column keeps its filters: every column but a relationship takes them, `fromArray()` reads them back, and the
   Appwrite source passes on all of them when it reads from a database. Through the API it passes on `encrypt`, the only
   one Appwrite reports, from 1.7.4; a column of an older server is copied without it.
+  An overwrite recreates a column whose `encrypt` filter differs, and otherwise leaves the destination's filters as
+  they are.
 - The Appwrite destination imports a bucket whose maximum file size its destination refuses with the destination's
   limit, and a function or site whose build or runtime specification its destination does not offer with the
   destination's default, instead of failing it and every file, variable and deployment that belongs to it. A project

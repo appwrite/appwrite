@@ -10,6 +10,7 @@ use Utopia\Database\Attribute\Update as AttributeUpdate;
 use Utopia\Database\Database as UtopiaDatabase;
 use Utopia\Database\Document as UtopiaDocument;
 use Utopia\Database\Filter\Registry;
+use Utopia\Migration\Destinations\Appwrite as AppwriteDestination;
 use Utopia\Migration\Destinations\OnDuplicate;
 use Utopia\Migration\Resource;
 use Utopia\Migration\Resources\Database\Column;
@@ -59,24 +60,7 @@ final class AppwriteEncryptedColumnTest extends TestCase
     {
         $source = $this->sourceDatabase($class, $size);
         $destination = $this->encryptingDatabase();
-        $target = $this->destination($destination, OnDuplicate::Fail);
-
-        $transfer = new Transfer(
-            new AppwriteSource(
-                'source-project',
-                'http://example.test/v1',
-                'test-key',
-                static fn (): UtopiaDatabase => $source,
-                AppwriteSource::SOURCE_DATABASE,
-                $source,
-            ),
-            $target,
-        );
-        $source->getAuthorization()->skip(static fn () => $destination->getAuthorization()->skip(static fn () => $transfer->run(
-            [Resource::TYPE_DATABASE, Resource::TYPE_TABLE, Resource::TYPE_COLUMN, Resource::TYPE_ROW],
-            static function (): void {
-            },
-        )));
+        $target = $this->migrate($source, $destination);
 
         $this->assertSame([], $this->errorMessages($target));
         $this->assertSame($type, $this->attributeDocument($destination)->getAttribute('type'));
@@ -171,6 +155,92 @@ final class AppwriteEncryptedColumnTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{string, array<string>, array<string>}>
+     */
+    public static function typeFilters(): iterable
+    {
+        yield 'datetime, not stored' => [Column::TYPE_DATETIME, [], ['datetime']];
+        yield 'datetime, stored' => [Column::TYPE_DATETIME, ['datetime'], ['datetime']];
+        yield 'datetime, stored second' => [Column::TYPE_DATETIME, ['encrypt', 'datetime'], ['encrypt', 'datetime']];
+        yield 'object, not stored' => [Column::TYPE_OBJECT, [], ['object']];
+        yield 'object, stored' => [Column::TYPE_OBJECT, ['object'], ['object']];
+    }
+
+    /**
+     * @param array<string> $stored
+     * @param array<string> $expected
+     */
+    #[DataProvider('typeFilters')]
+    public function testTheFilterOfATypeIsAppliedOnce(string $type, array $stored, array $expected): void
+    {
+        [$destination, $target] = $this->transferColumn(self::storedColumn($type, 0, $stored), $this->encryptingDatabase());
+
+        $this->assertSame([], $this->errorMessages($target));
+        $this->assertSame($expected, $this->physicalColumn($destination, 'secret')->filters);
+    }
+
+    public function testRowsOfAColumnWithAFilterTheDestinationDoesNotKnowAreRefused(): void
+    {
+        $source = $this->sourceDatabase(Text::class, 2048);
+        $source->getAuthorization()->skip(fn (): UtopiaDocument => $source->updateDocument(
+            'attributes',
+            $this->attributeDocument($source)->getId(),
+            new UtopiaDocument(['filters' => ['encrypt', 'fromAnotherServer']]),
+        ));
+        $destination = $this->encryptingDatabase();
+
+        $target = $this->migrate($source, $destination);
+
+        $this->assertSame(['Filter: fromAnotherServer not found'], $this->errorMessages($target));
+        $rows = $this->rowsCollection($destination);
+        $this->assertSame(0, $destination->getAuthorization()->skip(static fn (): int => $destination->count($rows)), 'No row may be stored without its filters.');
+    }
+
+    /**
+     * @return iterable<string, array{array<string>, array<string>}>
+     */
+    public static function otherFilters(): iterable
+    {
+        yield 'only the source has one' => [['encrypt'], ['json', 'encrypt']];
+        yield 'only the destination has one' => [['json', 'encrypt'], ['encrypt']];
+        yield 'in another order' => [['json', 'encrypt'], ['encrypt', 'json']];
+    }
+
+    /**
+     * @param array<string> $deployed
+     * @param array<string> $wanted
+     */
+    #[DataProvider('otherFilters')]
+    public function testAnOverwriteKeepsAColumnThatOnlyDiffersInOtherFilters(array $deployed, array $wanted): void
+    {
+        $database = $this->encryptingDatabase();
+        $this->transferColumn(self::storedColumn(Column::TYPE_STRING, 1024, $deployed), $database, OnDuplicate::Fail, self::OLDER_UPDATED_AT);
+        $this->addRow($database);
+        $raw = $this->rawValue($database);
+        $this->assertNotNull($raw);
+
+        [, $target] = $this->transferColumn(self::storedColumn(Column::TYPE_STRING, 2048, $wanted), $database, OnDuplicate::Overwrite, self::NEWER_UPDATED_AT);
+
+        $this->assertSame([], $this->errorMessages($target));
+        $this->assertSame(2048, $this->physicalColumn($database, 'secret')->size);
+        $this->assertSame($deployed, $this->physicalColumn($database, 'secret')->filters);
+        $this->assertSame($deployed, $this->attributeDocument($database)->getAttribute('filters'), 'The metadata must match the table.');
+        $this->assertSame($raw, $this->rawValue($database), 'The row was written before the overwrite: a recreated column would have lost its value.');
+    }
+
+    /**
+     * @param array<string> $filters
+     * @return callable(Table): Column
+     */
+    private static function storedColumn(string $type, int $size, array $filters): callable
+    {
+        return static fn (Table $table): Column => AppwriteSource::getColumn(
+            $table,
+            new UtopiaDocument(self::columnPayload($type, $size, ['filters' => $filters])),
+        );
+    }
+
+    /**
      * @param class-string<Text|Varchar|RegularText|MediumText|LongText> $class
      * @param bool $hasFilters whether the archive holds the field at all
      */
@@ -190,10 +260,15 @@ final class AppwriteEncryptedColumnTest extends TestCase
         $this->assertSame(['encrypt'], $this->attributeDocument($database)->getAttribute('filters'), 'The column must be listed as encrypted.');
         $this->assertSame(['encrypt'], $this->physicalColumn($database, 'secret')->filters, 'The table must encrypt what is written to the column.');
 
+        $this->assertSame(EnvelopeCodec::PREFIX . \base64_encode(self::VALUE), $this->rawValue($database), 'The stored value must be an envelope.');
+        $this->assertSame(self::VALUE, $this->document($database, $this->rowsCollection($database), 'row')->getAttribute('secret'));
+    }
+
+    private function rawValue(UtopiaDatabase $database): mixed
+    {
         $rows = $this->rowsCollection($database);
-        $raw = $database->skipFilters(fn (): UtopiaDocument => $this->document($database, $rows, 'row'), ['encrypt'])->getAttribute('secret');
-        $this->assertSame(EnvelopeCodec::PREFIX . \base64_encode(self::VALUE), $raw, 'The stored value must be an envelope.');
-        $this->assertSame(self::VALUE, $this->document($database, $rows, 'row')->getAttribute('secret'));
+
+        return $database->skipFilters(fn (): UtopiaDocument => $this->document($database, $rows, 'row'), ['json', 'encrypt'])->getAttribute('secret');
     }
 
     private function encryptingDatabase(): UtopiaDatabase
@@ -220,6 +295,30 @@ final class AppwriteEncryptedColumnTest extends TestCase
         $this->addRow($database);
 
         return $database;
+    }
+
+    private function migrate(UtopiaDatabase $source, UtopiaDatabase $destination): AppwriteDestination
+    {
+        $target = $this->destination($destination, OnDuplicate::Fail);
+
+        $transfer = new Transfer(
+            new AppwriteSource(
+                'source-project',
+                'http://example.test/v1',
+                'test-key',
+                static fn (): UtopiaDatabase => $source,
+                AppwriteSource::SOURCE_DATABASE,
+                $source,
+            ),
+            $target,
+        );
+        $source->getAuthorization()->skip(static fn () => $destination->getAuthorization()->skip(static fn () => $transfer->run(
+            [Resource::TYPE_DATABASE, Resource::TYPE_TABLE, Resource::TYPE_COLUMN, Resource::TYPE_ROW],
+            static function (): void {
+            },
+        )));
+
+        return $target;
     }
 
     private function addRow(UtopiaDatabase $database): void
