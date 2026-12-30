@@ -14,7 +14,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "category": "comparisons",
     "featured": false,
     "unlisted": false,
-    "metaTitle": "Appwrite vs Nhost: features, auth, and pricing compared",
+    "metaTitle": "Appwrite vs Nhost: features, auth, and pricing",
     "cover": "/images/blog/appwrite-vs-nhost/cover.avif",
     "hasCover": true
   },
