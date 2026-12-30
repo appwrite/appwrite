@@ -26,8 +26,6 @@ import {
   formatDedicatedMonthlyPrice,
 } from '@/lib/database-create-pricing'
 import { mapDedicatedDatabaseSpecifications } from '@/lib/database-specs'
-// The countries the server's locale answers `eu: true` for.
-import euCountries from '../../../../app/config/locale/eu.json'
 
 describe('formatCurrency', () => {
   test('keeps USD output unchanged', () => {
@@ -118,6 +116,10 @@ describe('getPlanPriceIn', () => {
   })
 })
 
+/** The server's `app/config/locale/eu.json`, which decides a locale's `eu`. */
+const EU_COUNTRIES =
+  'AT BE HR BG CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE'
+
 describe('getCountryCurrency', () => {
   test.each([
     ['GB', 'GBP'],
@@ -139,9 +141,12 @@ describe('getCountryCurrency', () => {
     expect(getCountryCurrency(country)).toBe(currency)
   })
 
-  test.each(euCountries)('%p is in the EU and pays in euros', (country) => {
-    expect(getCountryCurrency(country)).toBe('EUR')
-  })
+  test.each(EU_COUNTRIES.split(' '))(
+    '%p is in the EU and pays in euros',
+    (country) => {
+      expect(getCountryCurrency(country)).toBe('EUR')
+    },
+  )
 })
 
 describe('list prices in copy', () => {
