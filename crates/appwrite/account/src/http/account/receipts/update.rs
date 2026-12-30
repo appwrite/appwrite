@@ -1,7 +1,6 @@
 //! `PATCH /v1/account/receipts/:type`: `Modules/Console/Http/Receipts/Update.php`.
 
 use serde_json::{Value as Json, json};
-use utopia_database::value::Value;
 use utopia_http::Response;
 use utopia_validators::object::{ArrayList, Text, WhiteList};
 

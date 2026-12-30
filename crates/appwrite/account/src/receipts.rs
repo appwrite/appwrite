@@ -39,7 +39,7 @@ pub(crate) async fn record(
             let stored = seen.len();
             for id in ids {
                 if seen.iter().all(|seen| to_text(seen) != id) {
-                    seen.push(Value::from(id));
+                    seen.push(Value::from(id.as_str()));
                 }
             }
             if seen.len() == stored {
