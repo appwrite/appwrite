@@ -13,6 +13,7 @@ use utopia_storage::Device;
 
 mod access;
 pub mod codec;
+pub mod drm;
 mod http;
 mod jobs;
 mod listing;

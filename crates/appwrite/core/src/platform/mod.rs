@@ -1286,6 +1286,13 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Who licenses protected videos for `provider`, a row of `videosDrmProviders` whose type is
+    /// not one of CE's: an edition that runs licence services of its own answers for its type.
+    /// CE knows no other type.
+    fn video_drm(&self, _provider: &utopia_database::Document) -> Option<Arc<dyn utopia_video::drm::Drm>> {
+        None
+    }
+
     /// The `Cache-Control` header for a Storage preview (`cacheControlForStorage`).
     ///
     /// CE always answers `private, max-age={max_age}`. An edition may answer `public,

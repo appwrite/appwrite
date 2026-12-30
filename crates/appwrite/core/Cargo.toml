@@ -67,6 +67,8 @@ utopia-system.workspace = true
 utopia-telemetry = { workspace = true, features = ["otlp"] }
 utopia-user-agent.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
+# The contract an edition licenses protected videos through (`Hooks::video_drm`).
+utopia-video = { workspace = true, features = ["drm"] }
 zeroize.workspace = true
 
 # The SIGPROF sampler of `profiling`. No codec feature: the profile is encoded here, so no
