@@ -12,6 +12,10 @@ pub mod activation;
 #[cfg(feature = "api")]
 pub mod artifacts;
 #[cfg(feature = "api")]
+pub mod cache;
+#[cfg(feature = "api")]
+mod comment;
+#[cfg(feature = "api")]
 pub mod configuration;
 #[cfg(feature = "api")]
 pub mod deployments;
@@ -25,6 +29,10 @@ pub mod model;
 #[cfg(feature = "api")]
 pub mod removal;
 #[cfg(feature = "api")]
+pub mod report;
+#[cfg(feature = "api")]
 pub mod specifications;
 #[cfg(feature = "api")]
 pub mod variables;
+#[cfg(feature = "api")]
+pub mod vcs;
