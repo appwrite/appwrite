@@ -37,6 +37,7 @@ use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
+use Utopia\DI\Container;
 use Utopia\Lock\Distributed;
 use Utopia\Pools\Group;
 use Utopia\Queue\Message;
@@ -414,32 +415,93 @@ final class DeletesTest extends TestCase
     {
         $this->addSealedProjects();
 
-        $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
+        $this->workWithQueued($this->organization());
 
         $this->assertSame(['kept'], $this->projectIds());
-        $this->assertCount(1, $this->database->find('projectKeys'));
+        $this->assertSame(['kept'], $this->keyOwners());
     }
 
-    public function testARetriedOrganizationDeleteCompletesAfterItsKeysAreGone(): void
+    public function testAJobOfAProjectWhoseKeysAreGoneFindsNoProject(): void
     {
         $this->addSealedProjects();
-        // It fails after the first project's keys are deleted, and before its row is
-        $executionStore = $this->createStub(ExecutionStore::class);
-        $executionStore->method('deleteProject')->willThrowException(new \RuntimeException('Execution store unavailable'));
+        $job = new DeleteMessage(
+            project: new Document(['$id' => 'first', '$sequence' => $this->sequence('first')]),
+            type: DELETE_TYPE_DOCUMENT,
+        );
+        $this->assertSame(['password' => 'secret'], $this->loadProject($job)->getAttribute('smtp'));
 
+        // The execution store goes after the keys, so a job of the project that starts then runs without them
+        $owners = [];
+        $loaded = [];
+        $executionStore = $this->createStub(ExecutionStore::class);
+        $executionStore->method('deleteProject')->willReturnCallback(function (string $projectId) use ($job, &$owners, &$loaded): void {
+            if ($projectId === 'first') {
+                $owners = $this->keyOwners();
+                $loaded[] = $this->loadProject($job)->getId();
+            }
+        });
+
+        $this->workWithQueued($this->organization(), $executionStore);
+
+        $this->assertNotContains('first', $owners);
+        $this->assertSame([''], $loaded);
+        $this->assertSame(['kept'], $this->keyOwners());
+    }
+
+    public function testAJobOfALiveProjectWithoutItsKeyFails(): void
+    {
+        $this->addSealedProjects();
+        $sequence = $this->sequence('first');
+        $this->database->deleteDocuments('projectKeys', [Query::equal('projectId', ['first'])]);
+
+        $this->expectExceptionMessage("Project key {$sequence}-1 not found.");
+
+        $this->loadProject(new DeleteMessage(project: new Document(['$id' => 'first', '$sequence' => $sequence])));
+    }
+
+    public function testAProjectDeleteOfAnOrganizationThatFailsIsFinishedByItsRetry(): void
+    {
+        $this->addSealedProjects();
+        $jobs = $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
+        $this->assertSame(['first', 'second'], \array_map(static fn (DeleteMessage $job): string => (string) $job->document?->getId(), $jobs));
+        $this->assertSame(['kept'], $this->projectIds());
+        $this->assertSame(['first', 'second', 'kept'], $this->keyOwners(), 'the keys go with the project\'s own job');
+
+        $failing = (new KeyDeleteFailingDatabase($this->database->getAdapter(), new Cache(new MemoryCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace('_console')
+            ->setAuthorization($this->database->getAuthorization());
         $failure = null;
         try {
-            $this->work($this->organization(), $this->database, $this->projectDatabase('1'), $executionStore);
+            $this->work($jobs[0], $failing, $this->projectDatabase('1'));
         } catch (\RuntimeException $error) {
             $failure = $error->getMessage();
         }
-        $this->assertSame('Execution store unavailable', $failure);
+        $this->assertSame('Project key delete timed out', $failure);
+
+        foreach ($jobs as $job) {
+            $this->work($job, $this->database, $this->projectDatabase('1'));
+        }
+
+        $this->assertSame(['kept'], $this->keyOwners());
+    }
+
+    public function testAnOrganizationsProjectWhoseDeleteCannotBeQueuedStays(): void
+    {
+        $this->addSealedProjects();
+        $publisher = $this->createStub(DeletePublisher::class);
+        $publisher->method('enqueue')->willReturn(false);
+
+        $failure = null;
+        try {
+            $this->work($this->organization(), $this->database, $this->projectDatabase('1'), publisher: $publisher);
+        } catch (\Exception $error) {
+            $failure = $error->getMessage();
+        }
+
+        $this->assertSame('Failed to queue the delete of project first', $failure);
         $this->assertSame(['first', 'second', 'kept'], $this->projectIds());
-        $this->assertCount(2, $this->database->find('projectKeys'));
-
-        $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
-
-        $this->assertSame(['kept'], $this->projectIds());
+        $this->assertSame(['first', 'second', 'kept'], $this->keyOwners());
     }
 
     public function testDeletingAnOrganizationDeletesMoreThanOnePageOfProjects(): void
@@ -456,6 +518,44 @@ final class DeletesTest extends TestCase
         $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
 
         $this->assertSame([], $this->projectIds());
+    }
+
+    /**
+     * Run a job, then the jobs it queued.
+     */
+    private function workWithQueued(DeleteMessage $message, ?ExecutionStore $executionStore = null): void
+    {
+        foreach ($this->work($message, $this->database, $this->projectDatabase('1'), $executionStore) as $job) {
+            $this->work($job, $this->database, $this->projectDatabase('1'), $executionStore);
+        }
+    }
+
+    /**
+     * The project a worker resolves for a job.
+     */
+    private function loadProject(DeleteMessage $job): Document
+    {
+        $container = new Container();
+        (require __DIR__ . '/../../../../app/init/worker/message.php')($container);
+        $container->set('message', fn (): Message => (new Message())->setPayload($job->toArray()), []);
+        $container->set('console', fn (): Document => new Document(['$id' => 'console']), []);
+        $container->set('dbForPlatform', fn (): Database => $this->database, []);
+
+        // Nothing is cached, so the row is read; its subqueries read collections this test does not have
+        $this->database->purgeCachedDocument('projects', (string) $job->project?->getId());
+
+        return $this->database->skipFilters(fn (): Document => $container->get('project'), APP_PROJECTS_SUBQUERIES);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function keyOwners(): array
+    {
+        return \array_map(
+            static fn (Document $key): string => $key->getAttribute('projectId'),
+            $this->database->find('projectKeys'),
+        );
     }
 
     private function organization(): DeleteMessage
@@ -916,9 +1016,21 @@ final class DeletesTest extends TestCase
         return $dbForProject;
     }
 
-    private function work(DeleteMessage $message, Database $dbForPlatform, Database $dbForProject, ?ExecutionStore $executionStore = null): void
+    /**
+     * @return list<DeleteMessage> The jobs it queued
+     */
+    private function work(DeleteMessage $message, Database $dbForPlatform, Database $dbForProject, ?ExecutionStore $executionStore = null, ?DeletePublisher $publisher = null): array
     {
         $device = $this->createStub(Device::class);
+        $jobs = [];
+        if ($publisher === null) {
+            $publisher = $this->createStub(DeletePublisher::class);
+            $publisher->method('enqueue')->willReturnCallback(static function (DeleteMessage $job) use (&$jobs): bool {
+                $jobs[] = DeleteMessage::fromArray($job->toArray());
+
+                return true;
+            });
+        }
         (new Deletes())->action(
             message: (new Message())->setPayload($message->toArray()),
             project: new Document(),
@@ -937,12 +1049,14 @@ final class DeletesTest extends TestCase
             executionRetention: '',
             executionsRetentionCount: 0,
             deploymentRetention: new Retention(),
-            publisherForDeletes: $this->createStub(DeletePublisher::class),
+            publisherForDeletes: $publisher,
             publisherForUsage: $this->createStub(UsagePublisher::class),
             bus: new Bus(),
             executionStore: $executionStore ?? $this->createStub(ExecutionStore::class),
             queueForRealtime: $this->createStub(Realtime::class),
         );
+
+        return $jobs;
     }
 
     private function addSchedule(string $projectId, string $functionId): void
